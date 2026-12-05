@@ -1,14 +1,20 @@
 import StationCore
 import StationDesignKit
-import StationPublicUI
 import SwiftUI
 
-struct SidebarPanel: View {
-    let root: PublicRoot
+struct SidebarPanel<Destination: StationShellDestination, Footer: View>: View {
+    let selection: Destination
+    let sections: [StationShellSection<Destination>]
     let inputs: PublicInputs
+    let fallbackTitle: String
+    let footer: Footer
     let prepareSelection: () -> Void
-    let select: (PublicRoot) -> Void
+    let select: (Destination) -> Void
     let openAccount: () -> Void
+
+    var visibleSections: [StationShellSection<Destination>] {
+        sections.filter { !$0.destinations.isEmpty }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -16,20 +22,45 @@ struct SidebarPanel: View {
                 .padding(.horizontal, 24)
                 .padding(.bottom, 23)
             ScrollView {
-                VStack(spacing: 2) {
-                    ForEach(PublicRoot.allCases, content: row)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(visibleSections.enumerated()), id: \.element.id) { index, section in
+                        if index > 0 {
+                            Rectangle()
+                                .fill(PublicColor.hairline)
+                                .frame(height: 1)
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 10)
+                        }
+                        if let title = section.title {
+                            Text(title)
+                                .fixedPublicFont(.text(11, .bold))
+                                .tracking(1.1)
+                                .textCase(.uppercase)
+                                .foregroundStyle(PublicColor.faint)
+                                .padding(.horizontal, 18)
+                                .padding(.top, index > 0 ? 2 : 0)
+                                .padding(.bottom, 6)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        VStack(spacing: 2) {
+                            ForEach(section.destinations, content: row)
+                        }
+                    }
                 }
                 .padding(.horizontal, 12)
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.hidden)
 
-            if let reading = inputs.today?.battery, inputs.account.isLinked {
-                SidebarBatteryView(battery: SidebarBattery(reading, now: inputs.now))
-                    .padding(.horizontal, 30)
-                    .padding(.top, 16)
-                    .padding(.bottom, 12)
+            VStack(spacing: 0) {
+                if let reading = inputs.today?.battery, inputs.account.isLinked {
+                    SidebarBatteryView(battery: SidebarBattery(reading, now: inputs.now))
+                        .padding(.top, 16)
+                        .padding(.bottom, 12)
+                }
+                footer
             }
+            .padding(.horizontal, 30)
         }
         .accessibilityIdentifier("sidebar")
     }
@@ -44,7 +75,7 @@ struct SidebarPanel: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 0) {
-                Text(inputs.account.role?.nickname ?? "Ridu Station")
+                Text(inputs.account.role?.nickname ?? fallbackTitle)
                     .fixedPublicFont(.text(26, .bold))
                     .foregroundStyle(PublicColor.white)
                     .lineLimit(1)
@@ -73,8 +104,8 @@ struct SidebarPanel: View {
         .frame(minHeight: 48)
     }
 
-    private func row(_ destination: PublicRoot) -> some View {
-        let selected = root == destination
+    private func row(_ destination: Destination) -> some View {
+        let selected = selection == destination
         return Button { select(destination) } label: {
             HStack(spacing: 13) {
                 Image(systemName: destination.symbol)
@@ -100,7 +131,7 @@ struct SidebarPanel: View {
         }
         .buttonStyle(SidebarButtonStyle(prepare: selected ? {} : prepareSelection))
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("sidebar.\(destination.rawValue)")
+        .accessibilityIdentifier("sidebar.\(destination.id)")
     }
 }
 

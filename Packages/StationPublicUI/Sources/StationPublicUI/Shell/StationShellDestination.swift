@@ -1,14 +1,12 @@
 import SwiftUI
 
-/// A place a host lists in its sidebar or drawer and opens as a root: the ZZZ app's Public track now, a standalone
-/// Public app later. The host owns the chrome and the navigation; the destination owns what it shows and what its row
-/// says.
+/// A sidebar entry that provides its row content and root view.
 public protocol StationShellDestination: Hashable, Identifiable where ID == String {
     associatedtype Root: View
     var title: String { get }
     /// An SF Symbol.
     var symbol: String { get }
-    /// Drawn inside the host's navigation stack, with a `PublicStation` and a `PublicNavigation` in the environment.
+    /// Drawn inside a navigation stack. Public roots require `PublicStation` and `PublicNavigation` in the environment.
     var rootView: Root { get }
     /// The one live value at the end of its sidebar row; nil when nothing true can be said.
     func sidebarFact(_ inputs: PublicInputs) -> StationShellFact?
@@ -29,6 +27,20 @@ public struct StationShellFact: Hashable, Sendable {
         self.tone = tone
     }
 }
+
+public struct StationShellSection<Destination: StationShellDestination>: Identifiable, Hashable {
+    public let id: String
+    public let title: String?
+    public let destinations: [Destination]
+
+    public init(id: String? = nil, title: String? = nil, destinations: [Destination]) {
+        self.id = id ?? title ?? destinations.map(\.id).joined(separator: ",")
+        self.title = title
+        self.destinations = destinations
+    }
+}
+
+extension StationShellSection: Sendable where Destination: Sendable {}
 
 extension PublicRoot: @MainActor StationShellDestination {
     public var rootView: PublicRootView { PublicRootView(root: self) }

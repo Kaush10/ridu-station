@@ -1,3 +1,4 @@
+#if os(iOS)
 import CoreImage
 import StationDesignKit
 import SwiftUI
@@ -114,3 +115,4 @@ enum SidebarPageShadow {
         }
     }
 }
+#endif

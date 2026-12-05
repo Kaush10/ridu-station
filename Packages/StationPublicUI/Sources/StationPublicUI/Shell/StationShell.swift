@@ -1,14 +1,18 @@
+#if os(iOS)
 import StationDesignKit
-import StationPublicUI
 import SwiftUI
 import UIKit
 
-struct StationShell: View {
-    @Environment(PublicNavigation.self) private var navigation
+public struct StationShell<Destination: StationShellDestination, Footer: View>: View {
     @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
-    @Binding var root: PublicRoot
+    @Binding private var selection: Destination
+
+    private let sections: [StationShellSection<Destination>]
+    private let fallbackTitle: String
+    private let onOpenAccount: (Destination) -> Void
+    private let footer: Footer
 
     @State private var offset: CGFloat = 0
     @State private var isOpen = false
@@ -24,7 +28,37 @@ struct StationShell: View {
     private let coordinateSpace = "sidebar"
     private var presentsSidebar: Bool { isOpen || isSettling || drag != nil }
 
-    var body: some View {
+    public init(
+        selection: Binding<Destination>,
+        sections: [StationShellSection<Destination>],
+        fallbackTitle: String = "Ridu Station",
+        onOpenAccount: @escaping (Destination) -> Void,
+        @ViewBuilder footer: () -> Footer
+    ) {
+        _selection = selection
+        self.sections = sections
+        self.fallbackTitle = fallbackTitle
+        self.onOpenAccount = onOpenAccount
+        self.footer = footer()
+    }
+
+    public init(
+        selection: Binding<Destination>,
+        destinations: [Destination],
+        fallbackTitle: String = "Ridu Station",
+        onOpenAccount: @escaping (Destination) -> Void,
+        @ViewBuilder footer: () -> Footer
+    ) {
+        self.init(
+            selection: selection,
+            sections: [StationShellSection(id: "default", destinations: destinations)],
+            fallbackTitle: fallbackTitle,
+            onOpenAccount: onOpenAccount,
+            footer: footer
+        )
+    }
+
+    public var body: some View {
         GeometryReader { viewport in
             let width = SidebarMotion.width(for: viewport.size.width)
             let progress = offset / max(1, width)
@@ -39,12 +73,16 @@ struct StationShell: View {
 
             ZStack(alignment: .leading) {
                 PublicColor.sidebarGround.ignoresSafeArea()
-                SidebarPanel(root: root, inputs: station.inputs, prepareSelection: haptics.prepareSelection) { destination in
-                    if destination != root { haptics.selection.selectionChanged() }
-                    settle(open: false, width: width) { root = destination }
-                } openAccount: {
-                    settle(open: false, width: width) { navigation.present(.account, on: root) }
-                }
+                SidebarPanel(
+                    selection: selection, sections: sections, inputs: station.inputs,
+                    fallbackTitle: fallbackTitle, footer: footer,
+                    prepareSelection: haptics.prepareSelection,
+                    select: { destination in
+                        if destination != selection { haptics.selection.selectionChanged() }
+                        settle(open: false, width: width) { selection = destination }
+                    },
+                    openAccount: { settle(open: false, width: width) { onOpenAccount(selection) } }
+                )
                 .frame(width: width, height: viewport.size.height)
                 .offset(x: reduceMotion ? 0 : -24 * (1 - min(1, max(0, progress))))
                 .allowsHitTesting(isOpen && !isSettling && drag == nil)
@@ -81,7 +119,7 @@ struct StationShell: View {
             .onChange(of: width) { _, width in
                 if isOpen && !isSettling && drag == nil { offset = width }
             }
-            .onChange(of: root) { _, _ in
+            .onChange(of: selection) { _, _ in
                 if isOpen { settle(open: false, width: width) }
             }
             .task(id: ScreenEdge(height: height, radius: radius)) {
@@ -95,8 +133,8 @@ struct StationShell: View {
 
     private func page(width: CGFloat) -> some View {
         NavigationStack {
-            PublicRootView(root: root)
-                .navigationTitle(root.title)
+            selection.rootView
+                .navigationTitle(selection.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
@@ -187,6 +225,38 @@ struct StationShell: View {
     }
 }
 
+public extension StationShell where Footer == EmptyView {
+    init(
+        selection: Binding<Destination>,
+        sections: [StationShellSection<Destination>],
+        fallbackTitle: String = "Ridu Station",
+        onOpenAccount: @escaping (Destination) -> Void
+    ) {
+        self.init(
+            selection: selection,
+            sections: sections,
+            fallbackTitle: fallbackTitle,
+            onOpenAccount: onOpenAccount,
+            footer: { EmptyView() }
+        )
+    }
+
+    init(
+        selection: Binding<Destination>,
+        destinations: [Destination],
+        fallbackTitle: String = "Ridu Station",
+        onOpenAccount: @escaping (Destination) -> Void
+    ) {
+        self.init(
+            selection: selection,
+            destinations: destinations,
+            fallbackTitle: fallbackTitle,
+            onOpenAccount: onOpenAccount,
+            footer: { EmptyView() }
+        )
+    }
+}
+
 @MainActor
 private final class SidebarHaptics {
     let rigid = UIImpactFeedbackGenerator(style: .rigid)
@@ -196,3 +266,4 @@ private final class SidebarHaptics {
     func prepareTap() { soft.prepare() }
     func prepareSelection() { selection.prepare() }
 }
+#endif
