@@ -108,6 +108,70 @@ struct GearCodexClientTests {
         #expect(engine.savedAt == Date(timeIntervalSinceReferenceDate: 0))
     }
 
+    @Test func anUnrecognizedWikiTemplateKeepsTheLastGoodDetailsAndTimestamp() async throws {
+        let cache = EnkaFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let clock = EnkaTestClock()
+        let first = clock.now
+        let original = StubServer { _ in
+            Self.article("(Lunar) Pleniluna", "{{W-Engine Infobox|id=12001|base_stat=32-475}}")
+        }
+        let codex = GearCodexClient(cacheDirectory: cache, session: original.session, now: { clock.now })
+        let saved = try #require(try await codex.wEngine(id: 12001))
+        #expect(saved.baseATK == 32...475)
+
+        clock.advance(seconds: 2 * 86_400)
+        let changed = StubServer { _ in
+            Self.article("(Lunar) Pleniluna", "{{Weapon Detail|id=12001|attack=32-475}}")
+        }
+        let restarted = GearCodexClient(cacheDirectory: cache, session: changed.session, now: { clock.now })
+        let fallback = try #require(try await restarted.wEngine(id: 12001))
+        #expect(fallback.baseATK == 32...475)
+        #expect(fallback.savedAt == first)
+    }
+
+    @Test func shiftedWikiInfoboxFieldsKeepTheLastGoodDetailsAndTimestamp() async throws {
+        let cache = EnkaFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let clock = EnkaTestClock()
+        let first = clock.now
+        let original = StubServer { request in
+            switch request.query("titles") {
+            case "(Lunar)_Pleniluna":
+                Self.article("(Lunar) Pleniluna", "{{W-Engine Infobox|id=12001|base_stat=32-475}}")
+            case "Woodpecker_Electro":
+                Self.article("Woodpecker Electro", "{{Drive Disc Infobox|id=31000|2pcBonus=Add 8%.|source1=Training Range}}")
+            default:
+                .json("{}", status: 404)
+            }
+        }
+        let codex = GearCodexClient(cacheDirectory: cache, session: original.session, now: { clock.now })
+        let savedEngine = try #require(try await codex.wEngine(id: 12001))
+        let savedDisc = try #require(try await codex.driveDiscSet(id: 31000))
+        #expect(savedEngine.baseATK == 32...475)
+        #expect(savedDisc.domain?.rawValue == "Training Range")
+
+        clock.advance(seconds: 2 * 86_400)
+        let shifted = StubServer { request in
+            switch request.query("titles") {
+            case "(Lunar)_Pleniluna":
+                Self.article("(Lunar) Pleniluna", "{{W-Engine Infobox|id=12001|attack=32-475}}")
+            case "Woodpecker_Electro":
+                Self.article("Woodpecker Electro", "{{Drive Disc Infobox|id=31000|two_piece=Add 8%.}}")
+            default:
+                .json("{}", status: 404)
+            }
+        }
+        let restarted = GearCodexClient(cacheDirectory: cache, session: shifted.session, now: { clock.now })
+        let fallbackEngine = try #require(try await restarted.wEngine(id: 12001))
+        let fallbackDisc = try #require(try await restarted.driveDiscSet(id: 31000))
+        #expect(fallbackEngine.baseATK == 32...475)
+        #expect(fallbackEngine.savedAt == first)
+        #expect(fallbackDisc.twoPiece.text == "Add 8%.")
+        #expect(fallbackDisc.domain?.rawValue == "Training Range")
+        #expect(fallbackDisc.savedAt == first)
+    }
+
     @Test func discBonusesDomainAndIconSurviveAnOfflineRestart() async throws {
         let cache = EnkaFixtures.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: cache) }

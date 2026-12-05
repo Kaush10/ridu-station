@@ -99,7 +99,8 @@ nonisolated public enum PublicLiveActivityPlan {
         guard let profile = snapshot.selected else { return [] }
         let source = PublicWidgetSource(snapshot: snapshot, feed: [], endgame: .none, fallbackRegion: profile.account.region)
         let face = PublicWidgetBoard.face(source, uid: profile.id, at: now)
-        return [battery(face, profile), endgame(face), doubleDrop(face)].compactMap { $0 }
+        let accountActivities = profile.linked ? [battery(face, profile), endgame(face)] : []
+        return (accountActivities + [doubleDrop(face)]).compactMap { $0 }
     }
 
     static func battery(_ face: PublicWidgetFace, _ profile: PublicWidgetSnapshot.Profile) -> PublicLiveActivity.ContentState? {

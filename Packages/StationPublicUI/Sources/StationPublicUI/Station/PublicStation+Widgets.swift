@@ -10,7 +10,8 @@ extension PublicStation {
                                                 signed: checkIn.signedToday)
             }
         }
-        return PublicWidgetFacts(feed: inputs.events?.content.events, checkIn: checkIn, gate: inputs.gate)
+        return PublicWidgetFacts(feed: inputs.events?.content.events, checkIn: checkIn, gate: inputs.gate,
+                                 authenticatedUIDs: authenticatedUIDs)
     }
 
     public func publishWidgetFacts() async {

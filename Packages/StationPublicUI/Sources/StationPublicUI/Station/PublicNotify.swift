@@ -72,6 +72,7 @@ enum PublicNotifyPlan {
     }
 
     static func requests(_ inputs: PublicInputs) -> [PublicNotification] {
+        if !inputs.account.isLinked, inputs.archive.profiles.selected?.linkedAccount != nil { return [] }
         let settings = inputs.notify
         let format = TodayFormat(zone: inputs.region.timeZone)
         var requests: [PublicNotification] = []
@@ -117,7 +118,8 @@ nonisolated public struct SystemNotifier: PublicNotifier {
     public init() {}
 
     public func permission() async -> PublicNotifyPermission {
-        switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
+        guard let center = Self.center else { return .unknown }
+        return switch await center.notificationSettings().authorizationStatus {
         case .authorized, .provisional, .ephemeral: .allowed
         case .denied: .denied
         default: .unknown
@@ -125,12 +127,13 @@ nonisolated public struct SystemNotifier: PublicNotifier {
     }
 
     public func requestPermission() async -> PublicNotifyPermission {
-        let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
+        guard let center = Self.center else { return .denied }
+        let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
         return granted ? .allowed : .denied
     }
 
     public func replace(with requests: [PublicNotification]) async {
-        let center = UNUserNotificationCenter.current()
+        guard let center = Self.center else { return }
         let pending = await center.pendingNotificationRequests().map(\.identifier)
             .filter { $0.hasPrefix(PublicNotification.prefix) }
         center.removePendingNotificationRequests(withIdentifiers: pending)
@@ -143,5 +146,10 @@ nonisolated public struct SystemNotifier: PublicNotifier {
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
             try? await center.add(UNNotificationRequest(identifier: request.id, content: content, trigger: trigger))
         }
+    }
+
+    private static var center: UNUserNotificationCenter? {
+        guard ["app", "appex"].contains(Bundle.main.bundleURL.pathExtension) else { return nil }
+        return .current()
     }
 }

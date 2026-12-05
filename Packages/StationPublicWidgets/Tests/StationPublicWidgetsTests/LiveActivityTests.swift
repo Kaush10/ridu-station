@@ -17,6 +17,22 @@ struct LiveActivityTests {
         #expect(PublicLiveActivityPlan.due(snapshot, at: america(12, 5, 4, 0)).map(\.content.kind) == [.battery, .doubleDrop])
     }
 
+    @Test func signedOutWidgetsKeepTheirEstimateWithoutAccountLiveActivities() async throws {
+        let services = try PublicFixture.services(for: .today)
+        let station = PublicStation(services: services)
+        await station.start()
+        await station.publishWidgetFacts()
+        let before = try #require(PublicWidgetSnapshot.read(from: services.storeFolder))
+        let now = america(12, 4, 12, 53)
+        #expect(PublicLiveActivityPlan.due(before, at: now).map(\.content.kind) == [.battery, .endgame, .doubleDrop])
+
+        station.signOut()
+        await station.publishWidgetFacts()
+        let after = try #require(PublicWidgetSnapshot.read(from: services.storeFolder))
+        #expect(PublicWidgetBoard.face(source(after), at: now).battery.current == 214)
+        #expect(PublicLiveActivityPlan.due(after, at: now).map(\.content.kind) == [.doubleDrop])
+    }
+
     @Test func eachActivityCarriesItsClockAndGoesStaleWhenItRunsOut() async throws {
         let due = PublicLiveActivityPlan.due(try await fixtureSnapshot(.today), at: america(12, 4, 12, 53))
 

@@ -12,10 +12,11 @@ public enum EventTime: Hashable, Codable, Sendable {
     }
 
     public struct WallClock: Hashable, Comparable, Codable, Sendable, CustomStringConvertible {
+        private static let supportedYears = 1...9999
         public let secondsSinceEpoch: Int
 
         public init?(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int) {
-            guard let date = GameDay(year: year, month: month, day: day),
+            guard Self.supportedYears.contains(year), let date = GameDay(year: year, month: month, day: day),
                   (0...23).contains(hour), (0...59).contains(minute), (0...59).contains(second)
             else { return nil }
             secondsSinceEpoch = date.index * 86_400 + hour * 3600 + minute * 60 + second
@@ -43,6 +44,22 @@ public enum EventTime: Hashable, Codable, Sendable {
             let second = secondOfDay
             return "\(day) " + String(format: "%02d:%02d:%02d", second / 3600, second % 3600 / 60, second % 60)
         }
+    }
+}
+
+extension EventTime.WallClock {
+    private enum CodingKeys: String, CodingKey { case secondsSinceEpoch }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let seconds = try container.decode(Int.self, forKey: .secondsSinceEpoch)
+        let first = Self(year: Self.supportedYears.lowerBound, month: 1, day: 1, hour: 0, minute: 0, second: 0)!
+        let last = Self(year: Self.supportedYears.upperBound, month: 12, day: 31, hour: 23, minute: 59, second: 59)!
+        guard (first.secondsSinceEpoch...last.secondsSinceEpoch).contains(seconds) else {
+            throw DecodingError.dataCorruptedError(forKey: .secondsSinceEpoch, in: container,
+                                                   debugDescription: "Wall clock is outside the supported years")
+        }
+        secondsSinceEpoch = seconds
     }
 }
 

@@ -41,6 +41,21 @@ struct WidgetTimelineTests {
         #expect(faces.allSatisfy { $0.reading == .estimate(lastRead: america(12, 4, 9, 41)) })
     }
 
+    @Test func afterTwoDaysTheBatteryStaysCappedAndTheTimelineStillIncludesReset() async throws {
+        let source = source(try await fixtureSnapshot(.today))
+        let now = america(12, 6, 16, 29)
+        let dates = PublicWidgetTimeline.dates(.battery, source, from: now)
+        let battery = PublicWidgetBoard.face(source, at: now).battery
+
+        #expect(battery.current == 240)
+        #expect(battery.cappedSince == america(12, 4, 15, 29))
+        #expect(battery.nextChargeAt == nil)
+        #expect(dates.first == now)
+        #expect(dates.contains(america(12, 7, 4, 0)))
+        #expect(dates == Array(Set(dates)).sorted())
+        #expect(dates.allSatisfy { $0 <= america(12, 7, 16, 29) })
+    }
+
     @Test func endgameTimelinesStepEachHourAndEachMinuteOfTheLastHour() async throws {
         let source = source(try await fixtureSnapshot(.today))
         let now = america(12, 4, 9, 41)

@@ -111,19 +111,25 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
     public let events: [Event]?
     public let checkIn: CheckInDay?
     public let readsPausedSince: Date?
+    private let authenticatedUIDs: [GameUID]?
 
     public init(archive: PublicArchive, facts: PublicWidgetFacts) {
         schemaVersion = Self.schemaVersion
         selectedUID = archive.profiles.selectedUID
-        profiles = archive.profiles.all.map { Self.profile($0, in: archive) }
+        profiles = archive.profiles.all.map { profile in
+            let linked = facts.authenticatedUIDs?.contains(profile.uid) ?? (profile.linkedAccount != nil)
+            return Self.profile(profile, in: archive, linked: linked)
+        }
         doubleDrops = facts.doubleDrops
         events = facts.events
         checkIn = facts.checkIn
         readsPausedSince = facts.readsPausedSince
+        authenticatedUIDs = facts.authenticatedUIDs
     }
 
     var facts: PublicWidgetFacts {
-        PublicWidgetFacts(doubleDrops: doubleDrops, events: events, checkIn: checkIn, readsPausedSince: readsPausedSince)
+        PublicWidgetFacts(doubleDrops: doubleDrops, events: events, checkIn: checkIn, readsPausedSince: readsPausedSince,
+                          authenticatedUIDs: authenticatedUIDs)
     }
 
     public var selected: Profile? { profile(selectedUID) }
@@ -161,7 +167,7 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
             .min { $0.window.interval(on: region).end < $1.window.interval(on: region).end }
     }
 
-    private static func profile(_ profile: PublicProfile, in archive: PublicArchive) -> Profile {
+    private static func profile(_ profile: PublicProfile, in archive: PublicArchive, linked: Bool) -> Profile {
         let uid = profile.uid
         let today = archive.today[uid]
         let clock = profile.clock
@@ -183,7 +189,7 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
         }
         let claimed = archive.claims.claimedEventIDs(of: uid).sorted()
         return Profile(account: Account(uid: uid, nickname: profile.role.nickname, region: profile.role.region),
-                       linked: profile.linkedAccount != nil, readAt: today?.readAt, battery: today?.battery,
+                       linked: linked, readAt: today?.readAt, battery: today?.battery,
                        dailies: dailies, weekly: weekly,
                        endgame: shiyu == nil && assault == nil ? nil : Endgame(shiyu: shiyu, assault: assault),
                        claimedEventIDs: claimed.isEmpty ? nil : claimed,
@@ -213,7 +219,7 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
 
 extension PublicWidgetSnapshot {
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, selectedUID, profiles, doubleDrops, events, checkIn, readsPausedSince
+        case schemaVersion, selectedUID, profiles, doubleDrops, events, checkIn, readsPausedSince, authenticatedUIDs
     }
 
     private enum VersionOneKeys: String, CodingKey {
@@ -227,6 +233,7 @@ extension PublicWidgetSnapshot {
         events = try c.decodeIfPresent([Event].self, forKey: .events)
         checkIn = try c.decodeIfPresent(CheckInDay.self, forKey: .checkIn)
         readsPausedSince = try c.decodeIfPresent(Date.self, forKey: .readsPausedSince)
+        authenticatedUIDs = try c.decodeIfPresent([GameUID].self, forKey: .authenticatedUIDs)
         if let profiles = try c.decodeIfPresent([Profile].self, forKey: .profiles) {
             self.profiles = profiles
             selectedUID = try c.decodeIfPresent(GameUID.self, forKey: .selectedUID)
@@ -257,6 +264,7 @@ extension PublicWidgetSnapshot {
         try c.encodeIfPresent(events, forKey: .events)
         try c.encodeIfPresent(checkIn, forKey: .checkIn)
         try c.encodeIfPresent(readsPausedSince, forKey: .readsPausedSince)
+        try c.encodeIfPresent(authenticatedUIDs, forKey: .authenticatedUIDs)
     }
 }
 
@@ -293,17 +301,20 @@ public struct PublicWidgetFacts: Hashable, Sendable {
     public var events: [PublicWidgetSnapshot.Event]?
     public var checkIn: PublicWidgetSnapshot.CheckInDay?
     public var readsPausedSince: Date?
+    var authenticatedUIDs: [GameUID]?
 
     init(doubleDrops: [PublicWidgetSnapshot.DoubleDrop]?, events: [PublicWidgetSnapshot.Event]?,
-         checkIn: PublicWidgetSnapshot.CheckInDay?, readsPausedSince: Date?) {
+         checkIn: PublicWidgetSnapshot.CheckInDay?, readsPausedSince: Date?, authenticatedUIDs: [GameUID]? = nil) {
         self.doubleDrops = doubleDrops
         self.events = events
         self.checkIn = checkIn
         self.readsPausedSince = readsPausedSince
+        self.authenticatedUIDs = authenticatedUIDs
     }
 
     /// `feed` is nil until the events feed has answered this launch; the store then keeps the events it had.
-    public init(feed: [GameEvent]?, checkIn: PublicWidgetSnapshot.CheckInDay?, gate: HoYoLABReadGate) {
+    public init(feed: [GameEvent]?, checkIn: PublicWidgetSnapshot.CheckInDay?, gate: HoYoLABReadGate,
+                authenticatedUIDs: [GameUID]? = nil) {
         doubleDrops = feed.map { events in
             events.compactMap { event in
                 guard case .doubleDrop(let kind) = event.kind else { return nil }
@@ -317,6 +328,7 @@ public struct PublicWidgetFacts: Hashable, Sendable {
             }
         }
         self.checkIn = checkIn
+        self.authenticatedUIDs = authenticatedUIDs
         readsPausedSince = if case .paused(_, let since) = gate { since } else { nil }
     }
 

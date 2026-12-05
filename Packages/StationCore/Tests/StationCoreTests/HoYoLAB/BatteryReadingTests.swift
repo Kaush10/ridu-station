@@ -77,4 +77,21 @@ struct BatteryReadingTests {
         let forecast = try JSONDecoder().decode(BatteryReading.self, from: Data(underCap.utf8))
         #expect(forecast.backupEstimate(at: later)?.gainedSinceCap == 184)
     }
+
+    @Test func backupUsesElapsedTimeAcrossTheFallClockChange() {
+        let read = HoYoLABFixtures.time("2026-11-01T01:00:00-04:00")
+        let full = HoYoLABFixtures.time("2026-11-01T01:06:00-04:00")
+        let reading = BatteryReading(current: 239, max: 240, fullAt: full, provenance: .live(readAt: read))
+        let repeatedHour = HoYoLABFixtures.time("2026-11-01T01:06:00-05:00")
+        let twoDaysLater = HoYoLABFixtures.time("2026-11-03T00:06:00-05:00")
+        let later = HoYoLABFixtures.time("2026-11-03T01:06:00-05:00")
+
+        #expect(reading.estimated(at: repeatedHour).current == 240)
+        #expect(reading.backupEstimate(at: repeatedHour)?.gainedSinceCap == 3)
+        #expect(reading.backupEstimate(at: twoDaysLater)?.gainedSinceCap == 160)
+        #expect(reading.backupEstimate(at: later)?.gainedSinceCap == 163)
+        #expect(reading.semantic(at: later) == .overdueRed)
+        #expect(ServerRegion.america.clock.nextDailyReset(after: repeatedHour)
+            == HoYoLABFixtures.time("2026-11-01T09:00:00Z"))
+    }
 }
