@@ -41,9 +41,12 @@ struct PullLuckTests {
     }
 
     @Test func aChannelWithoutAFiftyFiftyCountsEverySRank() throws {
-        let records = (1...80).map { index in
-            PullRecord(id: PullID(rawValue: UInt64(index)), channel: .bangboo, itemID: index == 60 ? 54_001 : 53_001,
-                       name: "Bangboo", kind: .bangboo, rarity: index == 60 ? .s : .a, time: Date(timeIntervalSince1970: 0))
+        let records = (1...80).map { (index: Int) -> PullRecord in
+            let isSRank = index == 60
+            let itemID = isSRank ? 54_001 : 53_001
+            let rarity: Rarity = isSRank ? .s : .a
+            return PullRecord(id: PullID(rawValue: UInt64(index)), channel: .bangboo, itemID: itemID,
+                              name: "Bangboo", kind: .bangboo, rarity: rarity, time: Date(timeIntervalSince1970: 0))
         }
         let luck = PullLuck(history: PullHistory(records: records), channel: .bangboo, standardPool: [54_001])
 
