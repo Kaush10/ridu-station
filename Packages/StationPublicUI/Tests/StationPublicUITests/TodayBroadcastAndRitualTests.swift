@@ -159,4 +159,21 @@ struct TodayCheckInWindowTests {
         let summary = TodayCheckInWindow(.init(signedToday: true, totalDays: 3, rewards: []), in: laggingCalendar)
         #expect(summary.summary == "3 signed in March")
     }
+
+    @Test func signedTodayMarksTodaysDayAsSignedAlongsideCompletedDays() async throws {
+        let station = try await openScene(.todayCheckIn)
+        guard case .checkIn(let unsigned) = TodayAccountCard(in: station.inputs) else {
+            Issue.record("Expected the check-in ritual for the no-pass fixture")
+            return
+        }
+        #expect(unsigned.days.map(\.isSigned) == [true, true, true, false, false, false, false])
+
+        await station.signCheckIn()
+        guard case .checkIn(let signed) = TodayAccountCard(in: station.inputs) else {
+            Issue.record("Expected the check-in ritual after signing")
+            return
+        }
+        #expect(signed.signedToday)
+        #expect(signed.days.map(\.isSigned) == [true, true, true, true, false, false, false])
+    }
 }

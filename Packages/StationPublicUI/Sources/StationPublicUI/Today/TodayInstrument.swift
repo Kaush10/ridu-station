@@ -79,8 +79,13 @@ private struct TodayBattery: View {
                             .animation(PublicMotion.unlessReduced(PublicMotion.number, reduceMotion), value: reading.value)
                         VStack(alignment: .leading, spacing: 1) {
                             Text("\(reading.runsReady) \(reading.runsReady == 1 ? "run" : "runs") ready")
-                                .publicText(PublicTextStyle(13, .semibold, tabular: true))
-                            Text("of \(BatteryChamberReading.capacity)").publicText(PublicType.unit)
+                                .publicText(PublicTextStyle(13, .semibold, tabular: true, maxScale: 1.25))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                            Text("of \(BatteryChamberReading.capacity)")
+                                .publicText(PublicTextStyle(13, color: PublicColor.muted, maxScale: 1.25))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -97,12 +102,17 @@ private struct TodayBattery: View {
                             TodayChargeTicker(next: next, full: full)
                         case .capped:
                             Text(TodayFormat.cappedDuration(instrument))
-                                .publicText(PublicTextStyle(15, .semibold, tabular: true))
+                                .publicText(PublicTextStyle(15, .semibold, tabular: true, maxScale: 1.25))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                                 .contentTransition(.numericText())
                         }
                     }
                     if case .charging(_, let full) = instrument.battery.state {
-                        Text("Full at \(TodayFormat().time(full))").publicText(PublicType.unit)
+                        Text("Full at \(TodayFormat().time(full))")
+                            .publicText(PublicTextStyle(13, color: PublicColor.muted, maxScale: 1.25))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                 }
                 .padding(.bottom, 6)
@@ -123,7 +133,9 @@ private struct TodayChargeTicker: View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             let text = TodayFormat.nextCharge(next: next, full: full, now: station.now())
             Text(text)
-                .publicText(PublicTextStyle(15, .semibold, tabular: true))
+                .publicText(PublicTextStyle(15, .semibold, tabular: true, maxScale: 1.25))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
                 .contentTransition(.numericText(countsDown: true))
                 .animation(PublicMotion.unlessReduced(PublicMotion.number, reduceMotion), value: text)
         }
