@@ -80,6 +80,24 @@ public struct HoYoLABCookieJar: Equatable, Sendable {
         return v2 || v1
     }
 
+    public func merging(cookieHeader: String) -> HoYoLABCookieJar {
+        let incoming = Self.allowlisted(cookieHeader)
+        guard !incoming.isEmpty else { return self }
+        if let incomingUID = incoming["ltuid_v2"] ?? incoming["ltuid"], incomingUID != accountID.rawValue {
+            return self
+        }
+        var merged = cookies
+        for (name, value) in incoming {
+            merged[name] = value
+        }
+        return HoYoLABCookieJar(accountID: accountID, cookies: merged)
+    }
+
+    private init(accountID: HoYoLABAccountID, cookies: [String: String]) {
+        self.accountID = accountID
+        self.cookies = cookies
+    }
+
     init?(storedForm: Data) {
         self.init(cookieHeader: String(decoding: storedForm, as: UTF8.self))
     }
