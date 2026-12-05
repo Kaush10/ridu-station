@@ -13,6 +13,9 @@ nonisolated public enum CodexKey {
 }
 
 nonisolated public struct PublicCompanionState: Equatable, Sendable {
+    public static let maxBossEntries = 48
+    public static let maxGearEntries = 64
+
     public var currentAssaultBrief: DeadlyAssaultCycleBrief?
     public var recentAssaultBriefs: [DeadlyAssaultCycleBrief] = []
     public var bossesByKey: [String: BossIntel] = [:]
@@ -26,7 +29,75 @@ nonisolated public struct PublicCompanionState: Equatable, Sendable {
     public var loadingDriveDiscKeys: Set<String> = []
     public var isOffline = false
 
+    private var bossOrder: [String] = []
+    private var bossAliases: [String: Set<String>] = [:]
+    private var wEngineOrder: [Int] = []
+    private var driveDiscOrder: [Int] = []
+
     public init() {}
+
+    public mutating func store(boss intel: BossIntel, lookupKey: String? = nil, maxEntries: Int = Self.maxBossEntries) {
+        let cap = max(1, maxEntries)
+        let canonical = CodexKey.normalize(intel.wikiTitle)
+        var keys: Set<String> = [canonical, CodexKey.normalize(intel.name)]
+        if let lookupKey, !lookupKey.isEmpty { keys.insert(lookupKey) }
+        for key in keys {
+            bossesByKey[key] = intel
+        }
+        bossAliases[canonical, default: []].formUnion(keys)
+        if let index = bossOrder.firstIndex(of: canonical) {
+            bossOrder.remove(at: index)
+        }
+        bossOrder.append(canonical)
+        while bossOrder.count > cap {
+            let evicted = bossOrder.removeFirst()
+            let aliases = bossAliases.removeValue(forKey: evicted) ?? [evicted]
+            let retainedAliases = Set(bossAliases.values.flatMap { $0 })
+            for alias in aliases where !retainedAliases.contains(alias) {
+                bossesByKey.removeValue(forKey: alias)
+            }
+        }
+    }
+
+    public mutating func store(wEngine entry: WEngineCodexEntry, maxEntries: Int = Self.maxGearEntries) {
+        let cap = max(1, maxEntries)
+        let normalizedName = CodexKey.normalize(entry.name)
+        wEnginesByID[entry.id] = entry
+        wEnginesByKey[normalizedName] = entry
+        if let index = wEngineOrder.firstIndex(of: entry.id) {
+            wEngineOrder.remove(at: index)
+        }
+        wEngineOrder.append(entry.id)
+        while wEngineOrder.count > cap {
+            let evictedID = wEngineOrder.removeFirst()
+            if let evicted = wEnginesByID.removeValue(forKey: evictedID) {
+                let evictedKey = CodexKey.normalize(evicted.name)
+                if wEnginesByKey[evictedKey]?.id == evictedID {
+                    wEnginesByKey.removeValue(forKey: evictedKey)
+                }
+            }
+        }
+    }
+
+    public mutating func store(driveDisc entry: DriveDiscCodexEntry, maxEntries: Int = Self.maxGearEntries) {
+        let cap = max(1, maxEntries)
+        let normalizedName = CodexKey.normalize(entry.name)
+        driveDiscsByID[entry.id] = entry
+        driveDiscsByKey[normalizedName] = entry
+        if let index = driveDiscOrder.firstIndex(of: entry.id) {
+            driveDiscOrder.remove(at: index)
+        }
+        driveDiscOrder.append(entry.id)
+        while driveDiscOrder.count > cap {
+            let evictedID = driveDiscOrder.removeFirst()
+            if let evicted = driveDiscsByID.removeValue(forKey: evictedID) {
+                let evictedKey = CodexKey.normalize(evicted.name)
+                if driveDiscsByKey[evictedKey]?.id == evictedID {
+                    driveDiscsByKey.removeValue(forKey: evictedKey)
+                }
+            }
+        }
+    }
 
     public func bossIntel(named name: String) -> BossIntel? {
         let key = CodexKey.normalize(name)
@@ -68,7 +139,43 @@ nonisolated public struct PublicCompanionState: Equatable, Sendable {
     }
 }
 
+private final class StationCompanionClients {
+    let assaultCycles: DeadlyAssaultCycleClient
+    let bossIntel: BossIntelClient
+    private let services: PublicServices
+    private var gearCodexEntry: (generatedAt: Date, client: GearCodexClient)?
+
+    init(services: PublicServices) {
+        self.services = services
+        assaultCycles = DeadlyAssaultCycleClient(session: services.session, apiURL: services.wikiAPIURL,
+                                                 cacheDirectory: services.companionCacheDirectory, now: services.now)
+        bossIntel = BossIntelClient(session: services.session, apiURL: services.wikiAPIURL,
+                                    cacheDirectory: services.companionCacheDirectory, now: services.now)
+    }
+
+    func gearCodex(for catalog: PublicCatalog) -> GearCodexClient {
+        if let existing = gearCodexEntry, existing.generatedAt == catalog.generatedAt {
+            return existing.client
+        }
+        let client = GearCodexClient(cacheDirectory: services.companionCacheDirectory, session: services.session,
+                                     apiURL: services.wikiAPIURL, catalog: catalog, now: services.now)
+        gearCodexEntry = (catalog.generatedAt, client)
+        return client
+    }
+}
+
+private let stationCompanionClients = NSMapTable<PublicStation, StationCompanionClients>.weakToStrongObjects()
+
 extension PublicStation {
+    private var companionClients: StationCompanionClients {
+        if let existing = stationCompanionClients.object(forKey: self) {
+            return existing
+        }
+        let created = StationCompanionClients(services: services)
+        stationCompanionClients.setObject(created, forKey: self)
+        return created
+    }
+
     public func loadAssaultBriefs() async {
         if let task = assaultBriefsTask {
             await task.value
@@ -91,13 +198,15 @@ extension PublicStation {
     }
 
     private func readAssaultBriefs(for region: ServerRegion, revision: UUID) async {
-        let client = DeadlyAssaultCycleClient(session: services.session, apiURL: services.wikiAPIURL,
-                                              cacheDirectory: services.companionCacheDirectory, now: services.now)
-        let now = services.now()
+        let client = companionClients.assaultCycles
+        let startedAt = services.now()
         do {
             let recent = try await client.recentCycles(limit: 4, on: region)
             guard !Task.isCancelled, regionRevision == revision, inputs.region == region else { return }
-            let current = recent.first { $0.startsAt <= now && now < $0.endsAt } ?? recent.first
+            if recent.contains(where: { ($0.savedAt ?? .distantPast) >= startedAt }) {
+                inputs.companion.isOffline = false
+            }
+            let current = recent.first { $0.startsAt <= startedAt && startedAt < $0.endsAt } ?? recent.first
             inputs.companion.recentAssaultBriefs = recent
             inputs.companion.currentAssaultBrief = current
             if let current {
@@ -119,13 +228,14 @@ extension PublicStation {
         guard !key.isEmpty, !inputs.companion.loadingBossKeys.contains(key) else { return }
         inputs.companion.loadingBossKeys.insert(key)
         defer { inputs.companion.loadingBossKeys.remove(key) }
-        let client = BossIntelClient(session: services.session, apiURL: services.wikiAPIURL,
-                                     cacheDirectory: services.companionCacheDirectory, now: services.now)
+        let client = companionClients.bossIntel
+        let startedAt = services.now()
         do {
             let intel = try await client.boss(named: name)
-            inputs.companion.bossesByKey[key] = intel
-            inputs.companion.bossesByKey[CodexKey.normalize(intel.name)] = intel
-            inputs.companion.bossesByKey[CodexKey.normalize(intel.wikiTitle)] = intel
+            inputs.companion.store(boss: intel, lookupKey: key)
+            if (intel.savedAt ?? .distantPast) >= startedAt {
+                inputs.companion.isOffline = false
+            }
         } catch {
             if Self.isNetworkOffline(error) {
                 inputs.companion.isOffline = true
@@ -138,8 +248,8 @@ extension PublicStation {
         guard !inputs.companion.loadingWEngineKeys.contains(key) else { return }
         inputs.companion.loadingWEngineKeys.insert(key)
         defer { inputs.companion.loadingWEngineKeys.remove(key) }
-        let client = GearCodexClient(cacheDirectory: services.companionCacheDirectory, session: services.session,
-                                     apiURL: services.wikiAPIURL, catalog: inputs.catalog, now: services.now)
+        let client = companionClients.gearCodex(for: inputs.catalog)
+        let startedAt = services.now()
         do {
             let entry: WEngineCodexEntry? = if let id {
                 try await client.wEngine(id: id)
@@ -147,8 +257,10 @@ extension PublicStation {
                 try await client.wEngine(named: name)
             }
             if let entry {
-                inputs.companion.wEnginesByID[entry.id] = entry
-                inputs.companion.wEnginesByKey[CodexKey.normalize(entry.name)] = entry
+                inputs.companion.store(wEngine: entry)
+                if (entry.savedAt ?? .distantPast) >= startedAt {
+                    inputs.companion.isOffline = false
+                }
             }
         } catch {
             if Self.isNetworkOffline(error) {
@@ -162,8 +274,8 @@ extension PublicStation {
         guard !inputs.companion.loadingDriveDiscKeys.contains(key) else { return }
         inputs.companion.loadingDriveDiscKeys.insert(key)
         defer { inputs.companion.loadingDriveDiscKeys.remove(key) }
-        let client = GearCodexClient(cacheDirectory: services.companionCacheDirectory, session: services.session,
-                                     apiURL: services.wikiAPIURL, catalog: inputs.catalog, now: services.now)
+        let client = companionClients.gearCodex(for: inputs.catalog)
+        let startedAt = services.now()
         do {
             let entry: DriveDiscCodexEntry? = if let id {
                 try await client.driveDiscSet(id: id)
@@ -171,8 +283,10 @@ extension PublicStation {
                 try await client.driveDiscSet(named: name)
             }
             if let entry {
-                inputs.companion.driveDiscsByID[entry.id] = entry
-                inputs.companion.driveDiscsByKey[CodexKey.normalize(entry.name)] = entry
+                inputs.companion.store(driveDisc: entry)
+                if (entry.savedAt ?? .distantPast) >= startedAt {
+                    inputs.companion.isOffline = false
+                }
             }
         } catch {
             if Self.isNetworkOffline(error) {
@@ -182,6 +296,17 @@ extension PublicStation {
     }
 
     private static func isNetworkOffline(_ error: any Error) -> Bool {
+        if let catalogError = error as? CatalogError {
+            switch catalogError {
+            case .offline:
+                return true
+            case .transport(let code):
+                return [.notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost,
+                        .cannotFindHost, .dataNotAllowed, .internationalRoamingOff].contains(code)
+            default:
+                return false
+            }
+        }
         if let urlError = error as? URLError {
             return [.notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost,
                     .cannotFindHost, .dataNotAllowed, .internationalRoamingOff].contains(urlError.code)
