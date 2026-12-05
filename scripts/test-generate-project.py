@@ -1,4 +1,6 @@
+import hashlib
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -7,20 +9,31 @@ import unittest
 from pathlib import Path
 
 
+def ident(key):
+    return hashlib.sha1(key.encode()).hexdigest()[:24].upper()
+
+
 class GenerateProjectTests(unittest.TestCase):
-    def test_check_detects_plist_drift_without_writing(self):
+    def generate_in_temp(self):
         generator = Path(__file__).with_name('generate-project.py')
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            scripts = root / 'scripts'
-            scripts.mkdir()
-            command = [sys.executable, str(shutil.copy(generator, scripts))]
-            subprocess.run(command, check=True, capture_output=True)
-            subprocess.run([*command, '--check'], check=True, capture_output=True)
+        directory = tempfile.TemporaryDirectory()
+        root = Path(directory.name)
+        scripts = root / 'scripts'
+        scripts.mkdir()
+        command = [sys.executable, str(shutil.copy(generator, scripts))]
+        subprocess.run(command, check=True, capture_output=True)
+        subprocess.run([*command, '--check'], check=True, capture_output=True)
+        return directory, root, command
+
+    def test_check_detects_plist_drift_without_writing(self):
+        directory, root, command = self.generate_in_temp()
+        with directory:
+            for relative in ('Apps/RiduStation/Info.plist', 'Extensions/RiduStationWidgets/Info.plist'):
+                plist = plistlib.loads((root / relative).read_bytes())
+                self.assertIs(plist['ITSAppUsesNonExemptEncryption'], False, relative)
 
             path = root / 'Apps/RiduStation/Info.plist'
             plist = plistlib.loads(path.read_bytes())
-            self.assertIs(plist['ITSAppUsesNonExemptEncryption'], False)
             plist['ITSAppUsesNonExemptEncryption'] = True
             modified = plistlib.dumps(plist)
             path.write_bytes(modified)
@@ -29,6 +42,54 @@ class GenerateProjectTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1, f'Edited plist accepted: {result.stdout}')
             self.assertIn('Apps/RiduStation/Info.plist', result.stderr)
             self.assertEqual(path.read_bytes(), modified)
+
+    def test_privacy_manifests_generated_wired_and_checked(self):
+        directory, root, command = self.generate_in_temp()
+        with directory:
+            expected_types = [
+                {
+                    'NSPrivacyAccessedAPIType': 'NSPrivacyAccessedAPICategoryUserDefaults',
+                    'NSPrivacyAccessedAPITypeReasons': ['CA92.1', '1C8F.1'],
+                },
+                {
+                    'NSPrivacyAccessedAPIType': 'NSPrivacyAccessedAPICategoryFileTimestamp',
+                    'NSPrivacyAccessedAPITypeReasons': ['C617.1'],
+                },
+            ]
+            manifests = (
+                ('RiduStation', 'Apps/RiduStation/PrivacyInfo.xcprivacy'),
+                ('RiduStationWidgets', 'Extensions/RiduStationWidgets/PrivacyInfo.xcprivacy'),
+            )
+            pbxproj = (root / 'RiduStation.xcodeproj/project.pbxproj').read_text()
+
+            for target, relative in manifests:
+                manifest = plistlib.loads((root / relative).read_bytes())
+                self.assertIs(manifest['NSPrivacyTracking'], False, relative)
+                self.assertEqual(manifest['NSPrivacyTrackingDomains'], [], relative)
+                self.assertEqual(manifest['NSPrivacyCollectedDataTypes'], [], relative)
+                self.assertEqual(manifest['NSPrivacyAccessedAPITypes'], expected_types, relative)
+
+                ref_id = ident(relative)
+                build_id = ident(relative + '-build')
+                phase_id = ident(target + '-resources')
+                self.assertRegex(
+                    pbxproj,
+                    rf'{ref_id} = \{{ isa = PBXFileReference; lastKnownFileType = text\.xml; path = {re.escape(relative)};',
+                )
+                self.assertRegex(pbxproj, rf'{build_id} = \{{ isa = PBXBuildFile; fileRef = {ref_id}; \}};')
+                self.assertRegex(
+                    pbxproj,
+                    rf'{phase_id} = \{{ isa = PBXResourcesBuildPhase;[^}}]*files = \([^)]*{build_id}[^)]*\);',
+                )
+
+            widget_privacy = root / 'Extensions/RiduStationWidgets/PrivacyInfo.xcprivacy'
+            modified = plistlib.dumps({'NSPrivacyTracking': True})
+            widget_privacy.write_bytes(modified)
+
+            result = subprocess.run([*command, '--check'], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1, f'Edited privacy manifest accepted: {result.stdout}')
+            self.assertIn('Extensions/RiduStationWidgets/PrivacyInfo.xcprivacy', result.stderr)
+            self.assertEqual(widget_privacy.read_bytes(), modified)
 
 
 if __name__ == '__main__':
