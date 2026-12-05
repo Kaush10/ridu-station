@@ -21,10 +21,15 @@ struct PullsForecast {
         let horizon = max(context.today, planner.horizon ?? versionEndDay ?? fallback)
         let until = clock.start(of: horizon.adding(days: 1)).addingTimeInterval(-1)
         let endgame = context.catalog.endgame
+        let lastShiyuOpens = endgame.shiyuWindows.map(\.opens).filter { $0 <= context.now }.max()
+            ?? endgame.shiyuWindow(at: context.now, on: context.inputs.region).opens
+        let lastAssaultOpens = endgame.assaultLineups.map(\.opens).filter { $0 <= context.now }.max()
+            ?? context.inputs.activeAssaultBrief?.startsAt
+            ?? context.inputs.companion.recentAssaultBriefs.map(\.startsAt).filter { $0 <= context.now }.max()
         let schedule = PatchIncomeCalculator.Schedule(
             at: context.now, endgame: endgame,
-            lastShiyuOpens: endgame.shiyuWindows.map(\.opens).filter { $0 <= context.now }.max(),
-            lastAssaultOpens: endgame.assaultLineups.map(\.opens).filter { $0 <= context.now }.max(),
+            lastShiyuOpens: lastShiyuOpens,
+            lastAssaultOpens: lastAssaultOpens,
             banners: context.schedule)
         let calculator = PatchIncomeCalculator(region: context.inputs.region)
         let claimed = Self.alreadyInWallet(context)

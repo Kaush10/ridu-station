@@ -136,7 +136,7 @@ public final class PublicStation {
     }
 
     public func setClaimed(_ claimed: Bool, eventID: String) async {
-        guard let uid = inputs.uid else { return }
+        let uid = inputs.uid
         await write { $0.claims.setClaimed(claimed, eventID: eventID, for: uid) }
     }
 

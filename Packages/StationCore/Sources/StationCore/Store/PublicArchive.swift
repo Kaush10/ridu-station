@@ -65,6 +65,12 @@ public struct PublicArchive: Hashable, Sendable {
         roster.recordBuildsRead(for: uid, at: readAt)
     }
 
+    /// Moves local guest Pulls planner and Event claims into `uid` without overwriting existing UID data.
+    public mutating func absorbGuestScratchpad(into uid: GameUID) {
+        plans.absorbGuest(into: uid)
+        claims.absorbGuest(into: uid)
+    }
+
     public func merging(_ other: PublicArchive) -> PublicArchive {
         var merged = PublicArchive()
         merged.profiles = profiles.merging(other.profiles)

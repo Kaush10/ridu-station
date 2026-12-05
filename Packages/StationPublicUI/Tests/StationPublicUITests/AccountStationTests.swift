@@ -200,6 +200,28 @@ struct AccountStationTests {
         #expect(station.services.loadNotify() == settings)
     }
 
+    @Test func guestNotificationsScheduleEndgameClosingAndDoubleDropsWithoutAnAccount() async throws {
+        var inputs = try await openScene(.todayColdStart).inputs
+        inputs.catalog = try PublicCatalog(generatedAt: inputs.catalog.generatedAt, agents: inputs.catalog.agents,
+                                           wEngines: inputs.catalog.wEngines, bangboos: inputs.catalog.bangboos,
+                                           discSets: inputs.catalog.discSets, coming: inputs.catalog.coming,
+                                           codes: inputs.catalog.codes, endgame: .none)
+        inputs.notify = PublicNotifySettings(batteryBeforeCap: true, endgameClosing: true, doubleDrops: true)
+
+        let requests = PublicNotifyPlan.requests(inputs)
+        #expect(requests.map(\.title) == ["Shiyu Defense closes in 24 h", "2× Combat Simulation"])
+        #expect(requests.map(\.fireAt) == [america(12, 10, 3, 59, 59), america(12, 14, 4, 0)])
+        #expect(requests[0].body == "Resets Fri 4:00 AM.")
+
+        inputs.now = america(12, 3, 9, 41)
+        let withAssault = PublicNotifyPlan.requests(inputs)
+        #expect(withAssault.map(\.title) == [
+            "Deadly Assault closes in 24 h", "Shiyu Defense closes in 24 h", "2× Combat Simulation",
+        ])
+        #expect(withAssault[0].fireAt == america(12, 4, 4, 0))
+        #expect(withAssault[0].body == "Closes Sat 4:00 AM.")
+    }
+
     @Test func aRefusedPermissionTurnsTheAlertsBackOff() async throws {
         let base = try PublicFixture.services(for: .accountColdStart)
         let notifier = FixtureNotifier(answer: .denied)

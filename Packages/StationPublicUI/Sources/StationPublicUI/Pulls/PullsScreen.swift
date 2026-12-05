@@ -38,8 +38,8 @@ struct PullsScreen: View {
 
     private var inputs: PublicInputs {
         var inputs = station.inputs
-        if let sliderHorizon, let uid = inputs.uid {
-            inputs.archive.plans.update(for: uid) { $0.horizon = sliderHorizon }
+        if let sliderHorizon {
+            inputs.archive.plans.update(for: inputs.uid) { $0.horizon = sliderHorizon }
         }
         return inputs
     }

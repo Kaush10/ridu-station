@@ -88,9 +88,20 @@ enum PublicNotifyPlan {
                 let at = deadline.closes.addingTimeInterval(-endgameLead)
                 guard at > inputs.now else { continue }
                 let name = TodayFormat.endgameName(deadline)
+                let body: String
+                if deadline.isTracked {
+                    body = TodayFormat.endgameDetail(deadline) + " so far."
+                } else {
+                    let verb = switch deadline.mode {
+                    case .deadlyAssault: "Closes"
+                    case .shiyuDefense: "Resets"
+                    }
+                    let rounded = Date(timeIntervalSinceReferenceDate: (deadline.closes.timeIntervalSinceReferenceDate / 60).rounded(.up) * 60)
+                    body = "\(verb) \(format.weekdayTime(rounded))."
+                }
                 requests.append(PublicNotification(id: PublicNotification.prefix + "endgame." + name,
                                                    title: "\(name) closes in 24 h",
-                                                   body: TodayFormat.endgameDetail(deadline) + " so far.",
+                                                   body: body,
                                                    fireAt: at))
             }
         }

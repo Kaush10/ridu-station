@@ -29,7 +29,6 @@ struct TodayActiveNow: View {
     private var trailing: Text? {
         let active = board.activeNow
         guard active.claimable > 0 else { return nil }
-        if station.inputs.uid == nil { return Text("\(active.claimable) events") }
         return active.allClaimed ? Text("All claimed") : Text("\(active.toClaim) to claim")
     }
 }
@@ -46,7 +45,6 @@ private struct TodayRail: View {
                     TodayEventCard(event: event, now: station.inputs.now) {
                         navigation.present(.event(event.id), on: .today)
                     } tick: {
-                        guard station.inputs.uid != nil else { return navigation.present(.account, on: .today) }
                         Task { await station.setClaimed(!event.isClaimed, eventID: event.id) }
                     }
                 }
@@ -151,28 +149,36 @@ private struct TodayCodesSlab: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    PublicFigure("\(card.count)", style: TodayDoubleDropCard.figure)
-                    Text(card.count == 1 ? " new code" : " new codes").publicText(PublicType.rowTitle).lineLimit(1)
-                }
-                .accessibilityElement(children: .combine)
-                if card.polychromes > 0 {
-                    HStack(spacing: 6) {
-                        PolychromeGlyph()
-                            .frame(width: 18, height: 18)
-                            .frame(width: 22, height: 22)
-                            .background(PublicColor.artGround, in: .rect(cornerRadius: 6))
-                            .crtGlass(radius: 6, depth: .strip)
-                        Text("\(TodayFormat.number(card.polychromes)) Polychromes")
-                            .publicText(PublicTextStyle(13, tabular: true, color: PublicColor.detail))
+            Button {
+                navigation.present(.codes, on: .today)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        PublicFigure("\(card.count)", style: TodayDoubleDropCard.figure)
+                        Text(card.count == 1 ? " new code" : " new codes").publicText(PublicType.rowTitle).lineLimit(1)
                     }
-                    .padding(.top, 2)
+                    .accessibilityElement(children: .combine)
+                    if card.polychromes > 0 {
+                        HStack(spacing: 6) {
+                            PolychromeGlyph()
+                                .frame(width: 18, height: 18)
+                                .frame(width: 22, height: 22)
+                                .background(PublicColor.artGround, in: .rect(cornerRadius: 6))
+                                .crtGlass(radius: 6, depth: .strip)
+                            Text("\(TodayFormat.number(card.polychromes)) Polychromes")
+                                .publicText(PublicTextStyle(13, tabular: true, color: PublicColor.detail))
+                        }
+                        .padding(.top, 2)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             Spacer(minLength: 12)
             key
                 .frame(maxWidth: .infinity)
@@ -196,6 +202,25 @@ private struct TodayCodesSlab: View {
         switch card.key {
         case .redeem:
             LitKey("Redeem", compact: true, fillsWidth: true, action: redeem).transition(.opacity)
+        case .copy:
+            if let only = card.codes.first, card.codes.count == 1 {
+                LitKey(copied ? "Copied" : "Copy code", compact: true, fillsWidth: true) {
+                    EventsPasteboard.copy(only)
+                    copied = true
+                }
+                .sensoryFeedback(PublicHaptics.glassKey, trigger: copied) { _, now in now }
+                .task(id: copied) {
+                    guard copied else { return }
+                    try? await Task.sleep(for: .seconds(1.5))
+                    copied = false
+                }
+                .transition(.opacity)
+            } else {
+                LitKey("Copy codes", compact: true, fillsWidth: true) {
+                    navigation.present(.codes, on: .today)
+                }
+                .transition(.opacity)
+            }
         case .retry:
             LitKey("Try again", compact: true, fillsWidth: true, action: redeem).transition(.opacity)
         case .signIn:
@@ -229,7 +254,7 @@ private struct TodayCodesSlab: View {
     }
 
     private func redeem() {
-        guard station.inputs.account.isLinked else { return navigation.present(.account, on: .today) }
+        guard station.inputs.account.isLinked else { return navigation.present(.codes, on: .today) }
         let codes = card.sendable
         Task {
             for code in codes {

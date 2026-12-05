@@ -123,7 +123,12 @@ struct PullsImportBoard: Hashable, Sendable {
             columns = columnsOf(summary.history)
             change = Self.change(summary, inputs: inputs, format: format, pool: pool)
             key = .add("Add \(PullsFormat.number(summary.newRecords.count)) to my archive")
-            footnote = "Sets pity and the guarantee. Your wallet stays as you set it. The link is read once and never saved."
+            if inputs.uid == nil, let uid = summary.uid {
+                footnote = "Creates a profile for UID \(uid.rawValue) and sets pity and the guarantee. "
+                    + "Your wallet stays as you set it. The link is read once and never saved."
+            } else {
+                footnote = "Sets pity and the guarantee. Your wallet stays as you set it. The link is read once and never saved."
+            }
         case .nothingNew(_, let summary?):
             lamp = .green
             title = "Read \(PullsFormat.number(summary.progress.read)) pulls"

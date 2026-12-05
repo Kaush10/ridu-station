@@ -128,7 +128,8 @@ public struct AccountBoard: Hashable, Sendable {
         isOffline = inputs.isOffline
         let role = inputs.account.role
         header = role.map {
-            Header(title: "Inter-Knot Lv \($0.level)", uidLine: EventsFormat.uidLine($0.uid, region: $0.region),
+            Header(title: $0.level > 0 ? "Inter-Knot Lv \($0.level)" : $0.nickname,
+                   uidLine: EventsFormat.uidLine($0.uid, region: $0.region),
                    monogram: String($0.nickname.prefix(1)).uppercased())
         }
         wells = inputs.stats.map {

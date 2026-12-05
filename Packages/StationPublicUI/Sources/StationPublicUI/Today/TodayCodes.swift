@@ -4,6 +4,7 @@ import StationCore
 nonisolated struct TodayCodesCard: Hashable {
     enum Key: Hashable {
         case redeem
+        case copy
         case redeeming
         case wait(until: Date)
         case retry
@@ -20,6 +21,7 @@ nonisolated struct TodayCodesCard: Hashable {
     let key: Key
     let outcome: Outcome
     let sendable: [CodeRedemption.Code]
+    let codes: [String]
 
     init?(_ codes: EventsBoard.Codes) {
         let redemptions = codes.new.compactMap { code -> (CodeRedemption.Code, CodeRedemption)? in
@@ -33,6 +35,7 @@ nonisolated struct TodayCodesCard: Hashable {
         polychromes = codes.newPolychromes
         let phases = redemptions.map(\.1.phase)
         sendable = redemptions.filter(\.1.canSend).map(\.0)
+        self.codes = redemptions.map(\.0.rawValue)
 
         let waits = phases.compactMap { phase -> Date? in
             if case .rateLimited(let until) = phase { until } else { nil }
@@ -45,6 +48,8 @@ nonisolated struct TodayCodesCard: Hashable {
             key = .redeeming
         } else if phases.contains(.sessionExpired) {
             key = .signIn
+        } else if !codes.canRedeem {
+            key = .copy
         } else if !sendable.isEmpty {
             key = failed ? .retry : .redeem
         } else if let until = waits.max() {

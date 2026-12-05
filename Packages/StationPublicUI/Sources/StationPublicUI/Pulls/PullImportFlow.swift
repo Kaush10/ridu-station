@@ -51,7 +51,10 @@ nonisolated enum PullImportFlow: Hashable, Sendable {
             case .failed(.emptyHistory): return .nothingNew(link: link, summary: nil)
             case .failed(let error): return .failed(link: link, error: error)
             case .completed(let summary):
-                if let uid = summary.uid, uid != selected { return .otherUID(link: link, summary: summary) }
+                if let uid = summary.uid, let selected, uid != selected { return .otherUID(link: link, summary: summary) }
+                if selected == nil, summary.uid == nil, !summary.newRecords.isEmpty {
+                    return .failed(link: link, error: .unexpectedResponse(retcode: nil))
+                }
                 return summary.newRecords.isEmpty ? .nothingNew(link: link, summary: summary)
                     : .preview(link: link, summary: summary)
             }

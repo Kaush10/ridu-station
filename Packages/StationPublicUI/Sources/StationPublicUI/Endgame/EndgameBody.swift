@@ -12,8 +12,8 @@ struct EndgameBody: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 30) {
-            EndgameShiyuSection(panel: board.shiyu, now: board.now, format: format)
-            EndgameAssaultSection(panel: board.assault, now: board.now, format: format,
+            EndgameShiyuSection(panel: board.shiyu, now: board.now, format: format, isLinked: board.isLinked)
+            EndgameAssaultSection(panel: board.assault, now: board.now, format: format, isLinked: board.isLinked,
                                   hasSelectableBuffs: hasSelectableBuffs, present: present,
                                   presentCodex: presentCodex)
             if board.isLinked {
@@ -37,6 +37,7 @@ private struct EndgameShiyuSection: View {
     let panel: EndgameBoard.ShiyuPanel
     let now: Date
     let format: EndgameFormat
+    let isLinked: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -50,7 +51,7 @@ private struct EndgameShiyuSection: View {
             switch panel {
             case .live(let live): EndgameShiyuCard(live: live, now: now, format: format)
             case .resets(_, let closes): EndgameShiyuResets(closes: closes, now: now, format: format)
-            case .unknown: EndgameNotRead()
+            case .unknown: EndgameNotRead(isLinked: isLinked)
             }
         }
     }
@@ -313,10 +314,14 @@ struct EndgameCountdown: View {
 }
 
 private struct EndgameNotRead: View {
+    let isLinked: Bool
+
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Not read yet").publicText(EndgameStyle.rowTitle)
-            Text("Scores arrive with the next HoYoLAB read.").publicText(EndgameStyle.detail)
+            Text(isLinked ? "Not read yet" : "Lineup unavailable").publicText(EndgameStyle.rowTitle)
+            Text(isLinked ? "Scores arrive with the next HoYoLAB read."
+                 : "Connect to load the current rotation, or link HoYoLAB.")
+                .publicText(EndgameStyle.detail)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -328,6 +333,7 @@ private struct EndgameAssaultSection: View {
     let panel: EndgameBoard.AssaultPanel
     let now: Date
     let format: EndgameFormat
+    let isLinked: Bool
     let hasSelectableBuffs: Bool
     let present: (PublicSheetRoute) -> Void
     let presentCodex: (CodexSheetRoute) -> Void
@@ -376,7 +382,7 @@ private struct EndgameAssaultSection: View {
                                         openBuffs: { presentCodex(.stageBuffs(cycleId: nil)) })
                 }
             case .unknown:
-                EndgameNotRead()
+                EndgameNotRead(isLinked: isLinked)
             }
         }
     }
@@ -485,6 +491,8 @@ struct EndgameBossCardView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     if isLinked {
                         Text("Not attempted").publicText(EndgameStyle.notAttempted)
+                    } else if let specialty = boss.suggestedSpecialty {
+                        Text("\(specialty.rawValue) suggested").publicText(EndgameStyle.muted)
                     }
                     if isLinked, let fits = boss.fits, fits > 0 {
                         Button(action: openFits) {

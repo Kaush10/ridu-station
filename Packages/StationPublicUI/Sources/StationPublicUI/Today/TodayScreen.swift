@@ -5,6 +5,7 @@ import SwiftUI
 struct TodayScreen: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
+    @State private var redeemQueue = EventsRedeemQueue()
 
     var body: some View {
         let board = TodayBoard(station.inputs)
@@ -28,11 +29,13 @@ struct TodayScreen: View {
             switch route {
             case .day(let day): TodayDaySheet(day: day)
             case .event(let query): TodayEventSheet(query: query)
-            case .codes, .account, .accountPage, .cycle, .season, .teams, .share, .build, .buildHistory, .compare, .bangboo,
+            case .codes: EventsCodesSheet()
+            case .account, .accountPage, .cycle, .season, .teams, .share, .build, .buildHistory, .compare, .bangboo,
                  .discDomains, .shareBuild, .pulls:
                 EmptyView()
             }
         }
+        .environment(redeemQueue)
     }
 
     private var openDay: String? {

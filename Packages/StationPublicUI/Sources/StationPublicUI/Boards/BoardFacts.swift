@@ -50,10 +50,19 @@ public struct PublicEndgameDeadline: Hashable, Sendable {
     public let opens: Date
     public let closes: Date
     public let isComplete: Bool
+    public let isTracked: Bool
+
+    public init(mode: Mode, opens: Date, closes: Date, isComplete: Bool, isTracked: Bool = true) {
+        self.mode = mode
+        self.opens = opens
+        self.closes = closes
+        self.isComplete = isComplete
+        self.isTracked = isTracked
+    }
 }
 
 extension PublicInputs {
-    var claimedIDs: Set<String> { uid.map { archive.claims.claimedEventIDs(of: $0) } ?? [] }
+    var claimedIDs: Set<String> { archive.claims.claimedEventIDs(of: uid) }
 
     var feedEvents: [GameEvent] { events?.content.events ?? [] }
 
@@ -84,18 +93,47 @@ extension PublicInputs {
             .sorted { ($0.expires ?? .distantFuture, $0.code) < ($1.expires ?? .distantFuture, $1.code) }
     }
 
+    var activeAssaultBrief: DeadlyAssaultCycleBrief? {
+        let candidates = [companion.currentAssaultBrief].compactMap { $0 } + companion.recentAssaultBriefs
+        return candidates.first { $0.startsAt <= now && now < $0.endsAt && !$0.stages.isEmpty }
+    }
+
+    var nextAssaultBrief: DeadlyAssaultCycleBrief? {
+        let candidates = [companion.currentAssaultBrief].compactMap { $0 } + companion.recentAssaultBriefs
+        return candidates.filter { $0.startsAt > now && !$0.stages.isEmpty }.min { $0.startsAt < $1.startsAt }
+    }
+
     var openEndgame: [PublicEndgameDeadline] {
-        guard let uid else { return [] }
-        let assault = archive.endgame.assaultCycles(of: uid).map(\.cycle)
-            .filter { $0.opens <= now && now < $0.closes }
-            .map { PublicEndgameDeadline(mode: .deadlyAssault(stars: $0.stars, score: $0.score), opens: $0.opens,
-                                         closes: $0.closes, isComplete: $0.stars >= AssaultCycle.maxStars) }
-        let shiyu = archive.endgame.shiyuCycles(of: uid).map(\.cycle)
-            .filter { $0.opens <= now && now < $0.closes }
-            .map { cycle in
-                PublicEndgameDeadline(mode: .shiyuDefense(cycle.outcome), opens: cycle.opens, closes: cycle.closes,
-                                      isComplete: cycle.outcome.rating == .sPlus)
+        var assault: [PublicEndgameDeadline] = uid.map { uid in
+            archive.endgame.assaultCycles(of: uid).map(\.cycle)
+                .filter { $0.opens <= now && now < $0.closes }
+                .map { PublicEndgameDeadline(mode: .deadlyAssault(stars: $0.stars, score: $0.score), opens: $0.opens,
+                                             closes: $0.closes, isComplete: $0.stars >= AssaultCycle.maxStars) }
+        } ?? []
+        var shiyu: [PublicEndgameDeadline] = uid.map { uid in
+            archive.endgame.shiyuCycles(of: uid).map(\.cycle)
+                .filter { $0.opens <= now && now < $0.closes }
+                .map { cycle in
+                    PublicEndgameDeadline(mode: .shiyuDefense(cycle.outcome), opens: cycle.opens, closes: cycle.closes,
+                                          isComplete: cycle.outcome.rating == .sPlus)
+                }
+        } ?? []
+        if !account.isLinked {
+            if assault.isEmpty {
+                if let brief = activeAssaultBrief {
+                    assault = [PublicEndgameDeadline(mode: .deadlyAssault(stars: 0, score: 0), opens: brief.startsAt,
+                                                     closes: brief.endsAt, isComplete: false, isTracked: false)]
+                } else if let lineup = catalog.endgame.assaultLineups.first(where: { $0.opens <= now && now < $0.closes }) {
+                    assault = [PublicEndgameDeadline(mode: .deadlyAssault(stars: 0, score: 0), opens: lineup.opens,
+                                                     closes: lineup.closes, isComplete: false, isTracked: false)]
+                }
             }
+            if shiyu.isEmpty {
+                let window = catalog.endgame.shiyuWindow(at: now, on: region)
+                shiyu = [PublicEndgameDeadline(mode: .shiyuDefense(.notAttempted), opens: window.opens,
+                                               closes: window.closes, isComplete: false, isTracked: false)]
+            }
+        }
         return (assault + shiyu).sorted { $0.closes < $1.closes }
     }
 

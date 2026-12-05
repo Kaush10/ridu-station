@@ -178,4 +178,32 @@ struct StationPublicStoreTests {
         #expect(StationPublicStore.location(appGroupIdentifier: nil) { _ in container } == unsigned)
         #expect(StationPublicStore.location(appGroupIdentifier: "") { _ in container } == unsigned)
     }
+
+    @Test func guestScratchpadPersistsAcrossReopenAndHandsOffToFirstProfileWithoutOverwriting() async throws {
+        let folder = TemporaryFolder()
+        let store = try StationPublicStore(folder: folder.url, now: now)
+        let wallet = try #require(PullWallet(polychromes: 4_800, encryptedMasterTapes: 5))
+        let eventID = "Special Visitor@2026-12-02T11:00:00"
+        try await store.update { archive in
+            archive.plans.update(for: nil) {
+                $0.setWallet(wallet, at: StoreFixtures.now)
+                $0.income = .interKnotPass
+            }
+            archive.claims.setClaimed(true, eventID: eventID, for: nil)
+        }
+
+        let reopened = try StationPublicStore(folder: folder.url, now: now)
+        #expect(await reopened.archive.plans.planner(of: nil).wallet?.limitedPulls == 35)
+        #expect(await reopened.archive.claims.claimedEventIDs(of: nil) == [eventID])
+
+        try await reopened.update { archive in
+            archive.profiles.upsert(StoreFixtures.role, linkedAccount: nil)
+        }
+        let handoff = await reopened.archive
+        #expect(handoff.plans.planner(of: StoreFixtures.uid).wallet?.limitedPulls == 35)
+        #expect(handoff.plans.planner(of: StoreFixtures.uid).income == .interKnotPass)
+        #expect(handoff.plans.planner(of: nil) == PullPlanner())
+        #expect(handoff.claims.claimedEventIDs(of: StoreFixtures.uid) == [eventID])
+        #expect(handoff.claims.claimedEventIDs(of: nil).isEmpty)
+    }
 }

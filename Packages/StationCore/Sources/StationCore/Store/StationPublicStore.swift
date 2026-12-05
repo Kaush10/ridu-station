@@ -98,6 +98,9 @@ public actor StationPublicStore {
         } catch {
             throw .rejected(error)
         }
+        if archive.profiles.selectedUID == nil, let firstUID = next.profiles.selectedUID {
+            next.absorbGuestScratchpad(into: firstUID)
+        }
         guard next != archive else { return }
         let data: Data
         do {

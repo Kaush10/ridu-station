@@ -33,6 +33,16 @@ struct LiveActivityTests {
         #expect(PublicLiveActivityPlan.due(after, at: now).map(\.content.kind) == [.doubleDrop])
     }
 
+    @Test func guestSnapshotSchedulesActiveDoubleDropLiveActivityWithoutASelectedProfile() async throws {
+        let snapshot = try await fixtureSnapshot(.todayColdStart)
+        #expect(snapshot.selected == nil)
+
+        let due = PublicLiveActivityPlan.due(snapshot, at: america(12, 4, 9, 41))
+        #expect(due.map(\.content.kind) == [.doubleDrop])
+        #expect(due.first?.content == .doubleDrop(.init(kind: .areaPatrol, starts: america(12, 1, 4, 0),
+                                                        ends: america(12, 8, 3, 59, 59), days: 7, elapsedDays: 3)))
+    }
+
     @Test func eachActivityCarriesItsClockAndGoesStaleWhenItRunsOut() async throws {
         let due = PublicLiveActivityPlan.due(try await fixtureSnapshot(.today), at: america(12, 4, 12, 53))
 

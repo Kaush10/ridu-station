@@ -5,7 +5,6 @@ import SwiftUI
 struct TodayEventSheet: View {
     let query: String?
     @Environment(PublicStation.self) private var station
-    @Environment(PublicNavigation.self) private var navigation
 
     var body: some View {
         let inputs = station.inputs
@@ -39,7 +38,6 @@ struct TodayEventSheet: View {
         }
         if event.isClaimable {
             Button {
-                guard station.inputs.uid != nil else { return navigation.present(.account, on: .today) }
                 Task { await station.setClaimed(!event.isClaimed, eventID: event.id) }
             } label: {
                 if event.isClaimed {

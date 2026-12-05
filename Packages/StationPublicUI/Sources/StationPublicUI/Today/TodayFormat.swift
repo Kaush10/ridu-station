@@ -175,14 +175,8 @@ struct TodayFormat {
 
     private static func closingSoon(in inputs: PublicInputs) -> Bool {
         if !inputs.endgameClosingSoon.isEmpty || inputs.activeClaimable.contains(where: \.isUrgent) { return true }
-        let now = inputs.now
-        let edge = now.addingTimeInterval(urgentWindow)
-        if inputs.activeDoubleDrops.contains(where: { $0.window.interval(on: inputs.region).end <= edge }) { return true }
-
-        guard !inputs.account.isLinked, inputs.openEndgame.isEmpty else { return false }
-        let catalog = inputs.catalog.endgame
-        return catalog.assaultLineups.contains { $0.opens <= now && now < $0.closes && $0.closes <= edge }
-            || catalog.shiyuWindows.contains { $0.opens <= now && now < $0.closes && $0.closes <= edge }
+        let edge = inputs.now.addingTimeInterval(urgentWindow)
+        return inputs.activeDoubleDrops.contains { $0.window.interval(on: inputs.region).end <= edge }
     }
 
     static func readout(_ readout: TodayBoard.Readout) -> String {

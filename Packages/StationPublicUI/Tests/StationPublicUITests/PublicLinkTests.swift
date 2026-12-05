@@ -16,6 +16,7 @@ struct PublicLinkTests {
         #expect(PublicLink(path: "events?detent=expanded&sheet=event&event=Lost+in+a+Theatrical+Dream")
             == PublicLink(root: .events, detent: .expanded, sheet: .event("Lost in a Theatrical Dream")))
         #expect(PublicLink(path: "events?sheet=codes") == PublicLink(root: .events, sheet: .codes))
+        #expect(PublicLink(path: "today?sheet=codes") == PublicLink(root: .today, sheet: .codes))
         #expect(PublicLink(path: "agents?sheet=account") == PublicLink(root: .agents, sheet: .account))
         #expect(PublicLink(path: "endgame?detent=medium&sheet=cycle&cycle=assault-1023")
             == PublicLink(root: .endgame, detent: .medium, sheet: .cycle(EndgameCycleRef(.assault, 1023))))
@@ -121,7 +122,7 @@ struct PublicLinkTests {
     }
 
     @Test func sheetsOnlyOpenOnTheirRoot() {
-        #expect(PublicLink(path: "today?sheet=codes") == nil)
+        #expect(PublicLink(path: "endgame?sheet=codes") == nil)
         #expect(PublicLink(path: "events?sheet=day") == nil)
         #expect(PublicLink(path: "endgame?sheet=event") == nil)
         #expect(PublicLink(path: "today?sheet=season") == nil)

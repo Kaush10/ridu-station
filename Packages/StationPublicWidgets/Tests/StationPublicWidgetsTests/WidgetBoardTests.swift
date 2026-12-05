@@ -108,6 +108,8 @@ struct WidgetBoardTests {
             if case .doubleDrop = $0.kind { false } else { $0.window.status(at: face.date, on: .america) == .active }
         })
         #expect(face.activity == nil)
+        #expect(face.endgame.shiyu == .init(mode: .shiyuDefense(rating: nil), closes: america(12, 11, 3, 59, 59),
+                                            isComplete: false))
     }
 
     @Test func aProfileWithNoProxyLinkedYetShowsTheUnlinkedFace() async throws {
@@ -117,5 +119,9 @@ struct WidgetBoardTests {
         #expect(snapshot.profiles.isEmpty)
         #expect(face.battery.reading == .unlinked)
         #expect(face.events.toClaim == nil)
+        #expect(face.endgame.assault == .init(mode: .deadlyAssault(stars: nil, maxStars: 9, score: nil),
+                                              closes: america(12, 5, 4, 0), isComplete: false))
+        #expect(face.endgame.shiyu == .init(mode: .shiyuDefense(rating: nil), closes: america(12, 11, 3, 59, 59),
+                                            isComplete: false))
     }
 }

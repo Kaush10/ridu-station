@@ -10,8 +10,11 @@ extension PublicStation {
                                                 signed: checkIn.signedToday)
             }
         }
+        let assaultWindow = inputs.activeAssaultBrief.map {
+            CatalogEndgame.Window(opens: $0.startsAt, closes: $0.endsAt)
+        }
         return PublicWidgetFacts(feed: inputs.events?.content.events, checkIn: checkIn, gate: inputs.gate,
-                                 authenticatedUIDs: authenticatedUIDs)
+                                 authenticatedUIDs: authenticatedUIDs, assaultWindow: assaultWindow)
     }
 
     public func publishWidgetFacts() async {

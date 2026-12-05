@@ -69,4 +69,33 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
     public func nextAssaultLineup(after now: Date) -> AssaultLineup? {
         assaultLineups.first { $0.opens > now }
     }
+
+    /// Friday 2026-11-27 04:00 server-local anchor for ZZZ's bi-weekly Shiyu Defense Critical Node cadence.
+    public static let shiyuAnchorDay = GameDay(year: 2026, month: 11, day: 27)!
+    public static let shiyuCycleDays = 14
+
+    /// The Shiyu Defense cycle window containing `now` on `region`: prefers explicit catalog windows,
+    /// falling back to the deterministic bi-weekly Friday 04:00 server-time cadence.
+    public func shiyuWindow(at now: Date, on region: ServerRegion) -> Window {
+        if let explicit = shiyuWindows.first(where: { $0.opens <= now && now < $0.closes }) {
+            return explicit
+        }
+        return Self.scheduledShiyuWindow(at: now, on: region)
+    }
+
+    public static func scheduledShiyuWindow(at now: Date, on region: ServerRegion) -> Window {
+        let clock = region.clock
+        let day = clock.day(containing: now)
+        let span = shiyuCycleDays
+        let offset = ((day.index - shiyuAnchorDay.index) % span + span) % span
+        let startDay = day.adding(days: -offset)
+        let opens = clock.start(of: startDay)
+        let closes = clock.start(of: startDay.adding(days: span)).addingTimeInterval(-1)
+        if now >= closes {
+            let nextStart = startDay.adding(days: span)
+            return Window(opens: clock.start(of: nextStart),
+                          closes: clock.start(of: nextStart.adding(days: span)).addingTimeInterval(-1))
+        }
+        return Window(opens: opens, closes: closes)
+    }
 }
