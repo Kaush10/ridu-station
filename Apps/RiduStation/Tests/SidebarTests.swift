@@ -1,6 +1,8 @@
+import CoreGraphics
 import Foundation
 import StationCore
 import Testing
+import UIKit
 @testable import RiduStation
 
 @MainActor
@@ -112,5 +114,53 @@ struct SidebarTests {
         #expect(footer.state == .cobalt)
         #expect(footer.estimate == nil)
         #expect(footer.timing == .full(nil))
+    }
+
+    @Test func pageShadowClipsOutTheCardInteriorAndStaysSubtleAlongTheEdge() throws {
+        let margin = Int(SidebarPageShadow.margin)
+        let rounded = try #require(SidebarPageShadow.render(height: 300, radius: 55)?.cgImage)
+        let pixels = try rgbaPixels(of: rounded)
+
+        // Zero fill inside the page interior right of the leading edge and inside both 55pt rounded corners.
+        #expect(pixels.alpha(atX: margin + 1, y: 150) == 0)
+        #expect(pixels.alpha(atX: margin + 20, y: 150) == 0)
+        #expect(pixels.alpha(atX: margin + 40, y: 30) == 0)
+        #expect(pixels.alpha(atX: margin + 40, y: 270) == 0)
+
+        // Subtle lift directly outside the leading edge that fades before reaching sidebar right-aligned values.
+        let nearEdge = pixels.alpha(atX: margin - 2, y: 150)
+        let overSidebarValues = pixels.alpha(atX: margin - 40, y: 150)
+        #expect(nearEdge > 20)
+        #expect(nearEdge < 160)
+        #expect(overSidebarValues < 15)
+
+        let square = try #require(SidebarPageShadow.render(height: 300, radius: 0)?.cgImage)
+        let squarePixels = try rgbaPixels(of: square)
+        #expect(squarePixels.alpha(atX: margin, y: 150) == 0)
+        #expect(squarePixels.alpha(atX: margin - 2, y: 150) > 20)
+    }
+
+    private struct RGBAPixels {
+        let width: Int
+        let bytes: [UInt8]
+
+        func alpha(atX x: Int, y: Int) -> UInt8 {
+            bytes[(y * width + x) * 4 + 3]
+        }
+    }
+
+    private func rgbaPixels(of image: CGImage) throws -> RGBAPixels {
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let context = try #require(CGContext(
+            data: &bytes,
+            width: image.width,
+            height: image.height,
+            bitsPerComponent: 8,
+            bytesPerRow: image.width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return RGBAPixels(width: image.width, bytes: bytes)
     }
 }

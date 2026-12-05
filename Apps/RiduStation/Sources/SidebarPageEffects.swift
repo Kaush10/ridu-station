@@ -99,7 +99,10 @@ enum SidebarPageShadow {
                 byRoundingCorners: [.topLeft, .bottomLeft],
                 cornerRadii: CGSize(width: radius, height: radius)
             )
-            for (offset, blur, opacity) in [(CGFloat(-30), CGFloat(60), CGFloat(0.72)), (-8, 16, 0.50)] {
+            context.addRect(CGRect(origin: .zero, size: size))
+            context.addPath(shape.cgPath)
+            context.clip(using: .evenOdd)
+            for (offset, blur, opacity) in [(CGFloat(-10), CGFloat(22), CGFloat(0.34)), (-2, 6, 0.22)] {
                 context.saveGState()
                 context.setShadow(offset: CGSize(width: offset, height: 0), blur: blur,
                                   color: UIColor.black.withAlphaComponent(opacity).cgColor)
