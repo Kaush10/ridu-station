@@ -13,6 +13,8 @@ struct TodayCheckInWindow {
         let id: Int
         let state: State
         let reward: CheckIn.Reward?
+
+        var isSigned: Bool { state == .complete || state == .today(signed: true) }
     }
 
     let days: [Day]
@@ -119,7 +121,7 @@ private struct TodayCheckInTile: View {
     }
 
     @ViewBuilder private var badge: some View {
-        if day.state == .complete {
+        if day.isSigned {
             OLEDChromaSeal(.claimedCheck)
                 .padding(3)
                 .background(PublicColor.up.opacity(0.24), in: Capsule())
@@ -150,7 +152,7 @@ private struct TodayCheckInTile: View {
     private var isPolychrome: Bool { day.reward?.name.caseInsensitiveCompare("Polychrome") == .orderedSame }
 
     private var accessibilityValue: String {
-        if day.state == .complete || day.state == .today(signed: true) { return "Signed" }
+        if day.isSigned { return "Signed" }
         if let reward = day.reward { return "\(reward.count) \(reward.name)" }
         return "Reward unavailable"
     }

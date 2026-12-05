@@ -12,6 +12,7 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
     case todayCapped = "today-capped"
     case todayCalm = "today-calm"
     case todayDayOne = "today-day-one"
+    case todayCheckIn = "today-check-in"
     case events
     case eventsAllClaimed = "events-all-claimed"
     case eventsUrgent = "events-urgent"
@@ -63,7 +64,7 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
     public var link: PublicLink {
         switch self {
         case .today, .todayColdStart, .todaySignedOut, .todayVerify, .todayNearCap, .todayCapped, .todayCalm,
-             .todayDayOne:
+             .todayDayOne, .todayCheckIn:
             PublicLink(root: .today)
         case .events, .eventsAllClaimed, .eventsUrgent, .eventsOffWeek:
             PublicLink(root: .events)
@@ -129,6 +130,8 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
             setup.redeemedToday = ["FINALITY34", "NEWERIDU34"]
         case .todayDayOne:
             setup.history = false
+        case .todayCheckIn:
+            setup.passActive = false
         case .eventsAllClaimed:
             setup.assault = "hadal-mem-detail-closed.json"
             setup.claimed = PublicFixture.claimableEvents
@@ -211,6 +214,7 @@ public enum PublicFixture {
         var accountSheet: AccountSetup?
         var codexOffline = false
         var includeAdversity = false
+        var passActive = true
     }
 
     /// A fixture scene's services. Pins the default time zone to the scene's server, so times read as Paper
@@ -410,6 +414,7 @@ public enum PublicFixture {
         var accountSheet: AccountSetup?
         var codexOffline = false
         var includeAdversity = false
+        var passActive = true
     }
 
     nonisolated static func router(_ files: Files) -> @Sendable (URLRequest) -> FixtureReply? {
@@ -428,6 +433,9 @@ public enum PublicFixture {
                    let data = assaultWithAdversityData() {
                     return .data(data)
                 }
+                if !files.passActive, path.hasSuffix("/note"), let data = noteWithoutPassData(from: files.note) {
+                    return .data(data)
+                }
                 let records = [
                     "/note": files.note, "/index": "index.json", "/avatar/basic": files.roster,
                     "/buddy/info": "buddy-info.json", "/hadal_info_v2": previous ? files.shiyuPrevious : files.shiyu,
@@ -438,7 +446,10 @@ public enum PublicFixture {
                 return files.agents?.showcaseReply
             case "sg-public-api.hoyolab.com":
                 if path.hasSuffix("/zzz/os/info") { return .file(ledger.signed ? "checkin-info-signed.json" : files.checkIn) }
-                if path.hasSuffix("/zzz/os/home") { return .file("checkin-home.json") }
+                if path.hasSuffix("/zzz/os/home") {
+                    if !files.passActive, let data = checkInRitualHomeData() { return .data(data) }
+                    return .file("checkin-home.json")
+                }
                 if path.hasSuffix("/zzz/os/sign") {
                     ledger.sign()
                     return .file("checkin-sign.json")
@@ -467,6 +478,33 @@ public enum PublicFixture {
         "NOVEMBER23ZZ": "expired", "HOLLOWDAY": "expired", "LIVE34FINALE": "expired",
     ]
 
+    nonisolated static func noteWithoutPassData(from file: String) -> Data? {
+        guard let data = FixtureFiles.data(file),
+              var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var payload = root["data"] as? [String: Any]
+        else { return nil }
+        payload["member_card"] = ["is_open": false, "member_card_state": "MemberCardStateNo", "exp_time": "0"]
+        root["data"] = payload
+        return try? JSONSerialization.data(withJSONObject: root)
+    }
+
+    nonisolated static func checkInRitualHomeData() -> Data? {
+        let awards: [[String: Any]] = [
+            ["icon": "", "name": "Polychrome", "cnt": 20],
+            ["icon": "", "name": "Dennies", "cnt": 5_000],
+            ["icon": "", "name": "Official Investigator Log", "cnt": 2],
+            ["icon": "", "name": "Polychrome", "cnt": 20],
+            ["icon": "", "name": "W-Engine Power Supply", "cnt": 3],
+            ["icon": "", "name": "Dennies", "cnt": 8_000],
+            ["icon": "", "name": "Official Investigator Log", "cnt": 3],
+        ]
+        let body: [String: Any] = [
+            "retcode": 0, "message": "OK",
+            "data": ["month": 12, "biz": "nap", "resign": false, "awards": awards],
+        ]
+        return try? JSONSerialization.data(withJSONObject: body)
+    }
+
     nonisolated static func catalogData(generatedAt: Date) -> Data? {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -493,7 +531,7 @@ extension PublicFixture.Setup {
                             assault: endgame?.assault ?? assault, assaultPrevious: endgame?.assaultPrevious ?? assault,
                             events: events, catalogGeneratedAt: PublicCatalog.bundled.generatedAt.addingTimeInterval(1),
                             agents: agents, pulls: pulls,
-                            codexOffline: codexOffline, includeAdversity: includeAdversity)
+                            codexOffline: codexOffline, includeAdversity: includeAdversity, passActive: passActive)
     }
 }
 
