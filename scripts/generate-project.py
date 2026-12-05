@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the native project, shared scheme, property lists, and entitlements."""
+"""Generate the native project, shared scheme, property lists, privacy manifests, and entitlements."""
 import argparse
 import hashlib
 import plistlib
@@ -102,6 +102,7 @@ class Project:
             "MARKETING_VERSION": "0.1.0", "CURRENT_PROJECT_VERSION": "1",
             "ENABLE_PREVIEWS": "YES", "SUPPORTS_MACCATALYST": "NO",
         }
+        widget_privacy = self.file(f"{EXTENSION}/PrivacyInfo.xcprivacy", "text.xml")
         widget = self.target(WIDGET, f"{EXTENSION}/Sources", f"{WIDGET}.appex", '"wrapper.app-extension"',
                              "app-extension", {
                                  **signing, "PRODUCT_BUNDLE_IDENTIFIER": f"{BUNDLE}.widgets",
@@ -109,20 +110,21 @@ class Project:
                                  "APPLICATION_EXTENSION_API_ONLY": "YES",
                                  "CODE_SIGN_ENTITLEMENTS": f"{EXTENSION}/{WIDGET}.entitlements",
                                  "LD_RUNPATH_SEARCH_PATHS": '"$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"',
-                             }, packages=("StationPublicWidgets",))
+                             }, packages=("StationPublicWidgets",), resources=(widget_privacy,))
         embed = self.object("embed-widget", "PBXBuildFile", fileRef=ident(f"{WIDGET}.appex"),
                             settings="{ ATTRIBUTES = (RemoveHeadersOnCopy); }")
         phase = self.phase("embed-extensions", "PBXCopyFilesBuildPhase", (embed,),
                            dstPath='""', dstSubfolderSpec=13, name='"Embed App Extensions"')
         assets = self.file(f"{APP}/Assets.xcassets", "folder.assetcatalog")
         fixtures = self.file("Packages/StationPublicUI/TestSupport/StationPublicFixtureData/Fixture", "folder")
+        app_privacy = self.file(f"{APP}/PrivacyInfo.xcprivacy", "text.xml")
         app = self.target(NAME, f"{APP}/Sources", f"{NAME}.app", "wrapper.application", "application", {
             **signing, "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE, "INFOPLIST_FILE": f"{APP}/Info.plist",
             "CODE_SIGN_ENTITLEMENTS": f"{APP}/{NAME}.entitlements",
             "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
             "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
         }, packages=("StationDesignKit", "StationPublicUI", "StationPublicWidgets"),
-            resources=(assets, fixtures), extra_phases=(phase,), dependencies=(self.dependency("extension", WIDGET),),
+            resources=(assets, fixtures, app_privacy), extra_phases=(phase,), dependencies=(self.dependency("extension", WIDGET),),
             release={"EXCLUDED_SOURCE_FILE_NAMES": "Fixture"})
         tests = self.target(f"{NAME}Tests", f"{APP}/Tests", f"{NAME}Tests.xctest", "wrapper.cfbundle",
                             "bundle.unit-test", {
@@ -200,10 +202,10 @@ def outputs():
         "CFBundleIdentifier": "$(PRODUCT_BUNDLE_IDENTIFIER)", "CFBundleInfoDictionaryVersion": "6.0",
         "CFBundleName": "$(PRODUCT_NAME)", "CFBundlePackageType": "$(PRODUCT_BUNDLE_PACKAGE_TYPE)",
         "CFBundleShortVersionString": "$(MARKETING_VERSION)", "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
-        "StationPublicAppGroup": GROUP,
+        "ITSAppUsesNonExemptEncryption": False, "StationPublicAppGroup": GROUP,
     }
     app = {
-        **common, "CFBundleDisplayName": "Ridu Station", "ITSAppUsesNonExemptEncryption": False,
+        **common, "CFBundleDisplayName": "Ridu Station",
         "UILaunchScreen": {}, "NSSupportsLiveActivities": True,
         "NSPhotoLibraryAddUsageDescription": "Save shared cards to your photo library.",
         "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
@@ -219,14 +221,31 @@ def outputs():
     }
     widget = {**common, "CFBundleDisplayName": "Ridu Station",
               "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"}}
+    privacy = plistlib.dumps({
+        "NSPrivacyTracking": False,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+            {
+                "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+                "NSPrivacyAccessedAPITypeReasons": ["CA92.1", "1C8F.1"],
+            },
+            {
+                "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+                "NSPrivacyAccessedAPITypeReasons": ["C617.1"],
+            },
+        ],
+    })
     entitlements = plistlib.dumps({"com.apple.security.application-groups": [GROUP]})
     return {
         f"{PROJECT}/project.pbxproj": Project().render(),
         f"{WORKSPACE}/xcshareddata/xcschemes/{NAME}.xcscheme": scheme(),
         f"{WORKSPACE}/contents.xcworkspacedata": workspace(),
         f"{APP}/Info.plist": plistlib.dumps(app),
+        f"{APP}/PrivacyInfo.xcprivacy": privacy,
         f"{APP}/{NAME}.entitlements": entitlements,
         f"{EXTENSION}/Info.plist": plistlib.dumps(widget),
+        f"{EXTENSION}/PrivacyInfo.xcprivacy": privacy,
         f"{EXTENSION}/{WIDGET}.entitlements": entitlements,
     }
 
