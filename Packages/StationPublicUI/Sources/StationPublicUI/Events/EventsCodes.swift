@@ -10,6 +10,7 @@ struct EventsCodeRow: View {
     let code: EventsBoard.Code
     let line: EventsCodeLine
     let place: Place
+    var showsTrailing = true
 
     var body: some View {
         HStack(spacing: place == .card ? 12 : 10) {
@@ -20,19 +21,22 @@ struct EventsCodeRow: View {
                     .lineLimit(1)
                 if !line.detail.isEmpty {
                     HStack(spacing: 6) {
-                        if place == .sheet, line.mark == .new { EventsLamp() }
+                        if place == .sheet || !showsTrailing, line.mark == .new { EventsLamp() }
                         Text(line.detail).publicText(PublicType.detail).lineLimit(1)
                     }
                 }
             }
             Spacer(minLength: 8)
-            if place == .sheet, line.isIdle {
-                EventsCopyKey(code: line.code)
-            } else {
-                EventsCodeMark(mark: line.mark, place: place)
+            if showsTrailing {
+                if place == .sheet, line.isIdle {
+                    EventsCopyKey(code: line.code)
+                } else {
+                    EventsCodeMark(mark: line.mark, place: place)
+                }
             }
         }
         .frame(height: place == .card ? 64 : 62)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .sensoryFeedback(trigger: EventsCodeLine.phase(of: code)) { old, _ in
             old == .redeeming ? line.feel?.feedback : nil
@@ -176,6 +180,20 @@ struct EventsPressStyle: ButtonStyle {
 }
 
 struct EventsRedeemBay: View {
+    nonisolated struct GuestCopy: Equatable {
+        let title: String
+        let payload: String
+    }
+
+    nonisolated static func guestCopy(for codes: EventsBoard.Codes) -> GuestCopy? {
+        guard !codes.canRedeem, !codes.new.isEmpty else { return nil }
+        if let only = codes.new.first, codes.new.count == 1 {
+            return GuestCopy(title: "Copy code", payload: only.code)
+        }
+        return GuestCopy(title: "Copy all \(codes.new.count) codes",
+                         payload: codes.new.map(\.code).joined(separator: "\n"))
+    }
+
     let codes: EventsBoard.Codes
     let place: EventsCodeRow.Place
     var onLink: () -> Void
@@ -210,14 +228,14 @@ struct EventsRedeemBay: View {
                         .frame(maxWidth: .infinity)
                 }
             } else {
-                if let only = codes.new.first, codes.new.count == 1 {
+                if let guestCopy = Self.guestCopy(for: codes) {
                     Button {
-                        EventsPasteboard.copy(only.code)
+                        EventsPasteboard.copy(guestCopy.payload)
                         copied = true
                     } label: {
                         HStack(spacing: 8) {
                             EventsCopyGlyph(copied: copied, color: PublicColor.onLit)
-                            Text(copied ? "Copied" : "Copy code").contentTransition(.opacity)
+                            Text(copied ? "Copied" : guestCopy.title).contentTransition(.opacity)
                         }
                     }
                     .buttonStyle(EventsKeyStyle(height: height, label: label))
@@ -405,10 +423,21 @@ struct EventsCodesSection: View {
                     ForEach(Array(codes.new.enumerated()), id: \.element.id) { index, code in
                         if index > 0 { EventsHairline(leading: 16) }
                         let line = EventsCodeLine(code, now: now, format: format, queued: queue.isQueued(code.code))
-                        Button(action: line.needsAccount ? onLink : onOpen) {
-                            EventsCodeRow(code: code, line: line, place: .card).padding(.horizontal, 16)
+                        if !codes.canRedeem && line.isIdle {
+                            HStack(spacing: 8) {
+                                Button(action: onOpen) {
+                                    EventsCodeRow(code: code, line: line, place: .card, showsTrailing: false)
+                                }
+                                .buttonStyle(EventsRowStyle())
+                                EventsCopyKey(code: line.code)
+                            }
+                            .padding(.horizontal, 16)
+                        } else {
+                            Button(action: line.needsAccount ? onLink : onOpen) {
+                                EventsCodeRow(code: code, line: line, place: .card).padding(.horizontal, 16)
+                            }
+                            .buttonStyle(EventsRowStyle())
                         }
-                        .buttonStyle(EventsRowStyle())
                     }
                     if !codes.new.isEmpty {
                         EventsRedeemBay(codes: codes, place: .card, onLink: onLink)

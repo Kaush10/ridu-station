@@ -215,10 +215,20 @@ struct TodayCodesCardTests {
         #expect(TodayBoard(station.inputs).activeNow.codes == nil)
     }
 
-    @Test func withoutAnAccountTheKeySendsNothing() async throws {
-        let card = try #require(TodayCodesCard(EventsBoard.codes(try await openScene(.todayColdStart).inputs)))
-        #expect(card.key == .redeem)
+    @Test func withoutAnAccountTheKeyCopiesInsteadOfRedeeming() async throws {
+        let codes = EventsBoard.codes(try await openScene(.todayColdStart).inputs)
+        let card = try #require(TodayCodesCard(codes))
+        #expect(card.key == .copy)
+        #expect(card.codes == ["FINALITY34", "NEWERIDU34"])
         #expect(card.sendable.isEmpty)
+        #expect(card.outcome == .none)
+
+        let single = EventsBoard.Codes(new: Array(codes.new.prefix(1)), redeemed: [], expired: [],
+                                       newPolychromes: 200, checkedAt: codes.checkedAt, uid: nil,
+                                       region: codes.region, canRedeem: false)
+        let oneCard = try #require(TodayCodesCard(single))
+        #expect(oneCard.key == .copy)
+        #expect(oneCard.codes == ["FINALITY34"])
     }
 
     @Test func aPauseFromHoYoLABChangesTheKey() throws {

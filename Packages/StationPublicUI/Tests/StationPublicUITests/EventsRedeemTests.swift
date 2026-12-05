@@ -133,6 +133,25 @@ struct EventsRedeemTests {
         #expect(line.detail == "200 Polychromes · ends Mon Dec 7")
     }
 
+    @Test func guestCopyBayOffersDirectCopyForOneOrManyCodes() async throws {
+        let guestCodes = EventsBoard(try await openScene(.todayColdStart).inputs).codes
+        #expect(EventsRedeemBay.guestCopy(for: guestCodes)
+            == .init(title: "Copy all 2 codes", payload: "FINALITY34\nNEWERIDU34"))
+
+        let single = EventsBoard.Codes(new: Array(guestCodes.new.prefix(1)), redeemed: [], expired: [],
+                                       newPolychromes: 200, checkedAt: guestCodes.checkedAt, uid: nil,
+                                       region: guestCodes.region, canRedeem: false)
+        #expect(EventsRedeemBay.guestCopy(for: single) == .init(title: "Copy code", payload: "FINALITY34"))
+
+        let empty = EventsBoard.Codes(new: [], redeemed: [], expired: [], newPolychromes: 0,
+                                      checkedAt: guestCodes.checkedAt, uid: nil, region: guestCodes.region,
+                                      canRedeem: false)
+        #expect(EventsRedeemBay.guestCopy(for: empty) == nil)
+
+        let linkedCodes = EventsBoard(try await openScene(.events).inputs).codes
+        #expect(EventsRedeemBay.guestCopy(for: linkedCodes) == nil)
+    }
+
     @Test func offlineAndMaintenanceReadAsTheirCause() {
         let tapped = CodeRedemption(accountLinked: true).on(.youTapRedeem)
         let format = EventsFormat(region: .america)

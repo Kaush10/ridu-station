@@ -53,7 +53,7 @@ public enum PublicSheetRoute: Hashable, Identifiable, Sendable {
         case .account, .accountPage: true
         case .day: root == .today
         case .event: root == .today || root == .events
-        case .codes: root == .events
+        case .codes: root == .today || root == .events
         case .cycle, .season, .teams, .share: root == .endgame
         case .build, .buildHistory, .compare, .bangboo, .discDomains, .shareBuild: root == .agents
         case .pulls: root == .pulls
