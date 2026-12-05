@@ -53,7 +53,7 @@ public struct PublicEndgameDeadline: Hashable, Sendable {
 }
 
 extension PublicInputs {
-    var claimedIDs: Set<String> { uid.map { archive.claims.claimedEventIDs(of: $0) } ?? [] }
+    var claimedIDs: Set<String> { archive.claims.claimedEventIDs(of: uid) }
 
     var feedEvents: [GameEvent] { events?.content.events ?? [] }
 

@@ -1,6 +1,6 @@
 import Foundation
 
-public struct EventClaimStore: Hashable, Codable, Sendable {
+public struct EventClaimStore: Hashable, Sendable {
     public struct RedeemedCode: Hashable, Codable, Sendable {
         public enum Outcome: String, Hashable, Codable, Sendable {
             case redeemed
@@ -45,25 +45,40 @@ public struct EventClaimStore: Hashable, Codable, Sendable {
     }
 
     private var byUID: [GameUID: Claims]
+    private var guestClaimedEventIDs: Set<String>
 
     public init() {
         byUID = [:]
+        guestClaimedEventIDs = []
     }
 
-    public func claimedEventIDs(of uid: GameUID) -> Set<String> {
-        byUID[uid]?.claimedEventIDs ?? []
+    public func claimedEventIDs(of uid: GameUID?) -> Set<String> {
+        uid.map { byUID[$0]?.claimedEventIDs ?? [] } ?? guestClaimedEventIDs
     }
 
-    public func isClaimed(_ event: GameEvent, by uid: GameUID) -> Bool {
+    public func isClaimed(_ event: GameEvent, by uid: GameUID?) -> Bool {
         claimedEventIDs(of: uid).contains(event.id)
     }
 
-    public mutating func setClaimed(_ claimed: Bool, eventID: String, for uid: GameUID) {
-        if claimed {
-            byUID[uid, default: Claims()].claimedEventIDs.insert(eventID)
+    public mutating func setClaimed(_ claimed: Bool, eventID: String, for uid: GameUID?) {
+        if let uid {
+            if claimed {
+                byUID[uid, default: Claims()].claimedEventIDs.insert(eventID)
+            } else {
+                byUID[uid]?.claimedEventIDs.remove(eventID)
+            }
+        } else if claimed {
+            guestClaimedEventIDs.insert(eventID)
         } else {
-            byUID[uid]?.claimedEventIDs.remove(eventID)
+            guestClaimedEventIDs.remove(eventID)
         }
+    }
+
+    /// Merges local guest event claims into `uid` without discarding existing UID claims.
+    public mutating func absorbGuest(into uid: GameUID) {
+        guard !guestClaimedEventIDs.isEmpty else { return }
+        byUID[uid, default: Claims()].claimedEventIDs.formUnion(guestClaimedEventIDs)
+        guestClaimedEventIDs.removeAll()
     }
 
     func notoriousHunt(of uid: GameUID, at now: Date, clock: GameClock) -> NotoriousHuntWeek {
@@ -101,6 +116,25 @@ public struct EventClaimStore: Hashable, Codable, Sendable {
     func merging(_ other: EventClaimStore) -> EventClaimStore {
         var merged = self
         merged.byUID.merge(other.byUID) { $0.merging($1) }
+        merged.guestClaimedEventIDs.formUnion(other.guestClaimedEventIDs)
         return merged
+    }
+}
+
+extension EventClaimStore: Codable {
+    private enum CodingKeys: String, CodingKey { case byUID, guestClaimedEventIDs }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        byUID = try c.decode([GameUID: Claims].self, forKey: .byUID)
+        guestClaimedEventIDs = try c.decodeIfPresent(Set<String>.self, forKey: .guestClaimedEventIDs) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(byUID, forKey: .byUID)
+        if !guestClaimedEventIDs.isEmpty {
+            try c.encode(guestClaimedEventIDs, forKey: .guestClaimedEventIDs)
+        }
     }
 }

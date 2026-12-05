@@ -29,7 +29,6 @@ struct TodayActiveNow: View {
     private var trailing: Text? {
         let active = board.activeNow
         guard active.claimable > 0 else { return nil }
-        if station.inputs.uid == nil { return Text("\(active.claimable) events") }
         return active.allClaimed ? Text("All claimed") : Text("\(active.toClaim) to claim")
     }
 }
@@ -46,7 +45,6 @@ private struct TodayRail: View {
                     TodayEventCard(event: event, now: station.inputs.now) {
                         navigation.present(.event(event.id), on: .today)
                     } tick: {
-                        guard station.inputs.uid != nil else { return navigation.present(.account, on: .today) }
                         Task { await station.setClaimed(!event.isClaimed, eventID: event.id) }
                     }
                 }

@@ -31,10 +31,10 @@ extension PublicRoot {
             return inputs.stats.map { StationShellFact(value: "\($0.agentsOwned)", tone: .quiet) }
 
         case .pulls:
-            guard let uid = inputs.uid else { return nil }
-            if let set = inputs.archive.plans.planner(of: uid).pity[.exclusive] {
+            if let set = inputs.archive.plans.planner(of: inputs.uid).pity[.exclusive] {
                 return StationShellFact(value: "Pity \(set.pity.pulls)", tone: .quiet)
             }
+            guard let uid = inputs.uid else { return nil }
             let history = inputs.archive.pulls.history(of: uid)
             guard !history.records(on: .exclusive).isEmpty else { return nil }
             return StationShellFact(value: "Pity \(history.summary(of: .exclusive, standardPool: []).pity)", tone: .quiet)

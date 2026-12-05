@@ -21,8 +21,7 @@ struct PullsMarkPulled: Hashable, Sendable {
     private let wallet: PullWallet?
 
     init?(_ inputs: PublicInputs, target: PullTarget, engine: GachaProbabilityEngine = GachaProbabilityEngine()) {
-        guard let uid = inputs.uid else { return nil }
-        let planner = inputs.archive.plans.planner(of: uid)
+        let planner = inputs.archive.plans.planner(of: inputs.uid)
         guard planner.queue.contains(target) else { return nil }
         let context = PullsContext(inputs, engine: engine)
         let channel = target.channel

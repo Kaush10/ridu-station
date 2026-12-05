@@ -205,7 +205,7 @@ struct PullsContext {
         clock = inputs.clock
         today = inputs.clock.day(containing: inputs.now)
         catalog = inputs.catalog
-        planner = inputs.uid.map { inputs.archive.plans.planner(of: $0) } ?? PullPlanner()
+        planner = inputs.archive.plans.planner(of: inputs.uid)
         history = inputs.uid.map { inputs.archive.pulls.history(of: $0) } ?? PullHistory()
         schedule = SignalBannerSchedule(inputs.banners?.content ?? [], region: inputs.region, at: inputs.now)
         walletNow = planner.wallet?.limitedPulls ?? 0

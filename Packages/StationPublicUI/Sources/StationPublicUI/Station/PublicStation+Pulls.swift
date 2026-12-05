@@ -3,7 +3,7 @@ import StationCore
 
 extension PublicStation {
     func updatePlanner(_ change: @escaping @Sendable (inout PullPlanner, Date) -> Void) async {
-        guard let uid = inputs.uid else { return }
+        let uid = inputs.uid
         let now = services.now()
         await write { archive in archive.plans.update(for: uid) { change(&$0, now) } }
     }

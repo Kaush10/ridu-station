@@ -240,7 +240,7 @@ struct PullsWalletSheet: View {
         }
         .preferredColorScheme(.dark)
         .onAppear {
-            guard let uid = station.inputs.uid, let wallet = station.inputs.archive.plans.planner(of: uid).wallet
+            guard let wallet = station.inputs.archive.plans.planner(of: station.inputs.uid).wallet
             else { return }
             polychromes = wallet.polychromes
             encrypted = wallet.encryptedMasterTapes

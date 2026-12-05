@@ -37,6 +37,36 @@ struct PullStoreTests {
         #expect(merged.planner(of: GameUID(rawValue: "1500000001")!) == PullPlanner())
         #expect(merged.merging(backup) == merged)
     }
+
+    @Test func guestPlannerPersistsAndHandsOffWithoutOverwritingExistingUID() throws {
+        let guestWallet = try #require(PullWallet(polychromes: 9_600, encryptedMasterTapes: 10))
+        let existingWallet = try #require(PullWallet(polychromes: 3_200, encryptedMasterTapes: 2))
+        var store = PullPlanStore()
+        store.update(for: nil) {
+            $0.setWallet(guestWallet, at: StoreFixtures.now)
+            $0.income = .interKnotPass
+        }
+
+        let encoded = try StoreFiles.encoder().encode(store)
+        var decoded = try StoreFiles.decoder().decode(PullPlanStore.self, from: encoded)
+        #expect(decoded.planner(of: nil).wallet?.limitedPulls == 70)
+        #expect(decoded.planner(of: nil).income == .interKnotPass)
+
+        decoded.absorbGuest(into: uid)
+        #expect(decoded.planner(of: uid).wallet?.limitedPulls == 70)
+        #expect(decoded.planner(of: uid).income == .interKnotPass)
+        #expect(decoded.planner(of: nil) == PullPlanner())
+
+        var guarded = PullPlanStore()
+        guarded.update(for: uid) { $0.setWallet(existingWallet, at: StoreFixtures.now) }
+        guarded.update(for: nil) { $0.setWallet(guestWallet, at: StoreFixtures.now) }
+        guarded.absorbGuest(into: uid)
+        #expect(guarded.planner(of: uid).wallet?.limitedPulls == 22)
+        #expect(guarded.planner(of: nil) == PullPlanner())
+
+        let legacy = try StoreFiles.decoder().decode(PullPlanStore.self, from: Data(#"{"plans":{}}"#.utf8))
+        #expect(legacy.planner(of: nil) == PullPlanner())
+    }
 }
 
 struct EventClaimStoreTests {
@@ -112,5 +142,25 @@ struct EventClaimStoreTests {
         var lastWeek = EventClaimStore()
         try lastWeek.setNotoriousHuntClears(3, for: uid, at: StoreFixtures.time("2026-11-27T12:00:00-05:00"), clock: clock)
         #expect(phone.merging(lastWeek).notoriousHunt(of: uid, at: StoreFixtures.now, clock: clock).clears == 1)
+    }
+
+    @Test func guestClaimsPersistAndMergeIntoFirstUID() throws {
+        var claims = EventClaimStore()
+        let second = "Lost in a Theatrical Dream@2026-12-02T11:00:00"
+        claims.setClaimed(true, eventID: visitor, for: nil)
+        claims.setClaimed(true, eventID: second, for: nil)
+        claims.setClaimed(false, eventID: second, for: nil)
+
+        let data = try StoreFiles.encoder().encode(claims)
+        var decoded = try StoreFiles.decoder().decode(EventClaimStore.self, from: data)
+        #expect(decoded.claimedEventIDs(of: nil) == [visitor])
+
+        decoded.setClaimed(true, eventID: second, for: uid)
+        decoded.absorbGuest(into: uid)
+        #expect(decoded.claimedEventIDs(of: uid) == [visitor, second])
+        #expect(decoded.claimedEventIDs(of: nil).isEmpty)
+
+        let legacy = try StoreFiles.decoder().decode(EventClaimStore.self, from: Data(#"{"byUID":{}}"#.utf8))
+        #expect(legacy.claimedEventIDs(of: nil).isEmpty)
     }
 }
