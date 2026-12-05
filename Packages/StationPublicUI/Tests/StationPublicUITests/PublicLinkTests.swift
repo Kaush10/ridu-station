@@ -158,4 +158,30 @@ struct PublicLinkTests {
         #expect(navigation.sheet(of: .events) == nil)
         #expect(navigation.detent(of: .events) == .medium)
     }
+
+    @Test func codexAndEndgameCompanionLinksReplaceSheetsWithoutStacking() {
+        #expect(PublicLink(path: "codex") == PublicLink(root: .codex))
+        #expect(PublicLink(path: "codex?sheet=boss&boss=Dead+End+Butcher&tab=bossIntel")
+            == PublicLink(root: .codex, codexSheet: .bossDossier(bossName: "Dead End Butcher", tab: .bossIntel)))
+        #expect(PublicLink(path: "codex?sheet=wEngine&id=14119")
+            == PublicLink(root: .codex, codexSheet: .wEngine(id: 14119, name: "")))
+        #expect(PublicLink(path: "codex?sheet=driveDisc&id=32700")
+            == PublicLink(root: .codex, codexSheet: .driveDisc(id: 32700, name: "")))
+        #expect(PublicLink(path: "endgame?sheet=buffs")
+            == PublicLink(root: .endgame, codexSheet: .stageBuffs(cycleId: nil)))
+        #expect(PublicLink(path: "today?sheet=boss&boss=Pompey") == nil)
+        #expect(PublicLink(path: "endgame?sheet=wEngine&id=14119") == nil)
+
+        let navigation = PublicNavigation()
+        navigation.present(.cycle(EndgameCycleRef(.assault, 1023)), on: .endgame)
+        #expect(navigation.sheet(of: .endgame) == .cycle(EndgameCycleRef(.assault, 1023)))
+        #expect(navigation.codexSheet(of: .endgame) == nil)
+
+        navigation.present(.bossDossier(bossName: "Dead End Butcher", tab: .thisCycle), on: .endgame)
+        #expect(navigation.sheet(of: .endgame) == nil)
+        #expect(navigation.codexSheet(of: .endgame) == .bossDossier(bossName: "Dead End Butcher", tab: .thisCycle))
+
+        navigation.present(.stageBuffs(cycleId: nil), on: .endgame)
+        #expect(navigation.codexSheet(of: .endgame) == .stageBuffs(cycleId: nil))
+    }
 }

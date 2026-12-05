@@ -38,6 +38,9 @@ extension PublicRoot {
             let history = inputs.archive.pulls.history(of: uid)
             guard !history.records(on: .exclusive).isEmpty else { return nil }
             return StationShellFact(value: "Pity \(history.summary(of: .exclusive, standardPool: []).pity)", tone: .quiet)
+
+        case .codex:
+            return nil
         }
     }
 }

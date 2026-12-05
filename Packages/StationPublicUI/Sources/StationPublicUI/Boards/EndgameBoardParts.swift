@@ -123,22 +123,36 @@ public struct EndgameBossCard: Hashable, Identifiable, Sendable {
     public let name: String
     public let shortName: String
     public let weaknesses: [Attribute]
+    public let resistances: [Attribute]
     public let buffs: [AssaultCycle.Buff]
     public let art: URL?
     public let run: EndgameRun?
     /// Teams kept on this phone that carry an agent of a weakness the catalog names; nil when no weakness is known.
     public let fits: Int?
+    public let isAdversity: Bool
+    public let stunDuration: TimeInterval?
+    public let stunMultiplier: Double?
+    public let suggestedSpecialty: Specialty?
+    public let hasCompanionIntel: Bool
 
-    public var id: String { name }
+    public var id: String { isAdversity ? "adversity:\(name)" : name }
+
+    public var showsAllResZero: Bool {
+        weaknesses.isEmpty && resistances.isEmpty && hasCompanionIntel
+    }
 }
 
 struct EndgameLineups {
     let catalog: PublicCatalog
     let roster: [HoYoLABAgentSummary]
+    let companion: PublicCompanionState
+    let remoteArt: Bool
 
     init(_ inputs: PublicInputs) {
         catalog = inputs.catalog
         roster = inputs.roster?.agents?.value ?? []
+        companion = inputs.companion
+        remoteArt = inputs.remoteArt
     }
 
     func face(_ agent: EndgameAgent) -> EndgameFace {
@@ -165,42 +179,104 @@ struct EndgameLineups {
     }
 
     func bosses(of cycle: AssaultCycle, archive: EndgameArchiveRows) -> [EndgameBossCard] {
-        let ran = cycle.runs.map { run(run: $0, in: cycle, archive: archive) }
-        let fought = Set(cycle.runs.map(\.boss))
+        let ran = cycle.runs.map { run(run: $0, in: cycle, archive: archive, isAdversity: false) }
+        let fought = Set(cycle.runs.map { CodexKey.normalize($0.boss) })
         let waiting = (catalog.endgame.assaultLineup(opening: cycle.opens)?.bosses ?? [])
-            .filter { !fought.contains($0) }
-            .map { boss($0, archive: archive) }
-        return ran + waiting
+            .filter { !fought.contains(CodexKey.normalize($0)) }
+            .map { boss($0, archive: archive, isAdversity: false) }
+        let hard = cycle.hardChallenges.map { run(run: $0, in: cycle, archive: archive, isAdversity: true) }
+        let foughtHard = Set(cycle.hardChallenges.map { CodexKey.normalize($0.boss) })
+        let waitingHard: [EndgameBossCard] = if cycle.hasHard, let brief = matchingBrief(for: cycle) {
+            brief.stages
+                .filter { $0.mode == .adversity && !foughtHard.contains(CodexKey.normalize($0.bossName)) }
+                .map { boss($0.bossName, archive: archive, isAdversity: true, stageOverride: $0) }
+        } else {
+            []
+        }
+        return ran + waiting + hard + waitingHard
     }
 
-    func boss(_ name: String, archive: EndgameArchiveRows?) -> EndgameBossCard {
+    func boss(_ name: String, archive: EndgameArchiveRows?, isAdversity: Bool = false,
+              stageOverride: DeadlyAssaultStageBrief? = nil) -> EndgameBossCard {
         let known = catalog.endgame.boss(named: name)
-        return EndgameBossCard(name: name, shortName: known?.shortName ?? name, weaknesses: known?.weaknesses ?? [],
-                               buffs: [], art: archive.flatMap { art(of: name, in: $0.assaultCycles) },
-                               run: nil, fits: archive.flatMap { fits(known, teams: $0.teams) })
+        let intel = companion.bossIntel(named: name)
+        let stage = stageOverride ?? companion.stageBrief(for: name)?.stage
+        let weaknesses = mergedAttributes(known?.weaknesses, stage?.weaknesses, intel?.weaknesses)
+        let resistances = mergedAttributes(stage?.resistances, intel?.resistances)
+        let phase = intel?.phases.first
+        let intelArt = remoteArt ? intel?.portraitURL : nil
+        return EndgameBossCard(
+            name: name,
+            shortName: known?.shortName ?? name,
+            weaknesses: weaknesses,
+            resistances: resistances,
+            buffs: [],
+            art: archive.flatMap { art(of: name, in: $0.assaultCycles) } ?? intelArt,
+            run: nil,
+            fits: archive.flatMap { fits(weaknesses: weaknesses, teams: $0.teams) },
+            isAdversity: isAdversity || stage?.mode == .adversity,
+            stunDuration: phase?.stunDuration,
+            stunMultiplier: phase?.stunMultiplier,
+            suggestedSpecialty: stage?.suggestedSpecialty,
+            hasCompanionIntel: intel != nil || stage != nil
+        )
     }
 
-    private func run(run: AssaultCycle.Run, in cycle: AssaultCycle, archive: EndgameArchiveRows) -> EndgameBossCard {
+    private func run(run: AssaultCycle.Run, in cycle: AssaultCycle, archive: EndgameArchiveRows,
+                     isAdversity: Bool) -> EndgameBossCard {
         let known = catalog.endgame.boss(named: run.boss)
+        let intel = companion.bossIntel(named: run.boss)
+        let stage = companion.stageBrief(for: run.boss)?.stage
+        let weaknesses = mergedAttributes(known?.weaknesses, stage?.weaknesses, intel?.weaknesses)
+        let resistances = mergedAttributes(stage?.resistances, intel?.resistances)
+        let phase = intel?.phases.first
         let earlier = archive.assaultCycles.lazy
             .filter { $0.opens < cycle.opens }
-            .compactMap { older in older.runs.first { $0.boss == run.boss }.map { (older.opens, $0.score) } }
+            .compactMap { older in
+                let pool = isAdversity ? older.hardChallenges : older.runs
+                return pool.first { $0.boss == run.boss }.map { (older.opens, $0.score) }
+            }
             .first
+        let intelArt = remoteArt ? intel?.portraitURL : nil
         return EndgameBossCard(
-            name: run.boss, shortName: known?.shortName ?? run.boss, weaknesses: known?.weaknesses ?? [],
-            buffs: run.buffs, art: run.bossArt ?? run.bossIcon ?? art(of: run.boss, in: archive.assaultCycles),
+            name: run.boss,
+            shortName: known?.shortName ?? run.boss,
+            weaknesses: weaknesses,
+            resistances: resistances,
+            buffs: run.buffs,
+            art: run.bossArt ?? run.bossIcon ?? art(of: run.boss, in: archive.assaultCycles) ?? intelArt,
             run: EndgameRun(stars: run.stars, score: run.score, lineup: run.team.map(lineup),
                             delta: earlier.map { EndgameDelta(amount: run.score - $0.1, since: $0.0) }),
-            fits: nil)
+            fits: nil,
+            isAdversity: isAdversity,
+            stunDuration: phase?.stunDuration,
+            stunMultiplier: phase?.stunMultiplier,
+            suggestedSpecialty: stage?.suggestedSpecialty,
+            hasCompanionIntel: intel != nil || stage != nil
+        )
+    }
+
+    private func matchingBrief(for cycle: AssaultCycle) -> DeadlyAssaultCycleBrief? {
+        let candidates = [companion.currentAssaultBrief].compactMap { $0 } + companion.recentAssaultBriefs
+        return candidates.first { abs($0.startsAt.timeIntervalSince(cycle.opens)) < 48 * 3600 }
+    }
+
+    private func mergedAttributes(_ sources: [Attribute]?...) -> [Attribute] {
+        for source in sources {
+            if let source, !source.isEmpty { return source }
+        }
+        return []
     }
 
     private func art(of boss: String, in cycles: [AssaultCycle]) -> URL? {
-        cycles.lazy.compactMap { $0.runs.first { $0.boss == boss }.flatMap { $0.bossArt ?? $0.bossIcon } }.first
+        cycles.lazy.compactMap { cycle in
+            (cycle.runs + cycle.hardChallenges).first { $0.boss == boss }.flatMap { $0.bossArt ?? $0.bossIcon }
+        }.first
     }
 
-    private func fits(_ boss: CatalogEndgame.Boss?, teams: [EndgameTeam]) -> Int? {
-        guard let boss, !boss.weaknesses.isEmpty else { return nil }
-        let fitting = teams.filter { team in team.agents.contains { $0.attribute.map(boss.weaknesses.contains) ?? false } }
+    private func fits(weaknesses: [Attribute], teams: [EndgameTeam]) -> Int? {
+        guard !weaknesses.isEmpty else { return nil }
+        let fitting = teams.filter { team in team.agents.contains { $0.attribute.map(weaknesses.contains) ?? false } }
         return Set(fitting.map(\.agentIDs)).count
     }
 }

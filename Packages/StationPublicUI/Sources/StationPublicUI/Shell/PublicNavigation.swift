@@ -4,15 +4,26 @@ import SwiftUI
 
 @Observable
 public final class PublicNavigation {
+    private enum SheetSlot: Hashable {
+        case publicRoute(PublicSheetRoute)
+        case companion(CodexSheetRoute)
+    }
+
     private var detents: [PublicRoot: HeadDetent] = [:]
-    private var sheets: [PublicRoot: PublicSheetRoute] = [:]
+    private var slots: [PublicRoot: SheetSlot] = [:]
     private var extras: [PublicRoot: [String: String]] = [:]
 
     public init() {}
 
     public func open(_ link: PublicLink) {
         if let detent = link.detent { detents[link.root] = detent }
-        sheets[link.root] = link.sheet
+        if let codex = link.codexSheet {
+            slots[link.root] = .companion(codex)
+        } else if let sheet = link.sheet {
+            slots[link.root] = .publicRoute(sheet)
+        } else {
+            slots[link.root] = nil
+        }
         extras[link.root] = link.extras
     }
 
@@ -29,14 +40,47 @@ public final class PublicNavigation {
         Binding(get: { self.detent(of: root) }, set: { self.setDetent($0, of: root) })
     }
 
-    public func sheet(of root: PublicRoot) -> PublicSheetRoute? { sheets[root] }
+    public func sheet(of root: PublicRoot) -> PublicSheetRoute? {
+        if case .publicRoute(let route)? = slots[root] { return route }
+        return nil
+    }
+
+    public func codexSheet(of root: PublicRoot) -> CodexSheetRoute? {
+        if case .companion(let route)? = slots[root] { return route }
+        return nil
+    }
 
     public func present(_ sheet: PublicSheetRoute?, on root: PublicRoot) {
-        sheets[root] = sheet
+        slots[root] = sheet.map(SheetSlot.publicRoute)
+    }
+
+    public func present(_ sheet: CodexSheetRoute?, on root: PublicRoot) {
+        slots[root] = sheet.map(SheetSlot.companion)
     }
 
     public func sheet(of root: PublicRoot, where shows: @escaping (PublicSheetRoute) -> Bool) -> Binding<PublicSheetRoute?> {
-        Binding(get: { self.sheets[root].flatMap { shows($0) ? $0 : nil } },
-                set: { self.sheets[root] = $0 })
+        Binding(
+            get: { self.sheet(of: root).flatMap { shows($0) ? $0 : nil } },
+            set: { next in
+                if let next {
+                    self.slots[root] = .publicRoute(next)
+                } else if let existing = self.sheet(of: root), shows(existing) {
+                    self.slots[root] = nil
+                }
+            }
+        )
+    }
+
+    public func codexSheetBinding(of root: PublicRoot) -> Binding<CodexSheetRoute?> {
+        Binding(
+            get: { self.codexSheet(of: root) },
+            set: { next in
+                if let next {
+                    self.slots[root] = .companion(next)
+                } else if self.codexSheet(of: root) != nil {
+                    self.slots[root] = nil
+                }
+            }
+        )
     }
 }

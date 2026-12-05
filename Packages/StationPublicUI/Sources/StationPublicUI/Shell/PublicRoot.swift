@@ -1,7 +1,7 @@
 import SwiftUI
 
 public enum PublicRoot: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case today, events, endgame, agents, pulls
+    case today, events, endgame, agents, pulls, codex
 
     public var id: String { rawValue }
 
@@ -12,6 +12,7 @@ public enum PublicRoot: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .endgame: "Endgame"
         case .agents: "Agents"
         case .pulls: "Pulls"
+        case .codex: "Codex"
         }
     }
 
@@ -22,6 +23,7 @@ public enum PublicRoot: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .endgame: "shield"
         case .agents: "person.2"
         case .pulls: "sparkle"
+        case .codex: "book.closed"
         }
     }
 }
@@ -49,6 +51,7 @@ public struct PublicRootView: View {
         case .endgame: EndgameScreen()
         case .agents: AgentsScreen()
         case .pulls: PullsScreen()
+        case .codex: CodexScreen()
         }
     }
 }

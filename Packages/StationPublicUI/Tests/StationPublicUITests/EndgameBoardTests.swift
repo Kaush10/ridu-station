@@ -215,6 +215,26 @@ struct EndgameBoardTests {
         #expect(format.serverLine(.america, resetsAt: nil) == "America server")
     }
 
+    @Test func adversityChallengesCarryAdversityBadgeAndCompanionIntel() async throws {
+        let board = EndgameBoard(try await openScene(.endgameAdversity).inputs)
+        guard case .live(let assault) = board.assault else { throw Unexpected.panel }
+
+        let adversity = try #require(assault.bosses.first { $0.isAdversity })
+        #expect(adversity.name == "Clockwork Sentinel")
+        #expect(adversity.weaknesses == [.wind, .ice])
+        #expect(adversity.resistances == [.physical])
+        #expect(adversity.stunDuration == 15)
+        #expect(adversity.stunMultiplier == 175)
+        #expect(adversity.run?.score == 24_800)
+        #expect(adversity.run?.stars == 3)
+        #expect(adversity.buffs.map(\.name) == ["Heartcrusher"])
+
+        let trial = try #require(assault.bosses.first { $0.name == "Corrupted Overlord Pompey" })
+        #expect(!trial.isAdversity)
+        #expect(trial.resistances == [.electric])
+        #expect(trial.stunDuration == 12)
+    }
+
     enum Unexpected: Error {
         case panel
     }

@@ -1,0 +1,133 @@
+import Foundation
+import StationCore
+import Testing
+@testable import StationPublicUI
+
+struct CodexBoardTests {
+    @Test func codexRootFiltersBossesWEnginesDriveDiscsAndBangboos() async throws {
+        let station = try await openScene(.codex)
+        await station.readAgents()
+        let board = CodexBoard(station.inputs)
+
+        #expect(!board.bosses.isEmpty)
+        #expect(board.wEngines.count == PublicCatalog.bundled.wEngines.count)
+        #expect(board.driveDiscs.count == PublicCatalog.bundled.discSets.count)
+        #expect(board.bangboos.count == PublicCatalog.bundled.bangboos.count)
+
+        let windBosses = board.filteredBosses(CodexQuery(weakness: .wind))
+        #expect(windBosses.map(\.name) == ["Clockwork Sentinel"])
+        #expect(windBosses.first?.isAdversity == true)
+
+        let stunBosses = board.filteredBosses(CodexQuery(specialty: .stun))
+        #expect(stunBosses.map(\.name).contains("Corrupted Overlord Pompey"))
+        #expect(stunBosses.map(\.name).contains("Clockwork Sentinel"))
+
+        let zeroResBoss = try #require(board.bosses.first { $0.name == "Unknown Corruption Complex" })
+        #expect(zeroResBoss.weaknesses.isEmpty)
+        #expect(zeroResBoss.resistances.isEmpty)
+        #expect(zeroResBoss.showsAllResZero)
+
+        let attackEngines = board.filteredWEngines(CodexQuery(text: "Deep Sea", specialty: .attack))
+        #expect(attackEngines.map(\.name) == ["Deep Sea Visitor"])
+
+        let monsterDuetDiscs = board.filteredDriveDiscs(CodexQuery(text: "Monster Duet"))
+        #expect(monsterDuetDiscs.map(\.name).sorted() == ["Astral Voice", "Branch & Blade Song"])
+    }
+
+    @Test func bossDossierHidesHeroSignalsOnBossIntelTabAndBuildsResistanceMatrix() async throws {
+        let station = try await openScene(.codex)
+        await station.loadBossIntel(named: "Dead End Butcher")
+        let board = BossDossierBoard(station.inputs, bossName: "Dead End Butcher")
+
+        #expect(board.showsHeroSignalStrip(on: .thisCycle))
+        #expect(!board.showsHeroSignalStrip(on: .bossIntel))
+        #expect(board.showsHeroSignalStrip(on: .yourRuns))
+
+        #expect(board.intel?.faction == "Hollow Raiders")
+        #expect(board.intel?.tier == "Notorious Boss")
+        #expect(board.phases.count == 2)
+        #expect(board.phases.first?.hp == 24_600)
+        #expect(board.phases.first?.stunDuration == 15)
+        #expect(board.phases.first?.stunMultiplier == 150)
+
+        let phase1Res = board.resistanceRows(phaseIndex: 0)
+        #expect(phase1Res.map(\.attribute) == [.physical, .fire, .ice, .electric, .ether])
+        #expect(phase1Res.first(where: { $0.attribute == .ice })?.percent == -20)
+        #expect(phase1Res.first(where: { $0.attribute == .ether })?.percent == 40)
+        #expect(phase1Res.first(where: { $0.attribute == .ether })?.clampedFraction == 1)
+
+        #expect(board.stageBrief?.performanceRule.text.contains("1,000 Performance Points") == true)
+        #expect(board.stageBrief?.targetScores == [6_000, 14_000, 20_000])
+        #expect(!board.runs.isEmpty)
+        #expect(board.runs.first?.opens == america(11, 21, 4, 0))
+    }
+
+    @Test func bossDossierShowsEmptyRunsForUnfoughtBossAndWindFaderWhenPresent() async throws {
+        let station = try await openScene(.codex)
+        await station.loadBossIntel(named: "Clockwork Sentinel")
+        let board = BossDossierBoard(station.inputs, bossName: "Clockwork Sentinel")
+
+        #expect(board.runs.isEmpty)
+        let rows = board.resistanceRows(phaseIndex: 0)
+        #expect(rows.map(\.attribute) == [.physical, .fire, .ice, .electric, .ether, .wind])
+        #expect(rows.first(where: { $0.attribute == .wind })?.percent == -25)
+    }
+
+    @Test func wEngineInspectRewritesPassivesAcrossR1ToR5AndListsWearers() async throws {
+        let station = try await openScene(.codex)
+        await station.readAgents()
+        await station.loadWEngine(id: 14109, name: "Hailstorm Shrine")
+        let board = WEngineInspectBoard(station.inputs, id: 14109, name: "Hailstorm Shrine")
+
+        #expect(board.baseATK == 50...743)
+        #expect(board.secondaryStat?.name == "CRIT Rate")
+        #expect(board.secondaryStat?.values == 9.6...24.0)
+        #expect(board.passiveName == "Frostbite Verdict")
+        #expect(board.passive(for: .r1)?.values[1] == "50")
+        #expect(board.passive(for: .r5)?.values[1] == "80")
+        #expect(board.passive(for: .r1)?.mechanic.text.contains("50%") == true)
+        #expect(board.passive(for: .r5)?.mechanic.text.contains("80%") == true)
+        #expect(board.wearers.map(\.name).contains("Miyabi"))
+    }
+
+    @Test func driveDiscInspectResolvesMonsterDuetAreaPatrolPartnerAndWearers() async throws {
+        let station = try await openScene(.codex)
+        await station.readAgents()
+        await station.loadDriveDisc(id: 32700, name: "Branch & Blade Song")
+        let board = DriveDiscInspectBoard(station.inputs, id: 32700, name: "Branch & Blade Song")
+
+        #expect(board.domainChipLabel == "Monster Duet · Area Patrol · 60")
+        #expect(board.partner?.name == "Astral Voice")
+        #expect(board.domainSets.map(\.name) == ["Branch & Blade Song", "Astral Voice"])
+        #expect(board.twoPiece.text.contains("16%"))
+        #expect(board.fourPiece.text.contains("30%"))
+        #expect(board.wearers.map(\.name).contains("Miyabi"))
+    }
+
+    @Test func stageBuffsBoardLoadsSelectableCycleBuffs() async throws {
+        let station = try await openScene(.codex)
+        let board = StageBuffsBoard(station.inputs)
+
+        #expect(board.buffs.map(\.name) == ["United Strength", "Sneak Attack", "Heartcrusher"])
+        #expect(board.buffs.first?.mechanic.text.contains("25%") == true)
+    }
+
+    @Test func offlineScenePreservesCompanionCacheSavedAtTimestamps() async throws {
+        let station = try await openScene(.codexOffline)
+        await station.loadBossIntel(named: "Dead End Butcher")
+        await station.loadWEngine(id: 14119, name: "Deep Sea Visitor")
+        await station.loadDriveDisc(id: 32700, name: "Branch & Blade Song")
+
+        let dossier = BossDossierBoard(station.inputs, bossName: "Dead End Butcher")
+        let engine = WEngineInspectBoard(station.inputs, id: 14119, name: "Deep Sea Visitor")
+        let disc = DriveDiscInspectBoard(station.inputs, id: 32700, name: "Branch & Blade Song")
+        let buffs = StageBuffsBoard(station.inputs)
+
+        let expected = PublicFixture.codexCachedAt
+        #expect(dossier.offlineSavedAt == expected)
+        #expect(engine.offlineSavedAt == expected)
+        #expect(disc.offlineSavedAt == expected)
+        #expect(buffs.offlineSavedAt == expected)
+        #expect(CodexFormat.savedTime(expected, timeZone: ServerRegion.america.timeZone) == "08:15")
+    }
+}

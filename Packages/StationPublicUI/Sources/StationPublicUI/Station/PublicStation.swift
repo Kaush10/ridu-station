@@ -61,6 +61,9 @@ public final class PublicStation {
         startClock()
         startAccount()
         publishWidgetFactsWhenTheyChange()
+        if let prepare = services.prepareCompanionCache {
+            await prepare(services.companionCacheDirectory)
+        }
         async let feeds: Void = refreshFeeds()
         async let reads: Void = refreshHoYoLAB()
         _ = await (feeds, reads)
@@ -153,10 +156,12 @@ public final class PublicStation {
         async let eventsFeed = events.fetch()
         async let bannersFeed = banners.banners(on: region)
         async let catalog: Void = refreshCatalog()
+        async let companion: Void = loadAssaultBriefs()
         let feed = await eventsFeed
         inputs.events = feed
         inputs.banners = await bannersFeed
         await catalog
+        await companion
     }
 
     private func refreshCatalog() async {

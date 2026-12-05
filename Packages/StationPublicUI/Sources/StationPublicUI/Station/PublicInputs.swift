@@ -15,6 +15,7 @@ nonisolated public struct PublicInputs: Equatable, Sendable {
     public var redemptions: [CodeRedemption.Code: CodeRedemption]
     public var fallbackRegion: ServerRegion
     public var agentReads = AgentReads()
+    public var companion = PublicCompanionState()
     public var remoteArt = true
     public var notify = PublicNotifySettings()
     public var notifyPermission = PublicNotifyPermission.unknown

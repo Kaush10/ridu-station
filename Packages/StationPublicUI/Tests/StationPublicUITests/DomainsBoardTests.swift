@@ -30,4 +30,14 @@ struct DomainsBoardTests {
         #expect(board.atSixty.count == 17)
         #expect(board.domains.first?.of == 17)
     }
+
+    @Test func monsterDuetResolvesAreaPatrolSetsAndDoubleDrops() async throws {
+        let board = try await board(.agents)
+
+        let monsterDuet = try #require(board.domains.first { $0.name == "Monster Duet" })
+        #expect(monsterDuet.sets.map(\.name) == ["Branch & Blade Song", "Astral Voice"])
+        #expect(!monsterDuet.sets.map(\.name).contains("Yunkui Tales"))
+        #expect(board.doubleDropEnds != nil)
+        #expect(AgentsFormat.domainDetail(nil, starred: 0).contains("Area Patrol"))
+    }
 }
