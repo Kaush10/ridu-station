@@ -1,5 +1,37 @@
 import SwiftUI
 
+nonisolated public struct PublicHeadBatteryStatus: Equatable, Sendable {
+    public let reading: BatteryChamberReading?
+    public let quantity: String?
+    public let detail: String
+    public let lip: LipTone
+
+    public init(reading: BatteryChamberReading?, quantity: String?, detail: String, lip: LipTone) {
+        self.reading = reading
+        self.quantity = quantity
+        self.detail = detail
+        self.lip = lip
+    }
+
+    var accessibilityValue: String {
+        [quantity ?? reading?.accessibilityValue, detail.lowercased()].compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
+private struct PublicHeadBatteryPreference: PreferenceKey {
+    static let defaultValue: PublicHeadBatteryStatus? = nil
+
+    static func reduce(value: inout PublicHeadBatteryStatus?, nextValue: () -> PublicHeadBatteryStatus?) {
+        value = nextValue() ?? value
+    }
+}
+
+public extension View {
+    func publicHeadBatteryStatus(_ status: PublicHeadBatteryStatus) -> some View {
+        preference(key: PublicHeadBatteryPreference.self, value: status)
+    }
+}
+
 @Observable final class PublicHeadModel {
     var detent = HeadDetent.compact
     var depth = PublicHeadGeometry.lipRow
@@ -58,6 +90,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     private let content: Content
     @State private var model = PublicHeadModel()
     @State private var dragStart: CGFloat?
+    @State private var batteryStatus: PublicHeadBatteryStatus?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(detent: Binding<HeadDetent>, lip: LipTone, readout: String, pips: PublicReadoutPips? = nil,
@@ -90,6 +123,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                     .onTapGesture { move(to: .compact, velocity: 0, touched: true) }
             }
             .overlay(alignment: .top) { drawer.offset(y: -model.barInset) }
+            .onPreferenceChange(PublicHeadBatteryPreference.self) { batteryStatus = $0 }
             .onGeometryChange(for: PublicHeadFrame.self) { proxy in
                 PublicHeadFrame(top: proxy.safeAreaInsets.top, minY: proxy.frame(in: .global).minY,
                                 screen: CGSize(width: proxy.size.width,
@@ -121,7 +155,8 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             #endif
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    PublicHeadDrum(model: model, width: drumWidth, readout: readout, pips: pips, title: title, titleFace: titleFace,
+                    PublicHeadDrum(model: model, width: drumWidth, readout: readout, pips: pips, batteryStatus: batteryStatus,
+                                   title: title, titleFace: titleFace,
                                    reduceMotion: reduceMotion) {
                         move(to: model.detent == .compact ? .medium : .compact, velocity: 0, touched: true)
                     }
@@ -158,7 +193,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                 .gesture(drag)
             mediumWindow
             if hasExpanded { expandedWindow }
-            PublicHeadLip(model: model, tone: lip, name: title) { target in
+            PublicHeadLip(model: model, tone: batteryStatus?.lip ?? lip, name: title) { target in
                 move(to: target, velocity: 0, touched: true)
             }
             .modifier(PublicHeadTrack(model: model, part: .lip))
@@ -400,6 +435,7 @@ struct PublicHeadDrum<Title: View>: View {
     let width: CGFloat
     let readout: String
     let pips: PublicReadoutPips?
+    var batteryStatus: PublicHeadBatteryStatus?
     let title: String
     let titleFace: Title
     let reduceMotion: Bool
@@ -409,7 +445,7 @@ struct PublicHeadDrum<Title: View>: View {
         let turn: Double = model.showsTitle ? 1 : 0
         Button(action: toggle) {
             ZStack {
-                PublicLCD(text: readout, pips: pips)
+                PublicLCD(text: readout, pips: pips, batteryStatus: batteryStatus)
                     .modifier(PublicHeadDrumFace(turn: turn, face: .readout, still: reduceMotion))
                 titleFace
                     .padding(.top, 2)
@@ -427,7 +463,7 @@ struct PublicHeadDrum<Title: View>: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(model.detent == .compact ? readout.lowercased() : "Expanded")
+        .accessibilityValue(model.detent == .compact ? batteryStatus?.accessibilityValue ?? readout.lowercased() : "Expanded")
         .accessibilityHint("Opens and closes the head")
     }
 }
@@ -497,7 +533,7 @@ struct PublicHeadLip: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(name)
-        .accessibilityValue(model.detent.rawValue.capitalized)
+        .accessibilityValue("\(model.detent.rawValue.capitalized), \(tone.accessibilityLabel)")
         .accessibilityAdjustableAction { direction in
             let detents = model.geometry.detents
             guard let index = detents.firstIndex(of: model.detent) else { return }

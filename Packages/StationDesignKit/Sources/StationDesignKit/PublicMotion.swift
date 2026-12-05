@@ -9,6 +9,7 @@ nonisolated public enum PublicMotion {
     /// A number changing in place, with `.contentTransition(.numericText())`.
     public static let number = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.3)
     public static let fill = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.7)
+    public static let chamberFill = Animation.spring(response: 0.34, dampingFraction: 0.86)
     public static let unfold = Animation.easeOut(duration: 0.12)
     public static let land = Animation.spring(duration: 0.3, bounce: 0.15)
     public static let reveal = Animation.easeOut(duration: 0.3)
