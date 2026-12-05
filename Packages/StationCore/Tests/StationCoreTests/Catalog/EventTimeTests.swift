@@ -53,4 +53,14 @@ struct EventTimeTests {
         let data = try JSONEncoder().encode(window)
         #expect(try JSONDecoder().decode(EventWindow.self, from: data) == window)
     }
+
+    @Test func aCorruptCachedWallClockRejectsTheEventWindow() throws {
+        let data = Data("""
+        {"start":{"serverLocal":{"_0":{"secondsSinceEpoch":9223372036854775807}}},
+         "end":{"instant":{"_0":819000000}}}
+        """.utf8)
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(EventWindow.self, from: data)
+        }
+    }
 }

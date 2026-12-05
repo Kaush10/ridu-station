@@ -70,24 +70,44 @@ nonisolated public struct PublicCompanionState: Equatable, Sendable {
 
 extension PublicStation {
     public func loadAssaultBriefs() async {
-        guard !inputs.companion.isLoadingCycle else { return }
+        if let task = assaultBriefsTask {
+            await task.value
+            return
+        }
+        guard !Task.isCancelled else { return }
+        let revision = regionRevision
+        let region = inputs.region
         inputs.companion.isLoadingCycle = true
-        defer { inputs.companion.isLoadingCycle = false }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await readAssaultBriefs(for: region, revision: revision)
+            if regionRevision == revision {
+                assaultBriefsTask = nil
+                inputs.companion.isLoadingCycle = false
+            }
+        }
+        assaultBriefsTask = task
+        await task.value
+    }
+
+    private func readAssaultBriefs(for region: ServerRegion, revision: UUID) async {
         let client = DeadlyAssaultCycleClient(session: services.session, apiURL: services.wikiAPIURL,
                                               cacheDirectory: services.companionCacheDirectory, now: services.now)
-        let region = inputs.region
         let now = services.now()
         do {
             let recent = try await client.recentCycles(limit: 4, on: region)
+            guard !Task.isCancelled, regionRevision == revision, inputs.region == region else { return }
             let current = recent.first { $0.startsAt <= now && now < $0.endsAt } ?? recent.first
             inputs.companion.recentAssaultBriefs = recent
             inputs.companion.currentAssaultBrief = current
             if let current {
                 for stage in current.stages {
+                    guard !Task.isCancelled, regionRevision == revision, inputs.region == region else { return }
                     await loadBossIntel(named: stage.bossName)
                 }
             }
         } catch {
+            guard !Task.isCancelled, regionRevision == revision, inputs.region == region else { return }
             if Self.isNetworkOffline(error) {
                 inputs.companion.isOffline = true
             }

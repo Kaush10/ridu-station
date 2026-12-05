@@ -109,4 +109,19 @@ struct EnkaTablesTests {
         let tables = EnkaTables.cached(in: EnkaFixtures.temporaryDirectory())
         #expect(tables.agentName(AgentID(1091)) == "Miyabi")
     }
+
+    @Test func anIncompleteTableDirectoryFallsBackOffline() async throws {
+        let cache = EnkaFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let directory = cache.appending(path: "EnkaTables", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let data = try Fixture.data("Enka/tables-update/avatars.json")
+        try data.write(to: directory.appending(path: "avatars.json"))
+        let offline = StubServer { _ in .failure(.notConnectedToInternet) }
+
+        let tables = await EnkaTables.refreshed(session: offline.session, cacheDirectory: cache)
+
+        #expect(tables.agentName(AgentID(1091)) == "Miyabi")
+        #expect(tables.agentName(AgentID(9991)) == nil)
+    }
 }

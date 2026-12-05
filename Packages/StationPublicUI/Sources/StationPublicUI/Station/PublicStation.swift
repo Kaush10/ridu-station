@@ -28,8 +28,14 @@ public final class PublicStation {
     @ObservationIgnored private var jar: HoYoLABCookieJar?
     @ObservationIgnored private var started = false
     @ObservationIgnored private var refreshedAt: Date?
+    @ObservationIgnored var accountRevision = UUID()
+    @ObservationIgnored private var hoYoLABRefresh: Task<Void, Never>?
+    @ObservationIgnored private var feedRevision = UUID()
+    @ObservationIgnored var regionRevision = UUID()
+    @ObservationIgnored var assaultBriefsTask: Task<Void, Never>?
+    var authenticatedUIDs: [GameUID] = []
     @ObservationIgnored var pullImportTask: Task<Void, Never>?
-    @ObservationIgnored var scheduledNotifications: [PublicNotification] = []
+    @ObservationIgnored var scheduledNotifications: [PublicNotification]?
 
     static let resumeAfter: TimeInterval = 15 * 60
 
@@ -57,7 +63,6 @@ public final class PublicStation {
         let archive = await store?.archive ?? PublicArchive()
         inputs.archive = archive
         resolveAccount(archive.profiles.selected)
-        inputs.isReading = false
         startClock()
         startAccount()
         publishWidgetFactsWhenTheyChange()
@@ -101,12 +106,19 @@ public final class PublicStation {
 
     public func signCheckIn() async {
         guard let client, checkInAction != .signing else { return }
+        let revision = accountRevision
         checkInAction = .signing
+        defer {
+            if accountRevision == revision, checkInAction == .signing { checkInAction = .idle }
+        }
         do throws(HoYoLABError) {
             _ = try await client.signCheckIn()
-            inputs.checkIn = try await client.checkIn()
-            checkInAction = .idle
+            guard !Task.isCancelled, accountRevision == revision else { return }
+            let checkIn = try await client.checkIn()
+            guard !Task.isCancelled, accountRevision == revision else { return }
+            inputs.checkIn = checkIn
         } catch {
+            guard !Task.isCancelled, accountRevision == revision else { return }
             checkInAction = .failed(error)
         }
     }
@@ -142,14 +154,40 @@ public final class PublicStation {
     }
 
     func resolveAccount(_ profile: PublicProfile?) {
-        jar = profile?.linkedAccount.flatMap { try? services.vault.load($0) }
+        accountRevision = UUID()
+        hoYoLABRefresh?.cancel()
+        hoYoLABRefresh = nil
+        inputs.isReading = false
+        inputs.checkIn = nil
+        checkInAction = .idle
+        inputs.agentReads = AgentReads()
+        let linkedAccounts = Set(inputs.archive.profiles.all.compactMap(\.linkedAccount))
+        let sessions = linkedAccounts.reduce(into: [HoYoLABAccountID: HoYoLABCookieJar]()) { sessions, account in
+            sessions[account] = try? services.vault.load(account)
+        }
+        authenticatedUIDs = inputs.archive.profiles.all.compactMap { profile in
+            profile.linkedAccount.flatMap { sessions[$0] }.map { _ in profile.uid }
+        }
+        let previousRegion = inputs.region
+        jar = profile?.linkedAccount.flatMap { sessions[$0] }
         inputs.account = PublicAccount(profile: profile, hasCookies: jar != nil)
+        if inputs.region != previousRegion {
+            regionRevision = UUID()
+            assaultBriefsTask?.cancel()
+            assaultBriefsTask = nil
+            inputs.companion.isLoadingCycle = false
+            inputs.companion.recentAssaultBriefs = []
+            inputs.companion.currentAssaultBrief = nil
+            inputs.banners = nil
+        }
         inputs.redemptions = inputs.redemptions.mapValues {
             $0.on(inputs.account.isLinked ? .accountLinked : .accountUnlinked)
         }
     }
 
     private func refreshFeeds() async {
+        let revision = UUID()
+        feedRevision = revision
         let events = PublicEventsFeedClient(session: services.session, now: services.now, url: services.eventsFeed)
         let banners = PublicBannersFeedClient(session: services.session, now: services.now, api: services.bannersAPI)
         let region = inputs.region
@@ -157,9 +195,11 @@ public final class PublicStation {
         async let bannersFeed = banners.banners(on: region)
         async let catalog: Void = refreshCatalog()
         async let companion: Void = loadAssaultBriefs()
-        let feed = await eventsFeed
-        inputs.events = feed
-        inputs.banners = await bannersFeed
+        let (eventResult, bannerResult) = await (eventsFeed, bannersFeed)
+        if !Task.isCancelled, revision == feedRevision, region == inputs.region {
+            inputs.events = eventResult
+            inputs.banners = bannerResult
+        }
         await catalog
         await companion
     }
@@ -173,11 +213,29 @@ public final class PublicStation {
     }
 
     private func refreshHoYoLAB() async {
-        guard let client, let role = inputs.account.role, !inputs.isReading else { return }
+        if let hoYoLABRefresh {
+            await hoYoLABRefresh.value
+            return
+        }
+        guard !Task.isCancelled, let client, let role = inputs.account.role else { return }
+        let revision = accountRevision
         inputs.isReading = true
-        defer { inputs.isReading = false }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await readHoYoLAB(client, for: role)
+            if accountRevision == revision {
+                hoYoLABRefresh = nil
+                inputs.isReading = false
+            }
+        }
+        hoYoLABRefresh = task
+        await task.value
+    }
+
+    private func readHoYoLAB(_ client: HoYoLABPublicClient, for role: GameRole) async {
         let previous = inputs.today
         let refresh = await client.refresh(role, gate: inputs.gate)
+        guard !Task.isCancelled else { return }
         setGate(refresh.gate)
         guard !refresh.reads.isEmpty else { return }
         let readAt = services.now()
@@ -200,10 +258,13 @@ public final class PublicStation {
                 }
             }
         }
-        guard refresh.gate == .open else { return }
+        guard !Task.isCancelled, refresh.gate == .open else { return }
         do throws(HoYoLABError) {
-            inputs.checkIn = try await client.checkIn()
+            let checkIn = try await client.checkIn()
+            guard !Task.isCancelled else { return }
+            inputs.checkIn = checkIn
         } catch {
+            guard !Task.isCancelled else { return }
             setGate(inputs.gate.on(.readFailed(error, at: services.now())))
         }
     }

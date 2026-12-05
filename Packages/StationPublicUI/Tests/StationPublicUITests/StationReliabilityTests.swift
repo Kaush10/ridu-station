@@ -1,0 +1,371 @@
+import Foundation
+import StationCore
+import Synchronization
+import Testing
+@testable import StationPublicUI
+
+struct StationReliabilityTests {
+    @Test func signOutClearsPendingAlertsAndPublishesAnEstimate() async throws {
+        let station = try await openScene(.account)
+        let notifier = try #require(station.services.notifier as? FixtureNotifier)
+        try await until { notifier.scheduled.count == 2 }
+        #expect(notifier.scheduled.map(\.title) == ["Battery 220/240", "Shiyu Defense closes in 24 h"])
+
+        station.signOut()
+        await station.publishWidgetFacts()
+
+        let snapshot = try #require(PublicWidgetSnapshot.read(from: station.services.storeFolder))
+        let proxy = try #require(snapshot.selected)
+        #expect(snapshot.readStatus(of: proxy) == .estimate(lastRead: america(12, 4, 9, 41)))
+        #expect(proxy.battery?.current == 182)
+        #expect(snapshot.checkIn == nil)
+        try await until { notifier.scheduled.isEmpty }
+        #expect(notifier.scheduled.isEmpty)
+    }
+
+    @Test func aCancelledReadFromTheSignedOutAccountCannotPauseTheSelectedProxy() async throws {
+        let base = try PublicFixture.services(for: .account)
+        let started = Mutex(false)
+        let session = PublicFixtureProtocol.session { request in
+            guard request.url?.path().hasSuffix("/note") == true else { return .failure(.notConnectedToInternet) }
+            started.withLock { $0 = true }
+            return .hold
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        let opening = Task { await station.start() }
+        defer { opening.cancel() }
+        try await until { started.withLock { $0 } }
+
+        station.signOut()
+        let asia = try #require(GameUID(rawValue: "1300002186"))
+        await station.selectProfile(asia)
+        opening.cancel()
+        await opening.value
+
+        #expect(station.inputs.uid == asia)
+        #expect(station.inputs.gate == .open)
+        #expect(station.inputs.checkIn == nil)
+        #expect(!station.inputs.isReading)
+    }
+
+    @Test func offlineRetainsTheCookieAndExpiredRetcodeOffersSignIn() async throws {
+        let scene = PublicFixtureScene.accountExpired
+        let base = try PublicFixture.services(for: scene)
+        let response = Mutex(FixtureReply.failure(.notConnectedToInternet))
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let session = PublicFixtureProtocol.session { request in
+            guard request.url?.path().hasSuffix("/note") == true else { return fixture(request) }
+            return response.withLock { $0 }
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        await station.start()
+
+        #expect(station.inputs.gate == .retryLater(.offline, at: america(12, 4, 9, 46)))
+        #expect(try base.vault.accounts() == [fixtureAccount])
+        #expect(station.inputs.today?.readAt == america(12, 4, 6, 29))
+
+        response.withLock { $0 = .data(Data(#"{"retcode":-100}"#.utf8)) }
+        await station.retryReads()
+
+        #expect(station.inputs.gate == .paused(.sessionExpired(retcode: -100), since: america(12, 4, 9, 41)))
+        #expect(AccountBoard(station.inputs).hoyolab?.action == .signIn)
+        #expect(station.inputs.today?.readAt == america(12, 4, 6, 29))
+
+        response.withLock { $0 = .file("note.json") }
+        let attempt = station.openSignIn()
+        station.advanceSignIn(.pageLoaded(attempt))
+        station.signInCookies("ltoken_v2=fixture-relinked; ltuid_v2=200000042", attempt: attempt)
+        try await until { station.inputs.today?.readAt == america(12, 4, 9, 41) && !station.inputs.isReading }
+        #expect(station.signIn == .signedIn(fixtureRole))
+        #expect(station.inputs.gate == .open)
+        #expect(try base.vault.accounts() == [fixtureAccount])
+    }
+
+    @Test func selectingAnotherLinkedProxyReadsItWhileTheOldReadIsInFlight() async throws {
+        let base = try PublicFixture.services(for: .account)
+        let asia = try #require(GameUID(rawValue: "1300002186"))
+        let account = fixtureAccount
+        let store = try StationPublicStore(folder: base.storeFolder)
+        try await store.update { archive in
+            archive.profiles.upsert(GameRole(uid: asia, region: .asia, nickname: "Asia Proxy", level: 52),
+                                    linkedAccount: account)
+        }
+        let started = Mutex(false)
+        let session = PublicFixtureProtocol.session { request in
+            guard let url = request.url, url.path().hasSuffix("/note") else {
+                return .failure(.notConnectedToInternet)
+            }
+            if url.query()?.contains("role_id=" + asia.rawValue) == true {
+                return .data(Data(#"{"retcode":10102}"#.utf8))
+            }
+            started.withLock { $0 = true }
+            return .hold
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        let opening = Task { await station.start() }
+        defer { opening.cancel() }
+        try await until { started.withLock { $0 } }
+
+        await station.selectProfile(asia)
+        let asiaGate = HoYoLABReadGate.paused(.chroniclePrivate(retcode: 10102), since: america(12, 4, 9, 41))
+        #expect(station.inputs.gate == asiaGate)
+        #expect(!station.inputs.isReading)
+
+        opening.cancel()
+        await opening.value
+        #expect(station.inputs.gate == asiaGate)
+    }
+
+    @Test func coldStartCancelsAlertsLeftByThePreviousLaunch() async throws {
+        let base = try PublicFixture.services(for: .account)
+        let notifier = try #require(base.notifier as? FixtureNotifier)
+        let station = PublicStation(services: base)
+        await station.start()
+        try await until { notifier.scheduled.count == 2 }
+
+        base.saveNotify(PublicNotifySettings())
+        let relaunched = PublicStation(services: base)
+        await relaunched.start()
+
+        try await until { notifier.scheduled.isEmpty }
+    }
+
+    @Test func aNewBatteryForecastReplacesThePendingAlert() async throws {
+        let scene = PublicFixtureScene.account
+        let base = try PublicFixture.services(for: scene)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let note = Mutex("note.json")
+        let session = PublicFixtureProtocol.session { request in
+            if request.url?.path().hasSuffix("/note") == true {
+                return .file(note.withLock { $0 })
+            }
+            return fixture(request)
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        let notifier = try #require(base.notifier as? FixtureNotifier)
+        let id = PublicNotification.prefix + "battery"
+        await station.start()
+        try await until { notifier.scheduled.first(where: { $0.id == id })?.fireAt == america(12, 4, 13, 29) }
+
+        note.withLock { $0 = "note-near-cap.json" }
+        await station.refresh()
+        try await until { notifier.scheduled.first(where: { $0.id == id })?.fireAt == america(12, 4, 10, 29) }
+        await station.refresh()
+
+        let pending = notifier.scheduled.filter { $0.id == id }
+        #expect(pending.map(\.title) == ["Battery 240/240"])
+        #expect(pending.map(\.fireAt) == [america(12, 4, 10, 29)])
+    }
+
+    @Test func cancelledFeedCannotOverwriteTheFeedForTheSelectedRegion() async throws {
+        let scene = PublicFixtureScene.account
+        let base = try PublicFixture.services(for: scene)
+        let firstBannerRequest = Mutex(false)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let session = PublicFixtureProtocol.session { request in
+            if request.url?.query()?.contains("gcmtitle=") == true {
+                let first = firstBannerRequest.withLock {
+                    let first = !$0
+                    $0 = true
+                    return first
+                }
+                if first { return .hold }
+            }
+            return fixture(request)
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        let opening = Task { await station.start() }
+        defer { opening.cancel() }
+        try await until { firstBannerRequest.withLock { $0 } }
+
+        await station.selectProfile(try #require(GameUID(rawValue: "1300002186")))
+        let expected = CatalogOrigin.live(fetchedAt: america(12, 4, 9, 41))
+        #expect(station.inputs.banners?.origin == expected)
+
+        opening.cancel()
+        await opening.value
+        #expect(station.inputs.banners?.origin == expected)
+    }
+
+    @Test func theNewRegionLoadsItsAssaultBriefsWhileTheOldRequestIsPending() async throws {
+        let scene = PublicFixtureScene.account
+        let base = try PublicFixture.services(for: scene)
+        let requested = Mutex(false)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let session = PublicFixtureProtocol.session { request in
+            if request.url?.query()?.contains("Category:Deadly") == true {
+                let first = requested.withLock {
+                    let first = !$0
+                    $0 = true
+                    return first
+                }
+                if first { return .hold }
+            }
+            return fixture(request)
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        let opening = Task { await station.start() }
+        defer { opening.cancel() }
+        try await until { requested.withLock { $0 } }
+
+        await station.selectProfile(try #require(GameUID(rawValue: "1300002186")))
+        #expect(station.inputs.companion.recentAssaultBriefs.map(\.cycleId) == ["2026-12-07", "2026-11-21", "2026-11-07"])
+        #expect(!station.inputs.companion.isLoadingCycle)
+
+        opening.cancel()
+        session.invalidateAndCancel()
+        await opening.value
+        let current = try #require(station.inputs.companion.currentAssaultBrief)
+        #expect(current.cycleId == "2026-11-21")
+        let asiaStart = try #require(EventTime.WallClock(year: 2026, month: 11, day: 21, hour: 4, minute: 0, second: 0))
+            .instant(atUTCOffset: ServerRegion.asia.utcOffsetSeconds)
+        #expect(current.startsAt == asiaStart)
+    }
+
+    @Test func concurrentRefreshesCoalesceInFlightAccountAndAssaultReads() async throws {
+        let scene = PublicFixtureScene.account
+        let base = try PublicFixture.services(for: scene)
+        let counts = Mutex((note: 0, cycle: 0, banner: 0))
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let session = PublicFixtureProtocol.session { request in
+            if request.url?.path().hasSuffix("/note") == true {
+                counts.withLock { $0.note += 1 }
+                return .hold
+            }
+            if request.url?.query()?.contains("Category:Deadly") == true {
+                counts.withLock { $0.cycle += 1 }
+                return .hold
+            }
+            if request.url?.query()?.contains("gcmtitle=") == true {
+                counts.withLock { $0.banner += 1 }
+            }
+            return fixture(request)
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        let opening = Task { await station.start() }
+        defer { opening.cancel() }
+        try await until {
+            let c = counts.withLock { $0 }
+            return c.note == 1 && c.cycle == 1 && c.banner == 1
+        }
+
+        let duplicate = Task { await station.refresh() }
+        defer { duplicate.cancel() }
+        try await until { counts.withLock { $0.banner } == 2 }
+
+        let final = counts.withLock { $0 }
+        #expect(final.note == 1)
+        #expect(final.cycle == 1)
+
+        station.signOut()
+        opening.cancel()
+        duplicate.cancel()
+        session.invalidateAndCancel()
+        await opening.value
+        await duplicate.value
+    }
+
+    @Test func cancelledShowcaseDoesNotBecomeTheNextTabsError() async throws {
+        let base = try PublicFixture.services(for: .account)
+        let requested = Mutex(false)
+        let session = PublicFixtureProtocol.session { request in
+            if request.url?.host() == "enka.network" {
+                requested.withLock { $0 = true }
+                return .hold
+            }
+            return .failure(.notConnectedToInternet)
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        await station.start()
+        await station.selectProfile(try #require(GameUID(rawValue: "1300002186")))
+
+        let opening = Task { await station.readAgents() }
+        defer { opening.cancel() }
+        try await until { requested.withLock { $0 } }
+        #expect(station.inputs.agentReads.isReading)
+
+        opening.cancel()
+        await opening.value
+        #expect(station.inputs.agentReads.showcaseError == nil)
+        #expect(!station.inputs.agentReads.isReading)
+    }
+
+    @Test func anOldCheckInCannotPublishAnErrorAfterSwitchingProxies() async throws {
+        let scene = PublicFixtureScene.account
+        let base = try PublicFixture.services(for: scene)
+        let requested = Mutex(false)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let session = PublicFixtureProtocol.session { request in
+            if request.url?.path().hasSuffix("/zzz/os/sign") == true {
+                requested.withLock { $0 = true }
+                return .hold
+            }
+            return fixture(request)
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        await station.start()
+        let signing = Task { await station.signCheckIn() }
+        defer { signing.cancel() }
+        try await until { requested.withLock { $0 } }
+        #expect(station.checkInAction == .signing)
+
+        await station.selectProfile(try #require(GameUID(rawValue: "1300002186")))
+        #expect(station.checkInAction == .idle)
+        signing.cancel()
+        await signing.value
+
+        #expect(station.checkInAction == .idle)
+        #expect(station.widgetFacts.checkIn == nil)
+    }
+
+    @Test func aCancelledBuildReadCannotChangeTheNextProxysReadGate() async throws {
+        let scene = PublicFixtureScene.account
+        let base = try PublicFixture.services(for: scene)
+        let requested = Mutex(false)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let session = PublicFixtureProtocol.session { request in
+            if request.url?.path().hasSuffix("/avatar/info") == true {
+                requested.withLock { $0 = true }
+                return .hold
+            }
+            return fixture(request)
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        await station.start()
+        let reading = Task { await station.readAgents(force: true) }
+        defer { reading.cancel() }
+        try await until { requested.withLock { $0 } }
+        await station.selectProfile(try #require(GameUID(rawValue: "1300002186")))
+        reading.cancel()
+        await reading.value
+
+        #expect(station.inputs.gate == .open)
+        #expect(station.inputs.agentReads.buildsError == nil)
+    }
+
+    private func replacingSession(in base: PublicServices, with session: URLSession) -> PublicServices {
+        PublicServices(storeFolder: base.storeFolder, vault: base.vault, session: session, now: base.now,
+                       eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI, catalogURL: nil,
+                       fallbackRegion: base.fallbackRegion, loadGate: base.loadGate, saveGate: base.saveGate,
+                       remoteArt: false, notifier: base.notifier, loadNotify: base.loadNotify, saveNotify: base.saveNotify,
+                       webPages: base.webPages, cloudKit: .noEntitlement)
+    }
+
+    private func until(_ predicate: () -> Bool) async throws {
+        for _ in 0..<400 {
+            if predicate() { return }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(predicate())
+    }
+}

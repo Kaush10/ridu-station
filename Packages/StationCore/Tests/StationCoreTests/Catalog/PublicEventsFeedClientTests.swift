@@ -133,6 +133,7 @@ struct PublicEventsFeedClientTests {
         (.json("Not Found", status: 404), .httpStatus(404)),
         (.json(#"{"activities": "nope"}"#), .malformed),
         (.json("<!DOCTYPE html><html></html>"), .malformed),
+        (.json(#"{"version":"3.4","versionName":"x","startTime":"9999999999999999-12-02T06:00:00","endTime":"2027-01-13T06:00:00","activities":[]}"#), .malformed),
         (.json(#"{"version": "3.4", "versionName": "x", "startTime": "2026-12-02T06:00:00", "endTime": "2027-01-13T06:00:00", "activities": []}"#),
          .malformed),
     ])

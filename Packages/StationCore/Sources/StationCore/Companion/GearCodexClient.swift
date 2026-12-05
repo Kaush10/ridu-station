@@ -140,13 +140,12 @@ public actor GearCodexClient {
                 if let expectedID, let actualID = box["id"].flatMap(Int.init), actualID != expectedID {
                     throw CatalogError.malformed
                 }
-                let icon: URL?
+                var detail = WikiGearDetail(box: box, title: page.title, iconURL: nil, category: category)
+                guard detail.hasContent else { throw CatalogError.malformed }
                 if needsIcon, let file = box["image"], !file.isEmpty {
-                    icon = try? await wiki.imageURL(file)
-                } else {
-                    icon = nil
+                    detail.iconURL = try? await wiki.imageURL(file)
                 }
-                return WikiGearDetail(box: box, title: page.title, iconURL: icon, category: category)
+                return detail
             }
         } catch {
             try Task.checkCancellation()
@@ -185,8 +184,17 @@ private struct WikiGearDetail: Codable, Sendable {
 
     let id: Int?
     let name: String
-    let iconURL: URL?
+    var iconURL: URL?
     let content: Content
+
+    var hasContent: Bool {
+        switch content {
+        case .engine(let passiveName, let passives, let baseATK, let secondaryStat):
+            passiveName != nil || !passives.isEmpty || baseATK != nil || secondaryStat != nil
+        case .disc(let twoPiece, let fourPiece, let domain):
+            !twoPiece.text.isEmpty || !fourPiece.text.isEmpty || domain != nil
+        }
+    }
 
     init(box: WikiTemplateParser.Template, title: String, iconURL: URL?, category: GearCodexCategory) {
         id = box["id"].flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil }

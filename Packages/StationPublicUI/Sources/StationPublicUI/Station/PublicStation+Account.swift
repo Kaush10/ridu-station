@@ -133,12 +133,10 @@ extension PublicStation {
         return services.webPages.verify(jar)
     }
 
-    /// Signing out removes only the session; the profiles, the archive and the widgets keep the last reads.
     public func signOut() {
         guard case .hoyolab(_, let account) = inputs.account else { return }
         try? services.vault.remove(account)
-        resolveAccount(inputs.archive.profiles.selected)
-        inputs.checkIn = nil
+        switchedAccount()
         signIn = .idle
     }
 
@@ -151,17 +149,16 @@ extension PublicStation {
 
     private func switchedAccount() {
         resolveAccount(inputs.archive.profiles.selected)
-        inputs.checkIn = nil
-        inputs.agentReads = AgentReads()
         setGate(inputs.gate.on(.youRetried))
     }
 
     /// Reads the Enka showcase now, unless Enka still caches the last one.
     public func refreshShowcase() async {
         guard let role = inputs.account.role, !inputs.agentReads.isReading else { return }
+        let revision = accountRevision
         inputs.agentReads.isReading = true
-        defer { inputs.agentReads.isReading = false }
-        await readShowcase(role, force: true)
+        defer { if accountRevision == revision { inputs.agentReads.isReading = false } }
+        await readShowcase(role, force: true, revision: revision)
     }
 
     public func editUID() {

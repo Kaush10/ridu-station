@@ -20,10 +20,11 @@ extension PublicStation {
     /// `buildsReadAfter` old, or now when `force`d. The archive grades and snapshots what changed.
     public func readAgents(force: Bool = false) async {
         guard let role = inputs.account.role, !inputs.agentReads.isReading else { return }
+        let revision = accountRevision
         inputs.agentReads.isReading = true
-        defer { inputs.agentReads.isReading = false }
-        async let showcase: Void = readShowcase(role, force: force)
-        async let builds: Void = readBuilds(role, force: force)
+        defer { if accountRevision == revision { inputs.agentReads.isReading = false } }
+        async let showcase: Void = readShowcase(role, force: force, revision: revision)
+        async let builds: Void = readBuilds(role, force: force, revision: revision)
         _ = await (showcase, builds)
     }
 
@@ -44,7 +45,8 @@ extension PublicStation {
         await write { $0.builds.unpinBaseline(of: agent, for: uid) }
     }
 
-    func readShowcase(_ role: GameRole, force: Bool) async {
+    func readShowcase(_ role: GameRole, force: Bool, revision: UUID) async {
+        guard !Task.isCancelled, revision == accountRevision else { return }
         let now = services.now()
         if let showcase = inputs.roster?.showcase, now < showcase.refreshesAt { return }
         if !force, let tried = inputs.agentReads.showcaseTriedAt, inputs.agentReads.showcaseError != nil,
@@ -53,15 +55,17 @@ extension PublicStation {
         let client = EnkaZZZClient(session: services.session, tables: .bundled, now: services.now)
         do throws(EnkaError) {
             let showcase = try await client.showcase(uid: role.uid)
+            guard !Task.isCancelled, revision == accountRevision else { return }
             inputs.agentReads.showcaseError = nil
             await write { $0.recordShowcase(showcase, for: role.uid, readAt: now) }
         } catch {
+            guard !Task.isCancelled, revision == accountRevision else { return }
             inputs.agentReads.showcaseError = error
         }
     }
 
-    private func readBuilds(_ role: GameRole, force: Bool) async {
-        guard let client else { return }
+    private func readBuilds(_ role: GameRole, force: Bool, revision: UUID) async {
+        guard !Task.isCancelled, revision == accountRevision, let client else { return }
         let now = services.now()
         let roster = inputs.archive.roster[role.uid]
         guard inputs.gate.allowsBackgroundRead(at: now) else { return }
@@ -72,15 +76,20 @@ extension PublicStation {
                 agents = known
             } else {
                 agents = try await client.agents(for: role)
+                guard !Task.isCancelled, revision == accountRevision else { return }
                 await write { $0.roster.recordAgents(agents, for: role.uid, readAt: now) }
             }
+            guard !Task.isCancelled, revision == accountRevision else { return }
             let builds = try await client.agentBuilds(agents.map(\.id), for: role)
+            guard !Task.isCancelled, revision == accountRevision else { return }
             await write { archive in
                 archive.recordBuilds(builds, for: role.uid, readAt: now)
                 archive.recordHoYoLABBuildsRead(for: role.uid, at: now)
             }
+            guard revision == accountRevision else { return }
             inputs.agentReads.buildsError = nil
         } catch {
+            guard !Task.isCancelled, revision == accountRevision else { return }
             inputs.agentReads.buildsError = error
             setGate(inputs.gate.on(.readFailed(error, at: services.now())))
         }
