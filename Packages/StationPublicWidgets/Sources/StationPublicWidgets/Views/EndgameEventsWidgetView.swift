@@ -117,7 +117,12 @@ public struct PublicEndgameEventsWidgetView: View {
     @ViewBuilder private func detail(_ clock: PublicWidgetFace.EndgameClock) -> some View {
         switch clock.mode {
         case .deadlyAssault(let stars, let maxStars, _): WidgetStars(earned: stars ?? 0, total: maxStars)
-        case .shiyuDefense(let rating): Text(rating.map { "Best \($0)" } ?? "Not cleared yet").publicText(WidgetType.line)
+        case .shiyuDefense(let rating):
+            let label = rating.map { "Best \($0)" }
+                ?? (face.battery.reading == .unlinked
+                    ? "Resets \(format.weekdayMonthDay(PublicWidgetFormat.closing(clock.closes)))"
+                    : "Not cleared yet")
+            Text(label).publicText(WidgetType.line)
         }
     }
 

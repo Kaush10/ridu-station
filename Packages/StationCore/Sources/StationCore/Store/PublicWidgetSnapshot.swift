@@ -109,6 +109,7 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
     public let profiles: [Profile]
     public let doubleDrops: [DoubleDrop]?
     public let events: [Event]?
+    public let assaultWindow: CatalogEndgame.Window?
     public let checkIn: CheckInDay?
     public let readsPausedSince: Date?
     private let authenticatedUIDs: [GameUID]?
@@ -122,14 +123,15 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
         }
         doubleDrops = facts.doubleDrops
         events = facts.events
+        assaultWindow = facts.assaultWindow
         checkIn = facts.checkIn
         readsPausedSince = facts.readsPausedSince
         authenticatedUIDs = facts.authenticatedUIDs
     }
 
     var facts: PublicWidgetFacts {
-        PublicWidgetFacts(doubleDrops: doubleDrops, events: events, checkIn: checkIn, readsPausedSince: readsPausedSince,
-                          authenticatedUIDs: authenticatedUIDs)
+        PublicWidgetFacts(doubleDrops: doubleDrops, events: events, assaultWindow: assaultWindow, checkIn: checkIn,
+                          readsPausedSince: readsPausedSince, authenticatedUIDs: authenticatedUIDs)
     }
 
     public var selected: Profile? { profile(selectedUID) }
@@ -219,7 +221,7 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
 
 extension PublicWidgetSnapshot {
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, selectedUID, profiles, doubleDrops, events, checkIn, readsPausedSince, authenticatedUIDs
+        case schemaVersion, selectedUID, profiles, doubleDrops, events, assaultWindow, checkIn, readsPausedSince, authenticatedUIDs
     }
 
     private enum VersionOneKeys: String, CodingKey {
@@ -231,6 +233,7 @@ extension PublicWidgetSnapshot {
         schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
         doubleDrops = try c.decodeIfPresent([DoubleDrop].self, forKey: .doubleDrops)
         events = try c.decodeIfPresent([Event].self, forKey: .events)
+        assaultWindow = try c.decodeIfPresent(CatalogEndgame.Window.self, forKey: .assaultWindow)
         checkIn = try c.decodeIfPresent(CheckInDay.self, forKey: .checkIn)
         readsPausedSince = try c.decodeIfPresent(Date.self, forKey: .readsPausedSince)
         authenticatedUIDs = try c.decodeIfPresent([GameUID].self, forKey: .authenticatedUIDs)
@@ -262,6 +265,7 @@ extension PublicWidgetSnapshot {
         try c.encode(profiles, forKey: .profiles)
         try c.encodeIfPresent(doubleDrops, forKey: .doubleDrops)
         try c.encodeIfPresent(events, forKey: .events)
+        try c.encodeIfPresent(assaultWindow, forKey: .assaultWindow)
         try c.encodeIfPresent(checkIn, forKey: .checkIn)
         try c.encodeIfPresent(readsPausedSince, forKey: .readsPausedSince)
         try c.encodeIfPresent(authenticatedUIDs, forKey: .authenticatedUIDs)
@@ -299,14 +303,17 @@ extension PublicWidgetSnapshot.Activity {
 public struct PublicWidgetFacts: Hashable, Sendable {
     public var doubleDrops: [PublicWidgetSnapshot.DoubleDrop]?
     public var events: [PublicWidgetSnapshot.Event]?
+    public var assaultWindow: CatalogEndgame.Window?
     public var checkIn: PublicWidgetSnapshot.CheckInDay?
     public var readsPausedSince: Date?
     var authenticatedUIDs: [GameUID]?
 
     init(doubleDrops: [PublicWidgetSnapshot.DoubleDrop]?, events: [PublicWidgetSnapshot.Event]?,
-         checkIn: PublicWidgetSnapshot.CheckInDay?, readsPausedSince: Date?, authenticatedUIDs: [GameUID]? = nil) {
+         assaultWindow: CatalogEndgame.Window? = nil, checkIn: PublicWidgetSnapshot.CheckInDay?,
+         readsPausedSince: Date?, authenticatedUIDs: [GameUID]? = nil) {
         self.doubleDrops = doubleDrops
         self.events = events
+        self.assaultWindow = assaultWindow
         self.checkIn = checkIn
         self.readsPausedSince = readsPausedSince
         self.authenticatedUIDs = authenticatedUIDs
@@ -314,7 +321,7 @@ public struct PublicWidgetFacts: Hashable, Sendable {
 
     /// `feed` is nil until the events feed has answered this launch; the store then keeps the events it had.
     public init(feed: [GameEvent]?, checkIn: PublicWidgetSnapshot.CheckInDay?, gate: HoYoLABReadGate,
-                authenticatedUIDs: [GameUID]? = nil) {
+                authenticatedUIDs: [GameUID]? = nil, assaultWindow: CatalogEndgame.Window? = nil) {
         doubleDrops = feed.map { events in
             events.compactMap { event in
                 guard case .doubleDrop(let kind) = event.kind else { return nil }
@@ -327,6 +334,7 @@ public struct PublicWidgetFacts: Hashable, Sendable {
                 return PublicWidgetSnapshot.Event(id: event.id, name: event.name, window: event.window)
             }
         }
+        self.assaultWindow = assaultWindow
         self.checkIn = checkIn
         self.authenticatedUIDs = authenticatedUIDs
         readsPausedSince = if case .paused(_, let since) = gate { since } else { nil }
@@ -338,8 +346,12 @@ public struct PublicWidgetFacts: Hashable, Sendable {
             kept.events = previous.events
             kept.doubleDrops = previous.doubleDrops
         }
+        if assaultWindow == nil {
+            kept.assaultWindow = previous.assaultWindow
+        }
         return kept
     }
 
-    static let none = PublicWidgetFacts(doubleDrops: nil, events: nil, checkIn: nil, readsPausedSince: nil)
+    static let none = PublicWidgetFacts(doubleDrops: nil, events: nil, assaultWindow: nil, checkIn: nil,
+                                        readsPausedSince: nil)
 }

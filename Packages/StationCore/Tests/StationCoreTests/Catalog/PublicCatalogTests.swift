@@ -179,4 +179,26 @@ struct PublicCatalogValidationTests {
         #expect(catalog.redeemableCodes(on: .europe, at: CatalogSample.fixtureNow).map(\.code)
             == ["ZZZ34SUNBRINGER", "AGENTVRELEASE34"])
     }
+
+    @Test func shiyuWindowFallsBackToBiWeeklyFridayFourAMServerTime() throws {
+        let americaNow = try #require(ISO8601DateFormatter().date(from: "2026-12-04T14:41:00Z"))
+        let americaWindow = CatalogEndgame.none.shiyuWindow(at: americaNow, on: .america)
+        #expect(americaWindow.opens == ISO8601DateFormatter().date(from: "2026-11-27T09:00:00Z"))
+        #expect(americaWindow.closes == ISO8601DateFormatter().date(from: "2026-12-11T08:59:59Z"))
+
+        let asiaBeforeReset = try #require(ISO8601DateFormatter().date(from: "2026-12-10T19:59:00Z"))
+        let asiaBefore = CatalogEndgame.none.shiyuWindow(at: asiaBeforeReset, on: .asia)
+        #expect(asiaBefore.opens == ISO8601DateFormatter().date(from: "2026-11-26T20:00:00Z"))
+        #expect(asiaBefore.closes == ISO8601DateFormatter().date(from: "2026-12-10T19:59:59Z"))
+
+        let asiaAtReset = try #require(ISO8601DateFormatter().date(from: "2026-12-10T20:00:00Z"))
+        let asiaAfter = CatalogEndgame.none.shiyuWindow(at: asiaAtReset, on: .asia)
+        #expect(asiaAfter.opens == ISO8601DateFormatter().date(from: "2026-12-10T20:00:00Z"))
+        #expect(asiaAfter.closes == ISO8601DateFormatter().date(from: "2026-12-24T19:59:59Z"))
+
+        let explicit = CatalogEndgame.Window(opens: americaNow.addingTimeInterval(-3600),
+                                             closes: americaNow.addingTimeInterval(3600))
+        let custom = CatalogEndgame(bosses: [], assaultLineups: [], shiyuWindows: [explicit])
+        #expect(custom.shiyuWindow(at: americaNow, on: .america) == explicit)
+    }
 }

@@ -167,7 +167,7 @@ nonisolated public enum PublicWidgetBoard {
             battery: battery(snapshot, profile, at: date),
             dailies: dailies(snapshot, profile, clock: clock, at: date),
             weekly: weekly(profile, clock: clock, at: date),
-            endgame: endgame(profile, catalog: source.endgame, at: date),
+            endgame: endgame(snapshot, profile, catalog: source.endgame, region: region, at: date),
             events: events(snapshot, profile, feed: source.feed, region: region, at: date),
             doubleDrop: doubleDrop(snapshot, feed: source.feed, region: region, at: date),
             activity: profile?.activity.map { activity($0, clock: clock, at: date) })
@@ -221,12 +221,15 @@ nonisolated public enum PublicWidgetBoard {
                      resetsAt: resetsAt)
     }
 
-    static func endgame(_ profile: PublicWidgetSnapshot.Profile?, catalog: CatalogEndgame,
-                        at date: Date) -> PublicWidgetFace.Endgame {
+    static func endgame(_ snapshot: PublicWidgetSnapshot?, _ profile: PublicWidgetSnapshot.Profile?,
+                        catalog: CatalogEndgame, region: ServerRegion, at date: Date) -> PublicWidgetFace.Endgame {
         let read = profile?.endgame
         let assault: PublicWidgetFace.EndgameClock? = if let cycle = read?.assault, date < cycle.closes {
             .init(mode: .deadlyAssault(stars: cycle.stars, maxStars: cycle.maxStars, score: cycle.score),
                   closes: cycle.closes, isComplete: cycle.stars >= cycle.maxStars)
+        } else if let window = snapshot?.assaultWindow, window.opens <= date, date < window.closes {
+            .init(mode: .deadlyAssault(stars: nil, maxStars: AssaultCycle.maxStars, score: nil),
+                  closes: window.closes, isComplete: false)
         } else {
             catalog.assaultLineups.first { $0.opens <= date && date < $0.closes }.map {
                 .init(mode: .deadlyAssault(stars: nil, maxStars: AssaultCycle.maxStars, score: nil), closes: $0.closes,
@@ -237,9 +240,8 @@ nonisolated public enum PublicWidgetBoard {
             .init(mode: .shiyuDefense(rating: cycle.outcome.rating?.rawValue), closes: cycle.closes,
                   isComplete: cycle.outcome.rating == .sPlus)
         } else {
-            catalog.shiyuWindows.first { $0.opens <= date && date < $0.closes }.map {
-                .init(mode: .shiyuDefense(rating: nil), closes: $0.closes, isComplete: false)
-            }
+            .init(mode: .shiyuDefense(rating: nil), closes: catalog.shiyuWindow(at: date, on: region).closes,
+                  isComplete: false)
         }
         return .init(assault: assault, shiyu: shiyu)
     }

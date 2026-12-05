@@ -100,7 +100,8 @@ public struct EndgameBoard: Hashable, Sendable {
             }
             shiyu = .live(ShiyuLive(cycle: cycle, frontier: cycle.outcome.frontier, best: archive.shiyu.first(where: \.isBest),
                                     toBeat: cycle.outcome == .notAttempted ? archive.previous(sameModeAs: row) : nil, sides: sides))
-        } else if !isLinked, let window = catalog.shiyuWindows.first(where: { $0.opens <= now && now < $0.closes }) {
+        } else if !isLinked {
+            let window = catalog.shiyuWindow(at: now, on: inputs.region)
             shiyu = .resets(opens: window.opens, closes: window.closes)
         } else {
             shiyu = .unknown
@@ -117,6 +118,12 @@ public struct EndgameBoard: Hashable, Sendable {
             assault = .tallying(AssaultTally(cycle: cycle, last: archive.previous(sameModeAs: row),
                                              next: AssaultNext(opens: next.opens, closes: next.closes,
                                                                bosses: next.bosses.map { lineups.boss($0, archive: archive) })))
+        } else if !isLinked, let brief = inputs.activeAssaultBrief {
+            assault = .unlinked(opens: brief.startsAt, closes: brief.endsAt,
+                                bosses: brief.stages.map {
+                                    lineups.boss($0.bossName, archive: nil, isAdversity: $0.mode == .adversity,
+                                                 stageOverride: $0)
+                                })
         } else if !isLinked, let lineup = catalog.assaultLineups.first(where: { $0.opens <= now && now < $0.closes }) {
             assault = .unlinked(opens: lineup.opens, closes: lineup.closes,
                                 bosses: lineup.bosses.map { lineups.boss($0, archive: nil) })
@@ -127,7 +134,7 @@ public struct EndgameBoard: Hashable, Sendable {
         lip = Self.lip(shiyu: shiyu, assault: assault, now: now)
         readout = Self.readout(shiyu: shiyu, assault: assault, now: now)
         track = EndgameResetTrack(now: now, timeZone: inputs.region.timeZone, shiyu: shiyu, assault: assault,
-                                  nextAssault: catalog.nextAssaultLineup(after: now)?.opens)
+                                  nextAssault: catalog.nextAssaultLineup(after: now)?.opens ?? inputs.nextAssaultBrief?.startsAt)
         season = EndgameSeason(archive)
         shareable = assaultNow?.ref ?? shiyuNow?.ref
     }

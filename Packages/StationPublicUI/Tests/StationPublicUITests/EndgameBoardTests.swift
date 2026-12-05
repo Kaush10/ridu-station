@@ -128,7 +128,9 @@ struct EndgameBoardTests {
     }
 
     @Test func unlinkedReadsTheCatalogsWindowsOnly() async throws {
-        let board = EndgameBoard(try await openScene(.endgameUnlinked).inputs)
+        var inputs = try await openScene(.endgameUnlinked).inputs
+        inputs.companion = PublicCompanionState()
+        let board = EndgameBoard(inputs)
 
         #expect(board.readout == "SHIYU 6D 18H · ASSAULT 19H")
         #expect(board.lip == .amber)
@@ -233,6 +235,36 @@ struct EndgameBoardTests {
         #expect(!trial.isAdversity)
         #expect(trial.resistances == [.electric])
         #expect(trial.stunDuration == 12)
+    }
+
+    @Test func guestEndgameSurfacesLiveWikiBossesAndDeterministicShiyuWithoutCatalogEndgame() async throws {
+        var inputs = try await openScene(.endgameColdStart).inputs
+        inputs.catalog = try PublicCatalog(generatedAt: inputs.catalog.generatedAt, agents: inputs.catalog.agents,
+                                           wEngines: inputs.catalog.wEngines, bangboos: inputs.catalog.bangboos,
+                                           discSets: inputs.catalog.discSets, coming: inputs.catalog.coming,
+                                           codes: inputs.catalog.codes, endgame: .none)
+
+        let board = EndgameBoard(inputs)
+        #expect(!board.isLinked)
+        #expect(board.shiyu == .resets(opens: america(11, 27, 4, 0), closes: america(12, 11, 3, 59, 59)))
+        #expect(board.readout == "SHIYU 6D 18H · ASSAULT 19H")
+        #expect(board.lip == .amber)
+
+        guard case .unlinked(let opens, let closes, let bosses) = board.assault else { throw Unexpected.panel }
+        #expect(opens == america(11, 21, 4, 0))
+        #expect(closes == america(12, 5, 4, 0))
+        #expect(bosses.map(\.name) == [
+            "Corrupted Overlord Pompey", "Dead End Butcher", "Typhon Destroyer", "Clockwork Sentinel",
+            "Unknown Corruption Complex",
+        ])
+        let pompey = try #require(bosses.first { $0.name == "Corrupted Overlord Pompey" })
+        #expect(pompey.weaknesses == [.fire])
+        #expect(pompey.resistances == [.electric])
+        #expect(pompey.stunDuration == 12)
+        #expect(pompey.stunMultiplier == 150)
+        #expect(pompey.suggestedSpecialty == .stun)
+        #expect(bosses.first { $0.name == "Clockwork Sentinel" }?.isAdversity == true)
+        #expect(bosses.first { $0.name == "Unknown Corruption Complex" }?.showsAllResZero == true)
     }
 
     enum Unexpected: Error {

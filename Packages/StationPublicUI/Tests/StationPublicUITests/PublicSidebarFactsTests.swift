@@ -30,7 +30,10 @@ struct PublicSidebarFactsTests {
     }
 
     @Test func rootsWithoutDataHaveNoValue() async throws {
-        #expect(try await facts(.todayColdStart) == [.events: .init(value: "6 to claim", tone: .quiet)])
+        #expect(try await facts(.todayColdStart) == [
+            .events: .init(value: "6 to claim", tone: .quiet),
+            .endgame: .init(value: "Assault 19 h", tone: .urgent),
+        ])
     }
 
     @Test func aDistantCloseIsQuietAndAllClaimedSaysSo() async throws {

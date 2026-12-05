@@ -94,11 +94,17 @@ nonisolated public enum PublicLiveActivityPlan {
     public static let batteryLead: TimeInterval = 4 * 3600
     public static let endgameLead: TimeInterval = 24 * 3600
 
-    public static func due(_ snapshot: PublicWidgetSnapshot, at now: Date) -> [PublicLiveActivity.ContentState] {
-        guard let profile = snapshot.selected else { return [] }
-        let source = PublicWidgetSource(snapshot: snapshot, feed: [], endgame: .none, fallbackRegion: profile.account.region)
-        let face = PublicWidgetBoard.face(source, uid: profile.id, at: now)
-        let accountActivities = profile.linked ? [battery(face, profile), endgame(face)] : []
+    public static func due(_ snapshot: PublicWidgetSnapshot, at now: Date,
+                           fallbackRegion: ServerRegion? = nil) -> [PublicLiveActivity.ContentState] {
+        let profile = snapshot.selected
+        let region = profile?.account.region ?? fallbackRegion ?? .nearest(to: NSTimeZone.default)
+        let source = PublicWidgetSource(snapshot: snapshot, feed: [], endgame: .none, fallbackRegion: region)
+        let face = PublicWidgetBoard.face(source, uid: profile?.id, at: now)
+        let accountActivities: [PublicLiveActivity.ContentState?] = if let profile, profile.linked {
+            [battery(face, profile), endgame(face)]
+        } else {
+            []
+        }
         return (accountActivities + [doubleDrop(face)]).compactMap { $0 }
     }
 
