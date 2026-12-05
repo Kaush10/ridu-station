@@ -334,6 +334,158 @@ struct SidebarTests {
         #expect(squarePixels.alpha(atX: margin - 2, y: 150) > 20)
     }
 
+    @Test func openStationShellShadowDoesNotInterceptRightHalfSidebarTouches() async throws {
+        let headerProbe = HitProbeBox()
+        let rowProbe = HitProbeBox()
+        var isOpen = true
+
+        let shell = StationShell(
+            isOpen: Binding(get: { isOpen }, set: { isOpen = $0 }),
+            sidebarIdentifier: "test.sidebar",
+            closeIdentifier: "test.sidebar.close"
+        ) { _ in
+            Color.clear
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } header: { _ in
+            HitProbeRepresentable(box: headerProbe)
+                .frame(maxWidth: .infinity, minHeight: 48, maxHeight: 48)
+        } rows: { _ in
+            HitProbeRepresentable(box: rowProbe)
+                .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
+        } footer: { _ in
+            Color.clear.frame(height: 24)
+        }
+
+        let window = makeHostedWindow(rootView: shell, size: CGSize(width: 402, height: 874))
+        defer { window.isHidden = true }
+
+        // Let `.task(id: ScreenEdge(...))` render `SidebarPageShadow`, commit `shadow`, and finish layout.
+        try await settleHosting(window)
+
+        let headerView = try #require(headerProbe.view)
+        let rowView = try #require(rowProbe.view)
+        let headerRect = headerView.convert(headerView.bounds, to: window)
+        let rowRect = rowView.convert(rowView.bounds, to: window)
+
+        #expect(headerRect.minX <= 60)
+        #expect(headerRect.maxX >= 252)
+        #expect(rowRect.minX <= 60)
+        #expect(rowRect.maxX >= 252)
+
+        // Control check: left half (outside the shadow's 138..298 overlap) reaches the sidebar probes.
+        #expect(window.hitTest(CGPoint(x: 60, y: headerRect.midY), with: nil) === headerView)
+        #expect(window.hitTest(CGPoint(x: 60, y: rowRect.midY), with: nil) === rowView)
+
+        for x in [CGFloat(240), CGFloat(246), CGFloat(252)] {
+            let headerPoint = CGPoint(x: x, y: headerRect.midY)
+            let headerHit = window.hitTest(headerPoint, with: nil)
+            #expect(
+                headerHit === headerView,
+                "Expected hitTest at \(headerPoint) to reach sidebar header view, got \(String(describing: headerHit))"
+            )
+
+            let rowPoint = CGPoint(x: x, y: rowRect.midY)
+            let rowHit = window.hitTest(rowPoint, with: nil)
+            #expect(
+                rowHit === rowView,
+                "Expected hitTest at \(rowPoint) to reach sidebar row view, got \(String(describing: rowHit))"
+            )
+        }
+    }
+
+    @Test func sidebarPanelContainsChildrenSoOuterIdentifierDoesNotClobberHeaderOrFooter() {
+        let sidebarPanel = SidebarPanel(
+            sidebarIdentifier: "zzz.sidebar",
+            header: Button("Account") {}
+                .accessibilityIdentifier("zzz.sidebar.account"),
+            rows: Button("Today") {}
+                .accessibilityIdentifier("zzz.sidebar.today"),
+            footer: Button("PC") {}
+                .accessibilityIdentifier("zzz.sidebar.pc")
+        )
+
+        let outerModifiers = outerAccessibilityModifiers(of: sidebarPanel.body)
+        let modifierDescriptions = outerModifiers.map { String(describing: $0) }
+        #expect(!outerModifiers.isEmpty, "Expected SidebarPanel body to attach outer accessibility modifiers")
+
+        let attachmentIndex = outerModifiers.firstIndex {
+            String(describing: type(of: $0)).contains("AccessibilityAttachmentModifier")
+        }
+        let containIndex = outerModifiers.firstIndex { modifier in
+            let behavior = Mirror(reflecting: modifier).children.first { $0.label == "behavior" }?.value
+            return behavior.map { String(describing: $0).localizedCaseInsensitiveContains("contain") } ?? false
+        }
+        #expect(
+            containIndex != nil,
+            "Expected SidebarPanel outer VStack to apply .accessibilityElement(children: .contain); got \(modifierDescriptions)"
+        )
+        if let attachmentIndex, let containIndex {
+            #expect(
+                containIndex > attachmentIndex,
+                "Expected .accessibilityElement(children: .contain) before .accessibilityIdentifier; got \(modifierDescriptions)"
+            )
+        }
+    }
+
+    private func outerAccessibilityModifiers(of view: Any) -> [Any] {
+        var modifiers: [Any] = []
+        var current: Any? = view
+        while let node = current {
+            let mirror = Mirror(reflecting: node)
+            let content = mirror.children.first { $0.label == "content" }?.value
+            let modifier = mirror.children.first { $0.label == "modifier" }?.value
+            guard let content, let modifier else { break }
+            if String(describing: type(of: modifier)).contains("Accessibility") {
+                modifiers.append(modifier)
+            }
+            current = content
+        }
+        return modifiers
+    }
+
+    private final class HitProbeBox {
+        weak var view: UIView?
+    }
+
+    private struct HitProbeRepresentable: UIViewRepresentable {
+        let box: HitProbeBox
+
+        func makeUIView(context: Context) -> UIView {
+            let view = UIView()
+            view.isUserInteractionEnabled = true
+            box.view = view
+            return view
+        }
+
+        func updateUIView(_ uiView: UIView, context: Context) {
+            box.view = uiView
+        }
+    }
+
+    private func makeHostedWindow<Content: View>(rootView: Content, size: CGSize) -> UIWindow {
+        let window: UIWindow
+        if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
+            window = UIWindow(windowScene: scene)
+        } else {
+            window = UIWindow()
+        }
+        window.frame = CGRect(origin: .zero, size: size)
+        let host = UIHostingController(rootView: rootView)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        host.view.layoutIfNeeded()
+        return window
+    }
+
+    private func settleHosting(_ window: UIWindow) async throws {
+        for _ in 0..<8 {
+            try await Task.sleep(for: .milliseconds(40))
+            window.setNeedsLayout()
+            window.layoutIfNeeded()
+        }
+    }
+
     private struct RGBAPixels {
         let width: Int
         let bytes: [UInt8]

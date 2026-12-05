@@ -23,6 +23,7 @@ struct SidebarPanel<Header: View, Rows: View, Footer: View>: View {
             footer
                 .padding(.horizontal, 30)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(sidebarIdentifier)
     }
 }
