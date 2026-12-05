@@ -37,7 +37,6 @@ enum EventsArt: Hashable {
     }
 }
 
-/// Paper `1D98-1`.
 struct EventsScreenArt: View {
     let art: EventsArt
     let radius: CGFloat

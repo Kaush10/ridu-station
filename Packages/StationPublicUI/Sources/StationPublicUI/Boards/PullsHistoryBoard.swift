@@ -1,7 +1,6 @@
 import Foundation
 import StationCore
 
-/// Paper `1HVE-1`.
 struct PullsHistoryBoard: Hashable, Sendable {
     struct Stat: Hashable, Sendable {
         let title: String

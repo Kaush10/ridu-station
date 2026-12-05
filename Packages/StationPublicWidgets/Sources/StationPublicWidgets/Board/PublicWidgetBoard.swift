@@ -3,7 +3,6 @@ import StationCore
 import StationDesignKit
 import StationPublicUI
 
-/// Paper `1L8X-1`.
 nonisolated public struct PublicWidgetSource: Sendable {
     public let snapshot: PublicWidgetSnapshot?
     public let feed: [GameEvent]
@@ -38,7 +37,6 @@ nonisolated public struct PublicWidgetFace: Hashable, Sendable {
             case estimate(lastRead: Date)
         }
 
-        /// Paper `1HMC-1`.
         public static let nearCapWindow: TimeInterval = 3600
 
         public let reading: Reading

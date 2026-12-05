@@ -2,7 +2,6 @@ import Foundation
 import StationCore
 import StationDesignKit
 
-/// Paper `1BVU-1`, `1FKI-1`, `1GFP-1`, `1LNA-1` … `1Q53-1`.
 struct PullsBoard: Hashable, Sendable {
     enum Tone: Hashable, Sendable {
         case green, text, amber, faint
@@ -65,7 +64,6 @@ struct PullsBoard: Hashable, Sendable {
         }
     }
 
-    /// Paper `1CMF-1`.
     struct Dial: Hashable, Sendable {
         enum Verdict: Hashable, Sendable {
             case calm, soft, hard
@@ -98,7 +96,6 @@ struct PullsBoard: Hashable, Sendable {
         var range: ClosedRange<Int> { 0...(hardPity - 1) }
     }
 
-    /// Paper `1D8Q-1`.
     struct Bangboo: Hashable, Sendable {
         let pity: Int
         let hardPity: Int
@@ -123,7 +120,6 @@ struct PullsBoard: Hashable, Sendable {
         var booponFraction: Double { Double(min(boopons, max(0, hardPity - pity))) / Double(hardPity) }
     }
 
-    /// Paper `1QG4-1`.
     struct Alert: Hashable, Sendable {
         let target: Target
         let title: String
@@ -141,7 +137,6 @@ struct PullsBoard: Hashable, Sendable {
         }
     }
 
-    /// Paper `1LNA-1`, `1M80-1`, `1MK1-1`.
     enum PityNote: Hashable, Sendable {
         case soft(target: Target?, title: String, detail: String)
         case hard(target: Target?, title: String, detail: String)
@@ -167,7 +162,6 @@ struct PullsBoard: Hashable, Sendable {
         }
     }
 
-    /// Paper `1FHD-1`.
     struct History: Hashable, Sendable {
         let kept: Int
         let won: Int

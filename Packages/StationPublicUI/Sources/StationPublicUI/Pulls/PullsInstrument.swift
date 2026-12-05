@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1FKI-1`, `1GFP-1`.
 struct PullsInstrument: View {
     let board: PullsBoard
     let expanded: Bool
@@ -155,7 +154,6 @@ private struct PullsNowRow: View {
     }
 }
 
-/// Paper `1GNH-1`.
 private struct PullsIncomeTable: View {
     let income: PullsBoard.Income
     let link: () -> Void

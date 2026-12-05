@@ -94,7 +94,7 @@ private struct AgentsLegend: View {
                     }
                 }
             case .grades:
-                AgentsFlow(spacing: 6, lineSpacing: 6) {
+                PublicFlowLayout(spacing: 6, lineSpacing: 6) {
                     ForEach(AgentsFormat.gradeLegend(board), id: \.label) { entry in
                         item(entry.figure, entry.label, AgentsStyle.tierCell(entry.tier), ring: entry.tier == nil)
                     }
@@ -204,42 +204,5 @@ struct AgentsDomainsRow: View {
 struct AgentsPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.publicPressed(configuration.isPressed)
-    }
-}
-
-struct AgentsFlow: Layout {
-    var spacing: CGFloat
-    var lineSpacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let rows = rows(width: proposal.width ?? .infinity, subviews: subviews)
-        let height = rows.map(\.height).reduce(0, +) + lineSpacing * CGFloat(max(0, rows.count - 1))
-        return CGSize(width: proposal.width ?? rows.map(\.width).max() ?? 0, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for row in rows(width: bounds.width, subviews: subviews) {
-            var x = bounds.minX
-            for index in row.items {
-                let size = subviews[index].sizeThatFits(.unspecified)
-                subviews[index].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: .unspecified)
-                x += size.width + spacing
-            }
-            y += row.height + lineSpacing
-        }
-    }
-
-    private func rows(width: CGFloat, subviews: Subviews) -> [(items: [Int], width: CGFloat, height: CGFloat)] {
-        var rows: [(items: [Int], width: CGFloat, height: CGFloat)] = []
-        for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
-            if let last = rows.last, last.width + spacing + size.width <= width {
-                rows[rows.count - 1] = (last.items + [index], last.width + spacing + size.width, max(last.height, size.height))
-            } else {
-                rows.append(([index], size.width, size.height))
-            }
-        }
-        return rows
     }
 }

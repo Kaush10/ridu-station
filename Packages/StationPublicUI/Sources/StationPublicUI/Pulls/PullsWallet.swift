@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1DAO-1`.
 struct PullsWalletCard: View {
     let wallet: PullsBoard.Wallet
     let editWallet: () -> Void
@@ -126,7 +125,6 @@ private struct PullsHorizonSlider: View {
     }
 }
 
-/// Paper `1NHB-1`, `1NOR-1`.
 struct PullsShortfallCard: View {
     let shortfall: PullsBoard.Shortfall
 

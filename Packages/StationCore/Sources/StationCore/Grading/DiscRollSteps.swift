@@ -36,7 +36,7 @@ public enum DiscRollSteps {
             return (sub.amount.stat, count)
         }
         if source == .enka, !disc.subs.isEmpty, exact.count == disc.subs.count {
-            return .exact(Dictionary(uniqueKeysWithValues: exact))
+            return .exact(Dictionary(exact, uniquingKeysWith: { _, latest in latest }))
         }
         return inferred(disc, rarity: rarity)
     }

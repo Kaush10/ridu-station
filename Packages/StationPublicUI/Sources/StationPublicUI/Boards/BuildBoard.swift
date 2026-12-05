@@ -103,7 +103,7 @@ public struct BuildBoard: Hashable, Sendable {
         let catalog = inputs.catalog
         let profile = profiles.profile(for: id, specialty: agent.specialty, attribute: agent.attribute)
         let build = agent.build?.value
-        let sets = Dictionary(uniqueKeysWithValues: catalog.discSets.map { ($0.id, $0) })
+        let sets = Dictionary(catalog.discSets.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         self.agent = agent
         attributeName = catalog.agent(id)?.subAttribute?.rawValue ?? agent.attribute?.rawValue
         self.build = build
@@ -119,9 +119,9 @@ public struct BuildBoard: Hashable, Sendable {
         }
 
         let report = agent.grade?.report
-        let readings = Dictionary(uniqueKeysWithValues: (build?.discs ?? []).map {
+        let readings = Dictionary((build?.discs ?? []).map {
             ($0.slot, DiscRollSteps.reading(for: $0, from: build?.source ?? .hoyolab))
-        })
+        }, uniquingKeysWith: { _, latest in latest })
         slots = (build?.discs ?? []).map { disc in
             let scored = report?.slots.first { $0.slot == disc.slot }
             let rolls = readings[disc.slot]?.rolls ?? [:]
@@ -167,9 +167,9 @@ public struct BuildBoard: Hashable, Sendable {
             let named = { (ids: Set<Int>) in ids.compactMap { sets[$0]?.name }.sorted().first }
             let best = profile.substatWeights.values.max() ?? 0
             return Suggested(fourPiece: named(profile.preferredFourPiece), twoPiece: named(profile.preferredTwoPiece),
-                             mains: Dictionary(uniqueKeysWithValues: [DiscSlot.four, .five, .six].compactMap { slot in
+                             mains: Dictionary([DiscSlot.four, .five, .six].compactMap { slot in
                                  profile.mainStatRule(for: slot).map { (slot, BuildFormat.ordered($0.optimal)) }
-                             }),
+                             }, uniquingKeysWith: { _, latest in latest }),
                              substats: BuildFormat.ordered(Set(profile.substatWeights.filter { $0.value >= best * 0.75 }.keys)))
         }
 

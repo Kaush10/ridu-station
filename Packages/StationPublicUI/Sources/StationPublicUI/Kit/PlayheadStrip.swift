@@ -188,7 +188,6 @@ nonisolated struct PlayheadLayout: Equatable {
     }
 }
 
-/// Paper `1GCK-1`.
 public struct PlayheadStrip: View {
     private let lanes: [PlayheadLane]
     private let domain: ClosedRange<Date>

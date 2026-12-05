@@ -9,7 +9,7 @@ public enum DiscGradingEngine {
         guard let profile else { return .noProfile }
         let readings = discs.map { DiscRollSteps.reading(for: $0, from: build.source) }
         guard !readings.contains(where: { $0.precision == .ungradedHoYoLABOnly }) else {
-            return .ungraded(Dictionary(uniqueKeysWithValues: zip(discs.map(\.slot), readings)))
+            return .ungraded(Dictionary(zip(discs.map(\.slot), readings), uniquingKeysWith: { _, latest in latest }))
         }
         let sRankRolls = zip(discs, readings).map(sRankEquivalentRolls)
         let credit = GradingCredit(build: build, profile: profile, sRankRolls: sRankRolls)
@@ -26,9 +26,9 @@ public enum DiscGradingEngine {
 
     private static func sRankEquivalentRolls(_ disc: DriveDisc, _ reading: DiscRollSteps.Reading) -> [StatKind: Double] {
         guard let rarity = disc.rarity else { return [:] }
-        return Dictionary(uniqueKeysWithValues: reading.rolls.map { stat, count in
+        return Dictionary(reading.rolls.map { stat, count in
             (stat, Double(count) * DiscRollSteps.sRankEquivalent(stat, rarity: rarity))
-        })
+        }, uniquingKeysWith: { _, latest in latest })
     }
 
     private static func slot(_ disc: DriveDisc, reading: DiscRollSteps.Reading, sRankRolls: [StatKind: Double],

@@ -3,7 +3,6 @@ import StationDesignKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Paper `1KPS-1`.
 struct AccountBackupSheet: View {
     @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -17,8 +16,10 @@ struct AccountBackupSheet: View {
                 AccountSection(title: "Last backup")
                 AccountList {
                     AccountRow(title: sheet.place, detail: sheet.status.detail, lamp: sheet.status.lamp)
-                    AccountRow(title: "CloudKit sync", titleColor: PublicColor.detail, detail: "Live sync across devices") {
-                        Text(sheet.cloudKit).publicText(PublicTextStyle(13, .semibold, color: PublicColor.muted))
+                    if let cloudKit = sheet.cloudKit {
+                        AccountRow(title: "CloudKit sync", titleColor: PublicColor.detail, detail: "Live sync across devices") {
+                            Text(cloudKit).publicText(PublicTextStyle(13, .semibold, color: PublicColor.muted))
+                        }
                     }
                 }
                 AccountSection(title: "JSON backup")
@@ -171,12 +172,12 @@ private struct AccountBackupTransfer: ViewModifier {
     private var failureTitle: String {
         guard case .failed(let error, _) = station.backupImport else { return "" }
         if case .newerSchema = error { return "This backup is from a newer version" }
-        return "That isn't a ZZZ Station backup"
+        return "That isn't a Ridu Station backup"
     }
 
     private var failureMessage: String {
         guard case .failed(let error, let name) = station.backupImport else { return "" }
-        if case .newerSchema = error { return "Update ZZZ Station, then import \(name) again." }
+        if case .newerSchema = error { return "Update Ridu Station, then import \(name) again." }
         return "\(name) couldn't be read as a backup. Nothing changed."
     }
 }

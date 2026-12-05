@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1BVU-1`.
 struct PullsBody: View {
     let board: PullsBoard
     @Binding var horizon: GameDay?

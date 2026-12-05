@@ -95,11 +95,11 @@ public struct AgentsBoard: Hashable, Sendable {
         let roster = inputs.roster ?? AgentRoster()
         let catalog = inputs.catalog
         let art = inputs.remoteArt
-        let changed = Dictionary(uniqueKeysWithValues: (inputs.uid.map { uid in
+        let changed = Dictionary(inputs.uid.map { uid in
             inputs.archive.builds.agents(for: uid).compactMap { agent in
                 inputs.archive.builds.snapshots(of: agent, for: uid).last.map { (agent, $0.takenAt) }
             }
-        } ?? []))
+        } ?? [], uniquingKeysWith: { _, latest in latest })
 
         func entry(_ id: AgentID, name: String?, level: Int?, mindscape: Int?, rarity: Rarity?, attribute: Attribute?,
                    specialty: Specialty?) -> Agent {
@@ -188,7 +188,7 @@ public struct AgentsBoard: Hashable, Sendable {
         if !query.text.isEmpty { return matches.isEmpty ? [] : [Section(kind: .matches, agents: ordered(matches, query))] }
         let starred = query.starredFirst ? matches.filter(\.isStarred) : []
         let rest = query.starredFirst ? matches.filter { !$0.isStarred } : matches
-        let order = Dictionary(uniqueKeysWithValues: self.starred.enumerated().map { ($1, $0) })
+        let order = Dictionary(self.starred.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         var sections: [Section] = []
         switch query.sort {
         case .level:

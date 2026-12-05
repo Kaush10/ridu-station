@@ -277,7 +277,7 @@ extension PublicWidgetSnapshot.Activity {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        let states = Dictionary(uniqueKeysWithValues: Self.letters.map { ($0.value, $0.key) })
+        let states = Dictionary(Self.letters.map { ($0.value, $0.key) }, uniquingKeysWith: { _, latest in latest })
         let letters = try c.decode(String.self, forKey: .days)
         let days = letters.compactMap { states[$0] }
         guard days.count == letters.count else {
