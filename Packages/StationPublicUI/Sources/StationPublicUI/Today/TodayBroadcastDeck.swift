@@ -74,6 +74,7 @@ struct TodayBroadcastDeck: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.openURL) private var openURL
+    @Environment(\.publicLinkScheme) private var linkScheme
 
     var body: some View {
         if let channel = channels.first(where: { $0.id == selected }) ?? channels.first {
@@ -81,7 +82,7 @@ struct TodayBroadcastDeck: View {
                 Button {
                     switch channel.destination {
                     case .event(let id): navigation.present(.event(id), on: .today)
-                    case .events: openURL(PublicLink.url(to: .events))
+                    case .events: openURL(PublicLink.url(to: .events, scheme: linkScheme))
                     }
                 } label: {
                     viewport(channel)

@@ -110,6 +110,7 @@ private struct TodayDoubleDropCard: View {
     let drop: TodayBoard.DoubleDropCard
     @Environment(PublicStation.self) private var station
     @Environment(\.openURL) private var openURL
+    @Environment(\.publicLinkScheme) private var linkScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -123,7 +124,7 @@ private struct TodayDoubleDropCard: View {
             Spacer(minLength: 12)
             if drop.drop == .areaPatrol {
                 Button {
-                    openURL(PublicLink.url(to: .agents))
+                    openURL(PublicLink.url(to: .agents, scheme: linkScheme))
                 } label: {
                     HStack {
                         Text("Disc picks in Agents").publicText(PublicTextStyle(13, .medium, color: PublicColor.figureDim))

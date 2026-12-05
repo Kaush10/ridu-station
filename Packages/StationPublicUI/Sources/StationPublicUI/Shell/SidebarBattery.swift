@@ -1,20 +1,21 @@
 import Foundation
 import StationCore
 
-struct SidebarBattery: Equatable {
-    enum State: Equatable {
+public struct SidebarBattery: Equatable, Sendable {
+    public enum State: Equatable, Sendable {
         case green, amber, cobalt, crimson
 
-        var usesBackupIcon: Bool { self == .cobalt || self == .crimson }
-        var usesAccentTiming: Bool { self != .green }
+        public var usesBackupIcon: Bool { self == .cobalt || self == .crimson }
+        public var usesAccentTiming: Bool { self != .green }
     }
 
-    enum Timing: Equatable {
+    public enum Timing: Equatable, Sendable {
         case forecast(Date)
         case countdown(TimeInterval)
         case full(TimeInterval?)
+        case text(String)
 
-        func text(locale: Locale, timeZone: TimeZone) -> String {
+        public func text(locale: Locale, timeZone: TimeZone) -> String {
             switch self {
             case .forecast(let date):
                 let style = Date.FormatStyle(locale: locale, timeZone: timeZone).hour().minute()
@@ -28,6 +29,8 @@ struct SidebarBattery: Equatable {
                 return "Full \(Self.span(minutes: minutes, dropMinutesAt: 48 * 60))"
             case .full(.none):
                 return "Full"
+            case .text(let value):
+                return value
             }
         }
 
@@ -39,40 +42,91 @@ struct SidebarBattery: Equatable {
         }
     }
 
-    let state: State
-    let current: Int
-    let maximum: Int
-    let estimate: Int?
-    let timing: Timing
+    public let state: State
+    public let current: Int
+    public let maximum: Int
+    public let estimate: Int?
+    public let timing: Timing
 
-    init(_ reading: BatteryReading, now: Date) {
-        let battery = reading.estimated(at: now)
-        current = min(battery.max, battery.current)
-        maximum = battery.max
-        if current >= maximum {
-            let elapsed = battery.observedFullAt.map { max(0, now.timeIntervalSince($0)) }
-            state = elapsed.map { $0 > 48 * 3600 } == true ? .crimson : .cobalt
-            estimate = battery.backupEstimate(at: now)?.gainedSinceCap
-            timing = .full(elapsed)
+    public init(
+        state: State,
+        current: Int,
+        maximum: Int,
+        estimate: Int? = nil,
+        timing: Timing
+    ) {
+        self.state = state
+        self.maximum = max(1, maximum)
+        self.current = max(0, min(self.maximum, current))
+        self.estimate = estimate
+        self.timing = timing
+    }
+
+    public init(
+        current: Int,
+        maximum: Int = 240,
+        fullAt: Date?,
+        observedFullAt: Date? = nil,
+        backupEstimate: Int? = nil,
+        now: Date
+    ) {
+        let clampedMaximum = max(1, maximum)
+        let clampedCurrent = max(0, min(clampedMaximum, current))
+        if clampedCurrent >= clampedMaximum {
+            let elapsed = observedFullAt.map { max(0, now.timeIntervalSince($0)) }
+            let resolvedState: State = elapsed.map { $0 > 48 * 3600 } == true ? .crimson : .cobalt
+            self.init(
+                state: resolvedState,
+                current: clampedCurrent,
+                maximum: clampedMaximum,
+                estimate: backupEstimate,
+                timing: .full(elapsed)
+            )
+        } else if let fullAt {
+            let remaining = max(0, fullAt.timeIntervalSince(now))
+            let resolvedState: State = clampedCurrent >= 200 || remaining < 4 * 3600 ? .amber : .green
+            self.init(
+                state: resolvedState,
+                current: clampedCurrent,
+                maximum: clampedMaximum,
+                estimate: nil,
+                timing: resolvedState == .amber ? .countdown(remaining) : .forecast(fullAt)
+            )
         } else {
-            let remaining = max(0, battery.fullAt.timeIntervalSince(now))
-            state = current >= 200 || remaining < 4 * 3600 ? .amber : .green
-            estimate = nil
-            timing = state == .amber ? .countdown(remaining) : .forecast(battery.fullAt)
+            let resolvedState: State = clampedCurrent >= 200 ? .amber : .green
+            self.init(
+                state: resolvedState,
+                current: clampedCurrent,
+                maximum: clampedMaximum,
+                estimate: nil,
+                timing: .text("")
+            )
         }
     }
 
-    var chambers: [Double] {
+    public init(_ reading: BatteryReading, now: Date) {
+        let battery = reading.estimated(at: now)
+        self.init(
+            current: battery.current,
+            maximum: battery.max,
+            fullAt: battery.fullAt,
+            observedFullAt: battery.observedFullAt,
+            backupEstimate: battery.backupEstimate(at: now)?.gainedSinceCap,
+            now: now
+        )
+    }
+
+    public var chambers: [Double] {
         let units = Double(current) * 4 / Double(max(1, maximum))
         return (0..<4).map { min(1, max(0, units - Double($0))) }
     }
 
-    var estimateDetail: String? {
+    public var estimateDetail: String? {
         guard let estimate, estimate > 0 else { return nil }
         return "+\(estimate) est."
     }
 
-    var countDetail: String {
+    public var countDetail: String {
         if let estimateDetail { return " · \(estimateDetail)" }
         return state.usesBackupIcon ? "" : " / \(maximum)"
     }

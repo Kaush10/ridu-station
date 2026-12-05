@@ -1,12 +1,24 @@
+import StationCore
 import StationDesignKit
 import SwiftUI
 
-struct SidebarBatteryView: View {
-    let battery: SidebarBattery
+public struct SidebarBatteryView: View {
+    public let battery: SidebarBattery
     @Environment(\.locale) private var locale
 
-    var body: some View {
+    public init(battery: SidebarBattery) {
+        self.battery = battery
+    }
+
+    public init(_ reading: BatteryReading, now: Date) {
+        self.battery = SidebarBattery(reading, now: now)
+    }
+
+    public var body: some View {
         let timing = battery.timing.text(locale: locale, timeZone: NSTimeZone.default)
+        let accessibilitySummary = timing.isEmpty
+            ? "\(battery.current)\(battery.countDetail)"
+            : "\(battery.current)\(battery.countDetail), \(timing)"
         VStack(spacing: 7) {
             track
             HStack(spacing: 6) {
@@ -16,9 +28,11 @@ struct SidebarBatteryView: View {
                 countText
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                Text(timing)
-                    .foregroundStyle(battery.state.usesAccentTiming ? battery.state.ink : PublicColor.muted)
-                    .lineLimit(1)
+                if !timing.isEmpty {
+                    Text(timing)
+                        .foregroundStyle(battery.state.usesAccentTiming ? battery.state.ink : PublicColor.muted)
+                        .lineLimit(1)
+                }
             }
             .fixedPublicFont(.text(13, tabular: true))
             .foregroundStyle(PublicColor.muted)
@@ -26,7 +40,7 @@ struct SidebarBatteryView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Battery Charge")
-        .accessibilityValue("\(battery.current)\(battery.countDetail), \(timing)")
+        .accessibilityValue(accessibilitySummary)
         .accessibilityIdentifier("sidebar.battery")
     }
 

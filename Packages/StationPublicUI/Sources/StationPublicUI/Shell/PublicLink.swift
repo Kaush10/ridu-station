@@ -1,6 +1,7 @@
 import Foundation
 import StationCore
 import StationDesignKit
+import SwiftUI
 
 public enum PublicSheetRoute: Hashable, Identifiable, Sendable {
     /// Today's day activity sheet; nil opens today.
@@ -143,10 +144,15 @@ nonisolated public enum CodexSheetRoute: Hashable, Identifiable, Sendable {
 /// `name`, and `tab`. `share` is the cycle's card on Endgame and the
 /// agent's build card on Agents. Other keys are kept in `extras` for the root to read.
 public struct PublicLink: Hashable, Sendable {
-    private static let scheme = "ridustation"
+    public static let defaultScheme = "ridustation"
 
-    static func url(to root: PublicRoot) -> URL {
-        URL(string: "\(scheme)://public/\(root.rawValue)")!
+    private static let namedKeys: Set<String> = [
+        "detent", "sheet", "day", "event", "cycle", "mode", "agent", "agents", "tab", "bangboo", "page",
+        "channel", "target", "boss", "cycleId", "id", "name",
+    ]
+
+    public static func url(to root: PublicRoot, scheme: String = defaultScheme) -> URL {
+        PublicLink(root: root).url(scheme: scheme)
     }
 
     public var root: PublicRoot
@@ -257,22 +263,151 @@ public struct PublicLink: Hashable, Sendable {
                 guard codexSheet.belongs(to: root) else { return nil }
             }
         }
-        let named = ["detent", "sheet", "day", "event", "cycle", "mode", "agent", "agents", "tab", "bangboo", "page",
-                     "channel", "target", "boss", "cycleId", "id", "name"]
         self.init(root: root, detent: detent, sheet: sheet, codexSheet: codexSheet,
-                  extras: query.filter { !named.contains($0.key) })
+                  extras: query.filter { !Self.namedKeys.contains($0.key) })
     }
 
     private static func agent(_ text: String?) -> AgentID? {
         text.flatMap(Int.init).map { AgentID($0) }
     }
 
-    public init?(url: URL) {
-        guard url.scheme == Self.scheme, url.host() == "public" else { return nil }
+    public init?(url: URL, scheme: String = Self.defaultScheme) {
+        guard !scheme.isEmpty,
+              let urlScheme = url.scheme,
+              urlScheme.caseInsensitiveCompare(scheme) == .orderedSame,
+              url.host() == "public" else { return nil }
         var path = url.path()
         if let query = url.query(percentEncoded: true) { path += "?" + query }
         self.init(path: path)
     }
+
+    public func url(scheme: String = Self.defaultScheme) -> URL {
+        var components = URLComponents()
+        components.scheme = scheme.isEmpty ? Self.defaultScheme : scheme
+        components.host = "public"
+        components.path = "/\(root.rawValue)"
+        let items = queryItems
+        if !items.isEmpty {
+            components.queryItems = items
+            components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
+        return components.url!
+    }
+
+    private var queryItems: [URLQueryItem] {
+        var items: [URLQueryItem] = []
+        if let detent {
+            items.append(URLQueryItem(name: "detent", value: detent.rawValue))
+        }
+        if let sheet {
+            append(sheet, to: &items)
+        } else if let codexSheet {
+            append(codexSheet, to: &items)
+        }
+        for key in extras.keys.sorted() where !Self.namedKeys.contains(key) {
+            if let value = extras[key] {
+                items.append(URLQueryItem(name: key, value: value))
+            }
+        }
+        return items
+    }
+
+    private func append(_ sheet: PublicSheetRoute, to items: inout [URLQueryItem]) {
+        switch sheet {
+        case .day(let day):
+            items.append(URLQueryItem(name: "sheet", value: "day"))
+            if let day { items.append(URLQueryItem(name: "day", value: day.description)) }
+        case .event(let event):
+            items.append(URLQueryItem(name: "sheet", value: "event"))
+            if let event, !event.isEmpty { items.append(URLQueryItem(name: "event", value: event)) }
+        case .codes:
+            items.append(URLQueryItem(name: "sheet", value: "codes"))
+        case .account:
+            items.append(URLQueryItem(name: "sheet", value: "account"))
+        case .accountPage(let page):
+            items.append(URLQueryItem(name: "sheet", value: "account"))
+            items.append(URLQueryItem(name: "page", value: page.rawValue))
+        case .cycle(let ref):
+            items.append(URLQueryItem(name: "sheet", value: "cycle"))
+            if let ref { items.append(URLQueryItem(name: "cycle", value: ref.path)) }
+        case .season(let mode):
+            items.append(URLQueryItem(name: "sheet", value: "season"))
+            if let mode { items.append(URLQueryItem(name: "mode", value: mode.rawValue)) }
+        case .teams(let mode):
+            items.append(URLQueryItem(name: "sheet", value: "teams"))
+            if let mode { items.append(URLQueryItem(name: "mode", value: mode.rawValue)) }
+        case .share(let ref):
+            items.append(URLQueryItem(name: "sheet", value: "share"))
+            if let ref { items.append(URLQueryItem(name: "cycle", value: ref.path)) }
+        case .build(let agent, let tab):
+            items.append(URLQueryItem(name: "sheet", value: "build"))
+            items.append(URLQueryItem(name: "agent", value: String(agent.rawValue)))
+            if tab != .overview { items.append(URLQueryItem(name: "tab", value: tab.rawValue)) }
+        case .buildHistory(let agent):
+            items.append(URLQueryItem(name: "sheet", value: "history"))
+            items.append(URLQueryItem(name: "agent", value: String(agent.rawValue)))
+        case .compare(let agents):
+            items.append(URLQueryItem(name: "sheet", value: "compare"))
+            items.append(URLQueryItem(name: "agents", value: agents.map { String($0.rawValue) }.joined(separator: ",")))
+        case .bangboo(let id):
+            items.append(URLQueryItem(name: "sheet", value: "bangboo"))
+            items.append(URLQueryItem(name: "bangboo", value: String(id)))
+        case .discDomains:
+            items.append(URLQueryItem(name: "sheet", value: "domains"))
+        case .shareBuild(let agent):
+            items.append(URLQueryItem(name: "sheet", value: "share"))
+            items.append(URLQueryItem(name: "agent", value: String(agent.rawValue)))
+        case .pulls(let pulls):
+            append(pulls, to: &items)
+        }
+    }
+
+    private func append(_ pulls: PullsSheet, to items: inout [URLQueryItem]) {
+        switch pulls {
+        case .history(let channel):
+            items.append(URLQueryItem(name: "sheet", value: "history"))
+            if let channel { items.append(URLQueryItem(name: "channel", value: PullsSheet.name(channel))) }
+        case .importHistory:
+            items.append(URLQueryItem(name: "sheet", value: "import"))
+        case .markPulled(let target):
+            items.append(URLQueryItem(name: "sheet", value: "markPulled"))
+            if let target { items.append(URLQueryItem(name: "target", value: PullsSheet.name(target))) }
+        case .addTarget:
+            items.append(URLQueryItem(name: "sheet", value: "addTarget"))
+        case .wallet:
+            items.append(URLQueryItem(name: "sheet", value: "wallet"))
+        case .editTargets:
+            items.append(URLQueryItem(name: "sheet", value: "targets"))
+        }
+    }
+
+    private func append(_ codexSheet: CodexSheetRoute, to items: inout [URLQueryItem]) {
+        switch codexSheet {
+        case .bossDossier(let bossName, let cycleId, let tab):
+            items.append(URLQueryItem(name: "sheet", value: "boss"))
+            items.append(URLQueryItem(name: "boss", value: bossName))
+            if let cycleId, !cycleId.isEmpty { items.append(URLQueryItem(name: "cycleId", value: cycleId)) }
+            if tab != .thisCycle { items.append(URLQueryItem(name: "tab", value: tab.rawValue)) }
+        case .wEngine(let id, let name):
+            items.append(URLQueryItem(name: "sheet", value: "wEngine"))
+            if let id { items.append(URLQueryItem(name: "id", value: String(id))) }
+            if !name.isEmpty { items.append(URLQueryItem(name: "name", value: name)) }
+        case .driveDisc(let id, let name):
+            items.append(URLQueryItem(name: "sheet", value: "driveDisc"))
+            if let id { items.append(URLQueryItem(name: "id", value: String(id))) }
+            if !name.isEmpty { items.append(URLQueryItem(name: "name", value: name)) }
+        case .bangboo(let name):
+            items.append(URLQueryItem(name: "sheet", value: "bangboo"))
+            items.append(URLQueryItem(name: "name", value: name))
+        case .stageBuffs(let cycleId):
+            items.append(URLQueryItem(name: "sheet", value: "buffs"))
+            if let cycleId, !cycleId.isEmpty { items.append(URLQueryItem(name: "cycleId", value: cycleId)) }
+        }
+    }
+}
+
+public extension EnvironmentValues {
+    @Entry var publicLinkScheme = PublicLink.defaultScheme
 }
 
 struct AgentsLinkOptions: Hashable {

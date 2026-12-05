@@ -42,6 +42,48 @@ public struct StationShellSection<Destination: StationShellDestination>: Identif
 
 extension StationShellSection: Sendable where Destination: Sendable {}
 
+public struct StationShellActions {
+    public let isOpen: Bool
+    public let isPresentingSidebar: Bool
+    private let openAction: (Bool) -> Void
+    private let closeAction: (Bool) -> Void
+    private let selectAction: (Bool, @escaping () -> Void) -> Void
+    private let closeAndPerformAction: (@escaping () -> Void) -> Void
+    private let prepareTapAction: () -> Void
+    private let prepareSelectionAction: () -> Void
+
+    public init(
+        isOpen: Bool = false,
+        isPresentingSidebar: Bool = false,
+        open: @escaping (Bool) -> Void = { _ in },
+        close: @escaping (Bool) -> Void = { _ in },
+        select: @escaping (Bool, @escaping () -> Void) -> Void = { _, action in action() },
+        closeAndPerform: @escaping (@escaping () -> Void) -> Void = { action in action() },
+        prepareTap: @escaping () -> Void = {},
+        prepareSelection: @escaping () -> Void = {}
+    ) {
+        self.isOpen = isOpen
+        self.isPresentingSidebar = isPresentingSidebar
+        self.openAction = open
+        self.closeAction = close
+        self.selectAction = select
+        self.closeAndPerformAction = closeAndPerform
+        self.prepareTapAction = prepareTap
+        self.prepareSelectionAction = prepareSelection
+    }
+
+    public func open(withHaptic tap: Bool = true) { openAction(tap) }
+    public func close(withHaptic tap: Bool = true) { closeAction(tap) }
+    public func select(changed: Bool = true, _ action: @escaping () -> Void) { selectAction(changed, action) }
+    public func closeAndPerform(_ action: @escaping () -> Void) { closeAndPerformAction(action) }
+    public func prepareTap() { prepareTapAction() }
+    public func prepareSelection() { prepareSelectionAction() }
+}
+
+public extension EnvironmentValues {
+    @Entry var stationShell = StationShellActions()
+}
+
 extension PublicRoot: @MainActor StationShellDestination {
     public var rootView: PublicRootView { PublicRootView(root: self) }
 }
