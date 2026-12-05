@@ -1,0 +1,116 @@
+import Foundation
+import StationCore
+import Testing
+@testable import RiduStation
+
+@MainActor
+struct SidebarTests {
+    @Test(arguments: [(375.0, 278.0), (393.0, 291.0), (402.0, 298.0), (440.0, 304.0), (768.0, 304.0)])
+    func compactWidth(screen: CGFloat, width: CGFloat) {
+        #expect(SidebarMotion.width(for: screen) == width)
+    }
+
+    @Test func tracksTheFingerAndBoundsBothEdges() {
+        let drag = SidebarDrag(wasOpen: false, width: 300)
+        #expect(drag.position(translation: -80) == 0)
+        #expect(drag.position(translation: 164) == 164)
+        #expect(drag.position(translation: 300) == 300)
+        #expect(abs(drag.position(translation: 360) - 321.290_322_58) < 0.000_001)
+        #expect(drag.position(translation: 1_000_000) <= 360)
+
+        let closing = SidebarDrag(wasOpen: true, width: 300)
+        #expect(closing.position(translation: -120) == 180)
+        #expect(closing.position(translation: -360) == 0)
+    }
+
+    @Test func commitsWithTravelOrAnInDirectionFlick() {
+        let opening = SidebarDrag(wasOpen: false, width: 300)
+        #expect(!opening.opens(translation: 104, velocity: 599))
+        #expect(opening.opens(translation: 105, velocity: -600))
+        #expect(opening.opens(translation: 40, velocity: 600))
+        #expect(!opening.opens(translation: 40, velocity: -600))
+
+        let closing = SidebarDrag(wasOpen: true, width: 300)
+        #expect(closing.opens(translation: -104, velocity: -599))
+        #expect(!closing.opens(translation: -105, velocity: 600))
+        #expect(!closing.opens(translation: -40, velocity: -600))
+        #expect(closing.opens(translation: -40, velocity: 600))
+        #expect(SidebarMotion.initialVelocity(-600, from: 200, to: 0) == 3)
+    }
+
+    @Test(arguments: [false, true])
+    func hapticRearmsOnlyAfterFivePercentBacktrack(wasOpen: Bool) {
+        var drag = SidebarDrag(wasOpen: wasOpen, width: 300)
+        let direction: CGFloat = wasOpen ? -1 : 1
+        let crossings = [104, 105, 104, 107, 91, 106, 90, 106].map {
+            drag.crossesCommitPoint(translation: direction * CGFloat($0))
+        }
+        #expect(crossings == [false, true, false, false, false, false, false, true])
+    }
+
+    @Test func theCachedBlurFadesInOverTheLastFortyPercent() {
+        #expect(SidebarMotion.blurOpacity(at: 0.59) == 0)
+        #expect(SidebarMotion.blurOpacity(at: 0.6) == 0)
+        #expect(abs(SidebarMotion.blurOpacity(at: 0.8) - 0.5) < 0.000_001)
+        #expect(SidebarMotion.blurOpacity(at: 1) == 1)
+        #expect(SidebarMotion.blurOpacity(at: 1.1) == 1)
+    }
+
+    @Test func footerProjectsChargeAndFillsChambersLeftToRight() {
+        let locale = Locale(identifier: "en_US")
+        let now = Date(timeIntervalSince1970: 0)
+        let common = BatteryReading(current: 182, max: 240, fullAt: now.addingTimeInterval(20_880),
+                                    provenance: .live(readAt: now))
+        let green = SidebarBattery(common, now: now)
+        #expect(green.state == .green)
+        #expect(!green.state.usesAccentTiming)
+        #expect(abs(green.chambers[3] - 1.0 / 30) < 0.000_001)
+        #expect(green.chambers.prefix(3) == [1, 1, 1])
+        #expect(green.countDetail == " / 240")
+        #expect(green.timing == .forecast(common.fullAt))
+        #expect(!green.state.usesBackupIcon)
+
+        let amber = SidebarBattery(common, now: common.fullAt.addingTimeInterval(-14_400))
+        #expect(amber.current == 200)
+        #expect(amber.state == .amber)
+        #expect(amber.state.usesAccentTiming)
+        #expect(amber.timing == .countdown(14_400))
+        #expect(amber.timing.text(locale: locale, timeZone: .gmt) == "Full in 4h")
+        let nearCap = SidebarBattery(common, now: common.fullAt.addingTimeInterval(-7_920))
+        #expect(nearCap.timing.text(locale: locale, timeZone: .gmt) == "Full in 2h 12m")
+        let underOneHour = SidebarBattery(common, now: common.fullAt.addingTimeInterval(-2_880))
+        #expect(underOneHour.timing.text(locale: locale, timeZone: .gmt) == "Full in 48m")
+        let underFourHours = BatteryReading(current: 170, max: 210, fullAt: now.addingTimeInterval(14_399),
+                                            provenance: .live(readAt: now))
+        #expect(SidebarBattery(underFourHours, now: now).state == .amber)
+
+        let shortCap = SidebarBattery(common, now: common.fullAt.addingTimeInterval(48 * 60))
+        #expect(shortCap.timing.text(locale: locale, timeZone: .gmt) == "Full 48m")
+        let cobalt = SidebarBattery(common, now: common.fullAt.addingTimeInterval(7 * 3600 + 12 * 60))
+        #expect(cobalt.state == .cobalt)
+        #expect(cobalt.state.usesAccentTiming)
+        #expect(cobalt.chambers == [1, 1, 1, 1])
+        #expect(cobalt.estimateDetail == "+24 est.")
+        #expect(cobalt.countDetail == " · +24 est.")
+        #expect(cobalt.state.usesBackupIcon)
+        #expect(cobalt.timing.text(locale: locale, timeZone: .gmt) == "Full 7h 12m")
+
+        let boundary = common.fullAt.addingTimeInterval(48 * 3600)
+        #expect(SidebarBattery(common, now: boundary).state == .cobalt)
+        let crimson = SidebarBattery(common, now: common.fullAt.addingTimeInterval(52 * 3600 + 15 * 60))
+        #expect(crimson.state == .crimson)
+        #expect(crimson.state.usesAccentTiming)
+        #expect(crimson.state.usesBackupIcon)
+        #expect(crimson.timing == .full(52 * 3600 + 15 * 60))
+        #expect(crimson.timing.text(locale: locale, timeZone: .gmt) == "Full 52h")
+    }
+
+    @Test func theFirstFullReadingShowsNoInventedElapsedTimeOrOverflow() {
+        let now = Date(timeIntervalSince1970: 0)
+        let reading = BatteryReading(current: 240, max: 240, fullAt: now, provenance: .live(readAt: now))
+        let footer = SidebarBattery(reading, now: now)
+        #expect(footer.state == .cobalt)
+        #expect(footer.estimate == nil)
+        #expect(footer.timing == .full(nil))
+    }
+}

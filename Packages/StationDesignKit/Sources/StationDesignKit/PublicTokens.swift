@@ -29,6 +29,17 @@ nonisolated public enum PublicColor {
     public static let detail = Color(hex: 0xA1A1A1)
     public static let muted = Color(hex: 0x8A8A8A)
     public static let faint = Color(hex: 0x6B6E73)
+    public static let sidebarGround = Color(hex: 0x0D0D10)
+    public static let sidebarSelection = Color(hex: 0xFFFFFF, 0.07)
+    public static let sidebarChamber = Color(hex: 0x141518)
+    public static let sidebarGreen = Color(hex: 0x8DFF9E)
+    public static let sidebarAmber = Color(hex: 0xFFD27A)
+    public static let sidebarCobalt = Color(hex: 0x9DB8FF)
+    public static let sidebarCrimson = Color(hex: 0xFF9AA2)
+    public static let sidebarGreenTrack = [Color(hex: 0x26A641), Color(hex: 0x5CF27A)]
+    public static let sidebarAmberTrack = [Color(hex: 0xD98300), Color(hex: 0xFFC24A)]
+    public static let sidebarCobaltTrack = [Color(hex: 0x2A45D6), Color(hex: 0x5B82FF)]
+    public static let sidebarCrimsonTrack = [Color(hex: 0xC21A2E), Color(hex: 0xFF5466)]
     public static let figureDim = Color(hex: 0xD0D2D6)
     public static let onLit = Color(hex: 0x0B0B0B)
     public static let white = Color(hex: 0xFFFFFF)
@@ -59,6 +70,7 @@ nonisolated public enum PublicColor {
 }
 
 nonisolated public enum PublicRadius {
+    public static let sidebarRow: CGFloat = 14
     public static let tick: CGFloat = 1
     public static let indicator: CGFloat = 2
     static let activityCell: CGFloat = 2.5
