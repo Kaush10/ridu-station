@@ -1,10 +1,12 @@
 import CoreGraphics
 import Foundation
 import StationCore
-import StationPublicUI
+import SwiftUI
 import Testing
+#if os(iOS)
 import UIKit
-@testable import RiduStation
+#endif
+@testable import StationPublicUI
 
 @MainActor
 struct SidebarTests {
@@ -110,11 +112,12 @@ struct SidebarTests {
 
         let boundary = common.fullAt.addingTimeInterval(48 * 3600)
         #expect(SidebarBattery(common, now: boundary).state == .cobalt)
-        let crimson = SidebarBattery(common, now: common.fullAt.addingTimeInterval(52 * 3600 + 15 * 60))
+        let crimsonElapsed: TimeInterval = 52 * 3600 + 15 * 60
+        let crimson = SidebarBattery(common, now: common.fullAt.addingTimeInterval(crimsonElapsed))
         #expect(crimson.state == .crimson)
         #expect(crimson.state.usesAccentTiming)
         #expect(crimson.state.usesBackupIcon)
-        #expect(crimson.timing == .full(52 * 3600 + 15 * 60))
+        #expect(crimson.timing == .full(crimsonElapsed))
         #expect(crimson.timing.text(locale: locale, timeZone: .gmt) == "Full 52h")
     }
 
@@ -127,18 +130,198 @@ struct SidebarTests {
         #expect(footer.timing == .full(nil))
     }
 
+    @Test func hostBatteryPresentationSupportsDirectAndRawReadings() {
+        let locale = Locale(identifier: "en_US")
+        let now = Date(timeIntervalSince1970: 0)
+
+        let direct = SidebarBattery(
+            state: .amber,
+            current: 210,
+            maximum: 240,
+            timing: .text("Full in 3h")
+        )
+        #expect(direct.chambers == [1, 1, 1, 0.5])
+        #expect(direct.countDetail == " / 240")
+        #expect(direct.timing.text(locale: locale, timeZone: .gmt) == "Full in 3h")
+        #expect(ImageRenderer(content: SidebarBatteryView(battery: direct).frame(width: 240)).cgImage != nil)
+
+        let rawNearCap = SidebarBattery(
+            current: 195,
+            maximum: 240,
+            fullAt: now.addingTimeInterval(10_800),
+            now: now
+        )
+        #expect(rawNearCap.state == .amber)
+        #expect(rawNearCap.timing == .countdown(10_800))
+
+        let rawNoEta = SidebarBattery(current: 150, maximum: 240, fullAt: nil, now: now)
+        #expect(rawNoEta.state == .green)
+        #expect(rawNoEta.timing == .text(""))
+        #expect(ImageRenderer(content: SidebarBatteryView(battery: rawNoEta).frame(width: 240)).cgImage != nil)
+
+        let rawCapped = SidebarBattery(
+            current: 240,
+            maximum: 240,
+            fullAt: nil,
+            observedFullAt: now.addingTimeInterval(-50 * 3600),
+            backupEstimate: 166,
+            now: now
+        )
+        #expect(rawCapped.state == .crimson)
+        #expect(rawCapped.estimateDetail == "+166 est.")
+        #expect(rawCapped.timing.text(locale: locale, timeZone: .gmt) == "Full 50h")
+    }
+
+    @Test func customDestinationsSectionsAndFooterInjectIntoSidebarPanel() {
+        enum HostDestination: String, @MainActor StationShellDestination {
+            case console, logs, today
+
+            var id: String { rawValue }
+            var title: String {
+                switch self {
+                case .console: "Console"
+                case .logs: "Logs"
+                case .today: "Today"
+                }
+            }
+            var symbol: String {
+                switch self {
+                case .console: "terminal"
+                case .logs: "list.bullet.rectangle"
+                case .today: "sun.max"
+                }
+            }
+            var rootView: some View { Text(title) }
+            func sidebarFact(_ inputs: PublicInputs) -> StationShellFact? {
+                self == .console ? StationShellFact(value: "Live", tone: .quiet) : nil
+            }
+        }
+
+        let explicit = StationShellSection(id: "host", title: "Tools", destinations: [HostDestination.console, .logs])
+        let untitled = StationShellSection(destinations: [HostDestination.today])
+        let empty = StationShellSection<HostDestination>(id: "empty", title: "Hidden", destinations: [])
+
+        #expect(explicit.id == "host")
+        #expect(untitled.id == "today")
+
+        var selected: HostDestination = .console
+        let inputs = PublicInputs(now: Date(timeIntervalSince1970: 0))
+        let list = StationShellDestinationList(
+            selection: Binding(get: { selected }, set: { selected = $0 }),
+            sections: [empty, explicit, untitled],
+            inputs: inputs
+        )
+        #expect(list.visibleSections == [explicit, untitled])
+
+        let panel = SidebarPanel(
+            sidebarIdentifier: "sidebar",
+            header: StationShellAccountHeader(fallbackTitle: "Host Deck", inputs: inputs, openAccount: {}),
+            rows: list,
+            footer: StationShellBatteryFooter(inputs: inputs) {
+                Text("Ready")
+            }
+        )
+
+        let renderer = ImageRenderer(content: panel.frame(width: 291, height: 600))
+        #expect(renderer.cgImage != nil)
+    }
+
+    #if os(iOS)
+    @Test func stationShellAcceptsDefaultRootsCustomSectionsAndCallerOwnedPages() {
+        enum CustomDestination: String, @MainActor StationShellDestination {
+            case overview, tools
+
+            var id: String { rawValue }
+            var title: String { rawValue.capitalized }
+            var symbol: String { self == .overview ? "sparkles" : "wrench" }
+            var rootView: some View { Text(title) }
+            func sidebarFact(_ inputs: PublicInputs) -> StationShellFact? { nil }
+        }
+
+        var root: PublicRoot = .today
+        let publicShell = StationShell(
+            selection: Binding(get: { root }, set: { root = $0 }),
+            destinations: PublicRoot.allCases
+        ) { _ in }
+        _ = publicShell
+
+        var custom: CustomDestination = .overview
+        let customShell = StationShell(
+            selection: Binding(get: { custom }, set: { custom = $0 }),
+            sections: [
+                StationShellSection(id: "primary", title: "Deck", destinations: [.overview]),
+                StationShellSection(id: "secondary", destinations: [.tools]),
+            ],
+            fallbackTitle: "Host Deck",
+            onOpenAccount: { _ in }
+        ) {
+            Text("Status: Ready")
+        }
+        _ = customShell
+
+        var menuOpen = false
+        var presenting = false
+        let hostShell = StationShell(
+            isOpen: Binding(get: { menuOpen }, set: { menuOpen = $0 }),
+            canOpenFromEdge: true,
+            pageBackground: .black,
+            sidebarIdentifier: "host.sidebar",
+            closeIdentifier: "host.sidebar.close",
+            onPresentingChange: { presenting = $0 }
+        ) { shell in
+            VStack {
+                StationShellMenuButton(accessibilityIdentifier: "host.sidebar.open")
+                Text(shell.isPresentingSidebar ? "Hidden" : "Visible")
+            }
+        } header: { shell in
+            Button("Settings") {
+                shell.closeAndPerform {}
+            }
+        } rows: { _ in
+            VStack(spacing: 2) {
+                StationShellSectionHeader("Tools")
+                StationShellRow(
+                    title: "Overview",
+                    symbol: "sparkles",
+                    fact: StationShellFact(value: "Live", tone: .quiet),
+                    isSelected: true,
+                    accessibilityIdentifier: "host.sidebar.overview"
+                ) {}
+            }
+        } footer: { shell in
+            VStack(spacing: 8) {
+                SidebarBatteryView(battery: SidebarBattery(state: .green, current: 180, maximum: 240, timing: .text("Full 3:30 PM")))
+                Button("Status") {
+                    shell.closeAndPerform {}
+                }
+            }
+        }
+        _ = hostShell
+        #expect(!presenting)
+
+        let noFooterHostShell = StationShell(
+            isOpen: Binding(get: { menuOpen }, set: { menuOpen = $0 }),
+            canOpenFromEdge: false
+        ) { _ in
+            Text("Page")
+        } header: { _ in
+            Text("Header")
+        } rows: { _ in
+            Text("Rows")
+        }
+        _ = noFooterHostShell
+    }
+
     @Test func pageShadowClipsOutTheCardInteriorAndStaysSubtleAlongTheEdge() throws {
         let margin = Int(SidebarPageShadow.margin)
         let rounded = try #require(SidebarPageShadow.render(height: 300, radius: 55)?.cgImage)
         let pixels = try rgbaPixels(of: rounded)
 
-        // Zero fill inside the page interior right of the leading edge and inside both 55pt rounded corners.
         #expect(pixels.alpha(atX: margin + 1, y: 150) == 0)
         #expect(pixels.alpha(atX: margin + 20, y: 150) == 0)
         #expect(pixels.alpha(atX: margin + 40, y: 30) == 0)
         #expect(pixels.alpha(atX: margin + 40, y: 270) == 0)
 
-        // Subtle lift directly outside the leading edge that fades before reaching sidebar right-aligned values.
         let nearEdge = pixels.alpha(atX: margin - 2, y: 150)
         let overSidebarValues = pixels.alpha(atX: margin - 40, y: 150)
         #expect(nearEdge > 20)
@@ -174,4 +357,5 @@ struct SidebarTests {
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         return RGBAPixels(width: image.width, bytes: bytes)
     }
+    #endif
 }

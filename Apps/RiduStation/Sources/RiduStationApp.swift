@@ -1,4 +1,3 @@
-import StationDesignKit
 import StationPublicUI
 import StationPublicWidgets
 import SwiftUI
@@ -33,20 +32,22 @@ struct RiduStationApp: App {
 
     var body: some Scene {
         WindowGroup {
-            StationShell(root: $root)
-                .background { PublicWidgetHost() }
-                .environment(station)
-                .environment(navigation)
-                .preferredColorScheme(.dark)
-                .task { await Task { await station.start() }.value }
-                .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { Task { await station.resumed() } }
-                }
-                .onOpenURL { url in
-                    guard let link = PublicLink(url: url) else { return }
-                    root = link.root
-                    navigation.open(link)
-                }
+            StationShell(selection: $root, destinations: PublicRoot.allCases) { destination in
+                navigation.present(.account, on: destination)
+            }
+            .background { PublicWidgetHost() }
+            .environment(station)
+            .environment(navigation)
+            .preferredColorScheme(.dark)
+            .task { await Task { await station.start() }.value }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { Task { await station.resumed() } }
+            }
+            .onOpenURL { url in
+                guard let link = PublicLink(url: url) else { return }
+                root = link.root
+                navigation.open(link)
+            }
         }
     }
 }

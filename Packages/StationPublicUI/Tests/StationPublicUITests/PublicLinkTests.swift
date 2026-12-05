@@ -1,5 +1,6 @@
 import Foundation
 import StationCore
+import SwiftUI
 import Testing
 @testable import StationPublicUI
 
@@ -142,6 +143,45 @@ struct PublicLinkTests {
         #expect(PublicLink(url: url) == PublicLink(root: .events, detent: .medium, sheet: .codes))
         #expect(PublicLink(url: try #require(URL(string: "ridustation://today"))) == nil)
         #expect(PublicLink(url: try #require(URL(string: "https://public/today"))) == nil)
+    }
+
+    @Test func defaultAndCustomSchemesRoundTripWithQueryParameters() throws {
+        #expect(PublicLink.defaultScheme == "ridustation")
+        #expect(EnvironmentValues().publicLinkScheme == "ridustation")
+        #expect(PublicLink.url(to: .endgame).absoluteString == "ridustation://public/endgame")
+        #expect(PublicLink.url(to: .endgame, scheme: "zzz").absoluteString == "zzz://public/endgame")
+
+        let target = try #require(PullTarget(agent: AgentID(1161), copy: .wEngine(refinement: 1)))
+        let links: [PublicLink] = [
+            PublicLink(root: .today),
+            PublicLink(root: .today, detent: .medium, sheet: .day(day("2026-12-01"))),
+            PublicLink(root: .events, detent: .expanded, sheet: .event("All-New Program + Bonus")),
+            PublicLink(root: .endgame, detent: .medium, sheet: .cycle(EndgameCycleRef(.assault, 1023))),
+            PublicLink(root: .agents, sheet: .build(AgentID(1371), .discs), extras: ["search": "Soldier 11", "sort": "grade"]),
+            PublicLink(root: .agents, sheet: .compare([AgentID(1371), AgentID(1091)])),
+            PublicLink(root: .pulls, sheet: .pulls(.markPulled(target)), extras: ["paste": "valid"]),
+            PublicLink(root: .pulls, sheet: .accountPage(.backup)),
+            PublicLink(root: .codex, codexSheet: .bossDossier(bossName: "Dead End Butcher", cycleId: "1023", tab: .bossIntel)),
+            PublicLink(root: .codex, codexSheet: .wEngine(id: 14119, name: "Brimstone")),
+            PublicLink(root: .endgame, codexSheet: .stageBuffs(cycleId: "62031")),
+        ]
+
+        for scheme in [PublicLink.defaultScheme, "zzz"] {
+            for link in links {
+                let encoded = link.url(scheme: scheme)
+                #expect(encoded.scheme == scheme)
+                #expect(encoded.host() == "public")
+                #expect(PublicLink(url: encoded, scheme: scheme) == link)
+            }
+        }
+
+        let customURL = PublicLink(root: .events, detent: .medium, sheet: .codes).url(scheme: "zzz")
+        #expect(PublicLink(url: customURL) == nil)
+        #expect(PublicLink(url: customURL, scheme: "zzz") == PublicLink(root: .events, detent: .medium, sheet: .codes))
+        #expect(PublicLink(url: try #require(URL(string: "ZZZ://public/codex?sheet=buffs")), scheme: "zzz")
+            == PublicLink(root: .codex, codexSheet: .stageBuffs(cycleId: nil)))
+        #expect(PublicLink(url: PublicLink.url(to: .today), scheme: "zzz") == nil)
+        #expect(PublicLink(url: customURL, scheme: "") == nil)
     }
 
     @Test func navigationRemembersEachRootsDetentAndSheet() {

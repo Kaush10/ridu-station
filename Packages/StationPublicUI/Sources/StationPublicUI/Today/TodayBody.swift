@@ -198,6 +198,7 @@ private struct TodayNeedsYou: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.openURL) private var openURL
+    @Environment(\.publicLinkScheme) private var linkScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -228,7 +229,7 @@ private struct TodayNeedsYou: View {
             .buttonStyle(TodayRowButtonStyle())
         case .endgame(let deadline):
             let left = TodayFormat.closesIn(deadline.closes.timeIntervalSince(now))
-            Button { openURL(PublicLink.url(to: .endgame)) } label: {
+            Button { openURL(PublicLink.url(to: .endgame, scheme: linkScheme)) } label: {
                 TodaySlabRow(title: TodayFormat.endgameName(deadline), detail: TodayFormat.endgameDetail(deadline),
                              chevron: true) {
                     TodayCRTSocket(art: nil, symbol: deadline.symbol)
