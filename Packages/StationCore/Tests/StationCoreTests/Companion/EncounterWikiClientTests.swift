@@ -1,0 +1,236 @@
+import Foundation
+import Testing
+import StationCore
+
+struct EncounterWikiClientTests {
+    @Test func currentRotationUsesTheWikiWindowAndRetainsTrialAndAdversityMechanics() async throws {
+        let server = EncounterWikiFixture.server()
+        let now = try instant("2026-11-20T11:00:00Z")
+        let client = DeadlyAssaultCycleClient(session: server.session, cacheDirectory: cacheDirectory(), now: { now })
+        let cycle = try #require(try await client.currentCycle(on: .america))
+
+        #expect(cycle.cycleId == "2026-11-20")
+        #expect(cycle.startsAt == (try instant("2026-11-20T09:00:00Z")))
+        #expect(cycle.endsAt == (try instant("2026-12-02T19:00:00Z")))
+        #expect(cycle.artworkURL?.absoluteString == "https://images.example.test/rotation.png")
+        #expect(cycle.selectableBuffs.map(\.name) == ["Polar Charge", "Last Stand"])
+        let buff = try #require(cycle.selectableBuffs.first)
+        #expect(buff.iconURL?.absoluteString == "https://images.example.test/buff.png")
+        #expect(buff.description.paragraphs.count == 2)
+        #expect(buff.description.spans.contains {
+            $0.text.trimmingCharacters(in: .whitespaces) == "Wind DMG" && $0.style == .highlighted
+        })
+        #expect(cycle.selectableBuffs.last?.description.text == "Restore 2 Energy.")
+
+        #expect(cycle.stages.map(\.mode) == [.trial, .adversity])
+        let trial = try #require(cycle.stages.first)
+        #expect(trial.bossName == "Clockwork Sentinel")
+        #expect(trial.enemyLevel == 70)
+        #expect(trial.weaknesses == [.wind, .ice])
+        #expect(trial.resistances == [.physical])
+        #expect(trial.suggestedSpecialty == .stun)
+        #expect(trial.stageMechanic.paragraphs.count == 2)
+        #expect(trial.stageMechanic.text.contains("Counter Pulse"))
+        #expect(trial.performanceRule.text == "Break a seal to earn 900 Performance Points.")
+        #expect(trial.performanceRule.spans.contains { $0.text == "900 Performance Points" && $0.style == .highlighted })
+        #expect(trial.targetScores == [6_000, 14_000, 20_000])
+        #expect(cycle.stages.last?.stageMechanic.text == "The field narrows over time.")
+        #expect(cycle.stages.last?.performanceRule.text == "")
+
+        let asiaBeforeStart = try instant("2026-11-19T19:59:59Z")
+        let earlier = try await client.currentCycle(on: .asia, at: asiaBeforeStart)
+        #expect(earlier?.cycleId == "2026-11-06")
+        let outsideWikiWindow = try instant("2026-12-02T19:00:01Z")
+        let ended = try await client.currentCycle(on: .america, at: outsideWikiWindow)
+        #expect(ended == nil)
+    }
+
+    @Test func joinsBossStatsAndRecentMatchupsUsingTheWikiTitleAndBossName() async throws {
+        let server = EncounterWikiFixture.server()
+        let directory = cacheDirectory()
+        let client = BossIntelClient(session: server.session, cacheDirectory: directory)
+        let boss = try await client.boss(named: "Sentinel Prototype")
+
+        #expect(boss.name == "Clockwork Sentinel")
+        #expect(boss.faction == "Machinery")
+        #expect(boss.type == "Automaton")
+        #expect(boss.tier == "Trial Boss")
+        #expect(boss.portraitURL?.absoluteString == "https://images.example.test/sentinel.png")
+        #expect(boss.weaknesses == [.ice, .wind])
+        #expect(boss.resistances == [.physical])
+        #expect(boss.elementalResistances == [.physical: 35, .fire: 0, .ice: -20, .electric: 0, .ether: 0])
+        #expect(boss.phases.map(\.name) == ["Phase 1", "Phase 2"])
+        #expect(boss.phases.map(\.hp) == [12_500, 20_000])
+        #expect(boss.phases.map(\.stunDuration) == [15.02, 10])
+        #expect(boss.phases.map(\.stunMultiplier) == [150, 200])
+        #expect(boss.phases.last?.elementalResistances[.wind] == -25)
+        #expect(boss.overview.text == "The sentinel guards the depot.")
+        #expect(boss.combatOverview?.text == "Disable its shield to expose the core.")
+
+        let cycles = try await DeadlyAssaultCycleClient(session: server.session, cacheDirectory: directory)
+            .recentCycles(limit: 2)
+        let history = boss.matchupHistory(in: cycles.reversed())
+        #expect(history.map(\.cycleId) == ["2026-11-20", "2026-11-06"])
+        #expect(history.map(\.stage.bossName) == ["Clockwork Sentinel", "Sentinel Prototype"])
+    }
+
+    @Test func aNewClientCanReadTheLastSuccessfulBossIntelOffline() async throws {
+        let server = EncounterWikiFixture.server()
+        let directory = cacheDirectory()
+        let offline = StubServer { _ in .failure(.notConnectedToInternet) }
+        let first = try instant("2026-11-20T18:00:00Z")
+        let later = try instant("2026-12-20T18:00:00Z")
+        let onlineClient = BossIntelClient(session: server.session, cacheDirectory: directory, now: { first })
+        let offlineClient = BossIntelClient(session: offline.session, cacheDirectory: directory, now: { later })
+
+        let onlineBoss = try await onlineClient.boss(named: "Clockwork Sentinel")
+        let cachedBoss = try await offlineClient.boss(named: "Clockwork Sentinel")
+        #expect(onlineBoss.phases.last?.hp == 20_000)
+        #expect(cachedBoss == onlineBoss)
+    }
+
+    @Test func reportsAnInvalidOrMalformedArticleWithoutInventingIntel() async throws {
+        let server = EncounterWikiFixture.server()
+        let directory = cacheDirectory()
+        let cycles = DeadlyAssaultCycleClient(session: server.session, cacheDirectory: directory)
+        let bosses = BossIntelClient(session: server.session, cacheDirectory: directory)
+
+        await #expect(throws: EncounterWikiError.invalidCycleID("2026-02-30")) {
+            try await cycles.cycle(id: "2026-02-30")
+        }
+        await #expect(throws: EncounterWikiError.malformedArticle("Deadly Assault/2026-01-01")) {
+            try await cycles.cycle(id: "2026-01-01")
+        }
+        await #expect(throws: EncounterWikiError.missingArticle("Missing Sentinel")) {
+            try await bosses.boss(named: "Missing Sentinel")
+        }
+    }
+
+    private func instant(_ value: String) throws -> Date {
+        try #require(ISO8601DateFormatter().date(from: value))
+    }
+
+    private func cacheDirectory() -> URL {
+        FileManager.default.temporaryDirectory.appending(path: "encounter-wiki-\(UUID())", directoryHint: .isDirectory)
+    }
+}
+
+private enum EncounterWikiFixture {
+    static func server() -> StubServer {
+        StubServer { request in
+            if request.query("list") == "categorymembers" {
+                let titles = ["Deadly Assault/2026-11-20", "Deadly Assault/2026-11-06", "Deadly Assault"]
+                return json(["query": ["categorymembers": titles.map { ["title": $0] }]])
+            }
+            if request.query("action") == "expandtemplates" {
+                let effect = """
+                <big>Polar Charge</big><ul><li><span class="text-wind"><b>Wind DMG</b></span> increases.</li><li>Counterattacks earn <b>2 Energy</b>.</li></ul>
+                """
+                return json(["expandtemplates": ["wikitext": effect, "*": effect]])
+            }
+            let title = request.query("titles")?.replacingOccurrences(of: "_", with: " ") ?? ""
+            if request.query("prop") == "imageinfo" {
+                let file = title.hasPrefix("File:") ? String(title.dropFirst(5)) : title
+                let names = ["Event Example Rotation.png": "rotation", "Icon Deadly Assault Buff (Stun).png": "buff",
+                             "Enemy Clockwork Sentinel.png": "sentinel"]
+                if let name = names[file] {
+                    return page(request, ["title": title, "imageinfo": [["url": "https://images.example.test/\(name).png"]]])
+                }
+                return missing(request, title: title)
+            }
+            switch title {
+            case "Deadly Assault/2026-11-20": return article(request, title: title, currentCycle)
+            case "Deadly Assault/2026-11-06": return article(request, title: title, previousCycle)
+            case "Deadly Assault/2026-01-01": return article(request, title: title, "{{Event Infobox|time_start=unknown}}")
+            case "Clockwork Sentinel", "Sentinel Prototype": return article(request, title: "Sentinel Prototype", boss)
+            default: return missing(request, title: title)
+            }
+        }
+    }
+
+    private static func json(_ body: [String: Any]) -> StubReply {
+        .json(200, try! JSONSerialization.data(withJSONObject: body))
+    }
+
+    private static func page(_ request: RecordedRequest, _ fields: [String: Any]) -> StubReply {
+        let pages: Any = request.query("formatversion") == "2" ? [fields] : ["123": fields]
+        return json(["query": ["pages": pages]])
+    }
+
+    private static func article(_ request: RecordedRequest, title: String, _ markup: String) -> StubReply {
+        let revision: [String: Any] = ["*": markup, "slots": ["main": ["content": markup, "*": markup]]]
+        return page(request, ["title": title, "revisions": [revision]])
+    }
+
+    private static func missing(_ request: RecordedRequest, title: String) -> StubReply {
+        let missing: Any = request.query("formatversion") == "2" ? true : ""
+        return page(request, ["title": title, "missing": missing])
+    }
+
+    private static let currentCycle = """
+    {{Event Infobox
+    |image=Event Example Rotation.png
+    |time_start=2026-11-20 04:00:00
+    |time_end=2026-12-02 20:00:00
+    |time_end_offset=UTC+1
+    }}
+    ==Buffs==
+    {| class="wikitable"
+    |-
+    ! Icon !! Effect
+    |-
+    | {{Icon|Deadly Assault Buff (Stun)|45}}
+    | {{Special Effect|Polar Charge}}
+    |-
+    | {{Icon|Deadly Assault Buff (ATK)|45}} || Last Stand ||
+    * Restore {{Color|Green|2 Energy}}.
+    |}
+    ==Challenges==
+    ===Trial Mode: First Challenge===
+    {{Deadly Assault Stage
+    |enemy=Clockwork Sentinel
+    |enemylv=70
+    |weakness=Wind, Ice
+    |resistance=Physical
+    |suggspec=Bring an Agent with the {{Icon|Stun}}{{Color|Buzz|Stun}} specialty.
+    |mechanics1=The first attack applies a seal.
+    |mechanics2=Use {{Color|Buzz|{{Extra Effect|Counter Pulse}}}} to open it.
+    |mechanics3=Break a seal to earn {{Color|Green|900 Performance Points}}.
+    |target1=Reach 6,000 points before time expires.
+    |target2=Reach 14,000 points before time expires.
+    |target3=Reach 20,000 points before time expires.
+    }}
+    ===Adversity Mode===
+    {{Deadly Assault Stage|enemy=Integrated - Clockwork Sentinel|enemylv=70|mechanics1=The field narrows over time.}}
+    """
+
+    private static let previousCycle = """
+    {{Event Infobox|time_start=2026-11-06 04:00:00|time_end=2026-11-20 04:00:00}}
+    ==Challenges==
+    ===Second Challenge===
+    {{Deadly Assault Stage|enemylv=70|enemy=Sentinel Prototype}}
+    """
+
+    private static let boss = """
+    {{Enemy Infobox
+    |name=Clockwork Sentinel
+    |image=<gallery>
+    Enemy Clockwork Sentinel.png|Portrait
+    </gallery>
+    |faction=Machinery
+    |type=Automaton
+    |tier=Trial Boss
+    |weakness=Ice; Wind
+    |resistance=Physical
+    }}
+    ==Enemy Stats==
+    ===Phase 1===
+    {{Enemy Stats|physical_res=35|ice_res=-20|hp=12500|atk=120|def=60|daze=5000|stun_duration=15.02|stun_multiplier=150}}
+    ===Phase 2===
+    {{Enemy Stats|physical_res=40|wind_res=-25|hp=20000|atk=140|def=60|daze=6500|stun_duration=10|stun_multiplier=200}}
+    ==Current Intel==
+    {{Enemy Intel|text=The sentinel guards the [[Signal Depot|depot]].}}
+    ==Combat Info==
+    {{Description|Disable its '''shield''' to expose the core.}}
+    """
+}

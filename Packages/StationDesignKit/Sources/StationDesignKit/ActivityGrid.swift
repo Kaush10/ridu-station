@@ -1,0 +1,281 @@
+import SwiftUI
+
+nonisolated public struct ActivityDay: Hashable, Sendable, Identifiable {
+    nonisolated public enum Level: Hashable, Sendable {
+        case full
+        case partial
+        case unobserved
+    }
+
+    public var id: String
+    public var level: Level
+    public var milestone: Bool
+    public var isToday: Bool
+
+    public init(id: String, level: Level, milestone: Bool = false, isToday: Bool = false) {
+        self.id = id
+        self.level = level
+        self.milestone = milestone
+        self.isToday = isToday
+    }
+}
+
+/// A month of the well: its label and its week columns, each Monday to Sunday. A nil day is outside the record and
+/// draws no cell (the days before the month starts, or after today).
+nonisolated public struct ActivityMonth: Hashable, Sendable {
+    public var name: String
+    public var columns: [[ActivityDay?]]
+
+    public init(name: String, columns: [[ActivityDay?]]) {
+        self.name = name
+        self.columns = columns
+    }
+}
+
+nonisolated struct ActivityGridGeometry: Equatable {
+    static let labelColumn: CGFloat = 18
+    static let gap: CGFloat = 3
+    static let header: CGFloat = 14
+    static let headerGap: CGFloat = 8
+    static let rowGap: CGFloat = 14
+
+    struct Block: Equatable {
+        var month: Int
+        var columns: Range<Int>
+        var x: CGFloat
+    }
+
+    struct Row: Equatable {
+        var blocks: [Block]
+        var y: CGFloat
+    }
+
+    let cell: CGFloat
+    let rows: [Row]
+
+    init(months: [ActivityMonth], style: ActivityGrid.Style, width: CGFloat) {
+        cell = style.cell
+        let pitch = style.cell + Self.gap
+        let available = max(pitch, width - Self.labelColumn)
+        switch style {
+        case .strip:
+            var room = max(1, Int(((available + Self.gap) / pitch).rounded(.down)))
+            var blocks: [Block] = []
+            for (index, month) in months.enumerated().reversed() where room > 0 {
+                let shown = min(room, month.columns.count)
+                blocks.insert(Block(month: index, columns: (month.columns.count - shown)..<month.columns.count, x: 0), at: 0)
+                room -= shown
+            }
+            var x: CGFloat = 0
+            for index in blocks.indices {
+                blocks[index].x = x
+                x += CGFloat(blocks[index].columns.count) * pitch
+            }
+            rows = [Row(blocks: blocks, y: 0)]
+        case .calendar:
+            var rows: [Row] = []
+            var blocks: [Block] = []
+            var x: CGFloat = 0
+            let height = Self.rowHeight(cell: style.cell)
+            for (index, month) in months.enumerated() where !month.columns.isEmpty {
+                let blockWidth = CGFloat(month.columns.count) * pitch - Self.gap
+                if !blocks.isEmpty, x + blockWidth > available {
+                    rows.append(Row(blocks: blocks, y: CGFloat(rows.count) * (height + Self.rowGap)))
+                    blocks = []
+                    x = 0
+                }
+                blocks.append(Block(month: index, columns: 0..<month.columns.count, x: x))
+                x += blockWidth + 16
+            }
+            if !blocks.isEmpty { rows.append(Row(blocks: blocks, y: CGFloat(rows.count) * (height + Self.rowGap))) }
+            self.rows = rows
+        }
+    }
+
+    static func rowHeight(cell: CGFloat) -> CGFloat { header + headerGap + cell * 7 + gap * 6 }
+
+    var height: CGFloat {
+        guard let last = rows.last else { return 0 }
+        return last.y + Self.rowHeight(cell: cell)
+    }
+
+    func cellRect(row: Row, block: Block, column: Int, weekday: Int) -> CGRect {
+        let pitch = cell + Self.gap
+        return CGRect(x: Self.labelColumn + block.x + CGFloat(column - block.columns.lowerBound) * pitch,
+                      y: row.y + Self.header + Self.headerGap + CGFloat(weekday) * pitch, width: cell, height: cell)
+    }
+
+    func weekdayMidY(row: Row, weekday: Int) -> CGFloat {
+        row.y + Self.header + Self.headerGap + CGFloat(weekday) * (cell + Self.gap) + cell / 2
+    }
+
+    func cell(at point: CGPoint) -> (month: Int, column: Int, weekday: Int)? {
+        let pitch = cell + Self.gap
+        for row in rows {
+            let top = row.y + Self.header + Self.headerGap
+            let weekday = Int(((point.y - top) / pitch).rounded(.down))
+            guard (0..<7).contains(weekday) else { continue }
+            for block in row.blocks {
+                let column = block.columns.lowerBound + Int(((point.x - Self.labelColumn - block.x) / pitch).rounded(.down))
+                if point.x >= Self.labelColumn + block.x, block.columns.contains(column) {
+                    return (block.month, column, weekday)
+                }
+            }
+        }
+        return nil
+    }
+}
+
+public struct ActivityGrid: View {
+    nonisolated public enum Style: Hashable, Sendable {
+        case strip, calendar
+
+        var cell: CGFloat { self == .strip ? 15 : 13 }
+        var radius: CGFloat { self == .strip ? 4 : 3.5 }
+        var dot: CGFloat { self == .strip ? 4.6 : 4 }
+    }
+
+    private let months: [ActivityMonth]
+    private let style: Style
+    private let selection: String?
+    private let onPick: ((ActivityDay) -> Void)?
+    @State private var width: CGFloat = 0
+    @State private var picks = 0
+
+    /// `onPick` handles taps on active cells. `selection` highlights the matching day.
+    public init(months: [ActivityMonth], style: Style = .strip, selection: String? = nil, onPick: ((ActivityDay) -> Void)? = nil) {
+        self.months = months
+        self.style = style
+        self.selection = selection
+        self.onPick = onPick
+    }
+
+    public var body: some View {
+        ActivityGridFrame(months: months, style: style) {
+            ActivityGridCanvas(months: months, style: style, selection: selection)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .contentShape(Rectangle())
+        .onTapGesture { location in
+            guard let onPick, let day = day(at: location) else { return }
+            picks += 1
+            onPick(day)
+        }
+        .sensoryFeedback(PublicHaptics.selection, trigger: picks)
+        .padding(EdgeInsets(top: 10, leading: 15, bottom: 12, trailing: 15))
+        .frame(maxWidth: .infinity)
+        .publicSurface(.instrumentWell())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Play activity")
+        .accessibilityValue(summary)
+    }
+
+    private func day(at point: CGPoint) -> ActivityDay? {
+        let geometry = ActivityGridGeometry(months: months, style: style, width: width)
+        guard let hit = geometry.cell(at: point), let day = months[hit.month].columns[hit.column][safe: hit.weekday] ?? nil,
+              day.level != .unobserved else { return nil }
+        return day
+    }
+
+    private var summary: String {
+        let days = months.flatMap(\.columns).flatMap { $0 }.compactMap { $0 }
+        let active = days.count { $0.level != .unobserved }
+        let milestones = days.count(where: \.milestone)
+        return "\(active) of \(days.count) days active, \(milestones) milestones"
+    }
+}
+
+private struct ActivityGridFrame: Layout {
+    let months: [ActivityMonth]
+    let style: ActivityGrid.Style
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 340
+        return CGSize(width: width, height: ActivityGridGeometry(months: months, style: style, width: width).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for subview in subviews { subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
+    }
+}
+
+private struct ActivityGridCanvas: View {
+    let months: [ActivityMonth]
+    let style: ActivityGrid.Style
+    let selection: String?
+    @Environment(\.stationTypography) private var typography
+
+    private static let full = PublicPaint.vertical([(0x4BEA6CFF, 0), (0x1FDC4AFF, 0.35), (0x18B93DFF, 1)])
+    private static let partial = PublicPaint.vertical([(0x22B847FF, 0), (0x12A338FF, 0.35), (0x0E8A2FFF, 1)])
+
+    var body: some View {
+        let months = months, style = style, selection = selection, typography = typography
+        Canvas { context, size in
+            let geometry = ActivityGridGeometry(months: months, style: style, width: size.width)
+            let shape = PublicShape.rounded(style.radius)
+            for row in geometry.rows {
+                for (weekday, letter) in [(0, "M"), (2, "W"), (4, "F")] {
+                    context.draw(Text(letter).font(typography.font(PublicType.weekday)).foregroundStyle(PublicType.weekday.color),
+                                 at: CGPoint(x: 0, y: geometry.weekdayMidY(row: row, weekday: weekday)), anchor: .leading)
+                }
+                for block in row.blocks {
+                    if style == .calendar || block.columns.count >= 2 {
+                        context.draw(Text(months[block.month].name.uppercased()).font(typography.font(PublicType.month))
+                                        .tracking(PublicType.month.size * PublicType.month.tracking).foregroundStyle(PublicType.month.color),
+                                     at: CGPoint(x: ActivityGridGeometry.labelColumn + block.x, y: row.y), anchor: .topLeading)
+                    }
+                    for column in block.columns {
+                        for (weekday, day) in months[block.month].columns[column].enumerated() {
+                            guard let day else { continue }
+                            var rect = geometry.cellRect(row: row, block: block, column: column, weekday: weekday)
+                            let picked = day.id == selection
+                            if picked { rect = rect.insetBy(dx: -1.5, dy: -1.5) }
+                            let paint: PublicPaint = switch day.level {
+                            case .unobserved: .solid(PublicColor.lampOff)
+                            case _ where day.isToday: .solid(PublicColor.liveGreen)
+                            case .full: Self.full
+                            case .partial: Self.partial
+                            }
+                            PublicDraw.surface(&context, in: rect, shape: shape, paints: [paint],
+                                               shadows: picked ? [.outer(0, 2, 6, 0, 0x000000B3), .outer(0, 0, 8, 0, 0xFFFFFF4D)] : [])
+                            if day.milestone, day.level != .unobserved {
+                                let dot = style.dot
+                                context.fill(Path(ellipseIn: CGRect(x: rect.midX - dot / 2, y: rect.midY - dot / 2, width: dot, height: dot)),
+                                             with: .color(.white))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+public struct ActivityLegend: View {
+    public init() {}
+
+    public var body: some View {
+        HStack(spacing: 14) {
+            item("Full daily") { RoundedRectangle(cornerRadius: PublicRadius.activityCell).fill(PublicColor.lampGreen) }
+            item("Partial") { RoundedRectangle(cornerRadius: PublicRadius.activityCell).fill(PublicColor.lampGreenDim) }
+            item("Milestone") {
+                RoundedRectangle(cornerRadius: PublicRadius.activityCell).fill(PublicColor.lampGreen)
+                    .overlay { Circle().fill(PublicColor.white).frame(width: 3, height: 3) }
+            }
+            item("Unobserved") { RoundedRectangle(cornerRadius: PublicRadius.activityCell).fill(PublicColor.lampOff) }
+        }
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func item<Swatch: View>(_ title: String, @ViewBuilder swatch: () -> Swatch) -> some View {
+        HStack(spacing: 6) {
+            swatch().frame(width: 10, height: 10)
+            Text(title).publicText(PublicType.legend).lineLimit(1)
+        }
+    }
+}
+
+extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}

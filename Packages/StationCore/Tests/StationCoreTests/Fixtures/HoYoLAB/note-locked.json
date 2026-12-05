@@ -1,0 +1,9 @@
+{"retcode":0,"message":"OK","data":{
+ "energy":{"progress":{"max":240,"current":240},"restore":0,"day_type":0,"hour":0,"minute":0},
+ "vitality":{"max":400,"current":100},
+ "vhs_sale":{"sale_state":"SaleStateDone"},
+ "card_sign":"CardSignDone",
+ "bounty_commission":null,
+ "weekly_task":null,
+ "member_card":{"is_open":false,"member_card_state":"MemberCardStateNo","exp_time":"0"}
+}}

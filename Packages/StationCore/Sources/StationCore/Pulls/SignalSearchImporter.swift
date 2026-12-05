@@ -1,0 +1,207 @@
+import Foundation
+
+public struct SignalSearchImporter: Sendable {
+    public enum State: Hashable, Sendable {
+        case idle
+        case validating
+        case fetching(channel: SignalChannel, page: Int, importedCount: Int)
+        case completed(Summary)
+        case failed(ImportError)
+    }
+
+    public enum ImportError: Error, Hashable, Sendable {
+        case invalidURL
+        case expiredAuthkey
+        case rateLimited
+        case emptyHistory
+        case network
+        case unexpectedResponse(retcode: Int?)
+    }
+
+    public struct Summary: Hashable, Sendable {
+        public let uid: GameUID?
+        public let importedAt: Date
+        public let history: PullHistory
+        public let added: [SignalChannel: Int]
+        /// The pulls this read found that the archive did not have, oldest first.
+        public let newRecords: [PullRecord]
+        public let progress: Progress
+
+        public var addedCount: Int { added.values.reduce(0, +) }
+    }
+
+    /// What a run has read so far: every row HoYo sent, including rows the archive already holds.
+    public struct Progress: Hashable, Sendable {
+        public private(set) var read = 0
+        public private(set) var newest: Date?
+        public private(set) var oldest: Date?
+
+        public init() {}
+
+        mutating func count(_ records: [PullRecord]) {
+            read += records.count
+            for time in records.map(\.time) {
+                newest = max(newest ?? time, time)
+                oldest = min(oldest ?? time, time)
+            }
+        }
+    }
+
+    /// HoYo serves Signal Search history for the last six months.
+    public static let keptMonths = 6
+
+    public static func keptSince(_ now: Date, on region: ServerRegion) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = region.timeZone
+        return calendar.date(byAdding: .month, value: -keptMonths, to: now) ?? now
+    }
+
+    public static let pageSize = 20
+    public static let pageSpacing = Duration.milliseconds(400)
+
+    private let session: URLSession
+    private let now: @Sendable () -> Date
+    private let sleep: @Sendable (Duration) async throws -> Void
+
+    public init(session: URLSession, now: @escaping @Sendable () -> Date = Date.init,
+                sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+        self.session = session
+        self.now = now
+        self.sleep = sleep
+    }
+
+    public func run(link text: String, archive: PullHistory = PullHistory(),
+                    onChange: @Sendable (State) -> Void = { _ in },
+                    onProgress: @Sendable (Progress) -> Void = { _ in }) async -> State {
+        var run = SignalImportRun(archive: archive)
+        func apply(_ event: SignalImportRun.Event) {
+            let read = run.progress
+            run = run.applying(event)
+            if run.progress != read { onProgress(run.progress) }
+            onChange(run.state)
+        }
+        guard let link = SignalSearchLink(pasted: text) else {
+            apply(.youPasteBadLink)
+            return run.state
+        }
+        apply(.youPasteLink(link))
+        var sentRequest = false
+        while true {
+            let channel: SignalChannel
+            let request: URLRequest
+            switch run.state {
+            case .validating:
+                channel = SignalChannel.importOrder[0]
+                request = link.request(channel: channel, page: 1, size: 1, endID: nil)
+            case .fetching(let current, let page, _):
+                channel = current
+                request = link.request(channel: current, page: page, size: Self.pageSize, endID: run.cursor)
+            default:
+                return run.state
+            }
+            if sentRequest {
+                do { try await sleep(Self.pageSpacing) } catch {
+                    apply(.youCancel)
+                    continue
+                }
+            }
+            sentRequest = true
+            switch await fetch(request, channel: channel, region: link.region) {
+            case .cancelled: apply(.youCancel)
+            case .refused(let error): apply(.serverRefused(error))
+            case .page(let page): apply(run.state == .validating ? .linkAccepted : .pageArrived(page))
+            }
+        }
+    }
+
+    private enum Outcome {
+        case page(SignalLogPage)
+        case refused(ImportError)
+        case cancelled
+    }
+
+    private func fetch(_ request: URLRequest, channel: SignalChannel, region: ServerRegion) async -> Outcome {
+        guard !Task.isCancelled else { return .cancelled }
+        let data: Data
+        let response: HTTPURLResponse
+        do {
+            (data, response) = try await session.httpData(for: request)
+        } catch let error as URLError where error.code == .cancelled {
+            return .cancelled
+        } catch is CancellationError {
+            return .cancelled
+        } catch {
+            return .refused(.network)
+        }
+        guard response.statusCode == 200,
+              let wire = try? JSONDecoder().decode(WireResponse.self, from: data)
+        else { return .refused(.unexpectedResponse(retcode: nil)) }
+        switch wire.retcode {
+        case 0: break
+        // HoYo gacha log retcodes, as handled by lgou2w/HoYo.Gacha and seriaati/genshin.py.
+        case -101: return .refused(.expiredAuthkey)
+        case -110: return .refused(.rateLimited)
+        case -100, -109: return .refused(.invalidURL)
+        default: return .refused(.unexpectedResponse(retcode: wire.retcode))
+        }
+        guard let rows = wire.data?.list,
+              let records = try? rows.map({ try $0.record(on: channel, region: region) })
+        else { return .refused(.unexpectedResponse(retcode: wire.retcode)) }
+        return .page(SignalLogPage(uid: rows.first.flatMap { GameUID(rawValue: $0.uid) }, records: records,
+                                   receivedAt: now()))
+    }
+}
+
+private struct WireResponse: Decodable {
+    let retcode: Int
+    let data: WireLogData?
+}
+
+private struct WireLogData: Decodable {
+    let list: [WireLogRow]
+}
+
+private struct WireLogRow: Decodable {
+    let uid: String
+    let id: String
+    let itemID: String
+    let name: String
+    let rankType: String
+    let time: String
+
+    private enum CodingKeys: String, CodingKey {
+        case uid, id, name, time
+        case itemID = "item_id"
+        case rankType = "rank_type"
+    }
+
+    struct Malformed: Error {}
+
+    func record(on channel: SignalChannel, region: ServerRegion) throws(Malformed) -> PullRecord {
+        guard let pullID = PullID(id), let item = Int(itemID), let kind = PullItemKind(itemID: item),
+              let rarity = Self.rarity(rankType), let instant = Self.instant(time, in: region)
+        else { throw Malformed() }
+        return PullRecord(id: pullID, channel: channel, itemID: item, name: name, kind: kind, rarity: rarity,
+                          time: instant)
+    }
+
+    // ZZZ rank_type: 4 is S, 3 is A, 2 is B (seriaati/genshin.py SignalSearch).
+    private static func rarity(_ rankType: String) -> Rarity? {
+        switch rankType {
+        case "4": .s
+        case "3": .a
+        case "2": .b
+        default: nil
+        }
+    }
+
+    private static func instant(_ text: String, in region: ServerRegion) -> Date? {
+        let halves = text.split(separator: " ")
+        guard halves.count == 2, let day = GameDay(String(halves[0])) else { return nil }
+        let clock = halves[1].split(separator: ":").compactMap { Int($0) }
+        guard clock.count == 3, (0..<24).contains(clock[0]), (0..<60).contains(clock[1]), (0..<60).contains(clock[2])
+        else { return nil }
+        let seconds = day.index * 86_400 + clock[0] * 3600 + clock[1] * 60 + clock[2] - region.utcOffsetSeconds
+        return Date(timeIntervalSince1970: Double(seconds))
+    }
+}

@@ -1,0 +1,36 @@
+{
+ "agentID": 1211,
+ "discs": [],
+ "engine": {
+  "id": 14121,
+  "level": 0,
+  "modification": 1,
+  "rarity": "S",
+  "refinement": 1
+ },
+ "level": 30,
+ "mindscape": 0,
+ "skills": {
+  "assist": 1,
+  "basic": 1,
+  "chain": 1,
+  "core": 2,
+  "dodge": 1,
+  "special": 1
+ },
+ "source": "hoyolab",
+ "stats": {
+  "anomalyMastery": 93.0,
+  "anomalyProficiency": 92.0,
+  "atk": 397.0,
+  "critDMG": 50.0,
+  "critRate": 5.0,
+  "def": 304.0,
+  "electricDMG": 0.0,
+  "energyRegen": 1.2,
+  "hp": 4366.0,
+  "impact": 83.0,
+  "pen": 0.0,
+  "penRatio": 14.4
+ }
+}

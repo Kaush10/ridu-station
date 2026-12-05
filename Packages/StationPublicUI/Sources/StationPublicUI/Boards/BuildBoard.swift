@@ -1,0 +1,216 @@
+import Foundation
+import StationCore
+
+public struct BuildBoard: Hashable, Sendable {
+    public enum State: Hashable, Sendable {
+        case graded(BuildGrade.Report)
+        /// No discs, or fewer than six: the suggested build stands in for the grade.
+        case unbuilt(discs: Int)
+        /// Six discs whose rolls can't be counted.
+        case ungraded(offStep: Int)
+        /// No build was read: a kit from the catalog, or an agent whose build HoYoLAB hasn't sent.
+        case kit
+        case noProfile
+    }
+
+    public struct Engine: Hashable, Sendable {
+        public let name: String
+        public let rarity: Rarity?
+        public let level: Int
+        public let refinement: Int
+        public let art: URL?
+        public let isSignature: Bool
+    }
+
+    public struct SetCount: Hashable, Sendable {
+        public let id: Int
+        public let name: String
+        public let pieces: Int
+        public let bonus: String
+    }
+
+    public struct Line: Hashable, Sendable {
+        public let stat: StatKind
+        public let value: Double
+        public let rolls: Int?
+        public let useful: Bool
+    }
+
+    public struct Slot: Hashable, Sendable, Identifiable {
+        public var id: DiscSlot { slot }
+        public let slot: DiscSlot
+        public let setName: String?
+        public let level: Int
+        public let main: StatAmount
+        public let lines: [Line]
+        public let effectiveRolls: Double?
+        public let ceiling: Double?
+        public let isOffStep: Bool
+    }
+
+    public struct Weakest: Hashable, Sendable {
+        public let slot: DiscSlot
+        public let main: StatKind
+        /// The lowest-valued line that took the most rolls on that disc.
+        public let wasted: Line?
+        public let effectiveRolls: Double
+        public let ceiling: Double
+        public var headroom: Double { ceiling - effectiveRolls }
+    }
+
+    public struct Breakpoint: Hashable, Sendable {
+        public let stat: StatKind
+        public let total: Double
+        public let cap: Double
+        public var reached: Bool { total >= cap }
+    }
+
+    public struct Suggested: Hashable, Sendable {
+        public let fourPiece: String?
+        public let twoPiece: String?
+        public let mains: [DiscSlot: [StatKind]]
+        public let substats: [StatKind]
+    }
+
+    public let agent: AgentsBoard.Agent
+    /// The attribute as the game names it on the agent: "Auric Ink" rather than Ether.
+    public let attributeName: String?
+    public let state: State
+    public let build: AgentBuild?
+    public let engine: Engine?
+    public let sets: [SetCount]
+    public let slots: [Slot]
+    public let roleClass: RoleClass?
+    private let profile: AgentBuildProfile?
+    public let breakpoints: [Breakpoint]
+    public let suggested: Suggested?
+    /// Effective rolls gained or lost since the baseline snapshot, and when that was.
+    public let sinceBaseline: (delta: Double, since: Date)?
+
+    public static func == (a: BuildBoard, b: BuildBoard) -> Bool {
+        a.agent == b.agent && a.state == b.state && a.build == b.build && a.slots == b.slots
+            && a.sinceBaseline?.delta == b.sinceBaseline?.delta && a.sinceBaseline?.since == b.sinceBaseline?.since
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(agent)
+        hasher.combine(build)
+    }
+
+    public init?(_ inputs: PublicInputs, agent id: AgentID, profiles: AgentBuildProfiles = .standard) {
+        let roster = AgentsBoard(inputs, profiles: profiles)
+        guard let agent = roster.agent(id) ?? roster.kits.first(where: { $0.id == id }) else { return nil }
+        let catalog = inputs.catalog
+        let profile = profiles.profile(for: id, specialty: agent.specialty, attribute: agent.attribute)
+        let build = agent.build?.value
+        let sets = Dictionary(uniqueKeysWithValues: catalog.discSets.map { ($0.id, $0) })
+        self.agent = agent
+        attributeName = catalog.agent(id)?.subAttribute?.rawValue ?? agent.attribute?.rawValue
+        self.build = build
+        roleClass = profile?.roleClass
+        self.profile = profile
+
+        engine = build?.engine.map { equipped in
+            let known = catalog.wEngines.first { $0.id == equipped.id }
+            return Engine(name: known?.name ?? "W-Engine \(equipped.id)", rarity: equipped.rarity ?? known?.rarity,
+                          level: equipped.level, refinement: equipped.refinement,
+                          art: inputs.remoteArt ? known?.icon : nil,
+                          isSignature: AgentsBoard.signatureEngine(of: id, in: catalog) == equipped.id)
+        }
+
+        let report = agent.grade?.report
+        let readings = Dictionary(uniqueKeysWithValues: (build?.discs ?? []).map {
+            ($0.slot, DiscRollSteps.reading(for: $0, from: build?.source ?? .hoyolab))
+        })
+        slots = (build?.discs ?? []).map { disc in
+            let scored = report?.slots.first { $0.slot == disc.slot }
+            let rolls = readings[disc.slot]?.rolls ?? [:]
+            return Slot(slot: disc.slot, setName: sets[disc.setID]?.name, level: disc.level, main: disc.main,
+                        lines: disc.subs.map { sub in
+                            Line(stat: sub.amount.stat, value: sub.amount.value, rolls: rolls[sub.amount.stat],
+                                 useful: (profile?.weight(of: sub.amount.stat) ?? 0) >= 0.5)
+                        },
+                        effectiveRolls: scored?.effectiveRolls, ceiling: scored?.calibratedCeiling,
+                        isOffStep: { if case .ungraded = readings[disc.slot] { true } else { false } }())
+        }
+
+        let worn = Dictionary(grouping: build?.discs ?? [], by: \.setID)
+            .map { (id: $0.key, pieces: $0.value.count) }
+            .sorted { ($0.pieces, -$0.id) > ($1.pieces, -$1.id) }
+        self.sets = worn.map { entry in
+            let set = sets[entry.id]
+            let bonus: String
+            if entry.pieces >= 4 {
+                bonus = "4-piece on"
+            } else if entry.pieces >= 2 {
+                bonus = set?.twoPiece.stat.map(BuildFormat.bonus) ?? "2-piece on"
+            } else {
+                bonus = "1 of 2 on"
+            }
+            return SetCount(id: entry.id, name: set?.name ?? "Set \(entry.id)", pieces: entry.pieces, bonus: bonus)
+        }
+
+        switch agent.grade {
+        case .graded(let report)?: state = .graded(report)
+        case .unbuilt(let discs, _)?: state = .unbuilt(discs: discs)
+        case .ungraded(let readings)?: state = .ungraded(offStep: readings.values.filter { $0.precision == .ungradedHoYoLABOnly }.count)
+        case .noProfile?: state = .noProfile
+        case nil: state = .kit
+        }
+
+        breakpoints = (profile?.breakpoints ?? []).compactMap { breakpoint in
+            guard let total = build?.stats[breakpoint.stat.total] else { return nil }
+            return Breakpoint(stat: breakpoint.stat.total, total: total, cap: breakpoint.cap)
+        }
+
+        suggested = profile.map { profile in
+            let named = { (ids: Set<Int>) in ids.compactMap { sets[$0]?.name }.sorted().first }
+            let best = profile.substatWeights.values.max() ?? 0
+            return Suggested(fourPiece: named(profile.preferredFourPiece), twoPiece: named(profile.preferredTwoPiece),
+                             mains: Dictionary(uniqueKeysWithValues: [DiscSlot.four, .five, .six].compactMap { slot in
+                                 profile.mainStatRule(for: slot).map { (slot, BuildFormat.ordered($0.optimal)) }
+                             }),
+                             substats: BuildFormat.ordered(Set(profile.substatWeights.filter { $0.value >= best * 0.75 }.keys)))
+        }
+
+        let diff = inputs.uid.flatMap { inputs.archive.builds.diffAgainstBaseline(of: id, for: $0) }
+        sinceBaseline = diff.flatMap { diff in
+            diff.effectiveRollsDelta.map { ($0, diff.baseline.takenAt) }
+        }
+    }
+
+    public var report: BuildGrade.Report? {
+        if case .graded(let report) = state { report } else { nil }
+    }
+
+    public func slot(_ slot: DiscSlot) -> Slot? { slots.first { $0.slot == slot } }
+
+    public var weakest: Weakest? {
+        guard let worst = report?.weakestSlot, let face = slot(worst.slot) else { return nil }
+        let wasted = face.lines.filter { ($0.rolls ?? 0) > 1 }
+            .min { a, b in
+                let weights = (weight(a.stat), weight(b.stat))
+                return weights.0 != weights.1 ? weights.0 < weights.1 : (a.rolls ?? 0) > (b.rolls ?? 0)
+            }
+        return Weakest(slot: worst.slot, main: worst.main.stat, wasted: wasted, effectiveRolls: worst.effectiveRolls,
+                       ceiling: worst.calibratedCeiling)
+    }
+
+    /// The four-piece set the build is closest to finishing, and how many more discs it needs.
+    public var fourPieceShort: (name: String, needs: Int)? {
+        guard let top = sets.first, top.pieces < 4 else { return nil }
+        return (top.name, 4 - top.pieces)
+    }
+
+    private func weight(_ stat: StatKind) -> Double { profile?.weight(of: stat) ?? 0 }
+
+    public var statColumns: (left: [StatAmount], right: [StatAmount]) {
+        guard let stats = build?.stats else { return ([], []) }
+        let pick = { (kinds: [StatKind]) in kinds.compactMap { kind in stats[kind].map { StatAmount(kind, $0) } } }
+        return (pick([.hp, .atk, .def, .impact, .pen, .penRatio, .energyRegen]).filter { $0.value > 0 },
+                pick([.critRate, .critDMG, .sheerForce, .anomalyProficiency, .anomalyMastery, .physicalDMG, .fireDMG,
+                      .iceDMG, .electricDMG, .etherDMG, .windDMG]).filter { $0.value > 0 })
+    }
+
+    public static let skillOrder: [SkillKind] = [.basic, .special, .dodge, .chain, .core, .assist]
+}

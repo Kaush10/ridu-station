@@ -1,0 +1,96 @@
+import Foundation
+import StationCore
+
+nonisolated public struct PublicServices: Sendable {
+    public let storeFolder: URL
+    let legacyFolders: [URL]
+    public let vault: PublicKeychainVault
+    public let session: URLSession
+    public let now: @Sendable () -> Date
+    public let eventsFeed: URL
+    public let bannersAPI: URL
+    public let catalogURL: URL?
+    public let fallbackRegion: ServerRegion
+    /// Off in fixtures, so art slots show their drawn stand-ins and nothing loads from a CDN.
+    public let remoteArt: Bool
+    let loadGate: @Sendable () -> HoYoLABReadGate
+    let saveGate: @Sendable (HoYoLABReadGate) -> Void
+    let notifier: any PublicNotifier
+    let loadNotify: @Sendable () -> PublicNotifySettings
+    let saveNotify: @Sendable (PublicNotifySettings) -> Void
+    let webPages: PublicWebPages
+    let cloudKit: CloudKitBackupAdapter.Capability
+
+    init(storeFolder: URL, vault: PublicKeychainVault, session: URLSession, now: @escaping @Sendable () -> Date,
+         eventsFeed: URL, bannersAPI: URL, catalogURL: URL?, fallbackRegion: ServerRegion,
+         loadGate: @escaping @Sendable () -> HoYoLABReadGate, saveGate: @escaping @Sendable (HoYoLABReadGate) -> Void,
+         remoteArt: Bool = true, notifier: any PublicNotifier = SystemNotifier(),
+         loadNotify: @escaping @Sendable () -> PublicNotifySettings = { PublicNotifySettings.load() },
+         saveNotify: @escaping @Sendable (PublicNotifySettings) -> Void = { $0.save() },
+         webPages: PublicWebPages = .hoyolab, cloudKit: CloudKitBackupAdapter.Capability = .current,
+         legacyFolders: [URL] = []) {
+        self.storeFolder = storeFolder
+        self.legacyFolders = legacyFolders
+        self.vault = vault
+        self.session = session
+        self.now = now
+        self.eventsFeed = eventsFeed
+        self.bannersAPI = bannersAPI
+        self.catalogURL = catalogURL
+        self.fallbackRegion = fallbackRegion
+        self.loadGate = loadGate
+        self.saveGate = saveGate
+        self.remoteArt = remoteArt
+        self.notifier = notifier
+        self.loadNotify = loadNotify
+        self.saveNotify = saveNotify
+        self.webPages = webPages
+        self.cloudKit = cloudKit
+    }
+
+    public static func live() -> PublicServices {
+        let location = StationPublicStore.location(in: .main)
+        let group = location.widgetsCanRead ? StationPublicStore.appGroupIdentifier(in: .main) : nil
+        let preferences: @Sendable () -> UserDefaults = {
+            group.flatMap(UserDefaults.init(suiteName:)) ?? .standard
+        }
+        if let group, let shared = UserDefaults(suiteName: group) {
+            StationPublicStore.migratePreferences([SavedReadGate.key, PublicNotifySettings.key], from: .standard, to: shared)
+        }
+        return PublicServices(storeFolder: location.folder,
+                       vault: PublicKeychainVault(storage: KeychainSecretStorage()),
+                       session: .shared,
+                       now: { Date() },
+                       eventsFeed: PublicEventsFeedClient.feedURL,
+                       bannersAPI: PublicBannersFeedClient.apiURL,
+                       catalogURL: nil,
+                       fallbackRegion: .nearest(to: .current),
+                       loadGate: { SavedReadGate.load(from: preferences()) },
+                       saveGate: { SavedReadGate.save($0, to: preferences()) },
+                       loadNotify: { PublicNotifySettings.load(from: preferences()) },
+                       saveNotify: { $0.save(to: preferences()) },
+                       legacyFolders: location.widgetsCanRead ? StationPublicStore.legacyFolders : [])
+    }
+}
+
+nonisolated extension ServerRegion {
+    static func nearest(to zone: TimeZone) -> ServerRegion {
+        let offset = zone.secondsFromGMT()
+        return allCases.min { abs($0.utcOffsetSeconds - offset) < abs($1.utcOffsetSeconds - offset) } ?? .america
+    }
+}
+
+nonisolated enum SavedReadGate {
+    static let key = "StationPublic.readGate"
+
+    static func load(from defaults: UserDefaults) -> HoYoLABReadGate {
+        guard let data = defaults.data(forKey: key),
+              let gate = try? JSONDecoder().decode(HoYoLABReadGate.self, from: data) else { return .open }
+        return gate
+    }
+
+    static func save(_ gate: HoYoLABReadGate, to defaults: UserDefaults) {
+        guard let data = try? JSONEncoder().encode(gate) else { return }
+        defaults.set(data, forKey: key)
+    }
+}

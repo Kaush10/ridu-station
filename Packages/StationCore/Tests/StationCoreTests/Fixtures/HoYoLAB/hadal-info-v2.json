@@ -1,0 +1,158 @@
+{
+ "retcode": 0,
+ "message": "OK",
+ "data": {
+  "hadal_ver": "v2",
+  "nick_name": "Proxy",
+  "icon": "",
+  "hadal_info_v1": null,
+  "hadal_info_v2": {
+   "zone_id": 62031,
+   "hadal_begin_time": {
+    "year": 2026,
+    "month": 11,
+    "day": 27,
+    "hour": 4,
+    "minute": 0,
+    "second": 0
+   },
+   "hadal_end_time": {
+    "year": 2026,
+    "month": 12,
+    "day": 11,
+    "hour": 3,
+    "minute": 59,
+    "second": 59
+   },
+   "begin_time": "1795770000",
+   "end_time": "1796979599",
+   "pass_fifth_floor": true,
+   "brief": {
+    "cur_period_zone_layer_count": 7,
+    "score": 21300,
+    "rank_percent": 1250,
+    "battle_time": 512,
+    "rating": "S",
+    "challenge_time": {
+     "year": 2026,
+     "month": 12,
+     "day": 2,
+     "hour": 21,
+     "minute": 14,
+     "second": 3
+    },
+    "max_score": 30000
+   },
+   "fourth_layer_detail": {
+    "buffer": {
+     "title": "",
+     "text": ""
+    },
+    "challenge_time": {
+     "year": 2026,
+     "month": 12,
+     "day": 2,
+     "hour": 20,
+     "minute": 51,
+     "second": 40
+    },
+    "rating": "S",
+    "layer_challenge_info_list": [
+     {
+      "layer_id": 4,
+      "rating": "S",
+      "battle_time": 141,
+      "avatar_list": [
+       {
+        "id": 1371,
+        "level": 60,
+        "element_type": 201,
+        "avatar_profession": 1,
+        "rarity": "S",
+        "rank": 1,
+        "role_square_url": "https://art.fixture.invalid/role-1371.png",
+        "sub_element_type": 0
+       }
+      ],
+      "buddy": null
+     }
+    ]
+   },
+   "fitfh_layer_detail": {
+    "layer_challenge_info_list": [
+     {
+      "layer_id": 52,
+      "rating": "S",
+      "battle_time": 124,
+      "score": 10200,
+      "max_score": 15000,
+      "challenge_time": {
+       "year": 2026,
+       "month": 12,
+       "day": 2,
+       "hour": 21,
+       "minute": 14,
+       "second": 3
+      },
+      "avatar_list": [
+       {
+        "id": 1331,
+        "level": 60,
+        "element_type": 203,
+        "avatar_profession": 2,
+        "rarity": "S",
+        "rank": 0,
+        "role_square_url": "https://art.fixture.invalid/role-1331.png",
+        "sub_element_type": 0
+       }
+      ],
+      "buddy": {
+       "id": 53001,
+       "rarity": "S",
+       "level": 60,
+       "bangboo_rectangle_url": "https://art.fixture.invalid/buddy-53001.png"
+      }
+     },
+     {
+      "layer_id": 51,
+      "rating": "S",
+      "battle_time": 98,
+      "score": 11100,
+      "max_score": 15000,
+      "challenge_time": {
+       "year": 2026,
+       "month": 12,
+       "day": 2,
+       "hour": 21,
+       "minute": 2,
+       "second": 0
+      },
+      "avatar_list": [
+       {
+        "id": 1371,
+        "level": 60,
+        "element_type": 201,
+        "avatar_profession": 1,
+        "rarity": "S",
+        "rank": 1,
+        "role_square_url": "https://art.fixture.invalid/role-1371.png",
+        "sub_element_type": 0
+       },
+       {
+        "id": 1391,
+        "level": 50,
+        "element_type": 202,
+        "avatar_profession": 4,
+        "rarity": "A",
+        "rank": 6,
+        "role_square_url": "https://art.fixture.invalid/role-1391.png",
+        "sub_element_type": 0
+       }
+      ],
+      "buddy": null
+     }
+    ]
+   }
+  }
+ }
+}

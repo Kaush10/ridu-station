@@ -1,0 +1,147 @@
+{
+ "retcode": 0,
+ "message": "OK",
+ "data": {
+  "zone_id": 1023,
+  "start_time": {
+   "year": 2026,
+   "month": 11,
+   "day": 21,
+   "hour": 4,
+   "minute": 0,
+   "second": 0
+  },
+  "end_time": {
+   "year": 2026,
+   "month": 12,
+   "day": 5,
+   "hour": 4,
+   "minute": 0,
+   "second": 0
+  },
+  "list": [
+   {
+    "score": 6050,
+    "star": 3,
+    "total_star": 3,
+    "challenge_time": {
+     "year": 2026,
+     "month": 11,
+     "day": 29,
+     "hour": 20,
+     "minute": 1,
+     "second": 0
+    },
+    "boss": [
+     {
+      "icon": "https://art.fixture.invalid/boss-a.png",
+      "name": "Fixture Boss A",
+      "bg_icon": "https://art.fixture.invalid/boss-a-bg.png",
+      "race_icon": ""
+     }
+    ],
+    "buffer": [
+     {
+      "icon": "https://art.fixture.invalid/buff-stun.png",
+      "desc": "Stunned enemies take 25% more damage.",
+      "name": "Stun"
+     }
+    ],
+    "avatar_list": [
+     {
+      "id": 1371,
+      "level": 60,
+      "element_type": 201,
+      "avatar_profession": 1,
+      "rarity": "S",
+      "rank": 1,
+      "role_square_url": "https://art.fixture.invalid/role-1371.png",
+      "sub_element_type": 0
+     },
+     {
+      "id": 1331,
+      "level": 60,
+      "element_type": 203,
+      "avatar_profession": 2,
+      "rarity": "S",
+      "rank": 0,
+      "role_square_url": "https://art.fixture.invalid/role-1331.png",
+      "sub_element_type": 0
+     },
+     {
+      "id": 1391,
+      "level": 50,
+      "element_type": 202,
+      "avatar_profession": 4,
+      "rarity": "A",
+      "rank": 6,
+      "role_square_url": "https://art.fixture.invalid/role-1391.png",
+      "sub_element_type": 0
+     }
+    ],
+    "buddy": {
+     "id": 53001,
+     "rarity": "S",
+     "level": 60,
+     "bangboo_rectangle_url": "https://art.fixture.invalid/buddy-53001.png"
+    }
+   },
+   {
+    "score": 5120,
+    "star": 2,
+    "total_star": 3,
+    "challenge_time": {
+     "year": 2026,
+     "month": 11,
+     "day": 29,
+     "hour": 20,
+     "minute": 9,
+     "second": 0
+    },
+    "boss": [
+     {
+      "icon": "",
+      "name": "Fixture Boss B",
+      "bg_icon": "",
+      "race_icon": ""
+     }
+    ],
+    "buffer": [],
+    "avatar_list": [],
+    "buddy": null
+   },
+   {
+    "score": 3750,
+    "star": 1,
+    "total_star": 3,
+    "challenge_time": {
+     "year": 2026,
+     "month": 11,
+     "day": 29,
+     "hour": 20,
+     "minute": 17,
+     "second": 0
+    },
+    "boss": [
+     {
+      "icon": "",
+      "name": "Fixture Boss C",
+      "bg_icon": "",
+      "race_icon": ""
+     }
+    ],
+    "buffer": [],
+    "avatar_list": [],
+    "buddy": null
+   }
+  ],
+  "has_data": true,
+  "nick_name": "Proxy",
+  "avatar_icon": "",
+  "total_score": 14920,
+  "total_star": 6,
+  "rank_percent": 2410,
+  "total_max_score": 0,
+  "room_max_score": 0
+ }
+}

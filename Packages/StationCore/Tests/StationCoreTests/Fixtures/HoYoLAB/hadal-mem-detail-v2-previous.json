@@ -1,0 +1,57 @@
+{
+ "retcode": 0,
+ "message": "OK",
+ "data": {
+  "zone_id": 1022,
+  "start_time": {
+   "year": 2026,
+   "month": 11,
+   "day": 7,
+   "hour": 4,
+   "minute": 0,
+   "second": 0
+  },
+  "end_time": {
+   "year": 2026,
+   "month": 11,
+   "day": 21,
+   "hour": 4,
+   "minute": 0,
+   "second": 0
+  },
+  "list": [
+   {
+    "score": 13550,
+    "star": 6,
+    "total_star": 3,
+    "challenge_time": {
+     "year": 2026,
+     "month": 11,
+     "day": 15,
+     "hour": 21,
+     "minute": 30,
+     "second": 0
+    },
+    "boss": [
+     {
+      "icon": "",
+      "name": "Fixture Boss C",
+      "bg_icon": "",
+      "race_icon": ""
+     }
+    ],
+    "buffer": [],
+    "avatar_list": [],
+    "buddy": null
+   }
+  ],
+  "has_data": true,
+  "nick_name": "Proxy",
+  "avatar_icon": "",
+  "total_score": 13550,
+  "total_star": 6,
+  "rank_percent": 0,
+  "total_max_score": 0,
+  "room_max_score": 0
+ }
+}

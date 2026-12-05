@@ -1,0 +1,115 @@
+import Foundation
+
+public struct PullWallet: Hashable, Sendable {
+    public static let polychromesPerPull = 160
+
+    public let polychromes: Int
+    public let encryptedMasterTapes: Int
+    public let masterTapes: Int
+    public let boopons: Int
+
+    public init?(polychromes: Int, encryptedMasterTapes: Int, masterTapes: Int = 0, boopons: Int = 0) {
+        guard polychromes >= 0, encryptedMasterTapes >= 0, masterTapes >= 0, boopons >= 0 else { return nil }
+        self.polychromes = polychromes
+        self.encryptedMasterTapes = encryptedMasterTapes
+        self.masterTapes = masterTapes
+        self.boopons = boopons
+    }
+
+    public static let empty = PullWallet(polychromes: 0, encryptedMasterTapes: 0)!
+
+    public var limitedPulls: Int { encryptedMasterTapes + polychromes / Self.polychromesPerPull }
+
+    public func adding(polychromes extraPolychromes: Int, encryptedMasterTapes extraTapes: Int) -> PullWallet? {
+        PullWallet(polychromes: polychromes + extraPolychromes, encryptedMasterTapes: encryptedMasterTapes + extraTapes,
+                   masterTapes: masterTapes, boopons: boopons)
+    }
+
+    func spending(limitedPulls pulls: Int) -> PullWallet? {
+        guard pulls >= 0, pulls <= limitedPulls else { return nil }
+        let fromTapes = min(pulls, encryptedMasterTapes)
+        return PullWallet(polychromes: polychromes - (pulls - fromTapes) * Self.polychromesPerPull,
+                          encryptedMasterTapes: encryptedMasterTapes - fromTapes, masterTapes: masterTapes,
+                          boopons: boopons)
+    }
+}
+
+extension PullWallet: Codable {
+    private enum CodingKeys: String, CodingKey { case polychromes, encryptedMasterTapes, masterTapes, boopons }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard let wallet = PullWallet(polychromes: try c.decode(Int.self, forKey: .polychromes),
+                                      encryptedMasterTapes: try c.decode(Int.self, forKey: .encryptedMasterTapes),
+                                      masterTapes: try c.decode(Int.self, forKey: .masterTapes),
+                                      boopons: try c.decode(Int.self, forKey: .boopons))
+        else { throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Negative wallet")) }
+        self = wallet
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(polychromes, forKey: .polychromes)
+        try c.encode(encryptedMasterTapes, forKey: .encryptedMasterTapes)
+        try c.encode(masterTapes, forKey: .masterTapes)
+        try c.encode(boopons, forKey: .boopons)
+    }
+}
+
+public enum PullPlanError: Error, Hashable, Sendable {
+    case pityOutOfRange(SignalChannel)
+    case targetNotQueued(PullTarget)
+}
+
+public struct PullQuantiles: Hashable, Sendable {
+    public let fifty: Int
+    public let eighty: Int
+    public let ninetyFive: Int
+
+    public init(fifty: Int, eighty: Int, ninetyFive: Int) {
+        self.fifty = fifty
+        self.eighty = eighty
+        self.ninetyFive = ninetyFive
+    }
+
+    init(_ pulls: (Double) -> Int) {
+        self.init(fifty: pulls(0.5), eighty: pulls(0.8), ninetyFive: pulls(0.95))
+    }
+}
+
+public struct PullTargetOdds: Hashable, Sendable {
+    public let target: PullTarget
+    public let probability: Double
+    public let pullsNeeded: PullQuantiles
+    public let shortfall: PullQuantiles
+    public let cumulativePulls: PullDistribution
+}
+
+public struct PullPlan: Hashable, Codable, Sendable {
+    public var wallet: PullWallet
+    public var pity: [SignalChannel: GachaPity]
+    public var queue: [PullTarget]
+
+    public init(wallet: PullWallet, pity: [SignalChannel: GachaPity], queue: [PullTarget]) {
+        self.wallet = wallet
+        self.pity = pity
+        self.queue = queue
+    }
+
+    public func solve(engine: GachaProbabilityEngine = GachaProbabilityEngine()) throws(PullPlanError)
+        -> [PullTargetOdds] {
+        try solve(budget: wallet.limitedPulls, engine: engine)
+    }
+
+    public func solve(budget: Int, engine: GachaProbabilityEngine = GachaProbabilityEngine()) throws(PullPlanError)
+        -> [PullTargetOdds] {
+        let cumulative = try engine.cumulativePulls(for: queue, from: pity)
+        return zip(queue, cumulative).map { target, pulls in
+            let needed = PullQuantiles(pulls.pullsNeeded(confidence:))
+            return PullTargetOdds(target: target, probability: pulls.probability(within: budget),
+                                  pullsNeeded: needed,
+                                  shortfall: PullQuantiles { max(0, pulls.pullsNeeded(confidence: $0) - budget) },
+                                  cumulativePulls: pulls)
+        }
+    }
+}

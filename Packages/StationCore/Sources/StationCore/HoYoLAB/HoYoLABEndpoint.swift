@@ -1,0 +1,62 @@
+import Foundation
+
+enum HoYoLABEndpoint {
+    static let checkInActID = "e202406031448091"
+    static let gameBiz = "nap_global"
+
+    enum Read {
+        case gameRoles, note, index, agents, bangboos, agentDetail, shiyu, assault
+
+        var url: URL {
+            switch self {
+            case .gameRoles:
+                URL(string: "https://api-account-os.hoyolab.com/binding/api/getUserGameRolesByCookie?game_biz=nap_global")!
+            case .note: Self.record.appending(path: "note")
+            case .index: Self.record.appending(path: "index")
+            case .agents: Self.record.appending(path: "avatar/basic")
+            case .bangboos: Self.record.appending(path: "buddy/info")
+            case .agentDetail: Self.record.appending(path: "avatar/info")
+            case .shiyu: Self.record.appending(path: "hadal_info_v2")
+            case .assault: Self.record.appending(path: "hadal_mem_detail_v2")
+            }
+        }
+
+        func query(for role: GameRole) -> [URLQueryItem] {
+            switch self {
+            case .gameRoles:
+                []
+            case .assault:
+                [URLQueryItem(name: "uid", value: role.uid.rawValue), URLQueryItem(name: "region", value: role.region.serverID)]
+            case .note, .index, .agents, .bangboos, .agentDetail, .shiyu:
+                [URLQueryItem(name: "role_id", value: role.uid.rawValue),
+                 URLQueryItem(name: "server", value: role.region.serverID)]
+            }
+        }
+
+        private static let record = URL(string: "https://sg-act-public-api.hoyolab.com/event/game_record_zzz/api/zzz")!
+    }
+
+    enum Action {
+        case checkInStatus, checkInRewards, checkInSign, redeemCode, ledgerMonth
+
+        var url: URL {
+            switch self {
+            case .checkInStatus: Self.checkIn.appending(path: "info")
+            case .checkInRewards: Self.checkIn.appending(path: "home")
+            case .checkInSign: Self.checkIn.appending(path: "sign")
+            case .redeemCode:
+                URL(string: "https://public-operation-nap.hoyoverse.com/common/apicdkey/api/webExchangeCdkeyHyl")!
+            case .ledgerMonth: URL(string: "https://sg-public-api.hoyolab.com/event/nap_ledger/month_info")!
+            }
+        }
+
+        var headers: [String: String] {
+            switch self {
+            case .checkInStatus, .checkInRewards, .checkInSign: ["x-rpc-signgame": "zzz"]
+            case .redeemCode, .ledgerMonth: [:]
+            }
+        }
+
+        private static let checkIn = URL(string: "https://sg-public-api.hoyolab.com/event/luna/zzz/os")!
+    }
+}

@@ -1,0 +1,25 @@
+name: Verify
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [StationCore, StationDesignKit]
+    steps:
+      - uses: actions/checkout@v6
+      - name: Test package and public boundary
+        run: swift test --package-path Packages/${{ matrix.package }} -Xswiftc -warnings-as-errors
+      - name: Check project and style
+        run: |
+          python3 scripts/check-style.py
+          python3 scripts/test-generate-project.py
+          python3 scripts/generate-project.py --check

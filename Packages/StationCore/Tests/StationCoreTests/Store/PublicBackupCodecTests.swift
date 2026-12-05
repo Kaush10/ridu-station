@@ -1,0 +1,85 @@
+import Foundation
+import Testing
+@testable import StationCore
+
+struct PublicBackupCodecTests {
+    let now = StoreFixtures.now
+
+    @Test func anExportNamesItselfAndRoundTrips() throws {
+        let archive = try StoreFixtures.fullArchive()
+        let file = try PublicBackupCodec.export(archive, exportedAt: now, timeZone: StoreFixtures.eastern)
+
+        #expect(file.fileName == "StationPublic-2026-12-04.stationpublic.json")
+        #expect(file.contentTypeIdentifier == "com.kaush.stationpublic.archive")
+        #expect(PublicBackupCodec.conformsToTypeIdentifier == "public.json")
+        let text = String(decoding: file.data, as: UTF8.self)
+        #expect(text.contains(#""format" : "com.kaush.stationpublic.archive""#))
+        #expect(text.contains(#""schemaVersion" : 1"#))
+
+        let backup = try PublicBackupCodec.decode(file.data)
+        #expect(backup.exportedAt == now)
+        #expect(backup.archive == archive)
+        #expect(PublicBackupCodec.fileName(exportedAt: StoreFixtures.time("2026-12-04T23:30:00-05:00"), timeZone: .gmt)
+            == "StationPublic-2026-12-05.stationpublic.json")
+    }
+
+    @Test func importRejectsForeignNewerAndBrokenFiles() throws {
+        #expect(throws: PublicBackupError.notAStationPublicBackup) {
+            try PublicBackupCodec.decode(Data(#"{"schemaVersion": 1, "archive": {}}"#.utf8))
+        }
+        #expect(throws: PublicBackupError.notAStationPublicBackup) {
+            try PublicBackupCodec.decode(Data(#"{"format": "com.example.other", "schemaVersion": 1}"#.utf8))
+        }
+        #expect(throws: PublicBackupError.newerSchema(found: 2, supported: 1)) {
+            try PublicBackupCodec.decode(Data(#"{"format": "com.kaush.stationpublic.archive", "schemaVersion": 2, "exportedAt": 0, "archive": {"schemaVersion": 2}}"#.utf8))
+        }
+        #expect(throws: PublicBackupError.unreadable) {
+            try PublicBackupCodec.decode(Data(#"{"format": "com.kaush.stationpublic.archive", "schemaVersion": 1, "exportedAt": 0, "archive": {"schemaVersion": 1}}"#.utf8))
+        }
+        #expect(throws: PublicBackupError.unreadable) { try PublicBackupCodec.decode(Data("not json".utf8)) }
+    }
+
+    @Test func replaceTakesTheBackupAndMergeUnionsItWithThePhone() throws {
+        let backup = try PublicBackupCodec.decode(
+            PublicBackupCodec.export(try StoreFixtures.fullArchive(), exportedAt: now, timeZone: StoreFixtures.eastern).data)
+        var phone = PublicArchive()
+        phone.profiles.upsert(StoreFixtures.otherRole, linkedAccount: nil)
+        phone.pulls.merge([StoreFixtures.pull(1_500_000_001, on: .stable)], for: StoreFixtures.otherUID)
+
+        #expect(PublicBackupCodec.applying(backup, to: phone, mode: .replace) == backup.archive)
+
+        let merged = PublicBackupCodec.applying(backup, to: phone, mode: .merge)
+        #expect(merged.profiles.selectedUID == StoreFixtures.otherUID)
+        #expect(merged.profiles.all.count == 2)
+        #expect(merged.pulls.history(of: StoreFixtures.otherUID).records.count == 1)
+        #expect(merged.pulls.history(of: StoreFixtures.uid).records.count == 2)
+        #expect(merged.today[StoreFixtures.uid]?.readAt == now)
+        #expect(merged.builds.snapshots(of: AgentID(1371), for: StoreFixtures.uid).count == 2)
+        #expect(merged.claims.settledCodes(of: StoreFixtures.uid) == [StoreFixtures.code("ZZZ34GIFT")])
+        #expect(PublicBackupCodec.applying(backup, to: merged, mode: .merge) == merged)
+    }
+
+    @Test func aBackupNeverHoldsACookieEvenWithAFullVault() throws {
+        let storage = MemorySecretStorage()
+        let vault = PublicKeychainVault(storage: storage)
+        let markers = ["MARKER-LTOKEN-7F3A", "MARKER-LTMID-0B21", "MARKER-COOKIE-TOKEN-91C2", "MARKER-MID-55D1",
+                       "MARKER-NAP-E4A0"]
+        let jar = try #require(HoYoLABCookieJar(cookieHeader:
+            "ltoken_v2=\(markers[0]); ltuid_v2=200000042; ltmid_v2=\(markers[1]); cookie_token_v2=\(markers[2]); "
+            + "account_mid_v2=\(markers[3]); account_id_v2=200000042; e_nap_token=\(markers[4])"))
+        try vault.save(jar)
+        let stored = String(decoding: storage.everything, as: UTF8.self)
+        #expect(markers.allSatisfy(stored.contains))
+
+        var archive = try StoreFixtures.fullArchive()
+        archive.profiles.upsert(StoreFixtures.role, linkedAccount: try #require(try vault.load(StoreFixtures.account)).accountID)
+        let bytes = try PublicBackupCodec.export(archive, exportedAt: now, timeZone: StoreFixtures.eastern).data
+        let text = String(decoding: bytes, as: UTF8.self)
+
+        #expect(text.contains(#""linkedAccount" : "200000042""#))
+        #expect(markers.filter(text.contains).isEmpty)
+        #expect(HoYoLABCookieJar.allowlist.filter(text.contains).isEmpty)
+        #expect((HoYoLABCookieJar.self as Any.Type) as? any Encodable.Type == nil)
+        #expect((PublicProfile.self as Any.Type) as? any Encodable.Type != nil)
+    }
+}

@@ -1,0 +1,181 @@
+import Foundation
+import Testing
+@testable import StationCore
+
+struct StationPublicStoreTests {
+    let uid = StoreFixtures.uid
+    let now: @Sendable () -> Date = { StoreFixtures.now }
+
+    @Test func aFreshFolderOpensEmptyAndWritesNoArchiveUntilSomethingChanges() async throws {
+        let folder = TemporaryFolder()
+        let store = try StationPublicStore(folder: folder.url, now: now)
+
+        #expect(store.opening == .fresh)
+        #expect(await store.archive == PublicArchive())
+        #expect(folder.names() == ["widget-snapshot.json"])
+        let widget = try #require(PublicWidgetSnapshot.read(from: folder.url))
+        #expect(widget.profiles.isEmpty)
+        #expect(widget.selected == nil)
+    }
+
+    @Test func updatesLandOnDiskAndAReopenedStoreReadsThemBack() async throws {
+        let folder = TemporaryFolder()
+        let store = try StationPublicStore(folder: folder.url, now: now)
+        let archive = try StoreFixtures.fullArchive()
+        try await store.update { $0 = archive }
+
+        let reopened = try StationPublicStore(folder: folder.url, now: now)
+        #expect(reopened.opening == .loaded)
+        #expect(await reopened.archive == archive)
+        #expect(folder.names() == ["archive.json", "widget-snapshot.json"])
+    }
+
+    @Test func aRejectedChangeLeavesMemoryAndDiskAsTheyWere() async throws {
+        let folder = TemporaryFolder()
+        let store = try StationPublicStore(folder: folder.url, now: now)
+        try await store.update { $0.profiles.upsert(StoreFixtures.role, linkedAccount: nil) }
+        let before = folder.bytes("archive.json")
+        let today = StoreFixtures.today(StoreFixtures.otherUID, engagement: 400)
+
+        await #expect(throws: StationPublicStoreError.rejected(.unknownProfile(StoreFixtures.otherUID))) {
+            try await store.update { archive throws(PublicArchiveError) in
+                archive.pulls.merge([StoreFixtures.pull(1_700_000_001)], for: StoreFixtures.otherUID)
+                try archive.recordToday(today)
+            }
+        }
+        #expect(await store.archive.pulls.history(of: StoreFixtures.otherUID).isEmpty)
+        #expect(folder.bytes("archive.json") == before)
+    }
+
+    @Test func aNewerSchemaIsRefusedAndTheFileIsNeverTouched() throws {
+        let folder = TemporaryFolder()
+        try FileManager.default.createDirectory(at: folder.url, withIntermediateDirectories: true)
+        let future = Data(#"{"schemaVersion": 2, "profiles": {"byUID": {}}, "somethingNew": true}"#.utf8)
+        try future.write(to: folder.file("archive.json"))
+
+        #expect(throws: StationPublicStoreError.newerSchema(found: 2, supported: 1)) {
+            try StationPublicStore(folder: folder.url, now: now)
+        }
+        #expect(folder.bytes("archive.json") == future)
+        #expect(folder.names() == ["archive.json"])
+    }
+
+    @Test func aCorruptFileIsSetAsideNotDeleted() throws {
+        let folder = TemporaryFolder()
+        try FileManager.default.createDirectory(at: folder.url, withIntermediateDirectories: true)
+        let garbage = Data("{\"schemaVersion\": 1, \"profiles\": [tru".utf8)
+        try garbage.write(to: folder.file("archive.json"))
+
+        let store = try StationPublicStore(folder: folder.url, now: now)
+        #expect(store.opening == .setAsideCorruptFile(folder.file("archive.corrupt-1796395260.json")))
+        #expect(folder.bytes("archive.corrupt-1796395260.json") == garbage)
+        #expect(folder.bytes("archive.json") == nil)
+
+        try garbage.write(to: folder.file("archive.json"))
+        let again = try StationPublicStore(folder: folder.url, now: now)
+        #expect(again.opening == .setAsideCorruptFile(folder.file("archive.corrupt-1796395260-1.json")))
+        #expect(folder.names() == ["archive.corrupt-1796395260-1.json", "archive.corrupt-1796395260.json",
+                                   "widget-snapshot.json"])
+    }
+
+    @Test func theWidgetFileFollowsTodayActivityAndEndgameButNotPulls() async throws {
+        let folder = TemporaryFolder()
+        let store = try StationPublicStore(folder: folder.url, now: now)
+        try await store.update { $0.profiles.upsert(StoreFixtures.role, linkedAccount: nil) }
+        let sentinel = Data("untouched".utf8)
+        try sentinel.write(to: folder.file("widget-snapshot.json"))
+
+        try await store.update { $0.pulls.merge([StoreFixtures.pull(1_700_000_001)], for: StoreFixtures.uid) }
+        try await store.update { $0.plans.update(for: StoreFixtures.uid) { $0.income = .interKnotPass } }
+        #expect(folder.bytes("widget-snapshot.json") == sentinel)
+
+        let today = StoreFixtures.today(engagement: 400)
+        try await store.update { archive throws(PublicArchiveError) in try archive.recordToday(today) }
+        #expect(PublicWidgetSnapshot.read(from: folder.url)?.selected?.battery?.current == 182)
+
+        try sentinel.write(to: folder.file("widget-snapshot.json"))
+        try await store.update { $0.endgame.recordAssaultRead([StoreFixtures.currentAssault], for: StoreFixtures.uid,
+                                                               readAt: StoreFixtures.now) }
+        #expect(PublicWidgetSnapshot.read(from: folder.url)?.selected?.endgame?.assault?.score == 14_920)
+    }
+
+    @Test func applyingTheSameReadTwiceRewritesNothing() async throws {
+        let folder = TemporaryFolder()
+        let store = try StationPublicStore(folder: folder.url, now: now)
+        let today = StoreFixtures.today(engagement: 400)
+        try await store.update { $0.profiles.upsert(StoreFixtures.role, linkedAccount: nil) }
+        try await store.update { archive throws(PublicArchiveError) in try archive.recordToday(today) }
+        let sentinel = Data("untouched".utf8)
+        try sentinel.write(to: folder.file("archive.json"))
+        try sentinel.write(to: folder.file("widget-snapshot.json"))
+
+        try await store.update { archive throws(PublicArchiveError) in try archive.recordToday(today) }
+        #expect(folder.bytes("archive.json") == sentinel)
+        #expect(folder.bytes("widget-snapshot.json") == sentinel)
+    }
+
+    @Test func widgetFactsReachTheWidgetAndSurviveAWriteAndAReopen() async throws {
+        let folder = TemporaryFolder()
+        let store = try StationPublicStore(folder: folder.url, now: now)
+        let patrol = StoreFixtures.event("Area Patrol x2", kind: .doubleDrop(.areaPatrol), start: "2026-12-01T04:00:00-05:00",
+                                         end: "2026-12-07T04:00:00-05:00")
+        let login = StoreFixtures.event("Special Visitor", kind: .login, start: "2026-12-02T11:00:00-05:00",
+                                        end: "2027-02-24T05:59:59-05:00")
+        let pausedAt = StoreFixtures.time("2026-12-04T10:02:00-05:00")
+        let checkIn = PublicWidgetSnapshot.CheckInDay(uid: uid, gameDay: StoreFixtures.day("2026-12-04"), signed: false)
+        try await store.setWidgetFacts(PublicWidgetFacts(feed: [patrol, login], checkIn: checkIn,
+                                                         gate: .paused(.captchaRequired(retcode: 1034), since: pausedAt)))
+
+        let written = try #require(PublicWidgetSnapshot.read(from: folder.url))
+        #expect(written.doubleDrops == [.init(kind: .areaPatrol, window: patrol.window)])
+        #expect(written.events == [.init(id: "Special Visitor", name: "Special Visitor", window: login.window)])
+        #expect(written.checkIn == checkIn)
+        #expect(written.readsPausedSince == pausedAt)
+        let reopened = try StationPublicStore(folder: folder.url, now: now)
+        try await reopened.update { $0.profiles.upsert(StoreFixtures.role, linkedAccount: nil) }
+        let widget = try #require(PublicWidgetSnapshot.read(from: folder.url))
+        #expect(widget.selected?.account.nickname == "Proxy")
+        #expect(widget.doubleDrops?.map(\.kind) == [.areaPatrol])
+        #expect(widget.events?.map(\.id) == ["Special Visitor"])
+        #expect(widget.checkIn == checkIn)
+        #expect(widget.readsPausedSince == pausedAt)
+    }
+
+    @Test func factsReadBeforeTheFeedAnswersKeepTheLastFeedAndReplaceTheRest() async throws {
+        let folder = TemporaryFolder()
+        let store = try StationPublicStore(folder: folder.url, now: now)
+        let login = StoreFixtures.event("Special Visitor", kind: .login, start: "2026-12-02T11:00:00-05:00",
+                                        end: "2027-02-24T05:59:59-05:00")
+        try await store.setWidgetFacts(PublicWidgetFacts(feed: [login], checkIn: nil,
+                                                         gate: .paused(.sessionExpired(retcode: -100), since: StoreFixtures.now)))
+        let checkIn = PublicWidgetSnapshot.CheckInDay(uid: uid, gameDay: StoreFixtures.day("2026-12-04"), signed: true)
+
+        try await store.setWidgetFacts(PublicWidgetFacts(feed: nil, checkIn: checkIn, gate: .open))
+        let kept = try #require(PublicWidgetSnapshot.read(from: folder.url))
+        #expect(kept.events?.map(\.id) == ["Special Visitor"])
+        #expect(kept.checkIn == checkIn)
+        #expect(kept.readsPausedSince == nil)
+
+        try await store.setWidgetFacts(PublicWidgetFacts(feed: [], checkIn: nil, gate: .open))
+        let emptied = try #require(PublicWidgetSnapshot.read(from: folder.url))
+        #expect(emptied.events == [])
+        #expect(emptied.doubleDrops == [])
+        #expect(emptied.checkIn == nil)
+    }
+
+    @Test func theFolderIsTheAppGroupWhenOneExistsAndApplicationSupportUnderFreeProvisioning() {
+        let container = URL(filePath: "/private/var/mobile/Containers/Shared/AppGroup/FIXTURE", directoryHint: .isDirectory)
+        let shared = StationPublicStore.location(appGroupIdentifier: "group.com.kaush.stationpublic") { identifier in
+            identifier == "group.com.kaush.stationpublic" ? container : nil
+        }
+        #expect(shared == .appGroup(container.appending(path: "StationPublic", directoryHint: .isDirectory)))
+        #expect(shared.widgetsCanRead)
+
+        let unsigned = StationPublicStore.location(appGroupIdentifier: "group.com.kaush.stationpublic") { _ in nil }
+        #expect(unsigned.folder.lastPathComponent == "StationPublic")
+        #expect(unsigned.folder.deletingLastPathComponent() == URL.applicationSupportDirectory)
+        #expect(!unsigned.widgetsCanRead)
+        #expect(StationPublicStore.location(appGroupIdentifier: nil) { _ in container } == unsigned)
+        #expect(StationPublicStore.location(appGroupIdentifier: "") { _ in container } == unsigned)
+    }
+}

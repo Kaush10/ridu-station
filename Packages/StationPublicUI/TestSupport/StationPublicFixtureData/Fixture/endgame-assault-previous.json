@@ -1,0 +1,219 @@
+{
+ "retcode": 0,
+ "message": "OK",
+ "data": {
+  "zone_id": 1022,
+  "start_time": {
+   "year": 2026,
+   "month": 11,
+   "day": 7,
+   "hour": 4,
+   "minute": 0,
+   "second": 0
+  },
+  "end_time": {
+   "year": 2026,
+   "month": 11,
+   "day": 21,
+   "hour": 4,
+   "minute": 0,
+   "second": 0
+  },
+  "list": [
+   {
+    "score": 4200,
+    "star": 2,
+    "total_star": 3,
+    "challenge_time": {
+     "year": 2026,
+     "month": 11,
+     "day": 15,
+     "hour": 21,
+     "minute": 2,
+     "second": 0
+    },
+    "boss": [
+     {
+      "icon": "https://art.stationpublic.invalid/boss/typhon-icon.png",
+      "name": "Typhon Destroyer",
+      "bg_icon": "https://art.stationpublic.invalid/boss/typhon.png",
+      "race_icon": ""
+     }
+    ],
+    "buffer": [
+     {
+      "icon": "https://art.stationpublic.invalid/buff/assist.png",
+      "desc": "Perfect Assists deal 40% more Daze.",
+      "name": "Assist"
+     }
+    ],
+    "avatar_list": [
+     {
+      "id": 1261,
+      "level": 60,
+      "element_type": 200,
+      "avatar_profession": 3,
+      "rarity": "S",
+      "rank": 0,
+      "role_square_url": "https://art.stationpublic.invalid/role/1261.png",
+      "sub_element_type": 0
+     },
+     {
+      "id": 1331,
+      "level": 60,
+      "element_type": 205,
+      "avatar_profession": 3,
+      "rarity": "S",
+      "rank": 0,
+      "role_square_url": "https://art.stationpublic.invalid/role/1331.png",
+      "sub_element_type": 0
+     },
+     {
+      "id": 1361,
+      "level": 60,
+      "element_type": 203,
+      "avatar_profession": 2,
+      "rarity": "S",
+      "rank": 0,
+      "role_square_url": "https://art.stationpublic.invalid/role/1361.png",
+      "sub_element_type": 0
+     }
+    ],
+    "buddy": {
+     "id": 53002,
+     "rarity": "A",
+     "level": 60,
+     "bangboo_rectangle_url": "https://art.stationpublic.invalid/bangboo/53002.png"
+    }
+   },
+   {
+    "score": 4900,
+    "star": 2,
+    "total_star": 3,
+    "challenge_time": {
+     "year": 2026,
+     "month": 11,
+     "day": 15,
+     "hour": 21,
+     "minute": 10,
+     "second": 0
+    },
+    "boss": [
+     {
+      "icon": "https://art.stationpublic.invalid/boss/nineveh-icon.png",
+      "name": "Nineveh",
+      "bg_icon": "https://art.stationpublic.invalid/boss/nineveh.png",
+      "race_icon": ""
+     }
+    ],
+    "buffer": [],
+    "avatar_list": [
+     {
+      "id": 1371,
+      "level": 60,
+      "element_type": 205,
+      "avatar_profession": 6,
+      "rarity": "S",
+      "rank": 0,
+      "role_square_url": "https://art.stationpublic.invalid/role/1371.png",
+      "sub_element_type": 0
+     },
+     {
+      "id": 1391,
+      "level": 60,
+      "element_type": 201,
+      "avatar_profession": 2,
+      "rarity": "S",
+      "rank": 0,
+      "role_square_url": "https://art.stationpublic.invalid/role/1391.png",
+      "sub_element_type": 0
+     },
+     {
+      "id": 1411,
+      "level": 60,
+      "element_type": 200,
+      "avatar_profession": 4,
+      "rarity": "S",
+      "rank": 0,
+      "role_square_url": "https://art.stationpublic.invalid/role/1411.png",
+      "sub_element_type": 0
+     }
+    ],
+    "buddy": {
+     "id": 53005,
+     "rarity": "A",
+     "level": 60,
+     "bangboo_rectangle_url": "https://art.stationpublic.invalid/bangboo/53005.png"
+    }
+   },
+   {
+    "score": 4450,
+    "star": 2,
+    "total_star": 3,
+    "challenge_time": {
+     "year": 2026,
+     "month": 11,
+     "day": 15,
+     "hour": 21,
+     "minute": 18,
+     "second": 0
+    },
+    "boss": [
+     {
+      "icon": "https://art.stationpublic.invalid/boss/hati-icon.png",
+      "name": "Hati",
+      "bg_icon": "https://art.stationpublic.invalid/boss/hati.png",
+      "race_icon": ""
+     }
+    ],
+    "buffer": [],
+    "avatar_list": [
+     {
+      "id": 1091,
+      "level": 60,
+      "element_type": 202,
+      "avatar_profession": 3,
+      "rarity": "S",
+      "rank": 0,
+      "role_square_url": "https://art.stationpublic.invalid/role/1091.png",
+      "sub_element_type": 0
+     },
+     {
+      "id": 1221,
+      "level": 60,
+      "element_type": 203,
+      "avatar_profession": 3,
+      "rarity": "S",
+      "rank": 0,
+      "role_square_url": "https://art.stationpublic.invalid/role/1221.png",
+      "sub_element_type": 0
+     },
+     {
+      "id": 1311,
+      "level": 60,
+      "element_type": 205,
+      "avatar_profession": 4,
+      "rarity": "S",
+      "rank": 0,
+      "role_square_url": "https://art.stationpublic.invalid/role/1311.png",
+      "sub_element_type": 0
+     }
+    ],
+    "buddy": {
+     "id": 53001,
+     "rarity": "A",
+     "level": 60,
+     "bangboo_rectangle_url": "https://art.stationpublic.invalid/bangboo/53001.png"
+    }
+   }
+  ],
+  "has_data": true,
+  "nick_name": "Proxy",
+  "avatar_icon": "",
+  "total_score": 13550,
+  "total_star": 6,
+  "rank_percent": 2210,
+  "total_max_score": 0,
+  "room_max_score": 0
+ }
+}

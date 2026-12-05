@@ -1,0 +1,197 @@
+import Foundation
+import StationCore
+import StationDesignKit
+
+struct TodayFormat {
+    private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    private static let weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+    private let calendar: Calendar
+
+    init(zone: TimeZone = NSTimeZone.default) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        self.calendar = calendar
+    }
+
+    func time(_ date: Date) -> String {
+        let (hour, minute) = clock(date)
+        return "\(hour12(hour)):\(minute < 10 ? "0" : "")\(minute) \(meridiem(hour))"
+    }
+
+    func hour(_ date: Date) -> String {
+        let (hour, minute) = clock(date)
+        return minute == 0 ? "\(hour12(hour)) \(meridiem(hour))" : time(date)
+    }
+
+    func weekdayTime(_ date: Date) -> String {
+        "\(weekday(date).prefix(3)) \(time(date))"
+    }
+
+    func monthDay(_ date: Date) -> String {
+        let parts = calendar.dateComponents([.month, .day], from: date)
+        return "\(Self.months[(parts.month ?? 1) - 1]) \(parts.day ?? 1)"
+    }
+
+    func weekdayMonthDay(_ date: Date) -> String {
+        "\(weekday(date).prefix(3)) \(monthDay(date))"
+    }
+
+    static func title(of day: GameDay) -> String {
+        "\(weekdays[day.weekdayFromMonday]), \(monthDay(of: day))"
+    }
+
+    static func monthDay(of day: GameDay) -> String {
+        "\(months[day.month - 1]) \(day.day)"
+    }
+
+    private func clock(_ date: Date) -> (hour: Int, minute: Int) {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return (parts.hour ?? 0, parts.minute ?? 0)
+    }
+
+    private func weekday(_ date: Date) -> String {
+        Self.weekdays[(calendar.component(.weekday, from: date) + 5) % 7]
+    }
+
+    private func hour12(_ hour: Int) -> Int { hour % 12 == 0 ? 12 : hour % 12 }
+
+    private func meridiem(_ hour: Int) -> String { hour < 12 ? "AM" : "PM" }
+
+    static func ticker(_ interval: TimeInterval) -> String {
+        let seconds = max(0, Int(interval.rounded(.up)))
+        let minutes = seconds / 60 % 60, hours = seconds / 3600
+        let tail = "\(seconds % 60 < 10 ? "0" : "")\(seconds % 60)"
+        return hours > 0 ? "\(hours):\(minutes < 10 ? "0" : "")\(minutes):\(tail)" : "\(minutes):\(tail)"
+    }
+
+    static func span(_ interval: TimeInterval) -> String {
+        let minutes = max(0, Int(interval) / 60)
+        let days = minutes / 1440, hours = minutes / 60 % 24
+        if days > 0 { return "\(days)d \(hours)h" }
+        return hours > 0 ? "\(hours)h \(minutes % 60)m" : "\(minutes)m"
+    }
+
+    static func left(_ interval: TimeInterval) -> String {
+        let minutes = max(0, Int(interval) / 60)
+        if minutes >= 1440 { return "\(minutes / 1440)d" }
+        return minutes >= 60 ? "\(minutes / 60)h" : "\(minutes)m"
+    }
+
+    static func closesIn(_ interval: TimeInterval) -> (value: String, unit: String) {
+        let minutes = max(0, Int((interval / 60).rounded(.up)))
+        if minutes < 60 { return ("\(minutes)", " m") }
+        let hours = Int((interval / 3600).rounded(.up))
+        return hours <= 24 ? ("\(hours)", " h") : ("\(Int(interval) / 86_400)", " d")
+    }
+
+    static func hoursMinutes(_ interval: TimeInterval) -> (hours: String, minutes: String) {
+        let minutes = max(0, Int(interval) / 60)
+        return ("\(minutes / 60)", "\(minutes % 60)")
+    }
+
+    static func cappedFor(_ interval: TimeInterval) -> String {
+        let minutes = max(0, Int(interval) / 60)
+        return minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min"
+    }
+
+    static func readout(_ readout: TodayBoard.Readout) -> String {
+        switch readout {
+        case .battery(let current, let max, let isEstimate, _, _):
+            return "BAT \(isEstimate ? "≈" : "")\(current)/\(max)"
+        case .catalog(let events, let codes):
+            let events = "\(events) \(events == 1 ? "EVENT" : "EVENTS")"
+            return codes > 0 ? "\(events) · \(codes) \(codes == 1 ? "CODE" : "CODES")" : events
+        }
+    }
+
+    static func pips(_ readout: TodayBoard.Readout) -> PublicReadoutPips? {
+        guard case .battery(_, _, false, let dailies, let weeklies) = readout, !dailies.isEmpty else { return nil }
+        return PublicReadoutPips(dailies: dailies, weeklies: weeklies)
+    }
+
+    static func name(of daily: TodayBoard.Daily) -> String {
+        switch daily {
+        case .engagement: "Engagement"
+        case .scratchCard: "Scratch"
+        case .videoStore: "Video Store"
+        case .checkIn: "Check-in"
+        }
+    }
+
+    static func cardDetail(_ event: PublicEventRow, now: Date) -> String {
+        let left = "\(left(event.ends.timeIntervalSince(now))) left"
+        if event.isClaimed { return "\(left) · Claimed" }
+        if let lead = event.leadReward, lead.first?.isNumber == true { return "\(left) · \(lead)" }
+        guard !event.rewards.isEmpty else { return left }
+        return "\(left) · \(event.rewards.count) \(event.rewards.count == 1 ? "reward" : "rewards")"
+    }
+
+    static func doubleDropName(_ drop: EventKind.DoubleDrop) -> String {
+        switch drop {
+        case .areaPatrol: "Area Patrol"
+        case .combatSimulation: "Combat Simulation"
+        case .routineCleanup: "Routine Cleanup"
+        }
+    }
+
+    static func endgameDetail(_ deadline: PublicEndgameDeadline) -> String {
+        switch deadline.mode {
+        case .deadlyAssault(let stars, let score):
+            return "\(stars) of \(AssaultCycle.maxStars) stars · \(score.formatted(.number.locale(Locale(identifier: "en_US"))))"
+        case .shiyuDefense(let outcome):
+            if let rating = outcome.rating { return "Best \(rating.rawValue)" }
+            return "Not cleared yet"
+        }
+    }
+
+    static func endgameName(_ deadline: PublicEndgameDeadline) -> String {
+        switch deadline.mode {
+        case .deadlyAssault: "Deadly Assault"
+        case .shiyuDefense: "Shiyu Defense"
+        }
+    }
+
+    static func number(_ value: Int) -> String {
+        value.formatted(.number.locale(Locale(identifier: "en_US")))
+    }
+
+    /// Paper `1DLE-1` strip, `1F62-1` calendar.
+    static func months(_ days: [PublicActivity.Day], style: ActivityGrid.Style) -> [ActivityMonth] {
+        guard let first = days.first?.day else { return [] }
+        let byDay = Dictionary(days.map { ($0.day, $0) }, uniquingKeysWith: { _, last in last })
+        let monday = first.adding(days: -first.weekdayFromMonday)
+        let weeks = (days.count + first.weekdayFromMonday + 6) / 7
+        var months: [ActivityMonth] = []
+        func file(_ column: [ActivityDay?], under month: Int) {
+            let name = Self.months[month - 1]
+            if months.last?.name == name {
+                months[months.count - 1].columns.append(column)
+            } else {
+                months.append(ActivityMonth(name: name, columns: [column]))
+            }
+        }
+        for week in 0..<weeks {
+            let dates = (0..<7).map { monday.adding(days: week * 7 + $0) }
+            let cells = dates.map { byDay[$0].map(cell) }
+            switch style {
+            case .strip:
+                file(cells, under: dates[6].month)
+            case .calendar:
+                for month in dates.map(\.month).reduce(into: [Int](), { if $0.last != $1 { $0.append($1) } }) {
+                    file(cells.indices.map { dates[$0].month == month ? cells[$0] : nil }, under: month)
+                }
+            }
+        }
+        return months
+    }
+
+    private static func cell(_ day: PublicActivity.Day) -> ActivityDay {
+        let level: ActivityDay.Level = switch day.state {
+        case .full: .full
+        case .partial: .partial
+        case .unobserved, .noEngagement: .unobserved
+        }
+        return ActivityDay(id: day.day.description, level: level, milestone: !day.milestones.isEmpty, isToday: day.isToday)
+    }
+}

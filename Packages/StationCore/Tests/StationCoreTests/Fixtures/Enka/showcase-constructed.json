@@ -1,0 +1,40 @@
+{
+ "uid": "1000000042",
+ "ttl": 120,
+ "PlayerInfo": {
+  "SocialDetail": {
+   "ProfileDetail": {"Uid": 1000000042, "Nickname": "Proxy", "ProfileId": 0, "Level": 12, "Title": 0,
+                     "CallingCardId": 0, "AvatarId": 2011},
+   "MedalList": []
+  },
+  "ShowcaseDetail": {
+   "AvatarList": [
+    {
+     "Id": 1121, "Level": 60, "PromotionLevel": 6, "TalentLevel": 0, "CoreSkillEnhancement": 6,
+     "SkillLevelList": [],
+     "Weapon": {"Id": 13112, "Uid": 901, "Level": 60, "BreakLevel": 5, "UpgradeLevel": 1},
+     "EquippedList": [
+      {"Slot": 3, "Equipment": {"Id": 31543, "Uid": 902, "Level": 15, "BreakLevel": 0,
+       "MainPropertyList": [{"PropertyId": 13103, "PropertyValue": 46, "PropertyLevel": 1}],
+       "RandomPropertyList": [{"PropertyId": 20103, "PropertyValue": 240, "PropertyLevel": 1}]}},
+      {"Slot": 6, "Equipment": {"Id": 31546, "Uid": 903, "Level": 15, "BreakLevel": 1,
+       "MainStatList": [{"PropertyId": 13102, "PropertyValue": 1200, "PropertyLevel": 1}],
+       "RandomPropertyList": [{"PropertyId": 13103, "PropertyValue": 15, "PropertyLevel": 2}]}}
+     ]
+    },
+    {
+     "Id": 1371, "Level": 1, "PromotionLevel": 1, "TalentLevel": 5, "CoreSkillEnhancement": 0,
+     "SkillLevelList": [
+      {"Index": 0, "Level": 1}, {"Index": 1, "Level": 1}, {"Index": 2, "Level": 1},
+      {"Index": 3, "Level": 1}, {"Index": 5, "Level": 1}, {"Index": 6, "Level": 1}
+     ],
+     "EquippedList": []
+    },
+    {
+     "Id": 9999, "Level": 60, "PromotionLevel": 6, "TalentLevel": 0, "CoreSkillEnhancement": 0,
+     "SkillLevelList": [], "EquippedList": []
+    }
+   ]
+  }
+ }
+}

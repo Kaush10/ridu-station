@@ -1,0 +1,255 @@
+import Foundation
+import Observation
+import StationCore
+
+nonisolated public enum CheckInAction: Hashable, Sendable {
+    case idle
+    case signing
+    case failed(HoYoLABError)
+}
+
+@Observable
+public final class PublicStation {
+    public internal(set) var inputs: PublicInputs
+    public private(set) var checkInAction = CheckInAction.idle
+    /// The last write that failed, or the archive that could not open: then nothing is read from or written to disk.
+    public internal(set) var writeError: StationPublicStoreError?
+
+    /// The snapshot the widgets read, as the store last wrote it; nil until the first write or without a store.
+    public internal(set) var widgetSnapshot: PublicWidgetSnapshot?
+    var pullImport = PullImportFlow.idle
+    public internal(set) var signIn = PublicSignIn.idle
+    public internal(set) var uidLookup = PublicUIDLookup.editing
+    public internal(set) var backupImport = PublicBackupImport.idle
+
+    @ObservationIgnored let services: PublicServices
+    @ObservationIgnored let store: StationPublicStore?
+    @ObservationIgnored private let catalogStore: PublicCatalogStore
+    @ObservationIgnored private var jar: HoYoLABCookieJar?
+    @ObservationIgnored private var started = false
+    @ObservationIgnored private var refreshedAt: Date?
+    @ObservationIgnored var pullImportTask: Task<Void, Never>?
+    @ObservationIgnored var scheduledNotifications: [PublicNotification] = []
+
+    static let resumeAfter: TimeInterval = 15 * 60
+
+    public init(services: PublicServices) {
+        self.services = services
+        do {
+            store = try StationPublicStore(folder: services.storeFolder, migratingFrom: services.legacyFolders, now: services.now)
+        } catch {
+            store = nil
+            writeError = error
+        }
+        catalogStore = PublicCatalogStore(now: services.now)
+        inputs = PublicInputs(now: services.now(), gate: services.loadGate(), isReading: true,
+                              fallbackRegion: services.fallbackRegion)
+        inputs.remoteArt = services.remoteArt
+    }
+
+    public func now() -> Date { services.now() }
+
+    /// Runs once per launch: loads the archive, then reads the feeds and, with a linked account, HoYoLAB.
+    public func start() async {
+        guard !started else { return }
+        started = true
+        refreshedAt = services.now()
+        let archive = await store?.archive ?? PublicArchive()
+        inputs.archive = archive
+        resolveAccount(archive.profiles.selected)
+        inputs.isReading = false
+        startClock()
+        startAccount()
+        publishWidgetFactsWhenTheyChange()
+        async let feeds: Void = refreshFeeds()
+        async let reads: Void = refreshHoYoLAB()
+        _ = await (feeds, reads)
+    }
+
+    public func refresh() async {
+        tick()
+        refreshedAt = services.now()
+        async let feeds: Void = refreshFeeds()
+        async let reads: Void = refreshHoYoLAB()
+        _ = await (feeds, reads)
+    }
+
+    /// The app came back to the foreground: the clock catches up, and the reads run again once they are stale.
+    public func resumed() async {
+        tick()
+        guard let refreshedAt, services.now().timeIntervalSince(refreshedAt) >= Self.resumeAfter else { return }
+        await refresh()
+    }
+
+    /// The player asked to read again after a pause (verify, sign in again, private chronicle).
+    public func retryReads() async {
+        setGate(inputs.gate.on(.youRetried))
+        await refreshHoYoLAB()
+    }
+
+    public func tick() {
+        let now = services.now()
+        guard now != inputs.now else { return }
+        let dayChanged = inputs.clock.day(containing: now) != inputs.clock.day(containing: inputs.now)
+        inputs.now = now
+        if dayChanged { inputs.checkIn = nil }
+        inputs.redemptions = inputs.redemptions.mapValues { $0.on(.clockTicked(now)) }
+    }
+
+    public func signCheckIn() async {
+        guard let client, checkInAction != .signing else { return }
+        checkInAction = .signing
+        do throws(HoYoLABError) {
+            _ = try await client.signCheckIn()
+            inputs.checkIn = try await client.checkIn()
+            checkInAction = .idle
+        } catch {
+            checkInAction = .failed(error)
+        }
+    }
+
+    public func redeem(_ code: CodeRedemption.Code) async {
+        guard let client, let role = inputs.account.role else { return }
+        let state = inputs.redemption(of: code)
+        guard state.canSend else { return }
+        inputs.redemptions[code] = state.on(.youTapRedeem)
+        let answer = await client.redeem(code, for: role)
+        inputs.redemptions[code] = inputs.redemption(of: code).on(.serverAnswered(answer))
+        let at = services.now()
+        await write { $0.claims.logRedemption(of: code, answer: answer, at: at, for: role.uid) }
+        if case .rateLimited(let until) = answer { tick(at: until) }
+    }
+
+    public func setClaimed(_ claimed: Bool, eventID: String) async {
+        guard let uid = inputs.uid else { return }
+        await write { $0.claims.setClaimed(claimed, eventID: eventID, for: uid) }
+    }
+
+    public func setNotoriousHuntClears(_ clears: Int) async {
+        guard let uid = inputs.uid else { return }
+        let now = services.now()
+        await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
+            try archive.setNotoriousHuntClears(clears, for: uid, at: now)
+        }
+    }
+
+    var client: HoYoLABPublicClient? {
+        guard inputs.account.isLinked, let jar else { return nil }
+        return HoYoLABPublicClient(session: services.session, jar: jar, now: services.now)
+    }
+
+    func resolveAccount(_ profile: PublicProfile?) {
+        jar = profile?.linkedAccount.flatMap { try? services.vault.load($0) }
+        inputs.account = PublicAccount(profile: profile, hasCookies: jar != nil)
+        inputs.redemptions = inputs.redemptions.mapValues {
+            $0.on(inputs.account.isLinked ? .accountLinked : .accountUnlinked)
+        }
+    }
+
+    private func refreshFeeds() async {
+        let events = PublicEventsFeedClient(session: services.session, now: services.now, url: services.eventsFeed)
+        let banners = PublicBannersFeedClient(session: services.session, now: services.now, api: services.bannersAPI)
+        let region = inputs.region
+        async let eventsFeed = events.fetch()
+        async let bannersFeed = banners.banners(on: region)
+        async let catalog: Void = refreshCatalog()
+        let feed = await eventsFeed
+        inputs.events = feed
+        inputs.banners = await bannersFeed
+        await catalog
+    }
+
+    private func refreshCatalog() async {
+        guard let url = services.catalogURL else { return }
+        do {
+            inputs.catalog = try await catalogStore.refresh(session: services.session, from: url)
+            inputs.catalogCheckedAt = services.now()
+        } catch {}
+    }
+
+    private func refreshHoYoLAB() async {
+        guard let client, let role = inputs.account.role, !inputs.isReading else { return }
+        inputs.isReading = true
+        defer { inputs.isReading = false }
+        let previous = inputs.today
+        let refresh = await client.refresh(role, gate: inputs.gate)
+        setGate(refresh.gate)
+        guard !refresh.reads.isEmpty else { return }
+        let readAt = services.now()
+        let reads = refresh.reads
+        await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
+            for read in reads {
+                switch read {
+                case .today(let snapshot):
+                    try archive.recordToday(Self.keepingCapTime(snapshot, previous: previous))
+                case .shiyu(let cycles):
+                    archive.endgame.recordShiyuRead(cycles, for: role.uid, readAt: readAt)
+                case .assault(let cycles):
+                    archive.endgame.recordAssaultRead(cycles, for: role.uid, readAt: readAt)
+                case .agents(let agents):
+                    archive.roster.recordAgents(agents, for: role.uid, readAt: readAt)
+                case .bangboos(let bangboos):
+                    archive.roster.recordBangboos(bangboos, for: role.uid, readAt: readAt)
+                case .stats(let stats):
+                    archive.roster.recordStats(stats, for: role.uid, readAt: readAt)
+                }
+            }
+        }
+        guard refresh.gate == .open else { return }
+        do throws(HoYoLABError) {
+            inputs.checkIn = try await client.checkIn()
+        } catch {
+            setGate(inputs.gate.on(.readFailed(error, at: services.now())))
+        }
+    }
+
+    /// A capped read reports zero seconds to full, which would forget when the battery filled. The previous
+    /// read's full time is the earliest the cap can have started, so a capped read keeps it.
+    nonisolated static func keepingCapTime(_ snapshot: TodaySnapshot, previous: TodaySnapshot?) -> TodaySnapshot {
+        let battery = snapshot.battery
+        guard battery.current >= battery.max, let previous, previous.uid == snapshot.uid,
+              previous.battery.max == battery.max, previous.battery.fullAt < battery.fullAt
+        else { return snapshot }
+        return TodaySnapshot(uid: snapshot.uid, readAt: snapshot.readAt,
+                             battery: BatteryReading(current: battery.current, max: battery.max,
+                                                     fullAt: previous.battery.fullAt, provenance: battery.provenance),
+                             engagement: snapshot.engagement, scratchCard: snapshot.scratchCard,
+                             videoStore: snapshot.videoStore, interKnotPass: snapshot.interKnotPass,
+                             riduWeekly: snapshot.riduWeekly, lostVoidBounty: snapshot.lostVoidBounty)
+    }
+
+    func setGate(_ gate: HoYoLABReadGate) {
+        guard gate != inputs.gate else { return }
+        inputs.gate = gate
+        services.saveGate(gate)
+    }
+
+    func write(_ change: @escaping @Sendable (inout PublicArchive) throws(PublicArchiveError) -> Void) async {
+        guard let store else { return }
+        do {
+            try await store.update(change)
+            inputs.archive = await store.archive
+        } catch {
+            writeError = error
+        }
+    }
+
+    private func startClock() {
+        Task { [weak self] in
+            while !Task.isCancelled {
+                let seconds = Date().timeIntervalSince1970
+                try? await Task.sleep(for: .seconds(60 - seconds.truncatingRemainder(dividingBy: 60)))
+                guard let self else { return }
+                tick()
+            }
+        }
+    }
+
+    private func tick(at instant: Date) {
+        Task { [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(for: .seconds(max(0, instant.timeIntervalSince(services.now()))))
+            tick()
+        }
+    }
+}

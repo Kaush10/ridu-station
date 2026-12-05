@@ -1,0 +1,43 @@
+import Foundation
+import Testing
+import StationCore
+
+struct WikiTemplateParserTests {
+    @Test func extractsTopLevelFieldsWithoutSplittingNestedSyntax() throws {
+        let markup = """
+        <!-- {{Deadly Assault Stage|enemy=Ignored}} -->
+        {{Deadly Assault Stage
+        | mechanics1 = Trigger {{Color|Buzz|[[Skill|Chain Parry]]}} when x=2.
+        | ENEMY = Training Construct
+        |1=first
+        |3= third
+        }}
+        {{Deadly Assault Stage|enemy=Second Construct}}
+        """
+        let stages = WikiTemplateParser.templates(in: markup, named: "Deadly_Assault_Stage")
+        #expect(stages.compactMap { $0["enemy"] } == ["Training Construct", "Second Construct"])
+        let first = try #require(stages.first)
+        #expect(first["mechanics1"] == "Trigger {{Color|Buzz|[[Skill|Chain Parry]]}} when x=2.")
+        #expect(first[1] == "first")
+        #expect(first[3] == "third")
+    }
+
+    @Test func rendersParagraphsAndSemanticHighlights() {
+        let markup = "Use {{Color|Buzz|{{Extra Effect|[[Parry|Chain Parry]]}}}} on '''Overheat'''. "
+            + "<ref>citation</ref>Gain&nbsp;10&#37;.\n\n* Upgrade [[Gear#Power]] <b>once</b>."
+        let mechanic = WikiTemplateParser.structured(markup)
+        #expect(mechanic.paragraphs.map(\.text) == ["Use Chain Parry on Overheat. Gain 10%.", "Upgrade Gear once."])
+        #expect(mechanic.spans.filter { $0.style == .highlighted }.map {
+            $0.text.trimmingCharacters(in: .whitespaces)
+        } == ["Chain Parry", "Overheat", "once"])
+    }
+
+    @Test func handlesMissingMalformedAndUnsupportedMarkup() {
+        let empty = WikiTemplateParser.structured("<!--comment--><script>discard()</script>[[File:Image.png]]{{Icon|Fire}}")
+        #expect(empty.paragraphs.isEmpty)
+        let broken = WikiTemplateParser.structured("Readable '''text''' }} before {{Color|Buzz|[[Broken")
+        #expect(broken.text == "Readable text before")
+        #expect(WikiTemplateParser.templates(in: "{{Enemy Infobox|name=Broken", named: "Enemy Infobox").isEmpty)
+        #expect(WikiTemplateParser.structured("{{Unknown format|label=Usable}} {{{value|fallback}}}").text == "Usable fallback")
+    }
+}

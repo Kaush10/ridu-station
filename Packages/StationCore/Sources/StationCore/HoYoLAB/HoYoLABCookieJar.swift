@@ -1,0 +1,96 @@
+import Foundation
+
+public struct HoYoLABAccountID: RawRepresentable, Hashable, Codable, Sendable, CustomStringConvertible {
+    public let rawValue: String
+
+    public init?(rawValue: String) {
+        guard !rawValue.isEmpty, rawValue.count <= 20, rawValue.allSatisfy({ $0.isASCII && $0.isNumber }) else {
+            return nil
+        }
+        self.rawValue = rawValue
+    }
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        guard let id = HoYoLABAccountID(rawValue: raw) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Not an account id"))
+        }
+        self = id
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    public var description: String { rawValue }
+}
+
+public struct HoYoLABCookieJar: Equatable, Sendable {
+    static let allowlist = [
+        "ltoken_v2", "ltuid_v2", "ltmid_v2", "cookie_token_v2", "account_id_v2", "account_mid_v2", "e_nap_token",
+        "ltoken", "ltuid", "cookie_token", "account_id",
+    ]
+
+    public let accountID: HoYoLABAccountID
+    private let cookies: [String: String]
+
+    public init?(cookieHeader: String) {
+        let kept = Self.allowlisted(cookieHeader)
+        let loginUID: String? = if kept["ltoken_v2"] != nil, let uid = kept["ltuid_v2"] {
+            uid
+        } else if kept["ltoken"] != nil, let uid = kept["ltuid"] {
+            uid
+        } else {
+            nil
+        }
+        guard let loginUID, let accountID = HoYoLABAccountID(rawValue: loginUID) else { return nil }
+        self.accountID = accountID
+        cookies = kept
+    }
+
+    /// The Account Center's session: a cookie_token without the ltoken pair the game record APIs read.
+    public static func isAccountOnly(cookieHeader: String) -> Bool {
+        let kept = allowlisted(cookieHeader)
+        return HoYoLABCookieJar(cookieHeader: cookieHeader) == nil
+            && (kept["cookie_token_v2"] != nil || kept["cookie_token"] != nil)
+    }
+
+    private static func allowlisted(_ cookieHeader: String) -> [String: String] {
+        var text = cookieHeader.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.lowercased().hasPrefix("cookie:") { text.removeFirst("cookie:".count) }
+        var kept: [String: String] = [:]
+        for pair in text.split(separator: ";") {
+            let parts = pair.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count == 2, !parts[1].isEmpty, allowlist.contains(parts[0]), kept[parts[0]] == nil else {
+                continue
+            }
+            kept[parts[0]] = parts[1]
+        }
+        return kept
+    }
+
+    public var headerValue: String {
+        Self.allowlist.compactMap { name in cookies[name].map { "\(name)=\($0)" } }.joined(separator: "; ")
+    }
+
+    public var canRedeemCodes: Bool {
+        let v2 = cookies["cookie_token_v2"] != nil && (cookies["account_mid_v2"] != nil || cookies["account_id_v2"] != nil)
+        let v1 = cookies["cookie_token"] != nil && cookies["account_id"] != nil
+        return v2 || v1
+    }
+
+    init?(storedForm: Data) {
+        self.init(cookieHeader: String(decoding: storedForm, as: UTF8.self))
+    }
+
+    var storedForm: Data { Data(headerValue.utf8) }
+}
+
+extension HoYoLABCookieJar: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public var description: String { "HoYoLABCookieJar(account \(accountID), \(cookies.count) cookies, redacted)" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror {
+        Mirror(self, children: ["accountID": accountID.rawValue, "cookieCount": cookies.count], displayStyle: .struct)
+    }
+}

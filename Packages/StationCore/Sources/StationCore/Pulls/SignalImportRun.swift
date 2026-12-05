@@ -1,0 +1,82 @@
+import Foundation
+
+struct SignalLogPage: Hashable, Sendable {
+    let uid: GameUID?
+    let records: [PullRecord]
+    let receivedAt: Date
+}
+
+struct SignalImportRun: Sendable {
+    enum Event: Sendable {
+        case youPasteLink(SignalSearchLink)
+        case youPasteBadLink
+        case linkAccepted
+        case serverRefused(SignalSearchImporter.ImportError)
+        case pageArrived(SignalLogPage)
+        case youCancel
+    }
+
+    let archive: PullHistory
+    private(set) var state: SignalSearchImporter.State = .idle
+    private(set) var link: SignalSearchLink?
+    private(set) var cursor: PullID?
+    private var fetched: [PullRecord] = []
+    private var seen: Set<PullID> = []
+    private var added: [SignalChannel: Int] = [:]
+    private var uid: GameUID?
+    private(set) var progress = SignalSearchImporter.Progress()
+
+    init(archive: PullHistory) {
+        self.archive = archive
+    }
+
+    func applying(_ event: Event) -> SignalImportRun {
+        var next = self
+        switch (state, event) {
+        case (.idle, .youPasteLink(let link)):
+            next.link = link
+            next.state = .validating
+        case (.idle, .youPasteBadLink):
+            next.state = .failed(.invalidURL)
+        case (.validating, .linkAccepted):
+            next.state = .fetching(channel: SignalChannel.importOrder[0], page: 1, importedCount: 0)
+        case (.validating, .serverRefused(let error)), (.fetching, .serverRefused(let error)):
+            next.state = .failed(error)
+        case (.validating, .youCancel), (.fetching, .youCancel):
+            next = SignalImportRun(archive: archive)
+        case (.fetching(let channel, let page, let count), .pageArrived(let arrived)):
+            next.receive(arrived, on: channel, page: page, importedCount: count)
+        default:
+            break
+        }
+        return next
+    }
+
+    private mutating func receive(_ arrived: SignalLogPage, on channel: SignalChannel, page: Int, importedCount: Int) {
+        progress.count(arrived.records)
+        let fresh = arrived.records.filter { !archive.contains($0.id) && !seen.contains($0.id) }
+        fetched += fresh
+        seen.formUnion(fresh.map(\.id))
+        added[channel, default: 0] += fresh.count
+        uid = uid ?? arrived.uid
+        let count = importedCount + fresh.count
+        let reachedArchive = arrived.records.contains { archive.contains($0.id) }
+        if arrived.records.count >= SignalSearchImporter.pageSize, !reachedArchive, let last = arrived.records.last {
+            cursor = last.id
+            state = .fetching(channel: channel, page: page + 1, importedCount: count)
+            return
+        }
+        cursor = nil
+        let order = SignalChannel.importOrder
+        if let index = order.firstIndex(of: channel), index + 1 < order.count {
+            state = .fetching(channel: order[index + 1], page: 1, importedCount: count)
+        } else if count == 0, archive.isEmpty {
+            state = .failed(.emptyHistory)
+        } else {
+            state = .completed(SignalSearchImporter.Summary(uid: uid, importedAt: arrived.receivedAt,
+                                                            history: archive.merging(fetched), added: added,
+                                                            newRecords: fetched.sorted { $0.id < $1.id },
+                                                            progress: progress))
+        }
+    }
+}

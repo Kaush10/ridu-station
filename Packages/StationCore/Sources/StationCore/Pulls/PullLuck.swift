@@ -1,0 +1,80 @@
+import Foundation
+import Synchronization
+
+public struct PullLuck: Hashable, Sendable {
+    public let summary: PullHistory.ChannelSummary
+    /// The model's chance an S-rank is the featured one when nothing is guaranteed: 0.5, 0.75, or 1 on a channel
+    /// without a 50/50.
+    public let featuredRate: Double
+    /// Mean pulls per S-rank the model expects from a fresh pity.
+    public let expectedPity: Double
+    /// Where the player's featured S-rank count sits among every outcome of the same number of pulls, 0 to 100:
+    /// the share of outcomes with fewer, plus half the share with as many. Nil before the first pull.
+    public let percentile: Double?
+
+    public init(history: PullHistory, channel: SignalChannel, standardPool: Set<Int>,
+                engine: GachaProbabilityEngine = GachaProbabilityEngine()) {
+        let summary = history.summary(of: channel, standardPool: standardPool)
+        let model = engine.model(for: channel)
+        self.summary = summary
+        featuredRate = model.featuredRate
+        expectedPity = model.pullsToNextS(pity: 0)?.expectedPulls ?? Double(model.hardPity)
+        percentile = summary.totalPulls > 0
+            ? Self.percentile(of: summary.sRanks.count(where: \.isFeatured), in: summary.totalPulls, model: model)
+            : nil
+    }
+
+    public var hasFiftyFifty: Bool { featuredRate < 1 }
+
+    /// Won 50/50s over 50/50s played; nil until one is played or on a channel without one.
+    public var fiftyFiftyRate: Double? {
+        let played = summary.fiftyFiftyWins + summary.fiftyFiftyLosses
+        return hasFiftyFifty && played > 0 ? Double(summary.fiftyFiftyWins) / Double(played) : nil
+    }
+
+    private struct Outcome: Hashable {
+        let observed: Int
+        let pulls: Int
+        let model: PityModel
+    }
+
+    private static let walked = Mutex<[Outcome: Double]>([:])
+
+    static func percentile(of observed: Int, in pulls: Int, model: PityModel) -> Double {
+        let outcome = Outcome(observed: observed, pulls: pulls, model: model)
+        if let known = walked.withLock({ $0[outcome] }) { return known }
+        let value = walk(observed: observed, pulls: pulls, model: model)
+        walked.withLock { $0[outcome] = value }
+        return value
+    }
+
+    private static func walk(observed: Int, pulls: Int, model: PityModel) -> Double {
+        let hard = model.hardPity, overflow = observed + 1, buckets = overflow + 1
+        func slot(_ pity: Int, _ guaranteed: Int, _ count: Int) -> Int { (pity * 2 + guaranteed) * buckets + count }
+        var odds = [Double](repeating: 0, count: hard * 2 * buckets)
+        odds[slot(0, 0, 0)] = 1
+        for _ in 0..<pulls {
+            var next = [Double](repeating: 0, count: odds.count)
+            for pity in 0..<hard {
+                let rate = model.rate(atPull: pity + 1)
+                for guaranteed in 0...1 {
+                    let featured = guaranteed == 1 ? 1 : model.featuredRate
+                    for count in 0..<buckets {
+                        let p = odds[slot(pity, guaranteed, count)]
+                        guard p > 0 else { continue }
+                        next[slot(0, 0, min(count + 1, overflow))] += p * rate * featured
+                        next[slot(0, 1, count)] += p * rate * (1 - featured)
+                        if pity + 1 < hard { next[slot(pity + 1, guaranteed, count)] += p * (1 - rate) }
+                    }
+                }
+            }
+            odds = next
+        }
+        var below = 0.0, equal = 0.0
+        for index in odds.indices {
+            let count = index % buckets
+            if count < observed { below += odds[index] } else if count == observed { equal += odds[index] }
+        }
+        return 100 * (below + equal / 2)
+    }
+}

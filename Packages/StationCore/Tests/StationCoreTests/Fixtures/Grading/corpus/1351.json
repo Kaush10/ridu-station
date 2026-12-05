@@ -1,0 +1,223 @@
+{
+ "agentID": 1351,
+ "discs": [
+  {
+   "level": 9,
+   "main": {
+    "stat": "flatHP",
+    "value": 1192.0
+   },
+   "rarity": "A",
+   "setID": 33200,
+   "slot": 1,
+   "subs": [
+    {
+     "amount": {
+      "stat": "critDMG",
+      "value": 3.2
+     },
+     "rolls": null
+    },
+    {
+     "amount": {
+      "stat": "critRate",
+      "value": 1.6
+     },
+     "rolls": null
+    },
+    {
+     "amount": {
+      "stat": "defPercent",
+      "value": 9.6
+     },
+     "rolls": null
+    },
+    {
+     "amount": {
+      "stat": "pen",
+      "value": 6.0
+     },
+     "rolls": null
+    }
+   ]
+  },
+  {
+   "level": 0,
+   "main": {
+    "stat": "flatATK",
+    "value": 53.0
+   },
+   "rarity": "A",
+   "setID": 31200,
+   "slot": 2,
+   "subs": [
+    {
+     "amount": {
+      "stat": "critDMG",
+      "value": 3.2
+     },
+     "rolls": null
+    },
+    {
+     "amount": {
+      "stat": "atkPercent",
+      "value": 2.0
+     },
+     "rolls": null
+    }
+   ]
+  },
+  {
+   "level": 9,
+   "main": {
+    "stat": "flatDEF",
+    "value": 100.0
+   },
+   "rarity": "A",
+   "setID": 31200,
+   "slot": 3,
+   "subs": [
+    {
+     "amount": {
+      "stat": "critDMG",
+      "value": 3.2
+     },
+     "rolls": null
+    },
+    {
+     "amount": {
+      "stat": "flatATK",
+      "value": 26.0
+     },
+     "rolls": null
+    },
+    {
+     "amount": {
+      "stat": "critRate",
+      "value": 1.6
+     },
+     "rolls": null
+    },
+    {
+     "amount": {
+      "stat": "defPercent",
+      "value": 6.4
+     },
+     "rolls": null
+    }
+   ]
+  },
+  {
+   "level": 12,
+   "main": {
+    "stat": "physicalDMG",
+    "value": 25.5
+   },
+   "rarity": "S",
+   "setID": 33200,
+   "slot": 5,
+   "subs": [
+    {
+     "amount": {
+      "stat": "flatHP",
+      "value": 336.0
+     },
+     "rolls": null
+    },
+    {
+     "amount": {
+      "stat": "flatATK",
+      "value": 38.0
+     },
+     "rolls": null
+    },
+    {
+     "amount": {
+      "stat": "hpPercent",
+      "value": 6.0
+     },
+     "rolls": null
+    },
+    {
+     "amount": {
+      "stat": "critRate",
+      "value": 2.4
+     },
+     "rolls": null
+    }
+   ]
+  },
+  {
+   "level": 12,
+   "main": {
+    "stat": "impactPercent",
+    "value": 15.3
+   },
+   "rarity": "S",
+   "setID": 33200,
+   "slot": 6,
+   "subs": [
+    {
+     "amount": {
+      "stat": "critDMG",
+      "value": 4.8
+     },
+     "rolls": null
+    },
+    {
+     "amount": {
+      "stat": "atkPercent",
+      "value": 3.0
+     },
+     "rolls": null
+    },
+    {
+     "amount": {
+      "stat": "flatDEF",
+      "value": 30.0
+     },
+     "rolls": null
+    },
+    {
+     "amount": {
+      "stat": "hpPercent",
+      "value": 9.0
+     },
+     "rolls": null
+    }
+   ]
+  }
+ ],
+ "engine": {
+  "id": 13135,
+  "level": 50,
+  "modification": 5,
+  "rarity": "A",
+  "refinement": 1
+ },
+ "level": 55,
+ "mindscape": 6,
+ "skills": {
+  "assist": 12,
+  "basic": 6,
+  "chain": 11,
+  "core": 5,
+  "dodge": 6,
+  "special": 12
+ },
+ "source": "hoyolab",
+ "stats": {
+  "anomalyMastery": 92.0,
+  "anomalyProficiency": 90.0,
+  "atk": 1307.0,
+  "critDMG": 64.4,
+  "critRate": 10.6,
+  "def": 794.0,
+  "energyRegen": 1.2,
+  "hp": 9805.0,
+  "impact": 174.0,
+  "pen": 6.0,
+  "penRatio": 0.0,
+  "physicalDMG": 25.5
+ }
+}

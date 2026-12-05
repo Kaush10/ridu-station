@@ -1,0 +1,263 @@
+{
+ "batchcomplete": true,
+ "query": {
+  "pages": [
+   {
+    "pageid": 59059,
+    "ns": 0,
+    "title": "Into the Flames of Life/2026-10-21",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Into the Flames of Life 2026-10-21\n|type              = Exclusive Channel\n|time_known        = yes\n|time_start        = 2026-10-21 11:00:00\n|time_start_offset = GMT+8\n|time_end          = 2026-11-11 11:59:59\n}}\n{{Signal Search Pool\n|agent_S_F    = Phoenix Reffaella\n|agent_A_F    = Komano Manato;Seth Lowell\n}}\n{{Change History|3.3}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 59060,
+    "ns": 0,
+    "title": "Graceful Gale/2026-10-21",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Graceful Gale 2026-10-21\n|type              = Exclusive Channel\n|time_known        = yes\n|time_start        = 2026-10-21 11:00:00\n|time_start_offset = GMT+8\n|time_end          = 2026-11-11 11:59:59\n}}\n{{Signal Search Pool\n|agent_S_F    = Velina Airgid\n|agent_A_F    = Komano Manato;Seth Lowell\n}}\n{{Change History|3.3}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 59062,
+    "ns": 0,
+    "title": "Answers in the Wind/2026-11-11",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Answers in the Wind 2026-11-11\n|type              = Exclusive Channel\n|time_known        = yes\n|time_start        = 2026-11-11 12:00:00\n|time_end          = 2026-12-01 14:59:59\n}}\n{{Signal Search Pool\n|agent_S_F    = Severian Lowell\n|agent_A_F    = Pulchra Fellini;Nicole Demara\n}}\n{{Change History|3.3}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 59063,
+    "ns": 0,
+    "title": "Outlier of Prodigies/2026-11-11",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Outlier of Prodigies 2026-11-11\n|type              = Exclusive Channel\n|time_known        = yes\n|time_start        = 2026-11-11 12:00:00\n|time_end          = 2026-12-01 14:59:59\n}}\n{{Signal Search Pool\n|agent_S_F    = Norma Hollowell\n|agent_A_F    = Pulchra Fellini;Nicole Demara\n}}\n{{Change History|3.3}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 59064,
+    "ns": 0,
+    "title": "Plume of Rebirth/2026-10-21",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Plume of Rebirth 2026-10-21\n|type              = W-Engine Channel\n|time_known        = yes\n|time_start        = 2026-10-21 11:00:00\n|time_start_offset = GMT+8\n|time_end          = 2026-11-11 11:59:59\n}}\n{{Signal Search Pool\n|w-engine_S_F = Plume of Rebirth\n|w-engine_A_F = Grill O'Wisp;Peacekeeper - Specialized\n}}\n{{Change History|3.3}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 59065,
+    "ns": 0,
+    "title": "Joyau Dore/2026-10-21",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Joyau Dore 2026-10-21\n|type              = W-Engine Channel\n|time_known        = yes\n|time_start        = 2026-10-21 11:00:00\n|time_start_offset = GMT+8\n|time_end          = 2026-11-11 11:59:59\n}}\n{{Signal Search Pool\n|w-engine_S_F = Joyau Dore\n|w-engine_A_F = Grill O'Wisp;Peacekeeper - Specialized\n}}\n{{Change History|3.3}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 59066,
+    "ns": 0,
+    "title": "Incarcerating Grip/2026-11-11",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Incarcerating Grip 2026-11-11\n|type              = W-Engine Channel\n|time_known        = yes\n|time_start        = 2026-11-11 12:00:00\n|time_end          = 2026-12-01 14:59:59\n}}\n{{Signal Search Pool\n|w-engine_S_F = Incarcerating Grip\n|w-engine_A_F = Box Cutter;The Vault\n}}\n{{Change History|3.3}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 59067,
+    "ns": 0,
+    "title": "Chief Sidekick/2026-11-11",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Chief Sidekick 2026-11-11\n|type              = W-Engine Channel\n|time_known        = yes\n|time_start        = 2026-11-11 12:00:00\n|time_end          = 2026-12-01 14:59:59\n}}\n{{Signal Search Pool\n|w-engine_S_F = Chief Sidekick\n|w-engine_A_F = Box Cutter;The Vault\n}}\n{{Change History|3.3}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 61966,
+    "ns": 0,
+    "title": "Burning Night Into Day/2026-12-02",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Burning Night Into Day 2026-12-02\n|type              = Exclusive Channel\n|time_known        = yes\n|time_start        = 2026-12-02 11:00:00\n|time_start_offset = GMT+8\n|time_end          = 2027-01-12 14:59:59\n}}\n{{Signal Search Pool\n|agent_S_F    = Sunbringer\n|agent_A_F    = \n}}\n{{Change History|3.4}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 61970,
+    "ns": 0,
+    "title": "Radiant Timbre/2026-12-02",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Radiant Timbre 2026-12-02\n|type              = Exclusive Channel\n|time_known        = yes\n|time_start        = 2026-12-02 11:00:00\n|time_start_offset = GMT+8\n|time_end          = 2027-01-12 14:59:59\n}}\n{{Signal Search Pool\n|agent_S_F    = Robin\n|agent_A_F    = \n}}\n{{Change History|3.4}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 61974,
+    "ns": 0,
+    "title": "Final Act's Nocturne/2027-01-01",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Final Act's Nocturne 2027-01-01\n|type              = Exclusive Channel\n|time_known        = yes\n|time_start        = 2027-01-01 12:00:00\n|time_end          = 2027-01-21 14:59:59\n}}\n{{Signal Search Pool\n|agent_S_F    = Kafka\n|agent_A_F    = \n}}\n{{Change History|3.4}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 61978,
+    "ns": 0,
+    "title": "Sworn to Noble Courage/2027-01-01",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Sworn to Noble Courage 2027-01-01\n|type              = Exclusive Channel\n|time_known        = yes\n|time_start        = 2027-01-01 12:00:00\n|time_end          = 2027-01-12 14:59:59\n}}\n{{Signal Search Pool\n|agent_S_F    = Alice Thymefield\n|agent_A_F    = \n}}\n{{Change History|3.4}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 61979,
+    "ns": 0,
+    "title": "Dragonfire Mirage/2026-12-02",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Dragonfire Mirage 2026-12-02\n|type              = W-Engine Channel\n|time_known        = yes\n|time_start        = 2026-12-02 11:00:00\n|time_start_offset = GMT+8\n|time_end          = 2027-01-12 14:59:59\n}}\n{{Signal Search Pool\n|w-engine_S_F = Dragonfire Mirage\n|w-engine_A_F = \n}}\n{{Change History|3.4}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 61980,
+    "ns": 0,
+    "title": "Iridescent Starsong/2026-12-02",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Iridescent Starsong 2026-12-02\n|type              = W-Engine Channel\n|time_known        = yes\n|time_start        = 2026-12-02 11:00:00\n|time_start_offset = GMT+8\n|time_end          = 2027-01-12 14:59:59\n}}\n{{Signal Search Pool\n|w-engine_S_F = Iridescent Starsong\n|w-engine_A_F = \n}}\n{{Change History|3.4}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 61983,
+    "ns": 0,
+    "title": "Requiem Araneae/2027-01-01",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Requiem Araneae 2027-01-01\n|type              = W-Engine Channel\n|time_known        = yes\n|time_start        = 2027-01-01 12:00:00\n|time_end          = 2027-01-21 14:59:59\n}}\n{{Signal Search Pool\n|w-engine_S_F = Requiem Araneae\n|w-engine_A_F = \n}}\n{{Change History|3.4}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 61984,
+    "ns": 0,
+    "title": "Practiced Perfection/2027-01-01",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Practiced Perfection 2027-01-01\n|type              = W-Engine Channel\n|time_known        = yes\n|time_start        = 2027-01-01 12:00:00\n|time_end          = 2027-01-12 14:59:59\n}}\n{{Signal Search Pool\n|w-engine_S_F = Practiced Perfection\n|w-engine_A_F = \n}}\n{{Change History|3.4}}"
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="2720" version="1.7">
+  <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
+    <BuildActionEntries>
+      <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="F6930EF39C3B219A68F7E1D9" BuildableName="RiduStation.app" BlueprintName="RiduStation" ReferencedContainer="container:RiduStation.xcodeproj"/>
+      </BuildActionEntry>
+    </BuildActionEntries>
+  </BuildAction>
+  <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB">
+    <Testables>
+      <TestableReference skipped="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="DDF722D0F3EF35C43E46ECEF" BuildableName="RiduStationTests.xctest" BlueprintName="RiduStationTests" ReferencedContainer="container:RiduStation.xcodeproj"/></TestableReference>
+      <TestableReference skipped="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="StationCoreTests" BuildableName="StationCoreTests.xctest" BlueprintName="StationCoreTests" ReferencedContainer="container:Packages/StationCore"/></TestableReference>
+      <TestableReference skipped="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="StationDesignKitTests" BuildableName="StationDesignKitTests.xctest" BlueprintName="StationDesignKitTests" ReferencedContainer="container:Packages/StationDesignKit"/></TestableReference>
+      <TestableReference skipped="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="StationPublicUITests" BuildableName="StationPublicUITests.xctest" BlueprintName="StationPublicUITests" ReferencedContainer="container:Packages/StationPublicUI"/></TestableReference>
+      <TestableReference skipped="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="StationPublicWidgetsTests" BuildableName="StationPublicWidgetsTests.xctest" BlueprintName="StationPublicWidgetsTests" ReferencedContainer="container:Packages/StationPublicWidgets"/></TestableReference>
+    </Testables>
+  </TestAction>
+  <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB">
+    <BuildableProductRunnable runnableDebuggingMode="0"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="F6930EF39C3B219A68F7E1D9" BuildableName="RiduStation.app" BlueprintName="RiduStation" ReferencedContainer="container:RiduStation.xcodeproj"/></BuildableProductRunnable>
+  </LaunchAction>
+  <ProfileAction buildConfiguration="Release">
+    <BuildableProductRunnable runnableDebuggingMode="0"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="F6930EF39C3B219A68F7E1D9" BuildableName="RiduStation.app" BlueprintName="RiduStation" ReferencedContainer="container:RiduStation.xcodeproj"/></BuildableProductRunnable>
+  </ProfileAction>
+  <AnalyzeAction buildConfiguration="Debug"/>
+  <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
+</Scheme>

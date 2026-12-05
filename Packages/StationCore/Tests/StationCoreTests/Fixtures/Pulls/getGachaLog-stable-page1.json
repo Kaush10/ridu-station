@@ -1,0 +1,64 @@
+{
+ "retcode": 0,
+ "message": "OK",
+ "data": {
+  "page": "1",
+  "size": "20",
+  "list": [
+   {
+    "uid": "1000000042",
+    "gacha_id": "1001001",
+    "gacha_type": "1001",
+    "item_id": "12002",
+    "count": "1",
+    "time": "2026-06-01 04:00:00",
+    "name": "[Lunar] Decrescent",
+    "lang": "en-us",
+    "item_type": "W-Engines",
+    "rank_type": "2",
+    "id": "1717200000000301500"
+   },
+   {
+    "uid": "1000000042",
+    "gacha_id": "1001001",
+    "gacha_type": "1001",
+    "item_id": "1021",
+    "count": "1",
+    "time": "2026-06-01 04:01:00",
+    "name": "Nekomata",
+    "lang": "en-us",
+    "item_type": "Agents",
+    "rank_type": "4",
+    "id": "1717200000000300500"
+   },
+   {
+    "uid": "1000000042",
+    "gacha_id": "1001001",
+    "gacha_type": "1001",
+    "item_id": "12001",
+    "count": "1",
+    "time": "2026-06-01 04:02:00",
+    "name": "[Lunar] Pleniluna",
+    "lang": "en-us",
+    "item_type": "W-Engines",
+    "rank_type": "2",
+    "id": "1717200000000299500"
+   },
+   {
+    "uid": "1000000042",
+    "gacha_id": "1001001",
+    "gacha_type": "1001",
+    "item_id": "1131",
+    "count": "1",
+    "time": "2026-06-01 04:03:00",
+    "name": "Soukaku",
+    "lang": "en-us",
+    "item_type": "Agents",
+    "rank_type": "3",
+    "id": "1717200000000298500"
+   }
+  ],
+  "region": "prod_gf_us",
+  "region_time_zone": -5
+ }
+}

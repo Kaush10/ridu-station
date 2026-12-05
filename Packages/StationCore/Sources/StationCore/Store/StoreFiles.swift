@@ -1,0 +1,93 @@
+import Foundation
+
+enum StoreFiles {
+    static func encoder(dates: JSONEncoder.DateEncodingStrategy = .deferredToDate) -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = dates
+        return encoder
+    }
+
+    static func decoder(dates: JSONDecoder.DateDecodingStrategy = .deferredToDate) -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = dates
+        return decoder
+    }
+
+    static func write(_ data: Data, to url: URL) throws(StoreFileError) {
+        do {
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            throw StoreFileError(url, error)
+        }
+    }
+
+    static func read(_ url: URL) throws(StoreFileError) -> Data? {
+        do {
+            return try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return nil
+        } catch {
+            throw StoreFileError(url, error)
+        }
+    }
+
+    static func createFolder(_ url: URL) throws(StoreFileError) {
+        do {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        } catch {
+            throw StoreFileError(url, error)
+        }
+    }
+
+    static func move(_ source: URL, to destination: URL) throws(StoreFileError) {
+        do {
+            try FileManager.default.moveItem(at: source, to: destination)
+        } catch {
+            throw StoreFileError(source, error)
+        }
+    }
+
+    static func rename(_ source: URL, to destination: URL) throws(StoreFileError) {
+        guard Darwin.rename(source.path, destination.path) == 0 else {
+            throw StoreFileError(destination, NSError(domain: NSPOSIXErrorDomain, code: Int(errno)))
+        }
+    }
+
+    static func contents(of folder: URL) throws(StoreFileError) -> [URL] {
+        guard FileManager.default.fileExists(atPath: folder.path) else { return [] }
+        do {
+            return try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        } catch {
+            throw StoreFileError(folder, error)
+        }
+    }
+
+    static func remove(_ url: URL) throws(StoreFileError) {
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            return
+        } catch {
+            throw StoreFileError(url, error)
+        }
+    }
+
+    static func schemaVersion(of data: Data) -> Int? {
+        try? decoder().decode(StoreVersionProbe.self, from: data).schemaVersion
+    }
+}
+
+public struct StoreFileError: Error, Hashable, Sendable {
+    public let path: String
+    public let code: Int
+
+    init(_ url: URL, _ error: any Error) {
+        path = url.path
+        code = (error as NSError).code
+    }
+}
+
+private struct StoreVersionProbe: Decodable {
+    let schemaVersion: Int
+}

@@ -1,0 +1,126 @@
+import CoreGraphics
+import SwiftUI
+import Testing
+@testable import StationDesignKit
+
+struct KitHeadGeometryTests {
+    let head = PublicHeadGeometry(mediumHeight: 400, expandedHeight: 600, top: 106, screen: 874)
+
+    @Test func compactHeadIsTheStatusBarTheBarAndTheLipRow() {
+        #expect(head.top + head.depth(.compact) == 134)
+    }
+
+    @Test func detentsSitAtTheLipRowAndUnderEachInstrument() {
+        #expect(head.detents == [.compact, .medium, .expanded])
+        #expect(head.depth(.compact) == 28)
+        #expect(head.depth(.medium) == 428)
+        #expect(head.depth(.expanded) == 628)
+    }
+
+    @Test func slowReleaseSettlesOnTheNearestDetent() {
+        #expect(head.settle(depth: 200, velocity: 0) == .compact)
+        #expect(head.settle(depth: 250, velocity: 0) == .medium)
+        #expect(head.settle(depth: 560, velocity: 120) == .expanded)
+        #expect(head.settle(depth: 640, velocity: -300) == .expanded)
+    }
+
+    @Test func flickGoesToTheNextDetentTheWayTheFingerWent() {
+        #expect(head.settle(depth: 100, velocity: 600) == .medium)
+        #expect(head.settle(depth: 450, velocity: 600) == .expanded)
+        #expect(head.settle(depth: 450, velocity: -600) == .medium)
+        #expect(head.settle(depth: 600, velocity: -2_000) == .medium)
+    }
+
+    @Test func flickPastTheEndStaysOnTheEndDetent() {
+        #expect(head.settle(depth: 680, velocity: 900) == .expanded)
+        #expect(head.settle(depth: 20, velocity: -900) == .compact)
+    }
+
+    @Test func headWithoutExpandedInstrumentStopsAtMedium() {
+        let short = PublicHeadGeometry(mediumHeight: 400, expandedHeight: 0, top: 106, screen: 874)
+        #expect(short.detents == [.compact, .medium])
+        #expect(short.settle(depth: 600, velocity: 900) == .medium)
+        #expect(short.depth(.expanded) == 428)
+    }
+
+    @Test func expandedInstrumentTallerThanTheScreenIsCutToTheDeepestShare() {
+        let tall = PublicHeadGeometry(mediumHeight: 400, expandedHeight: 900, top: 106, screen: 1_000)
+        #expect(abs(tall.expandedShown - 786) < 0.001)
+        #expect(abs(tall.depth(.expanded) - 814) < 0.001)
+    }
+
+    @Test func dragFollowsTheFingerBetweenTheEndsAndStretchesPastThem() {
+        #expect(head.dragged(from: 428, by: 100) == 528)
+        #expect(head.dragged(from: 428, by: -300) == 128)
+        let over = head.dragged(from: 628, by: 10_000)
+        #expect(over > 628 && over < 628 + 64)
+        let under = head.dragged(from: 28, by: -10_000)
+        #expect(under < 28 && under > 28 - 64)
+    }
+
+    @Test func pullOpensPastTheThresholdOrOnAFlick() {
+        #expect(PublicHeadGeometry.opens(pull: 57, velocity: 0))
+        #expect(!PublicHeadGeometry.opens(pull: 40, velocity: 0))
+        #expect(PublicHeadGeometry.opens(pull: 10, velocity: 600))
+        #expect(!PublicHeadGeometry.opens(pull: 0, velocity: 900))
+    }
+
+    @Test func barRollsAndPageDimsBetweenCompactAndMedium() {
+        #expect(head.progress(28) == 0)
+        #expect(head.progress(228) == 0.5)
+        #expect(head.progress(428) == 1)
+        #expect(head.progress(628) == 1)
+    }
+
+    @Test func instrumentsCrossFadeOverTheFirstPartOfTheWayToExpanded() {
+        #expect(head.swap(428) == 0)
+        #expect(head.swap(488) == 0.5)
+        #expect(head.swap(548) == 1)
+        #expect(head.swap(628) == 1)
+    }
+
+    @Test func instrumentRidesTheFootOutThenHoldsWhileTheFootRevealsTheRest() {
+        #expect(head.window(28) == 0)
+        #expect(head.window(228) == 200)
+        #expect(head.slide(228) == -200)
+        #expect(head.slide(428) == 0)
+        #expect(head.window(528) == 500)
+        #expect(head.slide(528) == 0)
+        #expect(head.window(1_000) == 600)
+    }
+
+    @Test func theDrumTurnsToTheWordmarkOnceTheDrawerHeadsOpen() {
+        let model = PublicHeadModel()
+        model.mediumHeight = 400
+        model.expandedHeight = 600
+        model.top = 106
+        model.screen = CGSize(width: 402, height: 874)
+        #expect(!model.showsTitle)
+        model.held = 220
+        #expect(!model.showsTitle)
+        model.held = 236
+        #expect(model.showsTitle)
+        model.held = nil
+        model.detent = .medium
+        #expect(model.showsTitle)
+        model.detent = .compact
+        model.pulling = true
+        model.held = 300
+        #expect(!model.showsTitle)
+        model.armed = true
+        #expect(model.showsTitle)
+    }
+
+    @Test func aDrumFaceAtRestDrawsAtItsOwnSizeAndRisesAsItTurnsAway() {
+        let size = CGSize(width: 258, height: 30)
+        #expect(PublicHeadDrumProjection(radians: 0, depth: 22).effectValue(size: size).isIdentity)
+
+        let turning = PublicHeadDrumProjection(radians: .pi / 4, depth: 22).effectValue(size: size)
+        let center = CGPoint(x: 129, y: 15)
+        let w = turning.m13 * center.x + turning.m23 * center.y + turning.m33
+        let x = (turning.m11 * center.x + turning.m21 * center.y + turning.m31) / w
+        let y = (turning.m12 * center.x + turning.m22 * center.y + turning.m32) / w
+        #expect(abs(x - 129) < 0.001)
+        #expect(y < 15 - 14)
+    }
+}

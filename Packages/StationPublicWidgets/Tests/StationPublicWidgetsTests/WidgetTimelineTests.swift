@@ -1,0 +1,71 @@
+import Foundation
+import StationCore
+import StationPublicUI
+import Testing
+@testable import StationPublicWidgets
+
+struct WidgetTimelineTests {
+    @Test func theBatteryTimelineStepsEveryChargeAndFlipsToCappedAtTheFullTime() async throws {
+        let source = source(try await fixtureSnapshot(.today))
+        let now = america(12, 4, 9, 41)
+        let dates = PublicWidgetTimeline.dates(.battery, source, from: now)
+
+        #expect(dates.first == now)
+        let charges = dates.filter { $0 > now && $0 <= america(12, 4, 15, 29) }
+        #expect(charges.count == 58)
+        #expect(charges.first == america(12, 4, 9, 47))
+        #expect(charges.last == america(12, 4, 15, 29))
+        #expect(zip(charges, charges.dropFirst()).allSatisfy { $1.timeIntervalSince($0) == 360 })
+        #expect(dates.contains(america(12, 5, 4, 0)))
+        #expect(dates.allSatisfy { $0.timeIntervalSince(now) <= PublicWidgetTimeline.horizon })
+
+        let values = charges.map { PublicWidgetBoard.face(source, at: $0).battery.current }
+        #expect(values == Array(183...240))
+        let last = PublicWidgetBoard.face(source, at: america(12, 4, 15, 29)).battery
+        #expect(last.isCapped)
+        #expect(last.meter.capped)
+        #expect(last.meter.lit == 16)
+        let penultimate = PublicWidgetBoard.face(source, at: america(12, 4, 15, 23)).battery
+        #expect(!penultimate.isCapped)
+        #expect(penultimate.meter.lit == 15)
+    }
+
+    @Test func anEstimateTicksOnTheSameChargesAndStaysAnEstimate() async throws {
+        let source = source(try await fixtureSnapshot(.widgetsPaused))
+        let now = america(12, 4, 12, 53)
+        let dates = PublicWidgetTimeline.dates(.battery, source, from: now)
+
+        #expect(Array(dates.prefix(3)) == [now, america(12, 4, 12, 59), america(12, 4, 13, 5)])
+        let faces = dates.prefix(3).map { PublicWidgetBoard.face(source, at: $0).battery }
+        #expect(faces.map(\.current) == [214, 215, 216])
+        #expect(faces.allSatisfy { $0.reading == .estimate(lastRead: america(12, 4, 9, 41)) })
+    }
+
+    @Test func endgameTimelinesStepEachHourAndEachMinuteOfTheLastHour() async throws {
+        let source = source(try await fixtureSnapshot(.today))
+        let now = america(12, 4, 9, 41)
+        let dates = PublicWidgetTimeline.dates(.endgameEvents, source, from: now)
+
+        #expect(dates.contains(america(12, 5, 4, 0)))
+        #expect(dates.contains(america(12, 5, 3, 0)))
+        #expect(dates.contains(america(12, 5, 3, 59)))
+        #expect(dates.contains(america(12, 4, 10, 0)))
+        #expect(!dates.contains(america(12, 4, 9, 47)))
+        let afterClose = PublicWidgetBoard.face(source, at: america(12, 5, 4, 0))
+        #expect(afterClose.endgame.assault == nil)
+        let hourBefore = PublicWidgetBoard.face(source, at: america(12, 5, 3, 0))
+        #expect(PublicWidgetFormat.closesIn(try #require(hourBefore.endgame.assault).closes.timeIntervalSince(hourBefore.date))
+            == ("1", "h"))
+    }
+
+    @Test func dailyWeeklyTimelinesReachTheResetAndStopAtTheHorizon() async throws {
+        let source = source(try await fixtureSnapshot(.today))
+        let now = america(12, 4, 9, 41)
+        let dates = PublicWidgetTimeline.dates(.dailyWeekly, source, from: now)
+
+        #expect(dates.contains(america(12, 5, 4, 0)))
+        #expect(dates.contains(america(12, 5, 3, 0)))
+        #expect(dates.last.map { $0 <= now.addingTimeInterval(PublicWidgetTimeline.horizon) } == true)
+        #expect(dates.count < PublicWidgetTimeline.entryLimit)
+    }
+}

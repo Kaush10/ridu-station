@@ -1,0 +1,49 @@
+import Foundation
+import Testing
+@testable import StationCore
+
+struct BuildDiffTests {
+    let profile = AgentBuildProfiles.standard[AgentID(1371)]!
+
+    @Test func readsStatAndSlotChangesFromTheStoredBuilds() throws {
+        let yixuan = try GradingFixtures.build(1371)
+        let weaker = try StoreFixtures.weakerYixuan()
+        let diff = try #require(BuildDiff(baseline: StoreFixtures.snapshot(weaker, at: StoreFixtures.time("2026-11-18T10:00:00-05:00")),
+                                          current: StoreFixtures.snapshot(yixuan, at: StoreFixtures.now)))
+
+        #expect(diff.statChanges(profile: profile).map(\.stat) == [.hpPercent, .atkPercent])
+        #expect(diff.statChanges(profile: profile).map(\.delta) == [6, -3])
+        let slots = diff.slotChanges(profile: profile)
+        #expect(slots.map(\.slot) == [.one])
+        #expect(slots.map(\.kind) == [.swapped])
+        #expect(slots.first.flatMap(\.effectiveRollsDelta).map { ($0 * 100).rounded() / 100 } == 4.2)
+    }
+
+    @Test func anUpgradedDiscCountsAsLeveled() throws {
+        let yixuan = try GradingFixtures.build(1371)
+        let six = try #require(yixuan.disc(in: .six))
+        var subs = six.subs
+        let index = try #require(subs.firstIndex { $0.amount.stat == .critDMG })
+        let critDMG = subs[index]
+        guard case .exact(let rolls) = critDMG.rolls else { throw CancellationError() }
+        subs[index] = DiscSubstat(StatAmount(.critDMG, critDMG.amount.value - 4.8), rolls: .exact(rolls - 1))
+        let earlier = try #require(DriveDisc(slot: .six, setID: six.setID, rarity: six.rarity, level: 12, main: six.main,
+                                             subs: subs))
+        let before = try #require(GradingFixtures.replacing(yixuan, with: [earlier]))
+        let diff = try #require(BuildDiff(baseline: StoreFixtures.snapshot(before, at: StoreFixtures.time("2026-11-18T10:00:00-05:00")),
+                                          current: StoreFixtures.snapshot(yixuan, at: StoreFixtures.now)))
+
+        #expect(diff.slotChanges(profile: profile).map(\.kind) == [.leveled])
+        #expect(diff.slotChanges(profile: profile).first?.effectiveRollsDelta == 1)
+    }
+
+    @Test func snapshotsWithoutBuildsShowOnlyTheNumbers() throws {
+        let wire: [String: Any] = ["agentID": 1371, "takenAt": 0, "contentHash": "legacy"]
+        let legacy = try JSONDecoder().decode(BuildSnapshot.self, from: JSONSerialization.data(withJSONObject: wire))
+        let diff = try #require(BuildDiff(baseline: legacy, current: StoreFixtures.snapshot(try GradingFixtures.build(1371),
+                                                                                             at: StoreFixtures.now)))
+        #expect(diff.statChanges(profile: profile).isEmpty)
+        #expect(diff.slotChanges(profile: profile).isEmpty)
+        #expect(diff.effectiveRollsDelta == nil)
+    }
+}

@@ -1,0 +1,52 @@
+import StationDesignKit
+import StationPublicUI
+import StationPublicWidgets
+import SwiftUI
+
+@main
+struct RiduStationApp: App {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var station: PublicStation
+    @State private var navigation = PublicNavigation()
+    @State private var root: PublicRoot = .today
+
+    init() {
+        #if DEBUG
+        let defaults = UserDefaults.standard
+        if let name = defaults.string(forKey: "PublicFixture"),
+           let scene = PublicFixtureScene(rawValue: name) {
+            do {
+                _station = State(initialValue: PublicStation(services: try PublicFixture.services(for: scene)))
+            } catch {
+                preconditionFailure("Could not load preview data: \(error)")
+            }
+            let link = defaults.string(forKey: "PublicRoute").flatMap(PublicLink.init(path:)) ?? scene.link
+            _root = State(initialValue: link.root)
+            let navigation = PublicNavigation()
+            navigation.open(link)
+            _navigation = State(initialValue: navigation)
+            return
+        }
+        #endif
+        _station = State(initialValue: PublicStation(services: .live()))
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            StationShell(root: $root)
+                .background { PublicWidgetHost() }
+                .environment(station)
+                .environment(navigation)
+                .preferredColorScheme(.dark)
+                .task { await Task { await station.start() }.value }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active { Task { await station.resumed() } }
+                }
+                .onOpenURL { url in
+                    guard let link = PublicLink(url: url) else { return }
+                    root = link.root
+                    navigation.open(link)
+                }
+        }
+    }
+}

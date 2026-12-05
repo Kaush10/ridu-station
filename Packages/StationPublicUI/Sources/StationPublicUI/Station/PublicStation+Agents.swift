@@ -1,0 +1,88 @@
+import Foundation
+import StationCore
+
+nonisolated public struct AgentReads: Equatable, Sendable {
+    public var isReading = false
+    public var showcaseTriedAt: Date?
+    public var showcaseError: EnkaError?
+    public var buildsError: HoYoLABError?
+}
+
+extension PublicInputs {
+    public var roster: AgentRoster? { uid.map { archive.roster[$0] } }
+}
+
+extension PublicStation {
+    static let buildsReadAfter: TimeInterval = 30 * 60
+    static let showcaseRetryAfter: TimeInterval = 5 * 60
+
+    /// Reads the Enka showcase once its refresh time passes, and HoYoLAB builds once the last read is
+    /// `buildsReadAfter` old, or now when `force`d. The archive grades and snapshots what changed.
+    public func readAgents(force: Bool = false) async {
+        guard let role = inputs.account.role, !inputs.agentReads.isReading else { return }
+        inputs.agentReads.isReading = true
+        defer { inputs.agentReads.isReading = false }
+        async let showcase: Void = readShowcase(role, force: force)
+        async let builds: Void = readBuilds(role, force: force)
+        _ = await (showcase, builds)
+    }
+
+    public func setStarred(_ starred: Bool, agent: AgentID) async {
+        guard let uid = inputs.uid else { return }
+        await write { $0.roster.setStarred(starred, agent: agent, for: uid) }
+    }
+
+    public func pinBaseline(_ snapshot: BuildSnapshot) async {
+        guard let uid = inputs.uid else { return }
+        await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
+            try archive.builds.pinBaseline(snapshot, for: uid)
+        }
+    }
+
+    public func unpinBaseline(of agent: AgentID) async {
+        guard let uid = inputs.uid else { return }
+        await write { $0.builds.unpinBaseline(of: agent, for: uid) }
+    }
+
+    func readShowcase(_ role: GameRole, force: Bool) async {
+        let now = services.now()
+        if let showcase = inputs.roster?.showcase, now < showcase.refreshesAt { return }
+        if !force, let tried = inputs.agentReads.showcaseTriedAt, inputs.agentReads.showcaseError != nil,
+           now.timeIntervalSince(tried) < Self.showcaseRetryAfter { return }
+        inputs.agentReads.showcaseTriedAt = now
+        let client = EnkaZZZClient(session: services.session, tables: .bundled, now: services.now)
+        do throws(EnkaError) {
+            let showcase = try await client.showcase(uid: role.uid)
+            inputs.agentReads.showcaseError = nil
+            await write { $0.recordShowcase(showcase, for: role.uid, readAt: now) }
+        } catch {
+            inputs.agentReads.showcaseError = error
+        }
+    }
+
+    private func readBuilds(_ role: GameRole, force: Bool) async {
+        guard let client else { return }
+        let now = services.now()
+        let roster = inputs.archive.roster[role.uid]
+        guard inputs.gate.allowsBackgroundRead(at: now) else { return }
+        if !force, let readAt = roster.buildsReadAt, now.timeIntervalSince(readAt) < Self.buildsReadAfter { return }
+        do throws(HoYoLABError) {
+            let agents: [HoYoLABAgentSummary]
+            if let known = roster.agents?.value {
+                agents = known
+            } else {
+                agents = try await client.agents(for: role)
+                await write { $0.roster.recordAgents(agents, for: role.uid, readAt: now) }
+            }
+            let builds = try await client.agentBuilds(agents.map(\.id), for: role)
+            await write { archive in
+                archive.recordBuilds(builds, for: role.uid, readAt: now)
+                archive.recordHoYoLABBuildsRead(for: role.uid, at: now)
+            }
+            inputs.agentReads.buildsError = nil
+        } catch {
+            inputs.agentReads.buildsError = error
+            setGate(inputs.gate.on(.readFailed(error, at: services.now())))
+        }
+    }
+}

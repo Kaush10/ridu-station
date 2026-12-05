@@ -1,0 +1,161 @@
+import Foundation
+import StationCore
+import Testing
+@testable import StationPublicUI
+
+struct PublicLinkTests {
+    @Test func pathsNameARootDetentAndSheet() {
+        #expect(PublicLink(path: "today") == PublicLink(root: .today))
+        #expect(PublicLink(path: "/pulls") == PublicLink(root: .pulls))
+        #expect(PublicLink(path: "today?detent=medium&sheet=day&day=2026-12-01")
+            == PublicLink(root: .today, detent: .medium, sheet: .day(day("2026-12-01"))))
+        #expect(PublicLink(path: "today?sheet=day") == PublicLink(root: .today, sheet: .day(nil)))
+        #expect(PublicLink(path: "today?sheet=event&event=All-New%20Program")
+            == PublicLink(root: .today, sheet: .event("All-New Program")))
+        #expect(PublicLink(path: "events?detent=expanded&sheet=event&event=Lost+in+a+Theatrical+Dream")
+            == PublicLink(root: .events, detent: .expanded, sheet: .event("Lost in a Theatrical Dream")))
+        #expect(PublicLink(path: "events?sheet=codes") == PublicLink(root: .events, sheet: .codes))
+        #expect(PublicLink(path: "agents?sheet=account") == PublicLink(root: .agents, sheet: .account))
+        #expect(PublicLink(path: "endgame?detent=medium&sheet=cycle&cycle=assault-1023")
+            == PublicLink(root: .endgame, detent: .medium, sheet: .cycle(EndgameCycleRef(.assault, 1023))))
+        #expect(PublicLink(path: "endgame?sheet=share") == PublicLink(root: .endgame, sheet: .share(nil)))
+        #expect(PublicLink(path: "endgame?sheet=share&cycle=shiyu-62031")
+            == PublicLink(root: .endgame, sheet: .share(EndgameCycleRef(.shiyu, 62031))))
+        #expect(PublicLink(path: "endgame?sheet=season&mode=shiyu") == PublicLink(root: .endgame, sheet: .season(.shiyu)))
+        #expect(PublicLink(path: "endgame?sheet=teams") == PublicLink(root: .endgame, sheet: .teams(nil)))
+    }
+
+    @Test func pullsSheetsNameTheirChannelOrTarget() throws {
+        let lighter = try #require(PullTarget(agent: AgentID(1161), copy: .mindscape(0)))
+        let laurel = try #require(PullTarget(agent: AgentID(1161), copy: .wEngine(refinement: 1)))
+        #expect(PublicLink(path: "pulls?detent=medium") == PublicLink(root: .pulls, detent: .medium))
+        #expect(PublicLink(path: "pulls?sheet=history") == PublicLink(root: .pulls, sheet: .pulls(.history(nil))))
+        #expect(PublicLink(path: "pulls?sheet=history&channel=standard")
+            == PublicLink(root: .pulls, sheet: .pulls(.history(.stable))))
+        #expect(PublicLink(path: "pulls?sheet=history&channel=wEngine")
+            == PublicLink(root: .pulls, sheet: .pulls(.history(.wEngine))))
+        #expect(PublicLink(path: "pulls?sheet=import&paste=valid")
+            == PublicLink(root: .pulls, sheet: .pulls(.importHistory), extras: ["paste": "valid"]))
+        #expect(PublicLink(path: "pulls?sheet=markPulled&target=1161:M0")
+            == PublicLink(root: .pulls, sheet: .pulls(.markPulled(lighter))))
+        #expect(PublicLink(path: "pulls?sheet=markPulled&target=1161:W1")
+            == PublicLink(root: .pulls, sheet: .pulls(.markPulled(laurel))))
+        #expect(PublicLink(path: "pulls?sheet=addTarget") == PublicLink(root: .pulls, sheet: .pulls(.addTarget)))
+        #expect(PublicLink(path: "pulls?sheet=wallet") == PublicLink(root: .pulls, sheet: .pulls(.wallet)))
+        #expect(PublicLink(path: "pulls?sheet=targets") == PublicLink(root: .pulls, sheet: .pulls(.editTargets)))
+        #expect(PublicLink(path: "pulls?sheet=account") == PublicLink(root: .pulls, sheet: .account))
+        for broken in ["pulls?sheet=history&channel=limited", "pulls?sheet=markPulled&target=1161:M7",
+                       "pulls?sheet=markPulled&target=Lighter", "pulls?sheet=cycle", "today?sheet=wallet"] {
+            #expect(PublicLink(path: broken) == nil, "\(broken)")
+        }
+        #expect(PublicSheetRoute.pulls(.markPulled(lighter)).id == "pulls:markPulled:1161:M0")
+        #expect(PublicSheetRoute.pulls(.history(.stable)).belongs(to: .pulls))
+        #expect(!PublicSheetRoute.pulls(.wallet).belongs(to: .today))
+    }
+
+    @Test func agentsSheetsNameTheirAgents() {
+        let yixuan = AgentID(1371), miyabi = AgentID(1091)
+        #expect(PublicLink(path: "agents?sheet=build&agent=1371&tab=discs")
+            == PublicLink(root: .agents, sheet: .build(yixuan, .discs)))
+        #expect(PublicLink(path: "agents?sheet=build&agent=1371") == PublicLink(root: .agents, sheet: .build(yixuan, .overview)))
+        #expect(PublicLink(path: "agents?sheet=history&agent=1371") == PublicLink(root: .agents, sheet: .buildHistory(yixuan)))
+        #expect(PublicLink(path: "agents?sheet=compare&agents=1371,1091")
+            == PublicLink(root: .agents, sheet: .compare([yixuan, miyabi])))
+        #expect(PublicLink(path: "agents?sheet=bangboo&bangboo=53001") == PublicLink(root: .agents, sheet: .bangboo(53001)))
+        #expect(PublicLink(path: "agents?detent=expanded&sheet=domains")
+            == PublicLink(root: .agents, detent: .expanded, sheet: .discDomains))
+        #expect(PublicLink(path: "agents?sheet=share&agent=1371") == PublicLink(root: .agents, sheet: .shareBuild(yixuan)))
+        #expect(PublicLink(path: "agents?search=Miyabi&attribute=Fire")
+            == PublicLink(root: .agents, extras: ["search": "Miyabi", "attribute": "Fire"]))
+    }
+
+    @Test func agentsOptionsReadTheirKeysAndWriteThemBack() throws {
+        let link = try #require(PublicLink(path: "agents?list=agents&head=grades&sort=grade&attribute=Fire&search=Soldier%2011&select=1371,1091"))
+        let options = AgentsLinkOptions(extras: link.extras)
+
+        #expect(options == AgentsLinkOptions(list: .agents, face: .grades, sort: .grade, attribute: .fire, search: "Soldier 11",
+                                             select: [AgentID(1371), AgentID(1091)]))
+        #expect(options.extras == ["list": "agents", "head": "grades", "sort": "grade", "attribute": "Fire",
+                                   "search": "Soldier 11", "select": "1371,1091"])
+        #expect(PublicLink(root: .agents, extras: options.extras) == link)
+        #expect(AgentsLinkOptions(extras: options.extras) == options)
+    }
+
+    @Test func agentsOptionsDropWhatTheyCannotRead() {
+        let options = AgentsLinkOptions(extras: ["list": "friends", "head": "stats", "sort": "name", "select": "1371,x,1091",
+                                                 "paste": "valid"])
+
+        #expect(options == AgentsLinkOptions(select: [AgentID(1371), AgentID(1091)]))
+        #expect(options.extras == ["select": "1371,1091"])
+        #expect(AgentsLinkOptions(extras: ["select": ""]).select == [])
+        #expect(AgentsLinkOptions(extras: [:]).extras == [:])
+    }
+
+    @Test func agentsOptionsSortFilterAndSearchTheRoster() {
+        var query = AgentsQuery()
+        query.text = "Ell"
+        query.specialties = [.attack]
+        query.rarities = [.s]
+        query.builtOnly = true
+        query.starredFirst = false
+
+        let filtered = AgentsLinkOptions(sort: .changed, attribute: .ice).applied(to: query)
+        #expect(filtered.sort == .changed)
+        #expect(filtered.attributes == [.ice])
+        #expect(filtered.specialties.isEmpty && filtered.rarities.isEmpty && !filtered.builtOnly)
+        #expect(filtered.text == "Ell" && !filtered.starredFirst)
+
+        let searched = AgentsLinkOptions(search: "Miyabi").applied(to: query)
+        #expect(searched.text == "Miyabi")
+        #expect(searched.specialties == [.attack] && searched.builtOnly)
+        #expect(AgentsLinkOptions(list: .bangboos, face: .grades).applied(to: query) == query)
+    }
+
+    @Test func agentsSheetsNeedWhatTheyShow() {
+        #expect(PublicLink(path: "agents?sheet=build") == nil)
+        #expect(PublicLink(path: "agents?sheet=build&agent=1371&tab=skills") == nil)
+        #expect(PublicLink(path: "agents?sheet=compare&agents=1,2,3,4,5") == nil)
+        #expect(PublicLink(path: "agents?sheet=bangboo&bangboo=penguin") == nil)
+        #expect(PublicLink(path: "today?sheet=history&agent=1371") == nil)
+    }
+
+    @Test func sheetsOnlyOpenOnTheirRoot() {
+        #expect(PublicLink(path: "today?sheet=codes") == nil)
+        #expect(PublicLink(path: "events?sheet=day") == nil)
+        #expect(PublicLink(path: "endgame?sheet=event") == nil)
+        #expect(PublicLink(path: "today?sheet=season") == nil)
+        #expect(PublicLink(path: "events?sheet=share") == nil)
+    }
+
+    @Test func malformedPathsHaveNoDestination() {
+        #expect(PublicLink(path: "") == nil)
+        #expect(PublicLink(path: "settings") == nil)
+        #expect(PublicLink(path: "today?detent=huge") == nil)
+        #expect(PublicLink(path: "today?sheet=receipts") == nil)
+        #expect(PublicLink(path: "today?sheet=day&day=2026-13-40") == nil)
+        #expect(PublicLink(path: "endgame?sheet=cycle&cycle=abyss-7") == nil)
+        #expect(PublicLink(path: "endgame?sheet=teams&mode=hollow") == nil)
+    }
+
+    @Test func appURLsCarryThePath() throws {
+        let url = try #require(URL(string: "ridustation://public/events?detent=medium&sheet=codes"))
+        #expect(PublicLink(url: url) == PublicLink(root: .events, detent: .medium, sheet: .codes))
+        #expect(PublicLink(url: try #require(URL(string: "ridustation://today"))) == nil)
+        #expect(PublicLink(url: try #require(URL(string: "https://public/today"))) == nil)
+    }
+
+    @Test func navigationRemembersEachRootsDetentAndSheet() {
+        let navigation = PublicNavigation()
+        navigation.open(PublicLink(root: .events, detent: .medium, sheet: .codes))
+        navigation.open(PublicLink(root: .today, sheet: .account))
+
+        #expect(navigation.detent(of: .events) == .medium)
+        #expect(navigation.detent(of: .today) == .compact)
+        #expect(navigation.sheet(of: .events) == .codes)
+        #expect(navigation.sheet(of: .today) == .account)
+
+        navigation.open(PublicLink(root: .events))
+        #expect(navigation.sheet(of: .events) == nil)
+        #expect(navigation.detent(of: .events) == .medium)
+    }
+}

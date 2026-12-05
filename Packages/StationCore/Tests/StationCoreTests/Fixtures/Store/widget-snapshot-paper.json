@@ -1,0 +1,158 @@
+{
+  "checkIn" : {
+    "gameDay" : "2026-12-04",
+    "signed" : true,
+    "uid" : "1000000042"
+  },
+  "doubleDrops" : [
+    {
+      "kind" : "areaPatrol",
+      "window" : {
+        "end" : {
+          "instant" : {
+            "_0" : "2026-12-07T09:00:00Z"
+          }
+        },
+        "start" : {
+          "instant" : {
+            "_0" : "2026-12-01T09:00:00Z"
+          }
+        }
+      }
+    },
+    {
+      "kind" : "combatSimulation",
+      "window" : {
+        "end" : {
+          "instant" : {
+            "_0" : "2026-12-21T09:00:00Z"
+          }
+        },
+        "start" : {
+          "instant" : {
+            "_0" : "2026-12-14T09:00:00Z"
+          }
+        }
+      }
+    }
+  ],
+  "events" : [
+    {
+      "id" : "Special Visitor",
+      "name" : "Special Visitor",
+      "window" : {
+        "end" : {
+          "instant" : {
+            "_0" : "2027-02-24T10:59:59Z"
+          }
+        },
+        "start" : {
+          "instant" : {
+            "_0" : "2026-12-02T16:00:00Z"
+          }
+        }
+      }
+    },
+    {
+      "id" : "Lost in a Theatrical Dream",
+      "name" : "Lost in a Theatrical Dream",
+      "window" : {
+        "end" : {
+          "instant" : {
+            "_0" : "2026-12-09T08:59:59Z"
+          }
+        },
+        "start" : {
+          "instant" : {
+            "_0" : "2026-12-02T20:00:00Z"
+          }
+        }
+      }
+    }
+  ],
+  "profiles" : [
+    {
+      "account" : {
+        "nickname" : "Proxy",
+        "region" : "prod_gf_us",
+        "uid" : "1000000042"
+      },
+      "activity" : {
+        "activeDays" : 2,
+        "days" : "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuaud",
+        "first" : "2026-06-08",
+        "since" : "2026-12-02"
+      },
+      "battery" : {
+        "current" : 182,
+        "fullAt" : "2026-12-04T20:29:00Z",
+        "max" : 240,
+        "provenance" : {
+          "live" : {
+            "readAt" : "2026-12-04T14:41:00Z"
+          }
+        }
+      },
+      "claimedEventIDs" : [
+        "Special Visitor"
+      ],
+      "dailies" : {
+        "day" : "dailiesComplete",
+        "engagement" : {
+          "current" : 400,
+          "max" : 400
+        },
+        "gameDay" : "2026-12-04",
+        "resetsAt" : "2026-12-05T09:00:00Z",
+        "scratchCard" : "available",
+        "videoStore" : "running"
+      },
+      "endgame" : {
+        "assault" : {
+          "closes" : "2026-12-05T09:00:00Z",
+          "cycleID" : 1023,
+          "maxStars" : 9,
+          "score" : 14920,
+          "stars" : 6
+        },
+        "shiyu" : {
+          "closes" : "2026-12-11T08:59:59Z",
+          "cycleID" : 62031,
+          "outcome" : {
+            "cleared" : {
+              "frontier" : 7,
+              "rating" : "S",
+              "score" : 21300
+            }
+          }
+        }
+      },
+      "linked" : true,
+      "readAt" : "2026-12-04T14:41:00Z",
+      "weekly" : {
+        "lostVoidBounty" : {
+          "meter" : {
+            "current" : 2,
+            "max" : 4
+          },
+          "resetsAt" : "2026-12-07T09:00:00Z"
+        },
+        "notoriousHunt" : {
+          "clears" : 3,
+          "week" : {
+            "monday" : "2026-11-30"
+          }
+        },
+        "ridu" : {
+          "meter" : {
+            "current" : 700,
+            "max" : 1300
+          },
+          "resetsAt" : "2026-12-07T09:00:00Z"
+        }
+      }
+    }
+  ],
+  "schemaVersion" : 2,
+  "selectedUID" : "1000000042"
+}

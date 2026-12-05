@@ -1,0 +1,349 @@
+import Foundation
+import StationCore
+
+public struct AgentsBoard: Hashable, Sendable {
+    public struct Agent: Hashable, Identifiable, Sendable {
+        public let id: AgentID
+        public let name: String
+        public let fullName: String
+        public let rarity: Rarity?
+        public let attribute: Attribute?
+        public let specialty: Specialty?
+        public let level: Int
+        public let mindscape: Int
+        public let art: URL?
+        public let build: AgentRoster.Read<AgentBuild>?
+        public let grade: BuildGrade?
+        public let isStarred: Bool
+        public let changedAt: Date?
+
+        public var report: BuildGrade.Report? { grade?.report }
+        public var tier: BuildGrade.Tier? { report?.tier }
+        public var isBuilt: Bool { build?.value.discs.count == DiscSlot.allCases.count }
+    }
+
+    public struct Bangboo: Hashable, Identifiable, Sendable {
+        public let id: Int
+        public let name: String
+        public let rarity: Rarity?
+        public let level: Int
+        public let rank: Int
+        public let art: URL?
+    }
+
+    public struct Coming: Hashable, Identifiable, Sendable {
+        public var id: String { name }
+        public let name: String
+        public let rarity: Rarity?
+        public let attribute: Attribute?
+        public let art: URL?
+        public let opens: Date
+    }
+
+    public enum SectionKind: Hashable, Sendable {
+        case starred, level60, fifties, underFifty, tier(BuildGrade.Tier), unbuilt, changed, matches, showcase, kits
+    }
+
+    public struct Section: Hashable, Identifiable, Sendable {
+        public var id: SectionKind { kind }
+        public let kind: SectionKind
+        public let agents: [Agent]
+    }
+
+    public struct Domain: Hashable, Identifiable, Sendable {
+        public var id: String { name }
+        public let name: String
+        public let sets: [DiscSet]
+        public let suits: [(agent: Agent, set: DiscSet)]
+        public let of: Int
+
+        public static func == (a: Domain, b: Domain) -> Bool {
+            a.name == b.name && a.of == b.of && a.suits.map(\.agent.id) == b.suits.map(\.agent.id)
+        }
+
+        public func hash(into hasher: inout Hasher) {
+            hasher.combine(name)
+            hasher.combine(suits.map(\.agent.id))
+        }
+    }
+
+    public struct Share: Hashable, Sendable {
+        public let count: Int
+        public let of: Int
+    }
+
+    public enum Source: Hashable, Sendable {
+        case none
+        case showcase
+        case hoyolab
+    }
+
+    public let agents: [Agent]
+    /// With no account to read, every released agent from the catalog, so their kits can still be opened.
+    public let kits: [Agent]
+    public let bangboos: [Bangboo]
+    public let coming: [Coming]
+    public let source: Source
+    public let starred: [AgentID]
+    /// S-rank agents wearing their own W-Engine, of all S-rank agents.
+    public let signatureEngines: Share
+    /// Agents with their core skill at F, of those whose skills were read.
+    public let coreSkillF: Share?
+    private let catalogSets: [DiscSet]
+
+    public init(_ inputs: PublicInputs, profiles: AgentBuildProfiles = .standard) {
+        let roster = inputs.roster ?? AgentRoster()
+        let catalog = inputs.catalog
+        let art = inputs.remoteArt
+        let changed = Dictionary(uniqueKeysWithValues: (inputs.uid.map { uid in
+            inputs.archive.builds.agents(for: uid).compactMap { agent in
+                inputs.archive.builds.snapshots(of: agent, for: uid).last.map { (agent, $0.takenAt) }
+            }
+        } ?? []))
+
+        func entry(_ id: AgentID, name: String?, level: Int?, mindscape: Int?, rarity: Rarity?, attribute: Attribute?,
+                   specialty: Specialty?) -> Agent {
+            let known = catalog.agent(id)
+            let build = roster.build(of: id)
+            let specialty = specialty ?? known?.specialty
+            let attribute = known?.attribute ?? attribute
+            let profile = profiles.profile(for: id, specialty: specialty, attribute: attribute)
+            return Agent(id: id, name: name ?? known?.name ?? "Agent \(id.rawValue)",
+                         fullName: known?.fullName ?? name ?? "", rarity: rarity ?? known?.rarity, attribute: attribute,
+                         specialty: specialty, level: level ?? build?.value.level ?? 0,
+                         mindscape: mindscape ?? build?.value.mindscape ?? 0, art: art ? known?.portrait : nil,
+                         build: build, grade: build.map { DiscGradingEngine.grade($0.value, profile: profile) },
+                         isStarred: roster.isStarred(id), changedAt: changed[id])
+        }
+
+        if let summaries = roster.agents?.value {
+            agents = summaries.map {
+                entry($0.id, name: $0.name, level: $0.level, mindscape: $0.mindscape, rarity: $0.rarity,
+                      attribute: $0.attribute, specialty: $0.specialty)
+            }
+            source = .hoyolab
+        } else if let showcase = roster.showcase {
+            agents = showcase.agents.map {
+                entry($0, name: nil, level: nil, mindscape: nil, rarity: nil, attribute: nil, specialty: nil)
+            }
+            source = .showcase
+        } else {
+            agents = []
+            source = .none
+        }
+        let upcoming = Self.coming(owned: [], catalog: catalog, banners: inputs.banners?.content ?? [], now: inputs.now,
+                                   region: inputs.region, art: false).map(\.name)
+        kits = source != .none ? [] : catalog.agents
+            .filter { !upcoming.contains($0.name) }
+            .sorted { ($0.rarity, $0.id) > ($1.rarity, $1.id) }
+            .map { entry($0.id, name: $0.name, level: nil, mindscape: nil, rarity: $0.rarity, attribute: $0.attribute,
+                         specialty: $0.specialty) }
+        bangboos = (roster.bangboos?.value ?? []).map { bangboo in
+            let known = catalog.bangboos.first { $0.id == bangboo.id }
+            return Bangboo(id: bangboo.id, name: bangboo.name, rarity: bangboo.rarity ?? known?.rarity,
+                           level: bangboo.level, rank: bangboo.rank, art: art ? known?.portrait : nil)
+        }
+        coming = Self.coming(owned: Set(agents.map(\.id)), catalog: catalog, banners: inputs.banners?.content ?? [],
+                             now: inputs.now, region: inputs.region, art: art)
+        let owned = Set(agents.map(\.id))
+        starred = roster.starred.filter(owned.contains)
+        catalogSets = catalog.discSets
+        signatureEngines = Self.signatureEngines(agents, catalog: catalog)
+        let cores = agents.compactMap { $0.build?.value.skills[.core] }
+        coreSkillF = cores.isEmpty ? nil : Share(count: cores.filter { $0 >= Self.coreF }.count, of: cores.count)
+    }
+
+    public var count: Int { agents.count }
+
+    public var averageTier: BuildGrade.Tier? { BuildGrade.rosterTier(agents.compactMap(\.grade)) }
+
+    public var atSixty: Int { agents.filter { $0.level >= 60 }.count }
+    public var fifties: Int { agents.filter { (50..<60).contains($0.level) }.count }
+    public var underFifty: Int { agents.filter { $0.level < 50 }.count }
+
+    public func count(of tier: BuildGrade.Tier) -> Int { agents.filter { $0.tier == tier }.count }
+
+    public var ungradedCount: Int { agents.filter { $0.tier == nil }.count }
+
+    public var fullBuilds: Int { agents.filter(\.isBuilt).count }
+
+    public func count(of rarity: Rarity) -> Int { agents.filter { $0.rarity == rarity }.count }
+
+    public var bangboosAtSixty: Int { bangboos.filter { $0.level >= 60 }.count }
+
+    public func agent(_ id: AgentID) -> Agent? { agents.first { $0.id == id } }
+
+    public func sections(_ query: AgentsQuery) -> [Section] {
+        switch source {
+        case .none:
+            let kits = kits.filter(query.admits)
+            return kits.isEmpty ? [] : [Section(kind: query.text.isEmpty ? .kits : .matches, agents: kits)]
+        case .showcase:
+            let shown = agents.filter(query.admits)
+            return shown.isEmpty ? [] : [Section(kind: query.text.isEmpty ? .showcase : .matches, agents: shown)]
+        case .hoyolab:
+            break
+        }
+        let matches = agents.filter(query.admits)
+        if !query.text.isEmpty { return matches.isEmpty ? [] : [Section(kind: .matches, agents: ordered(matches, query))] }
+        let starred = query.starredFirst ? matches.filter(\.isStarred) : []
+        let rest = query.starredFirst ? matches.filter { !$0.isStarred } : matches
+        let order = Dictionary(uniqueKeysWithValues: self.starred.enumerated().map { ($1, $0) })
+        var sections: [Section] = []
+        switch query.sort {
+        case .level:
+            sections += [(SectionKind.level60, 60...Int.max), (.fifties, 50...59), (.underFifty, Int.min...49)]
+                .map { kind, levels in Section(kind: kind, agents: ordered(rest.filter { levels.contains($0.level) }, query)) }
+        case .grade:
+            sections += BuildGrade.Tier.allCases.reversed().map { tier in
+                Section(kind: .tier(tier), agents: ordered(rest.filter { $0.tier == tier }, query))
+            }
+            sections.append(Section(kind: .unbuilt, agents: ordered(rest.filter { $0.tier == nil }, query)))
+        case .changed:
+            sections.append(Section(kind: .changed, agents: ordered(rest, query)))
+        }
+        sections = sections.filter { !$0.agents.isEmpty }
+        if !starred.isEmpty || (query.starredFirst && !query.isFiltered && !sections.isEmpty) {
+            sections.insert(Section(kind: .starred, agents: starred.sorted { order[$0.id] ?? 0 < order[$1.id] ?? 0 }), at: 0)
+        }
+        return sections
+    }
+
+    /// Why a search found nothing: the agents the words name that a filter left out.
+    public func excluded(by query: AgentsQuery) -> [Agent] {
+        guard !query.text.isEmpty, query.isFiltered else { return [] }
+        var words = query
+        words.attributes = []
+        words.specialties = []
+        words.rarities = []
+        words.builtOnly = false
+        return (source == .none ? kits : agents).filter(words.admits)
+    }
+
+    public var searchable: Int { source == .none ? kits.count : agents.count }
+
+    public func comingShown(_ query: AgentsQuery) -> [Coming] { query.isPlain ? coming : [] }
+
+    private func ordered(_ agents: [Agent], _ query: AgentsQuery) -> [Agent] {
+        agents.sorted { a, b in
+            if query.sort == .changed, a.changedAt != b.changedAt {
+                return (a.changedAt ?? .distantPast) > (b.changedAt ?? .distantPast)
+            }
+            if a.level != b.level { return a.level > b.level }
+            let scores = (a.report?.score ?? -1, b.report?.score ?? -1)
+            if scores.0 != scores.1 { return scores.0 > scores.1 }
+            if a.rarity != b.rarity { return (a.rarity ?? .b) > (b.rarity ?? .b) }
+            return a.name < b.name
+        }
+    }
+
+    public func bangbooSections(matching text: String) -> [(title: String, bangboos: [Bangboo])] {
+        let matches = bangboos.filter { text.isEmpty || $0.name.localizedStandardContains(text) }
+            .sorted { ($0.level, $0.rank, $1.name) > ($1.level, $1.rank, $0.name) }
+        if !text.isEmpty { return matches.isEmpty ? [] : [("Matches", matches)] }
+        return [("Level 60", matches.filter { $0.level >= 60 }), ("Under 60", matches.filter { $0.level < 60 })]
+            .filter { !$0.bangboos.isEmpty }
+    }
+
+    static let coreF = 7
+
+    /// An S-rank agent's own W-Engine shares their number: agent 1371 wears engine 14137.
+    static func signatureEngine(of agent: AgentID, in catalog: PublicCatalog) -> Int? {
+        let id = 14_000 + agent.rawValue / 10
+        return catalog.wEngines.contains { $0.id == id && $0.rarity == .s } ? id : nil
+    }
+
+    private static func signatureEngines(_ agents: [Agent], catalog: PublicCatalog) -> Share {
+        let sRank = agents.filter { $0.rarity == .s }
+        let wearing = sRank.filter { agent in
+            guard let engine = agent.build?.value.engine?.id else { return false }
+            return engine == signatureEngine(of: agent.id, in: catalog)
+        }
+        return Share(count: wearing.count, of: sRank.count)
+    }
+
+    private static func coming(owned: Set<AgentID>, catalog: PublicCatalog, banners: [SignalBanner], now: Date,
+                               region: ServerRegion, art: Bool) -> [Coming] {
+        func known(_ name: String) -> CatalogAgent? {
+            catalog.agents.first { $0.name == name || $0.fullName == name }
+        }
+        var seen = Set<String>()
+        var coming: [(Coming, phase: Int, rarity: Int)] = []
+        let open = banners.filter { $0.channel == .exclusive && $0.window.status(at: now, on: region) == .upcoming }
+            .map { ($0, $0.window.interval(on: region)) }
+            .sorted { ($0.1.start, $0.0.phase) < ($1.1.start, $1.0.phase) }
+        for (banner, window) in open {
+            for (names, rarity) in [(banner.featuredS, Rarity.s), (banner.featuredA, Rarity.a)] {
+                for name in names {
+                    let agent = known(name)
+                    guard agent.map({ !owned.contains($0.id) }) ?? true else { continue }
+                    let shown = agent?.name ?? name
+                    guard seen.insert(shown).inserted else { continue }
+                    coming.append((Coming(name: shown, rarity: agent?.rarity ?? rarity, attribute: agent?.attribute,
+                                          art: art ? agent?.portrait : nil, opens: window.start),
+                                   0, rarity == .s ? 0 : 1))
+                }
+            }
+        }
+        for entry in catalog.coming where !(entry.agentID.map(owned.contains) ?? false) {
+            guard let release = entry.expectedRelease, seen.insert(entry.name).inserted else { continue }
+            let agent = entry.agentID.flatMap { catalog.agent($0) }
+            coming.append((Coming(name: entry.name, rarity: entry.rarity, attribute: entry.attribute,
+                                  art: art ? agent?.portrait : nil, opens: region.clock.start(of: release)),
+                           1, entry.rarity == .s ? 0 : 1))
+        }
+        return coming.enumerated()
+            .sorted { ($0.element.phase, $0.element.rarity, $0.offset) < ($1.element.phase, $1.element.rarity, $1.offset) }
+            .map(\.element.0)
+    }
+
+    /// Routine Cleanup domains by how many of `agents` want a 4-piece set they drop, then by the earliest agent served.
+    public func domains(for agents: [Agent], profiles: AgentBuildProfiles = .standard) -> [Domain] {
+        let domains = Dictionary(grouping: catalogSets, by: \.routineCleanup.rawValue)
+        return domains.map { name, sets in
+            let suits = agents.compactMap { agent -> (agent: Agent, set: DiscSet)? in
+                let wanted = profiles.profile(for: agent.id, specialty: agent.specialty, attribute: agent.attribute)?
+                    .preferredFourPiece ?? []
+                return sets.sorted { $0.id < $1.id }.first { wanted.contains($0.id) }.map { (agent, $0) }
+            }
+            return Domain(name: name, sets: sets.sorted { $0.id < $1.id }, suits: suits, of: agents.count)
+        }
+        .filter { !$0.suits.isEmpty }
+        .sorted { a, b in
+            let first = { (domain: Domain) in agents.firstIndex { $0.id == domain.suits[0].agent.id } ?? 0 }
+            return (b.suits.count, first(a), a.name) < (a.suits.count, first(b), b.name)
+        }
+    }
+
+    public var starredAgents: [Agent] { starred.compactMap(agent) }
+
+    public var domain: Domain? { domains(for: starredAgents).first }
+}
+
+public struct AgentsQuery: Hashable, Sendable {
+    public enum Sort: String, CaseIterable, Hashable, Sendable {
+        case level, grade, changed
+    }
+
+    public var text = ""
+    public var sort = Sort.level
+    public var attributes: Set<Attribute> = []
+    public var specialties: Set<Specialty> = []
+    public var rarities: Set<Rarity> = []
+    public var starredFirst = true
+    public var builtOnly = false
+
+    public init() {}
+
+    public var isPlain: Bool { self == AgentsQuery() }
+
+    public var isFiltered: Bool { !attributes.isEmpty || !specialties.isEmpty || !rarities.isEmpty || builtOnly }
+
+    func admits(_ agent: AgentsBoard.Agent) -> Bool {
+        (text.isEmpty || agent.name.localizedStandardContains(text) || agent.fullName.localizedStandardContains(text))
+            && (attributes.isEmpty || agent.attribute.map(attributes.contains) == true)
+            && (specialties.isEmpty || agent.specialty.map(specialties.contains) == true)
+            && (rarities.isEmpty || agent.rarity.map(rarities.contains) == true)
+            && (!builtOnly || agent.isBuilt)
+    }
+}

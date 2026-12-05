@@ -1,0 +1,267 @@
+{
+ "batchcomplete": true,
+ "continue": {
+  "gcmcontinue": "page|38323037343931363030383230393233303339390a43494e4445524e4947485420524553504954452f323032362d30392d3330|56883",
+  "continue": "gcmcontinue||"
+ },
+ "query": {
+  "pages": [
+   {
+    "pageid": 59059,
+    "ns": 0,
+    "title": "Into the Flames of Life/2026-10-21",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Into the Flames of Life 2026-10-21\n|image             = Into the Flames of Life 2026-10-21.png\n|type              = Exclusive Channel\n|duration          = event\n|time_known        = yes\n|time_start        = 2026-10-21 11:00:00\n|time_start_offset = GMT+8\n|time_end          = 2026-11-11 11:59:59\n|preceding         = Cindernight Respite/2026-09-30\n|preceding2        = Cold Rain Wanes in the Night/2026-09-30\n|alongside         = Graceful Gale/2026-10-21\n|alongside2        = Plume of Rebirth/2026-10-21\n|alongside3        = Joyau Dore/2026-10-21\n|succeeding        = Answers in the Wind/2026-11-11\n|succeeding2       = Outlier of Prodigies/2026-11-11\n|link              = https://www.hoyolab.com/article/47131668\n}}\n{{Lead/Signal Search|Into the Flames of Life/2026-10-21}}\n\n==Signal Search Details==\n===Duration===\n* 2026/10/21 11:00 (UTC+8) &ndash; 2026/11/11 11:59 (server time)\n\n===Summary===\n* During this event Signal Search, the limited S-Rank Agent {{Intro/Agent/Full|Phoenix Reffaella}} and default A-Rank Agents {{Intro/Agent/Full|Komano Manato}} & {{Intro/Agent/Full|Seth Lowell}} will have significantly boosted reception rates!\n* For information about rates, see [[Signal Search]]es.\n\n===Item Pool===\n{{Signal Search Pool\n|agent_S_F    = Phoenix Reffaella\n|agent_A_F    = Komano Manato;Seth Lowell\n|agent_S      = Alexandrina Sebastiane;Grace Howard;Koleda Belobog;Nekomiya Mana;Soldier 11;Von Lycaon;Caesar King;Zhu Yuan;Tsukishiro Yanagi\n|agent_A      = Anby Demara;Anton Ivanov;Ben Bigger;Billy Kid;Corin Wickes;Luciana de Montefio;Nicole Demara;Pan Yinhu;Piper Wheel;Pulchra Fellini;Soukaku\n|w-engine_A   = Bashful Demon; Big Cylinder; Box Cutter; Bunny Band; Catty Luck; Demara Battery Mark II; Drill Rig - Red Axis; Grill O'Wisp; Housekeeper; Kaboom the Cannon; Original Transmorpher; Peacekeeper - Specialized; Precious Fossilized Core; Puzzle Sphere; Rainforest Gourmet; Roaring Ride; Slice of Time; Starlight Engine Replica; Starlight Engine; Steam Oven; Street Superstar; The Vault; Tremor Trigram Vessel; Weeping Gemini\n|w-engine_B   = (Identity) Base;(Identity) Inflection;(Lunar) Decrescent;(Lunar) Noviluna;(Lunar) Pleniluna;(Lunar) Semiluna;(Magnetic Storm) Alpha;(Magnetic Storm) Bravo;(Magnetic Storm) Charlie;(Reverb) Mark I;(Reverb) Mark II;(Reverb) Mark III;(Vortex) Arrow;(Vortex) Hatchet;(Vortex) Revolver;(Cinder) Cobalt\n}}\n\n==Change History==\n{{Change History|3.3}}\n\n[[vi:Dốc Kiếp Phù Sinh/21-10-2026]]"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 59060,
+    "ns": 0,
+    "title": "Graceful Gale/2026-10-21",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Graceful Gale 2026-10-21\n|image             = Graceful Gale 2026-10-21.png\n|type              = Exclusive Channel\n|duration          = event\n|time_known        = yes\n|time_start        = 2026-10-21 11:00:00\n|time_start_offset = GMT+8\n|time_end          = 2026-11-11 11:59:59\n|preceding         = Cindernight Respite/2026-09-30\n|preceding2        = Cold Rain Wanes in the Night/2026-09-30\n|alongside         = Into the Flames of Life/2026-10-21\n|alongside2        = Plume of Rebirth/2026-10-21\n|alongside3        = Joyau Dore/2026-10-21\n|succeeding        = Answers in the Wind/2026-11-11\n|succeeding2       = Outlier of Prodigies/2026-11-11\n|link              = https://www.hoyolab.com/article/47131668\n}}\n{{Lead/Signal Search|Graceful Gale/2026-10-21}}\n\n==Signal Search Details==\n===Duration===\n* 2026/10/21 11:00 (UTC+8) &ndash; 2026/11/11 11:59 (server time)\n\n===Summary===\n* During this event Signal Search, the limited S-Rank Agent {{Intro/Agent/Full|Velina Airgid}} and default A-Rank Agents {{Intro/Agent/Full|Komano Manato}} & {{Intro/Agent/Full|Seth Lowell}} will have significantly boosted reception rates!\n* For information about rates, see [[Signal Search]]es.\n\n===Item Pool===\n{{Signal Search Pool\n|agent_S_F    = Velina Airgid\n|agent_A_F    = Komano Manato;Seth Lowell\n|agent_S      = Alexandrina Sebastiane;Grace Howard;Koleda Belobog;Nekomiya Mana;Soldier 11;Von Lycaon;Caesar King;Zhu Yuan;Tsukishiro Yanagi\n|agent_A      = Anby Demara;Anton Ivanov;Ben Bigger;Billy Kid;Corin Wickes;Luciana de Montefio;Nicole Demara;Pan Yinhu;Piper Wheel;Pulchra Fellini;Soukaku\n|w-engine_A   = Bashful Demon; Big Cylinder; Box Cutter; Bunny Band; Catty Luck; Demara Battery Mark II; Drill Rig - Red Axis; Grill O'Wisp; Housekeeper; Kaboom the Cannon; Original Transmorpher; Peacekeeper - Specialized; Precious Fossilized Core; Puzzle Sphere; Rainforest Gourmet; Roaring Ride; Slice of Time; Starlight Engine Replica; Starlight Engine; Steam Oven; Street Superstar; The Vault; Tremor Trigram Vessel; Weeping Gemini\n|w-engine_B   = (Identity) Base;(Identity) Inflection;(Lunar) Decrescent;(Lunar) Noviluna;(Lunar) Pleniluna;(Lunar) Semiluna;(Magnetic Storm) Alpha;(Magnetic Storm) Bravo;(Magnetic Storm) Charlie;(Reverb) Mark I;(Reverb) Mark II;(Reverb) Mark III;(Vortex) Arrow;(Vortex) Hatchet;(Vortex) Revolver;(Cinder) Cobalt\n}}\n\n==Change History==\n{{Change History|3.3}}\n\n[[vi:Nghi Thức Gió Lạnh/21-10-2026]]"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 59062,
+    "ns": 0,
+    "title": "Answers in the Wind/2026-11-11",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Answers in the Wind 2026-11-11\n|image             = Answers in the Wind 2026-11-11.png\n|type              = Exclusive Channel\n|duration          = event\n|time_known        = yes\n|time_start        = 2026-11-11 12:00:00\n|time_end          = 2026-12-01 14:59:59\n|preceding         = Into the Flames of Life/2026-10-21\n|preceding2        = Graceful Gale/2026-10-21\n|alongside         = Outlier of Prodigies/2026-11-11\n|alongside2        = Incarcerating Grip/2026-11-11\n|alongside3        = Chief Sidekick/2026-11-11\n|succeeding        = Burning Night Into Day/2026-12-02\n|succeeding2       = Radiant Timbre/2026-12-02\n|link              = https://www.hoyolab.com/article/47375931\n}}\n{{Lead/Signal Search|Answers in the Wind/2026-11-11}}\n\n==Signal Search Details==\n===Duration===\n* 2026/11/11 12:00 (server time) &ndash; 2026/12/01 14:59 (server time)\n\n===Summary===\n* During this event Signal Search, the limited S-Rank Agent {{Intro/Agent/Full|Severian Lowell}} and default A-Rank Agents {{Intro/Agent/Full|Pulchra Fellini}} & {{Intro/Agent/Full|Nicole Demara}} will have significantly boosted reception rates!\n* For information about rates, see [[Signal Search]]es.\n\n===Item Pool===\n{{Signal Search Pool\n|agent_S_F    = Severian Lowell\n|agent_A_F    = Pulchra Fellini;Nicole Demara\n|agent_S      = Alexandrina Sebastiane;Grace Howard;Koleda Belobog;Nekomiya Mana;Soldier 11;Von Lycaon;Caesar King;Zhu Yuan;Tsukishiro Yanagi\n|agent_A      = Anby Demara;Anton Ivanov;Ben Bigger;Billy Kid;Corin Wickes;Komano Manato;Luciana de Montefio;Pan Yinhu;Piper Wheel;Seth Lowell;Soukaku\n|w-engine_A   = Bashful Demon; Big Cylinder; Box Cutter; Bunny Band; Catty Luck; Demara Battery Mark II; Drill Rig - Red Axis; Grill O'Wisp; Housekeeper; Kaboom the Cannon; Original Transmorpher; Peacekeeper - Specialized; Precious Fossilized Core; Puzzle Sphere; Rainforest Gourmet; Roaring Ride; Slice of Time; Starlight Engine Replica; Starlight Engine; Steam Oven; Street Superstar; The Vault; Tremor Trigram Vessel; Weeping Gemini\n|w-engine_B   = (Identity) Base;(Identity) Inflection;(Lunar) Decrescent;(Lunar) Noviluna;(Lunar) Pleniluna;(Lunar) Semiluna;(Magnetic Storm) Alpha;(Magnetic Storm) Bravo;(Magnetic Storm) Charlie;(Reverb) Mark I;(Reverb) Mark II;(Reverb) Mark III;(Vortex) Arrow;(Vortex) Hatchet;(Vortex) Revolver;(Cinder) Cobalt\n}}\n\n==Change History==\n{{Change History|3.3}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 59063,
+    "ns": 0,
+    "title": "Outlier of Prodigies/2026-11-11",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Outlier of Prodigies 2026-11-11\n|image             = Outlier of Prodigies 2026-11-11.png\n|type              = Exclusive Channel\n|duration          = event\n|time_known        = yes\n|time_start        = 2026-11-11 12:00:00\n|time_end          = 2026-12-01 14:59:59\n|preceding         = Into the Flames of Life/2026-10-21\n|preceding2        = Graceful Gale/2026-10-21\n|alongside         = Answers in the Wind/2026-11-11\n|alongside2        = Incarcerating Grip/2026-11-11\n|alongside3        = Chief Sidekick/2026-11-11\n|succeeding        = Burning Night Into Day/2026-12-02\n|succeeding2       = Radiant Timbre/2026-12-02\n|link              = https://www.hoyolab.com/article/47375931\n}}\n{{Lead/Signal Search|Outlier of Prodigies/2026-11-11}}\n\n==Signal Search Details==\n===Duration===\n* 2026/11/11 12:00 (server time) &ndash; 2026/12/01 14:59 (server time)\n\n===Summary===\n* During this event Signal Search, the limited S-Rank Agent {{Intro/Agent/Full|Norma Hollowell}} and default A-Rank Agents {{Intro/Agent/Full|Pulchra Fellini}} & {{Intro/Agent/Full|Nicole Demara}} will have significantly boosted reception rates!\n* For information about rates, see [[Signal Search]]es.\n\n===Item Pool===\n{{Signal Search Pool\n|agent_S_F    = Norma Hollowell\n|agent_A_F    = Pulchra Fellini;Nicole Demara\n|agent_S      = Alexandrina Sebastiane;Grace Howard;Koleda Belobog;Nekomiya Mana;Soldier 11;Von Lycaon;Caesar King;Zhu Yuan;Tsukishiro Yanagi\n|agent_A      = Anby Demara;Anton Ivanov;Ben Bigger;Billy Kid;Corin Wickes;Komano Manato;Luciana de Montefio;Pan Yinhu;Piper Wheel;Seth Lowell;Soukaku\n|w-engine_A   = Bashful Demon; Big Cylinder; Box Cutter; Bunny Band; Catty Luck; Demara Battery Mark II; Drill Rig - Red Axis; Grill O'Wisp; Housekeeper; Kaboom the Cannon; Original Transmorpher; Peacekeeper - Specialized; Precious Fossilized Core; Puzzle Sphere; Rainforest Gourmet; Roaring Ride; Slice of Time; Starlight Engine Replica; Starlight Engine; Steam Oven; Street Superstar; The Vault; Tremor Trigram Vessel; Weeping Gemini\n|w-engine_B   = (Identity) Base;(Identity) Inflection;(Lunar) Decrescent;(Lunar) Noviluna;(Lunar) Pleniluna;(Lunar) Semiluna;(Magnetic Storm) Alpha;(Magnetic Storm) Bravo;(Magnetic Storm) Charlie;(Reverb) Mark I;(Reverb) Mark II;(Reverb) Mark III;(Vortex) Arrow;(Vortex) Hatchet;(Vortex) Revolver;(Cinder) Cobalt\n}}\n\n==Change History==\n{{Change History|3.3}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 59064,
+    "ns": 0,
+    "title": "Plume of Rebirth/2026-10-21",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Plume of Rebirth 2026-10-21\n|image             = Plume of Rebirth 2026-10-21.png\n|type              = W-Engine Channel\n|duration          = event\n|time_known        = yes\n|time_start        = 2026-10-21 11:00:00\n|time_start_offset = GMT+8\n|time_end          = 2026-11-11 11:59:59\n|preceding         = Crimson Moon Casket/2026-09-30\n|preceding2        = Frostfall Sickle/2026-09-30\n|alongside         = Into the Flames of Life/2026-10-21\n|alongside2        = Graceful Gale/2026-10-21\n|alongside3        = Joyau Dore/2026-10-21\n|succeeding        = Incarcerating Grip/2026-11-11\n|succeeding2       = Chief Sidekick/2026-11-11\n|link              = https://www.hoyolab.com/article/47131668\n}}\n{{Lead/Signal Search|Plume of Rebirth/2026-10-21}}\n\n==Signal Search Details==\n===Duration===\n* 2026/10/21 11:00 (UTC+8) &ndash; 2026/11/11 11:59 (server time)\n\n===Summary===\n* During this event Signal Search, the limited S-Rank W-Engine {{Intro/W-Engine/Full|Plume of Rebirth}} and default A-Rank W-Engines {{Intro/W-Engine/Full|Grill O'Wisp}} & {{Intro/W-Engine/Full|Peacekeeper - Specialized}} will have significantly boosted reception rates!\n* For information about rates, see [[Signal Search]]es.\n\n===Item Pool===\n{{Signal Search Pool\n|w-engine_S_F = Plume of Rebirth\n|w-engine_A_F = Grill O'Wisp;Peacekeeper - Specialized\n|agent_A      = Anby Demara;Anton Ivanov;Ben Bigger;Billy Kid;Corin Wickes;Komano Manato;Luciana de Montefio;Nicole Demara;Pan Yinhu;Piper Wheel;Pulchra Fellini;Seth Lowell;Soukaku\n|w-engine_S   = Fusion Compiler;Hellfire Gears;Steel Cushion;The Brimstone;The Restrained;Weeping Cradle;Tusks of Fury;Riot Suppressor Mark VI;Timeweaver\n|w-engine_A   = Bashful Demon; Big Cylinder; Box Cutter; Bunny Band; Catty Luck; Demara Battery Mark II; Drill Rig - Red Axis; Housekeeper; Kaboom the Cannon; Original Transmorpher; Precious Fossilized Core; Puzzle Sphere; Rainforest Gourmet; Roaring Ride; Slice of Time; Starlight Engine Replica; Starlight Engine; Steam Oven; Street Superstar; The Vault; Tremor Trigram Vessel; Weeping Gemini\n|w-engine_B   = (Identity) Base;(Identity) Inflection;(Lunar) Decrescent;(Lunar) Noviluna;(Lunar) Pleniluna;(Lunar) Semiluna;(Magnetic Storm) Alpha;(Magnetic Storm) Bravo;(Magnetic Storm) Charlie;(Reverb) Mark I;(Reverb) Mark II;(Reverb) Mark III;(Vortex) Arrow;(Vortex) Hatchet;(Vortex) Revolver;(Cinder) Cobalt\n}}\n\n==Change History==\n{{Change History|3.3}}\n\n[[vi:Sơ Linh Niết Bàn/21-10-2026]]"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 59065,
+    "ns": 0,
+    "title": "Joyau Dore/2026-10-21",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Joyau Dore 2026-10-21\n|image             = Joyau Dore 2026-10-21.png\n|type              = W-Engine Channel\n|duration          = event\n|time_known        = yes\n|time_start        = 2026-10-21 11:00:00\n|time_start_offset = GMT+8\n|time_end          = 2026-11-11 11:59:59\n|preceding         = Crimson Moon Casket/2026-09-30\n|preceding2        = Frostfall Sickle/2026-09-30\n|alongside         = Into the Flames of Life/2026-10-21\n|alongside2        = Graceful Gale/2026-10-21\n|alongside3        = Plume of Rebirth/2026-10-21\n|succeeding        = Incarcerating Grip/2026-11-11\n|succeeding2       = Chief Sidekick/2026-11-11\n|link              = https://www.hoyolab.com/article/47131668\n}}\n{{Lead/Signal Search|Joyau Dore/2026-10-21}}\n\n==Signal Search Details==\n===Duration===\n* 2026/10/21 11:00 (UTC+8) &ndash; 2026/11/11 11:59 (server time)\n\n===Summary===\n* During this event Signal Search, the limited S-Rank W-Engine {{Intro/W-Engine/Full|Joyau Dore}} and default A-Rank W-Engines {{Intro/W-Engine/Full|Grill O'Wisp}} & {{Intro/W-Engine/Full|Peacekeeper - Specialized}} will have significantly boosted reception rates!\n* For information about rates, see [[Signal Search]]es.\n\n===Item Pool===\n{{Signal Search Pool\n|w-engine_S_F = Joyau Dore\n|w-engine_A_F = Grill O'Wisp;Peacekeeper - Specialized\n|agent_A      = Anby Demara;Anton Ivanov;Ben Bigger;Billy Kid;Corin Wickes;Komano Manato;Luciana de Montefio;Nicole Demara;Pan Yinhu;Piper Wheel;Pulchra Fellini;Seth Lowell;Soukaku\n|w-engine_S   = Fusion Compiler;Hellfire Gears;Steel Cushion;The Brimstone;The Restrained;Weeping Cradle;Tusks of Fury;Riot Suppressor Mark VI;Timeweaver\n|w-engine_A   = Bashful Demon; Big Cylinder; Box Cutter; Bunny Band; Catty Luck; Demara Battery Mark II; Drill Rig - Red Axis; Housekeeper; Kaboom the Cannon; Original Transmorpher; Precious Fossilized Core; Puzzle Sphere; Rainforest Gourmet; Roaring Ride; Slice of Time; Starlight Engine Replica; Starlight Engine; Steam Oven; Street Superstar; The Vault; Tremor Trigram Vessel; Weeping Gemini\n|w-engine_B   = (Identity) Base;(Identity) Inflection;(Lunar) Decrescent;(Lunar) Noviluna;(Lunar) Pleniluna;(Lunar) Semiluna;(Magnetic Storm) Alpha;(Magnetic Storm) Bravo;(Magnetic Storm) Charlie;(Reverb) Mark I;(Reverb) Mark II;(Reverb) Mark III;(Vortex) Arrow;(Vortex) Hatchet;(Vortex) Revolver;(Cinder) Cobalt\n}}\n\n==Change History==\n{{Change History|3.3}}\n\n[[vi:Viên Ngọc Lưu Ly/21-10-2026]]"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 59066,
+    "ns": 0,
+    "title": "Incarcerating Grip/2026-11-11",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Incarcerating Grip 2026-11-11\n|image             = Incarcerating Grip 2026-11-11.png\n|type              = W-Engine Channel\n|duration          = event\n|time_known        = yes\n|time_start        = 2026-11-11 12:00:00\n|time_end          = 2026-12-01 14:59:59\n|preceding         = Plume of Rebirth/2026-10-21\n|preceding2        = Joyau Dore/2026-10-21\n|alongside         = Answers in the Wind/2026-11-11\n|alongside2        = Outlier of Prodigies/2026-11-11\n|alongside3        = Chief Sidekick/2026-11-11\n|succeeding        = Dragonfire Mirage/2026-12-02\n|succeeding2       = Iridescent Starsong/2026-12-02\n|link              = https://www.hoyolab.com/article/47375931\n}}\n{{Lead/Signal Search|Incarcerating Grip/2026-11-11}}\n\n==Signal Search Details==\n===Duration===\n* 2026/11/11 12:00 (server time) &ndash; 2026/12/01 14:59 (server time)\n\n===Summary===\n* During this event Signal Search, the limited S-Rank W-Engine {{Intro/W-Engine/Full|Incarcerating Grip}} and default A-Rank W-Engines {{Intro/W-Engine/Full|Box Cutter}} & {{Intro/W-Engine/Full|The Vault}} will have significantly boosted reception rates!\n* For information about rates, see [[Signal Search]]es.\n\n===Item Pool===\n{{Signal Search Pool\n|w-engine_S_F = Incarcerating Grip\n|w-engine_A_F = Box Cutter;The Vault\n|agent_A      = Anby Demara;Anton Ivanov;Ben Bigger;Billy Kid;Corin Wickes;Komano Manato;Luciana de Montefio;Nicole Demara;Pan Yinhu;Piper Wheel;Pulchra Fellini;Seth Lowell;Soukaku\n|w-engine_S   = Fusion Compiler;Hellfire Gears;Steel Cushion;The Brimstone;The Restrained;Weeping Cradle;Tusks of Fury;Riot Suppressor Mark VI;Timeweaver\n|w-engine_A   = Bashful Demon; Big Cylinder; Bunny Band; Catty Luck; Demara Battery Mark II; Drill Rig - Red Axis; Grill O'Wisp; Housekeeper; Kaboom the Cannon; Original Transmorpher; Peacekeeper - Specialized; Precious Fossilized Core; Puzzle Sphere; Rainforest Gourmet; Roaring Ride; Slice of Time; Starlight Engine Replica; Starlight Engine; Steam Oven; Street Superstar; Tremor Trigram Vessel; Weeping Gemini\n|w-engine_B   = (Identity) Base;(Identity) Inflection;(Lunar) Decrescent;(Lunar) Noviluna;(Lunar) Pleniluna;(Lunar) Semiluna;(Magnetic Storm) Alpha;(Magnetic Storm) Bravo;(Magnetic Storm) Charlie;(Reverb) Mark I;(Reverb) Mark II;(Reverb) Mark III;(Vortex) Arrow;(Vortex) Hatchet;(Vortex) Revolver;(Cinder) Cobalt\n}}\n\n==Change History==\n{{Change History|3.3}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 59067,
+    "ns": 0,
+    "title": "Chief Sidekick/2026-11-11",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Chief Sidekick 2026-11-11\n|image             = Chief Sidekick 2026-11-11.png\n|type              = W-Engine Channel\n|duration          = event\n|time_known        = yes\n|time_start        = 2026-11-11 12:00:00\n|time_end          = 2026-12-01 14:59:59\n|preceding         = Plume of Rebirth/2026-10-21\n|preceding2        = Joyau Dore/2026-10-21\n|alongside         = Answers in the Wind/2026-11-11\n|alongside2        = Outlier of Prodigies/2026-11-11\n|alongside3        = Incarcerating Grip/2026-11-11\n|succeeding        = Dragonfire Mirage/2026-12-02\n|succeeding2       = Iridescent Starsong/2026-12-02\n|link              = https://www.hoyolab.com/article/47375931\n}}\n{{Lead/Signal Search|Chief Sidekick/2026-11-11}}\n\n==Signal Search Details==\n===Duration===\n* 2026/11/11 12:00 (server time) &ndash; 2026/12/01 14:59 (server time)\n\n===Summary===\n* During this event Signal Search, the limited S-Rank W-Engine {{Intro/W-Engine/Full|Chief Sidekick}} and default A-Rank W-Engines {{Intro/W-Engine/Full|Box Cutter}} & {{Intro/W-Engine/Full|The Vault}} will have significantly boosted reception rates!\n* For information about rates, see [[Signal Search]]es.\n\n===Item Pool===\n{{Signal Search Pool\n|w-engine_S_F = Chief Sidekick\n|w-engine_A_F = Box Cutter;The Vault\n|agent_A      = Anby Demara;Anton Ivanov;Ben Bigger;Billy Kid;Corin Wickes;Komano Manato;Luciana de Montefio;Nicole Demara;Pan Yinhu;Piper Wheel;Pulchra Fellini;Seth Lowell;Soukaku\n|w-engine_S   = Fusion Compiler;Hellfire Gears;Steel Cushion;The Brimstone;The Restrained;Weeping Cradle;Tusks of Fury;Riot Suppressor Mark VI;Timeweaver\n|w-engine_A   = Bashful Demon; Big Cylinder; Bunny Band; Catty Luck; Demara Battery Mark II; Drill Rig - Red Axis; Grill O'Wisp; Housekeeper; Kaboom the Cannon; Original Transmorpher; Peacekeeper - Specialized; Precious Fossilized Core; Puzzle Sphere; Rainforest Gourmet; Roaring Ride; Slice of Time; Starlight Engine Replica; Starlight Engine; Steam Oven; Street Superstar; Tremor Trigram Vessel; Weeping Gemini\n|w-engine_B   = (Identity) Base;(Identity) Inflection;(Lunar) Decrescent;(Lunar) Noviluna;(Lunar) Pleniluna;(Lunar) Semiluna;(Magnetic Storm) Alpha;(Magnetic Storm) Bravo;(Magnetic Storm) Charlie;(Reverb) Mark I;(Reverb) Mark II;(Reverb) Mark III;(Vortex) Arrow;(Vortex) Hatchet;(Vortex) Revolver;(Cinder) Cobalt\n}}\n\n==Change History==\n{{Change History|3.3}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 61966,
+    "ns": 0,
+    "title": "Burning Night Into Day/2026-12-02",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Burning Night Into Day 2026-12-02\n|image             = Burning Night Into Day 2026-12-02.png\n|type              = Exclusive Channel\n|duration          = event\n|time_known        = yes\n|time_start        = 2026-12-02 11:00:00\n|time_start_offset = GMT+8\n|time_end          = 2027-01-12 14:59:59\n|preceding         = Answers in the Wind/2026-11-11\n|preceding2        = Outlier of Prodigies/2026-11-11\n|alongside         = Radiant Timbre/2026-12-02\n|alongside2        = Dragonfire Mirage/2026-12-02\n|alongside3        = Iridescent Starsong/2026-12-02\n|succeeding        = \n|succeeding2       = \n|link              = https://www.hoyolab.com/article/47607045\n}}\n{{Lead/Signal Search|Burning Night Into Day/2026-12-02}}\n\n==Signal Search Details==\n===Duration===\n* 2026/12/02 11:00 (UTC+8) &ndash; 2027/01/12 14:59 (server time)\n\n===Summary===\n* During this event Signal Search, the limited S-Rank Agent {{Intro/Agent/Full|Sunbringer}} <!--and default A-Rank Agents {{Intro/Agent/Full|{{subst:#var:agent2}}}} & {{Intro/Agent/Full|{{subst:#var:agent3}}}}--> will have a significantly boosted reception rate!\n* For information about rates, see [[Signal Search]]es.\n\n===Item Pool===\n{{Signal Search Pool\n|agent_S_F    = Sunbringer\n|agent_A_F    = \n|agent_S      = Alexandrina Sebastiane;Grace Howard;Koleda Belobog;Nekomiya Mana;Soldier 11;Von Lycaon;Caesar King;Zhu Yuan;Tsukishiro Yanagi\n|agent_A      = Anby Demara;Anton Ivanov;Ben Bigger;Billy Kid;Corin Wickes;Komano Manato;Luciana de Montefio;Nicole Demara;Pan Yinhu;Piper Wheel;Pulchra Fellini;Seth Lowell;Soukaku <!--Do not leave rate-up A-Rank Agents in the item pool; be sure to remove them-->\n|w-engine_A   = Bashful Demon; Big Cylinder; Box Cutter; Bunny Band; Catty Luck; Demara Battery Mark II; Drill Rig - Red Axis; Grill O'Wisp; Housekeeper; Kaboom the Cannon; Original Transmorpher; Peacekeeper - Specialized; Precious Fossilized Core; Puzzle Sphere; Rainforest Gourmet; Roaring Ride; Slice of Time; Starlight Engine Replica; Starlight Engine; Steam Oven; Street Superstar; The Vault; Tremor Trigram Vessel; Weeping Gemini\n|w-engine_B   = (Identity) Base;(Identity) Inflection;(Lunar) Decrescent;(Lunar) Noviluna;(Lunar) Pleniluna;(Lunar) Semiluna;(Magnetic Storm) Alpha;(Magnetic Storm) Bravo;(Magnetic Storm) Charlie;(Reverb) Mark I;(Reverb) Mark II;(Reverb) Mark III;(Vortex) Arrow;(Vortex) Hatchet;(Vortex) Revolver;(Cinder) Cobalt\n}}\n\n==Change History==\n{{Change History|3.4}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 61970,
+    "ns": 0,
+    "title": "Radiant Timbre/2026-12-02",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Radiant Timbre 2026-12-02\n|image             = Radiant Timbre 2026-12-02.png\n|type              = Exclusive Channel\n|duration          = event\n|time_known        = yes\n|time_start        = 2026-12-02 11:00:00\n|time_start_offset = GMT+8\n|time_end          = 2027-01-12 14:59:59\n|preceding         = Answers in the Wind/2026-11-11\n|preceding2        = Outlier of Prodigies/2026-11-11\n|alongside         = Burning Night Into Day/2026-12-02\n|alongside2        = Dragonfire Mirage/2026-12-02\n|alongside3        = Iridescent Starsong/2026-12-02\n|succeeding        = \n|succeeding2       = \n|link              = https://www.hoyolab.com/article/47607045\n}}\n{{Lead/Signal Search|Radiant Timbre/2026-12-02}}\n\n==Signal Search Details==\n===Duration===\n* 2026/12/02 11:00 (UTC+8) &ndash; 2027/01/12 14:59 (server time)\n\n===Summary===\n* During this event Signal Search, the limited S-Rank Agent {{Intro/Agent/Full|Robin}} <!--and default A-Rank Agents {{Intro/Agent/Full|{{subst:#var:agent2}}}} & {{Intro/Agent/Full|{{subst:#var:agent3}}}}--> will have a significantly boosted reception rate!\n* For information about rates, see [[Signal Search]]es.\n\n===Item Pool===\n{{Signal Search Pool\n|agent_S_F    = Robin\n|agent_A_F    = \n|agent_S      = Alexandrina Sebastiane;Grace Howard;Koleda Belobog;Nekomiya Mana;Soldier 11;Von Lycaon;Caesar King;Zhu Yuan;Tsukishiro Yanagi\n|agent_A      = Anby Demara;Anton Ivanov;Ben Bigger;Billy Kid;Corin Wickes;Komano Manato;Luciana de Montefio;Nicole Demara;Pan Yinhu;Piper Wheel;Pulchra Fellini;Seth Lowell;Soukaku <!--Do not leave rate-up A-Rank Agents in the item pool; be sure to remove them-->\n|w-engine_A   = Bashful Demon; Big Cylinder; Box Cutter; Bunny Band; Catty Luck; Demara Battery Mark II; Drill Rig - Red Axis; Grill O'Wisp; Housekeeper; Kaboom the Cannon; Original Transmorpher; Peacekeeper - Specialized; Precious Fossilized Core; Puzzle Sphere; Rainforest Gourmet; Roaring Ride; Slice of Time; Starlight Engine Replica; Starlight Engine; Steam Oven; Street Superstar; The Vault; Tremor Trigram Vessel; Weeping Gemini\n|w-engine_B   = (Identity) Base;(Identity) Inflection;(Lunar) Decrescent;(Lunar) Noviluna;(Lunar) Pleniluna;(Lunar) Semiluna;(Magnetic Storm) Alpha;(Magnetic Storm) Bravo;(Magnetic Storm) Charlie;(Reverb) Mark I;(Reverb) Mark II;(Reverb) Mark III;(Vortex) Arrow;(Vortex) Hatchet;(Vortex) Revolver;(Cinder) Cobalt\n}}\n\n==Change History==\n{{Change History|3.4}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 61974,
+    "ns": 0,
+    "title": "Final Act's Nocturne/2027-01-01",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Final Act's Nocturne 2027-01-01\n|image             = Final Act's Nocturne 2027-01-01.png\n|type              = Exclusive Channel\n|duration          = event\n|time_known        = yes\n|time_start        = 2027-01-01 12:00:00\n|time_end          = 2027-01-21 14:59:59\n|preceding         = \n|preceding2        = \n|alongside         = Sworn to Noble Courage/2027-01-01\n|alongside2        = Requiem Araneae/2027-01-01\n|alongside3        = Practiced Perfection/2027-01-01\n|succeeding        = \n|succeeding2       = \n|link              = <!--https://www.hoyolab.com/article/-->\n}}\n{{Lead/Signal Search|Final Act's Nocturne/2027-01-01}}\n\n==Signal Search Details==\n===Duration===\n* 2027/01/01 12:00 (server time) &ndash; 2027/01/21 14:59 (server time)\n\n===Summary===\n* During this event Signal Search, the limited S-Rank Agent {{Intro/Agent/Full|Kafka}} <!--and default A-Rank Agents {{Intro/Agent/Full|{{subst:#var:agent2}}}} & {{Intro/Agent/Full|{{subst:#var:agent3}}}}--> will have a significantly boosted reception rate!\n* For information about rates, see [[Signal Search]]es.\n\n===Item Pool===\n{{Signal Search Pool\n|agent_S_F    = Kafka\n|agent_A_F    = \n|agent_S      = Alexandrina Sebastiane;Grace Howard;Koleda Belobog;Nekomiya Mana;Soldier 11;Von Lycaon;Caesar King;Zhu Yuan;Tsukishiro Yanagi\n|agent_A      = Anby Demara;Anton Ivanov;Ben Bigger;Billy Kid;Corin Wickes;Komano Manato;Luciana de Montefio;Nicole Demara;Pan Yinhu;Piper Wheel;Pulchra Fellini;Seth Lowell;Soukaku <!--Do not leave rate-up A-Rank Agents in the item pool; be sure to remove them-->\n|w-engine_A   = Bashful Demon; Big Cylinder; Box Cutter; Bunny Band; Catty Luck; Demara Battery Mark II; Drill Rig - Red Axis; Grill O'Wisp; Housekeeper; Kaboom the Cannon; Original Transmorpher; Peacekeeper - Specialized; Precious Fossilized Core; Puzzle Sphere; Rainforest Gourmet; Roaring Ride; Slice of Time; Starlight Engine Replica; Starlight Engine; Steam Oven; Street Superstar; The Vault; Tremor Trigram Vessel; Weeping Gemini\n|w-engine_B   = (Identity) Base;(Identity) Inflection;(Lunar) Decrescent;(Lunar) Noviluna;(Lunar) Pleniluna;(Lunar) Semiluna;(Magnetic Storm) Alpha;(Magnetic Storm) Bravo;(Magnetic Storm) Charlie;(Reverb) Mark I;(Reverb) Mark II;(Reverb) Mark III;(Vortex) Arrow;(Vortex) Hatchet;(Vortex) Revolver;(Cinder) Cobalt\n}}\n\n==Change History==\n{{Change History|3.4}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 61978,
+    "ns": 0,
+    "title": "Sworn to Noble Courage/2027-01-01",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Sworn to Noble Courage 2027-01-01\n|image             = Sworn to Noble Courage 2027-01-01.png\n|type              = Exclusive Channel\n|duration          = event\n|time_known        = yes\n|time_start        = 2027-01-01 12:00:00\n|time_end          = 2027-01-12 14:59:59\n|preceding         = \n|preceding2        = \n|alongside         = Final Act's Nocturne/2027-01-01\n|alongside2        = Requiem Araneae/2027-01-01\n|alongside3        = Practiced Perfection/2027-01-01\n|succeeding        = \n|succeeding2       = \n|link              = <!--https://www.hoyolab.com/article/-->\n}}\n{{Lead/Signal Search|Sworn to Noble Courage/2027-01-01}}\n\n==Signal Search Details==\n===Duration===\n* 2027/01/01 12:00 (server time) &ndash; 2027/01/12 14:59 (server time)\n\n===Summary===\n* During this event Signal Search, the limited S-Rank Agent {{Intro/Agent/Full|Alice Thymefield}} <!--and default A-Rank Agents {{Intro/Agent/Full|{{subst:#var:agent2}}}} & {{Intro/Agent/Full|{{subst:#var:agent3}}}}--> will have a significantly boosted reception rate!\n* For information about rates, see [[Signal Search]]es.\n\n===Item Pool===\n{{Signal Search Pool\n|agent_S_F    = Alice Thymefield\n|agent_A_F    = \n|agent_S      = Alexandrina Sebastiane;Grace Howard;Koleda Belobog;Nekomiya Mana;Soldier 11;Von Lycaon;Caesar King;Zhu Yuan;Tsukishiro Yanagi\n|agent_A      = Anby Demara;Anton Ivanov;Ben Bigger;Billy Kid;Corin Wickes;Komano Manato;Luciana de Montefio;Nicole Demara;Pan Yinhu;Piper Wheel;Pulchra Fellini;Seth Lowell;Soukaku <!--Do not leave rate-up A-Rank Agents in the item pool; be sure to remove them-->\n|w-engine_A   = Bashful Demon; Big Cylinder; Box Cutter; Bunny Band; Catty Luck; Demara Battery Mark II; Drill Rig - Red Axis; Grill O'Wisp; Housekeeper; Kaboom the Cannon; Original Transmorpher; Peacekeeper - Specialized; Precious Fossilized Core; Puzzle Sphere; Rainforest Gourmet; Roaring Ride; Slice of Time; Starlight Engine Replica; Starlight Engine; Steam Oven; Street Superstar; The Vault; Tremor Trigram Vessel; Weeping Gemini\n|w-engine_B   = (Identity) Base;(Identity) Inflection;(Lunar) Decrescent;(Lunar) Noviluna;(Lunar) Pleniluna;(Lunar) Semiluna;(Magnetic Storm) Alpha;(Magnetic Storm) Bravo;(Magnetic Storm) Charlie;(Reverb) Mark I;(Reverb) Mark II;(Reverb) Mark III;(Vortex) Arrow;(Vortex) Hatchet;(Vortex) Revolver;(Cinder) Cobalt\n}}\n\n==Change History==\n{{Change History|3.4}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 61979,
+    "ns": 0,
+    "title": "Dragonfire Mirage/2026-12-02",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Dragonfire Mirage 2026-12-02\n|image             = Dragonfire Mirage 2026-12-02.png\n|type              = W-Engine Channel\n|duration          = event\n|time_known        = yes\n|time_start        = 2026-12-02 11:00:00\n|time_start_offset = GMT+8\n|time_end          = 2027-01-12 14:59:59\n|preceding         = Incarcerating Grip/2026-11-11\n|preceding2        = Chief Sidekick/2026-11-11\n|alongside         = Burning Night Into Day/2026-12-02\n|alongside2        = Radiant Timbre/2026-12-02\n|alongside3        = Iridescent Starsong/2026-12-02\n|succeeding        = \n|succeeding2       = \n|link              = https://www.hoyolab.com/article/47607045\n}}\n{{Lead/Signal Search|Dragonfire Mirage/2026-12-02}}\n\n==Signal Search Details==\n===Duration===\n* 2026/12/02 11:00 (UTC+8) &ndash; 2027/01/12 14:59 (server time)\n\n===Summary===\n* During this event Signal Search, the limited S-Rank W-Engine {{Intro/W-Engine/Full|Dragonfire Mirage}} <!--and default A-Rank W-Engines {{Intro/W-Engine/Full|{{subst:#var:wengine2}}}} & {{Intro/W-Engine/Full|{{subst:#var:wengine3}}}}--> will have a significantly boosted reception rate!\n* For information about rates, see [[Signal Search]]es.\n\n===Item Pool===\n{{Signal Search Pool\n|w-engine_S_F = Dragonfire Mirage\n|w-engine_A_F = \n|agent_A      = Anby Demara;Anton Ivanov;Ben Bigger;Billy Kid;Corin Wickes;Komano Manato;Luciana de Montefio;Nicole Demara;Pan Yinhu;Piper Wheel;Pulchra Fellini;Seth Lowell;Soukaku\n|w-engine_S   = Fusion Compiler;Hellfire Gears;Steel Cushion;The Brimstone;The Restrained;Weeping Cradle;Tusks of Fury;Riot Suppressor Mark VI;Timeweaver\n|w-engine_A   = Bashful Demon; Big Cylinder; Box Cutter; Bunny Band; Catty Luck; Demara Battery Mark II; Drill Rig - Red Axis; Grill O'Wisp; Housekeeper; Kaboom the Cannon; Original Transmorpher; Peacekeeper - Specialized; Precious Fossilized Core; Puzzle Sphere; Rainforest Gourmet; Roaring Ride; Slice of Time; Starlight Engine Replica; Starlight Engine; Steam Oven; Street Superstar; The Vault; Tremor Trigram Vessel; Weeping Gemini <!--Do not leave rate-up A-Rank W-Engines in the item pool; be sure to remove them-->\n|w-engine_B   = (Identity) Base;(Identity) Inflection;(Lunar) Decrescent;(Lunar) Noviluna;(Lunar) Pleniluna;(Lunar) Semiluna;(Magnetic Storm) Alpha;(Magnetic Storm) Bravo;(Magnetic Storm) Charlie;(Reverb) Mark I;(Reverb) Mark II;(Reverb) Mark III;(Vortex) Arrow;(Vortex) Hatchet;(Vortex) Revolver;(Cinder) Cobalt\n}}\n\n==Change History==\n{{Change History|3.4}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 61980,
+    "ns": 0,
+    "title": "Iridescent Starsong/2026-12-02",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Iridescent Starsong 2026-12-02\n|image             = Iridescent Starsong 2026-12-02.png\n|type              = W-Engine Channel\n|duration          = event\n|time_known        = yes\n|time_start        = 2026-12-02 11:00:00\n|time_start_offset = GMT+8\n|time_end          = 2027-01-12 14:59:59\n|preceding         = Incarcerating Grip/2026-11-11\n|preceding2        = Chief Sidekick/2026-11-11\n|alongside         = Burning Night Into Day/2026-12-02\n|alongside2        = Radiant Timbre/2026-12-02\n|alongside3        = Dragonfire Mirage/2026-12-02\n|succeeding        = \n|succeeding2       = \n|link              = https://www.hoyolab.com/article/47607045\n}}\n{{Lead/Signal Search|Iridescent Starsong/2026-12-02}}\n\n==Signal Search Details==\n===Duration===\n* 2026/12/02 11:00 (UTC+8) &ndash; 2027/01/12 14:59 (server time)\n\n===Summary===\n* During this event Signal Search, the limited S-Rank W-Engine {{Intro/W-Engine/Full|Iridescent Starsong}} <!--and default A-Rank W-Engines {{Intro/W-Engine/Full|{{subst:#var:wengine2}}}} & {{Intro/W-Engine/Full|{{subst:#var:wengine3}}}}--> will have a significantly boosted reception rate!\n* For information about rates, see [[Signal Search]]es.\n\n===Item Pool===\n{{Signal Search Pool\n|w-engine_S_F = Iridescent Starsong\n|w-engine_A_F = \n|agent_A      = Anby Demara;Anton Ivanov;Ben Bigger;Billy Kid;Corin Wickes;Komano Manato;Luciana de Montefio;Nicole Demara;Pan Yinhu;Piper Wheel;Pulchra Fellini;Seth Lowell;Soukaku\n|w-engine_S   = Fusion Compiler;Hellfire Gears;Steel Cushion;The Brimstone;The Restrained;Weeping Cradle;Tusks of Fury;Riot Suppressor Mark VI;Timeweaver\n|w-engine_A   = Bashful Demon; Big Cylinder; Box Cutter; Bunny Band; Catty Luck; Demara Battery Mark II; Drill Rig - Red Axis; Grill O'Wisp; Housekeeper; Kaboom the Cannon; Original Transmorpher; Peacekeeper - Specialized; Precious Fossilized Core; Puzzle Sphere; Rainforest Gourmet; Roaring Ride; Slice of Time; Starlight Engine Replica; Starlight Engine; Steam Oven; Street Superstar; The Vault; Tremor Trigram Vessel; Weeping Gemini <!--Do not leave rate-up A-Rank W-Engines in the item pool; be sure to remove them-->\n|w-engine_B   = (Identity) Base;(Identity) Inflection;(Lunar) Decrescent;(Lunar) Noviluna;(Lunar) Pleniluna;(Lunar) Semiluna;(Magnetic Storm) Alpha;(Magnetic Storm) Bravo;(Magnetic Storm) Charlie;(Reverb) Mark I;(Reverb) Mark II;(Reverb) Mark III;(Vortex) Arrow;(Vortex) Hatchet;(Vortex) Revolver;(Cinder) Cobalt\n}}\n\n==Change History==\n{{Change History|3.4}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 61983,
+    "ns": 0,
+    "title": "Requiem Araneae/2027-01-01",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Requiem Araneae 2027-01-01\n|image             = Requiem Araneae 2027-01-01.png\n|type              = W-Engine Channel\n|duration          = event\n|time_known        = yes\n|time_start        = 2027-01-01 12:00:00\n|time_end          = 2027-01-21 14:59:59\n|preceding         = \n|preceding2        = \n|alongside         = Final Act's Nocturne/2027-01-01\n|alongside2        = Sworn to Noble Courage/2027-01-01\n|alongside3        = Practiced Perfection/2027-01-01\n|succeeding        = \n|succeeding2       = \n|link              = <!--https://www.hoyolab.com/article/-->\n}}\n{{Lead/Signal Search|Requiem Araneae/2027-01-01}}\n\n==Signal Search Details==\n===Duration===\n* 2027/01/01 12:00 (server time) &ndash; 2027/01/21 14:59 (server time)\n\n===Summary===\n* During this event Signal Search, the limited S-Rank W-Engine {{Intro/W-Engine/Full|Requiem Araneae}} <!--and default A-Rank W-Engines {{Intro/W-Engine/Full|{{subst:#var:wengine2}}}} & {{Intro/W-Engine/Full|{{subst:#var:wengine3}}}}--> will have a significantly boosted reception rate!\n* For information about rates, see [[Signal Search]]es.\n\n===Item Pool===\n{{Signal Search Pool\n|w-engine_S_F = Requiem Araneae\n|w-engine_A_F = \n|agent_A      = Anby Demara;Anton Ivanov;Ben Bigger;Billy Kid;Corin Wickes;Komano Manato;Luciana de Montefio;Nicole Demara;Pan Yinhu;Piper Wheel;Pulchra Fellini;Seth Lowell;Soukaku\n|w-engine_S   = Fusion Compiler;Hellfire Gears;Steel Cushion;The Brimstone;The Restrained;Weeping Cradle;Tusks of Fury;Riot Suppressor Mark VI;Timeweaver\n|w-engine_A   = Bashful Demon; Big Cylinder; Box Cutter; Bunny Band; Catty Luck; Demara Battery Mark II; Drill Rig - Red Axis; Grill O'Wisp; Housekeeper; Kaboom the Cannon; Original Transmorpher; Peacekeeper - Specialized; Precious Fossilized Core; Puzzle Sphere; Rainforest Gourmet; Roaring Ride; Slice of Time; Starlight Engine Replica; Starlight Engine; Steam Oven; Street Superstar; The Vault; Tremor Trigram Vessel; Weeping Gemini <!--Do not leave rate-up A-Rank W-Engines in the item pool; be sure to remove them-->\n|w-engine_B   = (Identity) Base;(Identity) Inflection;(Lunar) Decrescent;(Lunar) Noviluna;(Lunar) Pleniluna;(Lunar) Semiluna;(Magnetic Storm) Alpha;(Magnetic Storm) Bravo;(Magnetic Storm) Charlie;(Reverb) Mark I;(Reverb) Mark II;(Reverb) Mark III;(Vortex) Arrow;(Vortex) Hatchet;(Vortex) Revolver;(Cinder) Cobalt\n}}\n\n==Change History==\n{{Change History|3.4}}"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "pageid": 61984,
+    "ns": 0,
+    "title": "Practiced Perfection/2027-01-01",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Signal Search Infobox\n|name              = Practiced Perfection 2027-01-01\n|image             = Practiced Perfection 2027-01-01.png\n|type              = W-Engine Channel\n|duration          = event\n|time_known        = yes\n|time_start        = 2027-01-01 12:00:00\n|time_end          = 2027-01-12 14:59:59\n|preceding         = \n|preceding2        = \n|alongside         = Final Act's Nocturne/2027-01-01\n|alongside2        = Sworn to Noble Courage/2027-01-01\n|alongside3        = Requiem Araneae/2027-01-01\n|succeeding        = \n|succeeding2       = \n|link              = <!--https://www.hoyolab.com/article/-->\n}}\n{{Lead/Signal Search|Practiced Perfection/2027-01-01}}\n\n==Signal Search Details==\n===Duration===\n* 2027/01/01 12:00 (server time) &ndash; 2027/01/12 14:59 (server time)\n\n===Summary===\n* During this event Signal Search, the limited S-Rank W-Engine {{Intro/W-Engine/Full|Practiced Perfection}} <!--and default A-Rank W-Engines {{Intro/W-Engine/Full|{{subst:#var:wengine2}}}} & {{Intro/W-Engine/Full|{{subst:#var:wengine3}}}}--> will have a significantly boosted reception rate!\n* For information about rates, see [[Signal Search]]es.\n\n===Item Pool===\n{{Signal Search Pool\n|w-engine_S_F = Practiced Perfection\n|w-engine_A_F = \n|agent_A      = Anby Demara;Anton Ivanov;Ben Bigger;Billy Kid;Corin Wickes;Komano Manato;Luciana de Montefio;Nicole Demara;Pan Yinhu;Piper Wheel;Pulchra Fellini;Seth Lowell;Soukaku\n|w-engine_S   = Fusion Compiler;Hellfire Gears;Steel Cushion;The Brimstone;The Restrained;Weeping Cradle;Tusks of Fury;Riot Suppressor Mark VI;Timeweaver\n|w-engine_A   = Bashful Demon; Big Cylinder; Box Cutter; Bunny Band; Catty Luck; Demara Battery Mark II; Drill Rig - Red Axis; Grill O'Wisp; Housekeeper; Kaboom the Cannon; Original Transmorpher; Peacekeeper - Specialized; Precious Fossilized Core; Puzzle Sphere; Rainforest Gourmet; Roaring Ride; Slice of Time; Starlight Engine Replica; Starlight Engine; Steam Oven; Street Superstar; The Vault; Tremor Trigram Vessel; Weeping Gemini <!--Do not leave rate-up A-Rank W-Engines in the item pool; be sure to remove them-->\n|w-engine_B   = (Identity) Base;(Identity) Inflection;(Lunar) Decrescent;(Lunar) Noviluna;(Lunar) Pleniluna;(Lunar) Semiluna;(Magnetic Storm) Alpha;(Magnetic Storm) Bravo;(Magnetic Storm) Charlie;(Reverb) Mark I;(Reverb) Mark II;(Reverb) Mark III;(Vortex) Arrow;(Vortex) Hatchet;(Vortex) Revolver;(Cinder) Cobalt\n}}\n\n==Change History==\n{{Change History|3.4}}"
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

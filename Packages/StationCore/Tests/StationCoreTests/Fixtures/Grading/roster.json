@@ -1,0 +1,327 @@
+[
+ {
+  "id": 1011,
+  "specialty": "Stun",
+  "attribute": "Electric"
+ },
+ {
+  "id": 1021,
+  "specialty": "Attack",
+  "attribute": "Physical"
+ },
+ {
+  "id": 1031,
+  "specialty": "Support",
+  "attribute": "Ether"
+ },
+ {
+  "id": 1041,
+  "specialty": "Attack",
+  "attribute": "Fire"
+ },
+ {
+  "id": 1051,
+  "specialty": "Rupture",
+  "attribute": "Ice"
+ },
+ {
+  "id": 1061,
+  "specialty": "Attack",
+  "attribute": "Physical"
+ },
+ {
+  "id": 1071,
+  "specialty": "Defense",
+  "attribute": "Physical"
+ },
+ {
+  "id": 1081,
+  "specialty": "Attack",
+  "attribute": "Physical"
+ },
+ {
+  "id": 1091,
+  "specialty": "Anomaly",
+  "attribute": "Ice"
+ },
+ {
+  "id": 1101,
+  "specialty": "Stun",
+  "attribute": "Fire"
+ },
+ {
+  "id": 1111,
+  "specialty": "Attack",
+  "attribute": "Electric"
+ },
+ {
+  "id": 1121,
+  "specialty": "Defense",
+  "attribute": "Fire"
+ },
+ {
+  "id": 1131,
+  "specialty": "Support",
+  "attribute": "Ice"
+ },
+ {
+  "id": 1141,
+  "specialty": "Stun",
+  "attribute": "Ice"
+ },
+ {
+  "id": 1151,
+  "specialty": "Support",
+  "attribute": "Fire"
+ },
+ {
+  "id": 1161,
+  "specialty": "Stun",
+  "attribute": "Fire"
+ },
+ {
+  "id": 1171,
+  "specialty": "Anomaly",
+  "attribute": "Fire"
+ },
+ {
+  "id": 1181,
+  "specialty": "Anomaly",
+  "attribute": "Electric"
+ },
+ {
+  "id": 1191,
+  "specialty": "Attack",
+  "attribute": "Ice"
+ },
+ {
+  "id": 1201,
+  "specialty": "Attack",
+  "attribute": "Electric"
+ },
+ {
+  "id": 1211,
+  "specialty": "Support",
+  "attribute": "Electric"
+ },
+ {
+  "id": 1221,
+  "specialty": "Anomaly",
+  "attribute": "Electric"
+ },
+ {
+  "id": 1241,
+  "specialty": "Attack",
+  "attribute": "Ether"
+ },
+ {
+  "id": 1251,
+  "specialty": "Stun",
+  "attribute": "Electric"
+ },
+ {
+  "id": 1261,
+  "specialty": "Anomaly",
+  "attribute": "Physical"
+ },
+ {
+  "id": 1271,
+  "specialty": "Defense",
+  "attribute": "Electric"
+ },
+ {
+  "id": 1281,
+  "specialty": "Anomaly",
+  "attribute": "Physical"
+ },
+ {
+  "id": 1291,
+  "specialty": "Attack",
+  "attribute": "Ice"
+ },
+ {
+  "id": 1301,
+  "specialty": "Attack",
+  "attribute": "Fire"
+ },
+ {
+  "id": 1311,
+  "specialty": "Support",
+  "attribute": "Ether"
+ },
+ {
+  "id": 1321,
+  "specialty": "Attack",
+  "attribute": "Fire"
+ },
+ {
+  "id": 1331,
+  "specialty": "Anomaly",
+  "attribute": "Ether"
+ },
+ {
+  "id": 1341,
+  "specialty": "Defense",
+  "attribute": "Ice"
+ },
+ {
+  "id": 1351,
+  "specialty": "Stun",
+  "attribute": "Physical"
+ },
+ {
+  "id": 1361,
+  "specialty": "Stun",
+  "attribute": "Electric"
+ },
+ {
+  "id": 1371,
+  "specialty": "Rupture",
+  "attribute": "Ether"
+ },
+ {
+  "id": 1381,
+  "specialty": "Attack",
+  "attribute": "Electric"
+ },
+ {
+  "id": 1391,
+  "specialty": "Stun",
+  "attribute": "Fire"
+ },
+ {
+  "id": 1401,
+  "specialty": "Anomaly",
+  "attribute": "Physical"
+ },
+ {
+  "id": 1411,
+  "specialty": "Support",
+  "attribute": "Physical"
+ },
+ {
+  "id": 1421,
+  "specialty": "Defense",
+  "attribute": "Physical"
+ },
+ {
+  "id": 1431,
+  "specialty": "Attack",
+  "attribute": "Physical"
+ },
+ {
+  "id": 1441,
+  "specialty": "Rupture",
+  "attribute": "Fire"
+ },
+ {
+  "id": 1451,
+  "specialty": "Support",
+  "attribute": "Ether"
+ },
+ {
+  "id": 1461,
+  "specialty": "Attack",
+  "attribute": "Electric"
+ },
+ {
+  "id": 1471,
+  "specialty": "Rupture",
+  "attribute": "Fire"
+ },
+ {
+  "id": 1481,
+  "specialty": "Stun",
+  "attribute": "Physical"
+ },
+ {
+  "id": 1491,
+  "specialty": "Support",
+  "attribute": "Physical"
+ },
+ {
+  "id": 1501,
+  "specialty": "Anomaly",
+  "attribute": "Ether"
+ },
+ {
+  "id": 1511,
+  "specialty": "Stun",
+  "attribute": "Ether"
+ },
+ {
+  "id": 1521,
+  "specialty": "Attack",
+  "attribute": "Electric"
+ },
+ {
+  "id": 1531,
+  "specialty": "Rupture",
+  "attribute": "Physical"
+ },
+ {
+  "id": 1541,
+  "specialty": "Anomaly",
+  "attribute": "Ice"
+ },
+ {
+  "id": 1551,
+  "specialty": "Attack",
+  "attribute": "Ether"
+ },
+ {
+  "id": 1561,
+  "specialty": "Anomaly",
+  "attribute": "Wind"
+ },
+ {
+  "id": 1571,
+  "specialty": "Stun",
+  "attribute": "Fire"
+ },
+ {
+  "id": 1581,
+  "specialty": "Anomaly",
+  "attribute": "Lumen"
+ },
+ {
+  "id": 1591,
+  "specialty": "Attack",
+  "attribute": "Ice"
+ },
+ {
+  "id": 1601,
+  "specialty": "Armorer",
+  "attribute": "Fire"
+ },
+ {
+  "id": 1611,
+  "specialty": "Armorer",
+  "attribute": "Electric"
+ },
+ {
+  "id": 1621,
+  "specialty": "Stun",
+  "attribute": "Wind"
+ },
+ {
+  "id": 1631,
+  "specialty": "Attack",
+  "attribute": "Wind"
+ },
+ {
+  "id": 1641,
+  "specialty": "Anomaly",
+  "attribute": "Fire"
+ },
+ {
+  "id": 1651,
+  "specialty": "Anomaly",
+  "attribute": "Electric"
+ },
+ {
+  "id": 1661,
+  "specialty": "Defense",
+  "attribute": "Ether"
+ }
+]

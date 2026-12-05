@@ -1,0 +1,99 @@
+{
+ "retcode": 0,
+ "message": "OK",
+ "data": {
+  "zone_id": 1023,
+  "start_time": {
+   "year": 2026,
+   "month": 11,
+   "day": 21,
+   "hour": 4,
+   "minute": 0,
+   "second": 0
+  },
+  "end_time": {
+   "year": 2026,
+   "month": 12,
+   "day": 5,
+   "hour": 4,
+   "minute": 0,
+   "second": 0
+  },
+  "list": [
+   {
+    "score": 1840,
+    "star": 0,
+    "total_star": 3,
+    "challenge_time": {
+     "year": 2026,
+     "month": 12,
+     "day": 3,
+     "hour": 22,
+     "minute": 30,
+     "second": 0
+    },
+    "boss": [
+     {
+      "icon": "https://art.stationpublic.invalid/boss/pompey-icon.png",
+      "name": "Corrupted Overlord Pompey",
+      "bg_icon": "https://art.stationpublic.invalid/boss/pompey.png",
+      "race_icon": ""
+     }
+    ],
+    "buffer": [
+     {
+      "icon": "https://art.stationpublic.invalid/buff/stun.png",
+      "desc": "Stunned enemies take 25% more damage.",
+      "name": "Stun"
+     }
+    ],
+    "avatar_list": [
+     {
+      "id": 1371,
+      "level": 60,
+      "element_type": 205,
+      "avatar_profession": 6,
+      "rarity": "S",
+      "rank": 0,
+      "role_square_url": "https://art.stationpublic.invalid/role/1371.png",
+      "sub_element_type": 0
+     },
+     {
+      "id": 1391,
+      "level": 60,
+      "element_type": 201,
+      "avatar_profession": 2,
+      "rarity": "S",
+      "rank": 0,
+      "role_square_url": "https://art.stationpublic.invalid/role/1391.png",
+      "sub_element_type": 0
+     },
+     {
+      "id": 1411,
+      "level": 60,
+      "element_type": 200,
+      "avatar_profession": 4,
+      "rarity": "S",
+      "rank": 0,
+      "role_square_url": "https://art.stationpublic.invalid/role/1411.png",
+      "sub_element_type": 0
+     }
+    ],
+    "buddy": {
+     "id": 53005,
+     "rarity": "A",
+     "level": 60,
+     "bangboo_rectangle_url": "https://art.stationpublic.invalid/bangboo/53005.png"
+    }
+   }
+  ],
+  "has_data": true,
+  "nick_name": "Proxy",
+  "avatar_icon": "",
+  "total_score": 1840,
+  "total_star": 0,
+  "rank_percent": 0,
+  "total_max_score": 0,
+  "room_max_score": 0
+ }
+}

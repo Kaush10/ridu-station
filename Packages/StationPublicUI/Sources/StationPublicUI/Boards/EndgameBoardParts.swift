@@ -1,0 +1,300 @@
+import Foundation
+import StationCore
+
+public struct EndgameArchiveRow: Hashable, Identifiable, Sendable {
+    public enum Mark: Hashable, Sendable {
+        case rating(ShiyuCycle.Rating)
+        case frontier(Int)
+        case stars(Int)
+    }
+
+    public let ref: EndgameCycleRef
+    public let opens: Date
+    public let closes: Date
+    public let score: Int?
+    public let mark: Mark
+    public let isOpen: Bool
+    public let isBest: Bool
+    public let availability: EndgameArchive.Availability
+    public let firstReadAt: Date
+
+    public var id: EndgameCycleRef { ref }
+}
+
+struct EndgameArchiveRows {
+    let shiyu: [EndgameArchiveRow]
+    let assault: [EndgameArchiveRow]
+    let assaultCycles: [AssaultCycle]
+    let shiyuCycles: [ShiyuCycle]
+
+    init(_ inputs: PublicInputs) {
+        let shiyuListed = inputs.uid.map { inputs.archive.endgame.shiyuCycles(of: $0) } ?? []
+        let assaultListed = inputs.uid.map { inputs.archive.endgame.assaultCycles(of: $0) } ?? []
+        let now = inputs.now
+        shiyuCycles = shiyuListed.map(\.cycle)
+        assaultCycles = assaultListed.map(\.cycle)
+
+        let shiyuScores = shiyuListed.map { listed -> Int? in
+            if case .cleared(_, _, let score) = listed.cycle.outcome { score } else { nil }
+        }
+        let shiyuBest = Self.best(shiyuScores)
+        shiyu = shiyuListed.enumerated().map { index, listed in
+            let cycle = listed.cycle
+            let mark: EndgameArchiveRow.Mark = if case .cleared(let rating, _, _) = cycle.outcome {
+                .rating(rating)
+            } else {
+                .frontier(cycle.outcome.frontier)
+            }
+            return EndgameArchiveRow(ref: EndgameCycleRef(.shiyu, cycle.id), opens: cycle.opens, closes: cycle.closes,
+                                     score: shiyuScores[index], mark: mark,
+                                     isOpen: cycle.opens <= now && now < cycle.closes, isBest: index == shiyuBest,
+                                     availability: listed.availability, firstReadAt: listed.firstReadAt)
+        }
+        let assaultScores = assaultListed.map { $0.cycle.runs.isEmpty && $0.cycle.score == 0 ? nil : $0.cycle.score }
+        let assaultBest = Self.best(assaultScores)
+        assault = assaultListed.enumerated().map { index, listed in
+            let cycle = listed.cycle
+            return EndgameArchiveRow(ref: EndgameCycleRef(.assault, cycle.id), opens: cycle.opens, closes: cycle.closes,
+                                     score: assaultScores[index], mark: .stars(cycle.stars),
+                                     isOpen: cycle.opens <= now && now < cycle.closes, isBest: index == assaultBest,
+                                     availability: listed.availability, firstReadAt: listed.firstReadAt)
+        }
+    }
+
+    func rows(_ mode: EndgameMode) -> [EndgameArchiveRow] {
+        switch mode {
+        case .shiyu: shiyu
+        case .assault: assault
+        }
+    }
+
+    func row(_ ref: EndgameCycleRef) -> EndgameArchiveRow? {
+        rows(ref.mode).first { $0.ref == ref }
+    }
+
+    func shiyuCycle(_ id: Int) -> ShiyuCycle? { shiyuCycles.first { $0.id == id } }
+
+    func assaultCycle(_ id: Int) -> AssaultCycle? { assaultCycles.first { $0.id == id } }
+
+    func previous(sameModeAs row: EndgameArchiveRow) -> EndgameArchiveRow? {
+        rows(row.ref.mode).first { $0.opens < row.opens }
+    }
+
+    var teams: [EndgameTeam] {
+        assaultCycles.flatMap { $0.runs.compactMap(\.team) }
+            + shiyuCycles.flatMap { $0.frontiers.flatMap { $0.nodes.map(\.team) } }
+    }
+
+    private static func best(_ scores: [Int?]) -> Int? {
+        scores.indices.filter { scores[$0] != nil }.max { scores[$0]! < scores[$1]! || (scores[$0]! == scores[$1]! && $0 < $1) }
+    }
+}
+
+public struct EndgameFace: Hashable, Identifiable, Sendable {
+    public let id: Int
+    public let name: String
+    public let rarity: Rarity?
+    public let attribute: Attribute?
+    public let art: URL?
+}
+
+public struct EndgameLineup: Hashable, Sendable {
+    public let agents: [EndgameFace]
+    public let bangboo: EndgameFace?
+    public let agentIDs: Set<AgentID>
+
+    public var names: String { agents.map(\.name).joined(separator: " · ") }
+}
+
+public struct EndgameDelta: Hashable, Sendable {
+    public let amount: Int
+    /// When the cycle it compares against opened.
+    public let since: Date
+}
+
+public struct EndgameRun: Hashable, Sendable {
+    public let stars: Int
+    public let score: Int
+    public let lineup: EndgameLineup?
+    public let delta: EndgameDelta?
+}
+
+public struct EndgameBossCard: Hashable, Identifiable, Sendable {
+    public let name: String
+    public let shortName: String
+    public let weaknesses: [Attribute]
+    public let buffs: [AssaultCycle.Buff]
+    public let art: URL?
+    public let run: EndgameRun?
+    /// Teams kept on this phone that carry an agent of a weakness the catalog names; nil when no weakness is known.
+    public let fits: Int?
+
+    public var id: String { name }
+}
+
+struct EndgameLineups {
+    let catalog: PublicCatalog
+    let roster: [HoYoLABAgentSummary]
+
+    init(_ inputs: PublicInputs) {
+        catalog = inputs.catalog
+        roster = inputs.roster?.agents?.value ?? []
+    }
+
+    func face(_ agent: EndgameAgent) -> EndgameFace {
+        let known = catalog.agent(agent.id)
+        return EndgameFace(id: agent.id.rawValue, name: name(of: agent.id), rarity: agent.rarity ?? known?.rarity,
+                           attribute: agent.attribute ?? known?.attribute, art: agent.icon)
+    }
+
+    func face(_ agent: HoYoLABAgentSummary) -> EndgameFace {
+        EndgameFace(id: agent.id.rawValue, name: name(of: agent.id), rarity: agent.rarity, attribute: agent.attribute,
+                    art: nil)
+    }
+
+    func name(of id: AgentID) -> String {
+        catalog.agent(id)?.name ?? roster.first { $0.id == id }?.name ?? "Agent \(id.rawValue)"
+    }
+
+    func lineup(_ team: EndgameTeam) -> EndgameLineup {
+        let bangboo = team.bangboo.map { bangboo in
+            EndgameFace(id: bangboo.id, name: catalog.bangboos.first { $0.id == bangboo.id }?.name ?? "Bangboo",
+                        rarity: bangboo.rarity, attribute: nil, art: bangboo.icon)
+        }
+        return EndgameLineup(agents: team.agents.map(face), bangboo: bangboo, agentIDs: team.agentIDs)
+    }
+
+    func bosses(of cycle: AssaultCycle, archive: EndgameArchiveRows) -> [EndgameBossCard] {
+        let ran = cycle.runs.map { run(run: $0, in: cycle, archive: archive) }
+        let fought = Set(cycle.runs.map(\.boss))
+        let waiting = (catalog.endgame.assaultLineup(opening: cycle.opens)?.bosses ?? [])
+            .filter { !fought.contains($0) }
+            .map { boss($0, archive: archive) }
+        return ran + waiting
+    }
+
+    func boss(_ name: String, archive: EndgameArchiveRows?) -> EndgameBossCard {
+        let known = catalog.endgame.boss(named: name)
+        return EndgameBossCard(name: name, shortName: known?.shortName ?? name, weaknesses: known?.weaknesses ?? [],
+                               buffs: [], art: archive.flatMap { art(of: name, in: $0.assaultCycles) },
+                               run: nil, fits: archive.flatMap { fits(known, teams: $0.teams) })
+    }
+
+    private func run(run: AssaultCycle.Run, in cycle: AssaultCycle, archive: EndgameArchiveRows) -> EndgameBossCard {
+        let known = catalog.endgame.boss(named: run.boss)
+        let earlier = archive.assaultCycles.lazy
+            .filter { $0.opens < cycle.opens }
+            .compactMap { older in older.runs.first { $0.boss == run.boss }.map { (older.opens, $0.score) } }
+            .first
+        return EndgameBossCard(
+            name: run.boss, shortName: known?.shortName ?? run.boss, weaknesses: known?.weaknesses ?? [],
+            buffs: run.buffs, art: run.bossArt ?? run.bossIcon ?? art(of: run.boss, in: archive.assaultCycles),
+            run: EndgameRun(stars: run.stars, score: run.score, lineup: run.team.map(lineup),
+                            delta: earlier.map { EndgameDelta(amount: run.score - $0.1, since: $0.0) }),
+            fits: nil)
+    }
+
+    private func art(of boss: String, in cycles: [AssaultCycle]) -> URL? {
+        cycles.lazy.compactMap { $0.runs.first { $0.boss == boss }.flatMap { $0.bossArt ?? $0.bossIcon } }.first
+    }
+
+    private func fits(_ boss: CatalogEndgame.Boss?, teams: [EndgameTeam]) -> Int? {
+        guard let boss, !boss.weaknesses.isEmpty else { return nil }
+        let fitting = teams.filter { team in team.agents.contains { $0.attribute.map(boss.weaknesses.contains) ?? false } }
+        return Set(fitting.map(\.agentIDs)).count
+    }
+}
+
+public struct EndgameResetTrack: Hashable, Sendable {
+    public enum Kind: CaseIterable, Hashable, Sendable {
+        case assaultCloses, assaultOpens, shiyuResets
+    }
+
+    public struct Pin: Hashable, Sendable {
+        public let kind: Kind
+        public let fraction: Double
+        public let day: Int
+    }
+
+    public static let dayCount = 8
+
+    /// Each day's midnight, today first.
+    public let days: [Date]
+    public let elapsed: Double
+    public let pins: [Pin]
+
+    init(now: Date, timeZone: TimeZone, shiyu: EndgameBoard.ShiyuPanel, assault: EndgameBoard.AssaultPanel,
+         nextAssault: Date?) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let start = calendar.startOfDay(for: now)
+        days = (0..<Self.dayCount).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
+        let span = TimeInterval(Self.dayCount * 86_400)
+        elapsed = now.timeIntervalSince(start) / span
+        var marks: [(Kind, Date)] = []
+        switch assault {
+        case .live(let live): marks.append((.assaultCloses, live.cycle.closes))
+        case .unlinked(_, let closes, _): marks.append((.assaultCloses, closes))
+        case .tallying, .unknown: break
+        }
+        if let nextAssault { marks.append((.assaultOpens, nextAssault)) }
+        switch shiyu {
+        case .live(let live): marks.append((.shiyuResets, live.cycle.closes))
+        case .resets(_, let closes): marks.append((.shiyuResets, closes))
+        case .unknown: break
+        }
+        pins = marks.compactMap { kind, date in
+            let fraction = date.timeIntervalSince(start) / span
+            guard fraction >= 0, fraction < 1 else { return nil }
+            return Pin(kind: kind, fraction: fraction, day: Int(fraction * Double(Self.dayCount)))
+        }
+    }
+}
+
+public struct EndgameSeason: Hashable, Sendable {
+    public static let chartMinimum = 3
+
+    /// Both modes, newest first.
+    public let rows: [EndgameArchiveRow]
+    /// Scored cycles, oldest first.
+    public let shiyuPoints: [EndgameArchiveRow]
+    public let assaultPoints: [EndgameArchiveRow]
+    public let shiyuBars: [EndgameArchiveRow]
+    public let assaultBars: [EndgameArchiveRow]
+    /// When this phone first read any cycle.
+    public let since: Date?
+    /// The first cycle HoYoLAB still serves; everything older lives only on this phone.
+    public let hoyolabFrom: Date?
+
+    init(_ archive: EndgameArchiveRows) {
+        rows = (archive.shiyu + archive.assault).sorted { ($0.opens, $0.ref.mode.rawValue) > ($1.opens, $1.ref.mode.rawValue) }
+        shiyuPoints = archive.shiyu.filter { $0.score != nil }.reversed()
+        assaultPoints = archive.assault.filter { $0.score != nil }.reversed()
+        shiyuBars = Array(archive.shiyu.prefix(5).reversed())
+        assaultBars = Array(archive.assault.prefix(4).reversed())
+        since = rows.map(\.firstReadAt).min()
+        hoyolabFrom = rows.filter { $0.availability == .onThisPhoneAndHoYoLAB }.map(\.opens).min()
+    }
+
+    public var showsChart: Bool { max(shiyuPoints.count, assaultPoints.count) >= Self.chartMinimum }
+
+    public var isAllFromHoYoLAB: Bool { rows.allSatisfy { $0.availability == .onThisPhoneAndHoYoLAB } }
+}
+
+struct EndgameBarScale: Hashable {
+    static let lowestScoreFill = 0.08
+    static let bestScoreHeadroom = 1.03
+
+    let range: ClosedRange<Int>
+
+    init(scores: [Int]) {
+        let low = scores.min() ?? 0
+        range = low...max(low, Int(Double(scores.max() ?? 0) * Self.bestScoreHeadroom))
+    }
+
+    func fraction(_ score: Int?) -> Double {
+        guard let score else { return 0 }
+        let share = Double(score - range.lowerBound) / Double(max(1, range.upperBound - range.lowerBound))
+        return Self.lowestScoreFill + (1 - Self.lowestScoreFill) * share
+    }
+}

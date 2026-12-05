@@ -1,0 +1,519 @@
+{
+ "retcode": 0,
+ "message": "OK",
+ "data": {
+  "avatar_list": [
+   {
+    "id": 1261,
+    "level": 60,
+    "name_mi18n": "\u004aane",
+    "full_name_mi18n": "\u004aane",
+    "element_type": 200,
+    "avatar_profession": 3,
+    "rarity": "S",
+    "rank": 1,
+    "equip": [
+     {
+      "id": 32641,
+      "level": 15,
+      "name": "Fanged Metal [1]",
+      "rarity": "S",
+      "properties": [
+       {
+        "property_name": "CRIT DMG",
+        "property_id": 21103,
+        "base": "9.6%",
+        "level": 2,
+        "valid": false,
+        "system_id": 211,
+        "add": 1
+       },
+       {
+        "property_name": "Anomaly Proficiency",
+        "property_id": 31203,
+        "base": "18",
+        "level": 2,
+        "valid": false,
+        "system_id": 312,
+        "add": 1
+       },
+       {
+        "property_name": "Percent ATK",
+        "property_id": 12102,
+        "base": "6.0%",
+        "level": 2,
+        "valid": false,
+        "system_id": 121,
+        "add": 1
+       },
+       {
+        "property_name": "ATK",
+        "property_id": 12103,
+        "base": "38",
+        "level": 2,
+        "valid": false,
+        "system_id": 121,
+        "add": 1
+       }
+      ],
+      "main_properties": [
+       {
+        "property_name": "HP",
+        "property_id": 11103,
+        "base": "2200",
+        "level": 1,
+        "valid": false,
+        "system_id": 111,
+        "add": 0
+       }
+      ],
+      "equip_suit": {
+       "suit_id": 32600,
+       "name": "Fanged Metal",
+       "own": 4
+      },
+      "equipment_type": 1
+     },
+     {
+      "id": 32642,
+      "level": 15,
+      "name": "Fanged Metal [2]",
+      "rarity": "S",
+      "properties": [
+       {
+        "property_name": "Percent ATK",
+        "property_id": 12102,
+        "base": "3.0%",
+        "level": 1,
+        "valid": false,
+        "system_id": 121,
+        "add": 0
+       },
+       {
+        "property_name": "PEN",
+        "property_id": 23203,
+        "base": "27",
+        "level": 3,
+        "valid": false,
+        "system_id": 232,
+        "add": 2
+       },
+       {
+        "property_name": "CRIT Rate",
+        "property_id": 20103,
+        "base": "2.4%",
+        "level": 1,
+        "valid": false,
+        "system_id": 201,
+        "add": 0
+       },
+       {
+        "property_name": "Anomaly Proficiency",
+        "property_id": 31203,
+        "base": "27",
+        "level": 3,
+        "valid": false,
+        "system_id": 312,
+        "add": 2
+       }
+      ],
+      "main_properties": [
+       {
+        "property_name": "ATK",
+        "property_id": 12103,
+        "base": "316",
+        "level": 1,
+        "valid": false,
+        "system_id": 121,
+        "add": 0
+       }
+      ],
+      "equip_suit": {
+       "suit_id": 32600,
+       "name": "Fanged Metal",
+       "own": 4
+      },
+      "equipment_type": 2
+     },
+     {
+      "id": 32643,
+      "level": 15,
+      "name": "Fanged Metal [3]",
+      "rarity": "S",
+      "properties": [
+       {
+        "property_name": "Percent ATK",
+        "property_id": 12102,
+        "base": "3.0%",
+        "level": 1,
+        "valid": false,
+        "system_id": 121,
+        "add": 0
+       },
+       {
+        "property_name": "HP",
+        "property_id": 11103,
+        "base": "112",
+        "level": 1,
+        "valid": false,
+        "system_id": 111,
+        "add": 0
+       },
+       {
+        "property_name": "Percent DEF",
+        "property_id": 13102,
+        "base": "14.4%",
+        "level": 3,
+        "valid": false,
+        "system_id": 131,
+        "add": 2
+       },
+       {
+        "property_name": "Anomaly Proficiency",
+        "property_id": 31203,
+        "base": "36",
+        "level": 4,
+        "valid": false,
+        "system_id": 312,
+        "add": 3
+       }
+      ],
+      "main_properties": [
+       {
+        "property_name": "DEF",
+        "property_id": 13103,
+        "base": "184",
+        "level": 1,
+        "valid": false,
+        "system_id": 131,
+        "add": 0
+       }
+      ],
+      "equip_suit": {
+       "suit_id": 32600,
+       "name": "Fanged Metal",
+       "own": 4
+      },
+      "equipment_type": 3
+     },
+     {
+      "id": 33044,
+      "level": 15,
+      "name": "Phaethon's Melody [4]",
+      "rarity": "S",
+      "properties": [
+       {
+        "property_name": "HP",
+        "property_id": 11103,
+        "base": "224",
+        "level": 2,
+        "valid": false,
+        "system_id": 111,
+        "add": 1
+       },
+       {
+        "property_name": "CRIT Rate",
+        "property_id": 20103,
+        "base": "2.4%",
+        "level": 1,
+        "valid": false,
+        "system_id": 201,
+        "add": 0
+       },
+       {
+        "property_name": "Percent ATK",
+        "property_id": 12102,
+        "base": "9.0%",
+        "level": 3,
+        "valid": false,
+        "system_id": 121,
+        "add": 2
+       },
+       {
+        "property_name": "DEF",
+        "property_id": 13103,
+        "base": "30",
+        "level": 2,
+        "valid": false,
+        "system_id": 131,
+        "add": 1
+       }
+      ],
+      "main_properties": [
+       {
+        "property_name": "Anomaly Proficiency",
+        "property_id": 31203,
+        "base": "92",
+        "level": 1,
+        "valid": false,
+        "system_id": 312,
+        "add": 0
+       }
+      ],
+      "equip_suit": {
+       "suit_id": 33000,
+       "name": "Phaethon's Melody",
+       "own": 4
+      },
+      "equipment_type": 4
+     },
+     {
+      "id": 32645,
+      "level": 15,
+      "name": "Fanged Metal [5]",
+      "rarity": "S",
+      "properties": [
+       {
+        "property_name": "Percent ATK",
+        "property_id": 12102,
+        "base": "12.0%",
+        "level": 4,
+        "valid": false,
+        "system_id": 121,
+        "add": 3
+       },
+       {
+        "property_name": "Percent DEF",
+        "property_id": 13102,
+        "base": "4.8%",
+        "level": 1,
+        "valid": false,
+        "system_id": 131,
+        "add": 0
+       },
+       {
+        "property_name": "CRIT Rate",
+        "property_id": 20103,
+        "base": "2.4%",
+        "level": 1,
+        "valid": false,
+        "system_id": 201,
+        "add": 0
+       },
+       {
+        "property_name": "CRIT DMG",
+        "property_id": 21103,
+        "base": "9.6%",
+        "level": 2,
+        "valid": false,
+        "system_id": 211,
+        "add": 1
+       }
+      ],
+      "main_properties": [
+       {
+        "property_name": "Physical DMG Bonus",
+        "property_id": 31503,
+        "base": "30.0%",
+        "level": 1,
+        "valid": false,
+        "system_id": 315,
+        "add": 0
+       }
+      ],
+      "equip_suit": {
+       "suit_id": 32600,
+       "name": "Fanged Metal",
+       "own": 4
+      },
+      "equipment_type": 5
+     },
+     {
+      "id": 33046,
+      "level": 15,
+      "name": "Phaethon's Melody [6]",
+      "rarity": "S",
+      "properties": [
+       {
+        "property_name": "CRIT DMG",
+        "property_id": 21103,
+        "base": "4.8%",
+        "level": 1,
+        "valid": false,
+        "system_id": 211,
+        "add": 0
+       },
+       {
+        "property_name": "CRIT Rate",
+        "property_id": 20103,
+        "base": "4.8%",
+        "level": 2,
+        "valid": false,
+        "system_id": 201,
+        "add": 1
+       },
+       {
+        "property_name": "Anomaly Proficiency",
+        "property_id": 31203,
+        "base": "18",
+        "level": 2,
+        "valid": false,
+        "system_id": 312,
+        "add": 1
+       },
+       {
+        "property_name": "Percent ATK",
+        "property_id": 12102,
+        "base": "9.0%",
+        "level": 3,
+        "valid": false,
+        "system_id": 121,
+        "add": 2
+       }
+      ],
+      "main_properties": [
+       {
+        "property_name": "Anomaly Mastery",
+        "property_id": 31402,
+        "base": "30.0%",
+        "level": 1,
+        "valid": false,
+        "system_id": 314,
+        "add": 0
+       }
+      ],
+      "equip_suit": {
+       "suit_id": 33000,
+       "name": "Phaethon's Melody",
+       "own": 4
+      },
+      "equipment_type": 6
+     }
+    ],
+    "weapon": {
+     "id": 14126,
+     "level": 60,
+     "name": "Sharpened Stinger",
+     "star": 3,
+     "rarity": "S",
+     "properties": [
+      {
+       "property_name": "Anomaly Proficiency",
+       "property_id": 31203,
+       "base": "90"
+      }
+     ],
+     "main_properties": [
+      {
+       "property_name": "Base ATK",
+       "property_id": 12101,
+       "base": "713"
+      }
+     ],
+     "profession": 3
+    },
+    "properties": [
+     {
+      "property_name": "HP",
+      "property_id": 1,
+      "base": "10324",
+      "add": "",
+      "final": "10324"
+     },
+     {
+      "property_name": "ATK",
+      "property_id": 2,
+      "base": "2616",
+      "add": "",
+      "final": "2616"
+     },
+     {
+      "property_name": "Impact",
+      "property_id": 4,
+      "base": "86",
+      "add": "",
+      "final": "86"
+     },
+     {
+      "property_name": "DEF",
+      "property_id": 3,
+      "base": "936",
+      "add": "",
+      "final": "936"
+     },
+     {
+      "property_name": "CRIT Rate",
+      "property_id": 5,
+      "base": "17.0%",
+      "add": "",
+      "final": "17.0%"
+     },
+     {
+      "property_name": "CRIT DMG",
+      "property_id": 6,
+      "base": "74.0%",
+      "add": "",
+      "final": "74.0%"
+     },
+     {
+      "property_name": "PEN",
+      "property_id": 232,
+      "base": "27",
+      "add": "",
+      "final": "27"
+     },
+     {
+      "property_name": "Energy Regen",
+      "property_id": 11,
+      "base": "1.20",
+      "add": "",
+      "final": "1.20"
+     },
+     {
+      "property_name": "Anomaly Proficiency",
+      "property_id": 8,
+      "base": "395",
+      "add": "",
+      "final": "395"
+     },
+     {
+      "property_name": "Anomaly Mastery",
+      "property_id": 7,
+      "base": "204",
+      "add": "",
+      "final": "204"
+     },
+     {
+      "property_name": "Physical DMG Bonus",
+      "property_id": 315,
+      "base": "40.0%",
+      "add": "",
+      "final": "40.0%"
+     }
+    ],
+    "skills": [
+     {
+      "level": 12,
+      "skill_type": 0,
+      "items": []
+     },
+     {
+      "level": 10,
+      "skill_type": 1,
+      "items": []
+     },
+     {
+      "level": 8,
+      "skill_type": 2,
+      "items": []
+     },
+     {
+      "level": 8,
+      "skill_type": 3,
+      "items": []
+     },
+     {
+      "level": 7,
+      "skill_type": 5,
+      "items": []
+     },
+     {
+      "level": 10,
+      "skill_type": 6,
+      "items": []
+     }
+    ]
+   }
+  ]
+ }
+}

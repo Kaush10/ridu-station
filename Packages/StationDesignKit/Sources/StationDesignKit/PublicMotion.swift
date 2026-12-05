@@ -1,0 +1,95 @@
+import SwiftUI
+
+nonisolated public enum PublicMotion {
+    public static let press = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.12)
+    public static let pressSink: CGFloat = 1
+    public static let pressScale: CGFloat = 0.98
+    public static let pressDim: Double = 0.9
+    public static let light = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.12)
+    /// A number changing in place, with `.contentTransition(.numericText())`.
+    public static let number = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.3)
+    public static let fill = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.7)
+    public static let unfold = Animation.easeOut(duration: 0.12)
+    public static let land = Animation.spring(duration: 0.3, bounce: 0.15)
+    public static let reveal = Animation.easeOut(duration: 0.3)
+    public static let headSpring = Spring(response: 0.42, dampingRatio: 0.86)
+    public static let headStop = Spring(response: 0.42, dampingRatio: 1)
+    public static let headFade = Animation.easeInOut(duration: 0.2)
+    public static let headDrum = Animation.spring(response: 0.42, dampingFraction: 0.72)
+    public static let headDrumFade = Animation.easeOut(duration: 0.15)
+    /// Takes over whatever is in flight and lands at once, so a finger that catches a moving drawer holds it where it
+    /// is drawn instead of having the rest of the settle added on top.
+    public static let takeOver = Animation(PublicTakeOver())
+
+    public static func unlessReduced(_ animation: Animation, _ reduce: Bool) -> Animation? {
+        reduce ? nil : animation
+    }
+
+    public static func reducedToFade(_ animation: Animation, _ reduce: Bool) -> Animation {
+        reduce ? headFade : animation
+    }
+}
+
+nonisolated struct PublicTakeOver: CustomAnimation {
+    func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? { nil }
+
+    func shouldMerge<V: VectorArithmetic>(previous: Animation, value: V, time: TimeInterval,
+                                          context: inout AnimationContext<V>) -> Bool { true }
+}
+
+nonisolated public enum PublicHaptics {
+    public static let litKey = SensoryFeedback.impact(flexibility: .rigid, intensity: 0.9)
+    public static let metalKey = SensoryFeedback.impact(weight: .medium, intensity: 0.7)
+    public static let glassKey = SensoryFeedback.impact(weight: .light, intensity: 0.6)
+    public static let segment = SensoryFeedback.impact(flexibility: .rigid, intensity: 0.5)
+    public static let detent = SensoryFeedback.impact(flexibility: .soft, intensity: 0.6)
+    public static let drawerArmed = SensoryFeedback.impact(weight: .medium, intensity: 0.5)
+    public static let selection = SensoryFeedback.selection
+    public static let success = SensoryFeedback.success
+    public static let warning = SensoryFeedback.warning
+    public static let failure = SensoryFeedback.error
+}
+
+public struct PublicPressEffect: ViewModifier {
+    var pressed: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    public func body(content: Content) -> some View {
+        content
+            .brightness(pressed ? -(1 - PublicMotion.pressDim) : 0)
+            .scaleEffect(pressed && !reduceMotion ? PublicMotion.pressScale : 1)
+            .offset(y: pressed && !reduceMotion ? PublicMotion.pressSink : 0)
+            .animation(PublicMotion.press, value: pressed)
+    }
+}
+
+public extension View {
+    func publicPressed(_ pressed: Bool) -> some View {
+        modifier(PublicPressEffect(pressed: pressed))
+    }
+
+    func publicRoll<Value: Equatable>(_ value: Value, countsDown: Bool = false) -> some View {
+        modifier(PublicRoll(value: value, roll: .numericText(countsDown: countsDown)))
+    }
+
+    func publicRoll(number: Double) -> some View {
+        modifier(PublicRoll(value: number, roll: .numericText(value: number)))
+    }
+}
+
+private struct PublicRoll<Value: Equatable>: ViewModifier {
+    let value: Value
+    let roll: ContentTransition
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.publicFigureRoll, roll)
+            .contentTransition(reduceMotion ? .opacity : roll)
+            .animation(PublicMotion.reducedToFade(PublicMotion.number, reduceMotion), value: value)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var publicFigureRoll: ContentTransition = .numericText()
+}

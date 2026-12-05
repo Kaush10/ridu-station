@@ -1,0 +1,13 @@
+{"retcode":0,"message":"OK","data":{
+ "energy":{"progress":{"max":240,"current":182},"restore":20880,"day_type":1,"hour":15,"minute":29},
+ "vitality":{"max":400,"current":400},
+ "vhs_sale":{"sale_state":"SaleStateDoing"},
+ "card_sign":"CardSignNo",
+ "bounty_commission":{"num":2,"total":4,"refresh_time":238740},
+ "survey_points":null,
+ "abyss_refresh":238740,
+ "coffee":null,
+ "weekly_task":{"refresh_time":238740,"cur_point":700,"max_point":1300},
+ "member_card":{"is_open":true,"member_card_state":"MemberCardStateACK","exp_time":"1592340"},
+ "temple_running":{"bench_state":"BenchStateCanProduce","currency_next_refresh_ts":"238740","current_currency":0,"expedition_state":"ExpeditionStateInCanSend","level":3,"shelve_state":"ShelveStateCanSell","weekly_currency_max":8000}
+}}

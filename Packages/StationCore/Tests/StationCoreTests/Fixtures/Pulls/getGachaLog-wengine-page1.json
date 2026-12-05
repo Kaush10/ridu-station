@@ -1,0 +1,51 @@
+{
+ "retcode": 0,
+ "message": "OK",
+ "data": {
+  "page": "1",
+  "size": "20",
+  "list": [
+   {
+    "uid": "1000000042",
+    "gacha_id": "3001017",
+    "gacha_type": "3001",
+    "item_id": "13001",
+    "count": "1",
+    "time": "2026-11-19 21:30:45",
+    "name": "Street Superstar",
+    "lang": "en-us",
+    "item_type": "W-Engines",
+    "rank_type": "3",
+    "id": "1732064531000207100"
+   },
+   {
+    "uid": "1000000042",
+    "gacha_id": "3001017",
+    "gacha_type": "3001",
+    "item_id": "14109",
+    "count": "1",
+    "time": "2026-11-19 21:29:45",
+    "name": "Hailstorm Shrine",
+    "lang": "en-us",
+    "item_type": "W-Engines",
+    "rank_type": "4",
+    "id": "1732064531000206100"
+   },
+   {
+    "uid": "1000000042",
+    "gacha_id": "3001017",
+    "gacha_type": "3001",
+    "item_id": "12001",
+    "count": "1",
+    "time": "2026-11-19 21:28:45",
+    "name": "[Lunar] Pleniluna",
+    "lang": "en-us",
+    "item_type": "W-Engines",
+    "rank_type": "2",
+    "id": "1732064531000205100"
+   }
+  ],
+  "region": "prod_gf_us",
+  "region_time_zone": -5
+ }
+}

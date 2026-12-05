@@ -1,0 +1,5 @@
+{"retcode":0,"message":"OK","data":{"avatar_list":[
+ {"id":1261,"level":60,"name_mi18n":"\u004aane","full_name_mi18n":"\u004aane Doe","element_type":200,"camp_name_mi18n":"Criminal Investigation Special Response Team","avatar_profession":3,"rarity":"S","group_icon_path":"","hollow_icon_path":"","rank":1,"is_chosen":true,"role_square_url":"","sub_element_type":0,"awaken_state":"AwakenStateNotVisible"},
+ {"id":1011,"level":20,"name_mi18n":"Anby","full_name_mi18n":"Anby Demara","element_type":203,"camp_name_mi18n":"Cunning Hares","avatar_profession":2,"rarity":"A","group_icon_path":"","hollow_icon_path":"","rank":0,"is_chosen":false,"role_square_url":"","sub_element_type":0,"awaken_state":"AwakenStateNotVisible"},
+ {"id":1999,"level":1,"name_mi18n":"Newcomer","full_name_mi18n":"Newcomer","element_type":300,"camp_name_mi18n":"","avatar_profession":9,"rarity":"S","group_icon_path":"","hollow_icon_path":"","rank":0,"is_chosen":false,"role_square_url":"","sub_element_type":0,"awaken_state":"AwakenStateNotVisible"}
+]}}

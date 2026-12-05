@@ -1,0 +1,336 @@
+import Foundation
+import Synchronization
+import Testing
+@testable import StationCore
+
+enum SignalFixtures {
+    static let link = try! Fixture.text("Pulls/signal-search-link.txt")
+    static let authkey = "Zml4dHVyZS1hdXRoa2V5LW5vdC1hLXJlYWwta2V5+/+//g=="
+    static let now = ISO8601DateFormatter().date(from: "2026-12-04T09:41:00-05:00")!
+    static let exclusivePage2EndID = "1732150931000089742"
+
+    static func reply(_ name: String) -> StubReply { .json(200, try! Fixture.data("Pulls/\(name).json")) }
+
+    static let exclusive1 = reply("getGachaLog-exclusive-page1")
+    static let exclusive2 = reply("getGachaLog-exclusive-page2")
+    static let wEngine1 = reply("getGachaLog-wengine-page1")
+    static let stable1 = reply("getGachaLog-stable-page1")
+    static let empty = reply("getGachaLog-empty")
+
+    static func history(_ request: RecordedRequest) -> StubReply {
+        switch (request.query("real_gacha_type"), request.query("end_id")) {
+        case ("2", "0"): exclusive1
+        case ("2", exclusivePage2EndID): exclusive2
+        case ("3", "0"): wEngine1
+        case ("1", "0"): stable1
+        default: empty
+        }
+    }
+}
+
+final class ImportProbe: Sendable {
+    let server: StubServer
+    private let states = Mutex<[SignalSearchImporter.State]>([])
+    private let sleeps = Mutex<[Duration]>([])
+    private let cancelOnSleep: Int?
+
+    init(cancelOnSleep: Int? = nil, _ handler: @escaping @Sendable (RecordedRequest) -> StubReply) {
+        server = StubServer(handler)
+        self.cancelOnSleep = cancelOnSleep
+    }
+
+    var seen: [SignalSearchImporter.State] { states.withLock { $0 } }
+    var slept: [Duration] { sleeps.withLock { $0 } }
+
+    func run(_ link: String = SignalFixtures.link, archive: PullHistory = PullHistory()) async
+        -> SignalSearchImporter.State {
+        let importer = SignalSearchImporter(session: server.session, now: { SignalFixtures.now }, sleep: { duration in
+            let count = self.sleeps.withLock { $0.append(duration); return $0.count }
+            if count == self.cancelOnSleep { throw CancellationError() }
+        })
+        return await importer.run(link: link, archive: archive) { state in self.states.withLock { $0.append(state) } }
+    }
+}
+
+struct SignalSearchLinkTests {
+    @Test func parsesThePastedWebviewLink() throws {
+        let link = try #require(SignalSearchLink(pasted: "  \(SignalFixtures.link)\n"))
+        #expect(link.authkey == SignalFixtures.authkey)
+        #expect(link.region == .america)
+        #expect(link.lang == "en")
+        #expect(link.authAppID == "webview_gacha")
+    }
+
+    @Test(arguments: [
+        "not a link",
+        "http://gs.hoyoverse.com/nap/event/e20230424gacha/index.html?authkey_ver=1&sign_type=2&authkey=Zml4dA%3D%3D&region=prod_gf_us&game_biz=nap_global",
+        "https://gs.hoyoverse.com.example.test/x?authkey_ver=1&sign_type=2&authkey=Zml4dA%3D%3D&region=prod_gf_us&game_biz=nap_global",
+        "https://gs.hoyoverse.com/x?authkey_ver=1&sign_type=2&region=prod_gf_us&game_biz=nap_global",
+        "https://gs.hoyoverse.com/x?authkey_ver=1&sign_type=2&authkey=not%20base64!&region=prod_gf_us&game_biz=nap_global",
+        "https://gs.hoyoverse.com/x?authkey_ver=1&sign_type=2&authkey=Zml4dA%3D%3D&region=prod_gf_cn&game_biz=nap_global",
+        "https://gs.hoyoverse.com/x?authkey_ver=1&sign_type=2&authkey=Zml4dA%3D%3D&region=prod_gf_us&game_biz=hk4e_global",
+        "https://gs.hoyoverse.com/x?sign_type=2&authkey=Zml4dA%3D%3D&region=prod_gf_us&game_biz=nap_global",
+    ])
+    func rejectsLinksThatCannotReadSignalSearch(text: String) {
+        #expect(SignalSearchLink(pasted: text) == nil)
+    }
+
+    @Test func pageRequestCarriesTheRealQueryShape() throws {
+        let link = try #require(SignalSearchLink(pasted: SignalFixtures.link))
+        let url = try #require(link.request(channel: .wEngine, page: 3, size: 20,
+                                            endID: PullID("1732064531000205100")).url)
+        #expect(url.absoluteString == "https://public-operation-nap-sg.hoyoverse.com/common/gacha_record/api/getGachaLog"
+            + "?authkey_ver=1&sign_type=2&auth_appid=webview_gacha"
+            + "&authkey=Zml4dHVyZS1hdXRoa2V5LW5vdC1hLXJlYWwta2V5%2B%2F%2B%2F%2Fg%3D%3D&lang=en&region=prod_gf_us"
+            + "&game_biz=nap_global&gacha_type=3&real_gacha_type=3&page=3&size=20&end_id=1732064531000205100")
+    }
+}
+
+struct SignalSearchImporterTests {
+    @Test func importsEveryChannelPolitelyAndArchivesTheRecords() async throws {
+        let probe = ImportProbe(SignalFixtures.history)
+        let final = await probe.run()
+        guard case .completed(let summary) = final else {
+            Issue.record("Expected completed, got \(final)")
+            return
+        }
+        #expect(probe.seen.dropLast() == [
+            .validating,
+            .fetching(channel: .exclusive, page: 1, importedCount: 0),
+            .fetching(channel: .exclusive, page: 2, importedCount: 20),
+            .fetching(channel: .wEngine, page: 1, importedCount: 25),
+            .fetching(channel: .stable, page: 1, importedCount: 28),
+            .fetching(channel: .bangboo, page: 1, importedCount: 32),
+        ])
+        #expect(summary.uid == GameUID(rawValue: "1000000042"))
+        #expect(summary.importedAt == SignalFixtures.now)
+        #expect(summary.added == [.exclusive: 25, .wEngine: 3, .stable: 4, .bangboo: 0])
+        #expect(summary.history.records.count == 32)
+        let requests = probe.server.requests
+        #expect(requests.map { $0.query("real_gacha_type") ?? "" } == ["2", "2", "2", "3", "1", "5"])
+        #expect(requests.map { $0.query("size") ?? "" } == ["1", "20", "20", "20", "20", "20"])
+        #expect(requests[2].query("end_id") == SignalFixtures.exclusivePage2EndID)
+        #expect(requests.allSatisfy { $0.query("authkey") == SignalFixtures.authkey })
+        #expect(probe.slept == Array(repeating: .milliseconds(400), count: 5))
+    }
+
+    @Test func mapsWireRowsToRecordsAtTheServerInstant() async throws {
+        let final = await ImportProbe(SignalFixtures.history).run()
+        guard case .completed(let summary) = final else {
+            Issue.record("Expected completed, got \(final)")
+            return
+        }
+        let miyabi = try #require(summary.history.records.first { $0.itemID == 1091 })
+        #expect(miyabi == PullRecord(id: PullID(rawValue: 1_732_150_931_000_097_742), channel: .exclusive, itemID: 1091,
+                                     name: "Miyabi", kind: .agent, rarity: .s,
+                                     time: ISO8601DateFormatter().date(from: "2026-11-20T18:48:11-05:00")!))
+        let wEngineNames = summary.history.records(on: .wEngine).map(\.name)
+        #expect(wEngineNames == ["[Lunar] Pleniluna", "Hailstorm Shrine", "Street Superstar"])
+        #expect(summary.history.summary(of: .exclusive, standardPool: []).pity == 11)
+    }
+
+    @Test func reimportStopsAtTheArchiveAndAddsNothing() async throws {
+        guard case .completed(let first) = await ImportProbe(SignalFixtures.history).run() else {
+            Issue.record("First import failed")
+            return
+        }
+        let probe = ImportProbe(SignalFixtures.history)
+        guard case .completed(let second) = await probe.run(archive: first.history) else {
+            Issue.record("Second import failed: \(probe.seen)")
+            return
+        }
+        #expect(second.addedCount == 0)
+        #expect(second.history == first.history)
+        #expect(!probe.server.requests.contains { $0.query("end_id") == SignalFixtures.exclusivePage2EndID })
+        #expect(probe.seen.contains(.fetching(channel: .wEngine, page: 1, importedCount: 0)))
+    }
+
+    @Test func reportsWhatItReadAndWhatIsNew() async throws {
+        let progress = Mutex<[SignalSearchImporter.Progress]>([])
+        let importer = SignalSearchImporter(session: StubServer(SignalFixtures.history).session,
+                                            now: { SignalFixtures.now }, sleep: { _ in })
+        let final = await importer.run(link: SignalFixtures.link, onProgress: { seen in
+            progress.withLock { $0.append(seen) }
+        })
+        guard case .completed(let summary) = final else {
+            Issue.record("Expected completed, got \(final)")
+            return
+        }
+        let times = summary.history.records.map(\.time)
+        #expect(summary.progress.read == 32)
+        #expect(summary.progress.newest == times.max())
+        #expect(summary.progress.oldest == times.min())
+        #expect(progress.withLock { $0.map(\.read) } == [20, 25, 28, 32])
+        #expect(summary.newRecords.count == 32)
+        #expect(summary.newRecords.map(\.id) == summary.newRecords.map(\.id).sorted())
+
+        let again = await importer.run(link: SignalFixtures.link, archive: summary.history)
+        guard case .completed(let second) = again else {
+            Issue.record("Expected completed, got \(again)")
+            return
+        }
+        #expect(second.newRecords.isEmpty)
+        #expect(second.progress.read > 0)
+    }
+
+    @Test func keepsSixMonthsInTheServerZone() {
+        #expect(SignalSearchImporter.keptSince(SignalFixtures.now, on: .america)
+            == ISO8601DateFormatter().date(from: "2026-06-04T09:41:00-05:00"))
+        #expect(SignalSearchImporter.keptSince(ISO8601DateFormatter().date(from: "2026-08-31T12:00:00Z")!, on: .asia)
+            == ISO8601DateFormatter().date(from: "2026-02-28T12:00:00Z"))
+    }
+
+    @Test func archiveKeepsPullsTheServerHasPurged() async throws {
+        let purged = PullRecord(id: PullID(rawValue: 1_690_000_000_000_000_001), channel: .exclusive, itemID: 1261,
+                                name: "\u{4a}ane", kind: .agent, rarity: .s, time: Date(timeIntervalSince1970: 1_690_000_000))
+        let probe = ImportProbe { _ in SignalFixtures.empty }
+        guard case .completed(let summary) = await probe.run(archive: PullHistory(records: [purged])) else {
+            Issue.record("Expected completed, got \(probe.seen)")
+            return
+        }
+        #expect(summary.history.records == [purged])
+        #expect(summary.addedCount == 0)
+    }
+
+    @Test func noRowsAnywhereIsAnEmptyHistory() async {
+        let probe = ImportProbe { _ in SignalFixtures.empty }
+        #expect(await probe.run() == .failed(.emptyHistory))
+        #expect(probe.server.requests.count == 5)
+    }
+
+    @Test func expiredAuthkeyFailsDuringValidation() async {
+        let probe = ImportProbe { _ in SignalFixtures.reply("retcode-authkey-timeout") }
+        #expect(await probe.run() == .failed(.expiredAuthkey))
+        #expect(probe.seen == [.validating, .failed(.expiredAuthkey)])
+        #expect(probe.server.requests.count == 1)
+    }
+
+    @Test func rateLimitMidImportFailsWithoutMergingHalfAChannel() async {
+        let probe = ImportProbe { request in
+            request.query("end_id") == SignalFixtures.exclusivePage2EndID
+                ? SignalFixtures.reply("retcode-visit-too-frequently") : SignalFixtures.history(request)
+        }
+        #expect(await probe.run() == .failed(.rateLimited))
+        #expect(probe.seen.suffix(2) == [.fetching(channel: .exclusive, page: 2, importedCount: 20), .failed(.rateLimited)])
+    }
+
+    @Test func invalidAuthkeyReadsAsAnInvalidLink() async {
+        let probe = ImportProbe { _ in SignalFixtures.reply("retcode-authkey-error") }
+        #expect(await probe.run() == .failed(.invalidURL))
+    }
+
+    @Test func badLinkFailsWithoutAnyRequest() async {
+        let probe = ImportProbe(SignalFixtures.history)
+        #expect(await probe.run("https://example.test/?authkey=abc") == .failed(.invalidURL))
+        #expect(probe.seen == [.failed(.invalidURL)])
+        #expect(probe.server.requests.isEmpty)
+    }
+
+    @Test func offlineIsANetworkFailure() async {
+        let probe = ImportProbe { request in
+            request.query("real_gacha_type") == "3" ? .failure(.notConnectedToInternet) : SignalFixtures.history(request)
+        }
+        #expect(await probe.run() == .failed(.network))
+    }
+
+    @Test func unknownRetcodesAndBrokenBodiesStayDistinct() async {
+        let unknown = ImportProbe { _ in .json(#"{"retcode":-1,"message":"system busy","data":null}"#) }
+        #expect(await unknown.run() == .failed(.unexpectedResponse(retcode: -1)))
+        let serverError = ImportProbe { _ in .json("<html>", status: 502) }
+        #expect(await serverError.run() == .failed(.unexpectedResponse(retcode: nil)))
+    }
+
+    @Test func cancellingWhileWaitingReturnsToIdle() async {
+        let probe = ImportProbe(cancelOnSleep: 2, SignalFixtures.history)
+        #expect(await probe.run() == .idle)
+        #expect(probe.seen.suffix(2) == [.fetching(channel: .exclusive, page: 2, importedCount: 20), .idle])
+        #expect(probe.server.requests.count == 2)
+    }
+}
+
+struct SignalImportRunTests {
+    static let link = SignalSearchLink(pasted: SignalFixtures.link)!
+
+    static func page(_ count: Int, startingAt first: UInt64, on channel: SignalChannel = .exclusive) -> SignalLogPage {
+        let records = (0..<UInt64(count)).map { offset in
+            PullRecord(id: PullID(rawValue: first - offset), channel: channel, itemID: 12001, name: "W", kind: .wEngine,
+                       rarity: .b, time: SignalFixtures.now)
+        }
+        return SignalLogPage(uid: GameUID(rawValue: "1000000042"), records: records, receivedAt: SignalFixtures.now)
+    }
+
+    func fetching(_ channel: SignalChannel, page: Int = 1, count: Int = 0, archive: PullHistory = PullHistory())
+        -> SignalImportRun {
+        var run = SignalImportRun(archive: archive).applying(.youPasteLink(Self.link)).applying(.linkAccepted)
+        for next in SignalChannel.importOrder.prefix(while: { $0 != channel }) {
+            run = run.applying(.pageArrived(Self.page(0, startingAt: 1, on: next)))
+        }
+        return run
+    }
+
+    @Test func pastingMovesIdleToValidatingOrFailure() {
+        let idle = SignalImportRun(archive: PullHistory())
+        #expect(idle.applying(.youPasteLink(Self.link)).state == .validating)
+        #expect(idle.applying(.youPasteBadLink).state == .failed(.invalidURL))
+    }
+
+    @Test func acceptedLinkStartsAtTheFirstExclusivePage() {
+        let validating = SignalImportRun(archive: PullHistory()).applying(.youPasteLink(Self.link))
+        #expect(validating.applying(.linkAccepted).state == .fetching(channel: .exclusive, page: 1, importedCount: 0))
+    }
+
+    @Test(arguments: [SignalSearchImporter.ImportError.invalidURL, .expiredAuthkey, .rateLimited, .network])
+    func refusalsFailFromValidatingAndFetching(error: SignalSearchImporter.ImportError) {
+        let validating = SignalImportRun(archive: PullHistory()).applying(.youPasteLink(Self.link))
+        #expect(validating.applying(.serverRefused(error)).state == .failed(error))
+        #expect(fetching(.stable).applying(.serverRefused(error)).state == .failed(error))
+    }
+
+    @Test func cancelReturnsToIdleFromValidatingAndFetching() {
+        let validating = SignalImportRun(archive: PullHistory()).applying(.youPasteLink(Self.link))
+        #expect(validating.applying(.youCancel).state == .idle)
+        let mid = fetching(.exclusive).applying(.pageArrived(Self.page(20, startingAt: 900)))
+        let cancelled = mid.applying(.youCancel)
+        #expect(cancelled.state == .idle)
+        #expect(cancelled.cursor == nil)
+    }
+
+    @Test func fullPageAsksForTheNextPageFromItsLastID() {
+        let run = fetching(.exclusive).applying(.pageArrived(Self.page(20, startingAt: 900)))
+        #expect(run.state == .fetching(channel: .exclusive, page: 2, importedCount: 20))
+        #expect(run.cursor == PullID(rawValue: 881))
+    }
+
+    @Test func shortPageEndsTheChannel() {
+        let run = fetching(.exclusive).applying(.pageArrived(Self.page(7, startingAt: 900)))
+        #expect(run.state == .fetching(channel: .wEngine, page: 1, importedCount: 7))
+        #expect(run.cursor == nil)
+    }
+
+    @Test func fullPageThatReachesTheArchiveEndsTheChannel() {
+        let archive = PullHistory(records: Self.page(1, startingAt: 885).records)
+        let run = fetching(.exclusive, archive: archive).applying(.pageArrived(Self.page(20, startingAt: 900)))
+        #expect(run.state == .fetching(channel: .wEngine, page: 1, importedCount: 19))
+    }
+
+    @Test func lastChannelEndingCompletesOrReportsEmpty() {
+        let empty = fetching(.bangboo).applying(.pageArrived(Self.page(0, startingAt: 1, on: .bangboo)))
+        #expect(empty.state == .failed(.emptyHistory))
+        let some = fetching(.bangboo).applying(.pageArrived(Self.page(2, startingAt: 50, on: .bangboo)))
+        guard case .completed(let summary) = some.state else {
+            Issue.record("Expected completed, got \(some.state)")
+            return
+        }
+        #expect(summary.added == [.exclusive: 0, .wEngine: 0, .stable: 0, .bangboo: 2])
+        #expect(summary.history.records.map(\.id.rawValue) == [49, 50])
+    }
+
+    @Test func eventsOutsideTheirStateChangeNothing() {
+        let idle = SignalImportRun(archive: PullHistory())
+        #expect(idle.applying(.linkAccepted).state == .idle)
+        #expect(idle.applying(.pageArrived(Self.page(3, startingAt: 10))).state == .idle)
+        let failed = idle.applying(.youPasteBadLink)
+        #expect(failed.applying(.youPasteLink(Self.link)).state == .failed(.invalidURL))
+        #expect(failed.applying(.youCancel).state == .failed(.invalidURL))
+    }
+}

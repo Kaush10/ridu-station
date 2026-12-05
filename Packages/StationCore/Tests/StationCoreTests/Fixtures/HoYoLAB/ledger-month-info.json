@@ -1,0 +1,7 @@
+{"retcode":0,"message":"OK","data":{"uid":"1000000042","region":"prod_gf_us","current_month":"202612","data_month":"202612",
+ "month_data":{
+  "list":[{"data_type":"PolychromesData","count":3140,"data_name":"Polychrome"},{"data_type":"MatserTapeData","count":4,"data_name":"Encrypted Master Tape"},{"data_type":"BooponsData","count":12,"data_name":"Boopon"}],
+  "income_components":[{"action":"daily_activity_rewards","num":1120,"percent":36},{"action":"event_rewards","num":980,"percent":"31.21"},{"action":"shiyu_rewards","num":540,"percent":17},{"action":"mail_rewards","num":500,"percent":16}]
+ },
+ "optional_month":["202610","202611","202612"],
+ "role_info":{"nickname":"Proxy","avatar":""}}}

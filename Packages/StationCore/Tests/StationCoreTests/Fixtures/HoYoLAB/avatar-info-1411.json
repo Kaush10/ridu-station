@@ -1,0 +1,406 @@
+{
+ "retcode": 0,
+ "message": "OK",
+ "data": {
+  "avatar_list": [
+   {
+    "id": 1411,
+    "level": 60,
+    "name_mi18n": "Yuzuha",
+    "full_name_mi18n": "Yuzuha",
+    "element_type": 200,
+    "avatar_profession": 4,
+    "rarity": "S",
+    "rank": 0,
+    "equip": [
+     {
+      "id": 33041,
+      "level": 15,
+      "name": "Phaethon's Melody [1] [1]",
+      "rarity": "S",
+      "properties": [
+       {
+        "property_name": "CRIT DMG",
+        "property_id": 21103,
+        "base": "4.8%"
+       },
+       {
+        "property_name": "ATK",
+        "property_id": 12102,
+        "base": "3%"
+       },
+       {
+        "property_name": "DEF",
+        "property_id": 13103,
+        "base": "45"
+       },
+       {
+        "property_name": "Anomaly Proficiency",
+        "property_id": 31203,
+        "base": "27"
+       }
+      ],
+      "main_properties": [
+       {
+        "property_name": "HP",
+        "property_id": 11103,
+        "base": "2200"
+       }
+      ],
+      "equip_suit": {
+       "suit_id": 33000,
+       "name": "Phaethon's Melody",
+       "own": 4
+      },
+      "equipment_type": 1
+     },
+     {
+      "id": 33442,
+      "level": 15,
+      "name": "Moonlight Lullaby [2] [2]",
+      "rarity": "S",
+      "properties": [
+       {
+        "property_name": "Anomaly Proficiency",
+        "property_id": 31203,
+        "base": "27"
+       },
+       {
+        "property_name": "DEF",
+        "property_id": 13102,
+        "base": "4.8%"
+       },
+       {
+        "property_name": "ATK",
+        "property_id": 12102,
+        "base": "6%"
+       },
+       {
+        "property_name": "PEN",
+        "property_id": 23203,
+        "base": "18"
+       }
+      ],
+      "main_properties": [
+       {
+        "property_name": "ATK",
+        "property_id": 12103,
+        "base": "316"
+       }
+      ],
+      "equip_suit": {
+       "suit_id": 33400,
+       "name": "Moonlight Lullaby",
+       "own": 4
+      },
+      "equipment_type": 2
+     },
+     {
+      "id": 33443,
+      "level": 15,
+      "name": "Moonlight Lullaby [3] [3]",
+      "rarity": "S",
+      "properties": [
+       {
+        "property_name": "DEF",
+        "property_id": 13102,
+        "base": "4.8%"
+       },
+       {
+        "property_name": "CRIT DMG",
+        "property_id": 21103,
+        "base": "4.8%"
+       },
+       {
+        "property_name": "ATK",
+        "property_id": 12102,
+        "base": "12%"
+       },
+       {
+        "property_name": "CRIT Rate",
+        "property_id": 20103,
+        "base": "4.8%"
+       }
+      ],
+      "main_properties": [
+       {
+        "property_name": "DEF",
+        "property_id": 13103,
+        "base": "184"
+       }
+      ],
+      "equip_suit": {
+       "suit_id": 33400,
+       "name": "Moonlight Lullaby",
+       "own": 4
+      },
+      "equipment_type": 3
+     },
+     {
+      "id": 33444,
+      "level": 15,
+      "name": "Moonlight Lullaby [4] [4]",
+      "rarity": "S",
+      "properties": [
+       {
+        "property_name": "Anomaly Proficiency",
+        "property_id": 31203,
+        "base": "27"
+       },
+       {
+        "property_name": "HP",
+        "property_id": 11103,
+        "base": "224"
+       },
+       {
+        "property_name": "HP",
+        "property_id": 11102,
+        "base": "6%"
+       },
+       {
+        "property_name": "DEF",
+        "property_id": 13103,
+        "base": "15"
+       }
+      ],
+      "main_properties": [
+       {
+        "property_name": "ATK",
+        "property_id": 12102,
+        "base": "30%"
+       }
+      ],
+      "equip_suit": {
+       "suit_id": 33400,
+       "name": "Moonlight Lullaby",
+       "own": 4
+      },
+      "equipment_type": 4
+     },
+     {
+      "id": 33445,
+      "level": 15,
+      "name": "Moonlight Lullaby [5] [5]",
+      "rarity": "S",
+      "properties": [
+       {
+        "property_name": "DEF",
+        "property_id": 13102,
+        "base": "14.4%"
+       },
+       {
+        "property_name": "DEF",
+        "property_id": 13103,
+        "base": "15"
+       },
+       {
+        "property_name": "CRIT DMG",
+        "property_id": 21103,
+        "base": "4.8%"
+       },
+       {
+        "property_name": "PEN",
+        "property_id": 23203,
+        "base": "27"
+       }
+      ],
+      "main_properties": [
+       {
+        "property_name": "ATK",
+        "property_id": 12102,
+        "base": "30%"
+       }
+      ],
+      "equip_suit": {
+       "suit_id": 33400,
+       "name": "Moonlight Lullaby",
+       "own": 4
+      },
+      "equipment_type": 5
+     },
+     {
+      "id": 33046,
+      "level": 15,
+      "name": "Phaethon's Melody [6] [6]",
+      "rarity": "S",
+      "properties": [
+       {
+        "property_name": "ATK",
+        "property_id": 12103,
+        "base": "38"
+       },
+       {
+        "property_name": "CRIT Rate",
+        "property_id": 20103,
+        "base": "2.4%"
+       },
+       {
+        "property_name": "ATK",
+        "property_id": 12102,
+        "base": "12%"
+       },
+       {
+        "property_name": "Anomaly Proficiency",
+        "property_id": 31203,
+        "base": "9"
+       }
+      ],
+      "main_properties": [
+       {
+        "property_name": "Anomaly Mastery",
+        "property_id": 31402,
+        "base": "30%"
+       }
+      ],
+      "equip_suit": {
+       "suit_id": 33000,
+       "name": "Phaethon's Melody",
+       "own": 4
+      },
+      "equipment_type": 6
+     }
+    ],
+    "weapon": {
+     "id": 13115,
+     "level": 60,
+     "name": "Kaboom the Cannon",
+     "star": 5,
+     "rarity": "A",
+     "properties": [
+      {
+       "property_name": "Energy Regen",
+       "property_id": 30502,
+       "base": "50%"
+      }
+     ],
+     "main_properties": [
+      {
+       "property_name": "Base ATK",
+       "property_id": 12101,
+       "base": "624"
+      }
+     ],
+     "profession": 4
+    },
+    "properties": [
+     {
+      "property_name": "HP",
+      "property_id": 1,
+      "base": "11783",
+      "add": "",
+      "final": "11783"
+     },
+     {
+      "property_name": "ATK",
+      "property_id": 2,
+      "base": "3021",
+      "add": "",
+      "final": "3021"
+     },
+     {
+      "property_name": "DEF",
+      "property_id": 3,
+      "base": "1017",
+      "add": "",
+      "final": "1017"
+     },
+     {
+      "property_name": "Impact",
+      "property_id": 4,
+      "base": "86",
+      "add": "",
+      "final": "86"
+     },
+     {
+      "property_name": "CRIT Rate",
+      "property_id": 5,
+      "base": "12.2%",
+      "add": "",
+      "final": "12.2%"
+     },
+     {
+      "property_name": "CRIT DMG",
+      "property_id": 6,
+      "base": "64.4%",
+      "add": "",
+      "final": "64.4%"
+     },
+     {
+      "property_name": "Anomaly Mastery",
+      "property_id": 7,
+      "base": "171",
+      "add": "",
+      "final": "171"
+     },
+     {
+      "property_name": "Anomaly Proficiency",
+      "property_id": 8,
+      "base": "183",
+      "add": "",
+      "final": "183"
+     },
+     {
+      "property_name": "PEN Ratio",
+      "property_id": 9,
+      "base": "0.0%",
+      "add": "",
+      "final": "0.0%"
+     },
+     {
+      "property_name": "Energy Regen",
+      "property_id": 11,
+      "base": "2.04",
+      "add": "",
+      "final": "2.04"
+     },
+     {
+      "property_name": "PEN",
+      "property_id": 232,
+      "base": "45",
+      "add": "",
+      "final": "45"
+     },
+     {
+      "property_name": "Physical DMG Bonus",
+      "property_id": 315,
+      "base": "0.0%",
+      "add": "",
+      "final": "0.0%"
+     }
+    ],
+    "skills": [
+     {
+      "level": 8,
+      "skill_type": 0,
+      "items": []
+     },
+     {
+      "level": 8,
+      "skill_type": 1,
+      "items": []
+     },
+     {
+      "level": 1,
+      "skill_type": 2,
+      "items": []
+     },
+     {
+      "level": 8,
+      "skill_type": 3,
+      "items": []
+     },
+     {
+      "level": 7,
+      "skill_type": 5,
+      "items": []
+     },
+     {
+      "level": 8,
+      "skill_type": 6,
+      "items": []
+     }
+    ]
+   }
+  ]
+ }
+}

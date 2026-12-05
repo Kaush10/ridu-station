@@ -1,0 +1,120 @@
+import Foundation
+import Testing
+@testable import StationCore
+
+struct PullPlannerTests {
+    static let lighter = AgentID(1161)
+    static let setAt = ISO8601DateFormatter().date(from: "2026-12-03T20:00:00-05:00")!
+    static let now = ISO8601DateFormatter().date(from: "2026-12-04T09:41:00-05:00")!
+    let lighterM0 = PullTarget(agent: lighter, copy: .mindscape(0))!
+    let blazingLaurel = PullTarget(agent: lighter, copy: .wEngine(refinement: 1))!
+    let sunbringer = PullTarget(agent: AgentID(1601), copy: .mindscape(0))!
+
+    var paper: PullPlanner {
+        var planner = PullPlanner(queue: [lighterM0, blazingLaurel, sunbringer])
+        planner.setWallet(PullWallet(polychromes: 12_480, encryptedMasterTapes: 6, masterTapes: 14, boopons: 28)!,
+                          at: Self.setAt)
+        planner.setPity(GachaPity(pulls: 62, guaranteed: true), on: .exclusive, at: Self.setAt)
+        planner.setPity(GachaPity(pulls: 12, guaranteed: false), on: .wEngine, at: Self.setAt)
+        return planner
+    }
+
+    @Test func handsTheSolverItsPlan() {
+        let plan = paper.plan
+        #expect(plan.wallet.limitedPulls == 84)
+        #expect(plan.pity == [.exclusive: GachaPity(pulls: 62, guaranteed: true), .wEngine: GachaPity(pulls: 12, guaranteed: false)])
+        #expect(plan.queue == [lighterM0, blazingLaurel, sunbringer])
+        #expect(PullPlanner().plan == PullPlan(wallet: .empty, pity: [:], queue: []))
+        #expect(PullPlanner().pity(on: .bangboo) == .fresh)
+    }
+
+    @Test func markPulledMatchesThePaperSheet() throws {
+        var planner = paper
+        try planner.markPulled(lighterM0, pityAtPull: 76, at: Self.now)
+
+        #expect(planner.wallet?.limitedPulls == 70)
+        #expect(planner.wallet == PullWallet(polychromes: 11_200, encryptedMasterTapes: 0, masterTapes: 14, boopons: 28))
+        #expect(planner.walletSetAt == Self.now)
+        #expect(planner.pity[.exclusive] == .init(pity: .fresh, source: .manual, setAt: Self.now))
+        #expect(planner.pity(on: .wEngine) == GachaPity(pulls: 12, guaranteed: false))
+        #expect(planner.queue == [blazingLaurel, sunbringer])
+    }
+
+    @Test func markPulledNeverSpendsBelowAnEmptyWallet() throws {
+        var planner = PullPlanner(queue: [lighterM0])
+        planner.setWallet(PullWallet(polychromes: 320, encryptedMasterTapes: 1)!, at: Self.setAt)
+        try planner.markPulled(lighterM0, pityAtPull: 90, at: Self.now)
+        #expect(planner.wallet == PullWallet(polychromes: 0, encryptedMasterTapes: 0))
+
+        var unset = PullPlanner(queue: [lighterM0])
+        try unset.markPulled(lighterM0, pityAtPull: 40, at: Self.now)
+        #expect(unset.wallet == nil)
+        #expect(unset.queue.isEmpty)
+    }
+
+    @Test func markPulledRefusesWhatCannotHaveHappened() {
+        var planner = paper
+        #expect(throws: PullPlanError.targetNotQueued(PullTarget(agent: AgentID(1091), copy: .mindscape(0))!)) {
+            try planner.markPulled(PullTarget(agent: AgentID(1091), copy: .mindscape(0))!, pityAtPull: 70, at: Self.now)
+        }
+        #expect(throws: PullPlanError.pityOutOfRange(.exclusive)) {
+            try planner.markPulled(lighterM0, pityAtPull: 62, at: Self.now)
+        }
+        #expect(throws: PullPlanError.pityOutOfRange(.wEngine)) {
+            try planner.markPulled(blazingLaurel, pityAtPull: 81, at: Self.now)
+        }
+        #expect(planner == paper)
+        #expect(PullPlanner.markablePity(from: GachaPity(pulls: 62, guaranteed: true), on: .exclusive) == 63...90)
+        #expect(PullPlanner.markablePity(from: GachaPity(pulls: 12, guaranteed: false), on: .wEngine) == 13...80)
+    }
+
+    @Test func theQueueHoldsEachCopyOnceAndReorders() {
+        var planner = paper
+        planner.add(lighterM0)
+        #expect(planner.queue == [lighterM0, blazingLaurel, sunbringer])
+        planner.move(fromOffsets: [2], toOffset: 0)
+        #expect(planner.queue == [sunbringer, lighterM0, blazingLaurel])
+        planner.move(fromOffsets: [0], toOffset: 3)
+        #expect(planner.queue == [lighterM0, blazingLaurel, sunbringer])
+        planner.remove(blazingLaurel)
+        #expect(planner.queue == [lighterM0, sunbringer])
+    }
+
+    @Test func anImportSetsPityAndTheGuaranteeButNotTheWallet() {
+        func pull(_ index: Int) -> PullRecord {
+            let lycaon = index == 2
+            return PullRecord(id: PullID(rawValue: 100 + UInt64(index)), channel: .exclusive,
+                              itemID: lycaon ? 1141 : 12_001, name: lycaon ? "Lycaon" : "[Lunar] Pleniluna",
+                              kind: lycaon ? .agent : .wEngine, rarity: lycaon ? .s : .b, time: Self.setAt)
+        }
+        let records = (0..<12).map(pull)
+        var planner = paper
+        planner.adoptImported(PullHistory(records: records), standardPool: [1141], at: Self.now)
+
+        #expect(planner.pity[.exclusive] == .init(pity: GachaPity(pulls: 9, guaranteed: true), source: .signalSearch,
+                                                  setAt: Self.now))
+        #expect(planner.pity[.wEngine] == paper.pity[.wEngine])
+        #expect(planner.wallet == paper.wallet)
+        #expect(planner.walletSetAt == Self.setAt)
+    }
+
+    @Test func readsThePlanSavedBeforeWaveFour() throws {
+        let legacy = try JSONEncoder().encode(paper.plan)
+        let planner = try JSONDecoder().decode(PullPlanner.self, from: legacy)
+
+        #expect(planner.plan == paper.plan)
+        #expect(planner.pity[.exclusive] == .init(pity: GachaPity(pulls: 62, guaranteed: true), source: .manual, setAt: nil))
+        #expect(planner.walletSetAt == nil)
+        #expect(planner.income == .f2p)
+        #expect(planner.horizon == nil)
+    }
+
+    @Test func roundTripsThroughJSON() throws {
+        var planner = paper
+        planner.income = .passAndCityFund
+        planner.horizon = GameDay(year: 2026, month: 12, day: 31)
+        let json = try JSONEncoder().encode(planner)
+        #expect(try JSONDecoder().decode(PullPlanner.self, from: json) == planner)
+        #expect(try JSONDecoder().decode(PullPlanner.self, from: JSONEncoder().encode(PullPlanner())) == PullPlanner())
+    }
+}

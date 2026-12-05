@@ -1,0 +1,221 @@
+import Foundation
+import StationCore
+import Testing
+@testable import StationPublicUI
+
+struct EndgameBoardTests {
+    @Test func rootMatchesPaper() async throws {
+        let board = EndgameBoard(try await openScene(.endgame).inputs)
+
+        #expect(board.readout == "SHIYU S · ASSAULT 6/9 · 19H")
+        #expect(board.lip == .amber)
+        #expect(board.shareable == EndgameCycleRef(.assault, 1023))
+
+        guard case .live(let shiyu) = board.shiyu else { throw Unexpected.panel }
+        #expect(shiyu.cycle.opens == america(11, 27, 4, 0))
+        #expect(shiyu.frontier == 7)
+        #expect(shiyu.score == 38_640)
+        #expect(shiyu.best?.score == 41_020)
+        #expect(shiyu.best?.opens == america(10, 30, 4, 0))
+        #expect(shiyu.toBeat == nil)
+        #expect(shiyu.sides.map(\.score) == [20_110, 18_530])
+        #expect(shiyu.sides.map(\.clearSeconds) == [98, 124])
+        #expect(shiyu.sides.map(\.lineup.names) == ["Miyabi · Yanagi · Astra Yao", "Yixuan · Ju Fufu · Yuzuha"])
+        #expect(shiyu.sides.map(\.lineup.bangboo?.name) == ["Penguinboo", "Paperboo"])
+
+        guard case .live(let assault) = board.assault else { throw Unexpected.panel }
+        #expect(assault.cycle.stars == 6)
+        #expect(assault.cycle.score == 14_920)
+        #expect(assault.change == 1_370)
+        #expect(assault.cycle.topRankBasisPoints == 1_840)
+        #expect(assault.best?.score == 16_380)
+        #expect(assault.best?.mark == .stars(8))
+        #expect(assault.bosses.map(\.name) == ["Corrupted Overlord Pompey", "Dead End Butcher", "Typhon Destroyer"])
+        #expect(assault.bosses.map(\.weaknesses) == [[.fire], [.ice], [.electric]])
+        #expect(assault.bosses.map { $0.buffs.map(\.name) } == [["Stun"], ["Anomaly"], ["Assist"]])
+        #expect(assault.bosses.map(\.run?.stars) == [3, 2, 1])
+        #expect(assault.bosses.map(\.run?.score) == [7_240, 4_860, 2_820])
+        #expect(assault.bosses.map(\.run?.delta) == [
+            EndgameDelta(amount: 2_140, since: america(9, 26, 4, 0)),
+            EndgameDelta(amount: 610, since: america(10, 24, 4, 0)),
+            EndgameDelta(amount: -1_380, since: america(11, 7, 4, 0)),
+        ])
+        #expect(assault.bosses.map(\.run?.lineup?.names) == [
+            "Yixuan · Ju Fufu · Yuzuha", "Miyabi · Yanagi · Astra Yao", "\u{4a}ane · Vivian · Trigger",
+        ])
+        #expect(assault.bosses.map(\.run?.lineup?.bangboo?.name) == ["Paperboo", "Penguinboo", "Luckyboo"])
+    }
+
+    @Test func theHeadTrackAndSeasonComeFromTheArchive() async throws {
+        let board = EndgameBoard(try await openScene(.endgame).inputs)
+
+        #expect(board.track.days.first == america(12, 4, 0, 0))
+        #expect(board.track.days.last == america(12, 11, 0, 0))
+        #expect(board.track.pins.map(\.kind) == [.assaultCloses, .assaultOpens, .shiyuResets])
+        #expect(board.track.pins.map(\.day) == [1, 3, 7])
+
+        let season = board.season
+        #expect(season.rows.count == 28)
+        #expect(season.since == america(6, 1, 8, 0))
+        #expect(season.showsChart)
+        #expect(season.hoyolabFrom == america(11, 7, 4, 0))
+        #expect(season.shiyuBars.map(\.mark) == [.rating(.s), .rating(.s), .rating(.sPlus), .rating(.sPlus), .rating(.s)])
+        #expect(season.shiyuBars.last?.isOpen == true)
+        #expect(season.assaultBars.map(\.mark) == [.stars(7), .stars(8), .stars(6), .stars(6)])
+        #expect(season.shiyuPoints.first?.opens == america(5, 29, 4, 0))
+        #expect(season.shiyuPoints.last?.score == 38_640)
+        #expect(season.assaultPoints.last?.score == 14_920)
+    }
+
+    @Test func aNewResetComparesWithTheLastCycle() async throws {
+        let board = EndgameBoard(try await openScene(.endgameNewReset).inputs)
+
+        #expect(board.readout == "SHIYU 0/7 · ASSAULT 0/9 · 7D")
+        #expect(board.lip == .unlit)
+        guard case .live(let shiyu) = board.shiyu, case .live(let assault) = board.assault else { throw Unexpected.panel }
+        #expect(shiyu.cycle.outcome == .notAttempted)
+        #expect(shiyu.toBeat?.score == 38_640)
+        #expect(shiyu.toBeat?.mark == .rating(.s))
+        #expect(shiyu.best?.score == 41_020)
+        #expect(assault.cycle.opens == america(12, 7, 4, 0))
+        #expect(assault.last?.score == 14_920)
+        #expect(assault.best?.score == 16_380)
+        #expect(assault.bossesTried == 0)
+        #expect(assault.bosses.map(\.name) == ["Dullahan", "Black Veil Marionette", "Abyssal Enforcer"])
+        #expect(assault.bosses.map(\.shortName) == ["Dullahan", "Marionette", "Abyssal Enforcer"])
+        #expect(assault.bosses.map(\.fits) == [4, 7, 2])
+    }
+
+    @Test func theTallyWindowKeepsTheFinalScoreAndNamesTheNextBosses() async throws {
+        let board = EndgameBoard(try await openScene(.endgameTallying).inputs)
+
+        #expect(board.readout == "SHIYU S · ASSAULT FINAL 6/9 · 5D")
+        #expect(board.lip == .unlit)
+        guard case .tallying(let tally) = board.assault else { throw Unexpected.panel }
+        #expect(tally.cycle.score == 14_920)
+        #expect(tally.change == 1_370)
+        #expect(tally.cycle.topRankBasisPoints == 1_840)
+        #expect(tally.next?.opens == america(12, 7, 4, 0))
+        #expect(tally.next?.bosses.map(\.shortName) == ["Dullahan", "Marionette", "Abyssal Enforcer"])
+    }
+
+    @Test func aPartialClearCountsTheBossesTried() async throws {
+        let board = EndgameBoard(try await openScene(.endgamePartial).inputs)
+
+        #expect(board.readout == "SHIYU 5/7 · ASSAULT 0/9 · 19H")
+        #expect(board.lip == .amber)
+        guard case .live(let shiyu) = board.shiyu, case .live(let assault) = board.assault else { throw Unexpected.panel }
+        #expect(shiyu.cycle.outcome == .reached(frontier: 5))
+        #expect(shiyu.sides.isEmpty)
+        #expect(assault.bossesTried == 1)
+        #expect(assault.bosses.map(\.run?.score) == [1_840, nil, nil])
+        #expect(assault.bosses.first?.run?.delta == EndgameDelta(amount: -3_260, since: america(9, 26, 4, 0)))
+    }
+
+    @Test func theFirstCycleListsInsteadOfCharting() async throws {
+        let season = EndgameBoard(try await openScene(.endgameFirstCycle).inputs).season
+
+        #expect(!season.showsChart)
+        #expect(season.isAllFromHoYoLAB)
+        #expect(season.since == america(11, 30, 10, 0))
+        #expect(season.rows.map(\.ref) == [
+            EndgameCycleRef(.shiyu, 62031), EndgameCycleRef(.assault, 1023),
+            EndgameCycleRef(.shiyu, 62030), EndgameCycleRef(.assault, 1022),
+        ])
+        #expect(season.rows.map(\.mark) == [.rating(.s), .stars(6), .rating(.sPlus), .stars(6)])
+        #expect(season.rows.map(\.score) == [38_640, 14_920, 40_300, 13_550])
+        #expect(season.rows.map(\.isBest) == [false, true, true, false])
+    }
+
+    @Test func unlinkedReadsTheCatalogsWindowsOnly() async throws {
+        let board = EndgameBoard(try await openScene(.endgameUnlinked).inputs)
+
+        #expect(board.readout == "SHIYU 6D 18H · ASSAULT 19H")
+        #expect(board.lip == .amber)
+        #expect(board.shareable == nil)
+        #expect(board.shiyu == .resets(opens: america(11, 27, 4, 0), closes: america(12, 11, 3, 59, 59)))
+        guard case .unlinked(let opens, let closes, let bosses) = board.assault else { throw Unexpected.panel }
+        #expect(opens == america(11, 21, 4, 0))
+        #expect(closes == america(12, 5, 4, 0))
+        #expect(bosses.map(\.name) == ["Corrupted Overlord Pompey", "Dead End Butcher", "Typhon Destroyer"])
+        #expect(bosses.allSatisfy { $0.run == nil && $0.fits == nil && $0.art == nil })
+    }
+
+    @Test func teamUsageCountsTheLastEightCyclesAndFindsRematches() async throws {
+        let usage = EndgameTeamUsage(try await openScene(.endgame).inputs, mode: .assault)
+
+        #expect(usage.columns.map(\.opens) == [
+            america(8, 15, 4, 0), america(8, 29, 4, 0), america(9, 12, 4, 0), america(9, 26, 4, 0),
+            america(10, 10, 4, 0), america(10, 24, 4, 0), america(11, 7, 4, 0), america(11, 21, 4, 0),
+        ])
+        #expect(usage.rows.map(\.face.name) == [
+            "Yixuan", "Ju Fufu", "Yuzuha", "Miyabi", "Yanagi", "Astra Yao", "\u{4a}ane", "Vivian", "Trigger",
+        ])
+        #expect(usage.rows.map(\.count) == [8, 6, 6, 8, 7, 8, 4, 4, 2])
+        #expect(usage.rematches.map(\.shortName) == ["Pompey", "Dead End Butcher", "Typhon Destroyer"])
+        #expect(usage.rematches.map(\.fights.count) == [3, 4, 2])
+        #expect(usage.rematches.map(\.fights.first?.opens) == [america(8, 29, 4, 0), america(8, 15, 4, 0), america(11, 7, 4, 0)])
+        #expect(usage.rematches.map(\.previous?.opens) == [america(9, 26, 4, 0), america(10, 24, 4, 0), america(11, 7, 4, 0)])
+        #expect(usage.rematches.map(\.change) == [2_140, 610, -1_380])
+    }
+
+    @Test func theCycleDetailSuggestsOwnedAgentsForTheWeakestBoss() async throws {
+        let inputs = try await openScene(.endgame).inputs
+        guard case .assault(let detail) = try #require(EndgameCycleDetail(inputs, ref: EndgameCycleRef(.assault, 1023)))
+        else { throw Unexpected.panel }
+
+        #expect(detail.scoreChange == 1_370)
+        #expect(detail.starsChange == 0)
+        #expect(detail.last?.opens == america(11, 7, 4, 0))
+        #expect(detail.suggestion?.boss.name == "Typhon Destroyer")
+        #expect(detail.suggestion?.weakness == .electric)
+        #expect(detail.suggestion?.agents.map(\.name) == ["Rina", "Grace", "Anby"])
+        #expect(detail.cover.map(\.boss.shortName) == ["Pompey", "Dead End Butcher"])
+        #expect(detail.cover.map(\.agent) == ["Ju Fufu", "Miyabi"])
+    }
+
+    @Test func theShareCardPairsTheCycleWithTheOtherModeBesideIt() async throws {
+        let inputs = try await openScene(.endgame).inputs
+        let card = try #require(EndgameShareCard(inputs, ref: EndgameCycleRef(.assault, 1023)))
+
+        #expect(card.nickname == "Proxy")
+        #expect(card.isOpen)
+        #expect(card.assault?.score == 14_920)
+        #expect(card.shiyu?.id == 62031)
+        #expect(card.bosses.map(\.stars) == [3, 2, 1])
+        #expect(card.heroName == "Yixuan")
+
+        let older = try #require(EndgameShareCard(inputs, ref: EndgameCycleRef(.assault, 1021)))
+        #expect(older.shiyu?.opens == america(10, 30, 4, 0))
+        #expect(older.heroName == "Yixuan")
+    }
+
+    @Test func theShareCardHeroReadsRemoteArtOnlyWhenTheServicesAllowIt() async throws {
+        var inputs = try await openScene(.endgame).inputs
+        #expect(EndgameShareCard(inputs, ref: EndgameCycleRef(.assault, 1023))?.hero == nil)
+
+        inputs.remoteArt = true
+        let card = try #require(EndgameShareCard(inputs, ref: EndgameCycleRef(.assault, 1023)))
+        #expect(card.hero == URL(string: "https://enka.network/ui/zzz/IconRole44.png"))
+    }
+
+    @Test func formatsReadOnTheServerClock() {
+        let format = EndgameFormat(region: .america)
+
+        #expect(EndgameFormat.spanText(6 * 86_400 + 18 * 3600 + 19 * 60) == "6d 18h")
+        #expect(EndgameFormat.spanText(18 * 3600 + 19 * 60) == "19h")
+        #expect(EndgameFormat.spanText(25 * 60) == "25m")
+        #expect(EndgameFormat.signed(-1_380) == "\u{2212}1,380")
+        #expect(EndgameFormat.topPercent(1_840) == "18.4%")
+        #expect(EndgameFormat.clear(98) == "1:38")
+        #expect(format.range(america(11, 21, 4, 0), america(12, 5, 4, 0)) == "Nov 21 – Dec 5")
+        #expect(format.compactRange(america(11, 13, 4, 0), america(11, 27, 3, 59, 59)) == "Nov 13 – 27")
+        #expect(format.reset(america(12, 11, 3, 59, 59)) == "4:00 AM")
+        #expect(format.serverLine(.america, resetsAt: america(12, 5, 4, 0)) == "America server · resets 4:00 AM (UTC\u{2212}5)")
+        #expect(format.serverLine(.america, resetsAt: nil) == "America server")
+    }
+
+    enum Unexpected: Error {
+        case panel
+    }
+}

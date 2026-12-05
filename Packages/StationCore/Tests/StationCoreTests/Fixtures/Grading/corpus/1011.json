@@ -1,0 +1,29 @@
+{
+ "agentID": 1011,
+ "discs": [],
+ "level": 20,
+ "mindscape": 6,
+ "skills": {
+  "assist": 5,
+  "basic": 5,
+  "chain": 5,
+  "core": 1,
+  "dodge": 5,
+  "special": 5
+ },
+ "source": "hoyolab",
+ "stats": {
+  "anomalyMastery": 94.0,
+  "anomalyProficiency": 93.0,
+  "atk": 232.0,
+  "critDMG": 50.0,
+  "critRate": 5.0,
+  "def": 210.0,
+  "electricDMG": 0.0,
+  "energyRegen": 1.2,
+  "hp": 2572.0,
+  "impact": 118.0,
+  "pen": 0.0,
+  "penRatio": 0.0
+ }
+}

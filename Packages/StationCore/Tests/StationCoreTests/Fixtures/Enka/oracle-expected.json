@@ -1,0 +1,78 @@
+{
+ "1091": {
+  "anomalyMastery": 150,
+  "anomalyProficiency": 247,
+  "atk": 2474,
+  "critDMG": 138.0,
+  "critRate": 73.0,
+  "def": 952,
+  "energyRegen": 1.2,
+  "hp": 10670,
+  "iceDMG": 30.0,
+  "impact": 86,
+  "pen": 27
+ },
+ "1261": {
+  "anomalyMastery": 204,
+  "anomalyProficiency": 395,
+  "atk": 2616,
+  "critDMG": 74.0,
+  "critRate": 17.0,
+  "def": 936,
+  "energyRegen": 1.2,
+  "hp": 10324,
+  "impact": 86,
+  "pen": 27,
+  "physicalDMG": 40.0
+ },
+ "1371": {
+  "anomalyMastery": 92,
+  "anomalyProficiency": 108,
+  "atk": 2221,
+  "critDMG": 171.6,
+  "critRate": 53.0,
+  "def": 640,
+  "etherDMG": 30.0,
+  "hp": 18865,
+  "impact": 93,
+  "pen": 27,
+  "sheerForce": 2552
+ },
+ "1561": {
+  "anomalyMastery": 112,
+  "anomalyProficiency": 383,
+  "atk": 2424,
+  "critDMG": 69.2,
+  "critRate": 21.8,
+  "def": 942,
+  "energyRegen": 2.88,
+  "hp": 11493,
+  "impact": 86,
+  "pen": 18,
+  "penRatio": 24.0
+ },
+ "1581": {
+  "anomalyMastery": 115,
+  "anomalyProficiency": 439,
+  "atk": 4044,
+  "critDMG": 54.8,
+  "critRate": 5.0,
+  "def": 989,
+  "energyRegen": 1.2,
+  "hp": 10019,
+  "impact": 83,
+  "pen": 63
+ },
+ "1611": {
+  "anomalyMastery": 80,
+  "anomalyProficiency": 106,
+  "atk": 1055,
+  "critDMG": 126.8,
+  "critRate": 89.8,
+  "def": 2340,
+  "hp": 8808,
+  "impact": 93,
+  "pen": 9,
+  "penRatio": 24.0
+ }
+}

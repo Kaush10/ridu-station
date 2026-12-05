@@ -1,0 +1,38 @@
+import Foundation
+import Testing
+@testable import StationCore
+
+struct RosterTests {
+    @Test func readsTheAgentRoster() async throws {
+        let server = StubServer { _ in HoYoLABFixtures.json("avatar-basic") }
+        let agents = try await HoYoLABFixtures.client(server).agents(for: HoYoLABFixtures.america)
+        #expect(agents == [
+            HoYoLABAgentSummary(id: AgentID(1261), name: "\u{4a}ane", level: 60, mindscape: 1, rarity: .s,
+                                attribute: .physical, specialty: .anomaly),
+            HoYoLABAgentSummary(id: AgentID(1011), name: "Anby", level: 20, mindscape: 0, rarity: .a,
+                                attribute: .electric, specialty: .stun),
+            HoYoLABAgentSummary(id: AgentID(1999), name: "Newcomer", level: 1, mindscape: 0, rarity: .s,
+                                attribute: nil, specialty: nil),
+        ])
+        #expect(server.requests.map(\.url.absoluteString) == [
+            "https://sg-act-public-api.hoyolab.com/event/game_record_zzz/api/zzz/avatar/basic?role_id=1000000042&server=prod_gf_us",
+        ])
+    }
+
+    @Test func readsBangboos() async throws {
+        let server = StubServer { _ in HoYoLABFixtures.json("buddy-info") }
+        let bangboos = try await HoYoLABFixtures.client(server).bangboos(for: HoYoLABFixtures.america)
+        #expect(bangboos == [
+            HoYoLABBangboo(id: 53001, name: "Penguinboo", rarity: .a, level: 60, rank: 5),
+            HoYoLABBangboo(id: 54013, name: "Plugboo", rarity: .s, level: 60, rank: 1),
+        ])
+        #expect(server.requests.first?.url.path() == "/event/game_record_zzz/api/zzz/buddy/info")
+    }
+
+    @Test func readsTheStatsCard() async throws {
+        let server = StubServer { _ in HoYoLABFixtures.json("index") }
+        let stats = try await HoYoLABFixtures.client(server).accountStats(for: HoYoLABFixtures.america)
+        #expect(stats == HoYoLABAccountStats(activeDays: 540, agentsOwned: 36, bangboosOwned: 24, achievements: 812,
+                                             shiyuFrontiers: 7, reputation: "Lv. 60"))
+    }
+}

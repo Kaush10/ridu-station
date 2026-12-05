@@ -1,0 +1,132 @@
+import Foundation
+
+struct GradingRecipe: Sendable {
+    typealias Mains = (optimal: Set<StatKind>, allowed: Set<StatKind>)
+
+    var role: RoleClass
+    var weights: [StatKind: Double]
+    var four: Mains
+    var five: Mains
+    var six: Mains
+    var fourPiece: Set<Int> = []
+    var breakpoints: [AgentBuildProfile.Breakpoint] = []
+
+    static let elementalDMG: Set<StatKind> = [.physicalDMG, .fireDMG, .iceDMG, .electricDMG, .etherDMG]
+
+    static func elements(for attribute: Attribute?) -> Set<StatKind> {
+        switch attribute {
+        case nil: elementalDMG
+        case .physical?: [.physicalDMG]
+        case .fire?: [.fireDMG]
+        case .ice?: [.iceDMG]
+        case .electric?: [.electricDMG]
+        case .ether?: [.etherDMG]
+        default: []
+        }
+    }
+
+    static func critDPS(_ elements: Set<StatKind>) -> GradingRecipe {
+        GradingRecipe(role: .critDPS, weights: GradingWeights.critATK,
+                      four: ([.critRate, .critDMG], [.atkPercent]),
+                      five: (elements.isEmpty ? [.atkPercent, .penRatio] : elements.union([.penRatio]), [.atkPercent]),
+                      six: ([.atkPercent], []))
+    }
+
+    static func armorer(_ elements: Set<StatKind>) -> GradingRecipe {
+        GradingRecipe(role: .critDPS, weights: GradingWeights.critDEF,
+                      four: ([.critRate, .critDMG], [.defPercent]),
+                      five: (elements.union([.penRatio]), [.defPercent]),
+                      six: ([.defPercent], []))
+    }
+
+    static func anomaly(_ elements: Set<StatKind>) -> GradingRecipe {
+        GradingRecipe(role: .anomaly, weights: GradingWeights.anomaly,
+                      four: ([.anomalyProficiency], [.atkPercent]),
+                      five: (elements.isEmpty ? [.atkPercent, .penRatio] : elements.union([.penRatio]), [.atkPercent]),
+                      six: ([.anomalyMasteryPercent], [.atkPercent]))
+    }
+
+    static func rupture(_ elements: Set<StatKind>) -> GradingRecipe {
+        GradingRecipe(role: .rupture, weights: GradingWeights.rupture,
+                      four: ([.critRate, .critDMG], [.hpPercent]),
+                      five: elements.isEmpty ? ([.hpPercent], []) : (elements, [.hpPercent]),
+                      six: ([.hpPercent], []))
+    }
+
+    static func stun(_ elements: Set<StatKind>) -> GradingRecipe {
+        GradingRecipe(role: .stun, weights: GradingWeights.stun,
+                      four: ([.critRate], [.critDMG, .atkPercent]),
+                      five: (elements.union([.atkPercent]), [.penRatio]),
+                      six: ([.impactPercent], [.atkPercent, .energyRegenPercent]))
+    }
+
+    static func support(_ weights: [StatKind: Double], scaling: StatKind) -> GradingRecipe {
+        GradingRecipe(role: .supportBreakpoint, weights: weights,
+                      four: ([scaling], [.critRate]),
+                      five: ([scaling], [.penRatio]),
+                      six: ([.energyRegenPercent], [scaling]))
+    }
+
+    static func defense(_ weights: [StatKind: Double], scaling: StatKind, _ elements: Set<StatKind>) -> GradingRecipe {
+        GradingRecipe(role: .defense, weights: weights,
+                      four: ([scaling], [.critRate, .critDMG]),
+                      five: ([scaling], elements),
+                      six: ([scaling], [.energyRegenPercent, .impactPercent]))
+    }
+
+    func optimal(_ slot: DiscSlot, _ stats: StatKind...) -> GradingRecipe {
+        editing(slot) { $0 = ($0.optimal.union(stats), $0.allowed.subtracting(stats)) }
+    }
+
+    func allowing(_ slot: DiscSlot, _ stats: StatKind...) -> GradingRecipe {
+        editing(slot) { $0 = ($0.optimal, $0.allowed.union(stats)) }
+    }
+
+    func mains(_ slot: DiscSlot, optimal: Set<StatKind>, allowed: Set<StatKind>) -> GradingRecipe {
+        editing(slot) { $0 = (optimal, allowed) }
+    }
+
+    func weighted(_ weights: [StatKind: Double]) -> GradingRecipe {
+        var copy = self
+        copy.weights = weights
+        return copy
+    }
+
+    func fourPiece(_ ids: Int...) -> GradingRecipe {
+        var copy = self
+        copy.fourPiece.formUnion(ids)
+        return copy
+    }
+
+    func breakpoint(_ stat: AgentBuildProfile.Breakpoint.Stat, cap: Double) -> GradingRecipe {
+        var copy = self
+        copy.breakpoints += [AgentBuildProfile.Breakpoint(stat, cap: cap)].compactMap { $0 }
+        return copy
+    }
+
+    var profile: AgentBuildProfile? {
+        guard let four = AgentBuildProfile.MainStatRule(optimal: four.optimal, allowed: four.allowed),
+              let five = AgentBuildProfile.MainStatRule(optimal: five.optimal, allowed: five.allowed),
+              let six = AgentBuildProfile.MainStatRule(optimal: six.optimal, allowed: six.allowed)
+        else { return nil }
+        let mains = [four, five, six].reduce(into: Set<StatKind>()) { $0.formUnion($1.optimal.union($1.allowed)) }
+        let valued = Set(weights.filter { $0.value >= 0.75 }.keys).union(mains)
+        return AgentBuildProfile(
+            roleClass: role, substatWeights: weights, slotFour: four, slotFive: five, slotSix: six,
+            preferredFourPiece: fourPiece,
+            preferredTwoPiece: Set(EnkaTables.bundled.twoPieceStats.filter { valued.contains($0.value) }.keys),
+            breakpoints: breakpoints,
+            overcaps: (weights[.critRate] ?? 0) > 0 ? [.critRate] : [])
+    }
+
+    private func editing(_ slot: DiscSlot, _ change: (inout Mains) -> Void) -> GradingRecipe {
+        var copy = self
+        switch slot {
+        case .four: change(&copy.four)
+        case .five: change(&copy.five)
+        case .six: change(&copy.six)
+        case .one, .two, .three: break
+        }
+        return copy
+    }
+}

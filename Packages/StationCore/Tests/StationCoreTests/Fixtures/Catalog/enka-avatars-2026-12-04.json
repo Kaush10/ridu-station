@@ -1,0 +1,461 @@
+{
+ "1011": {
+  "Rarity": 3,
+  "ProfessionType": "Stun",
+  "ElementTypes": [
+   "Elec"
+  ]
+ },
+ "1021": {
+  "Rarity": 4,
+  "ProfessionType": "Attack",
+  "ElementTypes": [
+   "Physics"
+  ]
+ },
+ "1031": {
+  "Rarity": 3,
+  "ProfessionType": "Support",
+  "ElementTypes": [
+   "Ether"
+  ]
+ },
+ "1041": {
+  "Rarity": 4,
+  "ProfessionType": "Attack",
+  "ElementTypes": [
+   "Fire"
+  ]
+ },
+ "1051": {
+  "Rarity": 4,
+  "ProfessionType": "Rupture",
+  "ElementTypes": [
+   "Ice"
+  ]
+ },
+ "1061": {
+  "Rarity": 3,
+  "ProfessionType": "Attack",
+  "ElementTypes": [
+   "Physics"
+  ]
+ },
+ "1071": {
+  "Rarity": 4,
+  "ProfessionType": "Defense",
+  "ElementTypes": [
+   "Physics"
+  ]
+ },
+ "1081": {
+  "Rarity": 3,
+  "ProfessionType": "Attack",
+  "ElementTypes": [
+   "Physics"
+  ]
+ },
+ "1091": {
+  "Rarity": 4,
+  "ProfessionType": "Anomaly",
+  "ElementTypes": [
+   "FireFrost",
+   "Ice"
+  ]
+ },
+ "1101": {
+  "Rarity": 4,
+  "ProfessionType": "Stun",
+  "ElementTypes": [
+   "Fire"
+  ]
+ },
+ "1111": {
+  "Rarity": 3,
+  "ProfessionType": "Attack",
+  "ElementTypes": [
+   "Elec"
+  ]
+ },
+ "1121": {
+  "Rarity": 3,
+  "ProfessionType": "Defense",
+  "ElementTypes": [
+   "Fire"
+  ]
+ },
+ "1131": {
+  "Rarity": 3,
+  "ProfessionType": "Support",
+  "ElementTypes": [
+   "Ice"
+  ]
+ },
+ "1141": {
+  "Rarity": 4,
+  "ProfessionType": "Stun",
+  "ElementTypes": [
+   "Ice"
+  ]
+ },
+ "1151": {
+  "Rarity": 3,
+  "ProfessionType": "Support",
+  "ElementTypes": [
+   "Fire"
+  ]
+ },
+ "1161": {
+  "Rarity": 4,
+  "ProfessionType": "Stun",
+  "ElementTypes": [
+   "Fire"
+  ]
+ },
+ "1171": {
+  "Rarity": 4,
+  "ProfessionType": "Anomaly",
+  "ElementTypes": [
+   "Fire"
+  ]
+ },
+ "1181": {
+  "Rarity": 4,
+  "ProfessionType": "Anomaly",
+  "ElementTypes": [
+   "Elec"
+  ]
+ },
+ "1191": {
+  "Rarity": 4,
+  "ProfessionType": "Attack",
+  "ElementTypes": [
+   "Ice"
+  ]
+ },
+ "1201": {
+  "Rarity": 4,
+  "ProfessionType": "Attack",
+  "ElementTypes": [
+   "Elec"
+  ]
+ },
+ "1211": {
+  "Rarity": 4,
+  "ProfessionType": "Support",
+  "ElementTypes": [
+   "Elec"
+  ]
+ },
+ "1221": {
+  "Rarity": 4,
+  "ProfessionType": "Anomaly",
+  "ElementTypes": [
+   "Elec"
+  ]
+ },
+ "1241": {
+  "Rarity": 4,
+  "ProfessionType": "Attack",
+  "ElementTypes": [
+   "Ether"
+  ]
+ },
+ "1251": {
+  "Rarity": 4,
+  "ProfessionType": "Stun",
+  "ElementTypes": [
+   "Elec"
+  ]
+ },
+ "1261": {
+  "Rarity": 4,
+  "ProfessionType": "Anomaly",
+  "ElementTypes": [
+   "Physics"
+  ]
+ },
+ "1271": {
+  "Rarity": 3,
+  "ProfessionType": "Defense",
+  "ElementTypes": [
+   "Elec"
+  ]
+ },
+ "1281": {
+  "Rarity": 3,
+  "ProfessionType": "Anomaly",
+  "ElementTypes": [
+   "Physics"
+  ]
+ },
+ "1291": {
+  "Rarity": 4,
+  "ProfessionType": "Attack",
+  "ElementTypes": [
+   "Ice"
+  ]
+ },
+ "1301": {
+  "Rarity": 4,
+  "ProfessionType": "Attack",
+  "ElementTypes": [
+   "Fire"
+  ]
+ },
+ "1311": {
+  "Rarity": 4,
+  "ProfessionType": "Support",
+  "ElementTypes": [
+   "Ether"
+  ]
+ },
+ "1321": {
+  "Rarity": 4,
+  "ProfessionType": "Attack",
+  "ElementTypes": [
+   "Fire"
+  ]
+ },
+ "1331": {
+  "Rarity": 4,
+  "ProfessionType": "Anomaly",
+  "ElementTypes": [
+   "Ether"
+  ]
+ },
+ "1341": {
+  "Rarity": 4,
+  "ProfessionType": "Defense",
+  "ElementTypes": [
+   "Ice"
+  ]
+ },
+ "1351": {
+  "Rarity": 3,
+  "ProfessionType": "Stun",
+  "ElementTypes": [
+   "Physics"
+  ]
+ },
+ "1361": {
+  "Rarity": 4,
+  "ProfessionType": "Stun",
+  "ElementTypes": [
+   "Elec"
+  ]
+ },
+ "1371": {
+  "Rarity": 4,
+  "ProfessionType": "Rupture",
+  "ElementTypes": [
+   "AuricEther",
+   "Ether"
+  ]
+ },
+ "1381": {
+  "Rarity": 4,
+  "ProfessionType": "Attack",
+  "ElementTypes": [
+   "Elec"
+  ]
+ },
+ "1391": {
+  "Rarity": 4,
+  "ProfessionType": "Stun",
+  "ElementTypes": [
+   "Fire"
+  ]
+ },
+ "1401": {
+  "Rarity": 4,
+  "ProfessionType": "Anomaly",
+  "ElementTypes": [
+   "Physics"
+  ]
+ },
+ "1411": {
+  "Rarity": 4,
+  "ProfessionType": "Support",
+  "ElementTypes": [
+   "Physics"
+  ]
+ },
+ "1421": {
+  "Rarity": 3,
+  "ProfessionType": "Defense",
+  "ElementTypes": [
+   "Physics"
+  ]
+ },
+ "1431": {
+  "Rarity": 4,
+  "ProfessionType": "Attack",
+  "ElementTypes": [
+   "ZhenZhenAssault",
+   "Physics"
+  ]
+ },
+ "1441": {
+  "Rarity": 3,
+  "ProfessionType": "Rupture",
+  "ElementTypes": [
+   "Fire"
+  ]
+ },
+ "1451": {
+  "Rarity": 4,
+  "ProfessionType": "Support",
+  "ElementTypes": [
+   "Ether"
+  ]
+ },
+ "1461": {
+  "Rarity": 4,
+  "ProfessionType": "Attack",
+  "ElementTypes": [
+   "Elec"
+  ]
+ },
+ "1471": {
+  "Rarity": 4,
+  "ProfessionType": "Rupture",
+  "ElementTypes": [
+   "Fire"
+  ]
+ },
+ "1481": {
+  "Rarity": 4,
+  "ProfessionType": "Stun",
+  "ElementTypes": [
+   "Physics"
+  ]
+ },
+ "1491": {
+  "Rarity": 4,
+  "ProfessionType": "Support",
+  "ElementTypes": [
+   "Physics"
+  ]
+ },
+ "1501": {
+  "Rarity": 4,
+  "ProfessionType": "Anomaly",
+  "ElementTypes": [
+   "Ether"
+  ]
+ },
+ "1511": {
+  "Rarity": 4,
+  "ProfessionType": "Stun",
+  "ElementTypes": [
+   "Ether"
+  ]
+ },
+ "1521": {
+  "Rarity": 4,
+  "ProfessionType": "Attack",
+  "ElementTypes": [
+   "Elec"
+  ]
+ },
+ "1531": {
+  "Rarity": 4,
+  "ProfessionType": "Rupture",
+  "ElementTypes": [
+   "Physics"
+  ]
+ },
+ "1541": {
+  "Rarity": 4,
+  "ProfessionType": "Anomaly",
+  "ElementTypes": [
+   "Ice"
+  ]
+ },
+ "1551": {
+  "Rarity": 4,
+  "ProfessionType": "Attack",
+  "ElementTypes": [
+   "Ether"
+  ]
+ },
+ "1561": {
+  "Rarity": 4,
+  "ProfessionType": "Anomaly",
+  "ElementTypes": [
+   "Wind"
+  ]
+ },
+ "1571": {
+  "Rarity": 4,
+  "ProfessionType": "Stun",
+  "ElementTypes": [
+   "Fire"
+  ]
+ },
+ "1581": {
+  "Rarity": 4,
+  "ProfessionType": "Anomaly",
+  "ElementTypes": [
+   "Lumen"
+  ]
+ },
+ "1591": {
+  "Rarity": 4,
+  "ProfessionType": "Attack",
+  "ElementTypes": [
+   "Ice"
+  ]
+ },
+ "1601": {
+  "Rarity": 4,
+  "ProfessionType": "Armorer",
+  "ElementTypes": [
+   "GenesisFlare",
+   "Fire"
+  ]
+ },
+ "1611": {
+  "Rarity": 4,
+  "ProfessionType": "Armorer",
+  "ElementTypes": [
+   "Elec"
+  ]
+ },
+ "1621": {
+  "Rarity": 4,
+  "ProfessionType": "Stun",
+  "ElementTypes": [
+   "Wind"
+  ]
+ },
+ "1631": {
+  "Rarity": 4,
+  "ProfessionType": "Attack",
+  "ElementTypes": [
+   "Wind"
+  ]
+ },
+ "1641": {
+  "Rarity": 4,
+  "ProfessionType": "Anomaly",
+  "ElementTypes": [
+   "Fire"
+  ]
+ },
+ "1651": {
+  "Rarity": 4,
+  "ProfessionType": "Anomaly",
+  "ElementTypes": [
+   "Elec"
+  ]
+ },
+ "1661": {
+  "Rarity": 4,
+  "ProfessionType": "Defense",
+  "ElementTypes": [
+   "Ether"
+  ]
+ }
+}

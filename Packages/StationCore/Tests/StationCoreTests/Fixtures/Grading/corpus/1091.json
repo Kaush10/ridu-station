@@ -1,0 +1,276 @@
+{
+ "agentID": 1091,
+ "discs": [
+  {
+   "level": 15,
+   "main": {
+    "stat": "flatHP",
+    "value": 2200.0
+   },
+   "rarity": "S",
+   "setID": 31000,
+   "slot": 1,
+   "subs": [
+    {
+     "amount": {
+      "stat": "critRate",
+      "value": 7.2
+     },
+     "rolls": 3
+    },
+    {
+     "amount": {
+      "stat": "anomalyProficiency",
+      "value": 9.0
+     },
+     "rolls": 1
+    },
+    {
+     "amount": {
+      "stat": "defPercent",
+      "value": 9.6
+     },
+     "rolls": 2
+    },
+    {
+     "amount": {
+      "stat": "atkPercent",
+      "value": 6.0
+     },
+     "rolls": 2
+    }
+   ]
+  },
+  {
+   "level": 15,
+   "main": {
+    "stat": "flatATK",
+    "value": 316.0
+   },
+   "rarity": "S",
+   "setID": 32700,
+   "slot": 2,
+   "subs": [
+    {
+     "amount": {
+      "stat": "critDMG",
+      "value": 9.6
+     },
+     "rolls": 2
+    },
+    {
+     "amount": {
+      "stat": "atkPercent",
+      "value": 9.0
+     },
+     "rolls": 3
+    },
+    {
+     "amount": {
+      "stat": "critRate",
+      "value": 4.8
+     },
+     "rolls": 2
+    },
+    {
+     "amount": {
+      "stat": "flatHP",
+      "value": 112.0
+     },
+     "rolls": 1
+    }
+   ]
+  },
+  {
+   "level": 15,
+   "main": {
+    "stat": "flatDEF",
+    "value": 184.0
+   },
+   "rarity": "S",
+   "setID": 32700,
+   "slot": 3,
+   "subs": [
+    {
+     "amount": {
+      "stat": "critRate",
+      "value": 9.6
+     },
+     "rolls": 4
+    },
+    {
+     "amount": {
+      "stat": "flatHP",
+      "value": 112.0
+     },
+     "rolls": 1
+    },
+    {
+     "amount": {
+      "stat": "critDMG",
+      "value": 9.6
+     },
+     "rolls": 2
+    },
+    {
+     "amount": {
+      "stat": "pen",
+      "value": 9.0
+     },
+     "rolls": 1
+    }
+   ]
+  },
+  {
+   "level": 15,
+   "main": {
+    "stat": "critDMG",
+    "value": 48.0
+   },
+   "rarity": "S",
+   "setID": 31000,
+   "slot": 4,
+   "subs": [
+    {
+     "amount": {
+      "stat": "critRate",
+      "value": 2.4
+     },
+     "rolls": 1
+    },
+    {
+     "amount": {
+      "stat": "defPercent",
+      "value": 4.8
+     },
+     "rolls": 1
+    },
+    {
+     "amount": {
+      "stat": "flatDEF",
+      "value": 45.0
+     },
+     "rolls": 3
+    },
+    {
+     "amount": {
+      "stat": "atkPercent",
+      "value": 9.0
+     },
+     "rolls": 3
+    }
+   ]
+  },
+  {
+   "level": 15,
+   "main": {
+    "stat": "iceDMG",
+    "value": 30.0
+   },
+   "rarity": "S",
+   "setID": 32700,
+   "slot": 5,
+   "subs": [
+    {
+     "amount": {
+      "stat": "critRate",
+      "value": 7.2
+     },
+     "rolls": 3
+    },
+    {
+     "amount": {
+      "stat": "hpPercent",
+      "value": 6.0
+     },
+     "rolls": 2
+    },
+    {
+     "amount": {
+      "stat": "flatHP",
+      "value": 112.0
+     },
+     "rolls": 1
+    },
+    {
+     "amount": {
+      "stat": "flatDEF",
+      "value": 30.0
+     },
+     "rolls": 2
+    }
+   ]
+  },
+  {
+   "level": 15,
+   "main": {
+    "stat": "anomalyMasteryPercent",
+    "value": 30.0
+   },
+   "rarity": "S",
+   "setID": 32700,
+   "slot": 6,
+   "subs": [
+    {
+     "amount": {
+      "stat": "pen",
+      "value": 18.0
+     },
+     "rolls": 2
+    },
+    {
+     "amount": {
+      "stat": "atkPercent",
+      "value": 9.0
+     },
+     "rolls": 3
+    },
+    {
+     "amount": {
+      "stat": "critDMG",
+      "value": 4.8
+     },
+     "rolls": 1
+    },
+    {
+     "amount": {
+      "stat": "critRate",
+      "value": 4.8
+     },
+     "rolls": 2
+    }
+   ]
+  }
+ ],
+ "engine": {
+  "id": 14109,
+  "level": 60,
+  "modification": 1,
+  "rarity": "S",
+  "refinement": 1
+ },
+ "level": 60,
+ "mindscape": 0,
+ "skills": {
+  "assist": 8,
+  "basic": 12,
+  "chain": 12,
+  "core": 7,
+  "dodge": 8,
+  "special": 10
+ },
+ "source": "enka",
+ "stats": {
+  "anomalyMastery": 150.0,
+  "anomalyProficiency": 247.0,
+  "atk": 2474.0,
+  "critDMG": 138.0,
+  "critRate": 73.0,
+  "def": 952.0,
+  "energyRegen": 1.2,
+  "hp": 10670.0,
+  "iceDMG": 30.0,
+  "impact": 86.0,
+  "pen": 27.0
+ }
+}

@@ -1,0 +1,149 @@
+import Foundation
+
+public struct PublicCatalog: Hashable, Sendable {
+    public static let schemaVersion = 1
+
+    public let generatedAt: Date
+    public let agents: [CatalogAgent]
+    public let wEngines: [CatalogWEngine]
+    public let bangboos: [CatalogBangboo]
+    public let discSets: [DiscSet]
+    public let coming: [ComingAgent]
+    public let codes: [RedemptionCodeEntry]
+    public let endgame: CatalogEndgame
+    /// The S-ranks a limited channel gives when its 50/50 is lost.
+    public let standardPool: StandardPool
+
+    public init(generatedAt: Date, agents: [CatalogAgent], wEngines: [CatalogWEngine], bangboos: [CatalogBangboo],
+                discSets: [DiscSet], coming: [ComingAgent], codes: [RedemptionCodeEntry],
+                endgame: CatalogEndgame = .none, standardPool: StandardPool = .none) throws(CatalogError) {
+        if let id = agents.map(\.id).firstDuplicate { throw .invalid(.duplicateAgent(id)) }
+        if let id = wEngines.map(\.id).firstDuplicate { throw .invalid(.duplicateWEngine(id)) }
+        if let name = bangboos.map(\.name).firstDuplicate { throw .invalid(.duplicateBangboo(name)) }
+        if let id = bangboos.compactMap(\.id).firstDuplicate { throw .invalid(.duplicateBangboo(String(id))) }
+        if let id = discSets.map(\.id).firstDuplicate { throw .invalid(.duplicateDiscSet(id)) }
+        let setsByDomain = Dictionary(grouping: discSets, by: \.routineCleanup)
+        if let unpaired = setsByDomain.first(where: { $0.value.count != 2 })?.key {
+            throw .invalid(.unpairedCleanupDomain(unpaired))
+        }
+        let agentIDs = Set(agents.map(\.id))
+        if let unknown = coming.compactMap(\.agentID).first(where: { !agentIDs.contains($0) }) {
+            throw .invalid(.unknownComingAgent(unknown))
+        }
+        if let code = codes.map(\.code).firstDuplicate { throw .invalid(.duplicateCode(code)) }
+        self.generatedAt = generatedAt
+        self.agents = agents
+        self.wEngines = wEngines
+        self.bangboos = bangboos
+        self.discSets = discSets
+        self.coming = coming
+        self.codes = codes
+        self.endgame = endgame
+        self.standardPool = standardPool
+    }
+
+    public static let bundled: PublicCatalog = {
+        do {
+            return try decode(CatalogResource.data("catalog.json"))
+        } catch {
+            preconditionFailure("Bundled catalog is unreadable: \(error)")
+        }
+    }()
+
+    public static func decode(_ data: Data) throws(CatalogError) -> PublicCatalog {
+        do {
+            return try CatalogJSON.decoder.decode(PublicCatalog.self, from: data)
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw .malformed
+        }
+    }
+
+    public func agent(_ id: AgentID) -> CatalogAgent? {
+        agents.first { $0.id == id }
+    }
+
+    public func agent(named name: String) -> CatalogAgent? {
+        agents.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+            ?? agents.first { $0.fullName.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    public func wEngine(_ id: Int) -> CatalogWEngine? {
+        wEngines.first { $0.id == id }
+    }
+
+    public func signatureWEngine(of agent: AgentID) -> CatalogWEngine? {
+        wEngines.first { $0.signatureAgent == agent }
+    }
+
+    public func discSet(_ id: Int) -> DiscSet? {
+        discSets.first { $0.id == id }
+    }
+
+    public func partner(of setID: Int) -> DiscSet? {
+        guard let set = discSet(setID) else { return nil }
+        return discSets.first { $0.routineCleanup == set.routineCleanup && $0.id != setID }
+    }
+
+    public func redeemableCodes(on region: ServerRegion, at now: Date) -> [RedemptionCodeEntry] {
+        codes.filter { $0.isRedeemable(on: region, at: now) }
+    }
+}
+
+extension PublicCatalog: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, generatedAt, agents, wEngines, bangboos, discSets, coming, codes, endgame, standardPool
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let version = try c.decode(Int.self, forKey: .schemaVersion)
+        guard version == Self.schemaVersion else { throw CatalogError.unsupportedSchema(version) }
+        try self.init(generatedAt: try c.decode(Date.self, forKey: .generatedAt),
+                      agents: try c.decode([CatalogAgent].self, forKey: .agents),
+                      wEngines: try c.decode([CatalogWEngine].self, forKey: .wEngines),
+                      bangboos: try c.decode([CatalogBangboo].self, forKey: .bangboos),
+                      discSets: try c.decode([DiscSet].self, forKey: .discSets),
+                      coming: try c.decode([ComingAgent].self, forKey: .coming),
+                      codes: try c.decode([RedemptionCodeEntry].self, forKey: .codes),
+                      endgame: try c.decodeIfPresent(CatalogEndgame.self, forKey: .endgame) ?? .none,
+                      standardPool: try c.decodeIfPresent(StandardPool.self, forKey: .standardPool) ?? .none)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(Self.schemaVersion, forKey: .schemaVersion)
+        try c.encode(generatedAt, forKey: .generatedAt)
+        try c.encode(agents, forKey: .agents)
+        try c.encode(wEngines, forKey: .wEngines)
+        try c.encode(bangboos, forKey: .bangboos)
+        try c.encode(discSets, forKey: .discSets)
+        try c.encode(coming, forKey: .coming)
+        try c.encode(codes, forKey: .codes)
+        if endgame != .none { try c.encode(endgame, forKey: .endgame) }
+        if standardPool != .none { try c.encode(standardPool, forKey: .standardPool) }
+    }
+}
+
+enum CatalogJSON {
+    static var decoder: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+
+    static var encoder: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys]
+        return encoder
+    }
+}
+
+private extension Array where Element: Hashable {
+    var firstDuplicate: Element? {
+        var seen = Set<Element>()
+        return first { !seen.insert($0).inserted }
+    }
+}

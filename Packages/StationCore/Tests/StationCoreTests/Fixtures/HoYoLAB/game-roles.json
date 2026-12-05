@@ -1,0 +1,5 @@
+{"retcode":0,"message":"OK","data":{"list":[
+ {"game_biz":"nap_global","region":"prod_gf_us","game_uid":"1000000042","nickname":"Proxy","level":60,"region_name":"America","is_chosen":true,"is_official":true},
+ {"game_biz":"nap_global","region":"prod_gf_jp","game_uid":"1300000042","nickname":"Proxy","level":38,"region_name":"Asia","is_chosen":false,"is_official":true},
+ {"game_biz":"nap_global","region":"prod_gf_xx","game_uid":"1900000042","nickname":"Proxy","level":5,"region_name":"Unknown","is_chosen":false,"is_official":true}
+]}}

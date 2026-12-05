@@ -1,0 +1,85 @@
+import SwiftUI
+
+public extension Color {
+    nonisolated init(hex: UInt32, _ opacity: Double = 1) {
+        self.init(.sRGB, red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255,
+                  blue: Double(hex & 255) / 255, opacity: opacity)
+    }
+
+    nonisolated init(rgba: UInt32) {
+        self.init(hex: rgba >> 8, Double(rgba & 255) / 255)
+    }
+}
+
+nonisolated public enum PublicColor {
+    public static let black = Color.black
+    public static let actionGreen = Color.green
+    public static let recess = Color(hex: 0x17181B)
+    public static let bezel = Color(hex: 0x26282C)
+    public static let inactiveMetal = Color(hex: 0x4A4D53)
+    public static let dimMetal = Color(hex: 0x5A5E64)
+    public static let heroShadow = Color(hex: 0x0B0905)
+    public static let verifyDetail = Color(hex: 0xA8ABB0)
+    public static let verifyCode = Color(hex: 0x5E6166)
+    static let keyBezel = Color(hex: 0x5A5D63)
+    public static let liveGreen = Color(hex: 0x5CF27A)
+
+    public static let ground = Color(hex: 0x0B0C0E)
+    public static let text = Color(hex: 0xF5F5F5)
+    public static let detail = Color(hex: 0xA1A1A1)
+    public static let muted = Color(hex: 0x8A8A8A)
+    public static let faint = Color(hex: 0x6B6E73)
+    public static let figureDim = Color(hex: 0xD0D2D6)
+    public static let onLit = Color(hex: 0x0B0B0B)
+    public static let white = Color(hex: 0xFFFFFF)
+
+    public static let up = Color(hex: 0x39D353)
+    public static let down = Color(hex: 0xFF6B5E)
+    public static let amber = Color(hex: 0xFFB400)
+    public static let destructive = Color(hex: 0xFF3B2F)
+    public static let red = Color(hex: 0xE8322A)
+
+    public static let lampGreen = Color(hex: 0x1FDC4A)
+    public static let lampGreenDim = Color(hex: 0x12A338)
+    public static let lampOff = Color(hex: 0x262A30)
+    public static let unlit = Color(hex: 0x2A2C30)
+
+    public static let rankS = Color(hex: 0xFFB400)
+    public static let rankA = Color(hex: 0xC86BFF)
+
+    public static let lcdGlass = Color(hex: 0x0A0C0A)
+    public static let lcdInk = Color(hex: 0x8DFF9E)
+    public static let lcdGlow = Color(hex: 0x50FF78, 0.5)
+
+    public static let machined = Color(hex: 0x3A3D42)
+    public static let slabTop = Color(hex: 0x2C2E32)
+    public static let artGround = Color(hex: 0x121315)
+    public static let goldScreen = Color(hex: 0x5A4210)
+    public static let hairline = Color.white.opacity(0.06)
+}
+
+nonisolated public enum PublicRadius {
+    public static let tick: CGFloat = 1
+    public static let indicator: CGFloat = 2
+    static let activityCell: CGFloat = 2.5
+
+    public static let slab: CGFloat = 22
+    public static let well: CGFloat = 12
+    public static let instrument: CGFloat = 14
+    public static let lcd: CGFloat = 10
+    public static let head: CGFloat = 36
+    public static let tile: CGFloat = 18
+    public static let banner: CGFloat = 20
+    public static let bannerScreen: CGFloat = 14
+}
+
+nonisolated public enum PublicMetric {
+    public static let gutter: CGFloat = 16
+    public static let slabPadding: CGFloat = 16
+    public static let tap: CGFloat = 44
+    public static let key: CGFloat = 44
+    public static let keyCompact: CGFloat = 32
+    public static let lcdHeight: CGFloat = 30
+    public static let rarityLine: CGFloat = 3
+    public static let sectionGap: CGFloat = 14
+}

@@ -1,0 +1,50 @@
+{
+ "retcode": 0,
+ "message": "OK",
+ "data": {
+  "hadal_ver": "v2",
+  "nick_name": "Proxy",
+  "icon": "",
+  "hadal_info_v1": null,
+  "hadal_info_v2": {
+   "zone_id": 62032,
+   "hadal_begin_time": {
+    "year": 2026,
+    "month": 12,
+    "day": 11,
+    "hour": 4,
+    "minute": 0,
+    "second": 0
+   },
+   "hadal_end_time": {
+    "year": 2026,
+    "month": 12,
+    "day": 25,
+    "hour": 3,
+    "minute": 59,
+    "second": 59
+   },
+   "pass_fifth_floor": false,
+   "brief": {
+    "cur_period_zone_layer_count": 0,
+    "score": 0,
+    "rank_percent": 0,
+    "battle_time": 0,
+    "rating": "",
+    "challenge_time": null,
+    "max_score": 0
+   },
+   "fourth_layer_detail": {
+    "buffer": {
+     "title": "",
+     "text": ""
+    },
+    "rating": "",
+    "layer_challenge_info_list": []
+   },
+   "fitfh_layer_detail": {
+    "layer_challenge_info_list": []
+   }
+  }
+ }
+}

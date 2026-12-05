@@ -1,0 +1,77 @@
+{
+ "retcode": 0,
+ "message": "OK",
+ "data": {
+  "page": "2",
+  "size": "20",
+  "list": [
+   {
+    "uid": "1000000042",
+    "gacha_id": "2001017",
+    "gacha_type": "2001",
+    "item_id": "12001",
+    "count": "1",
+    "time": "2026-11-20 18:39:11",
+    "name": "[Lunar] Pleniluna",
+    "lang": "en-us",
+    "item_type": "W-Engines",
+    "rank_type": "2",
+    "id": "1732150931000088742"
+   },
+   {
+    "uid": "1000000042",
+    "gacha_id": "2001017",
+    "gacha_type": "2001",
+    "item_id": "12002",
+    "count": "1",
+    "time": "2026-11-20 18:38:11",
+    "name": "[Lunar] Decrescent",
+    "lang": "en-us",
+    "item_type": "W-Engines",
+    "rank_type": "2",
+    "id": "1732150931000087742"
+   },
+   {
+    "uid": "1000000042",
+    "gacha_id": "2001017",
+    "gacha_type": "2001",
+    "item_id": "12001",
+    "count": "1",
+    "time": "2026-11-20 18:37:11",
+    "name": "[Lunar] Pleniluna",
+    "lang": "en-us",
+    "item_type": "W-Engines",
+    "rank_type": "2",
+    "id": "1732150931000086742"
+   },
+   {
+    "uid": "1000000042",
+    "gacha_id": "2001017",
+    "gacha_type": "2001",
+    "item_id": "13010",
+    "count": "1",
+    "time": "2026-11-20 18:36:11",
+    "name": "Bunny Band",
+    "lang": "en-us",
+    "item_type": "W-Engines",
+    "rank_type": "3",
+    "id": "1732150931000085742"
+   },
+   {
+    "uid": "1000000042",
+    "gacha_id": "2001017",
+    "gacha_type": "2001",
+    "item_id": "12002",
+    "count": "1",
+    "time": "2026-11-20 18:35:11",
+    "name": "[Lunar] Decrescent",
+    "lang": "en-us",
+    "item_type": "W-Engines",
+    "rank_type": "2",
+    "id": "1732150931000084742"
+   }
+  ],
+  "region": "prod_gf_us",
+  "region_time_zone": -5
+ }
+}

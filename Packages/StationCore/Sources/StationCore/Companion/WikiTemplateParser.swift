@@ -1,0 +1,337 @@
+import Foundation
+
+public struct StructuredMechanic: Hashable, Codable, Sendable {
+    public struct Span: Hashable, Codable, Sendable {
+        public enum Style: String, Codable, Sendable {
+            case plain
+            case highlighted
+        }
+
+        public let text: String
+        public let style: Style
+
+        public init(text: String, style: Style) {
+            self.text = text
+            self.style = style
+        }
+    }
+
+    public struct Paragraph: Hashable, Codable, Sendable {
+        public let spans: [Span]
+
+        public init(spans: [Span]) {
+            self.spans = spans
+        }
+
+        public var text: String { spans.map(\.text).joined() }
+    }
+
+    public let paragraphs: [Paragraph]
+
+    public init(paragraphs: [Paragraph]) {
+        self.paragraphs = paragraphs
+    }
+
+    public var spans: [Span] { paragraphs.flatMap(\.spans) }
+    public var text: String { paragraphs.map(\.text).joined(separator: "\n\n") }
+}
+
+public enum WikiTemplateParser {
+    public struct Template: Hashable, Sendable {
+        public let name: String
+        public let parameters: [String: String]
+
+        public subscript(_ name: String) -> String? { parameters[WikiTemplateParser.key(name)] }
+        public subscript(_ position: Int) -> String? { parameters[String(position)] }
+    }
+
+    public static func templates(in markup: String, named name: String) -> [Template] {
+        let document = Document(withoutComments(markup))
+        return document.groups.keys.sorted().compactMap { index in
+            guard let group = document.groups[index], group.kind == .template, let field = group.fields.first else { return nil }
+            let title = document.text(field.range)
+            guard key(title) == key(name) else { return nil }
+            var parameters: [String: String] = [:]
+            var nextPosition = 1
+            for field in group.fields.dropFirst() {
+                if let equal = field.equal {
+                    let name = key(document.text(field.range.lowerBound..<equal))
+                    parameters[name] = document.text((equal + 1)..<field.range.upperBound)
+                } else {
+                    parameters[String(nextPosition)] = document.text(field.range)
+                    nextPosition += 1
+                }
+            }
+            return Template(name: title, parameters: parameters)
+        }
+    }
+
+    public static func structured(_ markup: String) -> StructuredMechanic {
+        let document = Document(cleaned(markup))
+        var builder = ParagraphBuilder()
+        document.render(0..<document.characters.count, highlighted: false, depth: 0, into: &builder)
+        builder.finishParagraph()
+        return StructuredMechanic(paragraphs: builder.paragraphs)
+    }
+
+    private static func key(_ text: String) -> String {
+        text.replacingOccurrences(of: "_", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private static func cleaned(_ markup: String) -> String {
+        withoutComments(markup)
+            .replacingOccurrences(of: #"(?is)<(ref|script|style|gallery)\b[^>]*?(?:/>|>.*?</\1\s*>)"#,
+                                    with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(?im)^\h*(?:={2,}\h*(.*?)\h*={2,}|\{\|[^\n]*|\|\}|\|[-+][^\n]*)\h*$"#,
+                                  with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: #"(?m)^(\h*)[*#;:]+\h+"#, with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: #"(?i)</?(?:b|strong)\s*>"#, with: "'''", options: .regularExpression)
+            .replacingOccurrences(of: #"(?i)<br\s*/?>|</(?:p|li|div)\s*>"#, with: "\n\n", options: .regularExpression)
+            .replacingOccurrences(of: #"<[a-zA-Z/][^>]*>"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\[https?://[^\s\]]+(?:\s+([^\]]+))?\]"#, with: "$1", options: .regularExpression)
+    }
+
+    private static func withoutComments(_ markup: String) -> String {
+        markup.replacingOccurrences(of: #"(?s)<!--.*?(?:-->|$)"#, with: "", options: .regularExpression)
+    }
+
+    private enum Kind {
+        case template, parameter, link
+
+        var closing: [Character] {
+            switch self {
+            case .template: ["}", "}"]
+            case .parameter: ["}", "}", "}"]
+            case .link: ["]", "]"]
+            }
+        }
+    }
+
+    private struct Field {
+        let range: Range<Int>
+        let equal: Int?
+    }
+
+    private struct Group {
+        let kind: Kind
+        let start: Int
+        var end: Int
+        var fieldStart: Int
+        var equal: Int?
+        var fields: [Field] = []
+
+        mutating func appendField(endingAt index: Int) {
+            fields.append(Field(range: fieldStart..<index, equal: equal))
+            fieldStart = index + 1
+            equal = nil
+        }
+    }
+
+    private struct Document {
+        let characters: [Character]
+        let groups: [Int: Group]
+        let unclosed: Set<Int>
+
+        init(_ markup: String) {
+            let characters = Array(markup)
+            self.characters = characters
+            var groups: [Int: Group] = [:]
+            var stack: [Group] = []
+            var index = 0
+            while index < characters.count {
+                let remaining = characters[index...]
+                if characters[index] == "<", let end = Self.verbatimEnd(in: remaining) {
+                    index = end
+                    continue
+                }
+                if let kind = stack.last?.kind, remaining.starts(with: kind.closing) {
+                    var closed = stack.removeLast()
+                    closed.appendField(endingAt: index)
+                    index += kind.closing.count
+                    closed.end = index
+                    groups[closed.start] = closed
+                    continue
+                }
+
+                let opening: (kind: Kind, count: Int)?
+                switch characters[index] {
+                case "{" where remaining.starts(with: "{{{"): opening = (.parameter, 3)
+                case "{" where remaining.starts(with: "{{"): opening = (.template, 2)
+                case "[" where remaining.starts(with: "[["): opening = (.link, 2)
+                default: opening = nil
+                }
+                if let opening {
+                    stack.append(Group(kind: opening.kind, start: index, end: index, fieldStart: index + opening.count))
+                    index += opening.count
+                    continue
+                }
+
+                if let last = stack.indices.last {
+                    if characters[index] == "|" {
+                        stack[last].appendField(endingAt: index)
+                    } else if characters[index] == "=", stack[last].equal == nil {
+                        stack[last].equal = index
+                    }
+                }
+                index += 1
+            }
+            self.groups = groups
+            unclosed = Set(stack.map(\.start))
+        }
+
+        private static func verbatimEnd(in remaining: ArraySlice<Character>) -> Int? {
+            for tag in ["gallery", "nowiki"] where remaining.starts(with: "<\(tag)") {
+                guard let openEnd = remaining.firstIndex(of: ">") else { return nil }
+                if remaining[openEnd - 1] == "/" { return openEnd + 1 }
+                let closing = "</\(tag)>"
+                if let end = remaining[(openEnd + 1)...].indices.first(where: { remaining[$0...].starts(with: closing) }) {
+                    return end + closing.count
+                }
+            }
+            return nil
+        }
+
+        func text(_ range: Range<Int>) -> String {
+            String(characters[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        func render(_ range: Range<Int>, highlighted: Bool, depth: Int, into builder: inout ParagraphBuilder) {
+            guard depth < 64 else { return }
+            var bold = false
+            var index = range.lowerBound
+            var textStart = index
+            while index < range.upperBound {
+                let remaining = characters[index..<range.upperBound]
+                if unclosed.contains(index) {
+                    builder.append(characters[textStart..<index], highlighted: highlighted || bold)
+                    return
+                }
+                if let group = groups[index], group.end <= range.upperBound {
+                    builder.append(characters[textStart..<index], highlighted: highlighted || bold)
+                    if let content = visibleField(in: group) {
+                        render(content.range, highlighted: highlighted || bold || content.highlighted, depth: depth + 1,
+                               into: &builder)
+                    }
+                    index = group.end
+                    textStart = index
+                } else if characters[index] == "'", remaining.starts(with: "''") {
+                    builder.append(characters[textStart..<index], highlighted: highlighted || bold)
+                    let length = remaining.prefix(while: { $0 == "'" }).count
+                    if length >= 3 { bold.toggle() }
+                    index += length
+                    textStart = index
+                } else if remaining.starts(with: "}}") || remaining.starts(with: "]]") {
+                    builder.append(characters[textStart..<index], highlighted: highlighted || bold)
+                    index += 2
+                    textStart = index
+                } else {
+                    index += 1
+                }
+            }
+            builder.append(characters[textStart..<index], highlighted: highlighted || bold)
+        }
+
+        private func visibleField(in group: Group) -> (range: Range<Int>, highlighted: Bool)? {
+            guard let first = group.fields.first else { return nil }
+            let name = WikiTemplateParser.key(text(first.range))
+            let fields = group.fields.dropFirst()
+            switch group.kind {
+            case .link:
+                let namespace = name.split(separator: ":", maxSplits: 1).first
+                if ["file", "image", "category"].contains(namespace.map(String.init) ?? "") { return nil }
+                let selected = fields.last?.range ?? first.range
+                if fields.isEmpty, let anchor = characters[selected].firstIndex(of: "#") {
+                    return (selected.lowerBound..<anchor, false)
+                }
+                return (selected, false)
+            case .parameter:
+                return fields.first.map { ($0.range, false) }
+            case .template:
+                switch name {
+                case "color", "colour", "colored text":
+                    return fields.dropFirst().first.map { ($0.range, true) }
+                case "special effect", "extra effect", "glossary", "tooltip":
+                    return fields.first.map { ($0.range, true) }
+                case "nowrap", "small", "large", "nobr", "note":
+                    return fields.first.map { ($0.range, false) }
+                default:
+                    for field in fields {
+                        guard let equal = field.equal else { continue }
+                        let label = WikiTemplateParser.key(text(field.range.lowerBound..<equal))
+                        if ["text", "label", "description"].contains(label) {
+                            return ((equal + 1)..<field.range.upperBound, false)
+                        }
+                    }
+                    return nil
+                }
+            }
+        }
+    }
+
+    private struct ParagraphBuilder {
+        var paragraphs: [StructuredMechanic.Paragraph] = []
+        private var spans: [StructuredMechanic.Span] = []
+        private var text = ""
+        private var style = StructuredMechanic.Span.Style.plain
+        private var space = false
+        private var lineBreaks = 0
+
+        mutating func append(_ slice: ArraySlice<Character>, highlighted: Bool) {
+            let nextStyle: StructuredMechanic.Span.Style = highlighted ? .highlighted : .plain
+            for character in Self.decodeEntities(String(slice)) {
+                if character.isWhitespace {
+                    space = true
+                    if character.isNewline { lineBreaks += 1 }
+                } else {
+                    if lineBreaks > 1 { finishParagraph() }
+                    if space, !text.isEmpty || !spans.isEmpty { text.append(" ") }
+                    if nextStyle != style {
+                        finishSpan()
+                        style = nextStyle
+                    }
+                    text.append(character)
+                    space = false
+                    lineBreaks = 0
+                }
+            }
+        }
+
+        mutating func finishParagraph() {
+            finishSpan()
+            if !spans.isEmpty {
+                paragraphs.append(.init(spans: spans))
+                spans = []
+            }
+            space = false
+            lineBreaks = 0
+        }
+
+        private mutating func finishSpan() {
+            if !text.isEmpty {
+                spans.append(.init(text: text, style: style))
+                text = ""
+            }
+        }
+
+        private static func decodeEntities(_ text: String) -> String {
+            let named: [Substring: String] = [
+                "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " ",
+                "ndash": "–", "mdash": "—", "times": "×", "minus": "−", "hellip": "…",
+                "ldquo": "“", "rdquo": "”", "lsquo": "‘", "rsquo": "’",
+            ]
+            var decoded = ""
+            var end = text.startIndex
+            for match in text.matches(of: /&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);/) {
+                decoded += text[end..<match.range.lowerBound]
+                let entity = match.1
+                let number = entity.hasPrefix("#x") ? UInt32(entity.dropFirst(2), radix: 16)
+                    : entity.hasPrefix("#") ? UInt32(entity.dropFirst()) : nil
+                decoded += named[entity] ?? number.flatMap(UnicodeScalar.init).map(String.init) ?? String(match.0)
+                end = match.range.upperBound
+            }
+            decoded += text[end...]
+            return decoded
+        }
+    }
+}

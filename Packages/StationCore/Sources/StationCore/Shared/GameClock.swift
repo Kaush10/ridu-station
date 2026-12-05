@@ -1,0 +1,130 @@
+import Foundation
+
+public struct GameClock: Hashable, Sendable {
+    public static let resetHour = 4
+
+    public let utcOffsetSeconds: Int
+
+    public init(utcOffsetSeconds: Int) {
+        self.utcOffsetSeconds = utcOffsetSeconds
+    }
+
+    public func day(containing instant: Date) -> GameDay {
+        let shifted = instant.timeIntervalSince1970 + Double(utcOffsetSeconds - Self.resetHour * 3600)
+        return GameDay(index: Int((shifted / 86_400).rounded(.down)))
+    }
+
+    public func start(of day: GameDay) -> Date {
+        Date(timeIntervalSince1970: Double(day.index * 86_400 - utcOffsetSeconds + Self.resetHour * 3600))
+    }
+
+    public func nextDailyReset(after instant: Date) -> Date {
+        start(of: day(containing: instant).adding(days: 1))
+    }
+
+    public func week(containing instant: Date) -> GameWeek {
+        GameWeek(containing: day(containing: instant))
+    }
+
+    public func start(of week: GameWeek) -> Date {
+        start(of: week.monday)
+    }
+
+    public func nextWeeklyReset(after instant: Date) -> Date {
+        start(of: week(containing: instant).next)
+    }
+}
+
+public struct GameDay: Hashable, Comparable, Sendable, CustomStringConvertible {
+    public let index: Int
+
+    public init(index: Int) {
+        self.index = index
+    }
+
+    public init?(year: Int, month: Int, day: Int) {
+        guard (1...12).contains(month), (1...31).contains(day) else { return nil }
+        let candidate = GameDay(index: Self.daysFromCivil(year: year, month: month, day: day))
+        guard candidate.year == year, candidate.month == month, candidate.day == day else { return nil }
+        self = candidate
+    }
+
+    public var year: Int { Self.civil(from: index).year }
+    public var month: Int { Self.civil(from: index).month }
+    public var day: Int { Self.civil(from: index).day }
+
+    public var weekdayFromMonday: Int { ((index + 3) % 7 + 7) % 7 }
+
+    public func adding(days: Int) -> GameDay { GameDay(index: index + days) }
+
+    public static func < (lhs: GameDay, rhs: GameDay) -> Bool { lhs.index < rhs.index }
+
+    public var description: String {
+        let (year, month, day) = Self.civil(from: index)
+        return String(format: "%04d-%02d-%02d", year, month, day)
+    }
+
+    public init?(_ description: String) {
+        let parts = description.split(separator: "-")
+        guard parts.count == 3, let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]) else {
+            return nil
+        }
+        self.init(year: year, month: month, day: day)
+    }
+
+    private static func daysFromCivil(year: Int, month: Int, day: Int) -> Int {
+        let y = month <= 2 ? year - 1 : year
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yearOfEra = y - era * 400
+        let dayOfYear = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1
+        let dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear
+        return era * 146_097 + dayOfEra - 719_468
+    }
+
+    private static func civil(from index: Int) -> (year: Int, month: Int, day: Int) {
+        let z = index + 719_468
+        let era = (z >= 0 ? z : z - 146_096) / 146_097
+        let dayOfEra = z - era * 146_097
+        let yearOfEra = (dayOfEra - dayOfEra / 1460 + dayOfEra / 36_524 - dayOfEra / 146_096) / 365
+        let dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100)
+        let mp = (5 * dayOfYear + 2) / 153
+        let day = dayOfYear - (153 * mp + 2) / 5 + 1
+        let month = mp < 10 ? mp + 3 : mp - 9
+        return (yearOfEra + era * 400 + (month <= 2 ? 1 : 0), month, day)
+    }
+}
+
+extension GameDay: Codable, CodingKeyRepresentable {
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        guard let day = GameDay(raw) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Not a yyyy-MM-dd day"))
+        }
+        self = day
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(description)
+    }
+
+    public var codingKey: CodingKey { StringCodingKey(stringValue: description) }
+
+    public init?<T: CodingKey>(codingKey: T) {
+        self.init(codingKey.stringValue)
+    }
+}
+
+public struct GameWeek: Hashable, Comparable, Codable, Sendable {
+    public let monday: GameDay
+
+    public init(containing day: GameDay) {
+        monday = day.adding(days: -day.weekdayFromMonday)
+    }
+
+    public var next: GameWeek { GameWeek(containing: monday.adding(days: 7)) }
+
+    public var days: [GameDay] { (0..<7).map { monday.adding(days: $0) } }
+
+    public static func < (lhs: GameWeek, rhs: GameWeek) -> Bool { lhs.monday < rhs.monday }
+}

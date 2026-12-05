@@ -1,0 +1,287 @@
+import Foundation
+import StationCore
+import StationDesignKit
+
+public struct TodayBoard: Hashable, Sendable {
+    public enum Connection: Hashable, Sendable {
+        case noAccount
+        case uidOnly
+        case reading
+        case fresh(readAt: Date)
+        case sessionExpired(lastRead: Date?)
+        case verify(since: Date)
+        case chroniclePrivate(since: Date)
+        case maintenance(until: Date)
+        case offline(lastRead: Date?, retryAt: Date)
+        case unavailable(lastRead: Date?, retryAt: Date)
+    }
+
+    public enum Slab: Hashable, Sendable {
+        case patchMaintenance(backAt: Date)
+        case signedOut(estimatingFrom: Date?)
+        case verify(since: Date)
+        case chroniclePrivate(since: Date)
+        case offline(retryAt: Date)
+        case unavailable(retryAt: Date)
+    }
+
+    public enum Readout: Hashable, Sendable {
+        case battery(current: Int, max: Int, isEstimate: Bool, dailies: [Bool], weeklies: [Bool])
+        case catalog(events: Int, codes: Int)
+    }
+
+    public enum Daily: String, CaseIterable, Hashable, Sendable {
+        case engagement, scratchCard, videoStore, checkIn
+    }
+
+    public struct Bulb: Hashable, Sendable {
+        public let daily: Daily
+        public let isDone: Bool
+    }
+
+    public enum Cell: Hashable, Sendable {
+        case lit, unlit, capped
+    }
+
+    public struct Battery: Hashable, Sendable {
+        public enum State: Hashable, Sendable {
+            case charging(nextChargeAt: Date, fullAt: Date)
+            case capped(since: Date, lost: Int)
+        }
+
+        public static let cellCount = 16
+        /// `1HMC-1` draws 48 minutes to full as near cap; ten charges (one hour) is the edge.
+        public static let nearCapWindow: TimeInterval = 3600
+
+        public let current: Int
+        public let max: Int
+        public let isEstimate: Bool
+        public let state: State
+        public let isNearCap: Bool
+        public let cells: [Cell]
+        public let interKnotPassDaysLeft: Int?
+    }
+
+    public enum NeedsYou: Hashable, Sendable {
+        case batteryNearCap(current: Int, max: Int, fullAt: Date)
+        case endgame(PublicEndgameDeadline)
+        case event(PublicEventRow)
+        case checkIn(reward: CheckIn.Reward?, resetsAt: Date)
+    }
+
+    public enum NeedsYouSection: Hashable, Sendable {
+        case rows([NeedsYou])
+        case calm
+        case hidden
+    }
+
+    public struct Progress: Hashable, Sendable {
+        public let current: Int
+        public let max: Int
+        public var isDone: Bool { current >= max }
+    }
+
+    public struct ThisWeek: Hashable, Sendable {
+        public static let riduTiers = [200, 400, 600, 800, 1000, 1300]
+
+        public let resetsAt: Date
+        public let asOf: Date?
+        public let notoriousHunt: Progress
+        public let ridu: Progress?
+        public let lostVoid: Progress?
+
+        public var riduNextReward: Int? {
+            ridu.flatMap { ridu in Self.riduTiers.first { $0 > ridu.current && $0 <= ridu.max } }
+        }
+    }
+
+    public struct DoubleDropCard: Hashable, Sendable {
+        public let drop: EventKind.DoubleDrop
+        public let name: String
+        public let ends: Date
+    }
+
+    public struct CodesCard: Hashable, Sendable {
+        public let count: Int
+        public let polychromes: Int
+    }
+
+    public struct ActiveNow: Hashable, Sendable {
+        public let toClaim: Int
+        public let claimable: Int
+        public let rail: [PublicEventRow]
+        public let doubleDrop: DoubleDropCard?
+        public let codes: CodesCard?
+
+        public var allClaimed: Bool { claimable > 0 && toClaim == 0 }
+    }
+
+    public let connection: Connection
+    public let lip: LipTone
+    public let readout: Readout
+    public let slabs: [Slab]
+    public let battery: Battery?
+    public let bulbs: [Bulb]
+    public let needsYou: NeedsYouSection
+    public let thisWeek: ThisWeek?
+    public let activeNow: ActiveNow
+    public let activity: PublicActivity?
+
+    public init(_ inputs: PublicInputs) {
+        let snapshot = inputs.account.isLinked ? inputs.today : nil
+        connection = Self.connection(inputs, snapshot: snapshot)
+        let now = inputs.now
+        let isFresh = if case .fresh = connection { true } else { false }
+        battery = snapshot.map { Self.battery($0, now: now, isEstimate: !isFresh) }
+        bulbs = snapshot.map { Self.bulbs($0, checkIn: inputs.checkIn) } ?? []
+        thisWeek = snapshot.flatMap { Self.thisWeek(inputs, snapshot: $0, isFresh: isFresh) }
+        activeNow = Self.activeNow(inputs)
+        activity = inputs.uid.map { PublicActivity(inputs, uid: $0) }
+
+        let closingSoon = !inputs.endgameClosingSoon.isEmpty || inputs.activeClaimable.contains(where: \.isUrgent)
+        let dailiesDone = !bulbs.isEmpty && bulbs.allSatisfy(\.isDone)
+        lip = switch (isFresh, battery) {
+        case (true, let battery?) where battery.cells.first == .capped: .red
+        case (true, let battery?) where battery.isNearCap || closingSoon: .amber
+        case (true, _?) where dailiesDone && !closingSoon: .green
+        default: .unlit
+        }
+
+        if let battery {
+            readout = .battery(current: battery.current, max: battery.max, isEstimate: battery.isEstimate,
+                               dailies: bulbs.map(\.isDone),
+                               weeklies: thisWeek.map { [$0.notoriousHunt.isDone, $0.ridu?.isDone == true,
+                                                         $0.lostVoid?.isDone == true] } ?? [])
+        } else {
+            readout = .catalog(events: activeNow.toClaim, codes: activeNow.codes?.count ?? 0)
+        }
+
+        slabs = Self.slabs(inputs, connection: connection)
+
+        let rows = snapshot == nil ? [] : Self.needsYou(inputs, battery: battery)
+        needsYou = if !rows.isEmpty { .rows(rows) } else if lip == .green { .calm } else { .hidden }
+    }
+
+    public static func day(_ day: GameDay, in inputs: PublicInputs) -> PublicActivity.Day? {
+        guard let uid = inputs.uid else { return nil }
+        return PublicActivity(inputs, uid: uid).day(day)
+    }
+
+    static func connection(_ inputs: PublicInputs, snapshot: TodaySnapshot?) -> Connection {
+        switch inputs.account {
+        case .none: return inputs.isReading ? .reading : .noAccount
+        case .uidOnly: return .uidOnly
+        case .hoyolab: break
+        }
+        let lastRead = snapshot?.readAt
+        switch inputs.gate {
+        case .open:
+            guard let snapshot else { return .reading }
+            return .fresh(readAt: snapshot.readAt)
+        case .paused(.sessionExpired, _): return .sessionExpired(lastRead: lastRead)
+        case .paused(.chroniclePrivate, let since): return .chroniclePrivate(since: since)
+        case .paused(_, let since): return .verify(since: since)
+        case .retryLater(.maintenance(let endsAt), let at): return .maintenance(until: endsAt ?? at)
+        case .retryLater(.offline, let at): return .offline(lastRead: lastRead, retryAt: at)
+        case .retryLater(_, let at): return .unavailable(lastRead: lastRead, retryAt: at)
+        }
+    }
+
+    static func battery(_ snapshot: TodaySnapshot, now: Date, isEstimate: Bool) -> Battery {
+        let reading = snapshot.battery.estimated(at: now)
+        let capped = reading.current >= reading.max
+        let state: Battery.State
+        if capped {
+            let since = min(reading.fullAt, now)
+            state = .capped(since: since,
+                            lost: Int(now.timeIntervalSince(since)) / BatteryReading.secondsPerCharge)
+        } else {
+            let missing = reading.max - reading.current
+            state = .charging(nextChargeAt: reading.fullAt.addingTimeInterval(
+                                  -Double((missing - 1) * BatteryReading.secondsPerCharge)),
+                              fullAt: reading.fullAt)
+        }
+        let lit = reading.max > 0 ? min(Battery.cellCount, reading.current * Battery.cellCount / reading.max) : 0
+        let cells: [Cell] = capped ? Array(repeating: .capped, count: Battery.cellCount)
+            : (0..<Battery.cellCount).map { $0 < lit ? .lit : .unlit }
+        return Battery(current: reading.current, max: reading.max, isEstimate: isEstimate, state: state,
+                       isNearCap: !capped && reading.fullAt.timeIntervalSince(now) <= Battery.nearCapWindow,
+                       cells: cells, interKnotPassDaysLeft: snapshot.interKnotPass.daysLeft(at: now))
+    }
+
+    static func bulbs(_ snapshot: TodaySnapshot, checkIn: CheckIn?) -> [Bulb] {
+        [
+            Bulb(daily: .engagement, isDone: snapshot.engagement.current >= snapshot.engagement.max),
+            Bulb(daily: .scratchCard, isDone: snapshot.scratchCard == .scratched),
+            Bulb(daily: .videoStore, isDone: snapshot.videoStore.map { $0 == .running } ?? true),
+            Bulb(daily: .checkIn, isDone: checkIn?.signedToday == true),
+        ]
+    }
+
+    static func thisWeek(_ inputs: PublicInputs, snapshot: TodaySnapshot, isFresh: Bool) -> ThisWeek? {
+        guard let uid = inputs.uid, let hunt = try? inputs.archive.notoriousHunt(of: uid, at: inputs.now) else {
+            return nil
+        }
+        let now = inputs.now
+        func progress(_ weekly: TodaySnapshot.Weekly?) -> Progress? {
+            weekly.map { Progress(current: $0.resetsAt <= now ? 0 : $0.meter.current, max: $0.meter.max) }
+        }
+        return ThisWeek(resetsAt: inputs.clock.nextWeeklyReset(after: now), asOf: isFresh ? nil : snapshot.readAt,
+                        notoriousHunt: Progress(current: hunt.clears, max: NotoriousHuntWeek.weeklyRewardedClears),
+                        ridu: progress(snapshot.riduWeekly), lostVoid: progress(snapshot.lostVoidBounty))
+    }
+
+    static func activeNow(_ inputs: PublicInputs) -> ActiveNow {
+        let claimable = inputs.activeClaimable
+        let drop = inputs.activeDoubleDrops.compactMap { event -> DoubleDropCard? in
+            guard case .doubleDrop(let drop) = event.kind else { return nil }
+            return DoubleDropCard(drop: drop, name: event.name, ends: event.window.interval(on: inputs.region).end)
+        }.min { $0.ends < $1.ends }
+        let codes = inputs.newCodes
+        let polychromes = codes.flatMap(\.rewards).map { PublicReward($0).polychromes }.reduce(0, +)
+        return ActiveNow(toClaim: claimable.count { !$0.isClaimed }, claimable: claimable.count, rail: claimable,
+                         doubleDrop: drop,
+                         codes: codes.isEmpty ? nil : CodesCard(count: codes.count, polychromes: polychromes))
+    }
+
+    static func slabs(_ inputs: PublicInputs, connection: Connection) -> [Slab] {
+        var slabs: [Slab] = []
+        if let backAt = PublicMaintenance.backAt(inputs) {
+            slabs.append(.patchMaintenance(backAt: backAt))
+        }
+        switch connection {
+        case .sessionExpired(let lastRead): slabs.append(.signedOut(estimatingFrom: lastRead))
+        case .verify(let since): slabs.append(.verify(since: since))
+        case .chroniclePrivate(let since): slabs.append(.chroniclePrivate(since: since))
+        case .maintenance(let until) where slabs.isEmpty: slabs.append(.patchMaintenance(backAt: until))
+        case .offline(_, let retryAt): slabs.append(.offline(retryAt: retryAt))
+        case .unavailable(_, let retryAt): slabs.append(.unavailable(retryAt: retryAt))
+        case .noAccount, .uidOnly, .reading, .fresh, .maintenance: break
+        }
+        return slabs
+    }
+
+    static func needsYou(_ inputs: PublicInputs, battery: Battery?) -> [NeedsYou] {
+        var rows: [NeedsYou] = []
+        if let battery, battery.isNearCap, case .charging(_, let fullAt) = battery.state {
+            rows.append(.batteryNearCap(current: battery.current, max: battery.max, fullAt: fullAt))
+        }
+        rows += inputs.endgameClosingSoon.map(NeedsYou.endgame)
+        rows += inputs.activeClaimable.filter(\.isUrgent).sorted { $0.ends < $1.ends }.map(NeedsYou.event)
+        if let checkIn = inputs.checkIn, !checkIn.signedToday {
+            rows.append(.checkIn(reward: checkIn.todaysReward, resetsAt: inputs.clock.nextDailyReset(after: inputs.now)))
+        }
+        return Array(rows.prefix(3))
+    }
+}
+
+/// Patch maintenance is a game-calendar fact: the five hours before a version goes live.
+enum PublicMaintenance {
+    static let length: TimeInterval = 5 * 3600
+
+    static func backAt(_ inputs: PublicInputs) -> Date? {
+        guard let start = inputs.events?.content.versionWindow.interval(on: inputs.region).start,
+              start.addingTimeInterval(-length) <= inputs.now, inputs.now < start else { return nil }
+        return start
+    }
+}

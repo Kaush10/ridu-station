@@ -1,0 +1,5 @@
+{"9991":{"Name":"Avatar_Fixture","Rarity":4,"ProfessionType":"Attack","ElementTypes":["Fire"],
+ "BaseProps":{"11101":1000,"12101":100,"13101":50,"12201":90,"20101":500,"21101":5000,"31201":90,"31401":90,"30501":120},
+ "GrowthProps":{"11101":0,"12101":0,"13101":0},
+ "PromotionProps":[{},{},{},{},{},{}],
+ "CoreEnhancementProps":[{},{},{},{},{},{},{}]}}

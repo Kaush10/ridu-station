@@ -1,0 +1,114 @@
+{
+ "retcode": 0,
+ "message": "OK",
+ "data": {
+  "hadal_ver": "v1",
+  "nick_name": "Proxy",
+  "icon": "",
+  "hadal_info_v2": null,
+  "hadal_info_v1": {
+   "schedule_id": 61021,
+   "hadal_begin_time": {
+    "year": 2026,
+    "month": 11,
+    "day": 27,
+    "hour": 4,
+    "minute": 0,
+    "second": 0
+   },
+   "hadal_end_time": {
+    "year": 2026,
+    "month": 12,
+    "day": 11,
+    "hour": 3,
+    "minute": 59,
+    "second": 59
+   },
+   "begin_time": "1795770000",
+   "end_time": "1796979599",
+   "has_data": true,
+   "rating_list": [
+    {
+     "times": 5,
+     "rating": "S"
+    },
+    {
+     "times": 2,
+     "rating": "A"
+    }
+   ],
+   "all_floor_detail": [
+    {
+     "layer_index": 7,
+     "rating": "A",
+     "layer_id": 7,
+     "buffs": [],
+     "zone_name": "Critical Node",
+     "floor_challenge_time": {
+      "year": 2026,
+      "month": 12,
+      "day": 1,
+      "hour": 19,
+      "minute": 2,
+      "second": 11
+     },
+     "node_1": {
+      "avatar_list": [
+       {
+        "id": 1371,
+        "level": 60,
+        "element_type": 201,
+        "avatar_profession": 1,
+        "rarity": "S",
+        "rank": 1,
+        "role_square_url": "https://art.fixture.invalid/role-1371.png",
+        "sub_element_type": 0
+       }
+      ],
+      "buddy": {
+       "id": 53001,
+       "rarity": "S",
+       "level": 60,
+       "bangboo_rectangle_url": "https://art.fixture.invalid/buddy-53001.png"
+      },
+      "battle_time": 201
+     },
+     "node_2": {
+      "avatar_list": [
+       {
+        "id": 1331,
+        "level": 60,
+        "element_type": 203,
+        "avatar_profession": 2,
+        "rarity": "S",
+        "rank": 0,
+        "role_square_url": "https://art.fixture.invalid/role-1331.png",
+        "sub_element_type": 0
+       }
+      ],
+      "buddy": null,
+      "battle_time": 0
+     }
+    },
+    {
+     "layer_index": 6,
+     "rating": "S",
+     "layer_id": 6,
+     "buffs": [],
+     "zone_name": "Frontier 6",
+     "floor_challenge_time": {
+      "year": 2026,
+      "month": 12,
+      "day": 1,
+      "hour": 18,
+      "minute": 40,
+      "second": 2
+     }
+    }
+   ],
+   "fast_layer_time": 402,
+   "max_layer": 7,
+   "battle_time_47": 0
+  }
+ }
+}

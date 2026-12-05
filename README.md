@@ -1,0 +1,26 @@
+# Ridu Station
+
+Ridu Station is an independent iOS companion for Zenless Zone Zero. Track Battery Charge, upcoming events, endgame cycles, agent builds, and Signal Search history.
+
+- [StationCore](Packages/StationCore) models game data and handles storage and network requests.
+- [StationDesignKit](Packages/StationDesignKit) supplies SwiftUI components and uses SF Pro through `StationTypography`.
+- [StationPublicUI](Packages/StationPublicUI) contains the five app screens and account flows.
+- [StationPublicWidgets](Packages/StationPublicWidgets) contains widgets and the Battery Charge Live Activity.
+
+Ridu Station stores HoYoLAB sign-in cookies in the app's on-device Keychain. Widgets read a snapshot from the shared app container. Backups and widget snapshots never contain the sign-in cookies.
+
+## Build and test
+
+Open `RiduStation.xcworkspace` in Xcode 27.2 and run the `RiduStation` scheme on an iOS 27.2 simulator. Building for an iPhone requires signing for both targets and the shared App Group.
+
+```sh
+swift test --package-path Packages/StationCore -Xswiftc -warnings-as-errors
+swift test --package-path Packages/StationDesignKit -Xswiftc -warnings-as-errors
+xcodebuild test -workspace RiduStation.xcworkspace -scheme RiduStation -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2'
+python3 scripts/check-style.py
+python3 scripts/generate-project.py --check
+```
+
+Run `python3 scripts/generate-project.py` after editing project settings in the generator.
+
+Ridu Station source code is licensed under the [GNU General Public License v3.0 only](LICENSE). Game names and trademarks belong to their respective owners.

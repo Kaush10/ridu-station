@@ -1,0 +1,63 @@
+import Foundation
+
+public enum CatalogError: Error, Hashable, Sendable {
+    case offline
+    case transport(URLError.Code)
+    case httpStatus(Int)
+    case malformed
+    case unsupportedSchema(Int)
+    case invalid(CatalogViolation)
+    case stale(remote: Date, current: Date)
+}
+
+public enum CatalogViolation: Hashable, Sendable {
+    case duplicateAgent(AgentID)
+    case duplicateWEngine(Int)
+    case duplicateBangboo(String)
+    case duplicateDiscSet(Int)
+    case unpairedCleanupDomain(DiscSet.CleanupDomain)
+    case unknownComingAgent(AgentID)
+    case duplicateCode(String)
+}
+
+public enum CatalogOrigin: Hashable, Sendable {
+    case live(fetchedAt: Date)
+    case bundled(fallbackFrom: CatalogError?)
+}
+
+public struct CatalogFeed<Content: Sendable>: Sendable {
+    public let content: Content
+    public let origin: CatalogOrigin
+
+    public init(content: Content, origin: CatalogOrigin) {
+        self.content = content
+        self.origin = origin
+    }
+}
+
+extension CatalogFeed: Equatable where Content: Equatable {}
+
+enum CatalogHTTP {
+    static func get(_ request: URLRequest, session: URLSession) async throws(CatalogError) -> Data {
+        let data: Data
+        let response: HTTPURLResponse
+        do {
+            (data, response) = try await session.httpData(for: request)
+        } catch let error as URLError {
+            throw error.meansOffline ? .offline : .transport(error.code)
+        } catch {
+            throw .transport(.unknown)
+        }
+        guard (200..<300).contains(response.statusCode) else { throw .httpStatus(response.statusCode) }
+        return data
+    }
+}
+
+enum CatalogResource {
+    static func data(_ name: String) -> Data {
+        guard let url = Bundle.module.resourceURL?.appending(path: "Bundled/Catalog/\(name)"),
+              let data = try? Data(contentsOf: url)
+        else { preconditionFailure("Missing bundled resource Catalog/\(name)") }
+        return data
+    }
+}
