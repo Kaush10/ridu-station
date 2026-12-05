@@ -36,6 +36,22 @@ struct PullImportFlowTests {
         let failed = reading.on(.importer(.failed(.network), selected: nil))
         #expect(failed.on(.youPaste(pasted)).isReading)
     }
+
+    @Test func aGuestImportPreviewsInsteadOfFailingAsAnotherUID() async throws {
+        let station = try await openScene(.pullsImport)
+        station.importPulls(try #require(PublicFixture.pullsLink(named: "valid")))
+        for _ in 0..<200 where station.pullImport.isReading {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        guard case .preview(let link, let summary) = station.pullImport else {
+            Issue.record("No preview")
+            return
+        }
+        let reading = PullImportFlow.reading(link: link, state: .validating, progress: .init())
+        #expect(reading.on(.importer(.completed(summary), selected: nil)) == .preview(link: link, summary: summary))
+        #expect(reading.on(.importer(.completed(summary), selected: GameUID(rawValue: "1300000001")))
+            == .otherUID(link: link, summary: summary))
+    }
 }
 
 @MainActor
@@ -126,5 +142,59 @@ struct PullsImportSheetTests {
         #expect(board.columns.map(\.figure) == ["0", "0", "0", "0"])
         #expect(board.key == .done)
         #expect(station.inputs.archive.pulls.history(of: fixtureRole.uid).isEmpty)
+    }
+
+    @Test func aGuestImportAutoCreatesUIDOnlyProfileAndMergesGuestScratchpad() async throws {
+        let base = try PublicFixture.services(for: .todayColdStart)
+        let sceneRouter = PublicFixture.router(PublicFixtureScene.todayColdStart.setup.files)
+        var pullsSetup = PublicFixture.PullsSetup()
+        pullsSetup.served = Array(PublicFixture.pullHistory.filter { $0.channel == .exclusive }.suffix(63).reversed())
+        pullsSetup.uid = fixtureRole.uid.rawValue
+        let setup = pullsSetup
+        let session = PublicFixtureProtocol.session { request in
+            if request.url?.host() == "public-operation-nap-sg.hoyoverse.com" {
+                return request.url.flatMap(setup.reply(to:))
+            }
+            return sceneRouter(request)
+        }
+        let services = PublicServices(storeFolder: base.storeFolder, vault: base.vault, session: session,
+                                      now: base.now, eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI,
+                                      catalogURL: base.catalogURL, fallbackRegion: base.fallbackRegion,
+                                      loadGate: base.loadGate, saveGate: base.saveGate, remoteArt: false,
+                                      notifier: base.notifier, loadNotify: base.loadNotify, saveNotify: base.saveNotify,
+                                      webPages: base.webPages, cloudKit: base.cloudKit)
+        let station = PublicStation(services: services)
+        await station.start()
+        #expect(station.inputs.account == .none)
+
+        let wallet = try #require(PullWallet(polychromes: 6_400, encryptedMasterTapes: 10))
+        let lighter = try #require(PullTarget(agent: AgentID(1161), copy: .mindscape(0)))
+        let eventID = "All-New Program@2026-12-02 15:00:00"
+        await station.setWallet(wallet)
+        await station.addTarget(lighter)
+        await station.setClaimed(true, eventID: eventID)
+
+        station.importPulls(try #require(PublicFixture.pullsLink(named: "valid")))
+        for _ in 0..<200 where station.pullImport.isReading {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+
+        let preview = PullsImportBoard(station.pullImport, inputs: station.inputs)
+        #expect(preview.title == "Read 63 pulls")
+        #expect(preview.key == .add("Add 63 to my archive"))
+        #expect(preview.footnote.contains(fixtureRole.uid.rawValue))
+
+        await station.addImportedPulls()
+
+        #expect(station.inputs.account == .uidOnly(GameRole(uid: fixtureRole.uid, region: .america, nickname: "Proxy", level: 0)))
+        #expect(station.inputs.uid == fixtureRole.uid)
+        #expect(station.inputs.archive.profiles.selectedUID == fixtureRole.uid)
+        #expect(station.inputs.archive.pulls.history(of: fixtureRole.uid).records.count == 63)
+        let board = PullsBoard(station.inputs)
+        #expect(board.readout == "50 PULLS · PITY 62 · GUAR.")
+        #expect(board.targets.map(\.target) == [lighter])
+        #expect(board.pitySource == "Signal Search · Dec 4")
+        #expect(station.inputs.archive.claims.claimedEventIDs(of: fixtureRole.uid) == [eventID])
+        #expect(AccountBoard(station.inputs).header?.title == "Proxy")
     }
 }

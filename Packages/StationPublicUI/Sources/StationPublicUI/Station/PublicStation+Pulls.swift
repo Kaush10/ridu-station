@@ -99,14 +99,40 @@ extension PublicStation {
 
     /// The read's new pulls join the archive and set each channel's pity and guarantee.
     func addImportedPulls() async {
-        guard case .preview(_, let summary) = pullImport, let uid = inputs.uid, summary.uid == uid else { return }
+        guard case .preview(_, let summary) = pullImport else { return }
+        let uid: GameUID
+        let creatingProfile: Bool
+        if let selected = inputs.uid {
+            guard summary.uid == selected else { return }
+            uid = selected
+            creatingProfile = false
+        } else {
+            guard let importedUID = summary.uid else { return }
+            uid = importedUID
+            creatingProfile = true
+        }
         let records = summary.newRecords
         let standardPool = inputs.catalog.standardPool.itemIDs
         let now = services.now()
-        await write { archive in
+        let previousRegion = inputs.region
+        let region = uid.region ?? previousRegion
+        await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
+            if creatingProfile {
+                let existing = archive.profiles[uid]
+                let role = existing?.role ?? GameRole(uid: uid, region: region, nickname: "Proxy", level: 0)
+                archive.profiles.upsert(role, linkedAccount: existing?.linkedAccount)
+                try archive.profiles.select(uid)
+                archive.absorbGuestScratchpad(into: uid)
+            }
             _ = archive.pulls.merge(records, for: uid)
             let history = archive.pulls.history(of: uid)
             archive.plans.update(for: uid) { $0.adoptImported(history, standardPool: standardPool, at: now) }
+        }
+        if creatingProfile {
+            resolveAccount(inputs.archive.profiles.selected)
+            if inputs.region != previousRegion {
+                await refresh()
+            }
         }
         pullImport = pullImport.on(.youAdd)
     }
