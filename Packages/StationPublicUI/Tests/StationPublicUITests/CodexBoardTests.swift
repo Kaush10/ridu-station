@@ -130,4 +130,29 @@ struct CodexBoardTests {
         #expect(buffs.offlineSavedAt == expected)
         #expect(CodexFormat.savedTime(expected, timeZone: ServerRegion.america.timeZone) == "08:15")
     }
+
+    @Test func codexBoardDeduplicatesOwnedBangboosKeepingHighestLevelThenRank() throws {
+        let target = try #require(PublicCatalog.bundled.bangboos.first { $0.id != nil })
+        let targetID = try #require(target.id)
+        let uid = try #require(GameUID(rawValue: "1000000042"))
+        let role = GameRole(uid: uid, region: .america, nickname: "Proxy", level: 60)
+        var archive = PublicArchive()
+        archive.profiles.upsert(role, linkedAccount: nil)
+        try archive.profiles.select(uid)
+        archive.roster.recordBangboos([
+            HoYoLABBangboo(id: targetID, name: target.name, rarity: target.rarity, level: 40, rank: 5),
+            HoYoLABBangboo(id: targetID, name: target.name, rarity: target.rarity, level: 60, rank: 2),
+            HoYoLABBangboo(id: targetID, name: target.name, rarity: target.rarity, level: 60, rank: 4),
+            HoYoLABBangboo(id: targetID, name: target.name, rarity: target.rarity, level: 50, rank: 5),
+        ], for: uid, readAt: america(12, 4, 9, 41))
+
+        var inputs = PublicInputs(now: america(12, 4, 9, 41))
+        inputs.archive = archive
+        inputs.account = PublicAccount(profile: archive.profiles.selected, hasCookies: true)
+
+        let board = CodexBoard(inputs)
+        let row = try #require(board.bangboos.first { $0.catalogID == targetID })
+        #expect(row.ownedLevel == 60)
+        #expect(row.ownedRank == 4)
+    }
 }

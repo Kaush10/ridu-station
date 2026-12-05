@@ -464,6 +464,7 @@ struct EndgameBossCardView: View {
         .publicSurface(.slab())
         .contentShape(.rect(cornerRadius: PublicRadius.slab))
         .onTapGesture(perform: openDossier)
+        .accessibilityAction(named: "Open Boss Dossier", openDossier)
         .animation(PublicMotion.unlessReduced(PublicMotion.number, reduceMotion), value: boss.run?.score)
     }
 

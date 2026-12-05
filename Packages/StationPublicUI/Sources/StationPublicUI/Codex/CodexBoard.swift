@@ -284,8 +284,12 @@ public struct CodexBoard: Hashable, Sendable {
     }
 
     private static func buildBangboos(catalog: PublicCatalog, roster: AgentRoster, remoteArt: Bool) -> [BangbooRow] {
-        let ownedByID = Dictionary(uniqueKeysWithValues: (roster.bangboos?.value ?? []).map { ($0.id, $0) })
-        let ownedByName = Dictionary(uniqueKeysWithValues: (roster.bangboos?.value ?? []).map { (CodexKey.normalize($0.name), $0) })
+        let ownedBangboos = roster.bangboos?.value ?? []
+        let keepHigher: (HoYoLABBangboo, HoYoLABBangboo) -> HoYoLABBangboo = { lhs, rhs in
+            (lhs.level, lhs.rank) >= (rhs.level, rhs.rank) ? lhs : rhs
+        }
+        let ownedByID = Dictionary(ownedBangboos.map { ($0.id, $0) }, uniquingKeysWith: keepHigher)
+        let ownedByName = Dictionary(ownedBangboos.map { (CodexKey.normalize($0.name), $0) }, uniquingKeysWith: keepHigher)
         return catalog.bangboos
             .sorted { ($0.rarity, $1.name) > ($1.rarity, $0.name) }
             .map { bangboo in
