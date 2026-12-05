@@ -102,11 +102,20 @@ extension AgentBuild {
     public func valuedTotal(_ stat: StatKind) -> Double? {
         switch stat {
         case .atkPercent, .hpPercent, .defPercent:
-            discs.flatMap { [$0.main] + $0.subs.map(\.amount) }.filter { $0.stat == stat }.map(\.value).reduce(0, +)
+            var total: Double = 0
+            for disc in discs {
+                if disc.main.stat == stat {
+                    total += disc.main.value
+                }
+                for substat in disc.subs where substat.amount.stat == stat {
+                    total += substat.amount.value
+                }
+            }
+            return total
         case .flatATK, .flatHP, .flatDEF:
-            nil
+            return nil
         default:
-            stats[stat]
+            return stats[stat]
         }
     }
 }

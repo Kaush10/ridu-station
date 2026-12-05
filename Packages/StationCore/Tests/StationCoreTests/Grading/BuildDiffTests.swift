@@ -5,6 +5,27 @@ import Testing
 struct BuildDiffTests {
     let profile = AgentBuildProfiles.standard[AgentID(1371)]!
 
+    @Test func valuedTotalsSumDiscPercentagesAndUseSheetValues() throws {
+        let four = try #require(GradingFixtures.disc(.four, main: .atkPercent, mainValue: 30, [
+            (.hpPercent, 3, .unknown), (.defPercent, 4.8, .unknown), (.critRate, 2.4, .unknown),
+        ]))
+        let five = try #require(GradingFixtures.disc(.five, main: .hpPercent, mainValue: 30, [
+            (.atkPercent, 6, .unknown), (.defPercent, 9.6, .unknown), (.flatATK, 57, .unknown),
+        ]))
+        let six = try #require(GradingFixtures.disc(.six, main: .defPercent, mainValue: 48, [
+            (.atkPercent, 3, .unknown), (.hpPercent, 6, .unknown),
+        ]))
+        let build = try #require(AgentBuild(agentID: AgentID(1371), source: .enka, level: 60, mindscape: 0, engine: nil,
+                                           discs: [four, five, six], skills: [:],
+                                           stats: [.atkPercent: 50, .flatATK: 57, .critRate: 32]))
+
+        #expect(build.valuedTotal(.atkPercent) == 39)
+        #expect(build.valuedTotal(.hpPercent) == 39)
+        #expect(isClose(build.valuedTotal(.defPercent), 62.4))
+        #expect(build.valuedTotal(.flatATK) == nil)
+        #expect(build.valuedTotal(.critRate) == 32)
+    }
+
     @Test func readsStatAndSlotChangesFromTheStoredBuilds() throws {
         let yixuan = try GradingFixtures.build(1371)
         let weaker = try StoreFixtures.weakerYixuan()
