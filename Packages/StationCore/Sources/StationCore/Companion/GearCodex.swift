@@ -17,6 +17,12 @@ public enum WEngineRefinement: Int, CaseIterable, Codable, Sendable {
 }
 
 public struct WEngineCodexEntry: Identifiable, Hashable, Codable, Sendable {
+    public struct SecondaryStat: Hashable, Codable, Sendable {
+        public let name: String
+        public let values: ClosedRange<Double>
+        public let isPercent: Bool
+    }
+
     public struct Passive: Hashable, Codable, Sendable {
         public let mechanic: StructuredMechanic
         /// The Wiki's supplied values keyed by placeholder number.
@@ -28,8 +34,11 @@ public struct WEngineCodexEntry: Identifiable, Hashable, Codable, Sendable {
     public let rarity: Rarity?
     public let specialty: Specialty?
     public let iconURL: URL?
+    public let baseATK: ClosedRange<Int>?
+    public let secondaryStat: SecondaryStat?
     public let passiveName: String?
     public let passives: [WEngineRefinement: Passive]
+    public let savedAt: Date?
 
     public func equippedBy(in roster: AgentRoster) -> [AgentID] {
         roster.builtAgents.filter { roster.build(of: $0)?.value.engine?.id == id }
@@ -44,6 +53,7 @@ public struct DriveDiscCodexEntry: Identifiable, Hashable, Codable, Sendable {
     public let fourPiece: StructuredMechanic
     public let iconURL: URL?
     public let domain: DiscSet.CleanupDomain?
+    public let savedAt: Date?
 
     /// An agent appears once even when they wear several discs from the set.
     public func equippedBy(in roster: AgentRoster) -> [AgentID] {

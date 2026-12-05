@@ -32,6 +32,7 @@ struct EncounterWikiClientTests {
         #expect(trial.stageMechanic.paragraphs.count == 2)
         #expect(trial.stageMechanic.text.contains("Counter Pulse"))
         #expect(trial.performanceRule.text == "Break a seal to earn 900 Performance Points.")
+        #expect(trial.performanceRule.summary == .triggerAndPayoff(trigger: "Break a seal", payoff: "earn 900 Performance Points."))
         #expect(trial.performanceRule.spans.contains { $0.text == "900 Performance Points" && $0.style == .highlighted })
         #expect(trial.targetScores == [6_000, 14_000, 20_000])
         #expect(cycle.stages.last?.stageMechanic.text == "The field narrows over time.")
@@ -66,6 +67,7 @@ struct EncounterWikiClientTests {
         #expect(boss.phases.last?.elementalResistances[.wind] == -25)
         #expect(boss.overview.text == "The sentinel guards the depot.")
         #expect(boss.combatOverview?.text == "Disable its shield to expose the core.")
+        #expect(boss.combatOverview?.summary == .triggerAndPayoff(trigger: "Disable its shield", payoff: "expose the core."))
 
         let cycles = try await DeadlyAssaultCycleClient(session: server.session, cacheDirectory: directory)
             .recentCycles(limit: 2)
@@ -74,9 +76,10 @@ struct EncounterWikiClientTests {
         #expect(history.map(\.stage.bossName) == ["Clockwork Sentinel", "Sentinel Prototype"])
     }
 
-    @Test func aNewClientCanReadTheLastSuccessfulBossIntelOffline() async throws {
+    @Test func newClientsKeepTheLastSuccessfulBossAndCycleTimestampsOffline() async throws {
         let server = EncounterWikiFixture.server()
         let directory = cacheDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
         let offline = StubServer { _ in .failure(.notConnectedToInternet) }
         let first = try instant("2026-11-20T18:00:00Z")
         let later = try instant("2026-12-20T18:00:00Z")
@@ -86,7 +89,17 @@ struct EncounterWikiClientTests {
         let onlineBoss = try await onlineClient.boss(named: "Clockwork Sentinel")
         let cachedBoss = try await offlineClient.boss(named: "Clockwork Sentinel")
         #expect(onlineBoss.phases.last?.hp == 20_000)
+        #expect(onlineBoss.savedAt == first)
         #expect(cachedBoss == onlineBoss)
+        #expect(cachedBoss.savedAt == first)
+
+        let onlineCycles = DeadlyAssaultCycleClient(session: server.session, cacheDirectory: directory, now: { first })
+        let offlineCycles = DeadlyAssaultCycleClient(session: offline.session, cacheDirectory: directory, now: { later })
+        let onlineCycle = try await onlineCycles.cycle(id: "2026-11-20")
+        let cachedCycle = try await offlineCycles.cycle(id: "2026-11-20")
+        #expect(onlineCycle.savedAt == first)
+        #expect(cachedCycle == onlineCycle)
+        #expect(cachedCycle.savedAt == first)
     }
 
     @Test func reportsAnInvalidOrMalformedArticleWithoutInventingIntel() async throws {

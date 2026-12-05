@@ -30,6 +30,7 @@ public struct DeadlyAssaultCycleBrief: Equatable, Codable, Sendable {
     public let artworkURL: URL?
     public let selectableBuffs: [CycleBuff]
     public let stages: [DeadlyAssaultStageBrief]
+    public let savedAt: Date?
 }
 
 public enum EncounterWikiError: Error, Equatable, Sendable {
@@ -56,9 +57,10 @@ public struct DeadlyAssaultCycleClient: Sendable {
 
     public func cycle(id: String, on region: ServerRegion = .asia) async throws -> DeadlyAssaultCycleBrief {
         guard Self.cycleDay(id) != nil else { throw EncounterWikiError.invalidCycleID(id) }
-        return try await cycles.value(for: "\(wiki.apiURL.absoluteString)|\(id)", staleWhileRevalidate: true) {
+        let cached = try await cycles.entry(for: "\(wiki.apiURL.absoluteString)|\(id)", staleWhileRevalidate: true) {
             try await loadCycle(id: id)
-        }.brief(on: region)
+        }
+        return cached.value.brief(on: region, savedAt: cached.fetchedAt)
     }
 
     public func currentCycle(on region: ServerRegion = .asia, at instant: Date? = nil) async throws -> DeadlyAssaultCycleBrief? {
@@ -241,10 +243,11 @@ private struct CycleData: Codable, Sendable {
     let selectableBuffs: [CycleBuff]
     let stages: [DeadlyAssaultStageBrief]
 
-    func brief(on region: ServerRegion) -> DeadlyAssaultCycleBrief {
+    func brief(on region: ServerRegion, savedAt: Date) -> DeadlyAssaultCycleBrief {
         let interval = window.interval(on: region)
         return DeadlyAssaultCycleBrief(cycleId: id, startsAt: interval.start, endsAt: interval.end,
-                                     artworkURL: artworkURL, selectableBuffs: selectableBuffs, stages: stages)
+                                     artworkURL: artworkURL, selectableBuffs: selectableBuffs, stages: stages,
+                                     savedAt: savedAt)
     }
 }
 
