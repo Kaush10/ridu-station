@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `p-K-1`.
 struct TodayScreen: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation

@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1JRG-1`.
 struct AccountVerifySheet: View {
     @Environment(PublicStation.self) private var station
     @Environment(\.dismiss) private var dismiss

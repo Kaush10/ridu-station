@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1G8J-1`.
 struct TodayEventSheet: View {
     let query: String?
     @Environment(PublicStation.self) private var station

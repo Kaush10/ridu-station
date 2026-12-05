@@ -2,7 +2,6 @@ import StationPublicUI
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1D3O-1`.
 public struct PublicDailyWeeklyWidgetView: View {
     let face: PublicWidgetFace
     let size: PublicWidgetSize

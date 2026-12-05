@@ -36,7 +36,6 @@ extension PublicFixtureScene {
 }
 
 extension PublicFixture {
-    /// Paper `1BCV-1`.
     struct AccountSetup {
         var offline = false
         var notify = PublicNotifySettings(batteryBeforeCap: true, endgameClosing: true, doubleDrops: false,
@@ -64,7 +63,7 @@ extension PublicFixture {
     static func recordExport(_ setup: Setup, _ archive: PublicArchive, in folder: URL) throws {
         guard setup.account, setup.accountSheet != nil else { return }
         let file = try PublicBackupCodec.export(archive, exportedAt: AccountSetup.exportedAt, timeZone: region.timeZone)
-        let drive = URL(filePath: "/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs/ZZZ Station")
+        let drive = URL(filePath: "/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs/Ridu Station")
         try DocumentExportBackupAdapter(storeFolder: folder)
             .recordExport(of: file, to: drive.appending(path: file.fileName), at: AccountSetup.exportedAt)
     }

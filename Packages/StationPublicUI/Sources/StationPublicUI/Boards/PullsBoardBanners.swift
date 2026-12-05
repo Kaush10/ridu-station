@@ -12,7 +12,6 @@ extension PullsBoard {
         let tone: Tone
     }
 
-    /// Paper `1FTB-1`, `1FTV-1`.
     struct Head: Hashable, Sendable {
         struct Ruler: Hashable, Sendable {
             struct Mark: Hashable, Sendable {
@@ -88,7 +87,6 @@ extension PullsBoard {
                         detail: odds ? label ?? kind : kind, target: label, tone: target?.tone ?? .text)
     }
 
-    /// Paper `1EQ2-1`.
     struct OnNow: Hashable, Sendable {
         struct Card: Hashable, Sendable {
             let agent: Featured
@@ -130,7 +128,6 @@ extension PullsBoard {
         var aRankTitle: String { Shortfall.list(aRank) }
     }
 
-    /// Paper `1F9X-1`.
     struct NextPhase: Hashable, Sendable {
         struct Row: Hashable, Sendable {
             let agent: Featured

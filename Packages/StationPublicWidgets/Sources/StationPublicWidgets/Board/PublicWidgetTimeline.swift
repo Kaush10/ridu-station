@@ -1,7 +1,6 @@
 import Foundation
 import StationCore
 
-/// Paper `1MEO-1`, `1GNP-1`.
 nonisolated public enum PublicWidgetKind: String, CaseIterable, Sendable {
     case battery = "StationPublic.Battery"
     case dailyWeekly = "StationPublic.DailyWeekly"

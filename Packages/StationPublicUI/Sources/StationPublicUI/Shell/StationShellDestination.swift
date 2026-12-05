@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// A sidebar entry that provides its row content and root view.
+/// A top-level sidebar destination opened as a root. The host owns the chrome and navigation; the destination owns
+/// what it shows and what its row says.
 public protocol StationShellDestination: Hashable, Identifiable where ID == String {
     associatedtype Root: View
     var title: String { get }

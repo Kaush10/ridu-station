@@ -50,7 +50,7 @@ struct WEngineInspectSheet: View {
                     .publicText(CodexStyle.sectionTitle)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
-                CodexFlow(spacing: 6, lineSpacing: 6) {
+                PublicFlowLayout(spacing: 6, lineSpacing: 6) {
                     if let rarity = board.rarity {
                         CodexBadgeChip(label: "\(rarity.rawValue)-Rank",
                                        color: rarity == .s ? PublicColor.rankS : rarity == .a ? PublicColor.rankA : PublicColor.detail)
@@ -151,7 +151,7 @@ struct WEngineInspectSheet: View {
                 Text("No synced agent currently equips this W-Engine.")
                     .publicText(CodexStyle.detail)
             } else {
-                CodexFlow(spacing: 8, lineSpacing: 8) {
+                PublicFlowLayout(spacing: 8, lineSpacing: 8) {
                     ForEach(board.wearers) { wearer in
                         HStack(spacing: 8) {
                             AgentsPortrait(name: wearer.name, art: wearer.art, attribute: wearer.attribute,

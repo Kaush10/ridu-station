@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1IHE-1`.
 struct PullsImportSheet: View {
     @Environment(PublicStation.self) private var station
     @Environment(\.dismiss) private var dismiss

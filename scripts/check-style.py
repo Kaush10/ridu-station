@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Require shared color, typography, radius, and motion tokens on SwiftUI screens."""
+"""Require shared design tokens and enforce codebase laws on Swift sources."""
 import re
 import sys
 from pathlib import Path
@@ -43,10 +43,37 @@ selection_state = re.compile(r'\b(is)?(selected|selection|picked|isOn|on|focused
                              re.IGNORECASE)
 opening_if = re.compile(r'^\s*(\}\s*else\s+)?if\b')
 
+paper_url = re.compile(r'app\.paper\.design', re.IGNORECASE)
+stale_brand = re.compile(r'\bZZZ\s+Station\b', re.IGNORECASE)
+paper_doc_comment = re.compile(r'///\s*Paper\b|///.*\bPaper\s+`')
+unique_keys_dict = re.compile(r'\bDictionary\s*\(\s*uniqueKeysWithValues\s*:')
+unique_keys_justification = re.compile(r'//\s*(?:style:\s*allow\s*[:\-—]|unique-keys\s*:)\s*\S')
+cond_directive = re.compile(r'^\s*#(if|elseif|else|endif)\b(.*)$')
+
+package_source_prefixes = (
+    'Packages/StationCore/Sources/',
+    'Packages/StationDesignKit/Sources/',
+    'Packages/StationPublicUI/Sources/',
+    'Packages/StationPublicWidgets/Sources/',
+)
+dict_guarded_prefixes = (
+    'Packages/StationCore/Sources/',
+    'Packages/StationPublicUI/Sources/',
+)
+
 
 def code(line):
     """The line without its trailing `//` comment."""
     return line.split('//', 1)[0]
+
+
+def is_debug_only(condition):
+    """True when `DEBUG` is a required conjunct of a Swift `#if` / `#elseif` condition."""
+    expr = code(condition).strip()
+    if '||' in expr:
+        return False
+    terms = [term.strip().strip('()') for term in expr.split('&&')]
+    return any(term == 'DEBUG' for term in terms)
 
 
 def tied_to_selection(lines, index):
@@ -57,18 +84,52 @@ def tied_to_selection(lines, index):
     return any(opening_if.match(lines[above]) and selection_state.search(code(lines[above]))
                for above in range(max(0, index - 2), index))
 
+
 problems = []
 for directory in scan_roots:
     for path in sorted((root / directory).rglob("*.swift")):
         relative = path.relative_to(root)
-        if "Fixture" in path.name or set(relative.parts) & {".build", "Tests", "TestSupport"}:
+        parts = set(relative.parts)
+        if parts & {".build", "Tests", "TestSupport"}:
             continue
         filename = relative.as_posix()
+        is_fixture = "Fixture" in path.name
+        is_package_source = filename.startswith(package_source_prefixes)
+        is_dict_guarded = filename.startswith(dict_guarded_prefixes)
         lines = path.read_text().splitlines()
+        debug_stack = []
         for index, line in enumerate(lines):
-            if "// style: allow" in line:
+            directive = cond_directive.match(line)
+            if directive:
+                kind, rest = directive.group(1), directive.group(2)
+                if kind == "if":
+                    debug_stack.append(is_debug_only(rest))
+                elif kind == "elseif" and debug_stack:
+                    debug_stack[-1] = is_debug_only(rest)
+                elif kind == "else" and debug_stack:
+                    debug_stack[-1] = False
+                elif kind == "endif" and debug_stack:
+                    debug_stack.pop()
                 continue
+
+            in_debug = any(debug_stack)
             source = code(line)
+
+            # Hard codebase laws (apply across production Swift sources, including fixtures).
+            if not in_debug and paper_url.search(line):
+                problems.append(f"{filename}:{index + 1}: Paper URL in non-DEBUG source: guard with #if DEBUG or remove")
+            if is_package_source and stale_brand.search(line):
+                problems.append(f"{filename}:{index + 1}: stale brand 'ZZZ Station': use 'Ridu Station'")
+            if filename.startswith("Packages/") and paper_doc_comment.search(line):
+                problems.append(f"{filename}:{index + 1}: internal Paper node-ID comment: remove design-tool reference")
+            if is_dict_guarded and unique_keys_dict.search(source) and not unique_keys_justification.search(line):
+                problems.append(
+                    f"{filename}:{index + 1}: unguarded Dictionary(uniqueKeysWithValues:): "
+                    "use uniquingKeysWith: or add '// style: allow: <reason>'"
+                )
+
+            if is_fixture or "// style: allow" in line:
+                continue
             for pattern, rule in rules:
                 if rule.endswith("PublicColor") and re.match(public_color_definitions.get(filename, r'(?!)'), source.strip()):
                     continue

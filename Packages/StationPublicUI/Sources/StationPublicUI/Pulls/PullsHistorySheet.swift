@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1HVE-1`.
 struct PullsHistorySheet: View {
     @State var channel: SignalChannel
     @Environment(PublicStation.self) private var station

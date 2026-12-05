@@ -92,7 +92,7 @@ extension BuildDiff {
 
     private static func slotRolls(_ build: AgentBuild, profile: AgentBuildProfile?) -> [DiscSlot: Double] {
         guard let report = DiscGradingEngine.grade(build, profile: profile).report else { return [:] }
-        return Dictionary(uniqueKeysWithValues: report.slots.map { ($0.slot, $0.effectiveRolls) })
+        return Dictionary(report.slots.map { ($0.slot, $0.effectiveRolls) }, uniquingKeysWith: { _, latest in latest })
     }
 }
 
@@ -128,7 +128,7 @@ extension DriveDisc {
     func isUpgrade(of earlier: DriveDisc) -> Bool {
         guard setID == earlier.setID, rarity == earlier.rarity, main.stat == earlier.main.stat, level >= earlier.level
         else { return false }
-        let values = Dictionary(uniqueKeysWithValues: subs.map { ($0.amount.stat, $0.amount.value) })
+        let values = Dictionary(subs.map { ($0.amount.stat, $0.amount.value) }, uniquingKeysWith: { _, latest in latest })
         return earlier.subs.allSatisfy { line in values[line.amount.stat].map { $0 >= line.amount.value } ?? false }
     }
 }

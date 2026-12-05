@@ -23,7 +23,6 @@ enum TodayAccountCard {
     }
 }
 
-/// Paper `1BFG-1`.
 struct TodayBody: View {
     let board: TodayBoard
     @Environment(PublicStation.self) private var station
@@ -74,7 +73,6 @@ struct TodayBody: View {
     }
 }
 
-/// Paper `1J8F-1`.
 private struct TodayStatusSlab: View {
     let slabs: [TodayBoard.Slab]
     @Environment(PublicStation.self) private var station
@@ -145,7 +143,6 @@ private struct TodayStatusSlab: View {
     static let unit = PublicTextStyle(12, .medium, expanded: true, color: PublicColor.muted)
 }
 
-/// Paper `1I4J-1`.
 private struct TodayLinkSlab: View {
     let uidOnly: Bool
     @Environment(PublicNavigation.self) private var navigation
@@ -196,7 +193,6 @@ private struct TodayLinkSlab: View {
     }
 }
 
-/// Paper `1BFH-1`.
 private struct TodayNeedsYou: View {
     let rows: [TodayBoard.NeedsYou]
     @Environment(PublicStation.self) private var station
@@ -284,7 +280,6 @@ private extension PublicEndgameDeadline {
     }
 }
 
-/// Paper `1JX6-1`.
 private struct TodayCalmLine: View {
     var body: some View {
         HStack(spacing: 12) {
@@ -301,7 +296,6 @@ private struct TodayCalmLine: View {
     }
 }
 
-/// Paper `1BVE-1`.
 private struct TodayThisWeek: View {
     let week: TodayBoard.ThisWeek
     @Environment(PublicStation.self) private var station

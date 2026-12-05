@@ -47,20 +47,16 @@ enum EventsStyle {
     static let fold = PublicSurface(shape: .rounded(0), paints: [.solid(PublicColor.recess)],
                                     shadows: [.inset(0, 1, 0, 0, 0x0000008C), .inset(0, 2, 4, 0, 0x00000059)])
 
-    /// Paper `1LBP-1`.
     static let heldKey = PublicSurface(shape: .capsule,
                                        paints: [.vertical([(0xCDD0D4FF, 0), (0xDDE0E3FF, 0.6), (0xE6E8EBFF, 1)])],
                                        shadows: [.inset(0, 2, 4, 0, 0x00000047), .inset(0, 0, 0, 1, 0x0000001A),
                                                  .outer(0, 0, 0, 1, 0x000000FF), .outer(0, 1, 2, 0, 0x00000080)])
 
-    /// Paper `1DYX-1`.
     static let dropSocket = PublicSurface.metalKey(shape: .rounded(12))
 
-    /// Paper `1LW3-1`.
     static let linkRow = PublicSurface.metalKey(shape: .rounded(14))
 }
 
-/// Paper `1D8L-1`.
 struct EventsSectionHeader: View {
     let title: String
     var count: String?

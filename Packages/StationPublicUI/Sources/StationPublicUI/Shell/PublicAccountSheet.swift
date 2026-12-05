@@ -16,7 +16,6 @@ extension PublicSheetRoute {
     }
 }
 
-/// Paper `1BCV-1`, `1INB-1`, `1KCK-1`.
 struct PublicAccountSheet: View {
     var page: PublicAccountPage? = nil
     @Environment(PublicStation.self) private var station

@@ -1,7 +1,7 @@
+#if DEBUG
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1ALB-1`.
 public struct PublicKitLab: View {
     @State private var showsSheet = false
     @State private var claimed = false
@@ -270,3 +270,4 @@ struct LabSection<Content: View>: View {
         }
     }
 }
+#endif

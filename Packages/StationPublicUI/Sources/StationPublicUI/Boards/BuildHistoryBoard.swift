@@ -44,7 +44,7 @@ public struct BuildHistoryBoard: Hashable, Sendable {
         let profile = profiles.profile(for: id, specialty: agent.specialty, attribute: agent.attribute)
         let diff = baseline.flatMap { baseline in compared.flatMap { BuildDiff(baseline: baseline, current: $0) } }
         statChanges = profile.map { profile in (diff?.statChanges(profile: profile) ?? []).filter { $0.delta.magnitude >= 0.05 } } ?? []
-        let sets = Dictionary(uniqueKeysWithValues: inputs.catalog.discSets.map { ($0.id, $0.name) })
+        let sets = Dictionary(inputs.catalog.discSets.map { ($0.id, $0.name) }, uniquingKeysWith: { _, latest in latest })
         let others = roster.agents.filter { $0.id != id }
         slots = (diff?.slotChanges(profile: profile) ?? []).map { change in
             let lost = change.kind == .leveled ? nil : change.before
@@ -74,7 +74,7 @@ public struct BuildHistoryBoard: Hashable, Sendable {
 
     private static func newRoll(_ change: BuildDiff.SlotChange) -> StatKind? {
         guard let before = change.before, let after = change.after else { return nil }
-        let old = Dictionary(uniqueKeysWithValues: before.subs.map { ($0.amount.stat, $0.amount.value) })
+        let old = Dictionary(before.subs.map { ($0.amount.stat, $0.amount.value) }, uniquingKeysWith: { _, latest in latest })
         return after.subs.first { ($0.amount.value - (old[$0.amount.stat] ?? 0)) > 0.05 }?.amount.stat
     }
 
@@ -93,7 +93,9 @@ extension DriveDisc {
     /// The same disc read again, by either source: rolls are counted differently, so values are compared.
     func isSameDisc(as other: DriveDisc) -> Bool {
         slot == other.slot && setID == other.setID && level == other.level && main.stat == other.main.stat
-            && Dictionary(uniqueKeysWithValues: subs.map { ($0.amount.stat, ($0.amount.value * 10).rounded()) })
-            == Dictionary(uniqueKeysWithValues: other.subs.map { ($0.amount.stat, ($0.amount.value * 10).rounded()) })
+            && Dictionary(subs.map { ($0.amount.stat, ($0.amount.value * 10).rounded()) },
+                          uniquingKeysWith: { _, latest in latest })
+            == Dictionary(other.subs.map { ($0.amount.stat, ($0.amount.value * 10).rounded()) },
+                          uniquingKeysWith: { _, latest in latest })
     }
 }

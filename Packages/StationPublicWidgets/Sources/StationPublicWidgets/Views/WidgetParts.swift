@@ -5,7 +5,7 @@ import SwiftUI
 nonisolated public enum PublicWidgetSize: String, CaseIterable, Hashable, Sendable {
     case small, medium, large, circular, rectangular, inline
 
-    /// iPhone 18 Pro points (Paper `1D3O-1`, `1GNP-1`).
+    /// iPhone 18 Pro points.
     public var points: CGSize {
         switch self {
         case .small: CGSize(width: 170, height: 170)
@@ -60,7 +60,6 @@ nonisolated enum WidgetType {
     static let activityCount = PublicTextStyle(11, .medium, tabular: true, color: PublicColor.muted, maxScale: 1.1)
 }
 
-/// Paper `1D3O-1`.
 struct WidgetLamp: View {
     enum Tone { case green, amber, off }
 
@@ -111,7 +110,6 @@ struct WidgetWire: View {
     }
 }
 
-/// Paper `1D3O-1`.
 struct WidgetBulbList: View {
     let bulbs: [PublicWidgetFace.Bulb]
     var spacing: CGFloat = 9
@@ -131,7 +129,6 @@ struct WidgetBulbList: View {
     }
 }
 
-/// Paper `1D3O-1`.
 struct WidgetCellMeter: View {
     let meter: CellMeterReading
     var cellHeight: CGFloat = 16

@@ -2,7 +2,7 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1LEC-1`. Skills are left out: no source the app reads carries them.
+/// Skills are left out: no source the app reads carries them.
 struct BangbooSheet: View {
     let bangboo: Int
     @Environment(PublicStation.self) private var station

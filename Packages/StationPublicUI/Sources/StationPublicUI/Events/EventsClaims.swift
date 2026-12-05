@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1D8K-1`.
 struct EventsClaimSection: View {
     let board: EventsBoard
     let now: Date
@@ -73,7 +72,6 @@ struct EventsClaimSection: View {
     }
 }
 
-/// Paper `1D97-1`, `1KI2-1`.
 struct EventsClaimRow: View {
     let row: PublicEventRow
     let now: Date
@@ -138,7 +136,6 @@ struct EventsClaimRow: View {
     }
 }
 
-/// Paper `1DL2-1`.
 struct EventsClaimedFold: View {
     let rows: [PublicEventRow]
     let now: Date
@@ -207,7 +204,6 @@ struct EventsArtStack: View {
     }
 }
 
-/// Paper `1J4L-1`.
 struct EventsCalmStack: View {
     let board: EventsBoard
     let format: EventsFormat

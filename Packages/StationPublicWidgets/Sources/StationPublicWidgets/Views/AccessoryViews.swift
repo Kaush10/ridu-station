@@ -2,7 +2,7 @@ import StationPublicUI
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1GNP-1`. iOS tints Lock Screen accessories, so they draw in white and let the vibrancy do the rest.
+/// iOS tints Lock Screen accessories, so they draw in white and let the vibrancy do the rest.
 public struct PublicAccessoryView: View {
     nonisolated public enum Content: Hashable, Sendable {
         case battery, dailyReset, endgame, doubleDrop

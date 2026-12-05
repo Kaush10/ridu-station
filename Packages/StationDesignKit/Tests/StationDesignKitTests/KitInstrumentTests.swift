@@ -120,4 +120,19 @@ struct KitInstrumentTests {
         #expect(PublicSheetSize.fitted(.height(320)).detents(accessibility: false) == [.height(320)])
         #expect(PublicSheetSize.content.detents(accessibility: true, measured: 412) == [.large])
     }
+
+    @Test func flowLayoutWrapsItemsOntoHorizontalRows() {
+        let sizes = [
+            CGSize(width: 40, height: 20),
+            CGSize(width: 50, height: 24),
+            CGSize(width: 30, height: 18),
+            CGSize(width: 90, height: 22),
+        ]
+        let rows = PublicFlowLayout.rows(fitting: sizes, in: 100, spacing: 6)
+        #expect(rows == [
+            PublicFlowLayout.Row(indices: [0, 1], width: 96, height: 24),
+            PublicFlowLayout.Row(indices: [2], width: 30, height: 18),
+            PublicFlowLayout.Row(indices: [3], width: 90, height: 22),
+        ])
+    }
 }

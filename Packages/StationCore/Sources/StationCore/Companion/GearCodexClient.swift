@@ -238,7 +238,7 @@ private struct WikiGearDetail: Codable, Sendable {
         guard let effect = box["effect"], !effect.isEmpty else { return [:] }
         let token = /\(var([1-9][0-9]*)\)/
         let variables = Set(effect.matches(of: token).map { String($0.1) })
-        return Dictionary(uniqueKeysWithValues: WEngineRefinement.allCases.map { rank in
+        return Dictionary(WEngineRefinement.allCases.map { rank in
             let values = variables.reduce(into: [Int: String]()) { values, variable in
                 guard let number = Int(variable) else { return }
                 values[number] = Self.label(box["eff_var\(variable)_u\(rank.rawValue)"])
@@ -248,7 +248,7 @@ private struct WikiGearDetail: Codable, Sendable {
             }
             let mechanic = WikiTemplateParser.structured(markup)
             return (rank, WEngineCodexEntry.Passive(mechanic: mechanic, values: values))
-        })
+        }, uniquingKeysWith: { _, latest in latest })
     }
 
     private static func label(_ markup: String?) -> String? {

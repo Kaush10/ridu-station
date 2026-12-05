@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1C7H-1`.
 struct TodayActiveNow: View {
     let board: TodayBoard
     @Environment(PublicStation.self) private var station
@@ -61,7 +60,6 @@ private struct TodayRail: View {
     }
 }
 
-/// Paper `1C7M-1`.
 private struct TodayEventCard: View {
     let event: PublicEventRow
     let now: Date
@@ -105,7 +103,7 @@ private struct TodayEventCard: View {
                                                  .outer(0, 0, 0, 1, 0x000000FF)])
 }
 
-/// Paper `1CJ0-1`. Area Patrol drops discs, so it points to Agents' disc picks.
+/// Area Patrol drops discs, so it points to Agents' disc picks.
 private struct TodayDoubleDropCard: View {
     let drop: TodayBoard.DoubleDropCard
     @Environment(PublicStation.self) private var station
@@ -148,7 +146,6 @@ private struct TodayDoubleDropCard: View {
     static let figure = PublicTextStyle(30, .bold, expanded: true, tracking: -0.02, tabular: true, maxScale: 1.2)
 }
 
-/// Paper `1CJ9-1`.
 private struct TodayCodesSlab: View {
     let card: TodayCodesCard
     @Environment(PublicStation.self) private var station

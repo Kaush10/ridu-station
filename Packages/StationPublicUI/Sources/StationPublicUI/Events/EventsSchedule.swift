@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1DYS-1`.
 struct EventsDoubleDropsSection: View {
     let drops: [EventsBoard.DoubleDrop]
     let now: Date
@@ -77,7 +76,6 @@ struct EventsDoubleDropsSection: View {
     }
 }
 
-/// Paper `1EPB-1`, `1LYA-1`.
 struct EventsComingSection: View {
     let coming: EventsBoard.Coming
     let now: Date

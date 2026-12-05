@@ -1,7 +1,6 @@
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1BVF-1`.
 struct TodaySectionHeader: View {
     let title: String
     let trailing: Text?
@@ -34,7 +33,6 @@ struct TodaySectionHeader: View {
     }()
 }
 
-/// Paper `1BRM-1`.
 struct TodaySlabRow<Socket: View, Trailing: View>: View {
     let title: String
     let detail: String
@@ -88,7 +86,6 @@ struct TodayRowFigure: View {
     }
 }
 
-/// Paper `1BS0-1`.
 struct TodayMetalSocket: View {
     let symbol: String
     var tint = PublicColor.figureDim
@@ -107,7 +104,6 @@ struct TodayMetalSocket: View {
     }
 }
 
-/// Paper `1BRN-1`.
 struct TodayCRTSocket: View {
     let art: URL?
     let symbol: String

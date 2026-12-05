@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1DZU-1`.
 struct PullsTargetsCard: View {
     let targets: [PullsBoard.Target]
     let hint: String?
@@ -99,7 +98,6 @@ private struct PullsTargetRow: View {
     }
 }
 
-/// Paper `1EQ2-1`.
 struct PullsOnNow: View {
     let onNow: PullsBoard.OnNow
 
@@ -171,7 +169,6 @@ private struct PullsBannerCard: View {
     }
 }
 
-/// Paper `1F9X-1`.
 struct PullsNextPhase: View {
     let next: PullsBoard.NextPhase
     let add: (PullTarget) -> Void
@@ -207,7 +204,6 @@ struct PullsNextPhase: View {
     }
 }
 
-/// Paper `1FHD-1`.
 struct PullsHistoryRow: View {
     let history: PullsBoard.History
     let open: () -> Void

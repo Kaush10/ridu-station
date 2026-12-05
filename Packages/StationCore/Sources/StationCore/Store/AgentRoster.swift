@@ -208,8 +208,10 @@ extension AgentBuild {
         return zip(discs, other.discs).allSatisfy { mine, theirs in
             mine.slot == theirs.slot && mine.setID == theirs.setID && mine.level == theirs.level
                 && mine.main.stat == theirs.main.stat
-                && Dictionary(uniqueKeysWithValues: mine.subs.map { ($0.amount.stat, ($0.amount.value * 10).rounded()) })
-                == Dictionary(uniqueKeysWithValues: theirs.subs.map { ($0.amount.stat, ($0.amount.value * 10).rounded()) })
+                && Dictionary(mine.subs.map { ($0.amount.stat, ($0.amount.value * 10).rounded()) },
+                              uniquingKeysWith: { _, latest in latest })
+                == Dictionary(theirs.subs.map { ($0.amount.stat, ($0.amount.value * 10).rounded()) },
+                              uniquingKeysWith: { _, latest in latest })
         }
     }
 }

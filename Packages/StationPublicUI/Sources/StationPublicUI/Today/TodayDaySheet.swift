@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1FI9-1`.
 struct TodayDaySheet: View {
     let day: GameDay?
     @Environment(PublicStation.self) private var station
