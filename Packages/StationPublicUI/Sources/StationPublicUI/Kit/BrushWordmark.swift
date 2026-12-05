@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Paper `1AO7-1`.
 public struct BrushWordmark: View {
     nonisolated public enum Name: String, CaseIterable, Hashable, Sendable {
         case today, events, endgame, agents, pulls

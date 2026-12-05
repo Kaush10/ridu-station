@@ -2,7 +2,6 @@ import StationPublicUI
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1D3O-1`, `1L8X-1`.
 public struct PublicBatteryWidgetView: View {
     let face: PublicWidgetFace
     let size: PublicWidgetSize
@@ -155,7 +154,6 @@ public struct PublicBatteryWidgetView: View {
     }
 }
 
-/// Paper `1D3O-1`.
 struct WidgetActivityWell: View {
     let activity: PublicWidgetFace.Activity
 

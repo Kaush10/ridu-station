@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1BCV-1`.
 struct AccountContent: View {
     let board: AccountBoard
     @Binding var open: PublicAccountPage?
@@ -103,7 +102,6 @@ struct AccountContent: View {
     }
 }
 
-/// Paper `1BD4-1`.
 private struct AccountHeader: View {
     let header: AccountBoard.Header
 
@@ -120,7 +118,6 @@ private struct AccountHeader: View {
     }
 }
 
-/// Paper `1BDJ-1`.
 private struct AccountWells: View {
     let wells: [AccountBoard.Figure]
 
@@ -166,7 +163,6 @@ private struct AccountSourceRow: View {
     }
 }
 
-/// Paper `1BJ1-1`.
 private struct AccountProxyRow: View {
     let proxies: AccountBoard.Proxies
     @Binding var open: PublicAccountPage?
@@ -206,7 +202,6 @@ private struct AccountProxyRow: View {
     }
 }
 
-/// Paper `1BU3-1`.
 private struct AccountArchiveFacts: View {
     let archive: AccountBoard.Holdings
 

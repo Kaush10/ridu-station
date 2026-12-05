@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1EOB-1`, `1IMG-1`.
 struct EventsCodeRow: View {
     enum Place {
         case card, sheet
@@ -106,7 +105,6 @@ struct EventsWaitFigure: View {
     }
 }
 
-/// Paper `1IMM-1`.
 struct EventsCopyKey: View {
     let code: String
     @State private var copied = false
@@ -177,7 +175,6 @@ struct EventsPressStyle: ButtonStyle {
     }
 }
 
-/// Paper `1EOQ-1`, `1L8I-1`.
 struct EventsRedeemBay: View {
     let codes: EventsBoard.Codes
     let place: EventsCodeRow.Place
@@ -305,7 +302,6 @@ struct EventsRedeemBay: View {
     }
 }
 
-/// Paper `1IOK-1`, `1IOX-1`.
 struct EventsHistoryRow: View {
     let line: EventsCodeLine
 
@@ -332,12 +328,10 @@ struct EventsHistoryRow: View {
     }
 }
 
-/// Paper `1EOX-1`.
 struct EventsHistoryFold: View {
     let codes: EventsBoard.Codes
     let now: Date
     let format: EventsFormat
-    /// Paper `1JW9-1`.
     let alone: Bool
     @State private var open = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -394,7 +388,6 @@ struct EventsCaret: View {
     }
 }
 
-/// Paper `1EO6-1`.
 struct EventsCodesSection: View {
     let codes: EventsBoard.Codes
     let now: Date

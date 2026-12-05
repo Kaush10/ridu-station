@@ -1,7 +1,6 @@
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1AM7-1`.
 public struct AgentTile: View {
     private let name: String
     private let art: URL?
@@ -56,7 +55,6 @@ public struct AgentTile: View {
     }
 }
 
-/// Paper `1AMP-1`.
 public struct BannerCard: View {
     private let title: String
     private let detail: String
@@ -122,7 +120,6 @@ nonisolated public struct AgentHeroTag: Hashable, Sendable {
     }
 }
 
-/// Paper `1AN2-1`.
 public struct AgentHero: View {
     private let name: String
     private let art: URL?

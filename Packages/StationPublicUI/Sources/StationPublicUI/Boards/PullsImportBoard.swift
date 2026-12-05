@@ -1,7 +1,6 @@
 import Foundation
 import StationCore
 
-/// Paper `1IHE-1`, `1O1E-1`, `1O3A-1`, `1O56-1`, `1O72-1`.
 struct PullsImportBoard: Hashable, Sendable {
     enum Lamp: Hashable, Sendable {
         case green, amber, red, unlit, spinning

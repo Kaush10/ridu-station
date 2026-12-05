@@ -1,7 +1,6 @@
 import Foundation
 import StationCore
 
-/// Paper `1GLQ-1`.
 struct EventsTimeline: Equatable {
     let domain: ClosedRange<Date>
     let ticks: [PlayheadTick]

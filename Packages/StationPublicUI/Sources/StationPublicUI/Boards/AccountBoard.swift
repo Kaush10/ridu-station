@@ -1,7 +1,6 @@
 import Foundation
 import StationCore
 
-/// Paper `1BCV-1`, `1INB-1`, `1KCK-1`, `1JGB-1`, `1JRG-1`.
 public struct AccountBoard: Hashable, Sendable {
     public enum Lamp: Hashable, Sendable {
         case green, amber, red, off
@@ -92,11 +91,10 @@ public struct AccountBoard: Hashable, Sendable {
     public let canSignOut: Bool
     public let backupSheet: BackupSheet
 
-    /// Paper `1KPS-1`.
     public struct BackupSheet: Hashable, Sendable {
         public let place: String
         public let status: Status
-        public let cloudKit: String
+        public let cloudKit: String?
         public let contents: [Figure]
         public let file: String
     }
@@ -251,7 +249,7 @@ public struct AccountBoard: Hashable, Sendable {
         let status = record.map {
             Status(lamp: .green, detail: format.when($0.at).capitalizedFirst + " · a copy stays on this phone")
         } ?? Status(lamp: .off, detail: "Export once to keep a copy off this phone")
-        let cloudKit = inputs.backup.cloudKit == .available ? "On" : "Later"
+        let cloudKit: String? = inputs.backup.cloudKit == .available ? "On" : nil
         let name = PublicBackupCodec.fileName(exportedAt: inputs.now, timeZone: inputs.region.timeZone)
         return BackupSheet(place: place, status: status, cloudKit: cloudKit, contents: contents,
                            file: ([name] + [inputs.backup.archiveBytes.map(AccountFormat.bytes)].compactMap(\.self))

@@ -98,6 +98,7 @@ enum GradingRoster {
     ]
 
     static var profiles: [AgentID: AgentBuildProfile] {
-        Dictionary(uniqueKeysWithValues: recipes.compactMap { agent, recipe in recipe.profile.map { (agent.id, $0) } })
+        Dictionary(recipes.compactMap { agent, recipe in recipe.profile.map { (agent.id, $0) } },
+                   uniquingKeysWith: { _, latest in latest })
     }
 }

@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1CME-1`.
 struct PullsDials: View {
     let dials: [PullsBoard.Dial]
     let step: (SignalChannel, Int) -> Void
@@ -198,7 +197,6 @@ struct PullsPressStyle: ButtonStyle {
     }
 }
 
-/// Paper `1D8Q-1`.
 struct PullsBangbooBay: View {
     let bangboo: PullsBoard.Bangboo
 
@@ -250,7 +248,6 @@ private struct PullsBangbooMeter: View {
     }
 }
 
-/// Paper `1LNA-1`, `1M80-1`, `1MK1-1`.
 struct PullsPityNoteCard: View {
     let note: PullsBoard.PityNote
     let importHistory: () -> Void

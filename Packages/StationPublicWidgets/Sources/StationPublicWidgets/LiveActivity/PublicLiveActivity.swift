@@ -1,7 +1,6 @@
 import Foundation
 import StationCore
 
-/// Paper `1GXK-1`.
 nonisolated public struct PublicLiveActivity: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, Hashable, Sendable {
         case battery, endgame, doubleDrop

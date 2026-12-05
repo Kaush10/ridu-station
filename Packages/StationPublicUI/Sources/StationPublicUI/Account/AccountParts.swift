@@ -1,7 +1,6 @@
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1BIN-1`.
 struct AccountLamp: View {
     let lamp: AccountBoard.Lamp
     var size: CGFloat = 6
@@ -39,7 +38,6 @@ struct AccountSection: View {
     }
 }
 
-/// Paper `1BII-1`.
 struct AccountList<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -177,7 +175,6 @@ struct AccountKeyLabel: View {
     }
 }
 
-/// Paper `1BD5-1`.
 struct AccountAvatar: View {
     let monogram: String
     var size: CGFloat = 64

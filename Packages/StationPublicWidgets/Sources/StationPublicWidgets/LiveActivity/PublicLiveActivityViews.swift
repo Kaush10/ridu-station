@@ -3,7 +3,6 @@ import StationDesignKit
 import StationPublicUI
 import SwiftUI
 
-/// Paper `1GXK-1`.
 public struct PublicLiveActivityParts: Sendable {
     public let state: PublicLiveActivity.ContentState
     public let isStale: Bool

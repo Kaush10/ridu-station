@@ -1,7 +1,6 @@
 import AppIntents
 import StationCore
 
-/// Paper `1G3H-1`.
 nonisolated public struct PublicProxyEntity: AppEntity {
     public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Proxy"
     public static let defaultQuery = PublicProxyQuery()

@@ -1,7 +1,6 @@
 import Foundation
 import StationCore
 
-/// Paper `1DAO-1`, `1GNH-1`, `1NHB-1`, `1NOR-1`, `1DZU-1`.
 struct PullsForecast {
     let horizon: GameDay
     let byHorizon: Int
@@ -79,7 +78,6 @@ struct PullsForecast {
 }
 
 extension PullsBoard {
-    /// Paper `1DZV-1`.
     struct Target: Hashable, Sendable, Identifiable {
         let target: PullTarget
         let number: Int
@@ -131,7 +129,6 @@ extension PullsBoard {
         }
     }
 
-    /// Paper `1GNH-1`.
     struct Income: Hashable, Sendable {
         struct Line: Hashable, Sendable {
             let title: String
@@ -191,7 +188,6 @@ extension PullsBoard {
         }
     }
 
-    /// Paper `1DAO-1`.
     struct Wallet: Hashable, Sendable {
         struct Mark: Hashable, Sendable {
             let text: String
@@ -245,7 +241,6 @@ extension PullsBoard {
         var added: Int { byHorizon - now }
     }
 
-    /// Paper `1NHB-1`, `1NOR-1`.
     struct Shortfall: Hashable, Sendable {
         struct Suggestion: Hashable, Sendable {
             let title: String

@@ -245,7 +245,6 @@ struct TodayFormat {
         value.formatted(.number.locale(Locale(identifier: "en_US")))
     }
 
-    /// Paper `1DLE-1` strip, `1F62-1` calendar.
     static func months(_ days: [PublicActivity.Day], style: ActivityGrid.Style) -> [ActivityMonth] {
         guard let first = days.first?.day else { return [] }
         let byDay = Dictionary(days.map { ($0.day, $0) }, uniquingKeysWith: { _, last in last })

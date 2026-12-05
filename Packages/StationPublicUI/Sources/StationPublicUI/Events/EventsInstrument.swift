@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1F9A-1` medium, `1GDK-1` expanded.
 struct EventsInstrument: View {
     let board: EventsBoard
     let now: Date
@@ -111,7 +110,6 @@ struct EventsCountdownText: View {
     }
 }
 
-/// Paper `1FJZ-1`.
 struct EventsPatchTrack: View {
     let timeline: EventsTimeline
     let now: Date

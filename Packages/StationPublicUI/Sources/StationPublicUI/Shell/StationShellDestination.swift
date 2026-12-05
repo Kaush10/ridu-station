@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// A place a host lists in its sidebar or drawer and opens as a root: the ZZZ app's Public track now, a standalone
-/// Public app later. The host owns the chrome and the navigation; the destination owns what it shows and what its row
-/// says.
+/// A top-level destination listed in the Ridu Station sidebar and opened as a root. The host owns the chrome and
+/// navigation; the destination owns what it shows and what its row says.
 public protocol StationShellDestination: Hashable, Identifiable where ID == String {
     associatedtype Root: View
     var title: String { get }

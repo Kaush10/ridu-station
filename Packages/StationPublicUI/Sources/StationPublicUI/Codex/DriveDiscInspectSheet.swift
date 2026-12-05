@@ -112,7 +112,7 @@ struct DriveDiscInspectSheet: View {
                 Text("No synced agent currently wears this Drive Disc set.")
                     .publicText(CodexStyle.detail)
             } else {
-                CodexFlow(spacing: 8, lineSpacing: 8) {
+                PublicFlowLayout(spacing: 8, lineSpacing: 8) {
                     ForEach(board.wearers) { wearer in
                         HStack(spacing: 8) {
                             AgentsPortrait(name: wearer.name, art: wearer.art, attribute: wearer.attribute,

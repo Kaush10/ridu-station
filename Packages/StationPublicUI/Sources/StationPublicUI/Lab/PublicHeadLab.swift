@@ -1,3 +1,4 @@
+#if DEBUG
 import StationDesignKit
 import SwiftUI
 
@@ -107,3 +108,4 @@ struct PublicHeadLab: View {
         }
     }
 }
+#endif

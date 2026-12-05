@@ -67,11 +67,20 @@ struct AccountBoardTests {
     @Test func theBackupSheetSaysWhereAndWhat() async throws {
         let sheet = try await board(.accountBackup).backupSheet
 
-        #expect(sheet.place == "iCloud Drive › ZZZ Station")
+        #expect(sheet.place == "iCloud Drive › Ridu Station")
         #expect(sheet.status == .init(lamp: .green, detail: "Today 9:38 AM · a copy stays on this phone"))
-        #expect(sheet.cloudKit == "Later")
+        #expect(sheet.cloudKit == nil)
         #expect(sheet.contents.map(\.label) == ["Endgame cycles", "Build snapshots", "Pulls"])
         #expect(sheet.file.hasPrefix("StationPublic-2026-12-04.stationpublic.json · "))
+    }
+
+    @Test func theBackupSheetShowsCloudKitOnlyWhenEntitled() {
+        var inputs = PublicInputs(now: america(12, 4, 9, 41))
+        inputs.backup.cloudKit = .unavailable(.entitlementMissing)
+        #expect(AccountBoard(inputs).backupSheet.cloudKit == nil)
+
+        inputs.backup.cloudKit = .available
+        #expect(AccountBoard(inputs).backupSheet.cloudKit == "On")
     }
 
     @Test func theBackupListsThePullPlannerOnceItHoldsAWallet() async throws {

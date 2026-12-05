@@ -217,8 +217,8 @@ public enum PublicFixture {
         var passActive = true
     }
 
-    /// A fixture scene's services. Pins the default time zone to the scene's server, so times read as Paper
-    /// draws them on any Mac, and writes the scene's archive into a fresh temporary store.
+    /// A fixture scene's services. Pins the default time zone to the scene's server so times read consistently on
+    /// any Mac, and writes the scene's archive into a fresh temporary store.
     public static func services(for scene: PublicFixtureScene) throws -> PublicServices {
         NSTimeZone.default = region.timeZone
         let setup = scene.setup

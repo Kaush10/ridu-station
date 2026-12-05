@@ -33,7 +33,7 @@ struct CodexBangbooSheet: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(catalog?.name ?? name).publicText(CodexStyle.sectionTitle)
-                    CodexFlow(spacing: 6, lineSpacing: 6) {
+                    PublicFlowLayout(spacing: 6, lineSpacing: 6) {
                         if let rarity = catalog?.rarity ?? owned?.rarity {
                             CodexBadgeChip(label: "\(rarity.rawValue)-Rank",
                                            color: rarity == .s ? PublicColor.rankS : PublicColor.rankA)

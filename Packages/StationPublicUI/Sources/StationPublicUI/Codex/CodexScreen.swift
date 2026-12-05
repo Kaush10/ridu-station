@@ -422,7 +422,7 @@ private struct CodexBossCard: View {
                     if let meta = bossMeta {
                         Text(meta).publicText(CodexStyle.muted).lineLimit(1)
                     }
-                    CodexFlow(spacing: 5, lineSpacing: 5) {
+                    PublicFlowLayout(spacing: 5, lineSpacing: 5) {
                         if boss.showsAllResZero {
                             CodexAllResZeroPill()
                         } else {

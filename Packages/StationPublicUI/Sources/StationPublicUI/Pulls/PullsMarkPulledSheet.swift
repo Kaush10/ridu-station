@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1ISK-1`.
 struct PullsMarkPulled: Hashable, Sendable {
     struct Change: Hashable, Sendable {
         let title: String

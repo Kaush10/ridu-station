@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1I1L-1`.
 struct EventDetailSheet: View {
     let query: String?
     @Environment(PublicStation.self) private var station
@@ -101,7 +100,6 @@ struct EventDetailBody: View {
     }
 }
 
-/// Paper `1I29-1`.
 struct EventsSpanBar: View {
     let share: Double
 
@@ -125,7 +123,6 @@ struct EventsSpanBar: View {
     }
 }
 
-/// Paper `1I2G-1`, `1G9B-1`.
 struct EventRewards: View {
     let rewards: [String]
     let catalog: PublicCatalog

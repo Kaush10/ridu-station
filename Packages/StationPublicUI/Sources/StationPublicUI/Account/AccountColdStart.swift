@@ -1,7 +1,6 @@
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1INB-1`, `1KCK-1`.
 struct AccountColdStart: View {
     let board: AccountBoard
     @Binding var open: PublicAccountPage?
@@ -13,7 +12,7 @@ struct AccountColdStart: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 28) {
-                Text("ZZZ Station").publicText(PublicTextStyle(34, .bold, expanded: true, tracking: -0.02, maxScale: 1.3))
+                Text("Ridu Station").publicText(PublicTextStyle(34, .bold, expanded: true, tracking: -0.02, maxScale: 1.3))
                     .accessibilityAddTraits(.isHeader)
                 PublicSlab {
                     VStack(alignment: .leading, spacing: 14) {

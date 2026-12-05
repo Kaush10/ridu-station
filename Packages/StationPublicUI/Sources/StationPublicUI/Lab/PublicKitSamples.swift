@@ -1,3 +1,4 @@
+#if DEBUG
 import Foundation
 import StationDesignKit
 import SwiftUI
@@ -123,3 +124,4 @@ nonisolated enum PublicKitSamples {
         return [endgame, weekly, drops, banners, events]
     }
 }
+#endif

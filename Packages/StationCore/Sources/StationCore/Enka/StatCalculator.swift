@@ -77,7 +77,7 @@ public struct StatCalculator: Sendable {
             }
         }
 
-        var raw = Dictionary(uniqueKeysWithValues: Self.totals.map { ($0.stat, Self.total($0, props)) })
+        var raw = Dictionary(Self.totals.map { ($0.stat, Self.total($0, props)) }, uniquingKeysWith: { _, latest in latest })
         if agentID == Self.benBigger {
             raw[.atk, default: 0] += raw[.def, default: 0] * Self.benDEFToATKPercent[progression.coreEnhancement] / 100
         }

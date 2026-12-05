@@ -102,7 +102,7 @@ private struct BossDossierHero: View {
             }
 
             if showsSignals {
-                CodexFlow(spacing: 6, lineSpacing: 6) {
+                PublicFlowLayout(spacing: 6, lineSpacing: 6) {
                     if board.allResZero {
                         CodexAllResZeroPill()
                     } else {

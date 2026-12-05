@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1IGY-1`.
 struct EventsCodesSheet: View {
     @Environment(PublicStation.self) private var station
     @Environment(EventsRedeemQueue.self) private var queue
