@@ -2,11 +2,36 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
+enum TodayAccountCard {
+    case pass(TodayPassTicket)
+    case checkIn(TodayCheckInWindow)
+
+    init?(in inputs: PublicInputs) {
+        guard inputs.account.isLinked else { return nil }
+        if let snapshot = inputs.today, let expiresAt = snapshot.memberCard.expiresAt, expiresAt > inputs.now {
+            guard let days = snapshot.interKnotPass.daysLeft(at: inputs.now), days > 0 else { return nil }
+            self = .pass(TodayPassTicket(snapshot: snapshot, expiresAt: expiresAt, daysLeft: days, in: inputs))
+        } else if let checkIn = inputs.checkIn {
+            self = .checkIn(TodayCheckInWindow(checkIn, in: inputs))
+        } else {
+            return nil
+        }
+    }
+
+    var hasCheckIn: Bool {
+        if case .checkIn = self { true } else { false }
+    }
+}
+
 /// Paper `1BFG-1`.
 struct TodayBody: View {
     let board: TodayBoard
+    @Environment(PublicStation.self) private var station
 
     var body: some View {
+        let inputs = station.inputs
+        let channels = TodayBroadcastChannel.channels(in: inputs, activeNow: board.activeNow)
+        let accountCard = TodayAccountCard(in: inputs)
         VStack(alignment: .leading, spacing: 30) {
             if !board.slabs.isEmpty {
                 TodayStatusSlab(slabs: board.slabs)
@@ -17,8 +42,22 @@ struct TodayBody: View {
             default:
                 EmptyView()
             }
+            if !channels.isEmpty || accountCard != nil {
+                VStack(spacing: 0) {
+                    TodayBroadcastDeck(channels: channels).zIndex(1)
+                    switch accountCard {
+                    case .pass(let ticket): TodayInterKnotPass(ticket: ticket, tucked: !channels.isEmpty)
+                    case .checkIn(let window): TodayCheckInRitual(window: window).padding(.top, channels.isEmpty ? 0 : 12)
+                    case nil: EmptyView()
+                    }
+                }
+            }
             switch board.needsYou {
-            case .rows(let rows): TodayNeedsYou(rows: rows)
+            case .rows(let rows):
+                let visible = accountCard?.hasCheckIn == true ? rows.filter { row in
+                    if case .checkIn = row { false } else { true }
+                } : rows
+                if !visible.isEmpty { TodayNeedsYou(rows: visible) }
             case .calm: TodayCalmLine()
             case .hidden: EmptyView()
             }
@@ -28,6 +67,10 @@ struct TodayBody: View {
             TodayActiveNow(board: board)
         }
         .padding(EdgeInsets(top: 26, leading: PublicMetric.gutter, bottom: 40, trailing: PublicMetric.gutter))
+        .sensoryFeedback(trigger: station.checkInAction) { old, new in
+            guard old == .signing else { return nil }
+            return new == .idle ? PublicHaptics.success : PublicHaptics.failure
+        }
     }
 }
 
@@ -170,10 +213,6 @@ private struct TodayNeedsYou: View {
                 }
             }
             .publicSurface(.slab())
-        }
-        .sensoryFeedback(trigger: station.checkInAction) { old, new in
-            guard old == .signing else { return nil }
-            return new == .idle ? PublicHaptics.success : PublicHaptics.failure
         }
     }
 
