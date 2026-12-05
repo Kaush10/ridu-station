@@ -2,6 +2,28 @@ import Foundation
 import StationCore
 import StationDesignKit
 
+struct TodayBatteryInstrument {
+    let battery: TodayBoard.Battery
+    let reading: BatteryChamberReading
+
+    init(_ battery: TodayBoard.Battery, source: BatteryReading, now: Date) {
+        self.battery = battery
+        switch battery.state {
+        case .charging(_, let fullAt):
+            reading = BatteryChamberReading(charging: battery.current, secondsToFull: fullAt.timeIntervalSince(now))
+        case .capped:
+            let backup = source.observedFullAt.flatMap { fullAt in
+                source.backupEstimate(at: now).map {
+                    BatteryChamberReading.Backup(secondsSinceFull: now.timeIntervalSince(fullAt), gainedSinceCap: $0.gainedSinceCap)
+                }
+            }
+            reading = BatteryChamberReading(cappedWith: backup)
+        }
+    }
+
+    var quantity: String { "\(battery.isEstimate ? "≈" : "")\(reading.value)" }
+}
+
 struct TodayFormat {
     private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     private static let weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -90,18 +112,81 @@ struct TodayFormat {
         return ("\(minutes / 60)", "\(minutes % 60)")
     }
 
-    static func cappedFor(_ interval: TimeInterval) -> String {
-        let minutes = max(0, Int(interval) / 60)
-        return minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min"
+    func batteryHead(_ instrument: TodayBatteryInstrument?, in inputs: PublicInputs) -> PublicHeadBatteryStatus {
+        let now = inputs.now
+        let lip = LipVerdict.resolve(battery: instrument?.reading.state, closingSoon: Self.closingSoon(in: inputs))
+        guard let instrument else {
+            return PublicHeadBatteryStatus(reading: nil, quantity: nil, detail: "BATTERY UNAVAILABLE", lip: lip)
+        }
+
+        let reading = instrument.reading
+        let detail: String
+        switch instrument.battery.state {
+        case .charging(_, let fullAt):
+            detail = reading.state == .amber
+                ? "FULL IN \(Self.lcdCountdown(fullAt.timeIntervalSince(now)))" : "FULL \(time(fullAt))"
+        case .capped:
+            if let backup = reading.backup {
+                let gain = "+\(Self.number(backup.gainedSinceCap)) EST"
+                detail = reading.state == .crimson ? "FULL \(Int(backup.secondsSinceFull / 3600))H · \(gain)" : "BACKUP \(gain)"
+            } else {
+                detail = "FULL"
+            }
+        }
+        return PublicHeadBatteryStatus(reading: reading, quantity: reading.state.isCapped ? nil : instrument.quantity,
+                                       detail: detail, lip: lip)
+    }
+
+    static func cappedDuration(_ instrument: TodayBatteryInstrument) -> String {
+        guard let backup = instrument.reading.backup else { return "Full" }
+        let minutes = Int(backup.secondsSinceFull / 60)
+        if instrument.reading.state == .crimson { return "Full \(minutes / 60)h" }
+        if minutes < 60 { return "Full \(minutes)m" }
+        return "Full \(minutes / 60)h \(minutes % 60)m"
+    }
+
+    static func nextCharge(next: Date, full: Date, now: Date) -> String {
+        guard now < full else { return "Full" }
+        let left = next.timeIntervalSince(now)
+        let interval = Double(BatteryReading.secondsPerCharge)
+        let seconds = left >= 0 ? left : interval + left.truncatingRemainder(dividingBy: interval)
+        return "+1 in \(ticker(seconds))"
+    }
+
+    static func memberCard(_ snapshot: TodaySnapshot, in inputs: PublicInputs) -> (days: String, claim: String?)? {
+        let card = snapshot.memberCard
+        guard let expiresAt = card.expiresAt, expiresAt > inputs.now,
+              let daysLeft = snapshot.interKnotPass.daysLeft(at: inputs.now) else { return nil }
+        let sameGameDay = inputs.clock.day(containing: snapshot.readAt) == inputs.clock.day(containing: inputs.now)
+        let claim = sameGameDay ? card.claimedToday.map { $0 ? "Claimed today" : "Unclaimed today" } : nil
+        return ("\(daysLeft) \(daysLeft == 1 ? "day" : "days") left", claim)
+    }
+
+    private static func lcdCountdown(_ interval: TimeInterval) -> String {
+        let minutes = max(0, Int((interval / 60).rounded(.up)))
+        guard minutes >= 60 else { return "\(minutes)M" }
+        let remainder = minutes % 60
+        return "\(minutes / 60)H\(remainder < 10 ? "0" : "")\(remainder)"
+    }
+
+    private static func closingSoon(in inputs: PublicInputs) -> Bool {
+        if !inputs.endgameClosingSoon.isEmpty || inputs.activeClaimable.contains(where: \.isUrgent) { return true }
+        let now = inputs.now
+        let edge = now.addingTimeInterval(urgentWindow)
+        if inputs.activeDoubleDrops.contains(where: { $0.window.interval(on: inputs.region).end <= edge }) { return true }
+
+        guard !inputs.account.isLinked, inputs.openEndgame.isEmpty else { return false }
+        let catalog = inputs.catalog.endgame
+        return catalog.assaultLineups.contains { $0.opens <= now && now < $0.closes && $0.closes <= edge }
+            || catalog.shiyuWindows.contains { $0.opens <= now && now < $0.closes && $0.closes <= edge }
     }
 
     static func readout(_ readout: TodayBoard.Readout) -> String {
         switch readout {
         case .battery(let current, let max, let isEstimate, _, _):
             return "BAT \(isEstimate ? "≈" : "")\(current)/\(max)"
-        case .catalog(let events, let codes):
-            let events = "\(events) \(events == 1 ? "EVENT" : "EVENTS")"
-            return codes > 0 ? "\(events) · \(codes) \(codes == 1 ? "CODE" : "CODES")" : events
+        case .catalog:
+            return "BATTERY UNAVAILABLE"
         }
     }
 

@@ -62,6 +62,35 @@ nonisolated public enum PublicColor {
     public static let lcdInk = Color(hex: 0x8DFF9E)
     public static let lcdGlow = Color(hex: 0x50FF78, 0.5)
 
+    static let batteryGreenTrack = Color(hex: 0x17211A)
+    static let batteryAmberTrack = Color(hex: 0x231B0D)
+    static let batteryCobaltTrack = Color(hex: 0x121830)
+    static let batteryCrimsonTrack = Color(hex: 0x26110F)
+
+    static let chromaRim: [Gradient.Stop] = [
+        .init(color: Color(rgba: 0x3BE7FFFF), location: 0),
+        .init(color: Color(rgba: 0x1B2350FF), location: 0.125),
+        .init(color: Color(rgba: 0x5B4BFFFF), location: 0.25),
+        .init(color: Color(rgba: 0xFF3FCFFF), location: 0.494),
+        .init(color: Color(rgba: 0x3A1636FF), location: 0.611),
+        .init(color: Color(rgba: 0xFFC867FF), location: 0.728),
+        .init(color: Color(rgba: 0x3BE7FFFF), location: 1),
+    ]
+    static let chromaBand: [Gradient.Stop] = [
+        .init(color: Color(rgba: 0x3BE7FF00), location: -0.13),
+        .init(color: Color(rgba: 0x3BE7FF47), location: -0.08),
+        .init(color: Color(rgba: 0x5B4BFF8C), location: -0.045),
+        .init(color: Color(rgba: 0xFF3FCFA6), location: -0.015),
+        .init(color: Color(rgba: 0xFFFFFFBF), location: 0),
+        .init(color: Color(rgba: 0xFFC867A6), location: 0.015),
+        .init(color: Color(rgba: 0xFFC86700), location: 0.13),
+    ]
+    static let chromaVeil = Color(hex: 0x0D0E14, 0.62)
+    static let chromaSealedInk = Color(hex: 0xF4F6FF, 0.58)
+    static let chromaVioletGlow = Color(rgba: 0x5B4BFF4D)
+    static let chromaMagentaGlow = Color(rgba: 0xFF3FCF1A)
+    static let chromaSilver = [Color(hex: 0xFFFFFF), Color(hex: 0xE9ECF4), Color(hex: 0xAEB4C6)]
+
     public static let machined = Color(hex: 0x3A3D42)
     public static let slabTop = Color(hex: 0x2C2E32)
     public static let artGround = Color(hex: 0x121315)

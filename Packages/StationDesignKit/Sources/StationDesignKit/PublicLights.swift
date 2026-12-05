@@ -5,7 +5,8 @@ public extension LipTone {
         switch self {
         case .green: "All clear"
         case .amber: "Needs attention soon"
-        case .red: "Needs attention now"
+        case .cobalt: "Battery full"
+        case .crimson: "Needs attention now"
         case .unlit: "Idle"
         }
     }
@@ -19,7 +20,8 @@ public extension LipTone {
         switch self {
         case .green: return lit(0x26A641, 0x39D353)
         case .amber: return lit(0xC98A0C, 0xFFB400)
-        case .red: return lit(0xB8261F, 0xE8322A)
+        case .cobalt: return lit(0x2A45D6, 0x5B82FF)
+        case .crimson: return lit(0xC21A2E, 0xFF5466)
         case .unlit:
             return PublicSurface(shape: .rounded(2), paints: [.vertical([(0x26282CFF, 0), (0x3A3D42FF, 0.55), (0x4A4D53FF, 1)])],
                                  shadows: [.inset(0, 1, 1, 0, 0x000000B3), bezel, .outer(0, 1, 0, 0, 0xFFFFFF1A)])
@@ -157,19 +159,26 @@ nonisolated public struct PublicReadoutPips: Hashable, Sendable {
 struct PublicLCD: View {
     let text: String
     var pips: PublicReadoutPips?
+    var batteryStatus: PublicHeadBatteryStatus?
 
     var body: some View {
-        HStack(spacing: 12) {
-            Text(text)
-                .fixedPublicFont(.lcd(12, .medium))
-                .tracking(1.2)
-                .foregroundStyle(PublicColor.lcdInk)
-                .publicGlow(PublicColor.lcdGlow, radius: 3)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .contentTransition(.numericText())
-            if let pips {
-                PublicReadoutPipsCanvas(pips: pips).equatable()
+        Group {
+            if let batteryStatus {
+                battery(batteryStatus)
+            } else {
+                HStack(spacing: 12) {
+                    Text(text)
+                        .fixedPublicFont(.lcd(12, .medium))
+                        .tracking(1.2)
+                        .foregroundStyle(PublicColor.lcdInk)
+                        .publicGlow(PublicColor.lcdGlow, radius: 3)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .contentTransition(.numericText())
+                    if let pips {
+                        PublicReadoutPipsCanvas(pips: pips).equatable()
+                    }
+                }
             }
         }
         .padding(.horizontal, 12)
@@ -181,8 +190,31 @@ struct PublicLCD: View {
                 .equatable()
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(text.lowercased())
-        .accessibilityValue(pips?.summary ?? "")
+        .accessibilityLabel(batteryStatus?.accessibilityValue ?? text.lowercased())
+        .accessibilityValue(batteryStatus == nil ? pips?.summary ?? "" : "")
+    }
+
+    private func battery(_ status: PublicHeadBatteryStatus) -> some View {
+        let ink = status.reading?.state.palette.ink ?? PublicColor.muted
+        return HStack(spacing: 7) {
+            BatteryChamberGlyph(status.reading?.state, size: 15)
+            if let quantity = status.quantity {
+                Text(quantity)
+                    .fixedPublicFont(.lcd(13, .medium))
+                    .contentTransition(.numericText())
+                    .fixedSize()
+            }
+            BatteryChamberStrip(reading: status.reading, style: .lcd)
+                .frame(minWidth: 34, idealWidth: 58, maxWidth: 58)
+            Text(status.detail)
+                .fixedPublicFont(.lcd(11, .medium))
+                .publicGlow(ink.opacity(0.5), radius: 3)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .contentTransition(.numericText())
+                .layoutPriority(1)
+        }
+        .foregroundStyle(ink)
     }
 }
 

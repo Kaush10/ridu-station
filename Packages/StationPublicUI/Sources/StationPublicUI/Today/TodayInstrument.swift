@@ -2,25 +2,45 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Paper `1CUN-1` medium, `1E3W-1` expanded.
 struct TodayInstrument: View {
     let board: TodayBoard
     let history: Bool
     let openDay: String?
     let pick: (ActivityDay) -> Void
+    @Environment(PublicStation.self) private var station
 
     var body: some View {
+        let inputs = station.inputs
+        let snapshot = inputs.account.isLinked ? inputs.today : nil
+        let instrument = board.battery.flatMap { battery in
+            snapshot.map { TodayBatteryInstrument(battery, source: $0.battery, now: inputs.now) }
+        }
+        let format = TodayFormat()
+        let drawer = drawer(instrument, pass: snapshot.flatMap { TodayFormat.memberCard($0, in: inputs) })
+        if history {
+            drawer
+        } else {
+            drawer.publicHeadBatteryStatus(format.batteryHead(instrument, in: inputs))
+        }
+    }
+
+    private func drawer(_ instrument: TodayBatteryInstrument?, pass: (days: String, claim: String?)?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let battery = board.battery {
-                TodayBattery(battery: battery)
+            if let instrument {
+                TodayBattery(instrument: instrument)
                     .padding(EdgeInsets(top: 14, leading: 16, bottom: 0, trailing: 16))
                 PublicBulbs(board.bulbs.map { PublicBulb(TodayFormat.name(of: $0.daily), lit: $0.isDone) })
                     .padding(EdgeInsets(top: 16, leading: 18, bottom: 0, trailing: 18))
-                if let days = battery.interKnotPassDaysLeft {
+                if let pass {
                     HStack(spacing: 6) {
-                        Image(systemName: "ticket").fixedPublicFont(.symbol(11)).foregroundStyle(PublicColor.muted)
-                        Text("Inter-Knot Pass · \(days)d left").publicText(PublicTextStyle(12, tabular: true, color: PublicColor.muted))
+                        Image(systemName: "ticket").fixedPublicFont(.symbol(11))
+                        Text("Inter-Knot Pass · \(pass.days)")
+                        if let claim = pass.claim {
+                            Spacer(minLength: 4)
+                            Text(claim)
+                        }
                     }
+                    .publicText(PublicTextStyle(12, tabular: true, color: PublicColor.detail))
                     .padding(EdgeInsets(top: 10, leading: 18, bottom: 0, trailing: 20))
                     .accessibilityElement(children: .combine)
                 }
@@ -42,92 +62,71 @@ struct TodayInstrument: View {
 }
 
 private struct TodayBattery: View {
-    let battery: TodayBoard.Battery
+    let instrument: TodayBatteryInstrument
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let format = TodayFormat()
+        let reading = instrument.reading
         VStack(spacing: 10) {
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("BATTERY").publicText(PublicType.kicker)
-                    PublicFigure("\(battery.isEstimate ? "≈" : "")\(battery.current)", unit: " of \(battery.max)",
-                                 style: PublicType.figureHero, unitStyle: PublicType.unitLarge)
-                        .animation(PublicMotion.unlessReduced(PublicMotion.number, reduceMotion), value: battery.current)
-                        .padding(.bottom, Self.heroLineTail)
+                    HStack(spacing: 4) {
+                        BatteryChamberGlyph(reading.state, ink: PublicColor.text)
+                        Text("BATTERY").publicText(PublicType.kicker)
+                    }
+                    HStack(alignment: .center, spacing: 8) {
+                        PublicFigure(instrument.quantity, style: PublicType.figureHero)
+                            .animation(PublicMotion.unlessReduced(PublicMotion.number, reduceMotion), value: reading.value)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("\(reading.runsReady) \(reading.runsReady == 1 ? "run" : "runs") ready")
+                                .publicText(PublicTextStyle(13, .semibold, tabular: true))
+                            Text("of \(BatteryChamberReading.capacity)").publicText(PublicType.unit)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
                 }
                 Spacer(minLength: 12)
                 VStack(alignment: .trailing, spacing: 3) {
-                    switch battery.state {
-                    case .charging(let next, let full):
-                        HStack(spacing: 7) {
-                            TodayLiveDot(capped: false)
-                            TodayChargeTicker(next: next)
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(reading.state.ink)
+                            .frame(width: 6, height: 6)
+                            .accessibilityHidden(true)
+                        switch instrument.battery.state {
+                        case .charging(let next, let full):
+                            TodayChargeTicker(next: next, full: full)
+                        case .capped:
+                            Text(TodayFormat.cappedDuration(instrument))
+                                .publicText(PublicTextStyle(15, .semibold, tabular: true))
+                                .contentTransition(.numericText())
                         }
-                        Text("Full at \(format.time(full))").publicText(Self.caption)
-                    case .capped(let since, let lost):
-                        HStack(spacing: 7) {
-                            TodayLiveDot(capped: true)
-                            TodayCappedFor(since: since)
-                        }
-                        Text("\(lost) lost since \(format.time(since))").publicText(Self.caption)
+                    }
+                    if case .charging(_, let full) = instrument.battery.state {
+                        Text("Full at \(TodayFormat().time(full))").publicText(PublicType.unit)
                     }
                 }
                 .padding(.bottom, 6)
             }
             .padding(.horizontal, 4)
-            CellMeter(value: battery.current, capacity: battery.max)
-                .animation(PublicMotion.unlessReduced(PublicMotion.light, reduceMotion), value: battery.current)
+            BatteryChamberGauge(reading)
         }
-    }
-
-    static let caption = PublicTextStyle(13, tabular: true, color: PublicColor.muted)
-    /// Paper sets "182 of 240" as 44 and 15 px spans on one 48 px line; CSS grows that line box below the baseline
-    /// for the small span, about 8 pt more than SwiftUI's.
-    static let heroLineTail: CGFloat = 8
-}
-
-private struct TodayLiveDot: View {
-    let capped: Bool
-
-    var body: some View {
-        Circle()
-            .fill(capped ? PublicColor.down : PublicColor.lampGreen)
-            .frame(width: 7, height: 7)
-            .shadow(color: capped ? PublicColor.red.opacity(0.7) : PublicColor.up.opacity(0.7), radius: 3)
-            .animation(PublicMotion.light, value: capped)
     }
 }
 
 private struct TodayChargeTicker: View {
     let next: Date
+    let full: Date
     @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
-            let text = "+1 in \(TodayFormat.ticker(remaining))"
+            let text = TodayFormat.nextCharge(next: next, full: full, now: station.now())
             Text(text)
                 .publicText(PublicTextStyle(15, .semibold, tabular: true))
                 .contentTransition(.numericText(countsDown: true))
                 .animation(PublicMotion.unlessReduced(PublicMotion.number, reduceMotion), value: text)
         }
-    }
-
-    private var remaining: TimeInterval {
-        let left = next.timeIntervalSince(station.now()), charge = Double(BatteryReading.secondsPerCharge)
-        return left > 0 ? left : charge - (-left).truncatingRemainder(dividingBy: charge)
-    }
-}
-
-private struct TodayCappedFor: View {
-    let since: Date
-    @Environment(PublicStation.self) private var station
-
-    var body: some View {
-        Text("Capped \(TodayFormat.cappedFor(station.inputs.now.timeIntervalSince(since)))")
-            .publicText(PublicTextStyle(15, .semibold, tabular: true, color: PublicColor.down))
-            .contentTransition(.numericText())
     }
 }
 
@@ -140,10 +139,9 @@ private struct TodayDarkInstrument: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("BATTERY").publicText(PublicType.kicker)
                     PublicFigure("–", style: PublicType.figureHero, color: PublicColor.faint)
-                        .padding(.bottom, TodayBattery.heroLineTail)
                 }
                 .padding(.horizontal, 4)
-                CellMeter(value: 0, capacity: 0)
+                BatteryChamberGauge(nil)
             }
             .padding(EdgeInsets(top: 14, leading: 16, bottom: 0, trailing: 16))
             PublicBulbs(TodayBoard.Daily.allCases.map { PublicBulb(TodayFormat.name(of: $0), lit: false) })

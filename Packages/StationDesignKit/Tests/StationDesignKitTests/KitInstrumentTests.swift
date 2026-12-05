@@ -4,6 +4,63 @@ import Testing
 @testable import StationDesignKit
 
 struct KitInstrumentTests {
+    @Test func chambersMeasureFullRunsAndPartialCharge() {
+        let cases: [(Int, Int, [Double])] = [
+            (0, 0, [0.0, 0, 0, 0]),
+            (60, 1, [1, 0, 0, 0]),
+            (120, 2, [1, 1, 0, 0]),
+            (179, 2, [1, 1, 59.0 / 60, 0]),
+            (180, 3, [1, 1, 1, 0]),
+            (182, 3, [1, 1, 1, 2.0 / 60]),
+            (218, 3, [1, 1, 1, 38.0 / 60]),
+        ]
+        for (value, runs, fills) in cases {
+            let reading = BatteryChamberReading(charging: value, secondsToFull: 20_880)
+            #expect(reading.runsReady == runs)
+            for (ceiling, fill) in zip([60, 120, 180, 240], fills) {
+                #expect(abs(reading.fill(upTo: ceiling) - fill) < 0.000001)
+            }
+        }
+        let full = BatteryChamberReading(cappedWith: nil)
+        #expect(full.runsReady == 4)
+        #expect([60, 120, 180, 240].map { full.fill(upTo: $0) } == [1, 1, 1, 1])
+    }
+
+    @Test func capBoundariesAndBackupEvidenceSetTheBatteryState() {
+        #expect(BatteryChamberReading(charging: 200, secondsToFull: 14_400).state == .green)
+        #expect(BatteryChamberReading(charging: 200, secondsToFull: 14_399).state == .amber)
+
+        let firstReadAtCap = BatteryChamberReading(cappedWith: nil)
+        #expect(firstReadAtCap.state == .cobalt)
+        #expect(firstReadAtCap.backup == nil)
+        let observedAtCap = BatteryChamberReading(cappedWith: .init(secondsSinceFull: 0, gainedSinceCap: 0))
+        #expect(observedAtCap.state == .cobalt)
+        #expect(observedAtCap.backup?.gainedSinceCap == 0)
+
+        let at48Hours = BatteryChamberReading(cappedWith: .init(secondsSinceFull: 172_800, gainedSinceCap: 160))
+        #expect(at48Hours.state == .cobalt)
+        let after48Hours = BatteryChamberReading(cappedWith: .init(secondsSinceFull: 172_801, gainedSinceCap: 160))
+        #expect(after48Hours.state == .crimson)
+        let after30Days = BatteryChamberReading(cappedWith: .init(secondsSinceFull: 31 * 86_400, gainedSinceCap: 2_480))
+        #expect(after30Days.backup?.gainedSinceCap == 2_400)
+    }
+
+    @Test(arguments: [
+        (BatteryChamberReading.State?.none, false, LipTone.unlit),
+        (nil, true, .amber),
+        (.green, false, .green),
+        (.green, true, .amber),
+        (.amber, false, .amber),
+        (.amber, true, .amber),
+        (.cobalt, false, .cobalt),
+        (.cobalt, true, .amber),
+        (.crimson, false, .crimson),
+        (.crimson, true, .crimson),
+    ])
+    func lipReportsTheMostUrgentVerdict(battery: BatteryChamberReading.State?, closingSoon: Bool, expected: LipTone) {
+        #expect(LipVerdict.resolve(battery: battery, closingSoon: closingSoon) == expected)
+    }
+
     @Test func cellMeterLightsWholeCellsOfItsSixteen() {
         let reading = CellMeterReading(value: 182, capacity: 240)
         #expect(reading.lit == 12)
