@@ -81,6 +81,10 @@ public struct PublicCatalog: Hashable, Sendable {
         discSets.first { $0.id == id }
     }
 
+    public func discSets(in domain: DiscSet.CleanupDomain) -> [DiscSet] {
+        discSets.filter { $0.routineCleanup == domain }
+    }
+
     public func partner(of setID: Int) -> DiscSet? {
         guard let set = discSet(setID) else { return nil }
         return discSets.first { $0.routineCleanup == set.routineCleanup && $0.id != setID }

@@ -24,6 +24,7 @@ public struct BossIntel: Equatable, Codable, Sendable {
     public let phases: [BossPhaseStats]
     public let overview: StructuredMechanic
     public let combatOverview: StructuredMechanic?
+    public fileprivate(set) var savedAt: Date?
 
     /// The first phase's percentages. Wind is included when the article supplies it.
     public var elementalResistances: [Attribute: Double] { phases.first?.elementalResistances ?? [:] }
@@ -70,10 +71,13 @@ public struct BossIntelClient: Sendable {
     public func boss(named name: String) async throws -> BossIntel {
         let title = name.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw EncounterWikiError.missingArticle(name) }
-        return try await cache.value(for: "\(wiki.apiURL.absoluteString)|\(BossIntel.matchupKey(title))",
-                                         staleWhileRevalidate: true) {
+        let cached = try await cache.entry(for: "\(wiki.apiURL.absoluteString)|\(BossIntel.matchupKey(title))",
+                                           staleWhileRevalidate: true) {
             try await loadBoss(title: title)
         }
+        var boss = cached.value
+        boss.savedAt = cached.fetchedAt
+        return boss
     }
 
     private func loadBoss(title: String) async throws -> BossIntel {

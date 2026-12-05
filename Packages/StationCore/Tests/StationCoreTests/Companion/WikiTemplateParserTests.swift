@@ -3,6 +3,25 @@ import Testing
 import StationCore
 
 struct WikiTemplateParserTests {
+    @Test func mechanicSummarySplitsASingleConditionAndPreservesAmbiguousBodies() {
+        let conditional = WikiTemplateParser.structured(
+            "When a Boss accumulates 10 points of Dissonance, the Boss enters the '''Dissonant''' state."
+        )
+        #expect(conditional.summary == .triggerAndPayoff(
+            trigger: "When a Boss accumulates 10 points of Dissonance", payoff: "the Boss enters the Dissonant state."
+        ))
+        let performance = WikiTemplateParser.structured("Triggering Shutdown grants {{Color|Buzz|2000 Performance Points}}.")
+        #expect(performance.summary == .triggerAndPayoff(trigger: "Triggering Shutdown", payoff: "grants 2000 Performance Points."))
+        let compound = WikiTemplateParser.structured("When the shield drops, strike the core; meanwhile, avoid the field.")
+        #expect(compound.summary == .body("When the shield drops, strike the core; meanwhile, avoid the field."))
+        let generic = WikiTemplateParser.structured("The boss retreats to recover.\n\nThe field narrows over time.")
+        #expect(generic.summary == .body("The boss retreats to recover.\n\nThe field narrows over time."))
+        let quantified = WikiTemplateParser.structured("Break up to 3 shields.")
+        #expect(quantified.summary == .body("Break up to 3 shields."))
+        let prepositional = WikiTemplateParser.structured("During combat, the boss grants itself a shield.")
+        #expect(prepositional.summary == .body("During combat, the boss grants itself a shield."))
+    }
+
     @Test func extractsTopLevelFieldsWithoutSplittingNestedSyntax() throws {
         let markup = """
         <!-- {{Deadly Assault Stage|enemy=Ignored}} -->

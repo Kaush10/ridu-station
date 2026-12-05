@@ -1,8 +1,38 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import StationCore
 
 struct GearCodexClientTests {
+    @Test(arguments: [
+        ("Deep Sea Visitor", 14119, "48-713", "9.6%-24%", "CRIT Rate", 48...713, 9.6...24.0, true),
+        ("The Brimstone", 14104, "46-684", "12%-30%", "ATK", 46...684, 12.0...30.0, true),
+        ("Rainforest Gourmet", 13003, "40-594", "30-75", "Anomaly Proficiency", 40...594, 30.0...75.0, false),
+    ])
+    func readsWikiEngineStatRanges(name: String, id: Int, base: String, advanced: String, stat: String,
+                                  baseRange: ClosedRange<Int>, secondaryRange: ClosedRange<Double>,
+                                  isPercent: Bool) async throws {
+        let cache = EnkaFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let server = StubServer { _ in
+            Self.article(name, """
+            {{W-Engine Infobox
+            |id            = \(id)
+            |name          = \(name)
+            |base_stat     = \(base)
+            |adv_stat      = \(advanced)
+            |adv_stat_name = \(stat)
+            }}
+            """)
+        }
+        let entry = try #require(try await GearCodexClient(cacheDirectory: cache, session: server.session).wEngine(named: name))
+
+        #expect(entry.baseATK == baseRange)
+        #expect(entry.secondaryStat?.name == stat)
+        #expect(entry.secondaryStat?.values == secondaryRange)
+        #expect(entry.secondaryStat?.isPercent == isPercent)
+    }
+
     @Test func engineUsesEnkaIdentityAndRendersEveryRefinement() async throws {
         let cache = EnkaFixtures.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: cache) }
@@ -13,6 +43,9 @@ struct GearCodexClientTests {
                 {{W-Engine Infobox
                 |id=12001
                 |name=Fixture Wiki Name
+                |base_stat=32-475
+                |adv_stat=8%-20%
+                |adv_stat_name=ATK
                 |effect_name=Practice Loop
                 |effect=Gain {{Color|green|(var1)%}} [[Charge|charge]] for (var2) seconds.<br /><br />'''Repeat''' up to (var2) times.
                 |eff_var1_u1=5
@@ -38,6 +71,8 @@ struct GearCodexClientTests {
         #expect(entry.name == "[Lunar] Pleniluna")
         #expect(entry.rarity == .b)
         #expect(entry.iconURL?.host() == "enka.network")
+        #expect(entry.baseATK == 32...475)
+        #expect(entry.secondaryStat?.values == 8...20)
         #expect(entry.passiveName == "Practice Loop")
         let variants = try WEngineRefinement.allCases.map { rank in try #require(entry.passives[rank]) }
         #expect(variants.map { $0.values[1] } == ["5", "7.5", "10", "12.5", "15"])
@@ -50,6 +85,27 @@ struct GearCodexClientTests {
                 "Gain 15% charge for 6 seconds. Repeat up to 6 times.",
             ])
         #expect(variants.first?.mechanic.paragraphs.count == 2)
+    }
+
+    @Test func aV1EngineCacheRetainsThePassiveAndItsOriginalTimestamp() async throws {
+        let cache = EnkaFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let details = cache.appending(path: "gear-details-v1", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: details, withIntermediateDirectories: true)
+        let key = "https://zenless-zone-zero.fandom.com/api.php|W-Engines|(Lunar) Pleniluna|false"
+        let name = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        let legacy = """
+        {"fetchedAt":0,"value":{"id":12001,"name":"(Lunar) Pleniluna","content":{"engine":{"_0":"Full Moon","_1":[]}}}}
+        """
+        try Data(legacy.utf8).write(to: details.appending(path: "\(name).json"))
+        let offline = StubServer { _ in .failure(.notConnectedToInternet) }
+        let codex = GearCodexClient(cacheDirectory: cache, session: offline.session)
+        let engine = try #require(try await codex.wEngine(id: 12001))
+
+        #expect(engine.passiveName == "Full Moon")
+        #expect(engine.baseATK == nil)
+        #expect(engine.secondaryStat == nil)
+        #expect(engine.savedAt == Date(timeIntervalSinceReferenceDate: 0))
     }
 
     @Test func discBonusesDomainAndIconSurviveAnOfflineRestart() async throws {
@@ -75,6 +131,7 @@ struct GearCodexClientTests {
         }
         let codex = GearCodexClient(cacheDirectory: cache, session: server.session, now: { clock.now })
         let entry = try #require(try await codex.driveDiscSet(id: 31000))
+        let savedAt = clock.now
 
         #expect(entry.name == "Woodpecker Electro")
         #expect(entry.twoPiece.text == "Add 8% test rate.")
@@ -82,6 +139,7 @@ struct GearCodexClientTests {
         #expect(entry.fourPiece.text == "Practice grants a stack.")
         #expect(entry.domain?.rawValue == "Training Range")
         #expect(entry.iconURL?.absoluteString == "https://images.example.invalid/disc.png")
+        #expect(entry.savedAt == savedAt)
         #expect(server.requests.count == 2)
 
         clock.advance(seconds: 7 * 86_400)
@@ -92,6 +150,43 @@ struct GearCodexClientTests {
         #expect(saved.fourPiece.text == "Practice grants a stack.")
         #expect(saved.domain?.rawValue == "Training Range")
         #expect(saved.iconURL?.absoluteString == "https://images.example.invalid/disc.png")
+        #expect(saved.savedAt == savedAt)
+    }
+
+    @Test func monsterDuetRewardsMatchBothWikiDiscSourcesAndTheOfflineCatalog() async throws {
+        let cache = EnkaFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let stage = """
+        {{Challenge Infobox
+        |title = Monster Duet
+        |rewards = Branch & Blade Song!S;Astral Voice!S;Branch & Blade Song!A;Astral Voice!A;Branch & Blade Song!B;Astral Voice!B;Ether Plating Agent;Crystallized Plating Agent;Denny
+        }}
+        """
+        let box = try #require(WikiTemplateParser.templates(in: stage, named: "Challenge Infobox").first)
+        let domain = DiscSet.CleanupDomain(rawValue: try #require(box["title"]))
+        let rewards = try #require(box["rewards"]).components(separatedBy: ";")
+            .filter { $0.hasSuffix("!S") }.map { String($0.dropLast(2)) }
+        let catalog = PublicCatalog.bundled
+        let sets = catalog.discSets(in: domain)
+        #expect(rewards == ["Branch & Blade Song", "Astral Voice"])
+        #expect(sets.map(\.name) == rewards)
+        #expect(catalog.partner(of: 32700)?.id == 32800)
+        #expect(catalog.partner(of: 32800)?.id == 32700)
+        let server = StubServer { request in
+            switch request.query("titles") {
+            case "Branch_&_Blade_Song":
+                Self.article("Branch & Blade Song", "{{Drive Disc Infobox|id=32700|source1=Monster Duet}}")
+            case "Astral_Voice":
+                Self.article("Astral Voice", "{{Drive Disc Infobox|id=32800|source1=Monster Duet}}")
+            default: .failure(.unsupportedURL)
+            }
+        }
+        let codex = GearCodexClient(cacheDirectory: cache, session: server.session)
+        for set in sets {
+            let entry = try #require(try await codex.driveDiscSet(id: set.id))
+            #expect(entry.domain == domain)
+            #expect(entry.savedAt != nil)
+        }
     }
 
     @Test func latestEnkaRowsAndBundledDiscFallbackRemainUsableWithoutWiki() async throws {
@@ -110,6 +205,9 @@ struct GearCodexClientTests {
         #expect(engine.name == "Fixture Engine")
         #expect(engine.rarity == .s)
         #expect(engine.passives.isEmpty)
+        #expect(engine.baseATK == nil)
+        #expect(engine.secondaryStat == nil)
+        #expect(engine.savedAt == nil)
         let newDisc = try #require(try await codex.driveDiscSet(id: 39900))
         #expect(newDisc.name == "Fixture Set")
         #expect(newDisc.twoPieceStat == StatAmount(.atkPercent, 10))
@@ -119,6 +217,7 @@ struct GearCodexClientTests {
         #expect(bundledDisc.twoPiece.text.contains("8%"))
         #expect(bundledDisc.fourPiece.text.contains("9%"))
         #expect(bundledDisc.domain?.rawValue == "Tower and Cannon")
+        #expect(bundledDisc.savedAt == nil)
         #expect(try await codex.driveDiscSet(id: 1) == nil)
     }
 
@@ -138,7 +237,7 @@ struct GearCodexClientTests {
             switch request.query("titles") {
             case "Fixture_Loop":
                 return Self.article("Fixture Loop", """
-                {{W-Engine Infobox|id=19876|effect=Add (var1) charges.|eff_var1_u1=3}}
+                {{W-Engine Infobox|id=19876|base_stat=600-40|adv_stat=9.6%-24|adv_stat_name=CRIT Rate|effect=Add (var1) charges.|eff_var1_u1=3}}
                 """)
             case "Fixture_Record":
                 return Self.article("Fixture Record", "{{Drive Disc Infobox|id=39800|2pcBonus=Test bonus.}}")
@@ -156,6 +255,8 @@ struct GearCodexClientTests {
         #expect(discs == ["Fixture Record"])
         let engine = try #require(try await codex.wEngine(named: "Fixture Loop"))
         #expect(engine.id == 19876)
+        #expect(engine.baseATK == nil)
+        #expect(engine.secondaryStat == nil)
         #expect(engine.passives[.r1]?.mechanic.text == "Add 3 charges.")
         #expect(engine.passives[.r5]?.mechanic.text == "Add ? charges.")
         #expect(engine.passives[.r5]?.values.isEmpty == true)

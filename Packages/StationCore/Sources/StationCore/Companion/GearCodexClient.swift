@@ -76,26 +76,33 @@ public actor GearCodexClient {
 
     private func engine(id: Int?, name: String) async throws -> WEngineCodexEntry? {
         let tables = self.tables
-        let wiki = try await detail(named: name, expectedID: id, category: .wEngines,
-                                    needsIcon: id.flatMap(catalog.wEngine)?.icon == nil)
+        let cached = try await detail(named: name, expectedID: id, category: .wEngines,
+                                      needsIcon: id.flatMap(catalog.wEngine)?.icon == nil)
+        let wiki = cached?.value
         guard let resolvedID = id ?? wiki?.id else { return nil }
         let catalogued = catalog.wEngine(resolvedID)
         var passiveName: String?
         var passives: [WEngineRefinement: WEngineCodexEntry.Passive] = [:]
-        if case .engine(let label, let variants)? = wiki?.content {
+        var baseATK: ClosedRange<Int>?
+        var secondaryStat: WEngineCodexEntry.SecondaryStat?
+        if case .engine(let label, let variants, let base, let secondary)? = wiki?.content {
             passiveName = label
             passives = variants
+            baseATK = base
+            secondaryStat = secondary
         }
         return WEngineCodexEntry(id: resolvedID,
                                  name: tables.engineName(id: resolvedID) ?? catalogued?.name ?? wiki?.name ?? name,
                                  rarity: tables.engines[resolvedID]?.rarity ?? catalogued?.rarity,
                                  specialty: catalogued?.specialty, iconURL: catalogued?.icon ?? wiki?.iconURL,
-                                 passiveName: passiveName, passives: passives)
+                                 baseATK: baseATK, secondaryStat: secondaryStat,
+                                 passiveName: passiveName, passives: passives, savedAt: cached?.fetchedAt)
     }
 
     private func discSet(id: Int?, name: String) async throws -> DriveDiscCodexEntry? {
         let tables = self.tables
-        let wiki = try await detail(named: name, expectedID: id, category: .driveDiscs, needsIcon: true)
+        let cached = try await detail(named: name, expectedID: id, category: .driveDiscs, needsIcon: true)
+        let wiki = cached?.value
         guard let resolvedID = id ?? wiki?.id else { return nil }
         let catalogued = catalog.discSet(resolvedID)
         let bonus = tables.discSets[resolvedID]?.bonus
@@ -115,18 +122,18 @@ public actor GearCodexClient {
         return DriveDiscCodexEntry(id: resolvedID,
                                    name: tables.discSetName(id: resolvedID) ?? catalogued?.name ?? wiki?.name ?? name,
                                    twoPiece: twoPiece, twoPieceStat: stat, fourPiece: fourPiece,
-                                   iconURL: wiki?.iconURL, domain: domain)
+                                   iconURL: wiki?.iconURL, domain: domain, savedAt: cached?.fetchedAt)
     }
 
     private func detail(named name: String, expectedID: Int?, category: GearCodexCategory,
-                        needsIcon: Bool) async throws -> WikiGearDetail? {
+                        needsIcon: Bool) async throws -> CompanionCache<WikiGearDetail>.Entry? {
         let title = Self.wikiTitle(name)
         guard !title.isEmpty else { return nil }
         let wiki = self.wiki
         let key = "\(wiki.apiURL.absoluteString)|\(category.rawValue)|\(title)|\(needsIcon)"
-        let result: WikiGearDetail
+        let result: CompanionCache<WikiGearDetail>.Entry
         do {
-            result = try await detailCache.value(for: key) {
+            result = try await detailCache.entry(for: key) {
                 guard let page = try await wiki.article(title),
                       let box = WikiTemplateParser.templates(in: page.markup, named: category.infobox).first
                 else { throw CatalogError.malformed }
@@ -146,7 +153,7 @@ public actor GearCodexClient {
             return nil
         }
         try Task.checkCancellation()
-        if let expectedID, let actualID = result.id, actualID != expectedID { return nil }
+        if let expectedID, let actualID = result.value.id, actualID != expectedID { return nil }
         return result
     }
 
@@ -171,7 +178,8 @@ public actor GearCodexClient {
 
 private struct WikiGearDetail: Codable, Sendable {
     enum Content: Codable, Sendable {
-        case engine(String?, [WEngineRefinement: WEngineCodexEntry.Passive])
+        case engine(String?, [WEngineRefinement: WEngineCodexEntry.Passive],
+                    baseATK: ClosedRange<Int>?, secondaryStat: WEngineCodexEntry.SecondaryStat?)
         case disc(StructuredMechanic, StructuredMechanic, DiscSet.CleanupDomain?)
     }
 
@@ -186,13 +194,36 @@ private struct WikiGearDetail: Codable, Sendable {
         self.iconURL = iconURL
         switch category {
         case .wEngines:
-            content = .engine(Self.label(box["effect_name"]), Self.passives(in: box))
+            content = .engine(Self.label(box["effect_name"]), Self.passives(in: box),
+                              baseATK: Self.baseATK(box["base_stat"]), secondaryStat: Self.secondaryStat(in: box))
         case .driveDiscs:
             let two = WikiTemplateParser.structured(box["2pcBonus"] ?? "")
             let four = WikiTemplateParser.structured(box["4pcBonus"] ?? "")
             let domain = Self.label(box["source1"]).map(DiscSet.CleanupDomain.init(rawValue:))
             content = .disc(two, four, domain)
         }
+    }
+
+    private static func baseATK(_ markup: String?) -> ClosedRange<Int>? {
+        guard let stat = statRange(markup), !stat.isPercent,
+              let lower = Int(exactly: stat.values.lowerBound), let upper = Int(exactly: stat.values.upperBound)
+        else { return nil }
+        return lower...upper
+    }
+
+    private static func secondaryStat(in box: WikiTemplateParser.Template) -> WEngineCodexEntry.SecondaryStat? {
+        guard let name = label(box["adv_stat_name"]), let stat = statRange(box["adv_stat"]) else { return nil }
+        return .init(name: name, values: stat.values, isPercent: stat.isPercent)
+    }
+
+    private static func statRange(_ markup: String?) -> (values: ClosedRange<Double>, isPercent: Bool)? {
+        let pattern = /([0-9]+(?:\.[0-9]+)?)\s*(%)?(?:\s*[-–—]\s*([0-9]+(?:\.[0-9]+)?)\s*(%)?)?/
+        guard let text = label(markup), let match = text.wholeMatch(of: pattern),
+              let lower = Double(match.1), let upper = Double(match.3 ?? match.1),
+              lower.isFinite, upper.isFinite, lower <= upper,
+              match.3 == nil || match.2 == nil || match.4 != nil
+        else { return nil }
+        return (lower...upper, match.2 != nil || match.4 != nil)
     }
 
     private static func passives(in box: WikiTemplateParser.Template) -> [WEngineRefinement: WEngineCodexEntry.Passive] {

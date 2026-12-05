@@ -1,6 +1,11 @@
 import Foundation
 
 public struct StructuredMechanic: Hashable, Codable, Sendable {
+    public enum Summary: Hashable, Sendable {
+        case triggerAndPayoff(trigger: String, payoff: String)
+        case body(String)
+    }
+
     public struct Span: Hashable, Codable, Sendable {
         public enum Style: String, Codable, Sendable {
             case plain
@@ -34,6 +39,24 @@ public struct StructuredMechanic: Hashable, Codable, Sendable {
 
     public var spans: [Span] { paragraphs.flatMap(\.spans) }
     public var text: String { paragraphs.map(\.text).joined(separator: "\n\n") }
+
+    public var summary: Summary {
+        let body = text
+        guard paragraphs.count == 1, !body.contains(";"), !body.contains(/[.!?]\s+\S/) else { return .body(body) }
+        if let clauses = body.wholeMatch(of: /((?i:when|whenever|after|if|once|upon|each time)\s+.+?),\s+(\S.*)/),
+           !clauses.2.contains(/,\s/) {
+            return .triggerAndPayoff(trigger: String(clauses.1), payoff: String(clauses.2))
+        }
+        if let clauses = body.wholeMatch(of: /((?i:break|counter|disable|dodge|interrupt|parry|shatter|strike|use)\s+.+?)\s+to\s+(\p{L}.*)/),
+           !clauses.1.contains(/,\s/) {
+            return .triggerAndPayoff(trigger: String(clauses.1), payoff: String(clauses.2))
+        }
+        if let clauses = body.wholeMatch(of: /((?i:(?:successfully\s+)?\p{L}+ing)\s+.+?)\s+((?:grants|earns|awards)\s+\S.*)/),
+           !clauses.1.lowercased().hasPrefix("during "), !clauses.1.contains(/,\s/) {
+            return .triggerAndPayoff(trigger: String(clauses.1), payoff: String(clauses.2))
+        }
+        return .body(body)
+    }
 }
 
 public enum WikiTemplateParser {

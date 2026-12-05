@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 actor CompanionCache<Value: Codable & Sendable> {
-    private struct Entry: Codable {
+    struct Entry: Codable, Sendable {
         let value: Value
         let fetchedAt: Date
     }
@@ -11,7 +11,7 @@ actor CompanionCache<Value: Codable & Sendable> {
     private let freshFor: TimeInterval
     private let now: @Sendable () -> Date
     private var entries: [String: Entry] = [:]
-    private var refreshes: [String: Task<Value, Error>] = [:]
+    private var refreshes: [String: Task<Entry, Error>] = [:]
 
     init(directory: URL, namespace: String, freshFor: TimeInterval, now: @escaping @Sendable () -> Date) {
         self.directory = directory.appending(path: namespace, directoryHint: .isDirectory)
@@ -21,14 +21,19 @@ actor CompanionCache<Value: Codable & Sendable> {
 
     func value(for key: String, staleWhileRevalidate: Bool = false,
                load: @escaping @Sendable () async throws -> Value) async throws -> Value {
+        try await entry(for: key, staleWhileRevalidate: staleWhileRevalidate, load: load).value
+    }
+
+    func entry(for key: String, staleWhileRevalidate: Bool = false,
+               load: @escaping @Sendable () async throws -> Value) async throws -> Entry {
         let url = file(for: key)
         let kept = entries[key] ?? read(from: url)
         entries[key] = kept
         if let kept, (0..<freshFor).contains(now().timeIntervalSince(kept.fetchedAt)) {
-            return kept.value
+            return kept
         }
 
-        let refresh: Task<Value, Error>
+        let refresh: Task<Entry, Error>
         if let running = refreshes[key] {
             refresh = running
         } else {
@@ -36,16 +41,16 @@ actor CompanionCache<Value: Codable & Sendable> {
             refreshes[key] = refresh
         }
 
-        if let kept, staleWhileRevalidate { return kept.value }
+        if let kept, staleWhileRevalidate { return kept }
         do {
             return try await refresh.value
         } catch {
-            if let kept { return kept.value }
+            if let kept { return kept }
             throw error
         }
     }
 
-    private func refresh(_ key: String, at url: URL, load: @Sendable () async throws -> Value) async throws -> Value {
+    private func refresh(_ key: String, at url: URL, load: @Sendable () async throws -> Value) async throws -> Entry {
         defer { refreshes[key] = nil }
         let value = try await load()
         let entry = Entry(value: value, fetchedAt: now())
@@ -54,7 +59,7 @@ actor CompanionCache<Value: Codable & Sendable> {
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try? data.write(to: url, options: .atomic)
         }
-        return value
+        return entry
     }
 
     private func read(from url: URL) -> Entry? {

@@ -107,6 +107,8 @@ struct EndgameTests {
             ],
             topRankBasisPoints: 2_410, rankPercent: 24.1, totalMaxScore: 0, roomMaxScore: 0))
         #expect(AssaultCycle.maxStars == 9)
+        #expect(!cycle.hasHard)
+        #expect(cycle.hardChallenges.isEmpty)
         let request = try #require(server.requests.first)
         #expect(request.url.path() == "/event/game_record_zzz/api/zzz/hadal_mem_detail_v2")
         #expect(request.query("uid") == "1000000042")
@@ -143,6 +145,10 @@ struct EndgameTests {
             "buffs":[{"title":"Surge","text":"First effect."},{"title":"Echo","description":"Second effect."}]}],
           "hard_list":[{"score":36000,"star":3,"max_score":60000,
                         "boss":[{"name":"Hard Mimic","icon":"https://art.fixture.invalid/hard.png"}],
+                        "avatar_list":[{"id":1331,"level":60,"rarity":"S","element_type":203,"rank":0,
+                                         "role_square_url":"https://art.fixture.invalid/role-1331.png"}],
+                        "buddy":{"id":53001,"level":60,"rarity":"S",
+                                 "bangboo_rectangle_url":"https://art.fixture.invalid/buddy-53001.png"},
                         "buffer":[{"title":"Pressure","text":"Hard mode effect."}]}]
         }}
         """
@@ -159,6 +165,7 @@ struct EndgameTests {
         #expect(cycle.hardChallenges.map(\.score) == [36_000])
         #expect(cycle.hardChallenges.map(\.maxScore) == [60_000])
         #expect(cycle.hardChallenges.first?.buffs.map(\.text) == ["Hard mode effect."])
+        #expect(cycle.hardChallenges.first?.team == EndgameTeam(agents: [Self.electric], bangboo: Self.bangboo))
         #expect(run.maxScore == 30_000)
         #expect(run.bossIcon?.absoluteString == "http://art.fixture.invalid/insecure.png")
         #expect(run.bossArtCandidates.map(\.absoluteString) == [
