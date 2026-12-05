@@ -144,12 +144,17 @@ public struct StationShell<Page: View, Header: View, Rows: View, Footer: View>: 
                                 .offset(x: -SidebarPageShadow.margin, y: -top)
                                 .opacity(min(1, max(0, progress)))
                                 .accessibilityHidden(true)
+                                .allowsHitTesting(false)
                         }
                     }
                     .offset(x: drawnOffset)
             }
             .environment(\.stationShell, actions)
-            .background { SidebarCaptureAnchor(capture: capture).accessibilityHidden(true) }
+            .background {
+                SidebarCaptureAnchor(capture: capture)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
             .coordinateSpace(.named(coordinateSpace))
             .simultaneousGesture(dragGesture(width: width))
             .onAppear {
