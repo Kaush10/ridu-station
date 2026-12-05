@@ -23,8 +23,10 @@ struct AccountUIDSheet: View {
                     .onChange(of: text) { station.editUID() }
                     .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
                     .publicSurface(.well(radius: PublicRadius.instrument))
-                Text(hint(uid))
-                    .publicText(PublicTextStyle(12.5, color: PublicColor.muted))
+                let uidError = PublicUIDLookup.errorMessage(for: text)
+                Text(uidError ?? hint(uid))
+                    .publicText(PublicTextStyle(12.5, color: uidError == nil ? PublicColor.muted : PublicColor.amber))
+                    .fixedSize(horizontal: false, vertical: true)
                     .contentTransition(.opacity)
                 result(lookup)
             }

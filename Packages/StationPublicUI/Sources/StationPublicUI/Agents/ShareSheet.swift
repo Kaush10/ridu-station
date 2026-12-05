@@ -1,19 +1,52 @@
+import CoreGraphics
 import StationCore
 import StationDesignKit
 import SwiftUI
+import UniformTypeIdentifiers
+
+nonisolated enum RenderedSharePNGError: Error {
+    case renderFailed
+    case encodeFailed
+}
+
+/// Renders a SwiftUI share card lazily on demand and encodes PNG bytes off `MainActor`.
+nonisolated struct RenderedSharePNG: Transferable, Sendable {
+    let render: @Sendable () async -> CGImage?
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .png) { item in
+            guard let cgImage = await item.render() else {
+                throw RenderedSharePNGError.renderFailed
+            }
+            let data = await Task.detached(priority: .userInitiated) {
+                PublicImageCache.pngData(from: cgImage)
+            }.value
+            guard let data else {
+                throw RenderedSharePNGError.encodeFailed
+            }
+            return data
+        }
+    }
+}
 
 struct ShareSheet: View {
     let agent: AgentID
     @State private var slots = true
     @State private var region = true
+    @State private var portraitArt: (url: URL, image: CGImage)?
     @Environment(PublicStation.self) private var station
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         PublicSheet("Share build", size: .full) {
             if let board = BuildBoard(station.inputs, agent: agent) {
-                let card = ShareCard(board: board, footer: footer(board), slots: slots)
+                let resolvedPortrait: Image? = portraitArt.flatMap { loaded in
+                    loaded.url == board.agent.art ? Image(decorative: loaded.image, scale: displayScale) : nil
+                }
+                let cardFooter = footer(board)
+                let card = ShareCard(board: board, footer: cardFooter, slots: slots, portrait: resolvedPortrait)
                 card.frame(width: ShareStyle.width).frame(maxWidth: .infinity)
+                    .task(id: board.agent.art) { await prefetchPortrait(board.agent.art) }
                 VStack(spacing: 0) {
                     Toggle(isOn: $slots) { Text("Slot breakdown").publicText(ShareStyle.toggle) }
                         .disabled(board.report == nil)
@@ -25,12 +58,53 @@ struct ShareSheet: View {
                 .tint(PublicColor.actionGreen)
                 .padding(.horizontal, 14)
                 .background(ShareStyle.group, in: .rect(cornerRadius: 22))
-                if let image = render(card) {
-                    ShareLink(item: image, preview: SharePreview("\(board.agent.name) build", image: image)) {
-                        Label("Share", systemImage: "square.and.arrow.up")
-                    }
-                    .buttonStyle(EventsKeyStyle(kind: .lit, height: 52, label: PublicTextStyle(17, .semibold)))
+                ShareLink(item: shareItem(board: board, footer: cardFooter),
+                          preview: SharePreview("\(board.agent.name) build")) {
+                    Label("Share", systemImage: "square.and.arrow.up")
                 }
+                .buttonStyle(EventsKeyStyle(kind: .lit, height: 52, label: PublicTextStyle(17, .semibold)))
+            }
+        }
+    }
+
+    private var portraitMaxPixels: Int {
+        PublicImageCache.bucketedPixelSize(CGSize(width: ShareStyle.width, height: 300), scale: displayScale)
+    }
+
+    private func prefetchPortrait(_ url: URL?) async {
+        guard let url else {
+            portraitArt = nil
+            return
+        }
+        if portraitArt?.url == url { return }
+        if let cgImage = await PublicImageCache.shared.image(for: url, maxPixelSize: portraitMaxPixels), !Task.isCancelled {
+            portraitArt = (url, cgImage)
+        }
+    }
+
+    private func shareItem(board: BuildBoard, footer: (left: String, right: String?)) -> RenderedSharePNG {
+        let showSlots = slots
+        let scale = max(displayScale, 1)
+        let maxPixels = portraitMaxPixels
+        let cachedPortrait = portraitArt.flatMap { $0.url == board.agent.art ? $0.image : nil }
+        let footerLeft = footer.left
+        let footerRight = footer.right
+        return RenderedSharePNG {
+            let portraitCGImage: CGImage?
+            if let cachedPortrait {
+                portraitCGImage = cachedPortrait
+            } else if let url = board.agent.art {
+                portraitCGImage = await PublicImageCache.shared.image(for: url, maxPixelSize: maxPixels)
+            } else {
+                portraitCGImage = nil
+            }
+            return await MainActor.run {
+                let image = portraitCGImage.map { Image(decorative: $0, scale: scale) }
+                let card = ShareCard(board: board, footer: (footerLeft, footerRight), slots: showSlots, portrait: image)
+                let renderer = ImageRenderer(content: card.frame(width: ShareStyle.width).padding(16)
+                    .background(PublicColor.ground).environment(\.colorScheme, .dark))
+                renderer.scale = scale
+                return renderer.cgImage
             }
         }
     }
@@ -45,30 +119,20 @@ struct ShareSheet: View {
                                                                         timeZone: inputs.region.timeZone))
         return (left, read)
     }
-
-    private func render(_ card: ShareCard) -> Image? {
-        let renderer = ImageRenderer(content: card.frame(width: ShareStyle.width).padding(16).background(PublicColor.ground)
-            .environment(\.colorScheme, .dark))
-        renderer.scale = displayScale
-        #if os(iOS)
-        return renderer.uiImage.map { Image(uiImage: $0) }
-        #else
-        return renderer.nsImage.map { Image(nsImage: $0) }
-        #endif
-    }
 }
 
 struct ShareCard: View {
     let board: BuildBoard
     let footer: (left: String, right: String?)
     let slots: Bool
+    var portrait: Image?
 
     var body: some View {
         let agent = board.agent
         VStack(alignment: .leading, spacing: 12) {
             ZStack(alignment: .bottomLeading) {
                 AgentsPortrait(name: agent.name, art: agent.art, attribute: agent.attribute, radius: 18, depth: .hero,
-                               focus: UnitPoint(x: 0.6, y: 0.2), monogram: 120)
+                               focus: UnitPoint(x: 0.6, y: 0.2), monogram: 120, image: portrait)
                 LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: UnitPoint(x: 0.5, y: 0.55), endPoint: .bottom)
                     .clipShape(.rect(cornerRadius: 18))
                 VStack(alignment: .leading, spacing: 2) {

@@ -14,8 +14,8 @@ struct PublicBoundaryTests {
     ]
     private static let privateEmailDigest = bytes("78f5a72b30b28528f2cf325cfe06176d7b5fb29109a289bd17b985f12f56bb02")
 
-    private static let allowedImports: Set<String> = ["CoreGraphics", "CoreText", "CryptoKit", "Foundation", "PackageDescription",
-                                                      "StationDesignKit", "SwiftUI", "Synchronization", "Testing"]
+    private static let allowedImports: Set<String> = ["CoreGraphics", "CoreText", "CryptoKit", "Foundation", "ImageIO",
+                                                      "PackageDescription", "StationDesignKit", "SwiftUI", "Synchronization", "Testing"]
 
     @Test func packageContainsOnlyPortableSourceAndData() throws {
         let entries = try #require(FileManager.default.enumerator(at: Self.packageRoot,

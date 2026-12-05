@@ -9,22 +9,34 @@ struct AccountSignInSheet: View {
     @State private var attempt: UUID?
     @State private var checks = 0
     @State private var misses = 0
+    @State private var verifyPage: PublicWebPage?
 
     var body: some View {
         let flow = station.signIn
         NavigationStack {
-            ZStack(alignment: .bottom) {
-                if let attempt {
-                    PublicWebView(page: station.signInPage, attempt: attempt, checks: checks,
-                                  onLoaded: { station.advanceSignIn(.pageLoaded($0)) },
-                                  onFailed: { station.advanceSignIn(.pageFailed($0, offline: $1)) },
-                                  onCookies: { station.signInCookies($1, attempt: $0) },
-                                  onChecked: { if !station.checkSignIn($1, attempt: $0) { misses += 1 } })
-                }
-                if let status = AccountSignInStatus(flow) {
-                    AccountSignInCard(status: status) { reload() }
+            VStack(spacing: 0) {
+                guidanceBanner
+                ZStack(alignment: .bottom) {
+                    if let attempt {
+                        PublicWebView(page: station.signInPage, attempt: attempt, checks: checks,
+                                      onLoaded: { station.advanceSignIn(.pageLoaded($0)) },
+                                      onNavigate: { station.signInNavigated(to: $1, attempt: $0) },
+                                      onFailed: { station.advanceSignIn(.pageFailed($0, offline: $1)) },
+                                      onCookies: { station.signInCookies($1, attempt: $0, pageURL: $2) },
+                                      onChecked: { if !station.checkSignIn($1, attempt: $0) { misses += 1 } })
+                    }
+                    if let status = AccountSignInStatus(flow) {
+                        AccountSignInCard(
+                            status: status,
+                            canVerify: station.signInVerifyPage() != nil,
+                            retry: { reload() },
+                            verify: { verifyPage = station.signInVerifyPage() },
+                            choose: { station.advanceSignIn(.youChoose($0)) },
+                            cancelChoosing: { station.advanceSignIn(.youCancelChoosing) }
+                        )
                         .padding(EdgeInsets(top: 0, leading: PublicMetric.gutter, bottom: 24, trailing: PublicMetric.gutter))
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    }
                 }
             }
             .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: AccountSignInStatus(flow))
@@ -53,16 +65,12 @@ struct AccountSignInSheet: View {
             PublicSurface(shape: .rounded(0), paints: [PublicSurface.sheetGround], shadows: []).equatable()
         }
         .preferredColorScheme(.dark)
-        .confirmationDialog("Which Proxy?", isPresented: choosing, titleVisibility: .visible) {
-            if case .choosing(_, _, let roles) = flow {
-                ForEach(roles, id: \.uid) { role in
-                    Button("\(role.nickname) · \(EventsFormat.uidLine(role.uid, region: role.region))") {
-                        station.advanceSignIn(.youChoose(role))
-                    }
-                }
-            }
-        } message: {
-            Text("This HoYoLAB login has more than one Zenless Zone Zero account. All of them stay on this phone.")
+        .sheet(item: $verifyPage) { page in
+            AccountVerifyPage(
+                page: page,
+                onCookies: { station.mergeSignInVerifyCookies($0) },
+                done: { station.retrySignInAfterVerify() }
+            )
         }
         .sensoryFeedback(PublicHaptics.warning, trigger: misses)
         .sensoryFeedback(PublicHaptics.success, trigger: flow) { _, now in
@@ -75,6 +83,19 @@ struct AccountSignInSheet: View {
         .onDisappear { station.advanceSignIn(.youClose) }
     }
 
+    private var guidanceBanner: some View {
+        VStack(spacing: 0) {
+            Text("HoYoverse email and password sign-in is most reliable. PlayStation accounts need an email linked in-game first.")
+                .publicText(PublicTextStyle(12, color: PublicColor.detail))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, PublicMetric.gutter)
+                .padding(.vertical, 8)
+                .background(PublicColor.recess)
+            PublicColor.hairline.frame(height: 1)
+        }
+    }
+
     private var title: some View {
         VStack(spacing: 1) {
             HStack(spacing: 4) {
@@ -84,10 +105,6 @@ struct AccountSignInSheet: View {
             Text(station.signInPage.host).publicText(PublicTextStyle(11.5, color: PublicColor.muted, maxScale: 1.2))
         }
         .accessibilityElement(children: .combine)
-    }
-
-    private var choosing: Binding<Bool> {
-        Binding(get: { if case .choosing = station.signIn { true } else { false } }, set: { _ in })
     }
 
     private func checkTitle(_ flow: PublicSignIn) -> String {
@@ -106,12 +123,14 @@ struct AccountSignInSheet: View {
 
 enum AccountSignInStatus: Hashable {
     case working(String)
+    case choosing([GameRole])
+    case captcha(title: String, detail: String)
     case failed(title: String, detail: String)
 
     init?(_ flow: PublicSignIn) {
         switch flow {
         case .reading: self = .working("Reading your Proxies…")
-        case .choosing: self = .working("Choose a Proxy")
+        case .choosing(_, _, let roles): self = .choosing(roles)
         case .saving: self = .working("Saving the session on this phone…")
         case .failed(let failure):
             switch failure {
@@ -120,7 +139,8 @@ enum AccountSignInStatus: Hashable {
             case .page:
                 self = .failed(title: "HoYoLAB's page didn't load", detail: "Reload to try again.")
             case .roles(.captchaRequired):
-                self = .failed(title: "HoYoLAB wants a quick check", detail: "Wait a few minutes, then try again.")
+                self = .captcha(title: "HoYoLAB wants a quick check",
+                                detail: "Solve the verification puzzle on HoYoLAB, then continue signing in.")
             case .accountOnly:
                 self = .failed(title: "HoYoLAB signed you in without game records",
                                detail: "Try again and sign in on this page once more.")
@@ -141,7 +161,11 @@ enum AccountSignInStatus: Hashable {
 
 private struct AccountSignInCard: View {
     let status: AccountSignInStatus
+    let canVerify: Bool
     let retry: () -> Void
+    let verify: () -> Void
+    let choose: (GameRole) -> Void
+    let cancelChoosing: () -> Void
 
     var body: some View {
         PublicSlab {
@@ -151,6 +175,40 @@ private struct AccountSignInCard: View {
                     ProgressView().controlSize(.small).tint(PublicColor.detail)
                     Text(text).publicText(PublicTextStyle(15, .medium))
                 }
+            case .choosing(let roles):
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Which Proxy?").publicText(PublicTextStyle(16, .semibold))
+                    Text("This HoYoLAB login has more than one Zenless Zone Zero account. All of them stay on this phone.")
+                        .publicText(PublicTextStyle(13.5, color: PublicColor.detail))
+                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(spacing: 8) {
+                        ForEach(roles, id: \.uid) { role in
+                            Button("\(role.nickname) · \(EventsFormat.uidLine(role.uid, region: role.region))") {
+                                choose(role)
+                            }
+                            .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(48)))
+                        }
+                        Button("Cancel", action: cancelChoosing)
+                            .buttonStyle(AccountKeyStyle(kind: .metal, size: .slab(46)))
+                    }
+                }
+            case .captcha(let title, let detail):
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 8) {
+                        AccountLamp(lamp: .amber, size: 8)
+                        Text(title).publicText(PublicTextStyle(15, .semibold))
+                    }
+                    Text(detail).publicText(PublicTextStyle(14, color: PublicColor.detail))
+                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(spacing: 8) {
+                        if canVerify {
+                            Button("Verify on HoYoLAB", action: verify)
+                                .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(48)))
+                        }
+                        Button("Try again", action: retry)
+                            .buttonStyle(AccountKeyStyle(kind: canVerify ? .metal : .lit, size: .slab(48)))
+                    }
+                }
             case .failed(let title, let detail):
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 8) {
@@ -158,6 +216,7 @@ private struct AccountSignInCard: View {
                         Text(title).publicText(PublicTextStyle(15, .semibold))
                     }
                     Text(detail).publicText(PublicTextStyle(14, color: PublicColor.detail))
+                        .fixedSize(horizontal: false, vertical: true)
                     Button("Try again", action: retry).buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(48)))
                 }
             }

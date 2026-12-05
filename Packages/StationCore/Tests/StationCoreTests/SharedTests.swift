@@ -16,6 +16,29 @@ struct ServerRegionTests {
         #expect(GameUID(rawValue: "1900000042")?.region == nil)
     }
 
+    @Test(arguments: [
+        "10000042", "13000042", "15000042", "17000042", "1900000042", "1200000042", "10000000421",
+    ])
+    func rejectsCNAndUnsupportedGlobalUIDs(raw: String) {
+        #expect(GameUID(rawValue: raw)?.region == nil)
+        let result = GameUID.validateGlobal(raw)
+        #expect(result == .failure(.unsupportedServer))
+        if case .failure(let error) = result {
+            #expect(error.message == "Global servers only (America, Europe, Asia, TW/HK/MO)")
+        }
+    }
+
+    @Test(arguments: [
+        ("1000000042", ServerRegion.america),
+        (" 1300 0021 86 ", .asia),
+        ("1500000042", .europe),
+        ("1700000042", .twHKMO),
+    ])
+    func acceptsTenDigitGlobalUIDs(raw: String, expected: ServerRegion) throws {
+        let uid = try GameUID.validateGlobal(raw).get()
+        #expect(uid.region == expected)
+    }
+
     @Test func offsetsAreFixedWithoutDaylightSaving() {
         #expect(ServerRegion.america.utcOffsetSeconds == -18_000)
         #expect(ServerRegion.europe.utcOffsetSeconds == 3_600)

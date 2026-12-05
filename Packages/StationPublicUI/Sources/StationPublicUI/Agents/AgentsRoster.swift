@@ -21,10 +21,16 @@ struct AgentsRoster: View {
             controls
             switch list {
             case .agents:
-                if board.source == .none { AgentsColdStartCard { present(.account) }.padding(.top, 16) }
+                if board.source == .none {
+                    AgentsColdStartCard(
+                        addUID: { present(.accountPage(.uid)) },
+                        signIn: { present(.accountPage(.signIn)) }
+                    )
+                    .padding(.top, 16)
+                }
                 ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
                     sectionView(section).padding(.top, index == 0 ? 22 : 26)
-                    if section.kind == .showcase { AgentsLinkRow { present(.account) }.padding(.top, 14) }
+                    if section.kind == .showcase { AgentsLinkRow { present(.accountPage(.signIn)) }.padding(.top, 14) }
                 }
                 if sections.isEmpty, !query.text.isEmpty || query.isFiltered {
                     AgentsEmptySearch(board: board, query: $query)
@@ -173,7 +179,8 @@ struct AgentsCheck: View {
 }
 
 struct AgentsColdStartCard: View {
-    let account: () -> Void
+    let addUID: () -> Void
+    let signIn: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -182,9 +189,9 @@ struct AgentsColdStartCard: View {
                 .publicText(AgentsStyle.cardDetail)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-                Button(action: account) { Text("Add UID").minimumScaleFactor(0.8) }
+                Button(action: addUID) { Text("Add UID").minimumScaleFactor(0.8) }
                     .buttonStyle(.publicKey(.lit, fillsWidth: true))
-                Button(action: account) { Text("HoYoLAB sign-in").minimumScaleFactor(0.8) }
+                Button(action: signIn) { Text("HoYoLAB sign-in").minimumScaleFactor(0.8) }
                     .buttonStyle(.publicKey(.metal, fillsWidth: true))
             }
             .padding(.top, 12)

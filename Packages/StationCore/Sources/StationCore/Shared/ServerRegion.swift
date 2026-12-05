@@ -21,7 +21,24 @@ public enum ServerRegion: String, Codable, CaseIterable, Sendable {
     public var clock: GameClock { GameClock(utcOffsetSeconds: utcOffsetSeconds) }
 }
 
+public enum GlobalUIDError: Error, Equatable, Sendable {
+    case malformed
+    case unsupportedServer
+
+    public var message: String {
+        switch self {
+        case .malformed:
+            "Enter a 10-digit global UID."
+        case .unsupportedServer:
+            GameUID.globalServerErrorMessage
+        }
+    }
+}
+
 public struct GameUID: RawRepresentable, Hashable, Codable, CodingKeyRepresentable, Sendable, CustomStringConvertible {
+    public static let globalDigitCount = 10
+    public static let globalServerErrorMessage = "Global servers only (America, Europe, Asia, TW/HK/MO)"
+
     public let rawValue: String
 
     public init?(rawValue: String) {
@@ -51,7 +68,29 @@ public struct GameUID: RawRepresentable, Hashable, Codable, CodingKeyRepresentab
     public var description: String { rawValue }
 
     public var region: ServerRegion? {
-        switch rawValue.prefix(2) {
+        guard rawValue.count == Self.globalDigitCount else { return nil }
+        return Self.region(forPrefix: rawValue.prefix(2))
+    }
+
+    public static func validateGlobal(_ text: String) -> Result<GameUID, GlobalUIDError> {
+        let digits = text.filter { !$0.isWhitespace }
+        guard !digits.isEmpty, digits.allSatisfy(\.isASCIIDigit) else {
+            return .failure(.malformed)
+        }
+        if digits.count == globalDigitCount, let uid = GameUID(rawValue: digits), uid.region != nil {
+            return .success(uid)
+        }
+        if digits.count == 8 || (9...11).contains(digits.count) {
+            return .failure(.unsupportedServer)
+        }
+        if digits.count >= 2, region(forPrefix: digits.prefix(2)) == nil {
+            return .failure(.unsupportedServer)
+        }
+        return .failure(.malformed)
+    }
+
+    private static func region(forPrefix prefix: Substring) -> ServerRegion? {
+        switch prefix {
         case "10": .america
         case "13": .asia
         case "15": .europe

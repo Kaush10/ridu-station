@@ -1,5 +1,8 @@
 import StationDesignKit
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 struct AccountLamp: View {
     let lamp: AccountBoard.Lamp
@@ -192,5 +195,93 @@ struct AccountAvatar: View {
         .padding(1.5)
         .overlay { Circle().strokeBorder(PublicColor.white.opacity(0.22), lineWidth: 1.5) }
         .accessibilityHidden(true)
+    }
+}
+
+struct AccountSettingsNote: View {
+    let note: String
+    let showsSettingsLink: Bool
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(note)
+                .publicText(AccountRow<EmptyView>.detail)
+                .fixedSize(horizontal: false, vertical: true)
+            if showsSettingsLink {
+                Button("Open iOS Settings") { openSystemSettings() }
+                    .buttonStyle(.plain)
+                    .publicText(PublicTextStyle(12.5, .medium, color: PublicColor.detail))
+            }
+        }
+        .padding(EdgeInsets(top: 8, leading: 4, bottom: 0, trailing: 4))
+    }
+
+    private func openSystemSettings() {
+        #if os(iOS)
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            openURL(url)
+        }
+        #endif
+    }
+}
+
+struct AccountChroniclePrivateHelp: View {
+    @Binding var open: PublicAccountPage?
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Open Battle Chronicle on HoYoLAB, enable public game records in Settings, then try again.")
+                .publicText(PublicTextStyle(12.5, color: PublicColor.detail))
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button { open = .verify } label: {
+                    AccountKeyLabel(title: "Open Battle Chronicle", symbol: "safari")
+                }
+                .buttonStyle(AccountKeyStyle(kind: .lit, size: .capsule))
+                Button { openURL(PublicWebPages.battleChronicleURL) } label: {
+                    AccountKeyLabel(title: "Safari", symbol: "arrow.up.right")
+                }
+                .buttonStyle(AccountKeyStyle(kind: .metal, size: .capsule))
+            }
+        }
+        .padding(.vertical, 12)
+    }
+}
+
+struct AccountAboutSection: View {
+    let compliance: AccountBoard.Compliance
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            AccountSection(title: "About")
+            AccountList {
+                Link(destination: compliance.sourceURL) {
+                    AccountRow(title: compliance.licenseTitle, detail: compliance.licenseDetail) {
+                        Image(systemName: "arrow.up.right")
+                            .fixedPublicFont(.symbol(13, .semibold))
+                            .foregroundStyle(PublicColor.faint)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Link(destination: compliance.privacyURL) {
+                    AccountRow(title: compliance.privacyTitle, detail: compliance.privacyDetail) {
+                        Image(systemName: "arrow.up.right")
+                            .fixedPublicFont(.symbol(13, .semibold))
+                            .foregroundStyle(PublicColor.faint)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Text(compliance.disclaimer)
+                .publicText(PublicTextStyle(12, color: PublicColor.muted))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(EdgeInsets(top: 10, leading: 4, bottom: 0, trailing: 4))
+        }
     }
 }

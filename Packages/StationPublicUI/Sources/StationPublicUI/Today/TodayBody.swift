@@ -110,19 +110,29 @@ private struct TodayStatusSlab: View {
                          detail: from.map { "Estimating from \(format.time($0))" } ?? "Nothing read yet", chevron: false) {
                 TodayMetalSocket(symbol: "person")
             } trailing: {
-                LitKey("Sign in again", compact: true) { navigation.present(.account, on: .today) }
+                LitKey("Sign in again", compact: true) { navigation.present(.accountPage(.signIn), on: .today) }
             }
         case .verify(let since):
             TodaySlabRow(title: "HoYoLAB check", detail: "Reads paused since \(format.time(since))", chevron: false) {
                 TodayMetalSocket(symbol: "checkmark.shield")
             } trailing: {
-                LitKey("Verify", compact: true) { Task { await station.retryReads() } }
+                LitKey("Verify", compact: true) { navigation.present(.accountPage(.verify), on: .today) }
             }
         case .chroniclePrivate(let since):
-            TodaySlabRow(title: "Battle Chronicle private", detail: "Reads paused since \(format.time(since))", chevron: false) {
-                TodayMetalSocket(symbol: "lock")
-            } trailing: {
-                LitKey("Try again", compact: true) { Task { await station.retryReads() } }
+            VStack(alignment: .leading, spacing: 0) {
+                TodaySlabRow(title: "Battle Chronicle private", detail: "Reads paused since \(format.time(since))", chevron: false) {
+                    TodayMetalSocket(symbol: "lock")
+                } trailing: {
+                    LitKey("Open HoYoLAB", compact: true) { navigation.present(.accountPage(.verify), on: .today) }
+                }
+                HStack(spacing: 10) {
+                    Text("Enable public game records in HoYoLAB Battle Chronicle Settings, then try again.")
+                        .publicText(PublicTextStyle(12.5, color: PublicColor.muted))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    MetalKey("Try again", compact: true) { Task { await station.retryReads() } }
+                }
+                .padding(EdgeInsets(top: 0, leading: 16, bottom: 14, trailing: 16))
             }
         case .offline(let retryAt):
             TodaySlabRow(title: "Offline", detail: "Trying again at \(format.time(retryAt))", chevron: false) {
@@ -178,18 +188,14 @@ private struct TodayLinkSlab: View {
             .padding(.horizontal, 2)
             HStack(spacing: 10) {
                 if !uidOnly {
-                    MetalKey("Add a UID", fillsWidth: true) { account() }
+                    MetalKey("Add a UID", fillsWidth: true) { navigation.present(.accountPage(.uid), on: .today) }
                 }
-                LitKey("Sign in", fillsWidth: true) { account() }
+                LitKey("Sign in", fillsWidth: true) { navigation.present(.accountPage(.signIn), on: .today) }
             }
         }
         .padding(EdgeInsets(top: 18, leading: 16, bottom: 16, trailing: 16))
         .frame(maxWidth: .infinity, alignment: .leading)
         .publicSurface(.slab())
-    }
-
-    private func account() {
-        navigation.present(.account, on: .today)
     }
 }
 

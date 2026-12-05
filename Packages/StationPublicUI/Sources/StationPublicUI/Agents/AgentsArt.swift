@@ -10,6 +10,8 @@ struct AgentsPortrait: View {
     var depth: CRTDepth = .tile
     var focus = UnitPoint(x: 0.5, y: 0.3)
     var monogram: CGFloat = 26
+    /// Pre-fetched art for offscreen share rendering where async image loading would stay empty.
+    var image: Image?
 
     var body: some View {
         let tint = AgentsStyle.mark(attribute).tint
@@ -20,7 +22,16 @@ struct AgentsPortrait: View {
                 .publicText(style, color: tint.mix(with: .white, by: 0.35).opacity(monogram > 60 ? 0.35 : 0.7))
                 .minimumScaleFactor(0.4)
                 .padding(6)
-            if art != nil { PublicRemoteImage(art, focus: focus) }
+            if let image {
+                GeometryReader { box in
+                    image.resizable().scaledToFill()
+                        .frame(width: box.size.width, height: box.size.height,
+                               alignment: Alignment(horizontal: focus.x < 0.34 ? .leading : focus.x > 0.66 ? .trailing : .center,
+                                                    vertical: focus.y < 0.34 ? .top : focus.y > 0.66 ? .bottom : .center))
+                }
+            } else if art != nil {
+                PublicRemoteImage(art, focus: focus)
+            }
         }
         .clipShape(.rect(cornerRadius: radius))
         .crtGlass(radius: radius, depth: depth)

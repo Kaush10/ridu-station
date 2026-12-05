@@ -1,18 +1,18 @@
+import CoreGraphics
 import StationCore
 import StationDesignKit
 import SwiftUI
-#if os(iOS)
-import UIKit
-#endif
+import UniformTypeIdentifiers
 
 struct EndgameShareSheet: View {
     let ref: EndgameCycleRef?
     @State private var showsUID = false
     @State private var showsServer = true
-    @State private var art: [URL: Image] = [:]
+    @State private var art: [URL: CGImage] = [:]
     @State private var exporting = false
     @State private var saved = 0
     @Environment(PublicStation.self) private var station
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let inputs = station.inputs
@@ -20,10 +20,13 @@ struct EndgameShareSheet: View {
         let card = ref.flatMap { EndgameShareCard(inputs, ref: $0) }
         PublicSheet("Share card", size: .full) {
             if let card {
-                let face = EndgameShareCardView(card: card, format: format, showsUID: showsUID, showsServer: showsServer, art: art)
+                let previewArt = art.mapValues { Image(decorative: $0, scale: displayScale) }
+                let face = EndgameShareCardView(card: card, format: format, showsUID: showsUID, showsServer: showsServer,
+                                                art: previewArt)
+                let item = shareItem(card: card, region: inputs.region)
                 face
                     .navigationSubtitle("\(card.isOpen ? "This cycle" : "Kept cycle") · \(format.range(card.opens, card.closes))")
-                    .task(id: card.artURLs) { await load(card.artURLs) }
+                    .task(id: card.artURLs) { await load(card) }
                 VStack(spacing: 0) {
                     Toggle(isOn: $showsUID) { Text("Show UID").publicText(EndgameStyle.toggle) }
                         .padding(.vertical, 10)
@@ -35,19 +38,16 @@ struct EndgameShareSheet: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 2)
                 .publicSurface(.slab())
-                let image = render(face)
                 HStack(spacing: 10) {
                     Button("Save image") { exporting = true }
                         .buttonStyle(.publicKey(.metal, fillsWidth: true))
-                        .disabled(image == nil)
-                    if let image {
-                        ShareLink(item: image, preview: SharePreview("Endgame · \(format.range(card.opens, card.closes))", image: image)) {
-                            Text("Share")
-                        }
-                        .buttonStyle(.publicKey(.lit, fillsWidth: true))
+                    ShareLink(item: item, preview: SharePreview("Endgame · \(format.range(card.opens, card.closes))")) {
+                        Text("Share")
                     }
+                    .buttonStyle(.publicKey(.lit, fillsWidth: true))
                 }
-                .fileExporter(isPresented: $exporting, item: image, defaultFilename: filename(card)) { result in
+                .fileExporter(isPresented: $exporting, item: item, contentTypes: [.png],
+                              defaultFilename: filename(card)) { result in
                     if case .success = result { saved += 1 }
                 }
                 .sensoryFeedback(PublicHaptics.success, trigger: saved)
@@ -57,10 +57,35 @@ struct EndgameShareSheet: View {
         }
     }
 
-    private func render(_ face: EndgameShareCardView) -> Image? {
-        let renderer = ImageRenderer(content: face.frame(width: EndgameShareCardView.width).environment(\.colorScheme, .dark))
-        renderer.scale = 3
-        return renderer.cgImage.map { Image(decorative: $0, scale: 3) }
+    private func shareItem(card: EndgameShareCard, region: ServerRegion) -> RenderedSharePNG {
+        let showUID = showsUID
+        let showServer = showsServer
+        let scale = max(displayScale, 1)
+        let heroPixels = Self.heroMaxPixels(scale: scale)
+        let bossPixels = Self.bossMaxPixels(scale: scale)
+        let existingArt = art
+        return RenderedSharePNG {
+            var resolved = existingArt
+            if let heroURL = card.hero, resolved[heroURL] == nil,
+               let cgImage = await PublicImageCache.shared.image(for: heroURL, maxPixelSize: heroPixels) {
+                resolved[heroURL] = cgImage
+            }
+            for url in card.bosses.compactMap(\.art) where resolved[url] == nil {
+                if let cgImage = await PublicImageCache.shared.image(for: url, maxPixelSize: bossPixels) {
+                    resolved[url] = cgImage
+                }
+            }
+            let finalArt = resolved
+            return await MainActor.run {
+                let images = finalArt.mapValues { Image(decorative: $0, scale: scale) }
+                let face = EndgameShareCardView(card: card, format: EndgameFormat(region: region),
+                                                showsUID: showUID, showsServer: showServer, art: images)
+                let renderer = ImageRenderer(content: face.frame(width: EndgameShareCardView.width)
+                    .environment(\.colorScheme, .dark))
+                renderer.scale = scale
+                return renderer.cgImage
+            }
+        }
     }
 
     private func filename(_ card: EndgameShareCard) -> String {
@@ -68,19 +93,28 @@ struct EndgameShareSheet: View {
         return "endgame-\(card.ref.mode.rawValue)-\(day)"
     }
 
-    private func load(_ urls: [URL]) async {
-        for url in urls where art[url] == nil {
-            guard let (data, _) = try? await URLSession.shared.data(from: url), let image = Self.image(data) else { continue }
-            art[url] = image
+    private func load(_ card: EndgameShareCard) async {
+        let scale = max(displayScale, 1)
+        if let heroURL = card.hero, art[heroURL] == nil,
+           let cgImage = await PublicImageCache.shared.image(for: heroURL, maxPixelSize: Self.heroMaxPixels(scale: scale)),
+           !Task.isCancelled {
+            art[heroURL] = cgImage
+        }
+        let bossPixels = Self.bossMaxPixels(scale: scale)
+        for url in card.bosses.compactMap(\.art) where art[url] == nil {
+            guard !Task.isCancelled else { return }
+            if let cgImage = await PublicImageCache.shared.image(for: url, maxPixelSize: bossPixels), !Task.isCancelled {
+                art[url] = cgImage
+            }
         }
     }
 
-    private static func image(_ data: Data) -> Image? {
-        #if os(iOS)
-        UIImage(data: data).map { Image(uiImage: $0) }
-        #else
-        nil
-        #endif
+    private static func heroMaxPixels(scale: CGFloat) -> Int {
+        PublicImageCache.bucketedPixelSize(CGSize(width: 230, height: 300), scale: scale)
+    }
+
+    private static func bossMaxPixels(scale: CGFloat) -> Int {
+        PublicImageCache.bucketedPixelSize(CGSize(width: 120, height: 64), scale: scale)
     }
 }
 

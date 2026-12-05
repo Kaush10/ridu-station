@@ -1,0 +1,151 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import Synchronization
+import Testing
+@testable import StationDesignKit
+
+struct PublicImageCacheTests {
+    @Test func downsamplesLargeImageToRequestedMaxPixelSize() throws {
+        let source = try makePNG(width: 512, height: 256)
+        let thumbnail = try #require(PublicImageCache.downsample(source, maxPixelSize: 128))
+        #expect(max(thumbnail.width, thumbnail.height) <= 128)
+        #expect(thumbnail.width == 128)
+        #expect(thumbnail.height == 64)
+
+        let encoded = try #require(PublicImageCache.pngData(from: thumbnail))
+        #expect(encoded.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
+    }
+
+    @Test func evictsLeastRecentlyUsedMemoryImagesBeyondEntryCap() async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try makePNG(width: 256, height: 256)
+        let requests = Mutex<[URL]>([])
+        let session = StubImageProtocol.session { url in
+            requests.withLock { $0.append(url) }
+            return png
+        }
+        defer { session.invalidateAndCancel() }
+
+        let clock = Mutex(Date(timeIntervalSince1970: 1_800_000_000))
+        let cache = PublicImageCache(directory: dir, session: session, maxMemoryEntries: 2,
+                                     maxMemoryBytes: 16 * 1024 * 1024, maxDiskBytes: 16 * 1024 * 1024,
+                                     now: { clock.withLock { $0 } })
+        let a = URL(string: "https://images.example.invalid/a.png")!
+        let b = URL(string: "https://images.example.invalid/b.png")!
+        let c = URL(string: "https://images.example.invalid/c.png")!
+
+        let imgA = try #require(await cache.image(for: a, maxPixelSize: 128))
+        #expect(max(imgA.width, imgA.height) <= 128)
+        _ = try #require(await cache.image(for: b, maxPixelSize: 128))
+        _ = try #require(await cache.image(for: a, maxPixelSize: 128))
+        _ = try #require(await cache.image(for: c, maxPixelSize: 128))
+
+        for file in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+            try FileManager.default.removeItem(at: file)
+        }
+
+        _ = try #require(await cache.image(for: a, maxPixelSize: 128))
+        _ = try #require(await cache.image(for: c, maxPixelSize: 128))
+        #expect(requests.withLock { $0 } == [a, b, c])
+
+        _ = try #require(await cache.image(for: b, maxPixelSize: 128))
+        #expect(requests.withLock { $0 } == [a, b, c, b])
+    }
+
+    @Test func evictsOldestDiskFilesWhenDiskBudgetIsExceeded() async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try makePNG(width: 256, height: 256)
+        let budget = png.count * 2 + 64
+        let requests = Mutex<[URL]>([])
+        let session = StubImageProtocol.session { url in
+            requests.withLock { $0.append(url) }
+            return png
+        }
+        defer { session.invalidateAndCancel() }
+
+        let clock = Mutex(Date(timeIntervalSince1970: 1_800_000_000))
+        let cache = PublicImageCache(directory: dir, session: session, maxMemoryEntries: 8,
+                                     maxMemoryBytes: 16 * 1024 * 1024, maxDiskBytes: budget,
+                                     now: { clock.withLock { $0 } })
+        let a = URL(string: "https://images.example.invalid/disk-a.png")!
+        let b = URL(string: "https://images.example.invalid/disk-b.png")!
+        let c = URL(string: "https://images.example.invalid/disk-c.png")!
+
+        _ = try #require(await cache.image(for: a, maxPixelSize: 128))
+        clock.withLock { $0 = $0.addingTimeInterval(10) }
+        _ = try #require(await cache.image(for: b, maxPixelSize: 128))
+        clock.withLock { $0 = $0.addingTimeInterval(10) }
+        _ = try #require(await cache.image(for: c, maxPixelSize: 128))
+
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])
+        let total = try files.reduce(0) { $0 + (try $1.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) }
+        #expect(files.count == 2)
+        #expect(total <= budget)
+
+        let fresh = PublicImageCache(directory: dir, session: session, maxMemoryEntries: 8,
+                                     maxMemoryBytes: 16 * 1024 * 1024, maxDiskBytes: budget,
+                                     now: { clock.withLock { $0 } })
+        _ = try #require(await fresh.image(for: b, maxPixelSize: 128))
+        _ = try #require(await fresh.image(for: c, maxPixelSize: 128))
+        #expect(requests.withLock { $0 } == [a, b, c])
+
+        _ = try #require(await fresh.image(for: a, maxPixelSize: 128))
+        #expect(requests.withLock { $0 } == [a, b, c, a])
+    }
+
+    private func tempDir() -> URL {
+        FileManager.default.temporaryDirectory.appending(path: "image-cache-\(UUID())", directoryHint: .isDirectory)
+    }
+
+    private func makePNG(width: Int, height: Int) throws -> Data {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+        let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                             bytesPerRow: width * 4, space: colorSpace, bitmapInfo: bitmapInfo))
+        context.setFillColor(CGColor(srgbRed: 0.2, green: 0.6, blue: 0.9, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let cgImage = try #require(context.makeImage())
+        let data = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, cgImage, nil)
+        #expect(CGImageDestinationFinalize(destination))
+        return data as Data
+    }
+}
+
+nonisolated private final class StubImageProtocol: URLProtocol, @unchecked Sendable {
+    private static let handlers = Mutex<[String: @Sendable (URL) -> Data?]>([:])
+    private static let tokenHeader = "X-StubImage-Token"
+
+    static func session(handler: @escaping @Sendable (URL) -> Data?) -> URLSession {
+        let token = UUID().uuidString
+        handlers.withLock { $0[token] = handler }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubImageProtocol.self]
+        config.httpAdditionalHeaders = [tokenHeader: token]
+        return URLSession(configuration: config)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url,
+              let token = request.value(forHTTPHeaderField: Self.tokenHeader),
+              let handler = Self.handlers.withLock({ $0[token] }),
+              let data = handler(url)
+        else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost))
+            return
+        }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "image/png"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}

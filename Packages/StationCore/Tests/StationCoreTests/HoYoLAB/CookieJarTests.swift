@@ -38,6 +38,22 @@ struct CookieJarTests {
         #expect(!readOnly.canRedeemCodes)
     }
 
+    @Test func mergingRefreshedCookiesUpdatesTokensWithoutCrossAccountLeak() throws {
+        let base = try #require(HoYoLABCookieJar(cookieHeader: "ltoken_v2=old-ltoken; ltuid_v2=200000042; ltmid_v2=mid"))
+        #expect(!base.canRedeemCodes)
+
+        let refreshed = base.merging(cookieHeader: "cookie_token_v2=fresh-ct; account_mid_v2=mid; e_nap_token=fresh-nap; tracker=drop")
+        #expect(refreshed.canRedeemCodes)
+        #expect(refreshed.headerValue == "ltoken_v2=old-ltoken; ltuid_v2=200000042; ltmid_v2=mid; cookie_token_v2=fresh-ct; account_mid_v2=mid; e_nap_token=fresh-nap")
+
+        let rotated = refreshed.merging(cookieHeader: "ltoken_v2=new-ltoken; ltuid_v2=200000042")
+        #expect(rotated.headerValue.contains("ltoken_v2=new-ltoken"))
+        #expect(rotated.canRedeemCodes)
+
+        let otherAccount = refreshed.merging(cookieHeader: "ltoken_v2=other-ltoken; ltuid_v2=999999999; cookie_token_v2=other-ct")
+        #expect(otherAccount == refreshed)
+    }
+
     @Test func neverPrintsCookieValues() throws {
         let jar = try #require(HoYoLABCookieJar(cookieHeader: Self.pasted))
         let printed = [String(describing: jar), String(reflecting: jar), "\(jar)", dumped(jar)]

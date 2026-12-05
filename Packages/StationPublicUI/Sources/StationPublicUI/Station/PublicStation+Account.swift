@@ -22,11 +22,39 @@ nonisolated public enum PublicBackupImport: Equatable, Sendable {
     case imported(PublicBackupCodec.ImportMode)
 }
 
+@Observable
+private final class StationAccountRuntime {
+    var liveActivitySystemAllowed: Bool
+    @ObservationIgnored var cookieGate = PublicSignInCookieGate()
+    @ObservationIgnored var cookieDebounceTask: Task<Void, Never>?
+    @ObservationIgnored var pendingVerifyJar: HoYoLABCookieJar?
+
+    init(liveActivitySystemAllowed: Bool) {
+        self.liveActivitySystemAllowed = liveActivitySystemAllowed
+    }
+}
+
+private let stationAccountRuntimes = NSMapTable<PublicStation, StationAccountRuntime>.weakToStrongObjects()
+
 extension PublicStation {
     static let keptPhoneBackups = 7
 
+    private var accountRuntime: StationAccountRuntime {
+        if let existing = stationAccountRuntimes.object(forKey: self) {
+            return existing
+        }
+        let runtime = StationAccountRuntime(liveActivitySystemAllowed: services.liveActivitiesAllowed())
+        stationAccountRuntimes.setObject(runtime, forKey: self)
+        return runtime
+    }
+
+    public var liveActivitySystemAllowed: Bool {
+        accountRuntime.liveActivitySystemAllowed
+    }
+
     func startAccount() {
         inputs.notify = services.loadNotify()
+        accountRuntime.liveActivitySystemAllowed = services.liveActivitiesAllowed()
         Task { [weak self] in
             let plans = Observations<[PublicNotification], Never>.untilFinished { [weak self] in
                 guard let self else { return .finish }
@@ -44,10 +72,32 @@ extension PublicStation {
         await services.notifier.replace(with: plan)
     }
 
-    /// The Account sheet opened: whether iOS allows alerts, and the backup facts.
-    public func loadAccount() async {
+    /// Refreshes OS-level notification and Live Activity authorization states (e.g. on foreground resume).
+    public func refreshSystemPermissions() async {
         inputs.notifyPermission = await services.notifier.permission()
+        accountRuntime.liveActivitySystemAllowed = services.liveActivitiesAllowed()
+    }
+
+    /// The Account sheet opened: whether iOS allows alerts and Live Activities, and the backup facts.
+    public func loadAccount() async {
+        await refreshSystemPermissions()
         await loadBackupFacts()
+    }
+
+    /// Persists the guest's manual Server Region choice and reloads region-dependent feeds when no Proxy is linked.
+    public func setFallbackRegion(_ region: ServerRegion) async {
+        guard region != inputs.fallbackRegion else { return }
+        inputs.fallbackRegion = region
+        services.saveFallbackRegion(region)
+        guard inputs.account == .none else { return }
+        regionRevision = UUID()
+        assaultBriefsTask?.cancel()
+        assaultBriefsTask = nil
+        inputs.companion.isLoadingCycle = false
+        inputs.companion.recentAssaultBriefs = []
+        inputs.companion.currentAssaultBrief = nil
+        inputs.banners = nil
+        await refresh()
     }
 
     func loadBackupFacts() async {
@@ -63,32 +113,91 @@ extension PublicStation {
     /// You tap Sign in or reload the page: a new attempt, so answers for the page you left never land.
     public func openSignIn() -> UUID {
         let attempt = UUID()
+        cancelSignInCookieDebounce()
+        accountRuntime.cookieGate.reset(attempt: attempt)
+        accountRuntime.pendingVerifyJar = nil
         advanceSignIn(.youOpen(attempt))
         return attempt
     }
 
-    /// The page set cookies. Only a header with the HoYoLAB session in it moves the flow on.
-    public func signInCookies(_ header: String, attempt: UUID) {
+    /// The page set cookies. Holds partial sessions (`ltoken_v2` without `cookie_token_v2`) until `canRedeemCodes`,
+    /// navigation to `act.hoyolab.com` + short debounce, or manual confirmation.
+    public func signInCookies(_ header: String, attempt: UUID, pageURL: URL? = nil) {
         guard let jar = HoYoLABCookieJar(cookieHeader: header) else { return }
-        advanceSignIn(.cookies(attempt, jar))
+        if accountRuntime.cookieGate.attempt != attempt, signIn.attempt == attempt {
+            accountRuntime.cookieGate.reset(attempt: attempt)
+        }
+        applySignInCookieDecision(accountRuntime.cookieGate.receive(jar, attempt: attempt, pageURL: pageURL))
     }
 
-    /// You tapped I'm signed in: the cookie store read again, so a session the watcher missed still lands.
+    /// The sign-in web view finished navigating to `url`.
+    public func signInNavigated(to url: URL?, attempt: UUID) {
+        if accountRuntime.cookieGate.attempt != attempt, signIn.attempt == attempt {
+            accountRuntime.cookieGate.reset(attempt: attempt)
+        }
+        applySignInCookieDecision(accountRuntime.cookieGate.navigated(to: url, attempt: attempt))
+    }
+
+    /// You tapped I'm signed in: the cookie store read again, so a session the watcher missed still lands immediately.
     /// False when it held no session to read.
     @discardableResult
     public func checkSignIn(_ header: String, attempt: UUID) -> Bool {
         if let jar = HoYoLABCookieJar(cookieHeader: header) {
-            advanceSignIn(.cookies(attempt, jar))
+            if accountRuntime.cookieGate.attempt != attempt, signIn.attempt == attempt {
+                accountRuntime.cookieGate.reset(attempt: attempt)
+            }
+            cancelSignInCookieDebounce()
+            applySignInCookieDecision(accountRuntime.cookieGate.manualCheck(jar, attempt: attempt))
+            return true
+        }
+        if accountRuntime.cookieGate.attempt == attempt, let pending = accountRuntime.cookieGate.pending {
+            cancelSignInCookieDebounce()
+            applySignInCookieDecision(accountRuntime.cookieGate.manualCheck(pending, attempt: attempt))
             return true
         }
         advanceSignIn(HoYoLABCookieJar.isAccountOnly(cookieHeader: header) ? .accountOnly(attempt) : .noSession(attempt))
         return false
     }
 
+    private func applySignInCookieDecision(_ decision: PublicSignInCookieGate.Decision) {
+        switch decision {
+        case .wait:
+            break
+        case .scheduleDebounce(let attempt):
+            cancelSignInCookieDebounce()
+            let delay = services.signInCookieDebounce
+            accountRuntime.cookieDebounceTask = Task { [weak self] in
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled, let self else { return }
+                let fired = accountRuntime.cookieGate.debounceFired(attempt: attempt)
+                accountRuntime.cookieDebounceTask = nil
+                applySignInCookieDecision(fired)
+            }
+        case .commit(let attempt, let jar):
+            cancelSignInCookieDebounce()
+            advanceSignIn(.cookies(attempt, jar))
+        }
+    }
+
+    private func cancelSignInCookieDebounce() {
+        accountRuntime.cookieDebounceTask?.cancel()
+        accountRuntime.cookieDebounceTask = nil
+    }
+
     public func advanceSignIn(_ event: PublicSignIn.Event) {
         let before = signIn
         signIn = signIn.on(event)
         guard signIn != before else { return }
+        switch (before, signIn) {
+        case (.reading(_, let jar), .failed(.roles(.captchaRequired))):
+            accountRuntime.pendingVerifyJar = jar
+        case (_, .idle), (_, .loading), (_, .signedIn):
+            cancelSignInCookieDebounce()
+            if case .loading = signIn {} else { accountRuntime.cookieGate.reset(attempt: nil) }
+            accountRuntime.pendingVerifyJar = nil
+        default:
+            break
+        }
         switch signIn {
         case .reading(let attempt, let jar):
             Task { await readRoles(jar, attempt: attempt) }
@@ -97,6 +206,24 @@ extension PublicStation {
         default:
             break
         }
+    }
+
+    /// A Battle Chronicle verification page for a sign-in attempt whose role lookup hit CAPTCHA (`1034`/`10035`).
+    public func signInVerifyPage() -> PublicWebPage? {
+        accountRuntime.pendingVerifyJar.map(services.webPages.verify)
+    }
+
+    /// Merges refreshed cookies from a sign-in verification sheet into the pending sign-in session.
+    public func mergeSignInVerifyCookies(_ header: String) {
+        guard let jar = accountRuntime.pendingVerifyJar else { return }
+        accountRuntime.pendingVerifyJar = jar.merging(cookieHeader: header)
+    }
+
+    /// Retries role lookup after solving a CAPTCHA during sign-in without asking the player to sign in again.
+    public func retrySignInAfterVerify() {
+        guard let jar = accountRuntime.pendingVerifyJar else { return }
+        let attempt = openSignIn()
+        advanceSignIn(.cookies(attempt, jar))
     }
 
     private func readRoles(_ jar: HoYoLABCookieJar, attempt: UUID) async {
@@ -131,6 +258,17 @@ extension PublicStation {
             return nil
         }
         return services.webPages.verify(jar)
+    }
+
+    /// Merges refreshed cookies observed in the Battle Chronicle verification sheet back into Keychain and active session.
+    public func mergeVerifyCookies(_ header: String) {
+        guard case .hoyolab(_, let account) = inputs.account,
+              let existing = try? services.vault.load(account)
+        else { return }
+        let merged = existing.merging(cookieHeader: header)
+        guard merged != existing else { return }
+        try? services.vault.save(merged)
+        resolveAccount(inputs.archive.profiles.selected)
     }
 
     public func signOut() {

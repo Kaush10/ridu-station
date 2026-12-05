@@ -1,5 +1,6 @@
 import Foundation
 import StationCore
+import Synchronization
 import Testing
 @testable import StationPublicUI
 
@@ -154,5 +155,57 @@ struct CodexBoardTests {
         let row = try #require(board.bangboos.first { $0.catalogID == targetID })
         #expect(row.ownedLevel == 60)
         #expect(row.ownedRank == 4)
+    }
+
+    @Test func companionStateBoundsDictionariesWithLRUEviction() throws {
+        var state = PublicCompanionState()
+        for index in 1...4 {
+            let json = Data(#"{"id":\#(index),"name":"Engine \#(index)","passives":[]}"#.utf8)
+            let entry = try JSONDecoder().decode(WEngineCodexEntry.self, from: json)
+            state.store(wEngine: entry, maxEntries: 2)
+        }
+        #expect(state.wEnginesByID.count == 2)
+        #expect(state.wEnginesByKey.count == 2)
+        #expect(state.wEngine(id: 1, name: "Engine 1") == nil)
+        #expect(state.wEngine(id: 2, name: "Engine 2") == nil)
+        #expect(state.wEngine(id: 3, name: "Engine 3") != nil)
+        #expect(state.wEngine(id: 4, name: "Engine 4") != nil)
+    }
+
+    @Test func companionRecoversFromOfflineAndReusesPersistentClientCache() async throws {
+        let base = try PublicFixture.services(for: .codex)
+        let offline = Mutex(true)
+        let bossRequests = Mutex(0)
+        let fixture = PublicFixture.accountRouter(PublicFixtureScene.codex.setup)
+        let session = PublicFixtureProtocol.session { request in
+            if request.url?.query()?.contains("Dead_End_Butcher") == true {
+                bossRequests.withLock { $0 += 1 }
+            }
+            if offline.withLock({ $0 }) {
+                return .failure(.notConnectedToInternet)
+            }
+            return fixture(request)
+        }
+        defer { session.invalidateAndCancel() }
+        let services = PublicServices(storeFolder: base.storeFolder, vault: base.vault, session: session,
+                                      now: base.now, eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI,
+                                      catalogURL: base.catalogURL, fallbackRegion: base.fallbackRegion,
+                                      loadGate: base.loadGate, saveGate: base.saveGate, remoteArt: false,
+                                      notifier: base.notifier, loadNotify: base.loadNotify, saveNotify: base.saveNotify,
+                                      webPages: base.webPages, cloudKit: .noEntitlement)
+        let station = PublicStation(services: services)
+        await station.start()
+        await station.loadBossIntel(named: "Dead End Butcher")
+        #expect(station.inputs.companion.isOffline)
+
+        offline.withLock { $0 = false }
+        await station.loadBossIntel(named: "Dead End Butcher")
+        #expect(!station.inputs.companion.isOffline)
+        #expect(station.inputs.companion.bossIntel(named: "Dead End Butcher") != nil)
+
+        let countAfterLive = bossRequests.withLock { $0 }
+        try? FileManager.default.removeItem(at: services.companionCacheDirectory)
+        await station.loadBossIntel(named: "Dead End Butcher")
+        #expect(bossRequests.withLock { $0 } == countAfterLive)
     }
 }
