@@ -185,7 +185,7 @@ struct AgentsDomainsRow: View {
                 .frame(minWidth: 46, minHeight: 46)
                 .background { AgentsStyle.discPair.equatable() }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Disc domains").publicText(AgentsStyle.rowTitle)
+                    Text("Area Patrol").publicText(AgentsStyle.rowTitle)
                     Text(AgentsFormat.domainDetail(board.domain, starred: board.starred.count))
                         .publicText(AgentsStyle.rowDetail).lineLimit(1).minimumScaleFactor(0.8)
                 }

@@ -102,7 +102,7 @@ enum AgentsFormat {
     }
 
     static func domainDetail(_ domain: AgentsBoard.Domain?, starred: Int) -> String {
-        guard let domain else { return "Which Routine Cleanup drops each set" }
+        guard let domain else { return "Which Area Patrol stage drops each set" }
         return "\(domain.name) · \(domain.suits.count) of \(starred) starred"
     }
 

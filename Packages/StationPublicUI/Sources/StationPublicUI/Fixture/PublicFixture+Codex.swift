@@ -1,0 +1,522 @@
+#if DEBUG
+import Foundation
+import StationCore
+
+extension PublicFixtureScene {
+    var codexLink: PublicLink {
+        switch self {
+        case .codex: PublicLink(root: .codex)
+        case .codexOffline: PublicLink(root: .codex, codexSheet: .bossDossier(bossName: "Dead End Butcher", tab: .bossIntel))
+        case .endgameAdversity: PublicLink(root: .endgame)
+        default: PublicLink(root: .codex)
+        }
+    }
+
+    func codexSetup(_ setup: inout PublicFixture.Setup) {
+        switch self {
+        case .codex:
+            setup.agents = PublicFixture.AgentsSetup()
+            setup.endgame = .init()
+            setup.endgameHistory = .season
+        case .codexOffline:
+            setup.agents = PublicFixture.AgentsSetup()
+            setup.endgame = .init()
+            setup.endgameHistory = .season
+            setup.codexOffline = true
+        case .endgameAdversity:
+            setup.endgame = .init()
+            setup.endgameHistory = .season
+            setup.includeAdversity = true
+        default:
+            break
+        }
+    }
+}
+
+extension PublicFixture {
+    nonisolated static let codexCachedAt: Date = {
+        let wall = EventTime.WallClock(year: 2026, month: 12, day: 4, hour: 8, minute: 15, second: 0)!
+        return wall.instant(atUTCOffset: ServerRegion.america.utcOffsetSeconds)
+    }()
+
+    nonisolated static func codexWikiReply(for url: URL) -> FixtureReply? {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        let items = components.queryItems ?? []
+        func query(_ name: String) -> String? {
+            items.first { $0.name == name }?.value
+        }
+
+        if query("gcmtitle") != nil {
+            return .file("banners.json")
+        }
+
+        if query("list") == "categorymembers" {
+            let category = query("cmtitle")?.replacingOccurrences(of: "_", with: " ") ?? ""
+            if category == "Category:Deadly Assault" {
+                let titles = ["Deadly Assault/2026-12-07", "Deadly Assault/2026-11-21", "Deadly Assault/2026-11-07"]
+                return wikiJSON(["query": ["categorymembers": titles.map { ["title": $0] }]])
+            }
+            if category == "Category:W-Engines" {
+                let titles = ["Deep Sea Visitor", "Hailstorm Shrine", "Qingming Birdcage"]
+                return wikiJSON(["query": ["categorymembers": titles.map { ["title": $0] }]])
+            }
+            if category == "Category:Drive Discs" {
+                let titles = ["Branch & Blade Song", "Astral Voice", "Yunkui Tales"]
+                return wikiJSON(["query": ["categorymembers": titles.map { ["title": $0] }]])
+            }
+            return nil
+        }
+
+        if query("action") == "expandtemplates" {
+            let text = query("text") ?? ""
+            let expanded: String
+            if text.contains("United Strength") {
+                expanded = "<big>United Strength</big><p>When an Agent triggers a <b>Chain Attack</b> or <b>Ultimate</b>, squad <span class=\"text-fire\"><b>DMG</b></span> increases by <b>25%</b> for 15s.</p>"
+            } else if text.contains("Sneak Attack") {
+                expanded = "<big>Sneak Attack</big><p>When an Agent inflicts an <b>Attribute Anomaly</b>, Anomaly DMG increases by <b>30%</b> and Defense Shred increases by <b>15%</b>.</p>"
+            } else if text.contains("Heartcrusher") {
+                expanded = "<big>Heartcrusher</big><p>When an enemy enters <b>Stun</b>, the Stun DMG Multiplier increases by <b>35%</b> and Crit DMG increases by <b>20%</b>.</p>"
+            } else {
+                expanded = "Invalid Input"
+            }
+            return wikiJSON(["expandtemplates": ["wikitext": expanded, "*": expanded]])
+        }
+
+        let title = (query("titles") ?? "").replacingOccurrences(of: "_", with: " ")
+        if query("prop") == "imageinfo" {
+            return wikiPage(["title": title, "missing": ""])
+        }
+
+        if let markup = wikiArticles[title] {
+            return wikiArticle(title: title, markup: markup)
+        }
+        return wikiPage(["title": title, "missing": ""])
+    }
+
+    nonisolated static func seedOfflineCompanionCache(in directory: URL) async {
+        let session = PublicFixtureProtocol.session { request in
+            guard let url = request.url else { return nil }
+            return codexWikiReply(for: url)
+        }
+        let savedAt = codexCachedAt
+        let cycles = DeadlyAssaultCycleClient(session: session, cacheDirectory: directory, now: { savedAt })
+        let bosses = BossIntelClient(session: session, cacheDirectory: directory, now: { savedAt })
+        let gear = GearCodexClient(cacheDirectory: directory, session: session, now: { savedAt })
+
+        _ = try? await cycles.recentCycles(limit: 4, on: .america)
+        for name in ["Corrupted Overlord Pompey", "Dead End Butcher", "Typhon Destroyer",
+                     "Clockwork Sentinel", "Unknown Corruption Complex"] {
+            _ = try? await bosses.boss(named: name)
+        }
+        _ = try? await gear.wEngine(id: 14119)
+        _ = try? await gear.wEngine(id: 14109)
+        _ = try? await gear.driveDiscSet(id: 32700)
+        _ = try? await gear.driveDiscSet(id: 32800)
+    }
+
+    nonisolated static func assaultWithAdversityData() -> Data? {
+        guard let data = FixtureFiles.data("endgame-assault.json"),
+              var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var payload = root["data"] as? [String: Any]
+        else { return nil }
+        let hardRun: [String: Any] = [
+            "score": 24800,
+            "star": 3,
+            "total_star": 3,
+            "challenge_time": ["year": 2026, "month": 11, "day": 30, "hour": 19, "minute": 12, "second": 0],
+            "boss": [[
+                "icon": "https://art.stationpublic.invalid/boss/sentinel-icon.png",
+                "name": "Clockwork Sentinel",
+                "bg_icon": "https://art.stationpublic.invalid/boss/sentinel.png",
+                "race_icon": "",
+            ]],
+            "buffer": [[
+                "icon": "https://art.stationpublic.invalid/buff/stun.png",
+                "desc": "When an enemy enters Stun, the Stun DMG Multiplier increases by 35%.",
+                "name": "Heartcrusher",
+            ]],
+            "avatar_list": [
+                ["id": 1091, "level": 60, "element_type": 202, "avatar_profession": 3, "rarity": "S", "rank": 0,
+                 "role_square_url": "https://art.stationpublic.invalid/role/1091.png", "sub_element_type": 0],
+                ["id": 1221, "level": 60, "element_type": 203, "avatar_profession": 3, "rarity": "S", "rank": 0,
+                 "role_square_url": "https://art.stationpublic.invalid/role/1221.png", "sub_element_type": 0],
+                ["id": 1311, "level": 60, "element_type": 205, "avatar_profession": 4, "rarity": "S", "rank": 0,
+                 "role_square_url": "https://art.stationpublic.invalid/role/1311.png", "sub_element_type": 0],
+            ],
+            "buddy": [
+                "id": 53001, "rarity": "A", "level": 60,
+                "bangboo_rectangle_url": "https://art.stationpublic.invalid/bangboo/53001.png",
+            ],
+        ]
+        payload["has_hard"] = true
+        payload["hard_list"] = [hardRun]
+        payload["hard_rank_percent"] = 420
+        root["data"] = payload
+        return try? JSONSerialization.data(withJSONObject: root)
+    }
+
+    nonisolated private static func wikiJSON(_ body: [String: Any]) -> FixtureReply {
+        .data((try? JSONSerialization.data(withJSONObject: body)) ?? Data())
+    }
+
+    nonisolated private static func wikiPage(_ fields: [String: Any]) -> FixtureReply {
+        wikiJSON(["query": ["pages": ["100": fields]]])
+    }
+
+    nonisolated private static func wikiArticle(title: String, markup: String) -> FixtureReply {
+        let revision: [String: Any] = ["*": markup, "slots": ["main": ["content": markup, "*": markup]]]
+        return wikiPage(["title": title, "revisions": [revision]])
+    }
+
+    nonisolated private static let wikiArticles: [String: String] = [
+        "Deadly Assault/2026-12-07": """
+        {{Event Infobox
+        |time_start=2026-12-07 04:00:00
+        |time_end=2026-12-19 04:00:00
+        }}
+        ==Buffs==
+        {| class="wikitable"
+        |-
+        ! Icon !! Effect
+        |-
+        | {{Icon|Deadly Assault Buff (Attack)|45}}
+        | {{Special Effect|United Strength}}
+        |-
+        | {{Icon|Deadly Assault Buff (Anomaly)|45}}
+        | {{Special Effect|Sneak Attack}}
+        |-
+        | {{Icon|Deadly Assault Buff (Stun)|45}}
+        | {{Special Effect|Heartcrusher}}
+        |}
+        ==Challenges==
+        ===Trial Mode: Stage 1===
+        {{Deadly Assault Stage
+        |enemy=Dullahan
+        |enemylv=70
+        |weakness=Physical
+        |resistance=Ice
+        |suggspec=Bring an Agent with the {{Icon|Stun}}{{Color|Buzz|Stun}} specialty.
+        |mechanics1=When an Agent triggers a {{Color|Buzz|Defensive Assist}}, Dullahan takes {{Color|Green|20%}} more Daze for 12s.
+        |mechanics2=Parry its heavy cleave to earn {{Color|Green|900 Performance Points}}.
+        |target1=Reach 6,000 points.
+        |target2=Reach 14,000 points.
+        |target3=Reach 20,000 points.
+        }}
+        ===Trial Mode: Stage 2===
+        {{Deadly Assault Stage
+        |enemy=Black Veil Marionette
+        |enemylv=70
+        |weakness=Ether
+        |resistance=Fire
+        |suggspec=Bring an Agent with the {{Icon|Anomaly}}{{Color|Buzz|Anomaly}} specialty.
+        |mechanics1=When an Agent defeats a {{Color|Buzz|Marionette Clone}}, boss DMG taken increases by {{Color|Green|15%}}, stacking up to 3 times.
+        |mechanics2=Defeat clones to earn {{Color|Green|1,000 Performance Points}}.
+        |target1=Reach 6,000 points.
+        |target2=Reach 14,000 points.
+        |target3=Reach 20,000 points.
+        }}
+        ===Trial Mode: Stage 3===
+        {{Deadly Assault Stage
+        |enemy=Abyssal Enforcer
+        |enemylv=70
+        |weakness=Ice
+        |resistance=Electric
+        |suggspec=Bring an Agent with the {{Icon|Attack}}{{Color|Buzz|Attack}} specialty.
+        |mechanics1=When an enemy enters {{Color|Buzz|Stun}}, Ice DMG taken increases by {{Color|Green|25%}}.
+        |mechanics2=Interrupt its surge charge to earn {{Color|Green|800 Performance Points}}.
+        |target1=Reach 6,000 points.
+        |target2=Reach 14,000 points.
+        |target3=Reach 20,000 points.
+        }}
+        """,
+        "Deadly Assault/2026-11-21": """
+        {{Event Infobox
+        |time_start=2026-11-21 04:00:00
+        |time_end=2026-12-05 04:00:00
+        }}
+        ==Buffs==
+        {| class="wikitable"
+        |-
+        ! Icon !! Effect
+        |-
+        | {{Icon|Deadly Assault Buff (Attack)|45}}
+        | {{Special Effect|United Strength}}
+        |-
+        | {{Icon|Deadly Assault Buff (Anomaly)|45}}
+        | {{Special Effect|Sneak Attack}}
+        |-
+        | {{Icon|Deadly Assault Buff (Stun)|45}}
+        | {{Special Effect|Heartcrusher}}
+        |}
+        ==Challenges==
+        ===Trial Mode: Stage 1===
+        {{Deadly Assault Stage
+        |enemy=Corrupted Overlord Pompey
+        |enemylv=70
+        |weakness=Fire
+        |resistance=Electric
+        |suggspec=Bring an Agent with the {{Icon|Stun}}{{Color|Buzz|Stun}} specialty.
+        |mechanics1=When an Agent triggers a {{Color|Buzz|Defensive Assist}}, Pompey's Fire RES decreases by {{Color|Green|15%}} for 12s.
+        |mechanics2=Parry his rush slash to earn {{Color|Green|900 Performance Points}}.
+        |target1=Reach 6,000 points.
+        |target2=Reach 14,000 points.
+        |target3=Reach 20,000 points.
+        }}
+        ===Trial Mode: Stage 2===
+        {{Deadly Assault Stage
+        |enemy=Dead End Butcher
+        |enemylv=70
+        |weakness=Ice
+        |resistance=Ether
+        |suggspec=Bring an Agent with the {{Icon|Anomaly}}{{Color|Buzz|Anomaly}} specialty.
+        |mechanics1=When an Agent triggers {{Color|Buzz|Disorder}}, the Butcher takes {{Color|Green|25%}} more Anomaly DMG for 10s.
+        |mechanics2=Trigger Disorder to earn {{Color|Green|1,000 Performance Points}}.
+        |target1=Reach 6,000 points.
+        |target2=Reach 14,000 points.
+        |target3=Reach 20,000 points.
+        }}
+        ===Trial Mode: Stage 3===
+        {{Deadly Assault Stage
+        |enemy=Typhon Destroyer
+        |enemylv=70
+        |weakness=Electric
+        |resistance=Fire
+        |suggspec=Bring an Agent with the {{Icon|Attack}}{{Color|Buzz|Attack}} specialty.
+        |mechanics1=After three consecutive {{Color|Buzz|Defensive Assists}}, Typhon Destroyer enters an impaired state with {{Color|Green|20%}} lower DEF.
+        |mechanics2=Impair the mech arms to earn {{Color|Green|800 Performance Points}}.
+        |target1=Reach 6,000 points.
+        |target2=Reach 14,000 points.
+        |target3=Reach 20,000 points.
+        }}
+        ===Adversity Mode===
+        {{Deadly Assault Stage
+        |enemy=Clockwork Sentinel
+        |enemylv=75
+        |weakness=Wind, Ice
+        |resistance=Physical
+        |suggspec=Bring an Agent with the {{Icon|Stun}}{{Color|Buzz|Stun}} specialty.
+        |mechanics1=Break the resonance barrier to expose the core and raise Stun DMG by {{Color|Green|30%}}.
+        |mechanics2=Break a seal to earn {{Color|Green|1,200 Performance Points}}.
+        |target1=Reach 8,000 points.
+        |target2=Reach 16,000 points.
+        |target3=Reach 24,000 points.
+        }}
+        ===Trial Mode: Bonus===
+        {{Deadly Assault Stage
+        |enemy=Unknown Corruption Complex
+        |enemylv=70
+        |mechanics1=Destroy its leg cores to trigger heavy Daze buildup.
+        |mechanics2=Impair a leg core to earn {{Color|Green|1,000 Performance Points}}.
+        |target1=Reach 6,000 points.
+        |target2=Reach 14,000 points.
+        |target3=Reach 20,000 points.
+        }}
+        """,
+        "Deadly Assault/2026-11-07": """
+        {{Event Infobox
+        |time_start=2026-11-07 04:00:00
+        |time_end=2026-11-21 04:00:00
+        }}
+        ==Challenges==
+        ===Trial Mode: Stage 1===
+        {{Deadly Assault Stage|enemy=Typhon Destroyer|enemylv=70|weakness=Electric|resistance=Fire}}
+        """,
+        "Corrupted Overlord Pompey": """
+        {{Enemy Infobox
+        |name=Corrupted Overlord Pompey
+        |faction=Sons of Calydon (Corrupted)
+        |type=Ethereal Boss
+        |tier=Deadly Boss
+        |weakness=Fire
+        |resistance=Electric
+        }}
+        ==Enemy Stats==
+        ===Phase 1===
+        {{Enemy Stats|physical_res=0|fire_res=-20|ice_res=0|electric_res=20|ether_res=0|hp=28400|atk=195|def=82|daze=6200|stun_duration=12|stun_multiplier=150}}
+        ===Phase 2===
+        {{Enemy Stats|physical_res=0|fire_res=-20|ice_res=0|electric_res=30|ether_res=0|hp=34200|atk=218|def=82|daze=7400|stun_duration=10|stun_multiplier=175}}
+        ==Current Intel==
+        {{Enemy Intel|text=Former leader of the Outer Ring biker gang consumed by Ether corruption.}}
+        ==Combat Info==
+        {{Description|Parry his '''bike charge''' to interrupt his combo and build rapid Daze.}}
+        """,
+        "Dead End Butcher": """
+        {{Enemy Infobox
+        |name=Dead End Butcher
+        |faction=Hollow Raiders
+        |type=Ethereal
+        |tier=Notorious Boss
+        |weakness=Ice
+        |resistance=Ether
+        }}
+        ==Enemy Stats==
+        ===Phase 1===
+        {{Enemy Stats|physical_res=0|fire_res=0|ice_res=-20|electric_res=0|ether_res=40|hp=24600|atk=176|def=78|daze=5400|stun_duration=15|stun_multiplier=150}}
+        ===Phase 2===
+        {{Enemy Stats|physical_res=10|fire_res=0|ice_res=-25|electric_res=0|ether_res=40|hp=31800|atk=210|def=78|daze=6800|stun_duration=12|stun_multiplier=200}}
+        ==Current Intel==
+        {{Enemy Intel|text=An apex Ethereal lurking in the deepest metro tunnels of the Dead End Hollow.}}
+        ==Combat Info==
+        {{Description|Counter its '''four-arm flurry''' to shorten recovery and open a sustained Stun window.}}
+        """,
+        "Typhon Destroyer": """
+        {{Enemy Infobox
+        |name=Typhon Destroyer
+        |faction=Autonomous Defense
+        |type=Machine
+        |tier=Heavy Boss
+        |weakness=Electric
+        |resistance=Fire
+        }}
+        ==Enemy Stats==
+        ===Phase 1===
+        {{Enemy Stats|physical_res=0|fire_res=20|ice_res=0|electric_res=-20|ether_res=0|hp=26900|atk=188|def=94|daze=5900|stun_duration=10|stun_multiplier=200}}
+        ==Current Intel==
+        {{Enemy Intel|text=Heavy artillery walker upgraded with electrified charge cannons.}}
+        ==Combat Info==
+        {{Description|Parry its '''triple slam''' to force an immediate impair window.}}
+        """,
+        "Clockwork Sentinel": """
+        {{Enemy Infobox
+        |name=Clockwork Sentinel
+        |faction=Machinery
+        |type=Automaton
+        |tier=Adversity Boss
+        |weakness=Wind; Ice
+        |resistance=Physical
+        }}
+        ==Enemy Stats==
+        ===Phase 1===
+        {{Enemy Stats|physical_res=35|fire_res=0|ice_res=-20|electric_res=0|ether_res=0|wind_res=-25|hp=31500|atk=214|def=88|daze=6400|stun_duration=15|stun_multiplier=175}}
+        ==Current Intel==
+        {{Enemy Intel|text=An experimental sentinel engineered for high-pressure Adversity encounters.}}
+        ==Combat Info==
+        {{Description|Disable its '''resonance shield''' to expose the central core.}}
+        """,
+        "Unknown Corruption Complex": """
+        {{Enemy Infobox
+        |name=Unknown Corruption Complex
+        |faction=Belobog Heavy Industries
+        |type=Corrupted Machine
+        |tier=Notorious Boss
+        }}
+        ==Enemy Stats==
+        ===Phase 1===
+        {{Enemy Stats|physical_res=0|fire_res=0|ice_res=0|electric_res=0|ether_res=0|hp=29100|atk=182|def=80|daze=6100|stun_duration=12|stun_multiplier=150}}
+        ==Current Intel==
+        {{Enemy Intel|text=A massive construction machine fused with Hollow Ether crystals.}}
+        ==Combat Info==
+        {{Description|Break its '''stabilizer legs''' to topple the chassis and deal massive Daze.}}
+        """,
+        "Dullahan": """
+        {{Enemy Infobox
+        |name=Dullahan
+        |faction=Hollow Raiders
+        |type=Ethereal
+        |tier=Heavy Boss
+        |weakness=Physical
+        |resistance=Ice
+        }}
+        ==Enemy Stats==
+        ===Phase 1===
+        {{Enemy Stats|physical_res=-20|fire_res=0|ice_res=20|electric_res=0|ether_res=0|hp=25400|atk=184|def=84|daze=5600|stun_duration=12|stun_multiplier=150}}
+        ==Current Intel==
+        {{Enemy Intel|text=Armored Ethereal knight wielding a greatsword and shield.}}
+        ==Combat Info==
+        {{Description|Parry its '''heavy cleave''' to break guard and accelerate Daze.}}
+        """,
+        "Black Veil Marionette": """
+        {{Enemy Infobox
+        |name=Black Veil Marionette
+        |faction=Hollow Raiders
+        |type=Ethereal
+        |tier=Notorious Boss
+        |weakness=Ether
+        |resistance=Fire
+        }}
+        ==Enemy Stats==
+        ===Phase 1===
+        {{Enemy Stats|physical_res=0|fire_res=20|ice_res=0|electric_res=0|ether_res=-20|hp=27200|atk=190|def=76|daze=5800|stun_duration=15|stun_multiplier=150}}
+        ==Current Intel==
+        {{Enemy Intel|text=Twin ballet Ethereals that summon fragile echoes mid-fight.}}
+        ==Combat Info==
+        {{Description|Clear '''Marionette Clones''' to stack vulnerability before Stun.}}
+        """,
+        "Abyssal Enforcer": """
+        {{Enemy Infobox
+        |name=Abyssal Enforcer
+        |faction=Autonomous Defense
+        |type=Machine
+        |tier=Heavy Boss
+        |weakness=Ice
+        |resistance=Electric
+        }}
+        ==Enemy Stats==
+        ===Phase 1===
+        {{Enemy Stats|physical_res=0|fire_res=0|ice_res=-20|electric_res=25|ether_res=0|hp=26500|atk=196|def=90|daze=6000|stun_duration=10|stun_multiplier=200}}
+        ==Current Intel==
+        {{Enemy Intel|text=Heavy armored unit fortified against Electric overload.}}
+        ==Combat Info==
+        {{Description|Interrupt its '''surge charge''' with Defensive Assist to trigger Stun.}}
+        """,
+        "Deep Sea Visitor": """
+        {{W-Engine Infobox
+        |id=14119
+        |name=Deep Sea Visitor
+        |base_stat=48-713
+        |adv_stat=9.6%-24%
+        |adv_stat_name=CRIT Rate
+        |effect_name=Lord of Seas
+        |effect=Increases {{Color|Ice|Ice DMG}} by {{Color|Green|(var1)%}}. When hitting an enemy with a Basic Attack, the equipper's CRIT Rate increases by {{Color|Green|(var2)%}} for 8s. When dealing Ice DMG with a Dash Attack, the equipper's CRIT Rate increases by an additional {{Color|Green|(var2)%}} for 15s.
+        |eff_var1_u1=25
+        |eff_var1_u2=31.5
+        |eff_var1_u3=38
+        |eff_var1_u4=44.5
+        |eff_var1_u5=50
+        |eff_var2_u1=10
+        |eff_var2_u2=12.5
+        |eff_var2_u3=15
+        |eff_var2_u4=17.5
+        |eff_var2_u5=20
+        }}
+        """,
+        "Hailstorm Shrine": """
+        {{W-Engine Infobox
+        |id=14109
+        |name=Hailstorm Shrine
+        |base_stat=50-743
+        |adv_stat=9.6%-24%
+        |adv_stat_name=CRIT Rate
+        |effect_name=Frostbite Verdict
+        |effect=Increases CRIT DMG by {{Color|Green|(var1)%}}. When using an EX Special Attack or triggering Attribute Anomaly, Ice DMG increases by {{Color|Green|(var2)%}}, stacking up to 2 times for 15s.
+        |eff_var1_u1=50
+        |eff_var1_u2=57.5
+        |eff_var1_u3=65
+        |eff_var1_u4=72.5
+        |eff_var1_u5=80
+        |eff_var2_u1=20
+        |eff_var2_u2=23
+        |eff_var2_u3=26
+        |eff_var2_u4=29
+        |eff_var2_u5=32
+        }}
+        """,
+        "Branch & Blade Song": """
+        {{Drive Disc Infobox
+        |id=32700
+        |2pcBonus=CRIT DMG +{{Color|Green|16%}}.
+        |4pcBonus=When Anomaly Mastery is 115 or higher, the equipper's CRIT DMG increases by {{Color|Green|30%}}. When any squad member applies Freeze or triggers Shatter, the equipper's CRIT Rate increases by {{Color|Green|12%}} for 15s.
+        |source1=[[Monster Duet|Monster Duet]]
+        }}
+        """,
+        "Astral Voice": """
+        {{Drive Disc Infobox
+        |id=32800
+        |2pcBonus=ATK +{{Color|Green|10%}}.
+        |4pcBonus=Whenever any squad member enters the field using a Quick Assist, all squad members gain 1 stack of Astral, up to 3 stacks. Each stack increases Quick Assist DMG by {{Color|Green|8%}} for 15s.
+        |source1=[[Monster Duet|Monster Duet]]
+        }}
+        """,
+    ]
+}
+#endif

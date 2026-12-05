@@ -27,12 +27,16 @@ public struct DomainsBoard: Hashable, Sendable {
         self.scope = scope
         domains = roster.domains(for: scope == .starred ? starred : atSixty, profiles: profiles)
         let suited = Set(domains.map(\.name))
-        unsuited = Dictionary(grouping: inputs.catalog.discSets, by: \.routineCleanup.rawValue)
-            .filter { !suited.contains($0.key) }
-            .map { Unsuited(name: $0.key, sets: $0.value.sorted { $0.id < $1.id }) }
+        let allDomains = Set(inputs.catalog.discSets.map(\.routineCleanup))
+        unsuited = allDomains
+            .filter { !suited.contains($0.rawValue) }
+            .map { domain in
+                Unsuited(name: domain.rawValue,
+                         sets: inputs.catalog.discSets(in: domain).sorted { $0.id < $1.id })
+            }
             .sorted { $0.name < $1.name }
         doubleDropEnds = inputs.activeDoubleDrops
-            .filter { $0.kind == .doubleDrop(.routineCleanup) }
+            .filter { $0.kind == .doubleDrop(.areaPatrol) || $0.kind == .doubleDrop(.routineCleanup) }
             .map { $0.window.interval(on: inputs.region).end }
             .min()
     }

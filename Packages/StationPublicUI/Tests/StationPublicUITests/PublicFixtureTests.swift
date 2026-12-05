@@ -8,7 +8,7 @@ struct PublicFixtureTests {
     @Test func everySceneOpensOnItsClock() async throws {
         for scene in PublicFixtureScene.allCases {
             let station = try await openScene(scene)
-            let online = scene != .accountOffline
+            let online = scene != .accountOffline && scene != .codexOffline
             #expect(station.inputs.now == scene.now, "\(scene)")
             #expect(station.inputs.events.map { if case .live = $0.origin { true } else { false } } == online, "\(scene)")
             #expect(station.inputs.catalogCheckedAt == (online ? scene.now : nil), "\(scene)")

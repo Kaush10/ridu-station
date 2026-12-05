@@ -11,6 +11,9 @@ nonisolated public struct PublicServices: Sendable {
     public let bannersAPI: URL
     public let catalogURL: URL?
     public let fallbackRegion: ServerRegion
+    public let companionCacheDirectory: URL
+    public let wikiAPIURL: URL
+    let prepareCompanionCache: (@Sendable (URL) async -> Void)?
     /// Off in fixtures, so art slots show their drawn stand-ins and nothing loads from a CDN.
     public let remoteArt: Bool
     let loadGate: @Sendable () -> HoYoLABReadGate
@@ -28,7 +31,10 @@ nonisolated public struct PublicServices: Sendable {
          loadNotify: @escaping @Sendable () -> PublicNotifySettings = { PublicNotifySettings.load() },
          saveNotify: @escaping @Sendable (PublicNotifySettings) -> Void = { $0.save() },
          webPages: PublicWebPages = .hoyolab, cloudKit: CloudKitBackupAdapter.Capability = .current,
-         legacyFolders: [URL] = []) {
+         legacyFolders: [URL] = [],
+         companionCacheDirectory: URL? = nil,
+         wikiAPIURL: URL = PublicBannersFeedClient.apiURL,
+         prepareCompanionCache: (@Sendable (URL) async -> Void)? = nil) {
         self.storeFolder = storeFolder
         self.legacyFolders = legacyFolders
         self.vault = vault
@@ -38,6 +44,10 @@ nonisolated public struct PublicServices: Sendable {
         self.bannersAPI = bannersAPI
         self.catalogURL = catalogURL
         self.fallbackRegion = fallbackRegion
+        self.companionCacheDirectory = companionCacheDirectory
+            ?? storeFolder.appending(path: "CompanionCache", directoryHint: .isDirectory)
+        self.wikiAPIURL = wikiAPIURL
+        self.prepareCompanionCache = prepareCompanionCache
         self.loadGate = loadGate
         self.saveGate = saveGate
         self.remoteArt = remoteArt
@@ -69,7 +79,9 @@ nonisolated public struct PublicServices: Sendable {
                        saveGate: { SavedReadGate.save($0, to: preferences()) },
                        loadNotify: { PublicNotifySettings.load(from: preferences()) },
                        saveNotify: { $0.save(to: preferences()) },
-                       legacyFolders: location.widgetsCanRead ? StationPublicStore.legacyFolders : [])
+                       legacyFolders: location.widgetsCanRead ? StationPublicStore.legacyFolders : [],
+                       companionCacheDirectory: URL.cachesDirectory.appending(path: "StationCore", directoryHint: .isDirectory),
+                       wikiAPIURL: PublicBannersFeedClient.apiURL)
     }
 }
 

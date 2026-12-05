@@ -25,6 +25,7 @@ struct PublicSidebarFactsTests {
             "endgame shield Endgame · Assault 19 h !",
             "agents person.2 Agents · 36",
             "pulls sparkle Pulls · Pity 62",
+            "codex book.closed Codex",
         ])
     }
 

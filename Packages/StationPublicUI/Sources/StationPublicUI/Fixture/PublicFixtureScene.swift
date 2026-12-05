@@ -24,6 +24,9 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
     case endgameFirstCycle = "endgame-first-cycle"
     case endgameUnlinked = "endgame-unlinked"
     case endgameColdStart = "endgame-cold-start"
+    case endgameAdversity = "endgame-adversity"
+    case codex
+    case codexOffline = "codex-offline"
     case agents
     case agentsBangboos = "agents-bangboos"
     case agentsColdStart = "agents-cold-start"
@@ -70,6 +73,8 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
             PublicLink(root: .endgame, detent: .expanded)
         case .endgame, .endgameNewReset, .endgameTallying, .endgamePartial, .endgameUnlinked, .endgameColdStart:
             PublicLink(root: .endgame)
+        case .endgameAdversity, .codex, .codexOffline:
+            codexLink
         case .agents, .agentsBangboos, .agentsColdStart, .agentsEnkaOnly, .agentsHoYoLABUngraded, .agentsUnbuilt,
              .agentsPartial, .agentsEmptyStarred, .agentsDiffFirst, .agentsDiffRegression:
             agentsLink
@@ -147,6 +152,8 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
         case .endgameColdStart:
             setup.account = false
             setup.history = false
+        case .endgameAdversity, .codex, .codexOffline:
+            codexSetup(&setup)
         case .agents, .agentsBangboos, .agentsColdStart, .agentsEnkaOnly, .agentsHoYoLABUngraded, .agentsUnbuilt,
              .agentsPartial, .agentsEmptyStarred, .agentsDiffFirst, .agentsDiffRegression:
             agentsSetup(&setup)
@@ -202,6 +209,8 @@ public enum PublicFixture {
         var agents: AgentsSetup?
         var pulls: PullsSetup?
         var accountSheet: AccountSetup?
+        var codexOffline = false
+        var includeAdversity = false
     }
 
     /// A fixture scene's services. Pins the default time zone to the scene's server, so times read as Paper
@@ -220,8 +229,22 @@ public enum PublicFixture {
         if setup.account, setup.linked { try vault.save(jar) }
         let gate = setup.gate
         let (notifier, notify) = accountServices(setup)
+        let requestRouter: @Sendable (URLRequest) -> FixtureReply?
+        if setup.codexOffline {
+            requestRouter = { _ in .failure(.notConnectedToInternet) }
+        } else {
+            requestRouter = accountRouter(setup)
+        }
+        let prepareCache: (@Sendable (URL) async -> Void)?
+        if setup.codexOffline {
+            prepareCache = { @Sendable directory in
+                await seedOfflineCompanionCache(in: directory)
+            }
+        } else {
+            prepareCache = nil
+        }
         return PublicServices(storeFolder: folder, vault: vault,
-                              session: PublicFixtureProtocol.session(answering: accountRouter(setup)),
+                              session: PublicFixtureProtocol.session(answering: requestRouter),
                               now: { now },
                               eventsFeed: PublicEventsFeedClient.feedURL,
                               bannersAPI: PublicBannersFeedClient.apiURL,
@@ -231,7 +254,8 @@ public enum PublicFixture {
                               saveGate: { _ in },
                               remoteArt: false,
                               notifier: notifier, loadNotify: notify.load, saveNotify: notify.save,
-                              webPages: webPages, cloudKit: .noEntitlement)
+                              webPages: webPages, cloudKit: .noEntitlement,
+                              prepareCompanionCache: prepareCache)
     }
 
     static func at(day: Int, hour: Int, minute: Int, month: Int = 12) -> Date {
@@ -262,6 +286,24 @@ public enum PublicFixture {
             try record(read, on: &archive)
         }
         seedEndgame(setup.endgameHistory ?? .none, into: &archive)
+        if setup.includeAdversity {
+            let adversityRun = AssaultCycle.Run(
+                boss: "Clockwork Sentinel", stars: 3, score: 24_800,
+                buffs: [.init(name: "Heartcrusher", text: "Stun DMG +35%.", icon: nil)],
+                team: team(butcherTeam, penguinboo)
+            )
+            let openCycle = AssaultCycle(
+                id: 1023, opens: at(day: 21, hour: 4, minute: 0, month: 11), closes: at(day: 5, hour: 4, minute: 0),
+                stars: 6, score: 14_920,
+                runs: [
+                    run("Corrupted Overlord Pompey", 3, 7_240, pompeyTeam, paperboo),
+                    run("Dead End Butcher", 2, 4_860, butcherTeam, penguinboo),
+                    run("Typhon Destroyer", 1, 2_820, typhonTeam, 53002),
+                ],
+                topRankBasisPoints: 1_840, hasHard: true, hardChallenges: [adversityRun], hardRankPercent: 4.2
+            )
+            archive.endgame.recordAssaultRead([openCycle], for: role.uid, readAt: now)
+        }
         if let pulls = setup.pulls { seed(pulls, on: &archive, now: now) }
         try seedAccount(setup, on: &archive)
         return archive
@@ -366,6 +408,8 @@ public enum PublicFixture {
         var agents: AgentsSetup?
         var pulls: PullsSetup?
         var accountSheet: AccountSetup?
+        var codexOffline = false
+        var includeAdversity = false
     }
 
     nonisolated static func router(_ files: Files) -> @Sendable (URLRequest) -> FixtureReply? {
@@ -380,6 +424,10 @@ public enum PublicFixture {
                 if let agents = files.agents, let reply = agents.reply(to: path) { return reply }
                 let previous = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
                     .first { $0.name == "schedule_type" }?.value == HoYoLABPublicClient.Schedule.previous.rawValue
+                if files.includeAdversity, !previous, path.hasSuffix("/hadal_mem_detail_v2"),
+                   let data = assaultWithAdversityData() {
+                    return .data(data)
+                }
                 let records = [
                     "/note": files.note, "/index": "index.json", "/avatar/basic": files.roster,
                     "/buddy/info": "buddy-info.json", "/hadal_info_v2": previous ? files.shiyuPrevious : files.shiyu,
@@ -405,7 +453,7 @@ public enum PublicFixture {
             case "starrailassistant.top":
                 return .file(files.events)
             case "zenless-zone-zero.fandom.com":
-                return .file("banners.json")
+                return codexWikiReply(for: url) ?? .file("banners.json")
             case catalogURL.host():
                 return catalogData(generatedAt: files.catalogGeneratedAt).map(FixtureReply.data)
             default:
@@ -444,7 +492,8 @@ extension PublicFixture.Setup {
                             shiyuPrevious: endgame?.shiyuPrevious ?? "hadal-info-v2.json",
                             assault: endgame?.assault ?? assault, assaultPrevious: endgame?.assaultPrevious ?? assault,
                             events: events, catalogGeneratedAt: PublicCatalog.bundled.generatedAt.addingTimeInterval(1),
-                            agents: agents, pulls: pulls)
+                            agents: agents, pulls: pulls,
+                            codexOffline: codexOffline, includeAdversity: includeAdversity)
     }
 }
 

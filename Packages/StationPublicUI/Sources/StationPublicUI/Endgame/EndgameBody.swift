@@ -6,12 +6,16 @@ struct EndgameBody: View {
     let board: EndgameBoard
     let format: EndgameFormat
     let region: ServerRegion
+    var hasSelectableBuffs = false
     let present: (PublicSheetRoute) -> Void
+    var presentCodex: (CodexSheetRoute) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 30) {
             EndgameShiyuSection(panel: board.shiyu, now: board.now, format: format)
-            EndgameAssaultSection(panel: board.assault, now: board.now, format: format, present: present)
+            EndgameAssaultSection(panel: board.assault, now: board.now, format: format,
+                                  hasSelectableBuffs: hasSelectableBuffs, present: present,
+                                  presentCodex: presentCodex)
             if board.isLinked {
                 if !board.season.rows.isEmpty {
                     EndgameUsageRow { present(.teams(nil)) }
@@ -324,13 +328,31 @@ private struct EndgameAssaultSection: View {
     let panel: EndgameBoard.AssaultPanel
     let now: Date
     let format: EndgameFormat
+    let hasSelectableBuffs: Bool
     let present: (PublicSheetRoute) -> Void
+    let presentCodex: (CodexSheetRoute) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 EndgameSectionHeader("Deadly Assault") { header }
-                summary.publicText(EndgameStyle.sectionMeta.colored(PublicColor.detail)).padding(.horizontal, 4)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    summary.publicText(EndgameStyle.sectionMeta.colored(PublicColor.detail))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Spacer(minLength: 4)
+                    if hasSelectableBuffs {
+                        Button {
+                            presentCodex(.stageBuffs(cycleId: nil))
+                        } label: {
+                            Text("Cycle buffs ›")
+                                .publicText(EndgameStyle.sectionMeta, color: PublicColor.figureDim)
+                                .fixedSize()
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 4)
             }
             switch panel {
             case .live(let live):
@@ -338,16 +360,20 @@ private struct EndgameAssaultSection: View {
                     EndgameToBeat(mark: last.mark, score: score, best: live.best) { EndgameStarMarker(stars: stars) }
                 }
                 ForEach(live.bosses) { boss in
-                    EndgameBossCardView(boss: boss, format: format, isLinked: true) {
-                        present(.cycle(EndgameCycleRef(.assault, live.cycle.id)))
-                    }
+                    EndgameBossCardView(boss: boss, format: format, isLinked: true,
+                                        openFits: { present(.cycle(EndgameCycleRef(.assault, live.cycle.id))) },
+                                        openDossier: { presentCodex(.bossDossier(bossName: boss.name, tab: .thisCycle)) },
+                                        openBuffs: { presentCodex(.stageBuffs(cycleId: nil)) })
                 }
             case .tallying(let tally):
                 EndgameTallyCard(tally: tally, format: format)
                 if let next = tally.next { EndgameNextAssault(next: next, now: now, format: format) }
             case .unlinked(_, _, let bosses):
                 ForEach(bosses) { boss in
-                    EndgameBossCardView(boss: boss, format: format, isLinked: false) {}
+                    EndgameBossCardView(boss: boss, format: format, isLinked: false,
+                                        openFits: {},
+                                        openDossier: { presentCodex(.bossDossier(bossName: boss.name, tab: .thisCycle)) },
+                                        openBuffs: { presentCodex(.stageBuffs(cycleId: nil)) })
                 }
             case .unknown:
                 EndgameNotRead()
@@ -402,6 +428,8 @@ struct EndgameBossCardView: View {
     let format: EndgameFormat
     let isLinked: Bool
     let openFits: () -> Void
+    var openDossier: () -> Void = {}
+    var openBuffs: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -411,9 +439,15 @@ struct EndgameBossCardView: View {
                     .frame(width: 100, height: 116)
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 7) {
-                        Text(boss.name).publicText(EndgameStyle.rowTitle).lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                        EndgameBossTags(boss: boss)
+                        HStack(alignment: .top, spacing: 6) {
+                            Text(boss.name).publicText(EndgameStyle.rowTitle).lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if boss.isAdversity {
+                                CodexAdversityBadge()
+                            }
+                        }
+                        EndgameBossTags(boss: boss, openBuffs: openBuffs)
                     }
                     Spacer(minLength: 8)
                     outcome
@@ -428,6 +462,9 @@ struct EndgameBossCardView: View {
         }
         .padding(14)
         .publicSurface(.slab())
+        .contentShape(.rect(cornerRadius: PublicRadius.slab))
+        .onTapGesture(perform: openDossier)
+        .accessibilityAction(named: "Open Boss Dossier", openDossier)
         .animation(PublicMotion.unlessReduced(PublicMotion.number, reduceMotion), value: boss.run?.score)
     }
 
@@ -443,19 +480,22 @@ struct EndgameBossCardView: View {
                     EndgameDeltaStack(delta: delta, format: format).padding(.bottom, 3)
                 }
             }
-        } else if isLinked {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Not attempted").publicText(EndgameStyle.notAttempted)
-                Spacer(minLength: 8)
-                if let fits = boss.fits, fits > 0 {
-                    Button(action: openFits) {
-                        Text("\(fits) \(fits == 1 ? "team fits" : "teams fit") \u{203A}").publicText(EndgameStyle.detail)
-                            .frame(minHeight: PublicMetric.tap)
-                            .contentShape(.rect)
+        } else {
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    if isLinked {
+                        Text("Not attempted").publicText(EndgameStyle.notAttempted)
                     }
-                    .buttonStyle(.plain)
-                    .padding(.vertical, -14)
+                    if isLinked, let fits = boss.fits, fits > 0 {
+                        Button(action: openFits) {
+                            Text("\(fits) \(fits == 1 ? "team fits" : "teams fit") \u{203A}").publicText(EndgameStyle.detail)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
+                Spacer(minLength: 8)
+                MetalKey("Scout", compact: true, action: openDossier)
+                    .accessibilityIdentifier("endgame.scout.\(boss.shortName)")
             }
         }
     }
@@ -474,19 +514,36 @@ struct EndgameBossArt: View {
 
 private struct EndgameBossTags: View {
     let boss: EndgameBossCard
+    let openBuffs: () -> Void
 
     var body: some View {
         EndgameFlow(spacing: 6) {
-            ForEach(boss.weaknesses, id: \.self) { weakness in
-                EndgameTag("Weak · \(weakness.rawValue)") { EndgameAttributeGlyph(attribute: weakness) }
-            }
-            ForEach(boss.buffs, id: \.name) { buff in
-                EndgameTag(buff.name) {
-                    ZStack {
-                        Circle().fill(Color(rgba: 0xFFFFFF1A))
-                        PublicRemoteImage(buff.icon, fit: true)
+            if boss.showsAllResZero {
+                CodexAllResZeroPill()
+            } else {
+                ForEach(boss.weaknesses, id: \.self) { weakness in
+                    CodexAttributePill(attribute: weakness, role: .weak)
+                }
+                if boss.run == nil {
+                    ForEach(boss.resistances, id: \.self) { resistance in
+                        CodexAttributePill(attribute: resistance, role: .resist)
                     }
                 }
+            }
+            if boss.run == nil, let duration = boss.stunDuration {
+                let mult = boss.stunMultiplier.map { " · \(CodexFormat.stunMultiplier($0))" } ?? ""
+                CodexBadgeChip(label: "Stun \(CodexFormat.stunDuration(duration))\(mult)")
+            }
+            ForEach(boss.buffs, id: \.name) { buff in
+                Button(action: openBuffs) {
+                    EndgameTag(buff.name) {
+                        ZStack {
+                            Circle().fill(Color(rgba: 0xFFFFFF1A))
+                            PublicRemoteImage(buff.icon, fit: true)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
             }
         }
     }

@@ -1,12 +1,23 @@
 import CoreGraphics
 import Foundation
 import StationCore
+import StationPublicUI
 import Testing
 import UIKit
 @testable import RiduStation
 
 @MainActor
 struct SidebarTests {
+    @Test func sidebarIncludesAllSixRootsInLockedOrderWithNoFactOnCodex() {
+        let roots = PublicRoot.allCases
+        #expect(roots.count == 6)
+        #expect(roots.map(\.rawValue) == ["today", "events", "endgame", "agents", "pulls", "codex"])
+        #expect(roots.map(\.title) == ["Today", "Events", "Endgame", "Agents", "Pulls", "Codex"])
+        #expect(PublicRoot.codex.symbol == "book.closed")
+        let inputs = PublicInputs(now: Date(timeIntervalSince1970: 0))
+        #expect(PublicRoot.codex.sidebarFact(inputs) == nil)
+    }
+
     @Test(arguments: [(375.0, 278.0), (393.0, 291.0), (402.0, 298.0), (440.0, 304.0), (768.0, 304.0)])
     func compactWidth(screen: CGFloat, width: CGFloat) {
         #expect(SidebarMotion.width(for: screen) == width)
