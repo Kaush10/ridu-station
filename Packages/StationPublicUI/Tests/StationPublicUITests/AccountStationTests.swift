@@ -1,5 +1,6 @@
 import Foundation
 import StationCore
+import Synchronization
 import Testing
 @testable import StationPublicUI
 
@@ -226,9 +227,145 @@ struct AccountStationTests {
         let page = try #require(station.verifyPage())
         #expect(page.host == "account.stationpublic.invalid")
 
+        station.mergeVerifyCookies("cookie_token_v2=refreshed-ct; account_mid_v2=fixture-mid; e_nap_token=verify-nap")
+        let updated = try #require(try station.services.vault.load(fixtureAccount))
+        #expect(updated.headerValue.contains("cookie_token_v2=refreshed-ct"))
+        #expect(updated.headerValue.contains("e_nap_token=verify-nap"))
+
         await station.retryReads()
         #expect(station.inputs.gate == .open)
         #expect(AccountBoard(station.inputs).hoyolab?.status.detail == "Signed in · read 9:41 AM")
+    }
+
+    @Test func signInHoldsPartialCookiesUntilRedeemTokenArrivesOnLoginHost() async throws {
+        let station = try await openScene(.accountSignIn)
+        let attempt = station.openSignIn()
+        station.advanceSignIn(.pageLoaded(attempt))
+        let loginURL = URL(string: "https://account.hoyolab.com/login-platform/index.html")!
+
+        station.signInCookies("ltoken_v2=fixture-ltoken; ltuid_v2=200000042", attempt: attempt, pageURL: loginURL)
+        #expect(station.signIn == .waiting(attempt))
+
+        station.signInCookies(
+            "ltoken_v2=fixture-ltoken; ltuid_v2=200000042; cookie_token_v2=fixture-ct; account_mid_v2=fixture-mid",
+            attempt: attempt, pageURL: loginURL
+        )
+        try await settle(station) { station.signIn == .signedIn(fixtureRole) }
+        let saved = try #require(try station.services.vault.load(fixtureAccount))
+        #expect(saved.canRedeemCodes)
+    }
+
+    @Test func signInCommitsPartialJarAfterNavigatingToChronicleAndDebounce() async throws {
+        let base = try PublicFixture.services(for: .accountSignIn)
+        let services = PublicServices(storeFolder: base.storeFolder, vault: base.vault, session: base.session,
+                                      now: base.now, eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI,
+                                      catalogURL: base.catalogURL, fallbackRegion: base.fallbackRegion,
+                                      loadGate: base.loadGate, saveGate: base.saveGate, remoteArt: false,
+                                      notifier: base.notifier, loadNotify: base.loadNotify, saveNotify: base.saveNotify,
+                                      webPages: base.webPages, cloudKit: .noEntitlement,
+                                      signInCookieDebounce: .milliseconds(40))
+        let station = PublicStation(services: services)
+        await station.start()
+
+        let attempt = station.openSignIn()
+        station.advanceSignIn(.pageLoaded(attempt))
+        let loginURL = URL(string: "https://account.hoyolab.com/login-platform/index.html")!
+        let chronicleURL = URL(string: "https://act.hoyolab.com/app/zzz-game-record/m.html")!
+
+        station.signInCookies("ltoken_v2=fixture-ltoken; ltuid_v2=200000042", attempt: attempt, pageURL: loginURL)
+        #expect(station.signIn == .waiting(attempt))
+
+        station.signInNavigated(to: chronicleURL, attempt: attempt)
+        #expect(station.signIn == .waiting(attempt))
+
+        try await settle(station) { station.signIn == .signedIn(fixtureRole) }
+        #expect(try station.services.vault.load(fixtureAccount) != nil)
+    }
+
+    @Test func signInRoleCaptchaRecoversViaVerifyPageAndMergedCookies() async throws {
+        let base = try PublicFixture.services(for: .accountSignIn)
+        let fixture = PublicFixture.accountRouter(PublicFixtureScene.accountSignIn.setup)
+        let captcha = Mutex(true)
+        let session = PublicFixtureProtocol.session { request in
+            if request.url?.host() == "api-account-os.hoyolab.com", captcha.withLock({ $0 }) {
+                return .data(Data(#"{"retcode":1034,"message":"captcha"}"#.utf8))
+            }
+            return fixture(request)
+        }
+        defer { session.invalidateAndCancel() }
+        let services = PublicServices(storeFolder: base.storeFolder, vault: base.vault, session: session,
+                                      now: base.now, eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI,
+                                      catalogURL: base.catalogURL, fallbackRegion: base.fallbackRegion,
+                                      loadGate: base.loadGate, saveGate: base.saveGate, remoteArt: false,
+                                      notifier: base.notifier, loadNotify: base.loadNotify, saveNotify: base.saveNotify,
+                                      webPages: base.webPages, cloudKit: .noEntitlement)
+        let station = PublicStation(services: services)
+        await station.start()
+
+        let attempt = station.openSignIn()
+        station.advanceSignIn(.pageLoaded(attempt))
+        station.signInCookies(
+            "ltoken_v2=fixture-ltoken; ltuid_v2=200000042; cookie_token_v2=fixture-ct; account_mid_v2=fixture-mid",
+            attempt: attempt
+        )
+        try await settle(station) { station.signIn == .failed(.roles(.captchaRequired(retcode: 1034))) }
+        #expect(station.signInVerifyPage() != nil)
+
+        captcha.withLock { $0 = false }
+        station.mergeSignInVerifyCookies("e_nap_token=post-captcha")
+        station.retrySignInAfterVerify()
+        try await settle(station) {
+            station.signIn == .signedIn(fixtureRole)
+                && station.inputs.today != nil
+                && !station.inputs.isReading
+                && station.inputs.banners != nil
+                && !station.inputs.companion.isLoadingCycle
+        }
+        let saved = try #require(try station.services.vault.load(fixtureAccount))
+        #expect(saved.headerValue.contains("e_nap_token=post-captcha"))
+    }
+
+    @Test func guestServerRegionPersistsAndUpdatesInputs() async throws {
+        let base = try PublicFixture.services(for: .accountColdStart)
+        let saved = FixtureRegionStore()
+        let services = PublicServices(storeFolder: base.storeFolder, vault: base.vault, session: base.session,
+                                      now: base.now, eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI,
+                                      catalogURL: base.catalogURL, fallbackRegion: .america,
+                                      loadGate: base.loadGate, saveGate: base.saveGate, remoteArt: false,
+                                      notifier: base.notifier, loadNotify: base.loadNotify, saveNotify: base.saveNotify,
+                                      webPages: base.webPages, cloudKit: .noEntitlement,
+                                      saveFallbackRegion: saved.save)
+        let station = PublicStation(services: services)
+        await station.start()
+        #expect(station.inputs.region == .america)
+
+        await station.setFallbackRegion(.europe)
+        #expect(station.inputs.region == .europe)
+        #expect(saved.latest() == .europe)
+    }
+
+    @Test func foregroundSystemPermissionRefreshTracksLiveActivitiesAndNotifications() async throws {
+        let base = try PublicFixture.services(for: .account)
+        let allowed = FixtureBoolFlag(false)
+        let notifier = FixtureMutableNotifier(permission: .denied)
+        let services = PublicServices(storeFolder: base.storeFolder, vault: base.vault, session: base.session,
+                                      now: base.now, eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI,
+                                      catalogURL: base.catalogURL, fallbackRegion: base.fallbackRegion,
+                                      loadGate: base.loadGate, saveGate: base.saveGate, remoteArt: false,
+                                      notifier: notifier, loadNotify: base.loadNotify, saveNotify: base.saveNotify,
+                                      webPages: base.webPages, cloudKit: .noEntitlement,
+                                      liveActivitiesAllowed: allowed.get)
+        let station = PublicStation(services: services)
+        await station.start()
+        await station.refreshSystemPermissions()
+        #expect(station.inputs.notifyPermission == .denied)
+        #expect(!station.liveActivitySystemAllowed)
+
+        notifier.set(.allowed)
+        allowed.set(true)
+        await station.refreshSystemPermissions()
+        #expect(station.inputs.notifyPermission == .allowed)
+        #expect(station.liveActivitySystemAllowed)
     }
 
     @Test func theLiveSignInPageAsksHoYoLABForTheChronicleSession() throws {
@@ -260,4 +397,26 @@ struct AccountStationTests {
 
 private enum PublicSignInPageError: Error {
     case notRemote
+}
+
+nonisolated private final class FixtureRegionStore: Sendable {
+    private let value = Mutex<ServerRegion?>(nil)
+    func save(_ region: ServerRegion) { value.withLock { $0 = region } }
+    func latest() -> ServerRegion? { value.withLock { $0 } }
+}
+
+nonisolated private final class FixtureBoolFlag: Sendable {
+    private let value: Mutex<Bool>
+    init(_ initial: Bool) { value = Mutex(initial) }
+    func get() -> Bool { value.withLock { $0 } }
+    func set(_ next: Bool) { value.withLock { $0 = next } }
+}
+
+nonisolated private final class FixtureMutableNotifier: PublicNotifier {
+    private let value: Mutex<PublicNotifyPermission>
+    init(permission: PublicNotifyPermission) { value = Mutex(permission) }
+    func set(_ next: PublicNotifyPermission) { value.withLock { $0 = next } }
+    func permission() async -> PublicNotifyPermission { value.withLock { $0 } }
+    func requestPermission() async -> PublicNotifyPermission { value.withLock { $0 } }
+    func replace(with requests: [PublicNotification]) async {}
 }

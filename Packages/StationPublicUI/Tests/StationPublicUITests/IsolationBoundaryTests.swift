@@ -8,7 +8,7 @@ struct IsolationBoundaryTests {
     static let wordmarks = BrushWordmark.Name.allCases.map(\.rawValue)
     static let boundary = PublicBoundary(
         allowedImports: ["StationCore", "StationDesignKit", "SwiftUI", "UIKit", "Foundation", "Observation", "CoreGraphics",
-                         "CoreImage", "Synchronization", "WebKit", "UniformTypeIdentifiers", "UserNotifications"],
+                         "CoreImage", "Synchronization", "WebKit", "UniformTypeIdentifiers", "UserNotifications", "ActivityKit"],
         allowedMedia: Set(wordmarks.map { "StationPublicUI/Bundled/Wordmarks/\($0).png" }))
     static let repository = packageRoot.deletingLastPathComponent().deletingLastPathComponent()
     static let widgetsPackage = repository.appending(path: "Packages/StationPublicWidgets")

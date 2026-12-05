@@ -1,3 +1,6 @@
+#if os(iOS)
+import ActivityKit
+#endif
 import Foundation
 import StationCore
 
@@ -11,6 +14,7 @@ nonisolated public struct PublicServices: Sendable {
     public let bannersAPI: URL
     public let catalogURL: URL?
     public let fallbackRegion: ServerRegion
+    let saveFallbackRegion: @Sendable (ServerRegion) -> Void
     public let companionCacheDirectory: URL
     public let wikiAPIURL: URL
     let prepareCompanionCache: (@Sendable (URL) async -> Void)?
@@ -21,6 +25,8 @@ nonisolated public struct PublicServices: Sendable {
     let notifier: any PublicNotifier
     let loadNotify: @Sendable () -> PublicNotifySettings
     let saveNotify: @Sendable (PublicNotifySettings) -> Void
+    let liveActivitiesAllowed: @Sendable () -> Bool
+    let signInCookieDebounce: Duration
     let webPages: PublicWebPages
     let cloudKit: CloudKitBackupAdapter.Capability
 
@@ -34,7 +40,10 @@ nonisolated public struct PublicServices: Sendable {
          legacyFolders: [URL] = [],
          companionCacheDirectory: URL? = nil,
          wikiAPIURL: URL = PublicBannersFeedClient.apiURL,
-         prepareCompanionCache: (@Sendable (URL) async -> Void)? = nil) {
+         prepareCompanionCache: (@Sendable (URL) async -> Void)? = nil,
+         saveFallbackRegion: @escaping @Sendable (ServerRegion) -> Void = { _ in },
+         liveActivitiesAllowed: @escaping @Sendable () -> Bool = { true },
+         signInCookieDebounce: Duration = .milliseconds(800)) {
         self.storeFolder = storeFolder
         self.legacyFolders = legacyFolders
         self.vault = vault
@@ -44,6 +53,7 @@ nonisolated public struct PublicServices: Sendable {
         self.bannersAPI = bannersAPI
         self.catalogURL = catalogURL
         self.fallbackRegion = fallbackRegion
+        self.saveFallbackRegion = saveFallbackRegion
         self.companionCacheDirectory = companionCacheDirectory
             ?? storeFolder.appending(path: "CompanionCache", directoryHint: .isDirectory)
         self.wikiAPIURL = wikiAPIURL
@@ -54,6 +64,8 @@ nonisolated public struct PublicServices: Sendable {
         self.notifier = notifier
         self.loadNotify = loadNotify
         self.saveNotify = saveNotify
+        self.liveActivitiesAllowed = liveActivitiesAllowed
+        self.signInCookieDebounce = signInCookieDebounce
         self.webPages = webPages
         self.cloudKit = cloudKit
     }
@@ -65,7 +77,8 @@ nonisolated public struct PublicServices: Sendable {
             group.flatMap(UserDefaults.init(suiteName:)) ?? .standard
         }
         if let group, let shared = UserDefaults(suiteName: group) {
-            StationPublicStore.migratePreferences([SavedReadGate.key, PublicNotifySettings.key], from: .standard, to: shared)
+            StationPublicStore.migratePreferences([SavedReadGate.key, PublicNotifySettings.key, SavedFallbackRegion.key],
+                                                  from: .standard, to: shared)
         }
         return PublicServices(storeFolder: location.folder,
                        vault: PublicKeychainVault(storage: KeychainSecretStorage()),
@@ -74,14 +87,24 @@ nonisolated public struct PublicServices: Sendable {
                        eventsFeed: PublicEventsFeedClient.feedURL,
                        bannersAPI: PublicBannersFeedClient.apiURL,
                        catalogURL: nil,
-                       fallbackRegion: .nearest(to: .current),
+                       fallbackRegion: SavedFallbackRegion.load(from: preferences()) ?? .nearest(to: .current),
                        loadGate: { SavedReadGate.load(from: preferences()) },
                        saveGate: { SavedReadGate.save($0, to: preferences()) },
                        loadNotify: { PublicNotifySettings.load(from: preferences()) },
                        saveNotify: { $0.save(to: preferences()) },
                        legacyFolders: location.widgetsCanRead ? StationPublicStore.legacyFolders : [],
                        companionCacheDirectory: URL.cachesDirectory.appending(path: "StationCore", directoryHint: .isDirectory),
-                       wikiAPIURL: PublicBannersFeedClient.apiURL)
+                       wikiAPIURL: PublicBannersFeedClient.apiURL,
+                       saveFallbackRegion: { SavedFallbackRegion.save($0, to: preferences()) },
+                       liveActivitiesAllowed: { Self.systemLiveActivitiesAllowed })
+    }
+
+    private static var systemLiveActivitiesAllowed: Bool {
+        #if os(iOS)
+        ActivityAuthorizationInfo().areActivitiesEnabled
+        #else
+        true
+        #endif
     }
 }
 
@@ -89,6 +112,18 @@ nonisolated extension ServerRegion {
     static func nearest(to zone: TimeZone) -> ServerRegion {
         let offset = zone.secondsFromGMT()
         return allCases.min { abs($0.utcOffsetSeconds - offset) < abs($1.utcOffsetSeconds - offset) } ?? .america
+    }
+}
+
+nonisolated enum SavedFallbackRegion {
+    static let key = "StationPublic.fallbackRegion"
+
+    static func load(from defaults: UserDefaults) -> ServerRegion? {
+        defaults.string(forKey: key).flatMap(ServerRegion.init(rawValue:))
+    }
+
+    static func save(_ region: ServerRegion, to defaults: UserDefaults) {
+        defaults.set(region.rawValue, forKey: key)
     }
 }
 

@@ -25,10 +25,41 @@ struct AccountFlowTests {
     @Test func severalRolesWaitForYourChoice() {
         let choosing = reading(first).on(.rolesRead(first, [fixtureRole, asiaRole]))
         #expect(choosing == .choosing(first, jar, roles: [fixtureRole, asiaRole]))
+        #expect(!choosing.canReload && !choosing.canCheck)
 
         let stranger = GameRole(uid: GameUID(rawValue: "1500000001")!, region: .europe, nickname: "Other", level: 1)
         #expect(choosing.on(.youChoose(stranger)) == choosing)
         #expect(choosing.on(.youChoose(asiaRole)) == .saving(first, jar, roles: [fixtureRole, asiaRole], chosen: asiaRole))
+
+        let cancelled = choosing.on(.youCancelChoosing)
+        #expect(cancelled == .waiting(first))
+        #expect(cancelled.canReload && cancelled.canCheck)
+    }
+
+    @Test func cookieGateWaitsForRedeemTokenOrChronicleDebounce() throws {
+        var gate = PublicSignInCookieGate()
+        gate.reset(attempt: first)
+
+        let partial = try #require(HoYoLABCookieJar(cookieHeader: "ltoken_v2=tok; ltuid_v2=200000042"))
+        let full = try #require(HoYoLABCookieJar(
+            cookieHeader: "ltoken_v2=tok; ltuid_v2=200000042; cookie_token_v2=ct; account_mid_v2=mid"
+        ))
+        let loginURL = URL(string: "https://account.hoyolab.com/login-platform/index.html")!
+        let chronicleURL = URL(string: "https://act.hoyolab.com/app/zzz-game-record/m.html")!
+
+        #expect(gate.receive(partial, attempt: first, pageURL: loginURL) == .wait)
+        #expect(gate.navigated(to: chronicleURL, attempt: first) == .scheduleDebounce(first))
+        #expect(gate.receive(full, attempt: first, pageURL: chronicleURL) == .commit(first, full))
+        #expect(gate.debounceFired(attempt: first) == .wait)
+
+        gate.reset(attempt: reload)
+        #expect(gate.receive(partial, attempt: reload, pageURL: loginURL) == .wait)
+        #expect(gate.navigated(to: chronicleURL, attempt: reload) == .scheduleDebounce(reload))
+        #expect(gate.debounceFired(attempt: reload) == .commit(reload, partial))
+
+        gate.reset(attempt: first)
+        #expect(gate.receive(partial, attempt: first, pageURL: loginURL) == .wait)
+        #expect(gate.manualCheck(partial, attempt: first) == .commit(first, partial))
     }
 
     @Test func answersForAPageYouReloadedNeverLand() {
@@ -91,8 +122,13 @@ struct AccountFlowTests {
     @Test func aUIDNeedsAServerPrefix() {
         #expect(PublicUIDLookup.uid(from: " 1300 0021 86 ") == GameUID(rawValue: "1300002186"))
         #expect(PublicUIDLookup.uid(from: "1200000042") == nil)
+        #expect(PublicUIDLookup.uid(from: "10000042") == nil)
+        #expect(PublicUIDLookup.uid(from: "13000042") == nil)
         #expect(PublicUIDLookup.uid(from: "13000") == nil)
         #expect(PublicUIDLookup.uid(from: "13000O2186") == nil)
+        #expect(PublicUIDLookup.errorMessage(for: "10000042") == "Global servers only (America, Europe, Asia, TW/HK/MO)")
+        #expect(PublicUIDLookup.errorMessage(for: "1900000042") == "Global servers only (America, Europe, Asia, TW/HK/MO)")
+        #expect(PublicUIDLookup.errorMessage(for: "1000000042") == nil)
     }
 
     @Test func aLookupForAUIDYouEditedAwayNeverLands() throws {

@@ -20,6 +20,7 @@ struct AccountContent: View {
             sources
             archive
             notify
+            AccountAboutSection(compliance: board.compliance)
             if board.canSignOut { signOut }
         }
         .accountBackupTransfer(exporting: $exporting, importing: $importing, isFrontmost: open == nil)
@@ -30,6 +31,7 @@ struct AccountContent: View {
         AccountSection(title: "Sources")
         AccountList {
             if let source = board.hoyolab { AccountSourceRow(source: source, open: $open) }
+            if board.isChroniclePrivate { AccountChroniclePrivateHelp(open: $open) }
             if let source = board.enka { AccountSourceRow(source: source, open: $open) }
             if let proxies = board.proxies { AccountProxyRow(proxies: proxies, open: $open) }
         }
@@ -77,7 +79,7 @@ struct AccountContent: View {
         }
         .tint(PublicColor.actionGreen)
         if let note = board.notifyNote {
-            Text(note).publicText(AccountRow<EmptyView>.detail).padding(EdgeInsets(top: 8, leading: 4, bottom: 0, trailing: 4))
+            AccountSettingsNote(note: note, showsSettingsLink: board.showsOpenSettingsLink)
         }
     }
 

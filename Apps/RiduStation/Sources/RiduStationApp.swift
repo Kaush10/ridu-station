@@ -41,7 +41,12 @@ struct RiduStationApp: App {
             .preferredColorScheme(.dark)
             .task { await Task { await station.start() }.value }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { Task { await station.resumed() } }
+                if phase == .active {
+                    Task {
+                        await station.resumed()
+                        await station.refreshSystemPermissions()
+                    }
+                }
             }
             .onOpenURL { url in
                 guard let link = PublicLink(url: url) else { return }

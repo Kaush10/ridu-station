@@ -77,19 +77,49 @@ public struct AccountBoard: Hashable, Sendable {
         public var id: Notify { kind }
     }
 
+    public struct Compliance: Hashable, Sendable {
+        public let disclaimer: String
+        public let licenseTitle: String
+        public let licenseDetail: String
+        public let sourceURL: URL
+        public let privacyTitle: String
+        public let privacyDetail: String
+        public let privacyURL: URL
+
+        public static let riduStation = Compliance(
+            disclaimer: "Ridu Station is an unofficial fan-made companion for Zenless Zone Zero. Not affiliated with, "
+                + "endorsed by, or connected to HoYoverse or COGNOSPHERE. Game names and trademarks belong to their respective owners.",
+            licenseTitle: "Open-source (GPLv3)",
+            licenseDetail: "Kaush10/ridu-station · GNU General Public License v3.0",
+            sourceURL: URL(string: "https://github.com/Kaush10/ridu-station")!,
+            privacyTitle: "Privacy",
+            privacyDetail: "No analytics or tracking. HoYoLAB sessions stay in your device Keychain and are never exported in backups.",
+            privacyURL: URL(string: "https://github.com/Kaush10/ridu-station/blob/main/README.md")!
+        )
+    }
+
     public let coldStart: Bool
     public let isOffline: Bool
+    public let region: ServerRegion
+    public let canChooseServerRegion: Bool
+    public let canImportBackup: Bool
     public let header: Header?
     public let wells: [Figure]
     public let hoyolab: Source?
+    public let isChroniclePrivate: Bool
     public let enka: Source?
     public let proxies: Proxies?
     public let archive: Holdings
     public let backup: Status
     public let notify: [NotifyRow]
+    public let doubleDropsNotify: NotifyRow
+    public let alertsSystemDisabled: Bool
+    public let liveActivitySystemAllowed: Bool
     public let notifyNote: String?
+    public var showsOpenSettingsLink: Bool { alertsSystemDisabled || !liveActivitySystemAllowed }
     public let canSignOut: Bool
     public let backupSheet: BackupSheet
+    public let compliance: Compliance
 
     public struct BackupSheet: Hashable, Sendable {
         public let place: String
@@ -122,10 +152,13 @@ public struct AccountBoard: Hashable, Sendable {
         }
     }
 
-    public init(_ inputs: PublicInputs) {
+    public init(_ inputs: PublicInputs, liveActivitySystemAllowed: Bool = true) {
         let format = AccountFormat(now: inputs.now)
         coldStart = inputs.account == .none
         isOffline = inputs.isOffline
+        region = inputs.region
+        canChooseServerRegion = inputs.account == .none
+        canImportBackup = true
         let role = inputs.account.role
         header = role.map {
             Header(title: "Inter-Knot Lv \($0.level)", uidLine: EventsFormat.uidLine($0.uid, region: $0.region),
@@ -138,15 +171,36 @@ public struct AccountBoard: Hashable, Sendable {
              Figure(value: TodayFormat.number($0.achievements), label: "Awards")]
         } ?? []
         hoyolab = role.map { _ in Self.hoyolab(inputs, format: format) }
+        if case .hoyolab = inputs.account, case .paused(.chroniclePrivate, _) = inputs.gate {
+            isChroniclePrivate = true
+        } else {
+            isChroniclePrivate = false
+        }
         enka = role.map { _ in Self.enka(inputs, format: format) }
         proxies = role.map { Self.proxies(inputs.archive.profiles, selected: $0.uid) }
         archive = Self.archive(inputs)
         backup = Self.backup(inputs.backup.lastExport, format: format)
-        notify = Self.notify(inputs, format: format)
-        notifyNote = inputs.notifyPermission == .denied ? "Alerts are off for this app in iOS Settings." : nil
+        let rows = Self.notify(inputs, format: format, liveActivitySystemAllowed: liveActivitySystemAllowed)
+        notify = rows
+        doubleDropsNotify = rows.first { $0.kind == .doubleDrops }
+            ?? NotifyRow(kind: .doubleDrops, title: "Double drops", detail: "When a 2× window opens",
+                         isOn: inputs.notify.doubleDrops, isEnabled: inputs.notifyPermission != .denied)
+        alertsSystemDisabled = inputs.notifyPermission == .denied
+        self.liveActivitySystemAllowed = liveActivitySystemAllowed
+        switch (alertsSystemDisabled, liveActivitySystemAllowed) {
+        case (true, false):
+            notifyNote = "Notifications and Live Activities are off for this app in iOS Settings."
+        case (true, true):
+            notifyNote = "Alerts are off for this app in iOS Settings."
+        case (false, false):
+            notifyNote = "Live Activities are off for this app in iOS Settings."
+        case (false, true):
+            notifyNote = nil
+        }
         canSignOut = inputs.account.isLinked
         backupSheet = Self.backupSheet(inputs, format: format,
                                        contents: archive.figures + [Self.pullPlanner(inputs)].compactMap(\.self))
+        compliance = .riduStation
     }
 
     static func hoyolab(_ inputs: PublicInputs, format: AccountFormat) -> Source {
@@ -261,7 +315,7 @@ public struct AccountBoard: Hashable, Sendable {
         return Status(lamp: .green, detail: "\(AccountFormat.place(record.place)) · \(format.when(record.at))")
     }
 
-    static func notify(_ inputs: PublicInputs, format: AccountFormat) -> [NotifyRow] {
+    static func notify(_ inputs: PublicInputs, format: AccountFormat, liveActivitySystemAllowed: Bool = true) -> [NotifyRow] {
         let settings = inputs.notify
         let alerts = inputs.notifyPermission != .denied
         let battery: String
@@ -282,8 +336,10 @@ public struct AccountBoard: Hashable, Sendable {
                       isOn: settings.endgameClosing, isEnabled: alerts),
             NotifyRow(kind: .doubleDrops, title: "Double drops", detail: "When a 2× window opens" + drops,
                       isOn: settings.doubleDrops, isEnabled: alerts),
-            NotifyRow(kind: .liveActivity, title: "Live Activity", detail: "Battery and endgame clocks on the Lock Screen",
-                      isOn: settings.liveActivity, isEnabled: true),
+            NotifyRow(kind: .liveActivity, title: "Live Activity",
+                      detail: liveActivitySystemAllowed ? "Battery and endgame clocks on the Lock Screen"
+                                                        : "Off for this app in iOS Settings",
+                      isOn: settings.liveActivity, isEnabled: liveActivitySystemAllowed),
         ]
     }
 }

@@ -125,6 +125,50 @@ struct AccountBoardTests {
         let board = AccountBoard(inputs)
         #expect(board.notify.map(\.isEnabled) == [false, false, false, true])
         #expect(board.notifyNote == "Alerts are off for this app in iOS Settings.")
+        #expect(board.showsOpenSettingsLink)
+    }
+
+    @Test func disallowedLiveActivitiesDisableOnlyTheLiveActivityToggle() {
+        var inputs = PublicInputs(now: america(12, 4, 9, 41))
+        inputs.notifyPermission = .allowed
+        inputs.notify = PublicNotifySettings(batteryBeforeCap: true, liveActivity: true)
+
+        let board = AccountBoard(inputs, liveActivitySystemAllowed: false)
+        #expect(board.notify.map(\.isEnabled) == [true, true, true, false])
+        #expect(!board.liveActivitySystemAllowed)
+        #expect(board.notifyNote == "Live Activities are off for this app in iOS Settings.")
+        #expect(board.showsOpenSettingsLink)
+
+        inputs.notifyPermission = .denied
+        let bothOff = AccountBoard(inputs, liveActivitySystemAllowed: false)
+        #expect(bothOff.notify.map(\.isEnabled) == [false, false, false, false])
+        #expect(bothOff.notifyNote == "Notifications and Live Activities are off for this app in iOS Settings.")
+        #expect(bothOff.showsOpenSettingsLink)
+    }
+
+    @Test func coldStartExposesDisclaimerBackupRegionAndDoubleDrops() async throws {
+        let board = try await board(.accountColdStart)
+        #expect(board.coldStart)
+        #expect(board.canChooseServerRegion)
+        #expect(board.canImportBackup)
+        #expect(board.doubleDropsNotify.kind == .doubleDrops)
+        #expect(board.compliance.disclaimer.localizedCaseInsensitiveContains("unofficial"))
+        #expect(board.compliance.disclaimer.contains("HoYoverse"))
+        #expect(board.compliance.disclaimer.contains("COGNOSPHERE"))
+        #expect(!board.compliance.disclaimer.contains("ZZZ Station"))
+        #expect(board.compliance.licenseDetail.contains("Kaush10/ridu-station"))
+        #expect(board.compliance.licenseTitle.contains("GPLv3"))
+        #expect(board.compliance.sourceURL.absoluteString == "https://github.com/Kaush10/ridu-station")
+        #expect(board.compliance.privacyDetail.localizedCaseInsensitiveContains("keychain"))
+    }
+
+    @Test func chroniclePrivateExposesInstructionAndHoYoLABURL() {
+        var inputs = PublicInputs(now: america(12, 4, 9, 41), account: .hoyolab(fixtureRole, fixtureAccount))
+        inputs.gate = .paused(.chroniclePrivate(retcode: 10102), since: america(12, 4, 8, 53))
+        let board = AccountBoard(inputs)
+        #expect(board.isChroniclePrivate)
+        #expect(board.hoyolab?.action == .retry)
+        #expect(PublicWebPages.battleChronicleURL.absoluteString == "https://act.hoyolab.com/app/zzz-game-record/index.html")
     }
 
     @Test func anAccountPageOpensByLink() {

@@ -56,6 +56,8 @@ nonisolated public struct PublicWebPages: Sendable {
 
     static let hoyolabDomains = ["hoyolab.com", "hoyoverse.com"]
 
+    public static let battleChronicleURL = URL(string: "https://act.hoyolab.com/app/zzz-game-record/index.html")!
+
     /// HoYoLAB's login with the Battle Chronicle's token type 6, which issues `ltoken_v2` beside `cookie_token_v2`.
     /// The Account Center at `account.hoyolab.com/#/login` asks for type 4 and never issues an ltoken.
     static let signInURL = URL(string: "https://account.hoyolab.com/login-platform/index.html?token_type=6"
@@ -65,7 +67,7 @@ nonisolated public struct PublicWebPages: Sendable {
     public static let hoyolab = PublicWebPages(
         signIn: PublicWebPage(source: .remote(signInURL), cookieDomains: hoyolabDomains),
         verify: { jar in
-            PublicWebPage(source: .remote(URL(string: "https://act.hoyolab.com/app/zzz-game-record/index.html")!),
+            PublicWebPage(source: .remote(battleChronicleURL),
                           cookieDomains: hoyolabDomains, cookies: jar.cookies(domain: ".hoyolab.com"))
         })
 }
