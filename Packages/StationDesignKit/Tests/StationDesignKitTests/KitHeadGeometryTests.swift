@@ -28,13 +28,18 @@ struct KitHeadGeometryTests {
         #expect(head.settle(depth: 100, velocity: 600) == .medium)
         #expect(head.settle(depth: 450, velocity: 600) == .expanded)
         #expect(head.settle(depth: 450, velocity: -600) == .medium)
-        #expect(head.settle(depth: 600, velocity: -2_000) == .medium)
+        #expect(head.settle(depth: 600, velocity: -1_200) == .medium)
     }
 
     @Test func aHardThrowFromCompactSkipsMediumForExpanded() {
         #expect(head.settle(depth: 100, velocity: 1_200) == .medium)
         #expect(head.settle(depth: 100, velocity: 2_800) == .expanded)
         #expect(head.settle(depth: 40, velocity: 20_000) == .expanded)
+    }
+
+    @Test func aHardThrowFromExpandedSkipsMediumForCompact() {
+        #expect(head.settle(depth: 600, velocity: -2_800) == .compact)
+        #expect(head.settle(depth: 620, velocity: -20_000) == .compact)
     }
 
     @Test func flickPastTheEndStaysOnTheEndDetent() {
@@ -78,11 +83,12 @@ struct KitHeadGeometryTests {
         #expect(head.swap(628) == 1)
     }
 
-    @Test func anInstrumentDissolvesIntoTheBarOnlyAsItsLastBandSlidesAway() {
+    @Test func anInstrumentStaysFrostedWhileItSlidesAndClearsAsItLands() {
         let band = PublicHeadGeometry.band
         #expect(head.frost(28) == 0)
-        #expect(head.frost(28 + band / 2) == 0.5)
-        #expect(head.frost(28 + band) == 0)
+        #expect(head.frost(100) == 1)
+        #expect(head.frost(428 - band / 2) == 0.5)
+        #expect(head.frost(427.5) == 0)
         #expect(head.frost(428) == 0)
         #expect(head.frost(628) == 0)
     }

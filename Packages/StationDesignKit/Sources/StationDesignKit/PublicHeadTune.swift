@@ -14,7 +14,7 @@ nonisolated struct HeadTune: Codable, Equatable, Sendable {
     var rubber: CGFloat = 0.75
     var stretch: CGFloat = 110
     var flick: CGFloat = 300
-    /// Seconds of a flick's speed carried past the release: a hard enough throw from compact lands on expanded.
+    /// Seconds of a flick's speed carried past the release: a hard enough throw skips a stop, opening or closing.
     var throwing: CGFloat = 0.2
     var threshold: CGFloat = 44
     var reach: CGFloat = 44

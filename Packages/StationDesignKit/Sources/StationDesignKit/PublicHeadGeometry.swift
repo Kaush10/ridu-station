@@ -15,7 +15,7 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
     static let lipRow: CGFloat = 28
     static let openLipGap: CGFloat = 2
     static let strip: CGFloat = 44
-    /// How much of an instrument shows before it is clear of the frost under the bar.
+    /// How deep the frost under the bar runs, and how far from its rest an instrument starts to clear.
     static var band: CGFloat { HeadTune.live.band }
     static var threshold: CGFloat { HeadTune.live.threshold }
     static var flick: CGFloat { HeadTune.live.flick }
@@ -76,11 +76,11 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
 
     func settle(depth: CGFloat, velocity: CGFloat) -> HeadDetent {
         let stops = detents.map { ($0, self.depth($0)) }
-        if velocity > Self.flick, let next = stops.first(where: { $0.1 > depth + 1 }) {
+        if abs(velocity) > Self.flick {
+            let ahead = stops.filter { velocity > 0 ? $0.1 > depth + 1 : $0.1 < depth - 1 }
             let thrown = depth + velocity * HeadTune.live.throwing
-            return stops.filter { $0.1 >= next.1 }.min { abs($0.1 - thrown) < abs($1.1 - thrown) }?.0 ?? next.0
+            if let stop = ahead.min(by: { abs($0.1 - thrown) < abs($1.1 - thrown) }) { return stop.0 }
         }
-        if velocity < -Self.flick, let next = stops.last(where: { $0.1 < depth - 1 }) { return next.0 }
         return stops.min { abs($0.1 - depth) < abs($1.1 - depth) }?.0 ?? .compact
     }
 
@@ -124,12 +124,12 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
 
     func slide(_ depth: CGFloat) -> CGFloat { min(0, window(depth) - mediumShown) }
 
-    /// How far an instrument has dissolved into the bar: not at all while a frost band of it shows, wholly as the last
-    /// of it slides away.
+    /// How frosted an instrument is while it slides under the bar: wholly until its last frost band of travel, clearing
+    /// to nothing as it lands on its rest.
     func frost(_ depth: CGFloat) -> CGFloat {
-        let open = window(depth), band = Self.band
-        guard open > 0, band > 0 else { return 0 }
-        return max(0, 1 - open / band)
+        let risen = -slide(depth), band = Self.band
+        guard risen >= 1, window(depth) > 0 else { return 0 }
+        return band > 0 ? min(1, risen / band) : 1
     }
 
     /// UIKit's rubber band for an overshoot of `x`, limited to `stretchLimit`.
