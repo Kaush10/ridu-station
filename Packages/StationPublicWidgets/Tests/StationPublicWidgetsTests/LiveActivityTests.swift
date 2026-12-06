@@ -7,6 +7,21 @@ import Testing
 struct LiveActivityTests {
     typealias Sync = PublicLiveActivitySync
 
+    @Test func batteryBarClipKeepsAllSegmentsAndGaps() {
+        let bounds = CGRect(x: 10, y: 20, width: 189, height: 7)
+        let clip = LiveBar.SegmentClip()
+        let path = clip.path(in: bounds)
+
+        #expect(path.boundingRect == bounds)
+        for column in 0..<24 {
+            let left = bounds.minX + CGFloat(column) * 8
+            #expect(path.contains(CGPoint(x: left + 2.5, y: bounds.midY)))
+            #expect(!path.contains(CGPoint(x: left + 6.5, y: bounds.midY)))
+            #expect(!path.contains(CGPoint(x: left + 0.1, y: bounds.minY + 0.1)))
+        }
+        #expect(clip.path(in: CGRect(x: 0, y: 0, width: 69, height: 7)).isEmpty)
+    }
+
     @Test func whatIsDueFollowsTheBatteryEndgameAndDropWindows() async throws {
         let snapshot = try await fixtureSnapshot(.today)
 

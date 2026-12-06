@@ -115,9 +115,9 @@ struct AgentsAttributeMark: View {
 
     var body: some View {
         let mark = AgentsStyle.mark(attribute)
-        Image(systemName: mark.symbol)
+        Text(Image(systemName: mark.symbol))
             .publicText(PublicTextStyle(size, .bold, maxScale: 1), color: mark.tint)
-            .shadow(color: .black.opacity(0.6), radius: 1.5, y: 0.5)
+            .publicGlow(.black.opacity(0.6), radius: 1.5, y: 0.5)
             .accessibilityLabel(attribute?.rawValue ?? "")
     }
 }

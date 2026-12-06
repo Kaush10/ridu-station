@@ -646,10 +646,19 @@ struct EndgameAssaultMark: View {
         ZStack {
             Circle().fill(LinearGradient(colors: [PublicColor.slabTop, EndgameStyle.keyBottom], startPoint: .top, endPoint: .bottom))
             Circle().strokeBorder(Color(rgba: 0xFFFFFF1F), lineWidth: 1)
-            EndgameStarShape()
-                .fill(LinearGradient(colors: [PublicColor.white, EndgameStyle.openSilver], startPoint: .top, endPoint: .bottom))
-                .frame(width: size * 0.5, height: size * 0.5)
-                .shadow(color: Color(rgba: 0xFFFFFF40), radius: 4)
+            Canvas { context, bounds in
+                let side = size * 0.5
+                let rect = CGRect(x: (bounds.width - side) / 2, y: (bounds.height - side) / 2,
+                                  width: side, height: side)
+                var glow = context
+                glow.addFilter(.shadow(color: Color(rgba: 0xFFFFFF40), radius: 4))
+                glow.fill(EndgameStarShape().path(in: rect), with: .linearGradient(
+                    Gradient(colors: [PublicColor.white, EndgameStyle.openSilver]),
+                    startPoint: CGPoint(x: rect.midX, y: rect.minY), endPoint: CGPoint(x: rect.midX, y: rect.maxY)
+                ))
+            }
+            .padding(-12)
+            .allowsHitTesting(false)
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
@@ -661,10 +670,10 @@ struct EndgameAttributeGlyph: View {
     var size: CGFloat = 14
 
     var body: some View {
-        Image(systemName: Self.symbol(for: attribute))
+        Text(Image(systemName: Self.symbol(for: attribute)))
             .fixedPublicFont(.symbol(size * 0.85, .bold))
             .foregroundStyle(attribute.tint)
-            .shadow(color: attribute.tint.opacity(0.45), radius: 2.5)
+            .publicGlow(attribute.tint.opacity(0.45), radius: 2.5)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }

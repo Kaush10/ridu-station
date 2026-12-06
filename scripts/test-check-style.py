@@ -439,6 +439,9 @@ ScrollView {
             (PUBLIC_UI + "Pulls/PullsFormat.swift", "DateFormatter()", "no-inline-formatter"),
             (DESIGN_KIT + "CRTGlass.swift", ".blur(radius: 1)", "no-live-blur-or-mask"),
             (DESIGN_KIT + "OLEDChroma.swift", ".shadow(color: tint, radius: 4)", "no-view-layer-shadow"),
+            (DESIGN_KIT + "StationDrawer.swift", ".shadow(color: tint, radius: 4)", "no-view-layer-shadow"),
+            (PUBLIC_UI + "Today/TodayBroadcastDeck.swift", ".shadow(color: tint, radius: 4)", "no-view-layer-shadow"),
+            (WIDGETS + "LiveActivity/PublicLiveActivityViews.swift", ".mask { segments }", "no-live-blur-or-mask"),
         ]
         for path, snippet, rule in cases:
             with self.subTest(path=path):

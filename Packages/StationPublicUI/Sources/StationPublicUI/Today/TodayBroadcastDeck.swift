@@ -154,15 +154,17 @@ struct TodayBroadcastDeck: View {
                         Circle()
                             .fill(PublicColor.up)
                             .frame(width: 7, height: 7)
-                            .shadow(color: PublicColor.up.opacity(0.7), radius: 3)
+                            .publicCastShadow(PublicColor.up.opacity(0.7), radius: 3, shape: .capsule)
+                            .publicCastShadow(PublicColor.onAirGlow, radius: 3, shape: .capsule)
                         Text("ON AIR")
+                            .publicGlow(PublicColor.onAirGlow, radius: 3)
                         Spacer()
                         Text(channel.id.rawValue)
+                            .publicGlow(PublicColor.onAirGlow, radius: 3)
                     }
                     .fixedPublicFont(.lcd(12, .medium))
                     .tracking(0.96)
                     .foregroundStyle(PublicColor.onAirPhosphor)
-                    .shadow(color: PublicColor.onAirGlow, radius: 3)
                     .padding(.top, 12)
                     .padding(.horizontal, 14)
 
@@ -173,7 +175,7 @@ struct TodayBroadcastDeck: View {
                             Text(channel.kicker.uppercased())
                                 .publicText(PublicTextStyle(11, .bold, tracking: 0.14, color: PublicColor.white.opacity(0.8),
                                                             maxScale: 1.2))
-                                .shadow(color: PublicColor.black.opacity(0.8), radius: 2, y: 1)
+                                .publicGlow(PublicColor.black.opacity(0.8), radius: 2, y: 1)
                             StationDisplayHeading(channel.title, size: 27, lineLimit: 3)
                                 .lineSpacing(-2)
                         }
@@ -213,7 +215,7 @@ struct TodayBroadcastDeck: View {
                                     .fixedPublicFont(.lcd(11.5, .bold))
                                     .tracking(0.5)
                                     .foregroundStyle(ink)
-                                    .shadow(color: glow, radius: 4)
+                                    .publicGlow(glow, radius: 4)
                                     .lineLimit(1)
                                     .fixedSize(horizontal: true, vertical: false)
                                 if !reading.state.isCapped {
@@ -271,7 +273,7 @@ struct TodayBroadcastDeck: View {
                                 Circle()
                                     .fill(bulb.isDone ? PublicColor.lampGreen : PublicColor.lampOff)
                                     .frame(width: 6, height: 6)
-                                    .shadow(color: bulb.isDone ? PublicColor.up.opacity(0.7) : .clear, radius: 3)
+                                    .publicCastShadow(bulb.isDone ? PublicColor.up.opacity(0.7) : .clear, radius: 3, shape: .capsule)
                                 Text(bulb.label)
                                     .fixedPublicFont(.lcd(10, .medium))
                                     .tracking(0.8)
@@ -313,7 +315,7 @@ struct TodayBroadcastDeck: View {
                         .fixedPublicFont(.lcd(10.5, .medium))
                         .tracking(0.7)
                         .foregroundStyle(ink)
-                        .shadow(color: glow, radius: 4)
+                        .publicGlow(glow, radius: 4)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .contentTransition(.numericText(countsDown: true))
@@ -329,7 +331,7 @@ struct TodayBroadcastDeck: View {
                     .fixedPublicFont(.lcd(10.5, .medium))
                     .tracking(0.7)
                     .foregroundStyle(ink)
-                    .shadow(color: glow, radius: 4)
+                    .publicGlow(glow, radius: 4)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                 let rate: String = if reading.backup?.gainedSinceCap == BatteryChamberReading.Backup.capacity {
@@ -365,10 +367,10 @@ struct TodayBroadcastDeck: View {
                 Text(left.value)
                     .publicText(PublicTextStyle(30, .semibold, expanded: true, tracking: -0.02, tabular: true,
                                                 color: PublicColor.white, maxScale: 1.15))
-                    .shadow(color: PublicColor.black.opacity(0.8), radius: 3, y: 1)
+                    .publicGlow(PublicColor.black.opacity(0.8), radius: 3, y: 1)
                 Text(unit)
                     .publicText(PublicTextStyle(12, .semibold, color: PublicColor.white.opacity(0.7), maxScale: 1.15))
-                    .shadow(color: PublicColor.black.opacity(0.8), radius: 2, y: 1)
+                    .publicGlow(PublicColor.black.opacity(0.8), radius: 2, y: 1)
             }
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -403,7 +405,7 @@ struct TodayBroadcastDeck: View {
                         Circle()
                             .fill(PublicColor.text)
                             .frame(width: 5, height: 5)
-                            .shadow(color: PublicColor.white.opacity(0.7), radius: 3)
+                            .publicCastShadow(PublicColor.white.opacity(0.7), radius: 3, shape: .capsule)
                     }
                     Text(channel.label)
                         .publicText(PublicTextStyle(12, isSelected ? .semibold : .medium,
@@ -479,7 +481,7 @@ private struct DotMatrixFigure: View {
             Text(text)
                 .fixedPublicFont(.lcd(38, .black))
                 .foregroundStyle(ink)
-                .shadow(color: glow, radius: 6)
+                .publicGlow(glow, radius: 6)
         }
     }
 

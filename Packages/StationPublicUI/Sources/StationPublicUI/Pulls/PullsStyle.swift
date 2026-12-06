@@ -172,7 +172,7 @@ struct PullsDot: View {
 
     var body: some View {
         Circle().fill(color).frame(width: size, height: size)
-            .shadow(color: color == PublicColor.unlit ? .clear : color.opacity(0.6), radius: 3)
+            .publicCastShadow(color == PublicColor.unlit ? .clear : color.opacity(0.6), radius: 3, shape: .capsule)
             .accessibilityHidden(true)
     }
 }

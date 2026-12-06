@@ -172,7 +172,7 @@ struct AgentsCheck: View {
             .publicText(PublicTextStyle(11, .black, color: PublicColor.onLit, maxScale: 1))
             .frame(width: 22, height: 22)
             .background(PublicColor.white, in: Circle())
-            .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
+            .publicCastShadow(.black.opacity(0.5), radius: 3, y: 1, shape: .capsule)
             .accessibilityHidden(true)
     }
 }

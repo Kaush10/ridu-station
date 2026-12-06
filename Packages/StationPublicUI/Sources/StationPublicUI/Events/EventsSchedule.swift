@@ -105,10 +105,8 @@ struct EventsDoubleDropsSection: View {
         if index < full {
             if active {
                 LinearGradient(colors: [PublicColor.liveGreen, PublicColor.lampGreen], startPoint: .top, endPoint: .bottom)
-                    .shadow(color: PublicColor.up.opacity(0.35), radius: 3)
             } else {
                 LinearGradient(colors: [PublicColor.text, EventsStyle.chargeCellLitBottom], startPoint: .top, endPoint: .bottom)
-                    .shadow(color: PublicColor.white.opacity(0.2), radius: 3)
             }
         } else if hasHalf && index == full {
             LinearGradient(colors: [EventsStyle.chargeCellMidTop, EventsStyle.chargeCellMidBottom],

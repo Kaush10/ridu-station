@@ -310,8 +310,9 @@ struct TodayInterKnotPass: View {
 
     private var peek: some View {
         let overlap: CGFloat = tucked ? 20 : 0
-        let shape = UnevenRoundedRectangle(topLeadingRadius: tucked ? 0 : 16, bottomLeadingRadius: 16,
-                                           bottomTrailingRadius: 16, topTrailingRadius: tucked ? 0 : 16)
+        let topRadius: CGFloat = tucked ? 0 : 16
+        let shape = UnevenRoundedRectangle(topLeadingRadius: topRadius, bottomLeadingRadius: 16,
+                                           bottomTrailingRadius: 16, topTrailingRadius: topRadius)
         return HStack(spacing: 7) {
             FourPointStar()
                 .fill(PublicColor.white)
@@ -326,7 +327,7 @@ struct TodayInterKnotPass: View {
             Capsule()
                 .fill(PublicColor.white.opacity(0.55))
                 .frame(width: 32, height: 4)
-                .shadow(color: PublicColor.passShadowTint.opacity(0.5), radius: 0, y: 1)
+                .background { Capsule().fill(PublicColor.passShadowTint.opacity(0.275)).offset(y: 1) }
                 .padding(.bottom, 5)
         }
         .overlay(alignment: .top) {
@@ -343,7 +344,8 @@ struct TodayInterKnotPass: View {
         .padding(.top, overlap)
         .background { Self.printedInk }
         .clipShape(shape)
-        .shadow(color: PublicColor.black.opacity(0.7), radius: 9, y: 5)
+        .publicCastShadow(PublicColor.black.opacity(0.7), radius: 9, y: 5,
+                          shape: tucked ? .corners(0, 0, 16, 16) : .continuous(16))
         .padding(.horizontal, 12)
         .padding(.top, -overlap)
     }
@@ -400,11 +402,11 @@ struct TodayInterKnotPass: View {
                         Text("\(ticket.monthNumber)")
                             .publicText(PublicTextStyle(40, .black, expanded: true, tabular: true,
                                                         italic: true, color: PublicColor.passYellow, maxScale: 1.15))
-                            .shadow(color: PublicColor.passShadowTint.opacity(0.8), radius: 0, x: 2, y: 2)
+                            .publicGlow(PublicColor.passShadowTint.opacity(0.8), radius: 0, x: 2, y: 2)
                         Text(ticket.monthName)
                             .publicText(PublicTextStyle(15, .black, expanded: true, tracking: 0.04,
                                                         italic: true, color: PublicColor.passYellow, maxScale: 1.15))
-                            .shadow(color: PublicColor.passShadowTint.opacity(0.8), radius: 0, x: 1, y: 1)
+                            .publicGlow(PublicColor.passShadowTint.opacity(0.8), radius: 0, x: 1, y: 1)
                     }
                     .padding(.leading, 4)
                     .padding(.bottom, 6)
@@ -436,7 +438,7 @@ struct TodayInterKnotPass: View {
                 }
             }
             .clipShape(.rect(cornerRadius: PublicRadius.tile))
-            .shadow(color: PublicColor.black.opacity(0.9), radius: 14, y: 10)
+            .publicCastShadow(PublicColor.black.opacity(0.9), radius: 14, y: 10, shape: .continuous(PublicRadius.tile))
 
             OLEDChromaSeal(ticket.seal(for: .expanded))
                 .rotationEffect(.degrees(-8))
@@ -484,7 +486,7 @@ struct TodayInterKnotPass: View {
                     Circle()
                         .fill(PublicColor.passAmber)
                         .frame(width: 9, height: 9)
-                        .shadow(color: PublicColor.passAmber.opacity(0.6), radius: 5)
+                        .publicCastShadow(PublicColor.passAmber.opacity(0.6), radius: 5, shape: .capsule)
                         .frame(width: 20, height: 20)
                     Text("+90 waiting in game")
                         .publicText(PublicTextStyle(16, .semibold, maxScale: 1.2))

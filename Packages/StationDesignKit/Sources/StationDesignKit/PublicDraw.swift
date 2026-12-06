@@ -63,7 +63,11 @@ nonisolated public struct PublicShadow: Hashable, Sendable {
 
     /// `x y blur spread #RRGGBBAA`.
     public static func outer(_ x: CGFloat, _ y: CGFloat, _ blur: CGFloat, _ spread: CGFloat, _ rgba: UInt32) -> PublicShadow {
-        PublicShadow(inset: false, x: x, y: y, blur: blur, spread: spread, color: Color(rgba: rgba))
+        outer(x, y, blur, spread, Color(rgba: rgba))
+    }
+
+    public static func outer(_ x: CGFloat, _ y: CGFloat, _ blur: CGFloat, _ spread: CGFloat, _ color: Color) -> PublicShadow {
+        PublicShadow(inset: false, x: x, y: y, blur: blur, spread: spread, color: color)
     }
 
     var reach: CGFloat { inset ? 0 : max(0, spread + max(abs(x), abs(y)) + blur * 1.5) }
@@ -256,6 +260,11 @@ public struct PublicSurfaceGround: ViewModifier {
 public extension View {
     func publicSurface(_ surface: PublicSurface) -> ModifiedContent<Self, PublicSurfaceGround> {
         modifier(PublicSurfaceGround(surface: surface))
+    }
+
+    /// A cached shadow of a known outline, independent of the content drawn above it.
+    func publicCastShadow(_ color: Color, radius: CGFloat, y: CGFloat = 0, shape: PublicShape) -> some View {
+        publicSurface(PublicSurface(shape: shape, paints: [], shadows: [.outer(0, y, 2 * radius, 0, color)]))
     }
 }
 

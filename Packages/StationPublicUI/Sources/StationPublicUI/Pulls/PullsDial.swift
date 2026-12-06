@@ -84,7 +84,7 @@ struct PullsDial: View {
                                              .init(color: PullsStyle.dialShade, location: 1)],
                                      center: .center, startRadius: 0, endRadius: 74))
                 .overlay(Circle().strokeBorder(PublicColor.black.opacity(0.7), lineWidth: 1))
-                .shadow(color: PublicColor.white.opacity(0.07), radius: 0, y: 1)
+                .background { Circle().fill(PublicColor.white.opacity(0.07)).offset(y: 1) }
             PullsDialFace(pity: Double(dial.pity), hardPity: dial.hardPity, softPityStart: dial.softPityStart,
                           warm: warm)
                 .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: dial.pity)

@@ -88,32 +88,16 @@ promotion_ceilings = {
     "no-live-blur-or-mask": {
         # Veil and drum blurs, the drawer window's foot fade, and the stretch slab's fixed-height bevel fade.
         station_design + "PublicHead.swift": 4,
+        # Boss art fades into the stage without covering the monogram below it.
         public_ui + "Endgame/EndgameParts.swift": 2,
         public_ui + "Events/EventsCodes.swift": 1,
         public_ui + "Events/EventsStyle.swift": 1,
-        public_widgets + "LiveActivity/PublicLiveActivityViews.swift": 1,
     },
     "no-view-layer-shadow": {
-        station_design + "StationDrawer.swift": 1,
-        public_ui + "Agents/AgentsRoster.swift": 1,
-        public_ui + "Agents/AgentsStyle.swift": 1,
-        public_ui + "Agents/BuildSheet.swift": 1,
-        public_ui + "Endgame/EndgameAfterglowSheet.swift": 6,
-        public_ui + "Endgame/EndgameAfterglowStage.swift": 7,
-        public_ui + "Endgame/EndgameBody.swift": 1,
-        public_ui + "Endgame/EndgameInstrument.swift": 2,
-        public_ui + "Endgame/EndgameParts.swift": 3,
-        public_ui + "Endgame/EndgameShareSheet.swift": 6,
+        # These shadows follow the transparent artwork's silhouette.
+        public_ui + "Endgame/EndgameParts.swift": 1,
         public_ui + "Events/EventsArt.swift": 1,
-        public_ui + "Events/EventsCeremonyVisuals.swift": 5,
-        public_ui + "Events/EventsCodesSheet.swift": 3,
-        public_ui + "Events/EventsLeadPoster.swift": 1,
-        public_ui + "Events/EventsSchedule.swift": 2,
-        public_ui + "Pulls/PullsDial.swift": 1,
-        public_ui + "Pulls/PullsStyle.swift": 1,
-        public_ui + "Today/TodayBroadcastDeck.swift": 11,
-        public_ui + "Today/TodayCheckInRitual.swift": 3,
-        public_ui + "Today/TodayInterKnotPass.swift": 6,
+        public_ui + "Events/EventsCeremonyVisuals.swift": 1,
     },
 }
 swift_noncode = re.compile(

@@ -40,7 +40,7 @@ struct EventsLeadPosterCard: View {
                 .allowsHitTesting(false)
             Text(kicker)
                 .publicText(EventsStyle.posterKicker)
-                .shadow(color: PublicColor.black.opacity(0.8), radius: 3, y: 1)
+                .publicGlow(PublicColor.black.opacity(0.8), radius: 3, y: 1)
                 .padding(.leading, 16)
                 .padding(.bottom, 14)
                 .lineLimit(1)

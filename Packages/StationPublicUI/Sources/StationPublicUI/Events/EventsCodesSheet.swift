@@ -153,7 +153,7 @@ struct EventsCodesSheet: View {
                     .allowsHitTesting(false)
                 Text(kicker)
                     .publicText(EventsStyle.posterKicker)
-                    .shadow(color: PublicColor.black.opacity(0.8), radius: 3, y: 1)
+                    .publicGlow(PublicColor.black.opacity(0.8), radius: 3, y: 1)
                     .padding(.leading, 14)
                     .padding(.bottom, 10)
                     .lineLimit(1)
@@ -393,7 +393,7 @@ struct EventsCodesSheet: View {
                     PolychromeGlyph().frame(width: 44, height: 44)
                     Text(EventsFormat.number(afterglow.totalPolychromes))
                         .publicText(EventsStyle.ceremonyTallyAfterglow)
-                        .shadow(color: PublicColor.white.opacity(0.15), radius: 18)
+                        .publicGlow(PublicColor.white.opacity(0.15), radius: 18)
                 }
                 .scaleEffect(afterglowShown || reduceMotion ? 1 : 0.92)
                 .animation(reduceMotion ? nil : PublicMotion.ceremonySealBreak, value: afterglowShown)
@@ -656,7 +656,7 @@ struct EventsCodesSheet: View {
         return Circle()
             .fill(color)
             .frame(width: 8, height: 8)
-            .shadow(color: glow ? PublicColor.up.opacity(0.6) : .clear, radius: 5)
+            .publicCastShadow(glow ? PublicColor.up.opacity(0.6) : .clear, radius: 5, shape: .capsule)
             .accessibilityHidden(true)
     }
 

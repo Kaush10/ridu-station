@@ -236,7 +236,7 @@ private struct EndgameMiniBars: View {
         return RoundedRectangle(cornerRadius: EndgameStyle.seasonSlotRadius)
             .fill(row.score == nil ? AnyShapeStyle(PublicColor.lampOff) : AnyShapeStyle(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)))
             .frame(width: 12, height: height)
-            .shadow(color: row.isOpen && row.score != nil ? Color(rgba: 0xFFFFFF40) : .clear, radius: 4)
+            .publicCastShadow(row.isOpen && row.score != nil ? Color(rgba: 0xFFFFFF40) : .clear, radius: 4, shape: .continuous(EndgameStyle.seasonSlotRadius))
     }
 }
 
@@ -321,7 +321,7 @@ private struct EndgameTrackDot: View {
     var body: some View {
         Group {
             switch kind {
-            case .assaultCloses: Circle().fill(PublicColor.amber).shadow(color: PublicColor.amber.opacity(0.6), radius: 3)
+            case .assaultCloses: Circle().fill(PublicColor.amber).publicCastShadow(PublicColor.amber.opacity(0.6), radius: 3, shape: .capsule)
             case .assaultOpens: Circle().strokeBorder(EndgameStyle.silverDeep, lineWidth: 2)
             case .shiyuResets: Circle().fill(EndgameStyle.silver)
             }

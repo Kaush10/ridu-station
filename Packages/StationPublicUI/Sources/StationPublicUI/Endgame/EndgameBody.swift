@@ -661,7 +661,7 @@ struct EndgameBossCardView: View {
                         .publicText(EndgameStyle.bossStageTitle)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                        .shadow(color: PublicColor.black.opacity(0.8), radius: 2, y: 1)
+                        .publicGlow(PublicColor.black.opacity(0.8), radius: 2, y: 1)
                     EndgameBossTags(boss: boss, openBuffs: openBuffs)
                 }
                 .frame(maxWidth: 230, alignment: .leading)
