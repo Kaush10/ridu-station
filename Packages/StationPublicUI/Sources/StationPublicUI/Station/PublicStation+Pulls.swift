@@ -112,13 +112,18 @@ extension PublicStation {
     func importPulls(_ text: String) {
         guard !pullImport.isReading, !isSavingPullImport else { return }
         pullImportTask?.cancel()
-        let archive = inputs.uid.map { inputs.archive.pulls.history(of: $0) } ?? PullHistory()
+        let store = self.store
         let importer = SignalSearchImporter(session: services.session, now: services.now)
         pullImport = pullImport.on(.youPaste(PullImportFlow.Pasted(text)))
         pullImportTask = Task { [weak self] in
+            let archive = await store?.archive
+            let history = archive.flatMap { archive in
+                archive.profiles.selectedUID.map { archive.pulls.history(of: $0) }
+            } ?? PullHistory()
+            guard !Task.isCancelled else { return }
             let (events, sink) = AsyncStream.makeStream(of: PullImportFlow.Event.self)
             let run = Task {
-                let final = await importer.run(link: text, archive: archive,
+                let final = await importer.run(link: text, archive: history,
                                                onChange: { sink.yield(.importer($0, selected: nil)) },
                                                onProgress: { sink.yield(.progress($0)) })
                 sink.yield(.importer(final, selected: nil))

@@ -220,6 +220,19 @@ struct PullsHistoryAndSyncTests {
         #expect(idle.footnote == "Read once, never saved.")
     }
 
+    @Test func aLaunchRouteCanStartSyncBeforeTheArchiveReachesTheScreen() async throws {
+        let station = try PublicStation(services: PublicFixture.services(for: .pullsImport))
+        station.importPulls(try #require(PublicFixture.pullsLink(named: "valid")))
+        await station.start()
+        for _ in 0..<200 where station.pullImport.isReading {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        let preview = PullsImportBoard(station.pullImport, inputs: station.inputs)
+        #expect(preview.title == "Read 140 pulls")
+        #expect(preview.key == .add("Add 64 to my archive"))
+    }
+
     @Test func savingAReadShowsAnInlineReceiptAfterClosingTheSheet() async throws {
         let station = try await openScene(.pullsImport)
         station.importPulls(try #require(PublicFixture.pullsLink(named: "valid")))
