@@ -7,6 +7,8 @@ struct SignalLogPage: Hashable, Sendable {
 }
 
 struct SignalImportRun: Sendable {
+    private static let pagesPerChannel = 500
+
     enum Event: Sendable {
         case youPasteLink(SignalSearchLink)
         case youPasteBadLink
@@ -22,6 +24,7 @@ struct SignalImportRun: Sendable {
     private(set) var cursor: PullID?
     private var fetched: [PullRecord] = []
     private var seen: Set<PullID> = []
+    private var requestedCursors: Set<PullID> = []
     private var added: [SignalChannel: Int] = [:]
     private var uid: GameUID?
     private(set) var progress = SignalSearchImporter.Progress()
@@ -54,19 +57,20 @@ struct SignalImportRun: Sendable {
 
     private mutating func receive(_ arrived: SignalLogPage, on channel: SignalChannel, page: Int, importedCount: Int) {
         progress.count(arrived.records)
-        let fresh = arrived.records.filter { !archive.contains($0.id) && !seen.contains($0.id) }
+        let fresh = arrived.records.filter { !archive.contains($0.id) && seen.insert($0.id).inserted }
         fetched += fresh
-        seen.formUnion(fresh.map(\.id))
         added[channel, default: 0] += fresh.count
         uid = uid ?? arrived.uid
         let count = importedCount + fresh.count
         let reachedArchive = arrived.records.contains { archive.contains($0.id) }
-        if arrived.records.count >= SignalSearchImporter.pageSize, !reachedArchive, let last = arrived.records.last {
+        if arrived.records.count >= SignalSearchImporter.pageSize, !reachedArchive, !fresh.isEmpty,
+           page < Self.pagesPerChannel, let last = arrived.records.last, requestedCursors.insert(last.id).inserted {
             cursor = last.id
             state = .fetching(channel: channel, page: page + 1, importedCount: count)
             return
         }
         cursor = nil
+        requestedCursors.removeAll()
         let order = SignalChannel.importOrder
         if let index = order.firstIndex(of: channel), index + 1 < order.count {
             state = .fetching(channel: order[index + 1], page: 1, importedCount: count)

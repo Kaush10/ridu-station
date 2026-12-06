@@ -43,7 +43,7 @@ public struct GameDay: Hashable, Comparable, Sendable, CustomStringConvertible {
     }
 
     public init?(year: Int, month: Int, day: Int) {
-        guard (1...12).contains(month), (1...31).contains(day) else { return nil }
+        guard (1...9999).contains(year), (1...12).contains(month), (1...31).contains(day) else { return nil }
         let candidate = GameDay(index: Self.daysFromCivil(year: year, month: month, day: day))
         guard candidate.year == year, candidate.month == month, candidate.day == day else { return nil }
         self = candidate
@@ -61,11 +61,11 @@ public struct GameDay: Hashable, Comparable, Sendable, CustomStringConvertible {
 
     public var description: String {
         let (year, month, day) = Self.civil(from: index)
-        return String(format: "%04d-%02d-%02d", year, month, day)
+        return String(format: "%04ld-%02d-%02d", year, month, day)
     }
 
     public init?(_ description: String) {
-        let parts = description.split(separator: "-")
+        let parts = description.split(separator: "-", omittingEmptySubsequences: false)
         guard parts.count == 3, let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]) else {
             return nil
         }
@@ -74,7 +74,7 @@ public struct GameDay: Hashable, Comparable, Sendable, CustomStringConvertible {
 
     private static func daysFromCivil(year: Int, month: Int, day: Int) -> Int {
         let y = month <= 2 ? year - 1 : year
-        let era = (y >= 0 ? y : y - 399) / 400
+        let era = y / 400
         let yearOfEra = y - era * 400
         let dayOfYear = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1
         let dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear
@@ -82,9 +82,12 @@ public struct GameDay: Hashable, Comparable, Sendable, CustomStringConvertible {
     }
 
     private static func civil(from index: Int) -> (year: Int, month: Int, day: Int) {
-        let z = index + 719_468
-        let era = (z >= 0 ? z : z - 146_096) / 146_097
-        let dayOfEra = z - era * 146_097
+        let daysPerEra = 146_097
+        let (wholeEras, remainder) = index.quotientAndRemainder(dividingBy: daysPerEra)
+        // Shift the remainder so adding the civil epoch also works at either Int limit.
+        let shifted = remainder + 719_468
+        let era = wholeEras + shifted / daysPerEra
+        let dayOfEra = shifted % daysPerEra
         let yearOfEra = (dayOfEra - dayOfEra / 1460 + dayOfEra / 36_524 - dayOfEra / 146_096) / 365
         let dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100)
         let mp = (5 * dayOfYear + 2) / 153

@@ -3,6 +3,11 @@ import Foundation
 public struct LocalFolderBackupAdapter: BackupSyncAdapter {
     public static let folderName = "Backups"
 
+    private struct StoredBackup {
+        let url: URL
+        let date: Result<Date, PublicBackupError>
+    }
+
     public let folder: URL
     public let keep: Int
 
@@ -17,38 +22,73 @@ public struct LocalFolderBackupAdapter: BackupSyncAdapter {
     public var availability: BackupAvailability { .available }
 
     public func deliver(_ file: PublicBackupFile) async throws(BackupSyncError) -> BackupDelivery {
-        try BackupSyncError.fileStep { () throws(StoreFileError) in
+        let stored = try BackupSyncError.fileStep { () throws(StoreFileError) in
             try StoreFiles.createFolder(folder)
-            try StoreFiles.write(file.data, to: folder.appending(path: file.fileName))
-            for stale in try backups().dropFirst(keep) {
-                try StoreFiles.remove(stale)
+            let stored = try store(file)
+            let dated = try rankedBackups().filter { (try? $0.date.get()) != nil }
+            for stale in dated.dropFirst(keep) {
+                try StoreFiles.remove(stale.url)
             }
+            return stored
         }
-        return .stored(BackupRecord(destination: .localFolder, fileName: file.fileName, at: file.exportedAt,
+        return .stored(BackupRecord(destination: .localFolder, fileName: stored.lastPathComponent, at: file.exportedAt,
                                     place: .storeBackups))
     }
 
     public func lastBackup() async throws(BackupSyncError) -> BackupRecord? {
-        guard let newest = try BackupSyncError.fileStep({ () throws(StoreFileError) in try backups().first }),
-              let data = try BackupSyncError.fileStep({ () throws(StoreFileError) in try StoreFiles.read(newest) })
-        else { return nil }
+        let newest = try BackupSyncError.fileStep { () throws(StoreFileError) in try rankedBackups().first }
+        guard let newest else { return nil }
         let exportedAt: Date
         do {
-            exportedAt = try PublicBackupCodec.exportedAt(of: data)
+            exportedAt = try newest.date.get()
         } catch {
             throw .unreadableBackup(error)
         }
-        return BackupRecord(destination: .localFolder, fileName: newest.lastPathComponent, at: exportedAt,
+        return BackupRecord(destination: .localFolder, fileName: newest.url.lastPathComponent, at: exportedAt,
                             place: .storeBackups)
     }
 
     public func backups() throws(StoreFileError) -> [URL] {
-        try StoreFiles.contents(of: folder)
-            .filter { url in
-                let name = url.lastPathComponent
-                return name.hasPrefix(PublicBackupCodec.fileNamePrefix)
-                    && name.hasSuffix("." + PublicBackupCodec.fileExtension)
+        try rankedBackups().map(\.url)
+    }
+
+    private func store(_ file: PublicBackupFile) throws(StoreFileError) -> URL {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: file.exportedAt)
+        let stem = PublicBackupCodec.fileNamePrefix
+            + String(format: "%04d-%02d-%02d-%02d%02d%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0,
+                     parts.hour ?? 0, parts.minute ?? 0, parts.second ?? 0)
+        let staging = folder.appending(path: ".backup-\(UUID().uuidString).tmp")
+        try StoreFiles.write(file.data, to: staging)
+        defer { try? StoreFiles.remove(staging) }
+
+        var collision = 0
+        while true {
+            let suffix = collision == 0 ? "" : String(format: "_%06ld", collision)
+            let url = folder.appending(path: stem + suffix + "." + PublicBackupCodec.fileExtension)
+            if try StoreFiles.renameIfAbsent(staging, to: url) { return url }
+            collision += 1
+        }
+    }
+
+    private func rankedBackups() throws(StoreFileError) -> [StoredBackup] {
+        var backups: [StoredBackup] = []
+        for url in try StoreFiles.contents(of: folder) {
+            let name = url.lastPathComponent
+            guard name.hasPrefix(PublicBackupCodec.fileNamePrefix),
+                  name.hasSuffix("." + PublicBackupCodec.fileExtension),
+                  let data = try StoreFiles.read(url) else { continue }
+            let date = Result { () throws(PublicBackupError) in try PublicBackupCodec.exportedAt(of: data) }
+            backups.append(StoredBackup(url: url, date: date))
+        }
+        return backups.sorted { lhs, rhs in
+            switch (lhs.date, rhs.date) {
+            case (.success(let left), .success(let right)) where left != right: left > right
+            case (.success, .failure): true
+            case (.failure, .success): false
+            default: lhs.url.lastPathComponent > rhs.url.lastPathComponent
             }
-            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+        }
     }
 }

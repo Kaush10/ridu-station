@@ -54,6 +54,13 @@ enum StoreFiles {
         }
     }
 
+    static func renameIfAbsent(_ source: URL, to destination: URL) throws(StoreFileError) -> Bool {
+        if Darwin.renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0 { return true }
+        let code = errno
+        if code == EEXIST { return false }
+        throw StoreFileError(destination, NSError(domain: NSPOSIXErrorDomain, code: Int(code)))
+    }
+
     static func contents(of folder: URL) throws(StoreFileError) -> [URL] {
         guard FileManager.default.fileExists(atPath: folder.path) else { return [] }
         do {
