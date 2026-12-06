@@ -234,7 +234,6 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     private var mediumWindow: some View {
         let open = model.detent == .medium || (model.detent == .expanded && !hasExpanded)
         return medium
-            .padding(.top, PublicHeadGeometry.gap)
             .padding(.bottom, PublicHeadGeometry.openLipGap)
             .frame(maxWidth: .infinity)
             .modifier(PublicHeadFrost())
@@ -251,7 +250,6 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         let fits = model.expandedHeight <= geometry.expandedShown + 1
         return ScrollView {
             expanded
-                .padding(.top, PublicHeadGeometry.gap)
                 .padding(.bottom, PublicHeadGeometry.openLipGap)
                 .frame(maxWidth: .infinity)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.expandedHeight = $0 }
@@ -447,8 +445,10 @@ struct PublicHeadFrost: ViewModifier {
     nonisolated static let space = "PublicHead.drawer"
     private static let pass = ShaderLibrary.bundle(.module).publicHeadFrost
 
+    /// A settled drawer can land a fraction of a point off its rest, and the effect must be fully off there: it can't
+    /// draw UIKit-backed content.
     nonisolated static func strength(_ risen: CGFloat) -> CGFloat {
-        min(1, max(0, risen / PublicHeadGeometry.gap))
+        risen < 1 ? 0 : min(1, risen / PublicHeadGeometry.gap)
     }
 
     func body(content: Content) -> some View {

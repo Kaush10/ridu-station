@@ -14,6 +14,8 @@ nonisolated struct HeadTune: Codable, Equatable, Sendable {
     var rubber: CGFloat = 0.75
     var stretch: CGFloat = 110
     var flick: CGFloat = 300
+    /// Seconds of a flick's speed carried past the release: a hard enough throw from compact lands on expanded.
+    var throwing: CGFloat = 0.2
     var threshold: CGFloat = 44
     var reach: CGFloat = 44
     var catchStrength: CGFloat = 0.2
@@ -105,7 +107,7 @@ nonisolated extension HeadTune {
         return """
         HeadTune \(preset)
         spring    response \(n(response))  damping \(n(damping))  endDamping \(n(endDamping))
-        drag      rubber \(n(rubber))  stretch \(n(stretch))  flick \(n(flick))  openPull \(n(threshold))  reach \(n(reach))
+        drag      rubber \(n(rubber))  stretch \(n(stretch))  flick \(n(flick))  throw \(n(throwing))  openPull \(n(threshold))  reach \(n(reach))
         catch     strength \(n(catchStrength))  radius \(n(catchRadius))
         clicks    cross \(crossClick ? "on" : "off") \(crossTap.rawValue) \(n(crossIntensity))  glint \(crossGlint ? "on" : "off")  land \(landTap.rawValue) \(n(landIntensity))
         slab      \(slab.rawValue)  flash \(n(flashLength))  flashPeak \(n(flashPeak))
@@ -120,7 +122,7 @@ nonisolated extension HeadTune {
     enum Panel { case closed, mini, open }
 
     static let shared = HeadTuner()
-    private static let key = "station.headTune.v8"
+    private static let key = "station.headTune.v9"
 
     var tune: HeadTune {
         didSet { save() }

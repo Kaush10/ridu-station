@@ -15,7 +15,7 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
     static let lipRow: CGFloat = 28
     static let openLipGap: CGFloat = 2
     static let strip: CGFloat = 44
-    /// The clear space between the bar and an instrument at rest.
+    /// How far an instrument rises off its rest before its frost is full.
     static let gap: CGFloat = 28
     /// How deep under the bar an instrument that has left its rest blurs and fades on its way up.
     static var band: CGFloat { HeadTune.live.band }
@@ -78,7 +78,10 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
 
     func settle(depth: CGFloat, velocity: CGFloat) -> HeadDetent {
         let stops = detents.map { ($0, self.depth($0)) }
-        if velocity > Self.flick, let next = stops.first(where: { $0.1 > depth + 1 }) { return next.0 }
+        if velocity > Self.flick, let next = stops.first(where: { $0.1 > depth + 1 }) {
+            let thrown = depth + velocity * HeadTune.live.throwing
+            return stops.filter { $0.1 >= next.1 }.min { abs($0.1 - thrown) < abs($1.1 - thrown) }?.0 ?? next.0
+        }
         if velocity < -Self.flick, let next = stops.last(where: { $0.1 < depth - 1 }) { return next.0 }
         return stops.min { abs($0.1 - depth) < abs($1.1 - depth) }?.0 ?? .compact
     }

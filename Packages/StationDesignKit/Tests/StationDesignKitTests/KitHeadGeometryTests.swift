@@ -31,6 +31,12 @@ struct KitHeadGeometryTests {
         #expect(head.settle(depth: 600, velocity: -2_000) == .medium)
     }
 
+    @Test func aHardThrowFromCompactSkipsMediumForExpanded() {
+        #expect(head.settle(depth: 100, velocity: 1_200) == .medium)
+        #expect(head.settle(depth: 100, velocity: 2_800) == .expanded)
+        #expect(head.settle(depth: 40, velocity: 20_000) == .expanded)
+    }
+
     @Test func flickPastTheEndStaysOnTheEndDetent() {
         #expect(head.settle(depth: 680, velocity: 900) == .expanded)
         #expect(head.settle(depth: 20, velocity: -900) == .compact)
@@ -76,6 +82,7 @@ struct KitHeadGeometryTests {
         #expect(PublicHeadGeometry.gap == 28)
         #expect(PublicHeadFrost.strength(-10) == 0)
         #expect(PublicHeadFrost.strength(0) == 0)
+        #expect(PublicHeadFrost.strength(0.8) == 0)
         #expect(PublicHeadFrost.strength(14) == 0.5)
         #expect(PublicHeadFrost.strength(28) == 1)
         #expect(PublicHeadFrost.strength(400) == 1)

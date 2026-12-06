@@ -115,6 +115,7 @@ struct HeadTunerPanel: View {
             slider("Rubber", \.rubber, 0.1...1.2, step: 0.01)
             slider("Stretch", \.stretch, 8...160, step: 1)
             slider("Flick", \.flick, 150...1500, step: 10)
+            slider("Throw", \.throwing, 0...0.6, step: 0.02)
             slider("Open pull", \.threshold, 20...120, step: 1)
             slider("Reach below head", \.reach, 0...96, step: 2)
             slider("Catch", \.catchStrength, 0...1, step: 0.05)
