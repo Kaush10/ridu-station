@@ -2,6 +2,7 @@ import Foundation
 
 public struct PullHistoryStore: Hashable, Codable, Sendable {
     private var histories: [GameUID: PullHistory]
+    private var syncDates: [GameUID: Date]?
 
     public init() {
         histories = [:]
@@ -19,9 +20,18 @@ public struct PullHistoryStore: Hashable, Codable, Sendable {
         return after.records.count - before.records.count
     }
 
+    public func lastSyncedAt(for uid: GameUID) -> Date? { syncDates?[uid] }
+
+    public mutating func recordSync(for uid: GameUID, at date: Date) {
+        var dates = syncDates ?? [:]
+        dates[uid] = max(dates[uid] ?? date, date)
+        syncDates = dates
+    }
+
     func merging(_ other: PullHistoryStore) -> PullHistoryStore {
         var merged = self
         merged.histories.merge(other.histories) { $0.merging($1.records) }
+        for (uid, date) in other.syncDates ?? [:] { merged.recordSync(for: uid, at: date) }
         return merged
     }
 }
