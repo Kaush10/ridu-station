@@ -33,7 +33,7 @@ struct KitMotionTests {
 
     @Test func theMiddleDetentKeepsTheSpringAndTheFingersSpeed() {
         let settle = PublicHeadSettle(from: 128, to: 428, velocity: 900, endStop: false, reduceMotion: false)
-        #expect(settle == .spring(Spring(response: 0.42, dampingRatio: 0.86), unitVelocity: 3))
+        #expect(settle == .spring(Spring(response: 0.30, dampingRatio: 0.88), unitVelocity: 3))
     }
 
     @Test func aFlickAwayFromTheTargetCarriesNoSpeed() {

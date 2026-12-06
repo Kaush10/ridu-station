@@ -37,22 +37,22 @@ public extension View {
 }
 
 @Observable final class PublicHeadModel {
-    var detent = HeadDetent.compact
+    var detent = HeadDetent.compact { didSet { turnDrum() } }
     var depth = PublicHeadGeometry.lipRow
-    var held: CGFloat?
-    var pulling = false
+    var held: CGFloat? { didSet { turnDrum() } }
+    var pulling = false { didSet { turnDrum() } }
     var pull: CGFloat = 0
     @ObservationIgnored var pullTop: CGFloat = 0
     @ObservationIgnored var inset: CGFloat = 0
-    var armed = false
-    var glinting = false
+    var armed = false { didSet { turnDrum() } }
     var landed = 0
     var crossed = 0
     var flashes = 0
     var scrolled: CGFloat = 0
+    /// Stored, not derived from `held`, so the bar redraws when the drum turns instead of on every frame of a drag.
+    private(set) var showsTitle = false
     @ObservationIgnored var flights: [PublicHeadFlight] = []
     @ObservationIgnored var landingTask: Task<Void, Never>?
-    @ObservationIgnored var glintTask: Task<Void, Never>?
 
     var mediumHeight: CGFloat = 0
     var expandedHeight: CGFloat = 0
@@ -77,10 +77,9 @@ public extension View {
         held ?? flights.reduce(depth) { $0 + $1.depth(at: now) - $1.to }
     }
 
-    var showsTitle: Bool {
-        if pulling { return armed }
-        if let held { return geometry.progress(held) >= 0.5 }
-        return detent != .compact
+    private func turnDrum() {
+        let title = pulling ? armed : held.map { geometry.progress($0) >= 0.5 } ?? (detent != .compact)
+        if title != showsTitle { showsTitle = title }
     }
 }
 
@@ -135,10 +134,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             }
             .overlay(alignment: .top) { drawer.offset(y: -model.barInset) }
             .onPreferenceChange(PublicHeadReadoutPreference.self) { readoutStatus = $0 }
-            .onDisappear {
-                model.landingTask?.cancel()
-                model.glintTask?.cancel()
-            }
+            .onDisappear { model.landingTask?.cancel() }
             .onGeometryChange(for: PublicHeadFrame.self) { proxy in
                 PublicHeadFrame(top: proxy.safeAreaInsets.top, minY: proxy.frame(in: .global).minY,
                                 screen: CGSize(width: proxy.size.width,
@@ -179,6 +175,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                                    reduceMotion: reduceMotion) {
                         move(to: model.detent == .compact ? .medium : .compact, velocity: 0, touched: true)
                     }
+                    .highPriorityGesture(drag)
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
@@ -216,12 +213,10 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                     .gesture(drag)
             }
             windows
-            if HeadTune.live.underBar {
-                PublicHeadBarFog(top: model.geometry.top)
-                    .modifier(PublicHeadTrack(model: model, part: .fog))
-                    .offset(y: -model.geometry.top)
-                    .allowsHitTesting(false)
-            }
+            PublicHeadBarFog(top: model.geometry.top)
+                .modifier(PublicHeadTrack(model: model, part: .fog))
+                .offset(y: -model.geometry.top)
+                .allowsHitTesting(false)
             PublicHeadLip(model: model, tone: activeLip, name: title) { target in
                 move(to: target, velocity: 0, touched: true)
             }
@@ -231,13 +226,13 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         .frame(maxWidth: .infinity, alignment: .top)
     }
 
-    /// Both instruments in one layer. A steady swap adds their light instead of stacking them, so whatever the two
-    /// share holds still at full strength while only what differs dissolves.
+    /// Both instruments in one layer that reaches up under the bar. The swap adds their light instead of stacking
+    /// them, so whatever the two share holds still at full strength while only what differs dissolves.
     private var windows: some View {
-        let tune = HeadTune.live, lift = tune.underBar ? model.geometry.top : 0
+        let lift = model.geometry.top
         return ZStack(alignment: .top) {
             mediumWindow
-            if hasExpanded { expandedWindow.blendMode(tune.steadySwap ? .plusLighter : .normal) }
+            if hasExpanded { expandedWindow.blendMode(.plusLighter) }
         }
         .padding(.top, lift)
         .compositingGroup()
@@ -252,7 +247,6 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.mediumHeight = $0 }
             .modifier(PublicHeadTrack(model: model, part: .medium))
-            .contentShape(Rectangle())
             .gesture(drag)
             .allowsHitTesting(open)
             .accessibilityHidden(!open)
@@ -271,13 +265,12 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         .scrollBounceBehavior(.basedOnSize)
         .scrollIndicators(.hidden)
         .scrollEdgeEffectHidden(true, for: .all)
-        .scrollClipDisabled(HeadTune.live.underBar)
+        .scrollClipDisabled()
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
             model.scrolled = max(0, y)
         }
         .frame(height: geometry.expandedShown)
         .modifier(PublicHeadTrack(model: model, part: .expanded))
-        .contentShape(Rectangle())
         .gesture(drag, isEnabled: fits)
         .allowsHitTesting(open)
         .accessibilityHidden(!open)
@@ -367,19 +360,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
 
     private func glint() {
         guard !reduceMotion else { return }
-        if HeadTune.live.steadyLamp {
-            model.flashes += 1
-            return
-        }
-        model.glintTask?.cancel()
-        model.glinting = true
-        model.glintTask = Task {
-            try? await Task.sleep(for: .milliseconds(120 / HeadTune.speed))
-            guard !Task.isCancelled else { return }
-            withAnimation(HeadTune.timed(PublicMotion.lipGlintFade)) {
-                model.glinting = false
-            }
-        }
+        model.flashes += 1
     }
 }
 
@@ -404,7 +385,7 @@ nonisolated struct PublicHeadFrame: Hashable, Sendable {
 }
 
 struct PublicHeadSlide: ViewModifier, Animatable {
-    enum Part: Hashable { case surface, stretch, shortFoot, tallFoot, medium, expanded, lip, veil, scrim, fog, lampOpen }
+    enum Part: Hashable { case surface, stretch, medium, expanded, lip, veil, scrim, fog, lampOpen }
 
     var depth: CGFloat
     let stillDepth: CGFloat?
@@ -423,8 +404,6 @@ struct PublicHeadSlide: ViewModifier, Animatable {
         switch part {
         case .surface: content.offset(y: place - PublicHeadSurface.height(geometry))
         case .stretch: content.frame(height: max(0, geometry.top + place), alignment: .bottom)
-        case .shortFoot: content.opacity(1 - progress)
-        case .tallFoot: content.opacity(geometry.swap(depth))
         case .medium:
             let shown = stillDepth == nil ? min(1, geometry.window(depth) / 12) : progress
             let swap = geometry.swap(depth)
@@ -452,32 +431,29 @@ struct PublicHeadSlide: ViewModifier, Animatable {
     /// How much of the instrument may show under the bar: none in compact, all once the drawer is a fifth open.
     static func gate(_ progress: Double) -> Double { min(1, progress / 0.2) }
 
-    /// The instrument shows through the opening between the bar and the foot. Feathered edges soften the bar's edge
-    /// while the instrument comes out from under it, and the foot's edge while it uncovers the expanded instrument.
-    @ViewBuilder
+    /// The instrument shows from under the bar (where the frost takes it) down to the foot, softening the foot's edge
+    /// while it still uncovers instrument beyond it. Only the open part takes touches, so a tap below the foot reaches
+    /// the scrim.
     private func window(_ content: Content, at depth: CGFloat, emerging: Bool) -> some View {
-        let tune = HeadTune.live, tallest = geometry.tallest, open = geometry.window(depth)
-        let slide = geometry.slide(depth)
+        let tallest = geometry.tallest, open = geometry.window(depth), slide = geometry.slide(depth)
         let length = emerging ? geometry.mediumShown : geometry.expandedShown
-        // The foot's edge is soft only while instrument is still hidden beyond it.
-        let foot = min(tune.footFeather, max(0, slide + length - open))
-        let lift = tune.underBar ? geometry.top : 0
-        if lift == 0 && foot < 0.5 {
-            content
-                .offset(y: geometry.slide(depth) - (open - tallest))
-                .frame(height: tallest, alignment: .top)
-                .clipped()
-                .offset(y: open - tallest)
-                .frame(height: tallest, alignment: .top)
-                .clipped()
-        } else {
-            content
-                .offset(y: slide)
-                .frame(height: tallest, alignment: .top)
-                .mask(alignment: .top) {
-                    HeadWindowMask(lift: lift, gate: Self.gate(geometry.progress(depth)), open: open, foot: foot)
-                }
-        }
+        let foot = min(HeadTune.live.footFeather, max(0, slide + length - open))
+        return content
+            .offset(y: slide)
+            .frame(height: tallest, alignment: .top)
+            .mask(alignment: .top) {
+                HeadWindowMask(lift: geometry.top, gate: Self.gate(geometry.progress(depth)), open: open, foot: foot)
+            }
+            .contentShape(HeadOpening(height: open))
+    }
+}
+
+/// The top `height` points of a view, the part of a window the drawer has opened.
+nonisolated private struct HeadOpening: Shape {
+    var height: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: min(rect.height, max(0, height))))
     }
 }
 
@@ -492,7 +468,8 @@ private struct HeadWindowMask: View {
     var body: some View {
         let open = max(0, open), foot = min(foot, open)
         VStack(spacing: 0) {
-            PublicColor.black.opacity(gate).frame(height: lift)
+            // Squared so what is under the bar fades out ahead of the frost covering it, never showing through bare.
+            PublicColor.black.opacity(gate * gate).frame(height: lift)
             PublicColor.black.frame(height: open - foot)
             LinearGradient(colors: [PublicColor.black, PublicColor.black.opacity(0)], startPoint: .top, endPoint: .bottom)
                 .frame(height: foot)
@@ -502,25 +479,36 @@ private struct HeadWindowMask: View {
     }
 }
 
-/// Frosted glass behind the bar: whatever slides under it blurs and darkens into the slab, strongest at the top of
-/// the screen, fading out a little below the bar.
+/// Frost behind the bar, like a sheet's soft scroll edge: whatever slides under the bar blurs and sinks into the slab
+/// behind the buttons, then eases back to sharp over `fogSpill` points below them, so no edge marks where it ends.
 struct PublicHeadBarFog: View {
     let top: CGFloat
 
+    /// An ease-out tail: how much is left a quarter, half and three quarters of the way down the spill.
+    private static let tail: [Double] = [0.84, 0.5, 0.16, 0]
+
     var body: some View {
         let tune = HeadTune.live, height = top + tune.fogSpill, edge = top / max(1, height)
-        ZStack {
+        func fade(_ color: Color, _ head: [(Double, CGFloat)], at edgeStrength: Double) -> LinearGradient {
+            let below = Self.tail.enumerated().map { index, left in
+                Gradient.Stop(color: color.opacity(edgeStrength * left), location: edge + (1 - edge) * CGFloat(index + 1) / 4)
+            }
+            let above = head.map { Gradient.Stop(color: color.opacity($0.0), location: $0.1) }
+            return LinearGradient(stops: above + [.init(color: color.opacity(edgeStrength), location: edge)] + below,
+                                  startPoint: .top, endPoint: .bottom)
+        }
+        // Two frosts stack where both cover, so the blur deepens toward the top instead of stopping at one radius.
+        return ZStack {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .mask(fade(PublicColor.black, [(1, 0), (1, edge * 0.7)], at: tune.fogReach))
             Rectangle()
                 .fill(.ultraThinMaterial)
                 .mask(LinearGradient(stops: [.init(color: PublicColor.black, location: 0),
-                                             .init(color: PublicColor.black.opacity(tune.fogReach), location: edge),
-                                             .init(color: PublicColor.black.opacity(0), location: 1)],
+                                             .init(color: PublicColor.black, location: edge * 0.6),
+                                             .init(color: PublicColor.black.opacity(0), location: edge)],
                                      startPoint: .top, endPoint: .bottom))
-            LinearGradient(stops: [.init(color: PublicColor.slabTop, location: 0),
-                                   .init(color: PublicColor.slabTop.opacity(0.9), location: edge * 0.55),
-                                   .init(color: PublicColor.slabTop.opacity(tune.fogTint), location: edge),
-                                   .init(color: PublicColor.slabTop.opacity(0), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
+            fade(PublicColor.slabTop, [(1, 0), (0.94, edge * 0.5)], at: tune.fogTint)
         }
         .frame(height: height)
         .environment(\.colorScheme, .dark)
@@ -533,8 +521,10 @@ struct PublicHeadTrack: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
+        // Only the frost reads the expanded scroll, so scrolling doesn't redraw every other part.
         content.modifier(PublicHeadSlide(depth: model.shown, stillDepth: reduceMotion ? model.shown : nil,
-                                         geometry: model.geometry, part: part, scrolled: model.scrolled))
+                                         geometry: model.geometry, part: part,
+                                         scrolled: part == .fog ? model.scrolled : 0))
     }
 }
 
@@ -551,17 +541,11 @@ struct PublicHeadSurface: View {
         geometry.top + geometry.tallest + PublicHeadGeometry.lipRow
     }
 
-    private static let insetFoot = PublicSurface(shape: PublicSurface.head.shape, paints: PublicSurface.head.paints,
-                                                 shadows: PublicSurface.head.shadows.filter(\.inset))
     private static let footClip = UnevenRoundedRectangle(bottomLeadingRadius: PublicRadius.head,
                                                          bottomTrailingRadius: PublicRadius.head)
 
+    /// One surface, one bevel: lit like the compact head at the foot, flat slab above it, slid whole.
     var body: some View {
-        if HeadTune.live.slab == .rigid { rigid } else { layered }
-    }
-
-    /// One surface, one bevel: lit like the compact head at the foot, flat slab above it.
-    private var rigid: some View {
         let geometry = model.geometry
         let height = Self.height(geometry), band = geometry.top + PublicHeadGeometry.lipRow
         let start = max(0, (height - band) / height)
@@ -580,39 +564,6 @@ struct PublicHeadSurface: View {
             }
         }
         .frame(height: height)
-        .contentShape(Self.footClip)
-        .accessibilityHidden(true)
-    }
-
-    private var layered: some View {
-        let geometry = model.geometry
-        return VStack(spacing: 0) {
-            PublicColor.slabTop
-                .frame(height: geometry.screen)
-                .zIndex(1)
-            ZStack(alignment: .bottom) {
-                VStack(spacing: 0) {
-                    PublicColor.slabTop
-                        .zIndex(1)
-                    PublicSurface.head.equatable()
-                        .frame(height: geometry.top + geometry.mediumShown + PublicHeadGeometry.lipRow)
-                }
-                if geometry.expandedShown > geometry.mediumShown {
-                    Self.insetFoot.equatable()
-                        .modifier(PublicHeadTrack(model: model, part: .tallFoot))
-                }
-                Self.insetFoot.equatable()
-                    .frame(height: geometry.top + PublicHeadGeometry.lipRow)
-                    .modifier(PublicHeadTrack(model: model, part: .shortFoot))
-                if let color = lip.spillColor {
-                    PublicHeadSpill(model: model, geometry: geometry, color: color, reduceMotion: reduceMotion)
-                        .clipShape(Self.footClip)
-                        .allowsHitTesting(false)
-                }
-            }
-            .frame(height: Self.footHeight(geometry))
-        }
-        .frame(height: Self.height(geometry), alignment: .top)
         .contentShape(Self.footClip)
         .accessibilityHidden(true)
     }
@@ -661,7 +612,7 @@ struct PublicHeadStretchSlab: View {
     }
 }
 
-/// The lamp's light on the foot. A steady lamp brightens with the drawer and flashes on clicks without swapping views.
+/// The lamp's light on the foot: it brightens with the drawer and flashes on clicks without swapping views.
 struct PublicHeadSpill: View {
     let model: PublicHeadModel
     let geometry: PublicHeadGeometry
@@ -669,23 +620,18 @@ struct PublicHeadSpill: View {
     let reduceMotion: Bool
 
     var body: some View {
-        if HeadTune.live.steadyLamp {
-            ZStack(alignment: .bottom) {
-                PublicHeadLampSpill(depth: model.shown, geometry: geometry, color: color,
-                                    armed: false, glinting: false, reduceMotion: reduceMotion)
-                if !reduceMotion {
-                    PublicHeadLampSpill(depth: model.shown, geometry: geometry, color: color,
-                                        armed: true, glinting: false, reduceMotion: false)
-                        .opacity(model.armed ? 1 : 0)
-                        .animation(HeadTune.timed(PublicMotion.light), value: model.armed)
-                    PublicHeadLampSpill(depth: model.shown, geometry: geometry, color: color,
-                                        armed: false, glinting: true, reduceMotion: false)
-                        .modifier(HeadFlash(trigger: model.flashes))
-                }
-            }
-        } else {
+        ZStack(alignment: .bottom) {
             PublicHeadLampSpill(depth: model.shown, geometry: geometry, color: color,
-                                armed: model.armed, glinting: model.glinting, reduceMotion: reduceMotion)
+                                armed: false, glinting: false, reduceMotion: reduceMotion)
+            if !reduceMotion {
+                PublicHeadLampSpill(depth: model.shown, geometry: geometry, color: color,
+                                    armed: true, glinting: false, reduceMotion: false)
+                    .opacity(model.armed ? 1 : 0)
+                    .animation(HeadTune.timed(PublicMotion.light), value: model.armed)
+                PublicHeadLampSpill(depth: model.shown, geometry: geometry, color: color,
+                                    armed: false, glinting: true, reduceMotion: false)
+                    .modifier(HeadFlash(trigger: model.flashes))
+            }
         }
     }
 }
@@ -870,24 +816,11 @@ struct PublicHeadLip: View {
     let name: String
     let move: (HeadDetent) -> Void
 
-    private var lampState: LipLamp.State {
-        if model.glinting { return .glint }
-        if model.armed { return .armed }
-        if model.detent != .compact { return .open }
-        return .rest
-    }
-
     var body: some View {
         Button {
             move(model.detent == .compact ? .medium : .compact)
         } label: {
-            Group {
-                if HeadTune.live.steadyLamp {
-                    PublicHeadSteadyLamp(model: model, tone: tone)
-                } else {
-                    LipLamp(tone: tone, state: lampState)
-                }
-            }
+            PublicHeadSteadyLamp(model: model, tone: tone)
                 .padding(.top, 6)
                 .padding(.bottom, 2)
                 .frame(width: LipLamp.slot.width + PublicMetric.tap)

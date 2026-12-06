@@ -74,8 +74,8 @@ struct KitHeadGeometryTests {
 
     @Test func instrumentsCrossFadeOverTheFirstPartOfTheWayToExpanded() {
         #expect(head.swap(428) == 0)
-        #expect(head.swap(488) == 0.5)
-        #expect(head.swap(548) == 1)
+        #expect(head.swap(463) == 0.5)
+        #expect(head.swap(498) == 1)
         #expect(head.swap(628) == 1)
     }
 
