@@ -30,14 +30,19 @@ struct PullsPlanPreset: Hashable, Identifiable {
 }
 
 struct PullsPlanEditor: View {
-    private enum Mode: Hashable {
+    enum Mode: Hashable {
         case empty, catalog, chibi
 
-        init(_ avatar: PlanAvatar) {
-            switch avatar {
-            case .none: self = .empty
-            case .agent: self = .catalog
-            case .riduStroll: self = .chibi
+        init(_ entry: PullsPlanEntry, avatar: PlanAvatar) {
+            switch entry {
+            case .catalog: self = .catalog
+            case .unreleased: self = .chibi
+            case .new, .edit:
+                switch avatar {
+                case .none: self = .empty
+                case .agent: self = .catalog
+                case .riduStroll: self = .chibi
+                }
             }
         }
     }
@@ -60,7 +65,7 @@ struct PullsPlanEditor: View {
         self.entry = entry
         let avatar = plan?.avatar ?? .none
         _avatar = State(initialValue: avatar)
-        _mode = State(initialValue: entry == .catalog ? .catalog : Mode(avatar))
+        _mode = State(initialValue: Mode(entry, avatar: avatar))
         _name = State(initialValue: plan?.name ?? "")
         _generic = State(initialValue: entry == .unreleased)
         if case .riduStroll(_, let label) = avatar { _stickerLabel = State(initialValue: label ?? "") }
@@ -89,12 +94,12 @@ struct PullsPlanEditor: View {
     }
 
     var body: some View {
-        StationDrawer(.heroPeek) {
+        StationDrawer(.heroPeek, prefersFull: mode != .empty) {
             HStack(spacing: 14) {
                 PullsPlanAvatar(avatar: .init(resolvedAvatar, catalog: catalog, stickers: stickers,
                                               remoteArt: station.inputs.remoteArt), size: 78)
                 VStack(alignment: .leading, spacing: 8) {
-                    StationDisplayHeading(planID == nil ? "New Plan" : "Plan Avatar", size: 26)
+                    StationDrawerHeader(planID == nil ? "New Plan" : "Plan Avatar")
                     TextField(entry == .unreleased ? "Unreleased agent name" : "Plan name", text: $name)
                         .textFieldStyle(.roundedBorder)
                 }
@@ -110,7 +115,7 @@ struct PullsPlanEditor: View {
             case .catalog: agentPicker
             case .chibi: chibiPicker
             }
-            if planID == nil { goalPicker }
+            if planID == nil { goalPicker.padding(.bottom, PublicMetric.gutter) }
         } footer: {
             Button(planID == nil ? "Start Plan" : "Save Avatar", action: save)
                 .buttonStyle(PullsStyle.sheetKey(.lit))
@@ -143,6 +148,12 @@ struct PullsPlanEditor: View {
         }
     }
 
+    static func stickerCaption(pack: String, sort: Int) -> String {
+        let shortTitle = pack.replacing(/^Zenless Zone Zero\s+/, with: "")
+            .replacing(/^Ridu Stroll\s+(?:Sticker\s+)?/, with: "")
+        return "\(shortTitle) · \(sort + 1)"
+    }
+
     private var chibiPicker: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let stickers, !stickers.packs.isEmpty {
@@ -151,7 +162,7 @@ struct PullsPlanEditor: View {
                         ForEach(stickers.packs) { pack in
                             ForEach(pack.stickers) { sticker in
                                 avatarKey(.riduStroll(stickerID: sticker.id, customLabel: nil),
-                                          title: "\(pack.title) \(sticker.sort + 1)") {
+                                          title: Self.stickerCaption(pack: pack.title, sort: sticker.sort)) {
                                     avatar = .riduStroll(stickerID: sticker.id, customLabel: nil)
                                 }
                             }
@@ -186,13 +197,19 @@ struct PullsPlanEditor: View {
     private var goalPicker: some View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle("Generic goals", isOn: $generic).disabled(entry == .unreleased)
-            Picker("Agent", selection: $mindscape) {
-                Text("No agent").tag(nil as Int?)
-                ForEach(0...6, id: \.self) { Text("M\($0)").tag(Optional($0)) }
+            LabeledContent("Agent") {
+                Picker("Agent", selection: $mindscape) {
+                    Text("No agent").tag(nil as Int?)
+                    ForEach(0...6, id: \.self) { Text("M\($0)").tag(Optional($0)) }
+                }
+                .labelsHidden()
             }
-            Picker("W-Engine", selection: $engine) {
-                Text("No W-Engine").tag(nil as Int?)
-                ForEach(1...5, id: \.self) { Text("W\($0)").tag(Optional($0)) }
+            LabeledContent("W-Engine") {
+                Picker("W-Engine", selection: $engine) {
+                    Text("No W-Engine").tag(nil as Int?)
+                    ForEach(1...5, id: \.self) { Text("W\($0)").tag(Optional($0)) }
+                }
+                .labelsHidden()
             }
         }
     }

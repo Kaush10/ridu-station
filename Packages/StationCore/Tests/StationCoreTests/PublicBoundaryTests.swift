@@ -49,7 +49,6 @@ struct PublicBoundaryTests {
         if ext == "json" {
             _ = try JSONSerialization.jsonObject(with: data)
         }
-        // This test defines the denylist and uses it in its probes.
         guard path != "Tests/StationCoreTests/PublicBoundaryTests.swift" else { return nil }
         let source = text
         let privateTokens = /(?i:[K]aushAPI|[K]aushKit|[Z]ZZKit|StationPublicUI|StationPublicWidgets|[V]oiceGlowKit|[D]istortionWavesKit|[C]Meshopt|[g]lassbox|[k]aushos|[o]nedragon|[l]abart|[Z]ZZModel|[Z]ZZStore|[Z]ZZRouter)|\b(?:[J]ane|[A]rchive(?!dPlanReceipt(?!\w))|[M]atter)\w*|(?:^|[^\d.])100\.(?:64\b|\d{1,3}\.\d{1,3}\.\d{1,3}\b)/

@@ -9,7 +9,7 @@ struct PullsInstrument: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let now = overview.now {
-                StationDisplayHeading(PullsFormat.odds(now.probability), size: 36)
+                PublicFigure(PullsFormat.odds(now.probability), style: PublicTextStyle(36, .bold, tabular: true, maxScale: 1.2))
                 Text(now.verdict.headline).publicText(PullsStyle.detail)
             }
             budgetRuler

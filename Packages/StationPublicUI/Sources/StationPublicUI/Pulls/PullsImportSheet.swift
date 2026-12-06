@@ -9,7 +9,7 @@ struct PullsImportSheet: View {
     var body: some View {
         let board = PullsImportBoard(station.pullImport, inputs: station.inputs)
         StationDrawer(.heroPeek, prefersFull: station.pullImport.isReading) {
-            StationDisplayHeading("Sync Signal Search", size: 30)
+            StationDrawerHeader("Sync Signal Search")
             HStack(spacing: 10) {
                 Image(systemName: "link")
                     .fixedPublicFont(.symbol(14, .medium))
@@ -71,6 +71,7 @@ private struct PullsPasteKey: View {
         .buttonBorderShape(.capsule)
         .tint(prominent ? PublicColor.white : PublicColor.machined)
         .controlSize(prominent ? .large : .regular)
+        .buttonSizing(prominent ? .flexible : .fitted)
         .frame(maxWidth: prominent ? .infinity : nil)
         .accessibilityLabel(title)
     }
@@ -82,7 +83,7 @@ private struct PullsImportCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
                 lamp
                 Text(board.title).publicText(PullsStyle.cardTitle)
                 Spacer(minLength: 8)

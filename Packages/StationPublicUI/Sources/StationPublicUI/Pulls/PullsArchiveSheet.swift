@@ -9,7 +9,7 @@ struct PullsArchiveSheet: View {
     var body: some View {
         let format = PullsFormat(region: station.inputs.region)
         StationDrawer(.heroPeek) {
-            StationDisplayHeading("Archived Plans", size: 28)
+            StationDrawerHeader("Archived Plans")
             if plans.isEmpty {
                 Text("Archived plans will appear here.").publicText(PullsStyle.detail)
             }

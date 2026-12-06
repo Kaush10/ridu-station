@@ -57,7 +57,8 @@ struct PullsBody: View {
 
     private func planMenu(_ plan: SavedPullPlan) -> some View {
         HStack(spacing: 12) {
-            StationDisplayHeading(plan.name, size: 28)
+            Text(plan.name).publicText(PublicTextStyle(28, .bold))
+                .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             Menu {
                 Section("Active Plans") {
@@ -85,10 +86,13 @@ struct PullsBody: View {
                 Button("Start Next Plan", systemImage: "plus") { present(.planEditor(.new)) }
                 Button("Archive Plan", systemImage: "archivebox") { Task { await station.archivePlan(plan.id) } }
             } label: {
-                Label("Plan", systemImage: "chevron.down")
-                    .publicText(PullsStyle.keyLabel)
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 9)
+                HStack(spacing: 5) {
+                    Text("Plan")
+                    Image(systemName: "chevron.down").accessibilityHidden(true)
+                }
+                .publicText(PullsStyle.keyLabel)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 9)
             }
             .buttonStyle(.plain)
             #if os(iOS)
@@ -137,7 +141,9 @@ struct PullsBody: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Start a plan")
-            StationDisplayHeading(board.plans.archived.isEmpty ? "Start a Plan" : "Start Next Plan", size: 30)
+            Text(board.plans.archived.isEmpty ? "Start a Plan" : "Start Next Plan")
+                .publicText(PublicTextStyle(30, .bold))
+                .accessibilityAddTraits(.isHeader)
             if let last = board.plans.archived.first {
                 Button { present(.archivedPlans) } label: {
                     Label(last.name + " · archived", systemImage: "archivebox")
@@ -154,7 +160,7 @@ struct PullsBody: View {
             Text("Quick Generic Odds").publicText(PullsStyle.kicker)
             HStack(spacing: 8) {
                 ForEach(PullsPlanPreset.quick) { preset in
-                    Button(preset.title) {
+                    Button {
                         let goals = PullsPlanPreset.goals(agent: nil, label: nil, mindscape: preset.mindscape,
                                                          engine: preset.engine)
                         starting = true
@@ -162,9 +168,10 @@ struct PullsBody: View {
                             await station.savePlan(id: nil, name: preset.title, goals: goals, avatar: .none)
                             starting = false
                         }
+                    } label: {
+                        Text(preset.title).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    .frame(maxWidth: .infinity)
                 }
             }
             .disabled(starting)

@@ -196,6 +196,7 @@ extension PullsBoard {
             ratesNote = "Game income rates · \(context.input.region.pullsTitle) server"
         }
 
+        var selectedIncome: PatchIncomeCalculator.Plan? { horizon == firstDay ? nil : plan }
         var added: Int { byHorizon - now }
     }
 }

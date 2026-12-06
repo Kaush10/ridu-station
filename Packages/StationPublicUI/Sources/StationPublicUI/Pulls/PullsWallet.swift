@@ -47,11 +47,10 @@ struct PullsWalletCard: View {
             .accessibilityElement(children: .combine)
             Button(action: forecast) {
                 HStack(spacing: 8) {
-                    Text("Now").publicText(PullsStyle.caption.colored(wallet.horizon == wallet.firstDay
-                                                                      ? PublicColor.white : PublicColor.muted))
+                    let selected = wallet.selectedIncome
+                    Text("Now").publicText(PullsStyle.caption, color: selected == nil ? PublicColor.white : PublicColor.muted)
                     ForEach(PatchIncomeCalculator.Plan.allCases, id: \.self) { plan in
-                        Text(plan.pullsKey).publicText(PullsStyle.caption.colored(plan == wallet.plan
-                                                                               ? PublicColor.white : PublicColor.muted))
+                        Text(plan.pullsKey).publicText(PullsStyle.caption, color: selected == plan ? PublicColor.white : PublicColor.muted)
                     }
                     Spacer(minLength: 0)
                     Text(wallet.horizonLabel).publicText(PullsStyle.caption).stationDisplayStamp()
@@ -62,7 +61,7 @@ struct PullsWalletCard: View {
             }
             .buttonStyle(PullsPressStyle())
             .accessibilityLabel("Farming Forecast Breakdown")
-            .accessibilityValue(wallet.plan.pullsTitle + " · " + wallet.horizonLabel)
+            .accessibilityValue((wallet.selectedIncome?.pullsTitle ?? "Now") + " · " + wallet.horizonLabel)
             HStack(spacing: 6) {
                 PullsDot(color: wallet.isSet ? PullsStyle.green : PublicColor.unlit)
                 Text(wallet.ratesNote).publicText(PullsStyle.muted)

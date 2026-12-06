@@ -3,23 +3,50 @@ import StationDesignKit
 import SwiftUI
 
 struct PullsFarmingSheet: View {
+    private enum Preset: String, CaseIterable {
+        case today = "Today"
+        case phaseTwo = "Phase 2"
+        case patchEnd = "Patch End"
+        case custom = "Custom"
+
+        func day(in budget: PullsForecast.Budget) -> GameDay? {
+            switch self {
+            case .today: budget.today
+            case .phaseTwo: budget.phaseTwo
+            case .patchEnd: budget.patchEnd
+            case .custom: nil
+            }
+        }
+    }
+
     @Environment(PublicStation.self) private var station
-    @State private var custom = false
+    @State private var chosenPreset: Preset?
 
     var body: some View {
         let context = PullsContext(station.inputs, engine: GachaProbabilityEngine())
         let budget = PullsForecast.Budget(context)
         let income = PullsBoard.Income(context, horizon: budget.horizon, projection: budget.projection,
                                       byHorizon: budget.byHorizon)
+        let selected = selectedPreset(in: budget)
         StationDrawer(.heroPeek) {
-            StationDisplayHeading("Farming Forecast Breakdown", size: 27)
+            StationDrawerHeader("Farming Forecast Breakdown")
             HStack(spacing: 6) {
-                preset("Today", day: budget.today, context: context, budget: budget)
-                preset("Phase 2", day: budget.phaseTwo, context: context, budget: budget)
-                preset("Patch End", day: budget.patchEnd, context: context, budget: budget)
-                Button("Custom") { custom.toggle() }.buttonStyle(.bordered)
+                ForEach(Preset.allCases, id: \.self) { preset in
+                    let day = preset.day(in: budget)
+                    Button(preset.rawValue) {
+                        chosenPreset = preset
+                        if let day { select(day, context: context) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .tint(preset == selected ? PublicColor.white : PublicColor.machined)
+                    .foregroundStyle(preset == selected ? PublicColor.black : PublicColor.white)
+                    .disabled(day == nil && preset != .custom)
+                    .accessibilityAddTraits(preset == selected ? .isSelected : [])
+                }
             }
-            if custom {
+            if selected == .custom {
                 DatePicker(
                     "Horizon",
                     selection: Binding(get: { context.clock.start(of: budget.horizon).addingTimeInterval(43_200) },
@@ -59,15 +86,11 @@ struct PullsFarmingSheet: View {
         }
     }
 
-    private func preset(_ label: String, day: GameDay?, context: PullsContext, budget: PullsForecast.Budget) -> some View {
-        Button(label) {
-            guard let day else { return }
-            custom = false
-            select(day, context: context)
+    private func selectedPreset(in budget: PullsForecast.Budget) -> Preset {
+        if let chosenPreset, chosenPreset == .custom || chosenPreset.day(in: budget) == budget.horizon {
+            return chosenPreset
         }
-        .buttonStyle(.bordered)
-        .disabled(day == nil)
-        .accessibilityAddTraits(day == budget.horizon && !custom ? .isSelected : [])
+        return Preset.allCases.first { $0.day(in: budget) == budget.horizon } ?? .custom
     }
 
     private func select(_ day: GameDay, context: PullsContext) {

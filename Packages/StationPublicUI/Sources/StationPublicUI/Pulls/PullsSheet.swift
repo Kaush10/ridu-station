@@ -1,8 +1,12 @@
 import Foundation
 import StationCore
 
-/// A sheet on Pulls: `sheet=history&channel=<exclusive|wEngine|bangboo|standard>`, `sheet=import`,
-/// `sheet=markPulled&target=<agent>:<M0|W1>`, `sheet=addTarget`, `sheet=wallet`, `sheet=targets`.
+/// The Pulls destination selected by the `sheet` query item.
+/// `history` accepts an optional `channel` (exclusive, wEngine, bangboo, or standard).
+/// `markPulled` accepts an optional `target` such as `1161:M0`. `markGoal` requires a `goal` UUID.
+/// `planEditor` opens a new plan by default. Use `entry=catalog`, `entry=unreleased`, or `entry=edit&plan=<UUID>`.
+/// `archivedPlans` opens the list. Adding `plan=<UUID>` opens the corresponding `archivedPlan`.
+/// `import`, `addTarget`, `wallet`, `targets`, `forecast`, and `liveBanners` take no additional query items.
 public enum PullsSheet: Hashable, Sendable {
     /// The pull history; nil opens the Exclusive channel.
     case history(SignalChannel?)

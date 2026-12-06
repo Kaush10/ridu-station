@@ -12,7 +12,8 @@ struct PullsScope: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    StationDisplayHeading(PullsFormat.odds(odds.now.probability), size: 56)
+                    PublicFigure(PullsFormat.odds(odds.now.probability),
+                                 style: PublicTextStyle(56, .bold, tabular: true, maxScale: 1.2))
                     Text(odds.now.verdict.headline).publicText(PullsStyle.detail)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -31,7 +32,7 @@ struct PullsScope: View {
             }
             Toggle("Cashback", isOn: Binding(get: { odds.includesCashback }, set: setCashback))
                 .publicText(PullsStyle.detail)
-                .tint(PublicColor.machined)
+                .tint(PullsStyle.cashback)
             PullsHairline()
             outcome
         }

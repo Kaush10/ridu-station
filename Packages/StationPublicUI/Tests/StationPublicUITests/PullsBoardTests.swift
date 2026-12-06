@@ -9,6 +9,27 @@ struct PullsBoardTests {
         PullsBoard(try await openScene(scene).inputs)
     }
 
+    @Test func planEditorOpensTheAvatarTabForItsEntry() {
+        #expect(PullsPlanEditor.Mode(.unreleased, avatar: .none) == .chibi)
+        #expect(PullsPlanEditor.Mode(.catalog, avatar: .none) == .catalog)
+        #expect(PullsPlanEditor.Mode(.new, avatar: .none) == .empty)
+        #expect(PullsPlanEditor.Mode(.edit(UUID()), avatar: .agent(AgentID(1161))) == .catalog)
+    }
+
+    @Test func chibiCaptionsDistinguishStickersWithinAndAcrossPacks() {
+        let pack = "Zenless Zone Zero Ridu Stroll Sticker Pack "
+        #expect(PullsPlanEditor.stickerCaption(pack: pack + "1", sort: 2) == "Pack 1 · 3")
+        #expect(PullsPlanEditor.stickerCaption(pack: pack + "1", sort: 14) == "Pack 1 · 15")
+        #expect(PullsPlanEditor.stickerCaption(pack: pack + "2", sort: 14) == "Pack 2 · 15")
+    }
+
+    @Test func walletHighlightsIncomeOnlyForAFutureHorizon() async throws {
+        let station = try await openScene(.pulls)
+        let today = station.pullsBoard().farming.today
+        #expect(station.pullsBoard(horizon: today).wallet.selectedIncome == nil)
+        #expect(station.pullsBoard(horizon: today.adding(days: 1)).wallet.selectedIncome == .f2p)
+    }
+
     @Test func theReadoutAndPlannerReadAsPaperDrawsThem() async throws {
         let board = try await board(.pulls)
 

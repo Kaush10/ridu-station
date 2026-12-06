@@ -108,13 +108,12 @@ extension PublicStation {
         await updatePlanner { planner, now in try? planner.markPulled(target, pityAtPull: pityAtPull, at: now) }
     }
 
-    /// Reads a pasted Signal Search link. The link stays in this task alone: it is never stored or logged.
-    func importPulls(_ text: String) {
+    func importPulls(_ pastedLink: String) {
         guard !pullImport.isReading, !isSavingPullImport else { return }
         pullImportTask?.cancel()
         let store = self.store
         let importer = SignalSearchImporter(session: services.session, now: services.now)
-        pullImport = pullImport.on(.youPaste(PullImportFlow.Pasted(text)))
+        pullImport = pullImport.on(.youPaste(PullImportFlow.Pasted(pastedLink)))
         pullImportTask = Task { [weak self] in
             let archive = await store?.archive
             let history = archive.flatMap { archive in
@@ -123,7 +122,7 @@ extension PublicStation {
             guard !Task.isCancelled else { return }
             let (events, sink) = AsyncStream.makeStream(of: PullImportFlow.Event.self)
             let run = Task {
-                let final = await importer.run(link: text, archive: history,
+                let final = await importer.run(link: pastedLink, archive: history,
                                                onChange: { sink.yield(.importer($0, selected: nil)) },
                                                onProgress: { sink.yield(.progress($0)) })
                 sink.yield(.importer(final, selected: nil))
@@ -160,7 +159,6 @@ extension PublicStation {
         pullImport = pullImport.on(.youClose)
     }
 
-    /// The read's new pulls join the archive and set each channel's pity and guarantee.
     func addImportedPulls() async {
         guard !isSavingPullImport, case .preview(_, let summary) = pullImport else { return }
         let uid: GameUID

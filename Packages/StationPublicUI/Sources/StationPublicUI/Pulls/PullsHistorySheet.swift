@@ -43,7 +43,8 @@ struct PullsHistoryPage: View {
 
     private func syncCard(_ status: PullsHistoryBoard.Sync) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            StationDisplayHeading("History & Sync", size: 30)
+            Text("History & Sync").publicText(PullsStyle.sectionTitle)
+                .accessibilityAddTraits(.isHeader)
             Text(status.timestamp).publicText(PullsStyle.detail)
             HStack(alignment: .top, spacing: 6) {
                 ForEach(status.pity, id: \.channel) { row in
