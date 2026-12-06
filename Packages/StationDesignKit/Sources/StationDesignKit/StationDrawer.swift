@@ -227,6 +227,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
                         applyMeasurement(CGFloat(height))
                     }
                 }
+                .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
             case .plain:
                 content

@@ -151,7 +151,7 @@ private struct CodexBody: View {
     }
 
     private var categoryPills: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(CodexCategory.allCases) { item in
                     Button(item.title) {
@@ -167,6 +167,7 @@ private struct CodexBody: View {
             .padding(.horizontal, PublicMetric.gutter)
             .padding(.vertical, 2)
         }
+        .scrollIndicators(.hidden)
         .padding(.horizontal, -PublicMetric.gutter)
     }
 
@@ -208,7 +209,7 @@ private struct CodexBody: View {
         if category == .bosses || category == .wEngines || category == .bangboos {
             VStack(alignment: .leading, spacing: 8) {
                 if category == .bosses || category == .bangboos {
-                    ScrollView(.horizontal, showsIndicators: false) {
+                    ScrollView(.horizontal) {
                         HStack(spacing: 6) {
                             elementChip(nil)
                             ForEach(CodexStyle.filterAttributes, id: \.self) { attribute in
@@ -218,6 +219,7 @@ private struct CodexBody: View {
                         .padding(.horizontal, PublicMetric.gutter)
                         .padding(.vertical, 1)
                     }
+                    .scrollIndicators(.hidden)
                     .padding(.horizontal, -PublicMetric.gutter)
                 }
                 if category == .bosses || category == .wEngines {

@@ -48,11 +48,11 @@ struct EndgameScreen: View {
             case .afterglow(let payload):
                 #if DEBUG
                 EndgameAfterglowSheet(plan: payload.plan, initialBossName: payload.initialBossName,
-                                      format: format, onShare: { present(.share($0)) },
+                                      format: format, mode: .live(onShare: { present(.share($0)) }),
                                       debugStage: payload.debugStage)
                 #else
                 EndgameAfterglowSheet(plan: payload.plan, initialBossName: payload.initialBossName,
-                                      format: format, onShare: { present(.share($0)) })
+                                      format: format, mode: .live(onShare: { present(.share($0)) }))
                 #endif
             }
         }

@@ -50,9 +50,13 @@ struct AgentsTile: View {
     let agent: AgentsBoard.Agent
     var note: String?
 
+    var portrait: AgentsPortrait {
+        AgentsPortrait(name: agent.name, art: agent.faceCard, attribute: agent.attribute, focus: .center)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            AgentsPortrait(name: agent.name, art: agent.art, attribute: agent.attribute)
+            portrait
                 .overlay(alignment: .topTrailing) { AgentsAttributeMark(attribute: agent.attribute).padding(6) }
                 .overlay(alignment: .bottom) {
                     if let rarity = AgentsStyle.rarity(agent.rarity) { RarityLine(rarity) }

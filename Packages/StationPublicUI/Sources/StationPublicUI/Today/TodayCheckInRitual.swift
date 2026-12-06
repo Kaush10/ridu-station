@@ -77,8 +77,10 @@ struct TodayCheckInWindow {
 
 struct TodayCheckInRitual: View {
     let window: TodayCheckInWindow
-    @Environment(PublicStation.self) private var station
-    @Environment(PublicNavigation.self) private var navigation
+    let inputs: PublicInputs
+    let action: CheckInAction
+    let onSign: () async -> Void
+    let debugStage: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var phase: TodayCheckInRitualPhase
     @State private var stampLanded = false
@@ -90,16 +92,21 @@ struct TodayCheckInRitual: View {
     @State private var successPulse = 0
     @State private var ritualTask: Task<Void, Never>?
 
-    init(window: TodayCheckInWindow) {
+    init(window: TodayCheckInWindow, inputs: PublicInputs, action: CheckInAction = .idle,
+         debugStage: String? = nil, onSign: @escaping () async -> Void) {
         self.window = window
+        self.inputs = inputs
+        self.action = action
+        self.debugStage = debugStage
+        self.onSign = onSign
         let initial = TodayCheckInRitualPhase.initial(signedToday: window.signedToday)
         _phase = State(initialValue: initial)
         _tileFlipped = State(initialValue: window.signedToday)
     }
 
     var body: some View {
-        let format = EventsFormat(region: station.inputs.region)
-        let stampDate = format.dayCaps(station.inputs.now)
+        let format = EventsFormat(region: inputs.region)
+        let stampDate = format.dayCaps(inputs.now)
         VStack(alignment: .leading, spacing: 12) {
             ViewThatFits(in: .horizontal) {
                 tiles(stampDate: stampDate)
@@ -111,7 +118,7 @@ struct TodayCheckInRitual: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("HoYoLAB check-in").publicText(PublicType.rowTitleLarge)
                     summaryText
-                    if case .failed = station.checkInAction, !window.signedToday {
+                    if case .failed = action, !window.signedToday {
                         Text("Check-in failed. Try again.").publicText(PublicType.detail, color: PublicColor.down)
                     }
                 }
@@ -125,7 +132,7 @@ struct TodayCheckInRitual: View {
         .overlay(alignment: .topTrailing) {
             if yixuanPopped {
                 RiduStrollStickerView(role: .checkInStamped, size: 64,
-                                      companion: station.inputs.companion, remoteArt: station.inputs.remoteArt)
+                                      companion: inputs.companion, remoteArt: inputs.remoteArt)
                     .scaleEffect(yixuanPopped || reduceMotion ? 1 : 0.45)
                     .transition(.opacity)
                     .animation(reduceMotion ? PublicMotion.ceremonyReducedFade : PublicMotion.ceremonySticker,
@@ -161,7 +168,7 @@ struct TodayCheckInRitual: View {
                 startBreathingIfNeeded()
             }
         }
-        .onChange(of: station.checkInAction) { _, action in
+        .onChange(of: action) { _, action in
             if case .failed = action, phase == .signing {
                 phase = phase.onSignedResult(succeeded: false)
             }
@@ -212,10 +219,10 @@ struct TodayCheckInRitual: View {
             LitKey("Sign") {
                 tapPulse += 1
                 phase = phase.onTapSign()
-                Task { await station.signCheckIn() }
+                Task { await onSign() }
             }
-            .disabled(station.checkInAction == .signing || phase == .stamping)
-            .accessibilityHint("Checks in on HoYoLAB")
+            .disabled(action == .signing || phase == .stamping)
+            .accessibilityHint("Stamps today’s check-in")
         }
     }
 
@@ -259,8 +266,7 @@ struct TodayCheckInRitual: View {
 
     private func applyDebugStageIfNeeded() {
         #if DEBUG
-        guard let stage = navigation.extras(of: .today)["checkInStage"] else { return }
-        switch stage {
+        switch debugStage {
         case "stamping":
             phase = .stamping
             stampLanded = true

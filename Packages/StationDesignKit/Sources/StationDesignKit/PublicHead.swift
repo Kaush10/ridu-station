@@ -188,6 +188,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             }
             .modifier(PublicHeadTrack(model: model, part: .recede))
         }
+        .scrollIndicators(.hidden)
         .contentMargins(.top, PublicHeadGeometry.lipRow - model.barInset, for: .scrollContent)
         .scrollEdgeEffectHidden(true, for: .top)
         .background(PublicColor.ground)
@@ -257,12 +258,12 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.expandedHeight = $0 }
                 .modifier(PublicHeadFrost(model: model, scrolls: true))
         }
+        .scrollIndicators(.hidden)
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 0.5 } action: { _, under in
             model.scrolled = under
         }
         .scrollDisabled(fits)
         .scrollBounceBehavior(.basedOnSize)
-        .scrollIndicators(.hidden)
         .scrollEdgeEffectHidden(true, for: .all)
         .scrollClipDisabled()
         .frame(height: geometry.expandedShown)

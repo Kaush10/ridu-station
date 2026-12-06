@@ -12,6 +12,7 @@ public struct AgentsBoard: Hashable, Sendable {
         public let level: Int
         public let mindscape: Int
         public let art: URL?
+        public let faceCard: URL?
         public let build: AgentRoster.Read<AgentBuild>?
         public let grade: BuildGrade?
         public let isStarred: Bool
@@ -137,7 +138,8 @@ public struct AgentsBoard: Hashable, Sendable {
                          fullName: known?.fullName ?? name ?? "", rarity: rarity ?? known?.rarity, attribute: attribute,
                          specialty: specialty, level: level ?? build?.value.level ?? 0,
                          mindscape: mindscape ?? build?.value.mindscape ?? 0, art: art ? known?.portrait : nil,
-                         build: build, grade: build.map { DiscGradingEngine.grade($0.value, profile: profile) },
+                         faceCard: art ? known?.circleIcon : nil, build: build,
+                         grade: build.map { DiscGradingEngine.grade($0.value, profile: profile) },
                          isStarred: roster.isStarred(id), changedAt: input.changed[id])
         }
 

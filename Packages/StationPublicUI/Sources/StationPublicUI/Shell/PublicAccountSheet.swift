@@ -21,6 +21,7 @@ struct PublicAccountSheet: View {
     @Environment(PublicStation.self) private var station
     @Environment(\.scenePhase) private var scenePhase
     @State private var open: PublicAccountPage?
+    @State private var showsCeremonyLab = false
 
     var body: some View {
         let board = AccountBoard(station.inputs, liveActivitySystemAllowed: station.liveActivitySystemAllowed)
@@ -28,10 +29,12 @@ struct PublicAccountSheet: View {
             if board.coldStart {
                 StationDrawer(.workspace) {
                     AccountColdStart(board: board, open: $open)
+                    ceremonyLabEntry
                 }
             } else {
                 StationDrawer(.heroPeek) {
                     AccountContent(board: board, open: $open)
+                    ceremonyLabEntry
                 }
             }
         }
@@ -52,6 +55,26 @@ struct PublicAccountSheet: View {
             case .verify: AccountVerifySheet()
             }
         }
+        .sheet(isPresented: $showsCeremonyLab) {
+            if CeremonyLabAvailability.isEnabled { CeremonyLab() }
+        }
         .accessibilityIdentifier("public.account")
+    }
+
+    @ViewBuilder private var ceremonyLabEntry: some View {
+        if CeremonyLabAvailability.isEnabled {
+            AccountSection(title: "Dev")
+            AccountList {
+                Button {
+                    showsCeremonyLab = true
+                } label: {
+                    AccountRow(title: "Ceremony Lab", detail: "Replay ceremonies offline") {
+                        AccountChevron()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
     }
 }

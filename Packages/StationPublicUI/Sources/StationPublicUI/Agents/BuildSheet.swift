@@ -88,20 +88,22 @@ struct BuildHero: View {
                     }
                 }
                 .overlay(alignment: .bottomLeading) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        ChromaticName(agent.name)
-                        HStack(spacing: 10) {
-                            if let name = board.attributeName {
-                                HStack(spacing: 4) {
-                                    AgentsAttributeMark(attribute: agent.attribute, size: 12)
-                                    Text(name).publicText(BuildStyle.heroTag)
+                    VStack(alignment: .leading, spacing: 5) {
+                        StationDisplayHeading(agent.name)
+                        if board.attributeName != nil || agent.specialty != nil {
+                            HStack(spacing: 10) {
+                                if let name = board.attributeName {
+                                    HStack(spacing: 4) {
+                                        AgentsAttributeMark(attribute: agent.attribute, size: 12)
+                                        Text(name)
+                                    }
+                                }
+                                if let specialty = agent.specialty {
+                                    Text(specialty.rawValue)
                                 }
                             }
-                            if let specialty = agent.specialty {
-                                Text(specialty.rawValue).publicText(BuildStyle.heroTag)
-                            }
+                            .stationDisplayStamp()
                         }
-                        .shadow(color: .black.opacity(0.8), radius: 1, y: 1)
                     }
                     .padding(14)
                 }
@@ -223,7 +225,6 @@ struct BuildEngineRow: View {
 
 enum BuildStyle {
     static let heroSlab = PublicSurface.slab(shape: .continuous(PublicRadius.heroSlab))
-    static let heroTag = PublicTextStyle(13, .semibold, color: Color(rgba: 0xFFFFFFE0))
     static let wellLabel = PublicTextStyle(13, .medium, color: PublicColor.muted, maxScale: 1.3)
     static let wellFigure = PublicTextStyle(28, .bold, expanded: true, tabular: true, maxScale: 1.2)
     static let tag = PublicTextStyle(12, .semibold, color: PublicColor.detail)

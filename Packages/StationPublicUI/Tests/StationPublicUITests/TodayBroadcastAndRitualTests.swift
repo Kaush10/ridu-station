@@ -50,7 +50,7 @@ struct TodayBroadcastDeckTests {
     }
 }
 
-struct TodayAccountCardTests {
+struct TodayAccountCardsTests {
     @Test(arguments: [true, false]) func passChangesSealSizeAndOnlyUsesTheCurrentGameDayClaim(claimed: Bool) throws {
         let read = america(12, 4, 4, 0)
         let expires = america(1, 8, 6, 0, year: 2027)
@@ -75,26 +75,33 @@ struct TodayAccountCardTests {
         #expect(stale.polychromesRemaining == 3_060)
     }
 
-    @Test func ritualReplacesAnExpiredPassAndRequiresLinkedCheckInData() throws {
+    @Test func activePassAndCheckInAreBothShown() throws {
+        let now = america(12, 4, 9, 0)
+        var inputs = try passInputs(readAt: now, expiresAt: america(12, 8, 9, 0), claimed: true)
+        inputs.checkIn = CheckIn(signedToday: false, totalDays: 3, rewards: [])
+
+        #expect(try ticket(in: inputs).daysLeft == 4)
+        #expect(TodayAccountCards(in: inputs).checkIn?.days[3].state == .today(signed: false))
+    }
+
+    @Test func passExpirationDoesNotAffectLinkedCheckIn() throws {
         let expires = america(12, 4, 9, 0)
         var inputs = try passInputs(readAt: america(12, 3, 7, 0), expiresAt: expires, claimed: true)
         inputs.checkIn = CheckIn(signedToday: false, totalDays: 3, rewards: [])
 
         #expect(try ticket(in: inputs).daysLeft == 1)
         inputs.now = expires.addingTimeInterval(-1)
-        #expect(TodayAccountCard(in: inputs) == nil)
+        #expect(TodayAccountCards(in: inputs).pass == nil)
 
         inputs.now = expires
-        guard case .checkIn(let ritual) = TodayAccountCard(in: inputs) else {
-            Issue.record("Expected the ritual after expiration")
-            return
-        }
+        let ritual = try #require(TodayAccountCards(in: inputs).checkIn)
+        #expect(TodayAccountCards(in: inputs).pass == nil)
         #expect(ritual.days.map(\.id) == [1, 2, 3, 4, 5, 6, 7])
         inputs.account = .uidOnly(fixtureRole)
-        #expect(TodayAccountCard(in: inputs) == nil)
+        #expect(TodayAccountCards(in: inputs).checkIn == nil)
         inputs.account = .hoyolab(fixtureRole, fixtureAccount)
         inputs.checkIn = nil
-        #expect(TodayAccountCard(in: inputs) == nil)
+        #expect(TodayAccountCards(in: inputs).checkIn == nil)
     }
 
     @Test func fullThirtyDayBlockLeavesNoElapsedSegments() throws {
@@ -108,9 +115,7 @@ struct TodayAccountCardTests {
     }
 
     private func ticket(in inputs: PublicInputs) throws -> TodayPassTicket {
-        let card = TodayAccountCard(in: inputs)
-        let ticket: TodayPassTicket? = if case .pass(let ticket) = card { ticket } else { nil }
-        return try #require(ticket)
+        try #require(TodayAccountCards(in: inputs).pass)
     }
 
     private func passInputs(readAt: Date, expiresAt: Date, claimed: Bool?) throws -> PublicInputs {
@@ -162,17 +167,11 @@ struct TodayCheckInWindowTests {
 
     @Test func signedTodayMarksTodaysDayAsSignedAlongsideCompletedDays() async throws {
         let station = try await openScene(.todayCheckIn)
-        guard case .checkIn(let unsigned) = TodayAccountCard(in: station.inputs) else {
-            Issue.record("Expected the check-in ritual for the no-pass fixture")
-            return
-        }
+        let unsigned = try #require(TodayAccountCards(in: station.inputs).checkIn)
         #expect(unsigned.days.map(\.isSigned) == [true, true, true, false, false, false, false])
 
         await station.signCheckIn()
-        guard case .checkIn(let signed) = TodayAccountCard(in: station.inputs) else {
-            Issue.record("Expected the check-in ritual after signing")
-            return
-        }
+        let signed = try #require(TodayAccountCards(in: station.inputs).checkIn)
         #expect(signed.signedToday)
         #expect(signed.days.map(\.isSigned) == [true, true, true, true, false, false, false])
     }
@@ -225,10 +224,7 @@ struct TodayCheckInWindowTests {
         #expect(bay.inGameBulbs.map(\.isDone) == [true, true, true])
 
         let checkInStation = try await openScene(.todayCheckIn)
-        guard case .checkIn(let ritual) = TodayAccountCard(in: checkInStation.inputs) else {
-            Issue.record("Expected check-in ritual")
-            return
-        }
+        let ritual = try #require(TodayAccountCards(in: checkInStation.inputs).checkIn)
         #expect(ritual.summaryLead == "3 of 4")
         #expect(ritual.summaryTail == " signed in December")
     }

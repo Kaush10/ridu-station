@@ -2,24 +2,19 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-enum TodayAccountCard {
-    case pass(TodayPassTicket)
-    case checkIn(TodayCheckInWindow)
+struct TodayAccountCards {
+    let pass: TodayPassTicket?
+    let checkIn: TodayCheckInWindow?
 
-    init?(in inputs: PublicInputs) {
-        guard inputs.account.isLinked else { return nil }
-        if let snapshot = inputs.today, let expiresAt = snapshot.memberCard.expiresAt, expiresAt > inputs.now {
-            guard let days = snapshot.interKnotPass.daysLeft(at: inputs.now), days > 0 else { return nil }
-            self = .pass(TodayPassTicket(snapshot: snapshot, expiresAt: expiresAt, daysLeft: days, in: inputs))
-        } else if let checkIn = inputs.checkIn {
-            self = .checkIn(TodayCheckInWindow(checkIn, in: inputs))
+    init(in inputs: PublicInputs) {
+        if inputs.account.isLinked, let snapshot = inputs.today,
+           let expiresAt = snapshot.memberCard.expiresAt, expiresAt > inputs.now,
+           let days = snapshot.interKnotPass.daysLeft(at: inputs.now), days > 0 {
+            pass = TodayPassTicket(snapshot: snapshot, expiresAt: expiresAt, daysLeft: days, in: inputs)
         } else {
-            return nil
+            pass = nil
         }
-    }
-
-    var hasCheckIn: Bool {
-        if case .checkIn = self { true } else { false }
+        checkIn = inputs.account.isLinked ? inputs.checkIn.map { TodayCheckInWindow($0, in: inputs) } : nil
     }
 }
 
@@ -31,7 +26,7 @@ struct TodayBody: View {
     var body: some View {
         let inputs = station.inputs
         let channels = TodayBroadcastChannel.channels(in: inputs, activeNow: board.activeNow)
-        let accountCard = TodayAccountCard(in: inputs)
+        let accountCards = TodayAccountCards(in: inputs)
         let broadcastBattery: TodayBroadcastBattery? = if inputs.account.isLinked, let battery = board.battery,
                                                           let source = inputs.today?.battery {
             TodayBroadcastBattery(instrument: TodayBatteryInstrument(battery, source: source, now: inputs.now),
@@ -40,6 +35,7 @@ struct TodayBody: View {
         } else {
             nil
         }
+        let hasBroadcast = !channels.isEmpty || broadcastBattery != nil
         VStack(alignment: .leading, spacing: 26) {
             if !board.slabs.isEmpty {
                 TodayStatusSlab(slabs: board.slabs)
@@ -50,26 +46,26 @@ struct TodayBody: View {
             default:
                 EmptyView()
             }
-            if !channels.isEmpty || broadcastBattery != nil || accountCard != nil {
+            if hasBroadcast || accountCards.pass != nil || accountCards.checkIn != nil {
                 VStack(spacing: 0) {
                     TodayBroadcastDeck(channels: channels, battery: broadcastBattery) {
                         navigation.setDetent(.medium, of: .today)
                     }
                     .zIndex(1)
-                    switch accountCard {
-                    case .pass(let ticket):
-                        TodayInterKnotPass(ticket: ticket, tucked: !channels.isEmpty || broadcastBattery != nil)
-                    case .checkIn(let window):
-                        TodayCheckInRitual(window: window)
-                            .padding(.top, channels.isEmpty && broadcastBattery == nil ? 0 : 12)
+                    if let ticket = accountCards.pass {
+                        TodayInterKnotPass(ticket: ticket, tucked: hasBroadcast)
+                    }
+                    if let window = accountCards.checkIn {
+                        TodayCheckInRitual(window: window, inputs: inputs, action: station.checkInAction,
+                                           debugStage: checkInDebugStage, onSign: station.signCheckIn)
+                            .padding(.top, hasBroadcast || accountCards.pass != nil ? 12 : 0)
                             .zIndex(2)
-                    case nil: EmptyView()
                     }
                 }
             }
             switch board.needsYou {
             case .rows(let rows):
-                let visible = accountCard?.hasCheckIn == true ? rows.filter { row in
+                let visible = accountCards.checkIn != nil ? rows.filter { row in
                     if case .checkIn = row { false } else { true }
                 } : rows
                 if !visible.isEmpty { TodayNeedsYou(rows: visible) }
@@ -85,10 +81,18 @@ struct TodayBody: View {
         .sensoryFeedback(trigger: station.checkInAction) { old, new in
             guard old == .signing else { return nil }
             if new == .idle {
-                return accountCard?.hasCheckIn == true ? nil : PublicHaptics.success
+                return accountCards.checkIn != nil ? nil : PublicHaptics.success
             }
             return PublicHaptics.failure
         }
+    }
+
+    private var checkInDebugStage: String? {
+        #if DEBUG
+        navigation.extras(of: .today)["checkInStage"]
+        #else
+        nil
+        #endif
     }
 }
 

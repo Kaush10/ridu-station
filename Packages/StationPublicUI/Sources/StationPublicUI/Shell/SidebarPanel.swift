@@ -17,8 +17,8 @@ struct SidebarPanel<Header: View, Rows: View, Footer: View>: View {
                 rows
                     .padding(.horizontal, 12)
             }
-            .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
 
             footer
                 .padding(.horizontal, 30)

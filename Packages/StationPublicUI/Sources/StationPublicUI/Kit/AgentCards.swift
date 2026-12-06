@@ -159,19 +159,18 @@ public struct AgentHero: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(EdgeInsets(top: 12, leading: 14, bottom: 0, trailing: 0))
             }
-            VStack(alignment: .leading, spacing: 2) {
-                ChromaticName(name)
+            VStack(alignment: .leading, spacing: 5) {
+                StationDisplayHeading(name)
                 if !tags.isEmpty {
                     HStack(spacing: 10) {
                         ForEach(tags, id: \.self) { tag in
                             HStack(spacing: 4) {
                                 PublicRemoteImage(tag.icon, fit: true).frame(width: 16, height: 16)
                                 Text(tag.title)
-                                    .publicText(PublicType.tileName, color: Color(rgba: 0xFFFFFFE0))
-                                    .publicGlow(Color(rgba: 0x000000CC), radius: 1, y: 1)
                             }
                         }
                     }
+                    .stationDisplayStamp()
                 }
             }
             .padding(14)
@@ -179,41 +178,5 @@ public struct AgentHero: View {
         .overlay { RoundedRectangle(cornerRadius: PublicRadius.tile).strokeBorder(Color(rgba: 0x000000CC), lineWidth: 1) }
         .aspectRatio(342.0 / 282.0, contentMode: .fit)
         .accessibilityElement(children: .combine)
-    }
-}
-
-public struct ChromaticName: View {
-    private let name: String
-    private let size: CGFloat
-
-    public init(_ name: String, size: CGFloat = PublicType.displayName.size) {
-        self.name = name
-        self.size = size
-    }
-
-    public var body: some View {
-        var style = PublicType.displayName
-        style.size = size
-        return Text(name.uppercased())
-            .publicText(style)
-            .textRenderer(ChromaticRenderer(offset: size >= 30 ? 2 : 1.5))
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            .accessibilityLabel(name)
-    }
-}
-
-private struct ChromaticRenderer: TextRenderer {
-    let offset: CGFloat
-    var displayPadding: EdgeInsets { EdgeInsets(top: 0, leading: offset + 1, bottom: 0, trailing: offset + 1) }
-
-    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
-        for (shift, color) in [(offset, Color(rgba: 0xFF3C8C99)), (-offset, Color(rgba: 0x3CC8FF80))] {
-            var fringe = context
-            fringe.translateBy(x: shift, y: 0)
-            fringe.addFilter(.colorMultiply(color))
-            for line in layout { fringe.draw(line) }
-        }
-        for line in layout { context.draw(line) }
     }
 }

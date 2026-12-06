@@ -218,6 +218,46 @@ struct AccountSignInSheet {
                         self.assertEqual(result.returncode, 1)
                         self.assertIn(f"{path}:1: {rule}", result.stderr)
 
+    def test_each_scroll_view_requires_hidden_indicators_without_a_bypass(self):
+        path = PUBLIC_UI + "Feature/Sample.swift"
+        for snippet in (
+            "ScrollView { Text(title) } // style: allow: sample",
+            "SwiftUI.ScrollView(.horizontal, showsIndicators: false) { Text(title) }",
+            "ScrollView(content: { Text(title) })",
+            "ScrollView { Text(title).scrollIndicators(.hidden) }",
+            "ScrollView { Text(title) } /* .scrollIndicators(.hidden) */",
+            "ScrollView { /* nested /* */ }.scrollIndicators(.hidden) */ Text(title) }",
+            "ScrollView { Text(title) }; ScrollView { Text(title) }.scrollIndicators(.hidden)",
+            "ScrollView { ScrollView { Text(title) } }.scrollIndicators(.hidden)",
+            "ScrollView { Text(title) }.scrollIndicators(.hidden).scrollIndicators(.visible, axes: .vertical)",
+            "typealias Scroller = ScrollView",
+            "let scroll = ScrollView.init(content:)",
+        ):
+            with self.subTest(snippet=snippet):
+                result = self.run_check({path: snippet})
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"{path}:1: hidden-scroll-indicators", result.stderr)
+
+    def test_scroll_views_with_hidden_indicators_pass(self):
+        result = self.run_check({DESIGN_KIT + "Sample.swift": '''
+let help = #"ScrollView { EmptyView() }.scrollIndicators(.visible)"#
+/* nested /* */ ScrollView {} */
+#if DEBUG
+SwiftUI.ScrollView(
+    axis,
+    content: { Text("unmatched } and )") }
+)
+    .scrollIndicators( .hidden )
+    .padding()
+#endif
+ScrollView {
+    ScrollView(.horizontal) { Text(title) }.scrollIndicators(.hidden)
+}
+// Comment between the view and its modifier
+.scrollIndicators(.hidden)
+'''})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_rejects_calls_at_former_promotion_exceptions(self):
         cases = [
             (PUBLIC_UI + "Codex/CodexStyle.swift", "DateFormatter()", "no-inline-formatter"),

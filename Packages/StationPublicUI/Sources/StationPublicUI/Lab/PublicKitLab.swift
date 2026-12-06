@@ -28,6 +28,7 @@ public struct PublicKitLab: View {
                 .padding(.horizontal, PublicMetric.gutter)
                 .padding(.vertical, 20)
             }
+            .scrollIndicators(.hidden)
             .background(PublicColor.ground)
             .navigationTitle("Public kit")
             .toolbarTitleDisplayMode(.inline)

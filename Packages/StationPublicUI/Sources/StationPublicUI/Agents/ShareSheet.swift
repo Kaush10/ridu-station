@@ -115,9 +115,9 @@ struct ShareCard: View {
                                focus: UnitPoint(x: 0.6, y: 0.2), monogram: 120, image: portrait)
                 LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: UnitPoint(x: 0.5, y: 0.55), endPoint: .bottom)
                     .clipShape(.rect(cornerRadius: 18))
-                VStack(alignment: .leading, spacing: 2) {
-                    ChromaticName(agent.name)
-                    Text(ShareWords.detail(board)).publicText(ShareStyle.detail).lineLimit(1).minimumScaleFactor(0.8)
+                VStack(alignment: .leading, spacing: 5) {
+                    StationDisplayHeading(agent.name)
+                    Text(ShareWords.detail(board)).stationDisplayStamp()
                 }
                 .padding(14)
                 if let rarity = AgentsStyle.rarity(agent.rarity) { RarityLine(rarity).clipShape(.rect(cornerRadius: 18)) }
@@ -189,7 +189,6 @@ enum ShareWords {
 enum ShareStyle {
     static let width: CGFloat = 330
     static let card = PublicSurface.slab(shape: .continuous(26))
-    static let detail = PublicTextStyle(13, color: PublicColor.figureDim)
     static let tier = PublicTextStyle(34, .heavy, italic: true, maxScale: 1)
     static let rolls = PublicTextStyle(12, .semibold, tabular: true, maxScale: 1)
     static let precision = PublicTextStyle(12, color: PublicColor.detail, maxScale: 1)
