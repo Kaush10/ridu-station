@@ -14,19 +14,18 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
 
     @MainActor func testTopDrawerOpenAndClose() {
         let app = launchToday()
-        let drawer = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label == %@ AND value != nil", "Today")).firstMatch
-        XCTAssertTrue(drawer.waitForExistence(timeout: 5))
+        let drawer = app.otherElements["publicHead.drum"]
+        XCTAssertTrue(drawer.waitForExistence(timeout: 5), app.debugDescription)
 
         measure(metrics: [XCTHitchMetric(application: app)]) {
             drawer.tap()
             let expanded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Expanded"),
                                                       object: drawer)
-            XCTAssertEqual(XCTWaiter.wait(for: [expanded], timeout: 5), .completed)
+            XCTAssertEqual(XCTWaiter.wait(for: [expanded], timeout: 5), .completed, app.debugDescription)
             drawer.tap()
-            let compact = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", "Expanded"),
+            let compact = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != nil AND value != %@", "Expanded"),
                                                      object: drawer)
-            XCTAssertEqual(XCTWaiter.wait(for: [compact], timeout: 5), .completed)
+            XCTAssertEqual(XCTWaiter.wait(for: [compact], timeout: 5), .completed, app.debugDescription)
         }
     }
 

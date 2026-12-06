@@ -702,6 +702,7 @@ struct PublicHeadDrum<Title: View>: View {
         .accessibilityLabel(title)
         .accessibilityValue(model.detent == .compact ? readoutStatus?.accessibilityValue ?? readout.lowercased() : "Expanded")
         .accessibilityHint("Opens and closes the head")
+        .accessibilityIdentifier("publicHead.drum")
     }
 }
 

@@ -542,27 +542,28 @@ func draw(context: inout GraphicsContext) {
         self.assertIn(f"{path}:3: no-path-subtracting", result.stderr)
 
     def test_per_file_ceilings_accept_current_debt_and_report_shrinks(self):
-        path = PUBLIC_UI + "Shell/SidebarPageEffects.swift"
-        calls = ["CIContext()", "window.drawHierarchy(in: bounds)"]
-        for count in (0, 1, 2, 3):
+        path = PUBLIC_UI + "Events/EventsCodes.swift"
+        for count in (0, 1, 2):
             with self.subTest(count=count):
-                source = "; ".join((calls + calls)[:count]) + " // style: allow: existing effects"
+                source = "; ".join(["view.blur(radius: 4)"] * count) + " // style: allow: existing effects"
                 result = self.run_check({path: source})
-                self.assertEqual(result.returncode, int(count > 2), result.stderr)
-                if count < 2:
-                    self.assertIn(f"{path}: no-sync-snapshot-blur decreased from 2 to {count}", result.stdout)
-                elif count == 2:
+                self.assertEqual(result.returncode, int(count > 1), result.stderr)
+                if count == 0:
+                    self.assertIn(f"{path}: no-live-blur-or-mask decreased from 1 to 0", result.stdout)
+                elif count == 1:
                     self.assertNotIn(path, result.stdout)
                 else:
-                    self.assertIn(f"{path}:1: no-sync-snapshot-blur (3 > ceiling 2)", result.stderr)
+                    self.assertIn(f"{path}:1: no-live-blur-or-mask (2 > ceiling 1)", result.stderr)
 
-        result = self.run_check({
-            path: "CIContext(); view.blur(radius: 4)",
-            PUBLIC_UI + "Shell/NewEffects.swift": "CIContext()",
-        })
+        fixtures = {
+            DESIGN_KIT + "PublicDraw.swift": ("let ring: Path = outline.subtracting(hole)", "no-path-subtracting"),
+            PUBLIC_UI + "Shell/SidebarPageEffects.swift": ("CIContext()", "no-sync-snapshot-blur"),
+            PUBLIC_UI + "Shell/StationShell.swift": ("view.mask(shape)", "no-live-blur-or-mask"),
+        }
+        result = self.run_check({path: source for path, (source, _) in fixtures.items()})
         self.assertEqual(result.returncode, 1)
-        self.assertIn(f"{path}:1: no-live-blur-or-mask (1 > ceiling 0)", result.stderr)
-        self.assertIn("NewEffects.swift:1: no-sync-snapshot-blur (1 > ceiling 0)", result.stderr)
+        for path, (_, rule) in fixtures.items():
+            self.assertIn(f"{path}:1: {rule} (1 > ceiling 0)", result.stderr)
 
 
 if __name__ == "__main__":
