@@ -40,6 +40,7 @@ public struct PlayActivityMatrix: Hashable, Codable, Sendable {
     }
 
     private var peaks: [GameUID: [GameDay: TodaySnapshot.Meter]]
+    private var backfills: [GameUID: PlayActivityBackfill]?
 
     public init() {
         peaks = [:]
@@ -53,20 +54,33 @@ public struct PlayActivityMatrix: Hashable, Codable, Sendable {
     }
 
     public func state(of uid: GameUID, on day: GameDay) -> DayState {
-        DayState(peak: peaks[uid]?[day])
+        cell(of: uid, on: day).state
     }
 
     public func cells(of uid: GameUID, from first: GameDay, through last: GameDay) -> [Cell] {
         guard first <= last else { return [] }
-        return (first.index...last.index).map { index in
-            let day = GameDay(index: index)
-            let peak = peaks[uid]?[day]
-            return Cell(day: day, state: DayState(peak: peak), peakEngagement: peak)
-        }
+        return (first.index...last.index).map { cell(of: uid, on: GameDay(index: $0)) }
+    }
+
+    private func cell(of uid: GameUID, on day: GameDay) -> Cell {
+        let peak = peaks[uid]?[day]
+        let state = if peak != nil { DayState(peak: peak) } else { backfills?[uid]?.days[day]?.state ?? .unobserved }
+        return Cell(day: day, state: state, peakEngagement: peak)
     }
 
     public func firstObservedDay(of uid: GameUID) -> GameDay? {
-        peaks[uid]?.keys.min()
+        [peaks[uid]?.keys.min(), backfills?[uid]?.days.keys.min()].compactMap { $0 }.min()
+    }
+
+    public func needsBackfill(for uid: GameUID) -> Bool {
+        (backfills?[uid]?.completedVersion ?? 0) < PlayActivityBackfill.version
+    }
+
+    public mutating func mergeBackfill(_ backfill: PlayActivityBackfill, for uid: GameUID) {
+        guard !backfill.days.isEmpty || backfill.completedVersion != nil else { return }
+        let merged = backfills?[uid].map { $0.merging(backfill) } ?? backfill
+        if backfills == nil { backfills = [:] }
+        backfills?[uid] = merged
     }
 
     public func summary(of uid: GameUID, from first: GameDay, through last: GameDay) -> Summary {
@@ -93,6 +107,7 @@ public struct PlayActivityMatrix: Hashable, Codable, Sendable {
                 Self.outranks(incoming, local) ? incoming : local
             }
         }
+        for (uid, history) in other.backfills ?? [:] { merged.mergeBackfill(history, for: uid) }
         return merged
     }
 

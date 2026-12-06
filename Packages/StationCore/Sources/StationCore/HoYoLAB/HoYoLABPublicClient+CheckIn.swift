@@ -4,10 +4,14 @@ extension HoYoLABPublicClient {
     // Daily check-in retcode for "already checked in today" (genshin.py AlreadyClaimed).
     static let alreadySignedRetcode = -5003
 
+    static let checkInQuery = [
+        URLQueryItem(name: "act_id", value: HoYoLABEndpoint.checkInActID),
+        URLQueryItem(name: "lang", value: "en-us"),
+    ]
+
     public func checkIn() async throws(HoYoLABError) -> CheckIn {
-        let query = [URLQueryItem(name: "act_id", value: HoYoLABEndpoint.checkInActID), URLQueryItem(name: "lang", value: "en-us")]
-        let info = try await transport.perform(.checkInStatus, query: query).payload(WireCheckIn.self)
-        let home = try? await transport.perform(.checkInRewards, query: query).payload(WireCheckInHome.self)
+        let info = try await transport.perform(.checkInStatus, query: Self.checkInQuery).payload(WireCheckIn.self)
+        let home = try? await transport.perform(.checkInRewards, query: Self.checkInQuery).payload(WireCheckInHome.self)
         return CheckIn(signedToday: info.isSign, totalDays: info.totalSignDay,
                        rewards: (home?.awards ?? []).map { CheckIn.Reward(name: $0.name, count: $0.cnt) })
     }

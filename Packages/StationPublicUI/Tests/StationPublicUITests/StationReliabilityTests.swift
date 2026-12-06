@@ -372,6 +372,195 @@ struct StationReliabilityTests {
         #expect(station.inputs.checkIn == nil)
     }
 
+    @Test func firstSignInPopulatesHistoricalDaysInToday() async throws {
+        let scene = PublicFixtureScene.accountSignIn
+        let base = try PublicFixture.services(for: scene)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let attempts = Mutex(0)
+        let session = PublicFixtureProtocol.session { request in
+            switch request.url?.lastPathComponent {
+            case "month_info":
+                attempts.withLock { $0 += 1 }
+                return .data(Data(#"{"retcode":0,"data":{"optional_month":["202612"]}}"#.utf8))
+            case "month_detail":
+                return .data(Data(#"{"retcode":0,"data":{"total":1,"list":[{"time":"2026-12-03T16:00:00Z","num":60,"action":"daily_activity_rewards"}]}}"#.utf8))
+            case "award":
+                return .data(Data(#"{"retcode":0,"data":{"list":[]}}"#.utf8))
+            default:
+                return fixture(request)
+            }
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        await station.start()
+
+        let attempt = station.openSignIn()
+        station.advanceSignIn(.pageLoaded(attempt))
+        station.signInCookies("ltoken_v2=fixture-ltoken; ltuid_v2=200000042; cookie_token_v2=fixture-cookie-token",
+                              attempt: attempt)
+        try await until { station.inputs.today != nil && !station.inputs.isReading }
+
+        let yesterday = try #require(GameDay("2026-12-03"))
+        for _ in 0..<100 where TodayBoard.day(yesterday, in: station.inputs)?.state != .full {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let historical = TodayBoard.day(yesterday, in: station.inputs)
+        #expect(historical?.state == .full)
+        #expect(historical?.engagement == nil)
+        #expect(station.inputs.gate == .open)
+
+        let relaunched = PublicStation(services: replacingSession(in: base, with: session))
+        await relaunched.start()
+        await relaunched.refresh()
+        #expect(TodayBoard.day(yesterday, in: relaunched.inputs)?.state == .full)
+        #expect(!relaunched.inputs.archive.activity.needsBackfill(for: fixtureRole.uid))
+        #expect(attempts.withLock { $0 } == 1)
+    }
+
+    @Test(arguments: [FixtureReply.status(500), .data(Data("not JSON".utf8))])
+    func ledgerFailureLeavesTodayUsableAndRetriesOnRefresh(_ failure: FixtureReply) async throws {
+        let scene = PublicFixtureScene.account
+        let base = try PublicFixture.services(for: scene)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let attempts = Mutex(0)
+        let session = PublicFixtureProtocol.session { request in
+            switch request.url?.lastPathComponent {
+            case "month_info":
+                return .data(Data(#"{"retcode":0,"data":{"optional_month":["202611"]}}"#.utf8))
+            case "month_detail":
+                let attempt = attempts.withLock { count in
+                    count += 1
+                    return count
+                }
+                if attempt == 1 { return failure }
+                return .data(Data(#"{"retcode":0,"data":{"list":[{"time":"2026-11-22T16:00:00Z","num":60,"action":"daily_activity_rewards"}]}}"#.utf8))
+            case "award":
+                return .data(Data(#"{"retcode":0,"data":{"list":[{"created_at":"2026-11-22T16:00:00Z"}]}}"#.utf8))
+            default:
+                return fixture(request)
+            }
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        await station.start()
+        let missingDay = try #require(GameDay("2026-11-22"))
+        try await until { TodayBoard.day(missingDay, in: station.inputs)?.state == .partial }
+        #expect(station.inputs.today?.readAt == america(12, 4, 9, 41))
+        #expect(station.inputs.checkIn != nil)
+        #expect(station.inputs.gate == .open)
+        #expect(station.inputs.archive.activity.needsBackfill(for: fixtureRole.uid))
+
+        await station.refresh()
+        try await until { !station.inputs.archive.activity.needsBackfill(for: fixtureRole.uid) }
+        #expect(TodayBoard.day(missingDay, in: station.inputs)?.state == .full)
+        #expect(attempts.withLock { $0 } == 2)
+    }
+
+    @Test func switchingRolesCancelsPendingBackfillWithoutHoldingToday() async throws {
+        let scene = PublicFixtureScene.account
+        let base = try PublicFixture.services(for: scene)
+        let asia = try #require(GameUID(rawValue: "1300002186"))
+        let store = try StationPublicStore(folder: base.storeFolder)
+        let account = fixtureAccount
+        try await store.update {
+            $0.profiles.upsert(GameRole(uid: asia, region: .asia, nickname: "Asia Proxy", level: 52), linkedAccount: account)
+        }
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let reads = Mutex((america: 0, asia: 0, awards: 0))
+        let session = PublicFixtureProtocol.session { request in
+            switch request.url?.lastPathComponent {
+            case "month_info":
+                return .data(Data(#"{"retcode":0,"data":{"optional_month":["202612"]}}"#.utf8))
+            case "month_detail" where request.url?.query()?.contains("region=prod_gf_us") == true:
+                reads.withLock { $0.america += 1 }
+                return .hold
+            case "month_detail":
+                reads.withLock { $0.asia += 1 }
+                return .data(Data(#"{"retcode":0,"data":{"list":[{"time":"2026-12-02T20:00:00Z","num":10}]}}"#.utf8))
+            case "award":
+                reads.withLock { $0.awards += 1 }
+                return .status(429)
+            default:
+                return fixture(request)
+            }
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        var finished = false
+        let opening = Task {
+            await station.start()
+            finished = true
+        }
+        defer { opening.cancel() }
+        try await until { finished && reads.withLock { $0.america == 1 } }
+        #expect(!station.inputs.isReading)
+        #expect(station.inputs.today?.uid == fixtureRole.uid)
+        #expect(station.inputs.gate == .open)
+
+        await station.refresh()
+        await station.selectProfile(asia)
+        try await until { !station.inputs.archive.activity.needsBackfill(for: asia) }
+        #expect(station.inputs.today?.uid == asia)
+        #expect(station.inputs.gate == .open)
+        #expect(station.inputs.archive.activity.needsBackfill(for: fixtureRole.uid))
+        let historical = try #require(GameDay("2026-12-03"))
+        #expect(TodayBoard.day(historical, in: station.inputs)?.state == .partial)
+        #expect(reads.withLock { $0.america == 1 && $0.asia == 1 && $0.awards == 0 })
+    }
+
+    @Test func awardRateLimitKeepsLedgerDaysAndLeavesTheTodayGateOpen() async throws {
+        let scene = PublicFixtureScene.account
+        let base = try PublicFixture.services(for: scene)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let session = PublicFixtureProtocol.session { request in
+            switch request.url?.lastPathComponent {
+            case "month_info":
+                .data(Data(#"{"retcode":0,"data":{"optional_month":["202612"]}}"#.utf8))
+            case "month_detail":
+                .data(Data(#"{"retcode":0,"data":{"list":[{"time":"2026-12-03T16:00:00Z","num":60,"action":"daily_activity_rewards"}]}}"#.utf8))
+            case "award":
+                .status(429)
+            default:
+                fixture(request)
+            }
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        await station.start()
+        let yesterday = try #require(GameDay("2026-12-03"))
+        try await until { TodayBoard.day(yesterday, in: station.inputs)?.state == .full }
+        #expect(station.inputs.today?.readAt == america(12, 4, 9, 41))
+        #expect(station.inputs.gate == .open)
+        #expect(station.inputs.archive.activity.needsBackfill(for: fixtureRole.uid))
+    }
+
+    @Test(arguments: [false, true])
+    func guestAndOfflineSessionsSkipHistory(linked: Bool) async throws {
+        let scene: PublicFixtureScene = linked ? .account : .accountSignIn
+        let base = try PublicFixture.services(for: scene)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let requests = Mutex(0)
+        let session = PublicFixtureProtocol.session { request in
+            switch request.url?.lastPathComponent {
+            case "month_info", "month_detail", "award":
+                requests.withLock { $0 += 1 }
+                return .status(500)
+            case "note":
+                return .failure(.notConnectedToInternet)
+            default:
+                return fixture(request)
+            }
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        await station.start()
+        await station.refresh()
+
+        #expect(station.inputs.account.isLinked == linked)
+        #expect(requests.withLock { $0 } == 0)
+        #expect(station.inputs.archive.activity.needsBackfill(for: fixtureRole.uid))
+    }
+
     @Test func buildDecodeErrorKeepsGateOpenWhileGlobalErrorUpdatesGate() async throws {
         let scene = PublicFixtureScene.account
         let base = try PublicFixture.services(for: scene)

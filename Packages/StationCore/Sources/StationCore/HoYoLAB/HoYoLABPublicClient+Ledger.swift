@@ -2,14 +2,9 @@ import Foundation
 
 extension HoYoLABPublicClient {
     public func polychromeLedger(for role: GameRole, month: PolychromeLedger.MonthID? = nil) async -> PolychromeLedger {
-        let query = [
-            URLQueryItem(name: "uid", value: role.uid.rawValue),
-            URLQueryItem(name: "region", value: role.region.serverID),
-            URLQueryItem(name: "month", value: month?.wireValue ?? ""),
-        ]
         let envelope: HoYoLABEnvelope
         do {
-            envelope = try await transport.perform(.ledgerMonth, query: query)
+            envelope = try await transport.perform(.ledgerMonth, query: ledgerQuery(for: role, month: month))
         } catch {
             return .unavailable(.request(error))
         }
@@ -20,6 +15,14 @@ extension HoYoLABPublicClient {
         guard let wire = envelope.optionalPayload(WireLedger.self) else { return .unavailable(.noData) }
         guard let month = wire.month else { return .unavailable(.request(.decodeError)) }
         return .available(month)
+    }
+
+    func ledgerQuery(for role: GameRole, month: PolychromeLedger.MonthID? = nil) -> [URLQueryItem] {
+        [
+            URLQueryItem(name: "uid", value: role.uid.rawValue),
+            URLQueryItem(name: "region", value: role.region.serverID),
+            URLQueryItem(name: "month", value: month?.wireValue ?? ""),
+        ]
     }
 }
 

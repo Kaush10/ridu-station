@@ -30,6 +30,7 @@ public final class PublicStation {
     @ObservationIgnored private var refreshedAt: Date?
     @ObservationIgnored var accountRevision = UUID()
     @ObservationIgnored private var hoYoLABRefresh: Task<Void, Never>?
+    @ObservationIgnored private var activityBackfill: Task<Void, Never>?
     @ObservationIgnored private var feedRevision = UUID()
     @ObservationIgnored var regionRevision = UUID()
     @ObservationIgnored var assaultBriefsTask: Task<Void, Never>?
@@ -194,6 +195,8 @@ public final class PublicStation {
         accountRevision = UUID()
         hoYoLABRefresh?.cancel()
         hoYoLABRefresh = nil
+        activityBackfill?.cancel()
+        activityBackfill = nil
         inputs.isReading = false
         inputs.checkIn = nil
         checkInAction = .idle
@@ -315,6 +318,25 @@ public final class PublicStation {
             guard !Task.isCancelled else { return }
             if error.isGlobalFailure {
                 setGate(inputs.gate.on(.readFailed(error, at: services.now())))
+            }
+        }
+        guard !Task.isCancelled, refresh.today != nil, inputs.gate == .open else { return }
+        startActivityBackfill(client, for: role)
+    }
+
+    private func startActivityBackfill(_ client: HoYoLABPublicClient, for role: GameRole) {
+        guard activityBackfill == nil, store != nil, inputs.archive.activity.needsBackfill(for: role.uid),
+              case .hoyolab(_, let account) = inputs.account else { return }
+        let includeCheckInHistory = inputs.archive.profiles.all.count { $0.linkedAccount == account } == 1
+        let revision = accountRevision
+        activityBackfill = Task { [weak self] in
+            let history = await client.activityBackfill(for: role, includeCheckInHistory: includeCheckInHistory)
+            guard let self, accountRevision == revision else { return }
+            defer { if accountRevision == revision { activityBackfill = nil } }
+            guard !Task.isCancelled, let history else { return }
+            await write { archive in
+                guard !Task.isCancelled, archive.profiles[role.uid]?.linkedAccount == account else { return }
+                archive.activity.mergeBackfill(history, for: role.uid)
             }
         }
     }

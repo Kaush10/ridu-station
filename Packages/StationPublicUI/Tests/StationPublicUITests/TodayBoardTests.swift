@@ -51,14 +51,14 @@ struct TodayBoardTests {
         #expect(activity.streak == 6)
         #expect(activity.activeDays == 156)
         #expect(activity.days == 187)
-        #expect(activity.milestones == 13)
+        #expect(activity.milestones == 14)
         #expect(activity.archiveStart == day("2026-06-01"))
         #expect(activity.isDayOne == false)
 
         let tuesday = try #require(TodayBoard.day(day("2026-12-01"), in: station.inputs))
         #expect(tuesday.state == .full)
         #expect(tuesday.engagement == .init(current: 400, max: 400))
-        #expect(tuesday.milestones.map(\.name) == ["Yixuan"])
+        #expect(tuesday.milestones.map(\.name) == ["Ellen", "Yixuan"])
 
         #expect(activity.day(day("2026-11-28")).state == .noEngagement)
         #expect(activity.day(day("2026-11-22")).state == .unobserved)
@@ -68,6 +68,36 @@ struct TodayBoardTests {
         #expect(grid.first?.day == day("2026-08-03"))
         #expect(grid.last?.day == day("2026-12-04"))
         #expect(grid.last?.isToday == true)
+    }
+
+    @Test func importedSRanksMarkTheirGameDaysWithoutChangingEngagement() throws {
+        let stationDay = day("2026-12-04")
+        let now = america(12, 4, 9, 41)
+        var inputs = PublicInputs(now: now, account: .uidOnly(fixtureRole))
+        let uid = fixtureRole.uid
+        inputs.archive.profiles.upsert(fixtureRole, linkedAccount: nil)
+        let beforeReset = PullRecord(id: PullID(rawValue: 1), channel: .wEngine, itemID: 12001, name: "Ice-Jade Teapot",
+                                     kind: .wEngine, rarity: .s, time: america(12, 4, 3, 59))
+        let afterReset = PullRecord(id: PullID(rawValue: 2), channel: .exclusive, itemID: 1091, name: "Ellen",
+                                    kind: .agent, rarity: .s, time: america(12, 4, 4, 0))
+        let lowerRank = PullRecord(id: PullID(rawValue: 3), channel: .exclusive, itemID: 1011, name: "Anby",
+                                   kind: .agent, rarity: .a, time: america(12, 2, 9, 0))
+        let expired = PullRecord(id: PullID(rawValue: 4), channel: .exclusive, itemID: 1091, name: "Ellen",
+                                 kind: .agent, rarity: .s, time: america(5, 30, 9, 0))
+        inputs.archive.pulls.merge([beforeReset, afterReset, beforeReset, lowerRank, expired], for: uid)
+        inputs.archive.pulls.merge([PullRecord(id: PullID(rawValue: 5), channel: .exclusive, itemID: 1091, name: "Ellen",
+                                               kind: .agent, rarity: .s, time: america(12, 1, 9, 0))],
+                                   for: GameUID(rawValue: "1300000042")!)
+
+        let activity = try #require(TodayBoard(inputs).activity)
+        #expect(activity.day(day("2026-12-03")).milestones.map(\.name) == ["Ice-Jade Teapot"])
+        #expect(activity.day(stationDay).milestones.map(\.name) == ["Ellen"])
+        #expect(activity.day(stationDay).engagement == nil)
+        #expect(activity.activeDays == 0)
+        #expect(activity.streak == 0)
+        #expect(activity.milestones == 2)
+        let cells = TodayFormat.months(activity.weeks(27), style: .calendar).flatMap(\.columns).flatMap { $0 }.compactMap { $0 }
+        #expect(cells.filter(\.milestone).map(\.id) == ["2026-12-03", "2026-12-04"])
     }
 
     @Test func coldStartShowsTheCatalogWithoutAVerdict() async throws {

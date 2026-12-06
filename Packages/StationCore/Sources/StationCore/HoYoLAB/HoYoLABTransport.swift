@@ -64,16 +64,25 @@ struct HoYoLABEnvelope: Sendable {
     let retcode: Int
     let body: Data
 
-    func payload<Payload: Decodable>(_: Payload.Type) throws(HoYoLABError) -> Payload {
-        guard retcode == 0 else { throw HoYoLABError(retcode: retcode) }
-        guard let payload = optionalPayload(Payload.self) else { throw .decodeError }
+    func payload<Payload: Decodable>(_ type: Payload.Type) throws(HoYoLABError) -> Payload {
+        guard let payload = try nullablePayload(type) else { throw .decodeError }
         return payload
     }
 
-    func optionalPayload<Payload: Decodable>(_: Payload.Type) -> Payload? {
+    func nullablePayload<Payload: Decodable>(_ type: Payload.Type) throws(HoYoLABError) -> Payload? {
+        guard retcode == 0 else { throw HoYoLABError(retcode: retcode) }
+        guard let wire = decodedData(type) else { throw .decodeError }
+        return wire.data
+    }
+
+    func optionalPayload<Payload: Decodable>(_ type: Payload.Type) -> Payload? {
+        decodedData(type)?.data
+    }
+
+    private func decodedData<Payload: Decodable>(_: Payload.Type) -> WireData<Payload>? {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return (try? decoder.decode(WireData<Payload>.self, from: body))?.data
+        return try? decoder.decode(WireData<Payload>.self, from: body)
     }
 }
 
