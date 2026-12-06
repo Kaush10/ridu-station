@@ -15,7 +15,9 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
     static let lipRow: CGFloat = 28
     static let openLipGap: CGFloat = 2
     static let strip: CGFloat = 44
-    /// The frost band under the bar: instrument rests below it and dissolves through it on its way up.
+    /// The clear space between the bar and an instrument at rest.
+    static let gap: CGFloat = 28
+    /// How deep under the bar an instrument that has left its rest blurs and fades on its way up.
     static var band: CGFloat { HeadTune.live.band }
     static var threshold: CGFloat { HeadTune.live.threshold }
     static var flick: CGFloat { HeadTune.live.flick }
@@ -70,11 +72,9 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
         return raw - tune.catchStrength * offset * (1 - abs(offset) / tune.catchRadius)
     }
 
-    /// Whether a move from `old` to `new` passes over a detent.
     func crosses(from old: CGFloat, to new: CGFloat) -> Bool {
         detents.contains { (old - depth($0)) * (new - depth($0)) < 0 }
     }
-
 
     func settle(depth: CGFloat, velocity: CGFloat) -> HeadDetent {
         let stops = detents.map { ($0, self.depth($0)) }

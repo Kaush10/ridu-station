@@ -1,7 +1,6 @@
 #if DEBUG && os(iOS)
 import SwiftUI
 
-/// Throwaway on-device tuner for the head. Debug builds only; removed once the feel is locked.
 struct HeadTunerPanel: View {
     private static let label = PublicTextStyle(11, .semibold, color: PublicColor.detail, maxScale: 1)
     private static let value = PublicTextStyle(11, tabular: true, color: PublicColor.text, maxScale: 1)
@@ -117,6 +116,7 @@ struct HeadTunerPanel: View {
             slider("Stretch", \.stretch, 8...160, step: 1)
             slider("Flick", \.flick, 150...1500, step: 10)
             slider("Open pull", \.threshold, 20...120, step: 1)
+            slider("Reach below head", \.reach, 0...96, step: 2)
             slider("Catch", \.catchStrength, 0...1, step: 0.05)
             slider("Catch radius", \.catchRadius, 6...60, step: 1)
 
@@ -129,8 +129,8 @@ struct HeadTunerPanel: View {
             slider("Land power", \.landIntensity, 0.1...1, step: 0.05)
 
             section("FROST UNDER THE BAR")
-            slider("Frost band", \.band, 0...72, step: 1)
-            slider("Frost strength", \.fogReach, 0...1, step: 0.05)
+            slider("Frost depth", \.band, 0...160, step: 2)
+            slider("Frost blur", \.frostBlur, 0...40, step: 1)
             slider("Foot feather", \.footFeather, 0...60, step: 1)
 
             section("DEEPEN")

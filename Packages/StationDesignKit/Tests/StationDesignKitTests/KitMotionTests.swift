@@ -8,7 +8,6 @@ struct KitMotionTests {
         stride(from: 0.0, through: 1.5, by: 1.0 / 240).map { settle.depth(from: from, to: to, after: $0) }
     }
 
-    /// Elastic lets the end stops give a little, never as much as the lip row, however hard the flick.
     @Test(arguments: [0, 600, 3_000, 20_000] as [CGFloat])
     func aReleaseIntoExpandedGivesALittleAndLandsOnIt(velocity: CGFloat) {
         for from in [428, 600, 627] as [CGFloat] {

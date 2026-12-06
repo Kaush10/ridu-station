@@ -72,13 +72,13 @@ struct KitHeadGeometryTests {
         #expect(head.swap(628) == 1)
     }
 
-    @Test func instrumentIsHiddenAtTheBarAndWholeBelowTheFrostBand() {
-        #expect(PublicHeadGeometry.band == 28)
-        #expect(PublicHeadFrost.rise(-10) == 0)
-        #expect(PublicHeadFrost.rise(0) == 0)
-        #expect(PublicHeadFrost.rise(14) == 0.5)
-        #expect(PublicHeadFrost.rise(28) == 1)
-        #expect(PublicHeadFrost.rise(400) == 1)
+    @Test func frostComesInAsTheInstrumentLeavesItsRestUnderTheBar() {
+        #expect(PublicHeadGeometry.gap == 28)
+        #expect(PublicHeadFrost.strength(-10) == 0)
+        #expect(PublicHeadFrost.strength(0) == 0)
+        #expect(PublicHeadFrost.strength(14) == 0.5)
+        #expect(PublicHeadFrost.strength(28) == 1)
+        #expect(PublicHeadFrost.strength(400) == 1)
     }
 
     @Test func instrumentRidesTheFootOutThenHoldsWhileTheFootRevealsTheRest() {

@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Every number and switch that decides how the head feels. The defaults are Elastic, the chosen feel; debug builds read
-/// `live` from the on-device tuner, release builds read the defaults.
+/// Every number and switch that decides how the head feels. The defaults are Elastic, the chosen feel.
 nonisolated struct HeadTune: Codable, Equatable, Sendable {
     enum Slab: String, Codable, CaseIterable, Sendable { case rigid, stretch }
     enum Tap: String, Codable, CaseIterable, Sendable { case soft, solid, rigid, light, medium, heavy }
@@ -16,6 +15,7 @@ nonisolated struct HeadTune: Codable, Equatable, Sendable {
     var stretch: CGFloat = 110
     var flick: CGFloat = 300
     var threshold: CGFloat = 44
+    var reach: CGFloat = 44
     var catchStrength: CGFloat = 0.2
     var catchRadius: CGFloat = 30
 
@@ -27,8 +27,8 @@ nonisolated struct HeadTune: Codable, Equatable, Sendable {
     var landIntensity = 0.7
 
     var slab = Slab.stretch
-    var band: CGFloat = PublicHeadGeometry.lipRow
-    var fogReach: CGFloat = 0.85
+    var band: CGFloat = 72
+    var frostBlur: CGFloat = 20
     var footFeather: CGFloat = 24
 
     var swapShare: CGFloat = 0.6
@@ -57,7 +57,6 @@ nonisolated struct HeadTune: Codable, Equatable, Sendable {
         }
     }
 
-    /// Plays `animation` at the tuner's speed, untouched at full speed.
     static func timed(_ animation: Animation) -> Animation {
         speed == 1 ? animation : animation.speed(speed)
     }
@@ -73,7 +72,6 @@ nonisolated struct HeadTune: Codable, Equatable, Sendable {
 
 #if DEBUG
 nonisolated extension HeadTune {
-    /// Elastic (the defaults) first, then the candidates it was chosen over.
     static let presets: [HeadTune] = [HeadTune(), latch, shutter, shipped]
 
     /// Quick and exact: a light slab that clicks past each stop and lands without a wobble.
@@ -81,7 +79,7 @@ nonisolated extension HeadTune {
         preset: "Latch", response: 0.30, damping: 0.88, endDamping: 1.0,
         rubber: 0.45, stretch: 40, flick: 380, threshold: 48, catchStrength: 0.55, catchRadius: 18,
         crossClick: true, crossTap: .rigid, crossIntensity: 0.8, crossGlint: true, landTap: .rigid, landIntensity: 0.5,
-        fogReach: 0.9, footFeather: 12, swapShare: 0.35, flashLength: 0.28,
+        footFeather: 12, swapShare: 0.35, flashLength: 0.28,
         dim: 0.35, expandedDim: 0.45, blur: 4, expandedBlur: 6, recede: 0)
 
     /// The spring and drag the head shipped with, under the same frost, swap and lamp.
@@ -96,7 +94,7 @@ nonisolated extension HeadTune {
         preset: "Shutter", response: 0.48, damping: 0.96, endDamping: 1.0,
         rubber: 0.32, stretch: 28, flick: 650, threshold: 64, catchStrength: 0.8, catchRadius: 28,
         crossClick: true, crossTap: .heavy, crossIntensity: 0.9, crossGlint: true, landTap: .heavy, landIntensity: 0.7,
-        slab: .rigid, fogReach: 1.0, footFeather: 16,
+        slab: .rigid, frostBlur: 10, footFeather: 16,
         swapShare: 0.5, flashLength: 0.45,
         dim: 0.45, expandedDim: 0.55, blur: 6, expandedBlur: 9, recede: 0.03)
 
@@ -107,23 +105,22 @@ nonisolated extension HeadTune {
         return """
         HeadTune \(preset)
         spring    response \(n(response))  damping \(n(damping))  endDamping \(n(endDamping))
-        drag      rubber \(n(rubber))  stretch \(n(stretch))  flick \(n(flick))  openPull \(n(threshold))
+        drag      rubber \(n(rubber))  stretch \(n(stretch))  flick \(n(flick))  openPull \(n(threshold))  reach \(n(reach))
         catch     strength \(n(catchStrength))  radius \(n(catchRadius))
         clicks    cross \(crossClick ? "on" : "off") \(crossTap.rawValue) \(n(crossIntensity))  glint \(crossGlint ? "on" : "off")  land \(landTap.rawValue) \(n(landIntensity))
         slab      \(slab.rawValue)  flash \(n(flashLength))  flashPeak \(n(flashPeak))
-        frost     band \(n(band))  reach \(n(fogReach))  footFeather \(n(footFeather))
+        frost     band \(n(band))  blur \(n(frostBlur))  footFeather \(n(footFeather))
         deepen    swapShare \(n(swapShare))
         backdrop  dim \(n(dim))/\(n(expandedDim))  blur \(n(blur))/\(n(expandedBlur))  recede \(n(recede))
         """
     }
 }
 
-/// The tuner's state, shared by every head on screen and kept across launches.
 @Observable nonisolated final class HeadTuner: @unchecked Sendable {
     enum Panel { case closed, mini, open }
 
     static let shared = HeadTuner()
-    private static let key = "station.headTune.v5"
+    private static let key = "station.headTune.v7"
 
     var tune: HeadTune {
         didSet { save() }
