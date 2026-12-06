@@ -118,6 +118,21 @@ struct EndgameTests {
         #expect(request.query("server") == nil)
     }
 
+    @Test func trialBossesResolveCatalogPortraitsWhenLiveArtIsMissing() async throws {
+        let response = """
+        {"retcode":0,"message":"OK","data":{"zone_id":1024,
+          "start_time":{"year":2026,"month":12,"day":2,"hour":4,"minute":0,"second":0},
+          "end_time":{"year":2026,"month":12,"day":18,"hour":4,"minute":0,"second":0},
+          "list":[{"score":1,"star":0,"boss":[{"name":"Newborn Chain - ???","icon":"","bg_icon":"/missing.png"}]},
+                  {"score":2,"star":0,"boss":[{"name":"Phaethon of the Scorched Horizon","race_icon":"https://example.test/race.png"}]},
+                  {"score":3,"star":0,"boss":[{"name":"Etheric Other - Truvia","bg_icon":"https://example.test/background.png"}]}]}}
+        """
+        let server = StubServer { _ in .json(response) }
+        let cycle = try #require(try await HoYoLABFixtures.client(server).assaultCycle(for: HoYoLABFixtures.america))
+        let bosses = cycle.runs.map { PublicCatalog.bundled.endgame.boss(named: $0.boss)?.name }
+        #expect(bosses == ["Newborn Chain - Nameless Kelim", "Phaethon of the Scorched Horizon", "Etheric Other - Truvia"])
+    }
+
     @Test func anUnrankedAssaultHasNoRank() async throws {
         let server = StubServer { _ in HoYoLABFixtures.json("hadal-mem-detail-v2-previous") }
         let cycle = try #require(try await HoYoLABFixtures.client(server).assaultCycle(for: HoYoLABFixtures.america,

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "scripts/build-catalog.py"
@@ -85,6 +86,15 @@ class BuildCatalogTests(unittest.TestCase):
             {"name": "Kusarikku", "weaknesses": ["Fire", "Electric"]},
         ])
         self.assertEqual(self.output.read_text(), json.dumps(catalog, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+
+    def test_bundled_boss_portraits_cover_the_reported_names(self):
+        bosses = self.base["endgame"]["bosses"]
+        missing = [boss["name"] for boss in bosses if not urlsplit(boss.get("portraitURL", "")).hostname]
+        self.assertEqual(missing, [])
+        self.assertTrue({"Integrated - Girtablullu", "Etheric Other - Truvia", "Unknown Corruption Complex",
+                         "Autonomous Assault Unit - Typhon Destroyer", "Rewritten - Sanguine Sweeper",
+                         "Discordant Solo - Vesper", "Newborn Chain - Nameless Kelim",
+                         "Phaethon of the Scorched Horizon"}.issubset({boss["name"] for boss in bosses}))
 
     def test_source_failure_preserves_the_last_published_codes_and_bosses(self):
         self.build()
