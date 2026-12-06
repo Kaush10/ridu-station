@@ -13,9 +13,15 @@ struct DriveDiscInspectSheet: View {
         let inputs = station.inputs
         let board = DriveDiscInspectBoard(inputs, id: discID, name: discName)
 
-        CompanionSheet(board.name, offlineSavedAt: board.offlineSavedAt, timeZone: inputs.region.timeZone) {
-            headerSlab(board)
-            twoPieceSection(board)
+        StationDrawer(.heroPeek) {
+            if let savedAt = board.offlineSavedAt {
+                StationOfflinePill(savedText: CodexFormat.savedTime(savedAt, timeZone: inputs.region.timeZone))
+            }
+            VStack(alignment: .leading, spacing: 14) {
+                headerSlab(board)
+                twoPieceSection(board)
+            }
+            .stationHero()
             if !board.fourPiece.text.isEmpty {
                 StructuredMechanicCard(
                     kicker: "4-Piece Set Bonus",
@@ -45,7 +51,7 @@ struct DriveDiscInspectSheet: View {
             HStack(spacing: 14) {
                 AgentsDiscGlyph(set: board.name, size: 54)
                     .frame(width: 62, height: 62)
-                    .background { PublicSurface.well(radius: 31).equatable() }
+                    .publicSurface(.well(radius: 31))
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(board.name)
@@ -90,7 +96,7 @@ struct DriveDiscInspectSheet: View {
                 StructuredMechanicVerbatim(mechanic: board.twoPiece)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background { CodexStyle.searchWell.equatable() }
+                    .publicSurface(CodexStyle.searchWell)
             } else {
                 Text("No 2-piece description cached yet.").publicText(CodexStyle.detail)
             }
@@ -123,7 +129,7 @@ struct DriveDiscInspectSheet: View {
                             Text("\(wearer.pieces)pc").publicText(CodexStyle.muted)
                         }
                         .padding(EdgeInsets(top: 5, leading: 6, bottom: 5, trailing: 10))
-                        .background { CodexStyle.searchWell.equatable() }
+                        .publicSurface(CodexStyle.searchWell)
                     }
                 }
             }

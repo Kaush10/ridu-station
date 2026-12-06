@@ -35,7 +35,7 @@ struct BuildDiscs: View {
             }
         }
         .padding(12)
-        .background { BuildStyle.card.equatable() }
+        .publicSurface(BuildStyle.card)
         .sensoryFeedback(PublicHaptics.selection, trigger: picked)
         switch board.state {
         case .graded:
@@ -64,7 +64,7 @@ struct BuildSetCard: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { PublicSurface.well(radius: 14).equatable() }
+        .publicSurface(.well(radius: 14))
         .accessibilityElement(children: .combine)
     }
 }
@@ -104,9 +104,7 @@ struct BuildSlotCard: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
-        .background {
-            if lifted { BuildStyle.lifted.equatable() } else { PublicSurface.well(radius: 14).equatable() }
-        }
+        .publicSurface(lifted ? BuildStyle.lifted : PublicSurface.well(radius: 14))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(lifted ? .isSelected : [])
     }
@@ -173,7 +171,7 @@ struct BuildSlotDetail: View {
                     .accessibilityElement(children: .combine)
                 }
             }
-            .background { PublicSurface.well(radius: 14).equatable() }
+            .publicSurface(.well(radius: 14))
             HStack(spacing: 12) {
                 legend(PublicColor.lampGreen, "useful roll")
                 legend(PublicColor.inactiveMetal, "low value")
@@ -185,7 +183,7 @@ struct BuildSlotDetail: View {
             }
         }
         .padding(16)
-        .background { BuildStyle.card.equatable() }
+        .publicSurface(BuildStyle.card)
     }
 
     private func legend(_ color: Color, _ title: String) -> some View {

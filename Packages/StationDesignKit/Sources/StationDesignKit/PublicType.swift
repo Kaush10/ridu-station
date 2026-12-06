@@ -69,12 +69,21 @@ public struct PublicText: ViewModifier {
     let color: Color?
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     @Environment(\.stationTypography) private var typography
+    @Environment(\.stationSheetSurface) private var sheetSurface
 
     public func body(content: Content) -> some View {
         content
             .font(typography.font(style, scale: scale))
             .tracking(style.size * min(scale, style.maxScale) * style.tracking)
-            .foregroundStyle(color ?? style.color)
+            .foregroundStyle(Self.resolvedInk(color ?? style.color, on: sheetSurface))
+    }
+
+    nonisolated public static func resolvedInk(_ color: Color, on surface: StationSheetSurface) -> Color {
+        guard surface == .glass else { return color }
+        if color == PublicColor.detail { return PublicColor.glassDetail }
+        if color == PublicColor.muted { return PublicColor.glassMuted }
+        if color == PublicColor.faint { return PublicColor.glassFaint }
+        return color
     }
 }
 
@@ -94,6 +103,7 @@ public struct PublicFigure: View {
     private let color: Color?
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     @Environment(\.stationTypography) private var typography
+    @Environment(\.stationSheetSurface) private var sheetSurface
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.publicFigureRoll) private var roll
 
@@ -111,10 +121,10 @@ public struct PublicFigure: View {
         let digits = Text(value)
             .font(typography.font(style, scale: scale))
             .tracking(style.size * min(scale, style.maxScale) * style.tracking)
-            .foregroundStyle(color ?? style.color)
+            .foregroundStyle(PublicText.resolvedInk(color ?? style.color, on: sheetSurface))
         Group {
             if let unit {
-                Text("\(digits)\(Text(unit).font(typography.font(unitStyle, scale: scale)).foregroundStyle(color ?? unitStyle.color))")
+                Text("\(digits)\(Text(unit).font(typography.font(unitStyle, scale: scale)).foregroundStyle(PublicText.resolvedInk(color ?? unitStyle.color, on: sheetSurface)))")
             } else {
                 digits
             }

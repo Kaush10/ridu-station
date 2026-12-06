@@ -12,10 +12,15 @@ struct BuildSheet: View {
 
     var body: some View {
         if let board = BuildBoard(station.inputs, agent: agent) {
-            PublicSheet(tab == .overview ? "Build" : board.agent.name, size: .full) {
+            StationDrawer(.heroPeek, prefersFull: tab != .overview) {
                 if tab == .overview {
-                    BuildHero(board: board)
+                    BuildHero(board: board,
+                              onHistory: board.build != nil ? { navigation.present(.buildHistory(agent), on: .agents) } : nil,
+                              onShare: board.build != nil ? { navigation.present(.shareBuild(agent), on: .agents) } : nil)
+                        .stationHero()
                     BuildEngineRow(engine: board.engine, hasBuild: board.build != nil)
+                } else {
+                    StationDrawerHeader(board.agent.name)
                 }
                 Picker("Section", selection: $tab) {
                     Text("Overview & Grade").tag(BuildTab.overview)
@@ -29,17 +34,6 @@ struct BuildSheet: View {
                 case .discs: BuildDiscs(board: board, picked: $picked)
                 case .stats: BuildStats(board: board)
                 }
-            } action: {
-                if board.build != nil {
-                    HStack(spacing: 0) {
-                        Button("Build history", systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90") {
-                            navigation.present(.buildHistory(agent), on: .agents)
-                        }
-                        Button("Share", systemImage: "square.and.arrow.up") {
-                            navigation.present(.shareBuild(agent), on: .agents)
-                        }
-                    }
-                }
             }
             .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: tab)
             .sensoryFeedback(PublicHaptics.segment, trigger: tab)
@@ -49,15 +43,49 @@ struct BuildSheet: View {
 
 struct BuildHero: View {
     let board: BuildBoard
+    var onHistory: (() -> Void)? = nil
+    var onShare: (() -> Void)? = nil
 
     var body: some View {
         let agent = board.agent
         VStack(spacing: 12) {
-            AgentsPortrait(name: agent.name, art: agent.art, attribute: agent.attribute, depth: .hero,
-                           focus: UnitPoint(x: 0.6, y: 0.2), monogram: 120)
+            AgentsPortrait(name: agent.name, art: agent.art, attribute: agent.attribute, radius: PublicRadius.heroArt,
+                           depth: .hero, focus: UnitPoint(x: 0.6, y: 0.2), monogram: 120)
                 .frame(height: 282)
                 .overlay(alignment: .topLeading) {
                     if let rarity = agent.rarity { BuildRankBadge(rarity: rarity).padding(14) }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if onHistory != nil || onShare != nil {
+                        StationHeroAction {
+                            if let onHistory {
+                                Button(action: onHistory) {
+                                    Image(systemName: "clock.arrow.trianglehead.counterclockwise.rotate.90")
+                                        .fixedPublicFont(.symbol(15, .semibold))
+                                        .foregroundStyle(PublicColor.text)
+                                        .frame(width: 36, height: 34)
+                                        .contentShape(.rect)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Build history")
+                            }
+                            if onHistory != nil && onShare != nil {
+                                StationHeroActionDivider()
+                            }
+                            if let onShare {
+                                Button(action: onShare) {
+                                    Image(systemName: "square.and.arrow.up")
+                                        .fixedPublicFont(.symbol(15, .semibold))
+                                        .foregroundStyle(PublicColor.text)
+                                        .frame(width: 36, height: 34)
+                                        .contentShape(.rect)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Share")
+                            }
+                        }
+                        .padding(10)
+                    }
                 }
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -95,7 +123,7 @@ struct BuildHero: View {
             }
         }
         .padding(14)
-        .background { BuildStyle.heroSlab.equatable() }
+        .publicSurface(BuildStyle.heroSlab)
     }
 }
 
@@ -129,7 +157,7 @@ struct BuildWell<Content: View>: View {
         }
         .padding(EdgeInsets(top: 9, leading: 11, bottom: 10, trailing: 11))
         .frame(maxWidth: .infinity, minHeight: 46, alignment: .topLeading)
-        .background { PublicSurface.well(radius: 14).equatable() }
+        .publicSurface(.well(radius: 14))
         .accessibilityElement(children: .combine)
     }
 }
@@ -140,11 +168,13 @@ struct BuildCells: View {
     var height: CGFloat = 8
     var color = PublicColor.lampGreen
     var unlit = BuildStyle.skillUnlit
+    @Environment(\.stationSheetSurface) private var sheetSurface
 
     var body: some View {
+        let off = sheetSurface == .glass ? PublicColor.glassCellUnlit : unlit
         HStack(spacing: 4) {
             ForEach(0..<max(of, 0), id: \.self) { index in
-                Rectangle().fill(index < lit ? color : unlit).frame(maxWidth: .infinity)
+                Rectangle().fill(index < lit ? color : off).frame(maxWidth: .infinity)
             }
         }
         .frame(height: height)
@@ -168,7 +198,7 @@ struct BuildEngineRow: View {
                 }
             }
             .frame(width: 58, height: 58)
-            .background { PublicSurface.well(radius: 29).equatable() }
+            .publicSurface(.well(radius: 29))
             .clipShape(Circle())
             VStack(alignment: .leading, spacing: 5) {
                 if let engine {
@@ -186,13 +216,13 @@ struct BuildEngineRow: View {
             }
         }
         .padding(EdgeInsets(top: 9, leading: 9, bottom: 9, trailing: 14))
-        .background { AgentsStyle.card.equatable() }
+        .publicSurface(AgentsStyle.card)
         .accessibilityElement(children: .combine)
     }
 }
 
 enum BuildStyle {
-    static let heroSlab = PublicSurface.slab(shape: .continuous(30))
+    static let heroSlab = PublicSurface.slab(shape: .continuous(PublicRadius.heroSlab))
     static let heroTag = PublicTextStyle(13, .semibold, color: Color(rgba: 0xFFFFFFE0))
     static let wellLabel = PublicTextStyle(13, .medium, color: PublicColor.muted, maxScale: 1.3)
     static let wellFigure = PublicTextStyle(28, .bold, expanded: true, tabular: true, maxScale: 1.2)

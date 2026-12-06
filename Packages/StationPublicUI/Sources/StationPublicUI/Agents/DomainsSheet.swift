@@ -10,7 +10,8 @@ struct DomainsSheet: View {
 
     var body: some View {
         let board = DomainsBoard(station.inputs, scope: scope)
-        PublicSheet("Area Patrol", size: .full) {
+        StationDrawer(.workspace) {
+            StationDrawerHeader("Area Patrol")
             HStack(spacing: 8) {
                 Button { scope = .starred } label: {
                     Label(board.starred.isEmpty ? "Starred · 0" : "Starred", systemImage: "star.fill")
@@ -41,8 +42,7 @@ struct DomainsSheet: View {
             if let ends = board.doubleDropEnds {
                 let left = EventsFormat.remaining(ends.timeIntervalSince(station.inputs.now))
                 HStack(spacing: 6) {
-                    Circle().fill(PublicColor.lampGreen).frame(width: 6, height: 6)
-                        .shadow(color: PublicColor.lampGreen.opacity(0.6), radius: 3)
+                    AccountLamp(lamp: .green)
                     Text("Area Patrol double drops · \(left.value) \(left.unit) left").publicText(DomainsStyle.live)
                 }
                 .padding(.horizontal, 4)

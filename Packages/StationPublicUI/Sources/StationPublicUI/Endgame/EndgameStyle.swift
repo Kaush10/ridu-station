@@ -320,6 +320,6 @@ struct EndgameHairline: View {
     var leading: CGFloat = 0
 
     var body: some View {
-        PublicColor.hairline.frame(height: 1).padding(.leading, leading)
+        StationHairline(leading: leading)
     }
 }

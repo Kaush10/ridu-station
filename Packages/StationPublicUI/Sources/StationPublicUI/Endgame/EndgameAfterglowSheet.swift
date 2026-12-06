@@ -64,30 +64,28 @@ struct EndgameAfterglowSheet: View {
     var body: some View {
         let companion = station.inputs.companion
         let remoteArt = station.inputs.remoteArt
-        GeometryReader { box in
-            ZStack(alignment: .top) {
-                LinearGradient(colors: [EndgameStyle.sheetTop, EndgameStyle.sheetMid, EndgameStyle.sheetBottom],
-                               startPoint: .top, endPoint: .bottom)
-                    .ignoresSafeArea()
+        StationDrawer(.workspace, layout: .plain) {
+            GeometryReader { box in
+                ZStack(alignment: .top) {
+                    LinearGradient(colors: [EndgameStyle.sheetTop, EndgameStyle.sheetMid, EndgameStyle.sheetBottom],
+                                   startPoint: .top, endPoint: .bottom)
+                        .ignoresSafeArea()
 
-                switch stage {
-                case .beat(let index):
-                    if plan.beats.indices.contains(index) {
-                        stage2Body(beat: plan.beats[index], index: index, height: box.size.height)
-                    } else {
+                    switch stage {
+                    case .beat(let index):
+                        if plan.beats.indices.contains(index) {
+                            stage2Body(beat: plan.beats[index], index: index, height: box.size.height)
+                        } else {
+                            stage3Body(height: box.size.height, companion: companion, remoteArt: remoteArt)
+                        }
+                    case .cycleComplete:
                         stage3Body(height: box.size.height, companion: companion, remoteArt: remoteArt)
                     }
-                case .cycleComplete:
-                    stage3Body(height: box.size.height, companion: companion, remoteArt: remoteArt)
-                }
 
-                topChrome
+                    topChrome
+                }
             }
         }
-        .preferredColorScheme(.dark)
-        .presentationDetents([.large])
-        .presentationCornerRadius(EndgameStyle.trophyDrawerRadius)
-        .presentationDragIndicator(.hidden)
         .sensoryFeedback(PublicHaptics.afterglowLift, trigger: liftPulse)
         .sensoryFeedback(PublicHaptics.afterglowStar, trigger: starPulse)
         .sensoryFeedback(PublicHaptics.success, trigger: successPulse)
@@ -102,48 +100,34 @@ struct EndgameAfterglowSheet: View {
     }
 
     private var topChrome: some View {
-        VStack(spacing: 7) {
-            Capsule()
-                .fill(EndgameStyle.grabberInk)
-                .frame(width: 36, height: 5)
-                .padding(.top, 5)
-            HStack(spacing: 12) {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .fixedPublicFont(.symbol(15, .semibold))
-                        .foregroundStyle(PublicColor.text)
-                        .frame(width: PublicMetric.tap, height: PublicMetric.tap)
-                        .publicSurface(.glass(shape: .capsule))
-                }
-                .buttonStyle(EndgamePressStyle())
-                .accessibilityLabel("Close")
+        HStack(spacing: 12) {
+            Color.clear.frame(width: PublicMetric.tap, height: PublicMetric.tap)
 
-                VStack(spacing: 0) {
-                    Text("Deadly Assault")
-                        .publicText(EndgameStyle.ceremonyHeaderTitle)
-                        .shadow(color: PublicColor.black.opacity(0.7), radius: 2, y: 1)
-                    Text(headerSubtitle)
-                        .publicText(EndgameStyle.ceremonyHeaderSub)
-                        .shadow(color: PublicColor.black.opacity(0.7), radius: 2, y: 1)
-                }
-                .frame(maxWidth: .infinity)
-
-                Button {
-                    let ref = EndgameCycleRef(.assault, plan.cycleID)
-                    dismiss()
-                    onShare(ref)
-                } label: {
-                    Image(systemName: "square.and.arrow.up")
-                        .fixedPublicFont(.symbol(16, .medium))
-                        .foregroundStyle(PublicColor.text)
-                        .frame(width: PublicMetric.tap, height: PublicMetric.tap)
-                        .publicSurface(.glass(shape: .capsule))
-                }
-                .buttonStyle(EndgamePressStyle())
-                .accessibilityLabel("Share trophy card")
+            VStack(spacing: 0) {
+                Text("Deadly Assault")
+                    .publicText(EndgameStyle.ceremonyHeaderTitle)
+                    .shadow(color: PublicColor.black.opacity(0.7), radius: 2, y: 1)
+                Text(headerSubtitle)
+                    .publicText(EndgameStyle.ceremonyHeaderSub)
+                    .shadow(color: PublicColor.black.opacity(0.7), radius: 2, y: 1)
             }
-            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity)
+
+            Button {
+                let ref = EndgameCycleRef(.assault, plan.cycleID)
+                dismiss()
+                onShare(ref)
+            } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .fixedPublicFont(.symbol(16, .medium))
+                    .foregroundStyle(PublicColor.text)
+                    .frame(width: PublicMetric.tap, height: PublicMetric.tap)
+                    .publicSurface(.glass(shape: .capsule))
+            }
+            .buttonStyle(EndgamePressStyle())
+            .accessibilityLabel("Share trophy card")
         }
+        .padding(EdgeInsets(top: 18, leading: 16, bottom: 0, trailing: 16))
         .zIndex(3)
     }
 
@@ -196,12 +180,12 @@ struct EndgameAfterglowSheet: View {
                 VStack(spacing: 14) {
                     HStack(spacing: 14) {
                         ForEach(0..<EndgameStars.perBoss, id: \.self) { starIndex in
-                            ceremonyStarSocket(
-                                index: starIndex,
+                            EndgameAfterglowStarSocket(
                                 isLit: starIndex < litStars,
                                 isFresh: starIndex >= beat.previousStars && starIndex < litStars,
                                 isLitKey: starIndex == 2 && litStars >= 3,
                                 isPressed: pulsingStarIndex == starIndex,
+                                reduceMotion: reduceMotion,
                                 palette: palette
                             )
                         }
@@ -250,53 +234,10 @@ struct EndgameAfterglowSheet: View {
         }
     }
 
-    private func ceremonyStarSocket(index: Int, isLit: Bool, isFresh: Bool, isLitKey: Bool,
-                                    isPressed: Bool, palette: EndgameStagePalette) -> some View {
-        let side: CGFloat = isLitKey ? 52 : 44
-        let iconSize: CGFloat = isLitKey ? 28 : 24
-        return Group {
-            if isLitKey {
-                ZStack {
-                    PublicSurface(shape: .rounded(EndgameStyle.ceremonyLitStarRadius),
-                                  paints: [.vertical([(0xFFFFFFFF, 0), (0xECEEF0FF, 0.55), (0xD4D7DBFF, 1)])],
-                                  shadows: [.inset(0, 1, 0, 0, 0xFFFFFFFF), .inset(0, -2, 0, 0, 0x00000024),
-                                            .outer(0, 0, 0, 1, 0x000000FF), .outer(0, 4, 10, 0, 0x00000099)])
-                        .equatable()
-                    EndgameStarShape()
-                        .fill(PublicColor.onLit)
-                        .frame(width: iconSize, height: iconSize)
-                }
-                .shadow(color: EndgameStyle.litStarHalo, radius: 14)
-                .shadow(color: palette.horizon.opacity(0.35), radius: 28)
-            } else if isLit {
-                ZStack {
-                    PublicSurface.metalKey(shape: .rounded(EndgameStyle.ceremonyStarRadius)).equatable()
-                    EndgameStarShape()
-                        .fill(isFresh ? PublicColor.white : PublicColor.text)
-                        .frame(width: iconSize, height: iconSize)
-                }
-                .shadow(color: isFresh ? PublicColor.white.opacity(0.16) : .clear, radius: 8)
-            } else {
-                ZStack {
-                    PublicSurface(shape: .rounded(EndgameStyle.ceremonyStarRadius), paints: [.solid(PublicColor.recess)],
-                                  shadows: [.inset(0, 1, 3, 0, 0x000000B3), .outer(0, 0, 0, 1, 0x000000FF),
-                                            .outer(0, 0, 10, 0, 0xFFB40026)])
-                        .equatable()
-                    EndgameStarShape()
-                        .fill(EndgameStyle.socketAmberInk)
-                        .frame(width: iconSize, height: iconSize)
-                }
-            }
-        }
-        .frame(width: side, height: side)
-        .scaleEffect(isPressed && !reduceMotion ? 0.86 : 1.0)
-        .accessibilityHidden(true)
-    }
-
     private func ceremonyCycleRail(activeBeat: EndgameAfterglowBeat, currentBossLit: Int) -> some View {
         let bosses = plan.bosses
         var totalLit = 0
-        var bossPips: [[PipTone]] = []
+        var bossPips: [[EndgameAfterglowPipTone]] = []
         for boss in bosses {
             let key = EndgameAfterglowRecord.bossKey(boss.name)
             let existingLit: Int
@@ -315,7 +256,7 @@ struct EndgameAfterglowSheet: View {
                 freshThreshold = existingLit
             }
             totalLit += existingLit
-            let tones: [PipTone] = (0..<EndgameStars.perBoss).map { idx in
+            let tones: [EndgameAfterglowPipTone] = (0..<EndgameStars.perBoss).map { idx in
                 if idx < freshThreshold { return .existing }
                 if idx < existingLit { return .fresh }
                 return .pending
@@ -327,7 +268,7 @@ struct EndgameAfterglowSheet: View {
                 ForEach(Array(bossPips.enumerated()), id: \.offset) { _, group in
                     HStack(spacing: 3) {
                         ForEach(Array(group.enumerated()), id: \.offset) { _, tone in
-                            pipView(tone)
+                            EndgameAfterglowPip(tone: tone)
                         }
                     }
                 }
@@ -338,30 +279,6 @@ struct EndgameAfterglowSheet: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(totalLit) of \(AssaultCycle.maxStars) stars")
-    }
-
-    private enum PipTone {
-        case existing, fresh, pending
-    }
-
-    @ViewBuilder
-    private func pipView(_ tone: PipTone) -> some View {
-        switch tone {
-        case .existing:
-            RoundedRectangle(cornerRadius: EndgameStyle.pipRadius)
-                .fill(PublicColor.text)
-                .frame(width: 14, height: 6)
-        case .fresh:
-            RoundedRectangle(cornerRadius: EndgameStyle.pipRadius)
-                .fill(PublicColor.white)
-                .frame(width: 14, height: 6)
-                .shadow(color: EndgameStyle.litPipGlow, radius: 4)
-        case .pending:
-            RoundedRectangle(cornerRadius: EndgameStyle.pipRadius)
-                .fill(EndgameStyle.socketAmberInk)
-                .frame(width: 14, height: 6)
-                .shadow(color: EndgameStyle.socketAmberHalo, radius: 4)
-        }
     }
 
     private func nextBeatPeekCard(nextBeat: EndgameAfterglowBeat) -> some View {
@@ -395,28 +312,7 @@ struct EndgameAfterglowSheet: View {
         let triptychHeight = min(388, max(270, height * 0.45))
         let stickerURL = remoteArt ? companion.stickerURL(for: plan.spotlightAgentIDs, slot: .celebration) : nil
         VStack(spacing: 0) {
-            ZStack(alignment: .top) {
-                HStack(spacing: 3) {
-                    ForEach(Array(plan.bosses.prefix(3).enumerated()), id: \.element.id) { idx, boss in
-                        triptychPanel(boss: boss, revealed: idx < triptychRevealed)
-                    }
-                }
-                .background(PublicColor.ground)
-                .frame(height: triptychHeight)
-                .clipped()
-
-                LinearGradient(
-                    stops: [
-                        .init(color: PublicColor.ground.opacity(0.90), location: 0),
-                        .init(color: PublicColor.ground.opacity(0.60), location: 0.45),
-                        .init(color: PublicColor.ground.opacity(0), location: 1),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: 100)
-            }
-            .frame(height: triptychHeight)
+            EndgameAfterglowTriptych(plan: plan, revealed: triptychRevealed, height: triptychHeight, reduceMotion: reduceMotion)
 
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .center, spacing: 8) {
@@ -478,28 +374,6 @@ struct EndgameAfterglowSheet: View {
 
             Spacer(minLength: 0)
         }
-    }
-
-    private func triptychPanel(boss: EndgameBossCard, revealed: Bool) -> some View {
-        let palette = EndgameStagePalette.forAttribute(boss.weaknesses.first)
-        return ZStack(alignment: .bottom) {
-            EndgameBossStage(url: boss.art, name: boss.shortName, weakness: boss.weaknesses.first, mode: .triptych)
-            VStack(spacing: 3) {
-                if plan.isNewBest(boss: boss.name) {
-                    Text("NEW BEST")
-                        .publicText(EndgameStyle.newBestBadge)
-                        .shadow(color: palette.horizon.opacity(0.8), radius: 4)
-                }
-                EndgameStars(lit: boss.run?.stars ?? 0, size: 14, spacing: 4)
-                PublicFigure(EndgameFormat.number(boss.run?.score ?? 0), style: EndgameStyle.ceremonyTriptychScore)
-                    .shadow(color: PublicColor.black.opacity(0.8), radius: 2, y: 1)
-            }
-            .padding(.bottom, 14)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipped()
-        .offset(y: revealed || reduceMotion ? 0 : 26)
-        .opacity(revealed ? 1 : 0)
     }
 
     private var trophyShelfSlab: some View {

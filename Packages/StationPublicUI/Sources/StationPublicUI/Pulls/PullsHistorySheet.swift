@@ -9,7 +9,13 @@ struct PullsHistorySheet: View {
 
     var body: some View {
         let board = PullsHistoryBoard(station.inputs, channel: channel)
-        PublicSheet("Pull history", size: .full) {
+        StationDrawer(.workspace) {
+            StationDrawerHeader("Pull history") {
+                MetalKey("Import", compact: true) {
+                    navigation.present(.pulls(.importHistory), on: .pulls)
+                }
+                .accessibilityLabel("Import history")
+            }
             Picker("Channel", selection: $channel) {
                 ForEach(SignalChannel.pullsOrder, id: \.self) { channel in
                     Text(channel.pullsTitle).tag(channel)
@@ -29,10 +35,6 @@ struct PullsHistorySheet: View {
                 PullsSectionHeader(board.rowsTitle, meta: board.rowsMeta).publicText(PullsStyle.sectionMeta)
                     .padding(.top, 6)
                 PullsSRankList(board: board)
-            }
-        } action: {
-            Button("Import history", systemImage: "square.and.arrow.down") {
-                navigation.present(.pulls(.importHistory), on: .pulls)
             }
         }
     }

@@ -10,7 +10,8 @@ struct TodayDaySheet: View {
         let inputs = station.inputs
         let shown = day ?? inputs.clock.day(containing: inputs.now)
         let record = TodayBoard.day(shown, in: inputs)
-        PublicSheet(TodayFormat.title(of: shown), size: .content) {
+        StationDrawer(.fitted) {
+            StationDrawerHeader(TodayFormat.title(of: shown))
             VStack(alignment: .leading, spacing: 12) {
                 if let record, record.state != .unobserved {
                     summary(record, bulbs: record.isToday ? TodayBoard(inputs).bulbs : [])
@@ -21,7 +22,6 @@ struct TodayDaySheet: View {
                     unobserved
                 }
             }
-            .padding(.top, 2)
         }
     }
 
@@ -48,7 +48,7 @@ struct TodayDaySheet: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .publicSurface(.well(radius: 16))
+        .publicSurface(.drawerGroup(radius: 16))
     }
 
     private func figure(_ value: String, unit: String?, label: String) -> some View {
@@ -86,7 +86,7 @@ struct TodayDaySheet: View {
                 .accessibilityElement(children: .combine)
             }
         }
-        .publicSurface(.well(radius: 16))
+        .publicSurface(.drawerGroup(radius: 16))
     }
 
     private var unobserved: some View {
@@ -99,7 +99,7 @@ struct TodayDaySheet: View {
         }
         .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .publicSurface(.well(radius: 16))
+        .publicSurface(.drawerGroup(radius: 16))
         .accessibilityElement(children: .combine)
     }
 

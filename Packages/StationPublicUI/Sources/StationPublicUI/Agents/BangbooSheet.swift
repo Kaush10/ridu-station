@@ -9,9 +9,10 @@ struct BangbooSheet: View {
     @Environment(PublicNavigation.self) private var navigation
 
     var body: some View {
-        PublicSheet("Bangboo", size: .full) {
+        StationDrawer(.heroPeek) {
             if let board = BangbooBoard(station.inputs, bangboo: bangboo) {
                 BangbooHero(board: board)
+                    .stationHero()
                 if let attribute = board.attribute, !board.partners.isEmpty {
                     BangbooPartners(attribute: attribute, partners: board.partners) {
                         navigation.open(PublicLink(root: .agents,
@@ -32,10 +33,10 @@ struct BangbooHero: View {
         let bangboo = board.bangboo
         VStack(spacing: 12) {
             ZStack(alignment: .bottomLeading) {
-                AgentsPortrait(name: bangboo.name, art: bangboo.art, attribute: board.attribute, radius: 16, depth: .hero,
-                               focus: UnitPoint(x: 0.5, y: 0.4), monogram: 110)
+                AgentsPortrait(name: bangboo.name, art: bangboo.art, attribute: board.attribute, radius: PublicRadius.heroArt,
+                               depth: .hero, focus: UnitPoint(x: 0.5, y: 0.4), monogram: 110)
                 LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: UnitPoint(x: 0.5, y: 0.55), endPoint: .bottom)
-                    .clipShape(.rect(cornerRadius: 16))
+                    .clipShape(.rect(cornerRadius: PublicRadius.heroArt))
                     .allowsHitTesting(false)
                 VStack(alignment: .leading, spacing: 2) {
                     ChromaticName(bangboo.name, size: 34)
@@ -43,7 +44,7 @@ struct BangbooHero: View {
                         .publicText(BangbooStyle.heroDetail)
                 }
                 .padding(14)
-                if let rarity = AgentsStyle.rarity(bangboo.rarity) { RarityLine(rarity).clipShape(.rect(cornerRadius: 16)) }
+                if let rarity = AgentsStyle.rarity(bangboo.rarity) { RarityLine(rarity).clipShape(.rect(cornerRadius: PublicRadius.heroArt)) }
             }
             .frame(height: 250)
             HStack(spacing: 8) {
@@ -53,13 +54,8 @@ struct BangbooHero: View {
                 BuildWell("Rank") {
                     HStack(spacing: 8) {
                         PublicFigure("R\(bangboo.rank)", style: BangbooStyle.figure)
-                        HStack(spacing: 3) {
-                            ForEach(0..<5, id: \.self) { index in
-                                Rectangle().fill(index < bangboo.rank ? PublicColor.lampGreen : PublicColor.lampOff)
-                                    .frame(width: 5, height: 9)
-                            }
-                        }
-                        .accessibilityHidden(true)
+                        BuildCells(lit: bangboo.rank, of: 5, height: 9)
+                            .frame(width: 37)
                     }
                 }
                 BuildWell("Rarity") {
@@ -69,7 +65,7 @@ struct BangbooHero: View {
             }
         }
         .padding(EdgeInsets(top: 10, leading: 10, bottom: 12, trailing: 10))
-        .background { BuildStyle.card.equatable() }
+        .publicSurface(BuildStyle.heroSlab)
     }
 }
 
@@ -101,12 +97,12 @@ struct BangbooPartners: View {
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 52)
-            .background { PublicSurface.metalKey(shape: .rounded(16)).equatable() }
+            .publicSurface(.metalKey(shape: .rounded(16)))
             .contentShape(.rect(cornerRadius: 16))
         }
         .buttonStyle(AgentsPressStyle())
         .padding(12)
-        .background { BuildStyle.card.equatable() }
+        .publicSurface(BuildStyle.card)
     }
 }
 

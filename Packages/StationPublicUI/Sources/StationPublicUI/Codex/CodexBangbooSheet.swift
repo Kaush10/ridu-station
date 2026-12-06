@@ -17,7 +17,10 @@ struct CodexBangbooSheet: View {
         let offlineSavedAt: Date? = (inputs.isOffline || inputs.companion.isOffline)
             ? inputs.companion.currentAssaultBrief?.savedAt : nil
 
-        CompanionSheet(catalog?.name ?? name, offlineSavedAt: offlineSavedAt, timeZone: inputs.region.timeZone) {
+        StationDrawer(.heroPeek) {
+            if let savedAt = offlineSavedAt {
+                StationOfflinePill(savedText: CodexFormat.savedTime(savedAt, timeZone: inputs.region.timeZone))
+            }
             HStack(spacing: 14) {
                 ZStack(alignment: .bottom) {
                     AgentsPortrait(name: catalog?.name ?? name,
@@ -50,6 +53,7 @@ struct CodexBangbooSheet: View {
             }
             .padding(14)
             .publicSurface(.slab())
+            .stationHero()
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("ROSTER STATUS").publicText(CodexStyle.kicker)

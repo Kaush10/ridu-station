@@ -12,12 +12,12 @@ struct EndgameSeasonSheet: View {
         let inputs = station.inputs
         let format = EndgameFormat(region: inputs.region)
         let season = EndgameBoard(inputs).season
-        PublicSheet("Season archive", size: .full) {
+        StationDrawer(.workspace) {
+            StationDrawerHeader("Season archive", subtitle: subtitle(season, format: format))
             HStack(spacing: 8) {
                 EndgameBestCard(title: "BEST SHIYU", row: season.rows.first { $0.ref.mode == .shiyu && $0.isBest }, format: format)
                 EndgameBestCard(title: "BEST ASSAULT", row: season.rows.first { $0.ref.mode == .assault && $0.isBest }, format: format)
             }
-            .navigationSubtitle(subtitle(season, format: format))
             Picker("Mode", selection: $mode) {
                 Text(EndgameMode.shiyu.title).tag(EndgameMode.shiyu)
                 Text(EndgameMode.assault.title).tag(EndgameMode.assault)

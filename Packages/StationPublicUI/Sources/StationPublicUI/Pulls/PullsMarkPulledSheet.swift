@@ -72,7 +72,8 @@ struct PullsMarkPulledSheet: View {
         if let target, let mark = PullsMarkPulled(station.inputs, target: target) {
             let pull = pull ?? mark.medianPity
             let caption = mark.caption(at: pull)
-            PublicSheet("Mark pulled", size: .content) {
+            StationDrawer(.fitted) {
+                StationDrawerHeader("Mark pulled")
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 12) {
                         AgentsPortrait(name: mark.name, art: mark.art, attribute: mark.attribute, radius: 12,
@@ -102,7 +103,7 @@ struct PullsMarkPulledSheet: View {
                     .publicSurface(.well(radius: 14))
                 }
                 .padding(14)
-                .publicSurface(.slab())
+                .publicSurface(.drawerGroup(radius: 18))
                 VStack(spacing: 0) {
                     ForEach(Array(mark.changes(at: pull).enumerated()), id: \.element) { index, change in
                         if index > 0 { PullsHairline() }
@@ -122,7 +123,7 @@ struct PullsMarkPulledSheet: View {
                     }
                 }
                 .padding(.horizontal, 14)
-                .publicSurface(.slab())
+                .publicSurface(.drawerGroup(radius: 18))
                 Button("Mark pulled") {
                     Task {
                         await station.markPulled(target, pityAtPull: pull)
@@ -136,7 +137,8 @@ struct PullsMarkPulledSheet: View {
                     .frame(maxWidth: .infinity)
             }
         } else {
-            PublicSheet("Mark pulled", size: .fitted(.medium)) {
+            StationDrawer(.fitted) {
+                StationDrawerHeader("Mark pulled")
                 Text("Nothing to mark: the target left the queue.").publicText(PullsStyle.detail)
             }
         }

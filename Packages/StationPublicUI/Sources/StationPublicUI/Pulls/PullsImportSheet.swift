@@ -8,7 +8,8 @@ struct PullsImportSheet: View {
 
     var body: some View {
         let board = PullsImportBoard(station.pullImport, inputs: station.inputs)
-        PublicSheet("Import history", size: .full) {
+        StationDrawer(.workspace) {
+            StationDrawerHeader("Import history", subtitle: "Signal Search link")
             HStack(spacing: 10) {
                 Image(systemName: "link")
                     .fixedPublicFont(.symbol(14, .medium))
@@ -25,7 +26,6 @@ struct PullsImportSheet: View {
             .padding(.trailing, 6)
             .frame(minHeight: 48)
             .publicSurface(.well(radius: 14))
-            .navigationSubtitle("Signal Search link")
             PullsImportCard(board: board)
             switch board.key {
             case .paste(let title):

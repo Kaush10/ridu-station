@@ -75,7 +75,7 @@ struct BuildGradeCard: View {
             }
         }
         .padding(16)
-        .background { BuildStyle.card.equatable() }
+        .publicSurface(BuildStyle.card)
         .accessibilityElement(children: .combine)
     }
 }
@@ -93,7 +93,7 @@ struct BuildRollMeter: View {
         }
         .frame(height: 12)
         .padding(EdgeInsets(top: 6, leading: 7, bottom: 6, trailing: 7))
-        .background { PublicSurface.well(radius: 10).equatable() }
+        .publicSurface(.well(radius: 10))
         .accessibilityHidden(true)
     }
 }
@@ -110,7 +110,7 @@ struct BuildDiscMark: View {
             if let rarity { RarityLine(rarity) }
         }
         .frame(width: size, height: size)
-        .background { PublicSurface.well(radius: size / 2).equatable() }
+        .publicSurface(.well(radius: size / 2))
         .clipShape(Circle())
         .overlay(alignment: .bottomTrailing) {
             Text("\(slot.rawValue)")
@@ -145,7 +145,7 @@ struct BuildWeakestCard: View {
             }
         }
         .padding(EdgeInsets(top: 14, leading: 12, bottom: 14, trailing: 16))
-        .background { BuildStyle.card.equatable() }
+        .publicSurface(BuildStyle.card)
         .accessibilityElement(children: .combine)
     }
 }
@@ -196,7 +196,7 @@ struct BuildBreakpoints: View {
             }
         }
         .padding(16)
-        .background { BuildStyle.card.equatable() }
+        .publicSurface(BuildStyle.card)
     }
 }
 
@@ -214,12 +214,12 @@ struct BuildProgressCard: View {
             }
             BuildCells(lit: discs, of: 6, height: 10, unlit: BuildStyle.meterUnlit)
                 .padding(EdgeInsets(top: 6, leading: 7, bottom: 6, trailing: 7))
-                .background { PublicSurface.well(radius: 10).equatable() }
+                .publicSurface(.well(radius: 10))
             Text(BuildOverviewWords.progress(board, discs: discs)).publicText(BuildStyle.body)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
-        .background { BuildStyle.card.equatable() }
+        .publicSurface(BuildStyle.card)
     }
 }
 
@@ -249,7 +249,7 @@ struct BuildUngradedCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { BuildStyle.card.equatable() }
+        .publicSurface(BuildStyle.card)
     }
 }
 
@@ -272,10 +272,10 @@ struct BuildSuggestedCard: View {
                         row("Substats", suggested.substats.map(BuildFormat.statName).joined(separator: ", "))
                     }
                 }
-                .background { PublicSurface.well(radius: 14).equatable() }
+                .publicSurface(.well(radius: 14))
             }
             .padding(14)
-            .background { BuildStyle.card.equatable() }
+            .publicSurface(BuildStyle.card)
         }
     }
 

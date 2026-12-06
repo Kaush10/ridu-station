@@ -70,32 +70,41 @@ struct PullsAddTargetSheet: View {
 
     var body: some View {
         let choices = PullsTargetChoices(station.inputs, query: query)
-        PublicSheet("Add target", size: .full) {
-            ForEach(choices.groups, id: \.self) { group in
-                PullsSectionHeader(group.title)
-                VStack(spacing: 0) {
-                    ForEach(Array(group.choices.enumerated()), id: \.element) { index, choice in
-                        if index > 0 { PullsHairline().padding(.leading, 52) }
-                        PullsChoiceRow(choice: choice) { target in
-                            Task {
-                                await station.addTarget(target)
-                                dismiss()
+        StationModal("Add target") {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    ForEach(choices.groups, id: \.self) { group in
+                        PullsSectionHeader(group.title)
+                        VStack(spacing: 0) {
+                            ForEach(Array(group.choices.enumerated()), id: \.element) { index, choice in
+                                if index > 0 { PullsHairline().padding(.leading, 52) }
+                                PullsChoiceRow(choice: choice) { target in
+                                    Task {
+                                        await station.addTarget(target)
+                                        dismiss()
+                                    }
+                                }
                             }
                         }
+                        .padding(.horizontal, 14)
+                        .publicSurface(.slab())
+                    }
+                    if choices.groups.isEmpty {
+                        Text("No S-rank agent matches “\(query)”.").publicText(PullsStyle.detail)
                     }
                 }
-                .padding(.horizontal, 14)
-                .publicSurface(.slab())
+                .padding(EdgeInsets(top: 16, leading: PublicMetric.gutter, bottom: 24, trailing: PublicMetric.gutter))
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if choices.groups.isEmpty {
-                Text("No S-rank agent matches “\(query)”.").publicText(PullsStyle.detail)
-            }
+            .scrollBounceBehavior(.basedOnSize)
+            #if os(iOS)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find an agent")
+            #else
+            .searchable(text: $query, prompt: "Find an agent")
+            #endif
+        } leading: {
+            Button(role: .cancel) { dismiss() }
         }
-        #if os(iOS)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find an agent")
-        #else
-        .searchable(text: $query, prompt: "Find an agent")
-        #endif
     }
 }
 
@@ -145,55 +154,6 @@ private struct PullsChoiceRow: View {
     }
 }
 
-struct PullsEditTargetsSheet: View {
-    let targets: [PullsBoard.Target]
-    @Environment(PublicStation.self) private var station
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            List {
-                ForEach(targets) { target in
-                    HStack(spacing: 12) {
-                        AgentsPortrait(name: target.name, art: target.art, attribute: target.attribute, radius: 10,
-                                       monogram: 13)
-                            .frame(width: 40, height: 40)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(target.name).publicText(PullsStyle.cardTitle)
-                            Text("\(target.percent)% by the horizon").publicText(PullsStyle.muted)
-                        }
-                    }
-                    .listRowBackground(PublicColor.white.opacity(0.04))
-                }
-                .onMove { source, destination in
-                    Task { await station.moveTargets(fromOffsets: source, toOffset: destination) }
-                }
-                .onDelete { offsets in
-                    let removed = offsets.map { targets[$0].target }
-                    Task { await station.removeTargets(removed) }
-                }
-            }
-            #if os(iOS)
-            .environment(\.editMode, .constant(.active))
-            #endif
-            .scrollContentBackground(.hidden)
-            .navigationTitle("Targets")
-            .toolbarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", role: .confirm) { dismiss() }
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground {
-            PublicSurface(shape: .rounded(0), paints: [PublicSurface.sheetGround], shadows: []).equatable()
-        }
-        .preferredColorScheme(.dark)
-    }
-}
-
 struct PullsWalletSheet: View {
     @Environment(PublicStation.self) private var station
     @Environment(\.dismiss) private var dismiss
@@ -201,9 +161,14 @@ struct PullsWalletSheet: View {
     @State private var encrypted = 0
     @State private var master = 0
     @State private var boopons = 0
+    @State private var initialValues = (0, 0, 0, 0)
+
+    private var isDirty: Bool {
+        (polychromes, encrypted, master, boopons) != initialValues
+    }
 
     var body: some View {
-        NavigationStack {
+        StationModal("Wallet", detents: [.medium, .large], isDirty: isDirty) {
             Form {
                 Section {
                     field("Polychromes", $polychromes) { PolychromeGlyph() }
@@ -216,36 +181,29 @@ struct PullsWalletSheet: View {
                 .listRowBackground(PublicColor.white.opacity(0.04))
             }
             .scrollContentBackground(.hidden)
-            .navigationTitle("Wallet")
-            .toolbarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", role: .confirm) {
-                        guard let wallet = PullWallet(polychromes: polychromes, encryptedMasterTapes: encrypted,
-                                                      masterTapes: master, boopons: boopons) else { return }
-                        Task {
-                            await station.setWallet(wallet)
-                            dismiss()
-                        }
-                    }
-                    .disabled([polychromes, encrypted, master, boopons].contains { $0 < 0 })
+        } leading: {
+            Button(role: .cancel) { dismiss() }
+        } trailing: {
+            Button("Save", role: .confirm) {
+                guard let wallet = PullWallet(polychromes: polychromes, encryptedMasterTapes: encrypted,
+                                              masterTapes: master, boopons: boopons) else { return }
+                Task {
+                    await station.setWallet(wallet)
+                    dismiss()
                 }
             }
+            .disabled([polychromes, encrypted, master, boopons].contains { $0 < 0 })
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground {
-            PublicSurface(shape: .rounded(0), paints: [PublicSurface.sheetGround], shadows: []).equatable()
-        }
-        .preferredColorScheme(.dark)
         .onAppear {
-            guard let wallet = station.inputs.archive.plans.planner(of: station.inputs.uid).wallet
-            else { return }
+            guard let wallet = station.inputs.archive.plans.planner(of: station.inputs.uid).wallet else {
+                initialValues = (0, 0, 0, 0)
+                return
+            }
             polychromes = wallet.polychromes
             encrypted = wallet.encryptedMasterTapes
             master = wallet.masterTapes
             boopons = wallet.boopons
+            initialValues = (wallet.polychromes, wallet.encryptedMasterTapes, wallet.masterTapes, wallet.boopons)
         }
     }
 

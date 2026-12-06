@@ -26,9 +26,11 @@ struct PublicAccountSheet: View {
         let board = AccountBoard(station.inputs, liveActivitySystemAllowed: station.liveActivitySystemAllowed)
         Group {
             if board.coldStart {
-                AccountColdStart(board: board, open: $open)
+                StationDrawer(.workspace) {
+                    AccountColdStart(board: board, open: $open)
+                }
             } else {
-                PublicSheet("Account", size: .full) {
+                StationDrawer(.heroPeek) {
                     AccountContent(board: board, open: $open)
                 }
             }

@@ -28,7 +28,7 @@ struct EventsCodesSheet: View {
         let mine = addedCodes(inputs, catalog: codes)
         let activeStage = resolvedStage(codes: codes, version: board.version?.number)
 
-        PublicSheet("Redemption codes", size: .full) {
+        StationDrawer(.heroPeek, prefersFull: activeStage.prefersFull) {
             VStack(alignment: .leading, spacing: 14) {
                 switch activeStage {
                 case .sealed(let model, let breaking):
@@ -42,9 +42,6 @@ struct EventsCodesSheet: View {
                     emptyState(codes: codes, mine: mine, now: inputs.now, format: format)
                 }
             }
-            .padding(.top, 2)
-        } action: {
-            toolbarAction(stage: activeStage, codes: codes, stampDate: stampDate)
         }
         .alert("Redeem a code", isPresented: $adding) {
             TextField("Code", text: $entry)
@@ -86,6 +83,13 @@ struct EventsCodesSheet: View {
         case conveyor(EventsCeremony.ConveyorState, halted: Bool)
         case afterglow(EventsCeremony.AfterglowState)
         case empty
+
+        var prefersFull: Bool {
+            switch self {
+            case .conveyor, .afterglow: true
+            case .sealed, .empty: false
+            }
+        }
     }
 
     private func resolvedStage(codes: EventsBoard.Codes, version: String?) -> DisplayStage {
@@ -107,25 +111,6 @@ struct EventsCodesSheet: View {
             return .sealed(EventsCeremony.begin(codes: codes.waiting, version: version), breaking: false)
         }
         return .empty
-    }
-
-    @ViewBuilder
-    private func toolbarAction(stage: DisplayStage, codes: EventsBoard.Codes, stampDate: String) -> some View {
-        switch stage {
-        case .afterglow(let afterglow):
-            ShareLink(item: shareItem(afterglow, stampDate: stampDate),
-                      preview: SharePreview("\(EventsFormat.number(afterglow.totalPolychromes)) Polychromes")) {
-                Image(systemName: "square.and.arrow.up")
-            }
-            .accessibilityLabel("Share keepsake")
-        case .conveyor(_, let halted) where !halted:
-            EmptyView()
-        case .sealed(_, let breaking) where breaking:
-            EmptyView()
-        default:
-            Button("Add a code", systemImage: "plus") { adding = true }
-                .disabled(!codes.canRedeem)
-        }
     }
 
     @ViewBuilder
@@ -154,6 +139,25 @@ struct EventsCodesSheet: View {
                     .padding(.leading, 14)
                     .padding(.bottom, 10)
                     .lineLimit(1)
+            }
+            .overlay(alignment: .topTrailing) {
+                if !breaking, codes.canRedeem {
+                    StationHeroAction {
+                        Button { adding = true } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "plus").fixedPublicFont(.symbol(12, .bold))
+                                Text("Code").publicText(PublicTextStyle(13, .semibold, color: PublicColor.white, maxScale: 1.15))
+                            }
+                            .foregroundStyle(PublicColor.white)
+                            .padding(.horizontal, 10)
+                            .frame(height: 34)
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Add a code")
+                    }
+                    .padding(10)
+                }
             }
             .frame(height: 112)
             .padding(.bottom, 22)
@@ -197,7 +201,8 @@ struct EventsCodesSheet: View {
                 EventsRedeemBay(codes: codes, place: .sheet) { showsAccount = true }
             }
         }
-        .padding(.bottom, 56)
+        .stationHero()
+        .padding(.bottom, 32)
 
         if !mine.isEmpty || !codes.redeemed.isEmpty || !codes.expired.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
@@ -343,6 +348,23 @@ struct EventsCodesSheet: View {
         let fanCenterOffset: CGFloat = 20
 
         VStack(spacing: 0) {
+            HStack {
+                Spacer(minLength: 0)
+                StationHeroAction {
+                    ShareLink(item: shareItem(afterglow, stampDate: stampDate),
+                              preview: SharePreview("\(EventsFormat.number(afterglow.totalPolychromes)) Polychromes")) {
+                        Image(systemName: "square.and.arrow.up")
+                            .fixedPublicFont(.symbol(14, .semibold))
+                            .foregroundStyle(PublicColor.white)
+                            .frame(width: 34, height: 34)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Share keepsake")
+                }
+            }
+            .padding(.bottom, 4)
+
             VStack(spacing: 2) {
                 HStack(spacing: 10) {
                     PolychromeGlyph().frame(width: 44, height: 44)
@@ -468,7 +490,13 @@ struct EventsCodesSheet: View {
     @ViewBuilder
     private func emptyState(codes: EventsBoard.Codes, mine: [EventsBoard.Code],
                             now: Date, format: EventsFormat) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
+            StationDrawerHeader("Redemption codes") {
+                if codes.canRedeem {
+                    MetalKey("+ Code", compact: true) { adding = true }
+                        .accessibilityLabel("Add a code")
+                }
+            }
             if !mine.isEmpty {
                 sectionHeader("New", count: nil)
                 codeRowsWell(mine, now: now, format: format)
@@ -477,6 +505,9 @@ struct EventsCodesSheet: View {
                     .publicText(EventsStyle.summary)
                     .padding(.horizontal, 4)
             }
+        }
+        .stationHero()
+        VStack(alignment: .leading, spacing: 10) {
             historySections(codes: codes, now: now, format: format)
         }
     }
@@ -501,7 +532,7 @@ struct EventsCodesSheet: View {
         PublicWell(padding: EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 12), radius: 16) {
             VStack(spacing: 0) {
                 ForEach(Array(list.enumerated()), id: \.element.id) { index, code in
-                    if index > 0 { EventsHairline(color: EventsStyle.hairline) }
+                    if index > 0 { EventsHairline() }
                     let line = EventsCodeLine(code, now: now, format: format, queued: queue.isQueued(code.code))
                     EventsCodeRow(code: code, line: line, place: .sheet)
                         .contentShape(Rectangle())
@@ -515,7 +546,7 @@ struct EventsCodesSheet: View {
         PublicWell(padding: EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14), radius: 16) {
             VStack(spacing: 0) {
                 ForEach(Array(codes.enumerated()), id: \.element.id) { index, code in
-                    if index > 0 { EventsHairline(color: EventsStyle.hairline) }
+                    if index > 0 { EventsHairline() }
                     EventsHistoryRow(line: EventsCodeLine(code, now: now, format: format))
                 }
             }
@@ -740,10 +771,7 @@ struct EventsCodesSheet: View {
             return await MainActor.run {
                 let image = stickerCGImage.map { Image(decorative: $0, scale: scale) }
                 let card = EventsKeepsakeShareCard(afterglow: afterglow, stampDate: stampDate, stickerImage: image)
-                let renderer = ImageRenderer(content: card.padding(16)
-                    .background(PublicColor.ground).environment(\.colorScheme, .dark))
-                renderer.scale = scale
-                return renderer.cgImage
+                return RenderedSharePNG.renderCard(card, padding: 16, scale: scale)
             }
         }
     }

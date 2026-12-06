@@ -28,7 +28,7 @@ struct BuildStats: View {
                 }
             }
             .padding(10)
-            .background { BuildStyle.card.equatable() }
+            .publicSurface(BuildStyle.card)
         }
         if board.build == nil {
             Text("Stats and skills show once \(board.agent.name)'s build is read.").publicText(BuildStyle.body)
@@ -60,7 +60,7 @@ struct BuildStats: View {
             BuildCells(lit: core ? max(0, level - 1) : level, of: core ? 6 : 12, height: 8)
         }
         .padding(10)
-        .background { PublicSurface.well(radius: 14).equatable() }
+        .publicSurface(.well(radius: 14))
         .accessibilityElement(children: .combine)
     }
 }

@@ -7,7 +7,8 @@ struct CompareSheet: View {
     @Environment(PublicStation.self) private var station
 
     var body: some View {
-        PublicSheet("Compare", size: .full) {
+        StationDrawer(.workspace) {
+            StationDrawerHeader("Compare")
             if let board = CompareBoard(station.inputs, agents: agents) {
                 HStack(alignment: .top, spacing: 8) {
                     ForEach(Array(board.columns.enumerated()), id: \.element.id) { index, column in
@@ -16,7 +17,6 @@ struct CompareSheet: View {
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 4)
                 VStack(alignment: .leading, spacing: 12) {
                     CompareStats(board: board)
                     CompareSlots(board: board)
@@ -27,7 +27,7 @@ struct CompareSheet: View {
                     }
                 }
                 .padding(12)
-                .background { BuildStyle.card.equatable() }
+                .publicSurface(BuildStyle.card)
             } else {
                 Text("Pick two to four agents to compare.").publicText(BuildStyle.body)
             }

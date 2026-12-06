@@ -98,7 +98,7 @@ extension PullsSectionHeader where Trailing == EmptyView {
 
 struct PullsHairline: View {
     var body: some View {
-        PublicColor.hairline.frame(height: 1)
+        StationHairline()
     }
 }
 

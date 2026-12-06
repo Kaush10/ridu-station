@@ -13,7 +13,7 @@ struct AccountSignInSheet: View {
 
     var body: some View {
         let flow = station.signIn
-        NavigationStack {
+        StationModal(isDirty: flow.isSaving) {
             VStack(spacing: 0) {
                 guidanceBanner
                 ZStack(alignment: .bottom) {
@@ -40,31 +40,17 @@ struct AccountSignInSheet: View {
                 }
             }
             .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: AccountSignInStatus(flow))
-            .toolbarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .close) { close() }.disabled(flow.isSaving)
-                }
-                ToolbarItem(placement: .principal) { title }
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Reload", systemImage: "arrow.clockwise") { reload() }.disabled(!flow.canReload)
-                }
-                #if os(iOS)
-                if flow.canCheck {
-                    ToolbarItem(placement: .bottomBar) {
-                        Button(checkTitle(flow)) { checks += 1 }
-                    }
-                }
-                #endif
+        } principal: {
+            title
+        } leading: {
+            Button(role: .close) { close() }.disabled(flow.isSaving)
+        } trailing: {
+            Button("Reload", systemImage: "arrow.clockwise") { reload() }.disabled(!flow.canReload)
+        } bottom: {
+            if flow.canCheck {
+                Button(checkTitle(flow)) { checks += 1 }
             }
         }
-        .interactiveDismissDisabled(flow.isSaving)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground {
-            PublicSurface(shape: .rounded(0), paints: [PublicSurface.sheetGround], shadows: []).equatable()
-        }
-        .preferredColorScheme(.dark)
         .sheet(item: $verifyPage) { page in
             AccountVerifyPage(
                 page: page,
@@ -91,8 +77,8 @@ struct AccountSignInSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, PublicMetric.gutter)
                 .padding(.vertical, 8)
-                .background(PublicColor.recess)
-            PublicColor.hairline.frame(height: 1)
+                .publicSurface(.well(radius: 0))
+            StationHairline()
         }
     }
 
@@ -222,5 +208,71 @@ private struct AccountSignInCard: View {
             }
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+struct AccountVerifyPage: View {
+    let page: PublicWebPage
+    var title: String = "Quick check"
+    let onCookies: (String) -> Void
+    let done: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var attempt = UUID()
+    @State private var checks = 0
+    @State private var finishing = false
+    @State private var loadFailed = false
+
+    var body: some View {
+        StationModal(title, isDirty: finishing) {
+            ZStack(alignment: .bottom) {
+                PublicWebView(
+                    page: page,
+                    attempt: attempt,
+                    checks: checks,
+                    onLoaded: { _ in loadFailed = false },
+                    onFailed: { _, _ in loadFailed = true },
+                    onCookies: { _, header, _ in onCookies(header) },
+                    onChecked: { _, header in
+                        onCookies(header)
+                        if finishing {
+                            finishing = false
+                            dismiss()
+                            done()
+                        }
+                    }
+                )
+                .ignoresSafeArea(edges: .bottom)
+                if loadFailed {
+                    PublicSlab {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack(spacing: 8) {
+                                AccountLamp(lamp: .amber, size: 8)
+                                Text("HoYoLAB's page didn't load").publicText(PublicTextStyle(15, .semibold))
+                            }
+                            Text("Reload to try again.").publicText(PublicTextStyle(14, color: PublicColor.detail))
+                            Button("Reload") {
+                                loadFailed = false
+                                attempt = UUID()
+                            }
+                            .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(48)))
+                        }
+                    }
+                    .padding(EdgeInsets(top: 0, leading: PublicMetric.gutter, bottom: 24, trailing: PublicMetric.gutter))
+                }
+            }
+        } leading: {
+            Button(role: .close) { dismiss() }
+        } trailing: {
+            Button("Done", role: .confirm) {
+                #if os(iOS)
+                finishing = true
+                checks += 1
+                #else
+                dismiss()
+                done()
+                #endif
+            }
+            .disabled(finishing)
+        }
     }
 }

@@ -24,8 +24,12 @@ struct BossDossierSheet: View {
         let format = EndgameFormat(region: inputs.region)
         let board = BossDossierBoard(inputs, bossName: bossName, cycleId: cycleId)
 
-        CompanionSheet(board.bossName, offlineSavedAt: board.offlineSavedAt, timeZone: inputs.region.timeZone) {
+        StationDrawer(.heroPeek, prefersFull: tab != .thisCycle) {
+            if let savedAt = board.offlineSavedAt {
+                StationOfflinePill(savedText: CodexFormat.savedTime(savedAt, timeZone: inputs.region.timeZone))
+            }
             BossDossierHero(board: board, showsSignals: board.showsHeroSignalStrip(on: tab))
+                .stationHero()
 
             Picker("Section", selection: $tab) {
                 ForEach(BossDossierTab.allCases) { item in
@@ -74,15 +78,15 @@ private struct BossDossierHero: View {
             ZStack(alignment: .bottomLeading) {
                 EndgameArt(url: board.art, name: board.bossName,
                            tint: board.weaknesses.first?.tint ?? PublicColor.muted,
-                           focus: UnitPoint(x: 0.5, y: 0.25), radius: PublicRadius.tile, depth: .hero,
+                           focus: UnitPoint(x: 0.5, y: 0.25), radius: PublicRadius.heroArt, depth: .hero,
                            initials: EndgameStyle.bossInitials)
-                    .frame(height: showsSignals ? 172 : 184)
+                    .frame(height: showsSignals ? 186 : 196)
                     .frame(maxWidth: .infinity)
                     .overlay(alignment: .bottom) {
                         LinearGradient(colors: [.clear, PublicColor.heroShadow.opacity(0.85)],
                                        startPoint: .top, endPoint: .bottom)
                             .frame(height: 92)
-                            .clipShape(.rect(cornerRadius: PublicRadius.tile))
+                            .clipShape(.rect(cornerRadius: PublicRadius.heroArt))
                     }
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -125,7 +129,7 @@ private struct BossDossierHero: View {
             }
         }
         .padding(12)
-        .publicSurface(.slab())
+        .publicSurface(.slab(shape: .continuous(PublicRadius.heroSlab)))
         .accessibilityIdentifier(showsSignals ? "bossDossier.hero.withSignals" : "bossDossier.hero.artOnly")
     }
 }
@@ -213,12 +217,12 @@ private struct PerformancePointsCard: View {
                     }
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background { CodexStyle.searchWell.equatable() }
+                    .publicSurface(CodexStyle.searchWell)
                 case .body:
                     StructuredMechanicVerbatim(mechanic: stage.performanceRule, maxParagraphs: 1)
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background { CodexStyle.searchWell.equatable() }
+                        .publicSurface(CodexStyle.searchWell)
                 }
 
                 Button {
@@ -242,7 +246,7 @@ private struct PerformancePointsCard: View {
                     StructuredMechanicVerbatim(mechanic: stage.performanceRule)
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background { CodexStyle.searchWell.equatable() }
+                        .publicSurface(CodexStyle.searchWell)
                 }
             }
 
@@ -256,7 +260,7 @@ private struct PerformancePointsCard: View {
                         }
                         .padding(EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10))
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background { CodexStyle.searchWell.equatable() }
+                        .publicSurface(CodexStyle.searchWell)
                     }
                 }
             }
@@ -314,7 +318,7 @@ private struct CycleBuffsPreviewCard: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .padding(10)
-                    .background { CodexStyle.searchWell.equatable() }
+                    .publicSurface(CodexStyle.searchWell)
                 }
             }
         }
@@ -420,7 +424,7 @@ private struct BossSpecPlate: View {
         }
         .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { CodexStyle.searchWell.equatable() }
+        .publicSurface(CodexStyle.searchWell)
     }
 }
 
@@ -446,115 +450,11 @@ private struct BossResistanceMatrixCard: View {
                 }
             }
             .padding(12)
-            .background { CodexStyle.searchWell.equatable() }
+            .publicSurface(CodexStyle.searchWell)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .publicSurface(.slab())
-    }
-}
-
-private struct BossResistanceFaderRow: View {
-    let row: BossDossierBoard.ResistanceRow
-
-    var body: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 5) {
-                if row.attribute != .wind {
-                    EndgameAttributeGlyph(attribute: row.attribute, size: 12)
-                }
-                Text(row.attribute.rawValue)
-                    .publicText(row.attribute == .wind ? CodexStyle.windPill : CodexStyle.chip,
-                                color: row.attribute == .wind ? Attribute.wind.tint : PublicColor.figureDim)
-                    .lineLimit(1)
-            }
-            .frame(width: 78, alignment: .leading)
-
-            GeometryReader { box in
-                let half = box.size.width / 2
-                let extent = abs(row.clampedFraction) * half
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: PublicRadius.indicator)
-                        .fill(PublicColor.lampOff)
-                        .frame(height: 8)
-                    if row.percent < 0 {
-                        RoundedRectangle(cornerRadius: PublicRadius.indicator)
-                            .fill(PublicColor.up)
-                            .frame(width: max(4, extent), height: 8)
-                            .offset(x: half - max(4, extent))
-                    } else if row.percent > 0 {
-                        RoundedRectangle(cornerRadius: PublicRadius.indicator)
-                            .fill(PublicColor.down)
-                            .frame(width: max(4, extent), height: 8)
-                            .offset(x: half)
-                    }
-                    Rectangle()
-                        .fill(PublicColor.figureDim)
-                        .frame(width: 2, height: 14)
-                        .offset(x: half - 1)
-                }
-                .frame(maxHeight: .infinity)
-            }
-            .frame(height: 16)
-
-            Text(CodexFormat.percent(row.percent))
-                .publicText(CodexStyle.resistanceValue,
-                            color: row.percent < 0 ? PublicColor.up : row.percent > 0 ? PublicColor.down : PublicColor.muted)
-                .frame(width: 44, alignment: .trailing)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct BossStunWindowCard: View {
-    let duration: TimeInterval?
-    let multiplier: Double?
-
-    var body: some View {
-        let cells = 12
-        let lit = duration.map { min(cells, max(1, Int(($0 / 20.0 * Double(cells)).rounded()))) } ?? 0
-        let readout: String = switch (duration, multiplier) {
-        case (let seconds?, let mult?):
-            "STUN \(CodexFormat.stunDuration(seconds)) · \(CodexFormat.stunMultiplier(mult)) DMG"
-        case (let seconds?, nil):
-            "STUN \(CodexFormat.stunDuration(seconds))"
-        case (nil, let mult?):
-            "STUN DMG \(CodexFormat.stunMultiplier(mult))"
-        case (nil, nil):
-            "STUN WINDOW —"
-        }
-
-        VStack(alignment: .leading, spacing: 10) {
-            Text("STUN WINDOW").publicText(CodexStyle.kicker)
-
-            HStack {
-                Text(readout)
-                    .fixedPublicFont(.lcd(14, .semibold))
-                    .tracking(1.1)
-                    .foregroundStyle(duration != nil || multiplier != nil ? PublicColor.lcdInk : PublicColor.faint)
-                    .publicGlow(duration != nil ? PublicColor.lcdGlow : .clear, radius: 3)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 36)
-            .background { CodexStyle.lcdWell.equatable() }
-
-            HStack(spacing: 4) {
-                ForEach(0..<cells, id: \.self) { index in
-                    RoundedRectangle(cornerRadius: PublicRadius.indicator)
-                        .fill(index < lit ? PublicColor.lampGreen : PublicColor.lampOff)
-                        .frame(height: 7)
-                }
-            }
-            .padding(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
-            .background { CodexStyle.searchWell.equatable() }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .publicSurface(.slab())
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -567,24 +467,7 @@ private struct BossDossierRunsTab: View {
         VStack(alignment: .leading, spacing: 12) {
             if board.runs.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        Text("00,000")
-                            .fixedPublicFont(.lcd(22, .semibold))
-                            .tracking(1.4)
-                            .foregroundStyle(PublicColor.faint)
-                        Spacer(minLength: 8)
-                        HStack(spacing: 4) {
-                            ForEach(0..<3, id: \.self) { _ in
-                                EndgameStarShape()
-                                    .fill(PublicColor.lampOff)
-                                    .frame(width: 14, height: 14)
-                            }
-                        }
-                    }
-                    .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
-                    .background { CodexStyle.lcdWell.equatable() }
-                    .accessibilityElement()
-                    .accessibilityLabel("00,000 points, 0 of 3 stars")
+                    BossEmptyRunsLCD()
 
                     Text("No recorded runs against \(board.bossName) yet.")
                         .publicText(CodexStyle.detail)
