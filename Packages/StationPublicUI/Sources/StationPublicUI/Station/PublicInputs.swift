@@ -20,6 +20,7 @@ nonisolated public struct PublicInputs: Equatable, Sendable {
     public var notify = PublicNotifySettings()
     public var notifyPermission = PublicNotifyPermission.unknown
     public var backup = PublicBackupFacts()
+    public var quarantinedArchive: URL?
 
     public init(now: Date, account: PublicAccount = .none, archive: PublicArchive = PublicArchive(),
                 gate: HoYoLABReadGate = .open, isReading: Bool = false, checkIn: CheckIn? = nil,

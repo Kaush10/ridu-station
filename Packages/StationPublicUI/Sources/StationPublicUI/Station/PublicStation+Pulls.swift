@@ -111,11 +111,11 @@ extension PublicStation {
     func importPulls(_ pastedLink: String) {
         guard !pullImport.isReading, !isSavingPullImport else { return }
         pullImportTask?.cancel()
-        let store = self.store
         let importer = SignalSearchImporter(session: services.session, now: services.now)
         pullImport = pullImport.on(.youPaste(PullImportFlow.Pasted(pastedLink)))
         pullImportTask = Task { [weak self] in
-            let archive = await store?.archive
+            await self?.openArchiveIfNeeded()
+            let archive = await self?.store?.archive
             let history = archive.flatMap { archive in
                 archive.profiles.selectedUID.map { archive.pulls.history(of: $0) }
             } ?? PullHistory()

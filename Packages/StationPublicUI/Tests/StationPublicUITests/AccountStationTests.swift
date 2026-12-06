@@ -123,7 +123,7 @@ struct AccountStationTests {
 
     @Test func aBackupRoundTripsAndMergingItTwiceChangesNothing() async throws {
         let station = try await openScene(.account)
-        let file = try station.backupFile()
+        let file = try await station.backupFile()
         #expect(file.fileName == "StationPublic-2026-12-04.stationpublic.json")
         let text = try #require(String(data: file.data, encoding: .utf8))
         #expect(!text.contains("fixture-ltoken") && !text.contains("cookie_token"))
@@ -138,7 +138,7 @@ struct AccountStationTests {
         #expect(try kept?.backups().count == 1)
 
         let before = station.inputs.archive
-        station.readBackup(at: url)
+        await station.readBackup(at: url)
         guard case .confirm(let backup, let name) = station.backupImport else {
             Issue.record("expected a backup to confirm, got \(station.backupImport)")
             return
@@ -149,7 +149,7 @@ struct AccountStationTests {
         #expect(station.backupImport == .imported(.merge))
         #expect(station.inputs.archive == before)
 
-        station.readBackup(at: url)
+        await station.readBackup(at: url)
         await station.importBackup(.merge)
         #expect(station.inputs.archive == before)
     }
@@ -157,7 +157,7 @@ struct AccountStationTests {
     /// Files keeps "On My iPhone" in a folder named File Provider Storage; the sheet uses Files' name.
     @Test func aBackupSavedOnThePhoneSaysOnMyIPhone() async throws {
         let station = try await openScene(.account)
-        let file = try station.backupFile()
+        let file = try await station.backupFile()
         let url = station.services.storeFolder.appending(path: "File Provider Storage").appending(path: file.fileName)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try file.data.write(to: url)
@@ -169,13 +169,28 @@ struct AccountStationTests {
         #expect(board.backupSheet.place == "On My iPhone")
     }
 
+    @Test func reportsAPhoneCopyFailureAfterTheFilesExportSucceeds() async throws {
+        let station = try await openScene(.account)
+        let blocked = station.services.storeFolder.appending(path: LocalFolderBackupAdapter.folderName)
+        try Data().write(to: blocked)
+        let file = try await station.backupFile()
+        let exported = station.services.storeFolder.appending(path: file.fileName)
+        try file.data.write(to: exported)
+
+        await station.recordExport(file, to: exported)
+
+        #expect(station.backupExportIssue == .phoneCopy)
+        #expect(station.inputs.backup.lastExport?.fileName == file.fileName)
+        #expect(try Data(contentsOf: exported) == file.data)
+    }
+
     @Test func aFileThatIsNotABackupChangesNothing() async throws {
         let station = try await openScene(.account)
         let url = station.services.storeFolder.appending(path: "notes.json")
         try Data(#"{"hello":"world"}"#.utf8).write(to: url)
         let before = station.inputs.archive
 
-        station.readBackup(at: url)
+        await station.readBackup(at: url)
         guard case .failed(_, let name) = station.backupImport else {
             Issue.record("expected a failure, got \(station.backupImport)")
             return
@@ -183,6 +198,66 @@ struct AccountStationTests {
         #expect(name == "notes.json")
         await station.importBackup(.replace)
         #expect(station.inputs.archive == before)
+    }
+
+    @Test func anArchiveWriteFailureDoesNotReportABackupImported() async throws {
+        let station = try await openScene(.account)
+        let backup = try PublicBackupCodec.export(PublicArchive(), exportedAt: station.now(), timeZone: .gmt)
+        let url = station.services.storeFolder.appending(path: backup.fileName)
+        try backup.data.write(to: url)
+        let archive = station.services.storeFolder.appending(path: StationPublicStore.archiveFileName)
+        try FileManager.default.removeItem(at: archive)
+        try FileManager.default.createDirectory(at: archive, withIntermediateDirectories: false)
+
+        await station.readBackup(at: url)
+        await station.importBackup(.replace)
+
+        #expect(station.backupImport == .saveFailed)
+        #expect(station.inputs.archive.profiles.selected?.role == fixtureRole)
+        #expect(station.writeError != nil)
+    }
+
+    @Test func aQuarantinedArchiveCanBeRestoredFromABackup() async throws {
+        let services = try PublicFixture.services(for: .account)
+        let archive = services.storeFolder.appending(path: StationPublicStore.archiveFileName)
+        let source = PublicStation(services: services)
+        let backup = try await source.backupFile()
+        let url = services.storeFolder.appending(path: backup.fileName)
+        try backup.data.write(to: url)
+        let corrupt = Data("corrupt archive".utf8)
+        try corrupt.write(to: archive, options: .atomic)
+
+        let station = PublicStation(services: services)
+        await station.loadAccount()
+        let quarantined = try #require(station.inputs.quarantinedArchive)
+        #expect(try Data(contentsOf: quarantined) == corrupt)
+        #expect(station.inputs.account == .none)
+
+        await station.readBackup(at: url)
+        await station.importBackup(.replace)
+
+        #expect(station.backupImport == .imported(.replace))
+        #expect(station.inputs.archive.profiles.selected?.role == fixtureRole)
+        #expect(station.inputs.quarantinedArchive == nil)
+        #expect(try Data(contentsOf: quarantined) == corrupt)
+    }
+
+    @Test func anArchiveWriteFailureDoesNotReportSignInSaved() async throws {
+        let station = try await openScene(.accountSignIn)
+        let archive = station.services.storeFolder.appending(path: StationPublicStore.archiveFileName)
+        if FileManager.default.fileExists(atPath: archive.path()) {
+            try FileManager.default.removeItem(at: archive)
+        }
+        try FileManager.default.createDirectory(at: archive, withIntermediateDirectories: false)
+
+        let attempt = station.openSignIn()
+        station.advanceSignIn(.pageLoaded(attempt))
+        station.signInCookies(session, attempt: attempt)
+        try await settle(station) { station.writeError != nil && !station.signIn.isSaving }
+
+        #expect(station.signIn == .failed(.archive))
+        #expect(station.inputs.account == .none)
+        #expect(try station.services.vault.accounts().isEmpty)
     }
 
     @Test func notificationsFollowTheToggles() async throws {
@@ -314,7 +389,6 @@ struct AccountStationTests {
             }
             return fixture(request)
         }
-        defer { session.invalidateAndCancel() }
         let services = PublicServices(storeFolder: base.storeFolder, vault: base.vault, session: session,
                                       now: base.now, eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI,
                                       catalogURL: base.catalogURL, fallbackRegion: base.fallbackRegion,

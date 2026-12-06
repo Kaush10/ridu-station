@@ -42,6 +42,17 @@ struct HoYoLABTransport: Sendable {
     }
 
     private func send(_ request: URLRequest) async throws(HoYoLABError) -> HoYoLABEnvelope {
+        do {
+            return try await receive(request)
+        } catch {
+            if error != .cancelled {
+                StationDiagnostics.network.error("HoYoLAB \(StationDiagnostics.redactedRequest(request), privacy: .public) failed")
+            }
+            throw error
+        }
+    }
+
+    private func receive(_ request: URLRequest) async throws(HoYoLABError) -> HoYoLABEnvelope {
         let data: Data
         let response: HTTPURLResponse
         do {

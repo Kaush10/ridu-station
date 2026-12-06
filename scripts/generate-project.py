@@ -100,7 +100,7 @@ class Project:
         signing = {
             "CODE_SIGN_STYLE": "Automatic", "DEVELOPMENT_TEAM": TEAM,
             "TARGETED_DEVICE_FAMILY": "1", "PRODUCT_NAME": '"$(TARGET_NAME)"',
-            "MARKETING_VERSION": "0.1.0", "CURRENT_PROJECT_VERSION": "1",
+            "MARKETING_VERSION": "1.0.0", "CURRENT_PROJECT_VERSION": "1",
             "ENABLE_PREVIEWS": "YES", "SUPPORTS_MACCATALYST": "NO",
         }
         widget_privacy = self.file(f"{EXTENSION}/PrivacyInfo.xcprivacy", "text.xml")
@@ -119,13 +119,15 @@ class Project:
         assets = self.file(f"{APP}/Assets.xcassets", "folder.assetcatalog")
         fixtures = self.file("Packages/StationPublicUI/TestSupport/StationPublicFixtureData/Fixture", "folder")
         app_privacy = self.file(f"{APP}/PrivacyInfo.xcprivacy", "text.xml")
+        notices = self.file("THIRD_PARTY_NOTICES.md", "net.daringfireball.markdown")
         app = self.target(NAME, f"{APP}/Sources", f"{NAME}.app", "wrapper.application", "application", {
             **signing, "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE, "INFOPLIST_FILE": f"{APP}/Info.plist",
             "CODE_SIGN_ENTITLEMENTS": f"{APP}/{NAME}.entitlements",
             "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
             "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
         }, packages=PACKAGES,
-            resources=(assets, fixtures, app_privacy), extra_phases=(phase,), dependencies=(self.dependency("extension", WIDGET),),
+            resources=(assets, fixtures, app_privacy, notices), extra_phases=(phase,),
+            dependencies=(self.dependency("extension", WIDGET),),
             release={"EXCLUDED_SOURCE_FILE_NAMES": "Fixture"})
         tests = self.target(f"{NAME}Tests", f"{APP}/Tests", f"{NAME}Tests.xctest", "wrapper.cfbundle",
                             "bundle.unit-test", {
@@ -234,6 +236,8 @@ def outputs():
     app = {
         **common, "CFBundleDisplayName": "Ridu Station",
         "CADisableMinimumFrameDurationOnPhone": True,
+        "BGTaskSchedulerPermittedIdentifiers": [f"{BUNDLE}.refresh"],
+        "UIBackgroundModes": ["fetch"],
         "UILaunchScreen": {}, "NSSupportsLiveActivities": True,
         "NSPhotoLibraryAddUsageDescription": "Save shared cards to your photo library.",
         "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],

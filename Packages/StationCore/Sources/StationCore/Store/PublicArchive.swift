@@ -18,8 +18,15 @@ public struct PublicArchive: Hashable, Sendable {
     public var plans = PullPlanStore()
     public var claims = EventClaimStore()
     public var roster = RosterArchive()
+    public private(set) var scanHistory: EndgameScanHistory?
 
     public init() {}
+
+    public mutating func recordScan(_ scan: EndgameScanRecord, for uid: GameUID) {
+        var history = scanHistory ?? EndgameScanHistory()
+        history.record(scan, for: uid)
+        scanHistory = history
+    }
 
     public mutating func recordToday(_ snapshot: TodaySnapshot) throws(PublicArchiveError) {
         let profile = try profile(snapshot.uid)
@@ -82,6 +89,7 @@ public struct PublicArchive: Hashable, Sendable {
         merged.plans = plans.merging(other.plans)
         merged.claims = claims.merging(other.claims)
         merged.roster = roster.merging(other.roster)
+        merged.scanHistory = other.scanHistory.map { (scanHistory ?? EndgameScanHistory()).merging($0) } ?? scanHistory
         return merged
     }
 
@@ -93,7 +101,7 @@ public struct PublicArchive: Hashable, Sendable {
 
 extension PublicArchive: Codable {
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, profiles, today, activity, endgame, builds, pulls, plans, claims, roster
+        case schemaVersion, profiles, today, activity, endgame, builds, pulls, plans, claims, roster, scanHistory
     }
 
     public init(from decoder: Decoder) throws {
@@ -112,6 +120,7 @@ extension PublicArchive: Codable {
         plans = try c.decode(PullPlanStore.self, forKey: .plans)
         claims = try c.decode(EventClaimStore.self, forKey: .claims)
         roster = try c.decodeIfPresent(RosterArchive.self, forKey: .roster) ?? RosterArchive()
+        scanHistory = try? c.decodeIfPresent(EndgameScanHistory.self, forKey: .scanHistory)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -126,5 +135,6 @@ extension PublicArchive: Codable {
         try c.encode(plans, forKey: .plans)
         try c.encode(claims, forKey: .claims)
         try c.encode(roster, forKey: .roster)
+        try c.encodeIfPresent(scanHistory, forKey: .scanHistory)
     }
 }

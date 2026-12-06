@@ -4,34 +4,52 @@ import SwiftUI
 
 @main
 struct RiduStationApp: App {
+    private static let backgroundRefresh = BackgroundRefreshCoordinator(
+        scheduler: SystemBackgroundRefreshScheduler(),
+        nextRefreshDate: { await launchStation.nextBackgroundRefresh },
+        refresh: {
+            let previous = launchStation.widgetSnapshot
+            await launchStation.backgroundRefresh()
+            if !Task.isCancelled, launchStation.widgetSnapshot != previous { PublicWidgetReloader.reload() }
+        }
+    )
+
     @Environment(\.scenePhase) private var scenePhase
-    @State private var station: PublicStation
+    private let station: PublicStation
     @State private var navigation = PublicNavigation()
     @State private var root: PublicRoot = .today
     #if DEBUG
+    private static let fixtureScene = UserDefaults.standard.string(forKey: "PublicFixture")
+        .flatMap(PublicFixtureScene.init(rawValue:))
     private let perfHUD = StationPerfHUD.enabled()
     #endif
 
-    init() {
+    private static let launchStation: PublicStation = {
         #if DEBUG
-        let defaults = UserDefaults.standard
-        if let name = defaults.string(forKey: "PublicFixture"),
-           let scene = PublicFixtureScene(rawValue: name) {
-            let remoteArt = defaults.bool(forKey: "PublicFixtureRemoteArt")
+        if let scene = fixtureScene {
+            let remoteArt = UserDefaults.standard.bool(forKey: "PublicFixtureRemoteArt")
             do {
-                _station = State(initialValue: PublicStation(services: try PublicFixture.services(for: scene, remoteArt: remoteArt)))
+                return PublicStation(services: try PublicFixture.services(for: scene, remoteArt: remoteArt))
             } catch {
                 preconditionFailure("Could not load preview data: \(error)")
             }
-            let link = defaults.string(forKey: "PublicRoute").flatMap(PublicLink.init(path:)) ?? scene.link
+        }
+        #endif
+        return PublicStation(services: .live())
+    }()
+
+    init() {
+        station = Self.launchStation
+        Self.backgroundRefresh.register()
+        #if DEBUG
+        if let scene = Self.fixtureScene {
+            let link = UserDefaults.standard.string(forKey: "PublicRoute").flatMap(PublicLink.init(path:)) ?? scene.link
             _root = State(initialValue: link.root)
             let navigation = PublicNavigation()
             navigation.open(link)
             _navigation = State(initialValue: navigation)
-            return
         }
         #endif
-        _station = State(initialValue: PublicStation(services: .live()))
     }
 
     var body: some Scene {
@@ -46,13 +64,18 @@ struct RiduStationApp: App {
             #if DEBUG
             .overlay(alignment: .topTrailing) { perfHUD }
             #endif
-            .task { await Task { await station.start() }.value }
+            .task(id: scenePhase) {
+                guard scenePhase == .active else { return }
+                await Task { await station.start() }.value
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     Task {
                         await station.resumed()
                         await station.refreshSystemPermissions()
                     }
+                } else if phase == .background {
+                    Task { await Self.backgroundRefresh.scheduleNextRefresh() }
                 }
             }
             .onOpenURL { url in

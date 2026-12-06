@@ -1,4 +1,5 @@
 import CoreGraphics
+import CryptoKit
 import Foundation
 import ImageIO
 import Synchronization
@@ -94,6 +95,45 @@ struct PublicImageCacheTests {
 
         _ = try #require(await fresh.image(for: a, maxPixelSize: 128))
         #expect(requests.withLock { $0 } == [a, b, c, a])
+    }
+
+    @Test func aCorruptEntryIsRemovedEvenWhenTheNetworkIsUnavailable() async throws {
+        let dir = tempDir()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = URL(string: "https://images.example.invalid/corrupt.png")!
+        let name = SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
+        let file = dir.appending(path: name + ".img")
+        try Data("corrupt cache entry".utf8).write(to: file)
+        let attempts = Mutex(0)
+        let session = StubImageProtocol.session { _ in
+            attempts.withLock { $0 += 1 }
+            return nil
+        }
+        defer { session.invalidateAndCancel() }
+
+        let cache = PublicImageCache(directory: dir, session: session)
+        #expect(await cache.image(for: url, maxPixelSize: 128) == nil)
+        #expect(attempts.withLock { $0 } == 1)
+        #expect(!FileManager.default.fileExists(atPath: file.path()))
+    }
+
+    @Test func startupPrunesExcessDiskBytesWithoutANewWrite() async throws {
+        let dir = tempDir()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for name in ["a.img", "b.img"] {
+            try Data(repeating: 0, count: 16).write(to: dir.appending(path: name))
+        }
+        let session = StubImageProtocol.session { _ in nil }
+        defer { session.invalidateAndCancel() }
+        let cache = PublicImageCache(directory: dir, session: session, maxDiskBytes: 16)
+        let missing = URL(string: "https://images.example.invalid/missing.png")!
+
+        #expect(await cache.image(for: missing, maxPixelSize: 128) == nil)
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])
+        #expect(files.count == 1)
+        #expect(try files.first?.resourceValues(forKeys: [.fileSizeKey]).fileSize == 16)
     }
 
     @Test func cachedImageReturnsSynchronouslyAndReflectsEvictionAndClearing() async throws {

@@ -12,6 +12,7 @@ nonisolated public enum PublicSignIn: Equatable, Sendable {
         case accountOnly
         case roles(HoYoLABError)
         case keychain
+        case archive
     }
 
     public enum Event: Equatable, Sendable {
@@ -27,7 +28,7 @@ nonisolated public enum PublicSignIn: Equatable, Sendable {
         case youChoose(GameRole)
         case youCancelChoosing
         case saved(UUID)
-        case saveFailed(UUID)
+        case saveFailed(UUID, Failure)
         case youClose
     }
 
@@ -102,8 +103,8 @@ nonisolated public enum PublicSignIn: Equatable, Sendable {
             return .waiting(id)
         case (.saving(let id, _, _, let chosen), .saved(let page)) where id == page:
             return .signedIn(chosen)
-        case (.saving(let id, _, _, _), .saveFailed(let page)) where id == page:
-            return .failed(.keychain)
+        case (.saving(let id, _, _, _), .saveFailed(let page, let failure)) where id == page:
+            return .failed(failure)
         case (.saving, .youClose), (.idle, .youClose):
             return self
         case (_, .youClose):

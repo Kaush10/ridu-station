@@ -23,6 +23,9 @@ public struct EndgameTeamAllocator: Sendable {
         case tooManyPins(encounterID: String)
         case pinUnavailable(AgentID)
         case reusedPin(AgentID)
+        case invalidCycleID
+        case unknownPinRoom(Int)
+        case missingShiyuHalves(frontier: Int)
     }
 
     public struct Team: Hashable, Sendable {
@@ -47,7 +50,7 @@ public struct EndgameTeamAllocator: Sendable {
         public let unknownRosterAgents: [AgentID]
     }
 
-    private let scorer: TeamScoringEngine
+    let scorer: TeamScoringEngine
 
     public init(scorer: TeamScoringEngine = .init()) { self.scorer = scorer }
 

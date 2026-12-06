@@ -46,6 +46,58 @@ struct EncounterWikiClientTests {
         #expect(ended == nil)
     }
 
+    @Test func currentAssaultCycleScansAndPersistsTheTopThreePinnedCombinations() async throws {
+        let now = try instant("2026-11-20T11:00:00Z")
+        let server = EncounterWikiFixture.server()
+        let directory = TemporaryFolder()
+        let client = DeadlyAssaultCycleClient(session: server.session, cacheDirectory: directory.file("Cache"), now: { now })
+        let cycle = try #require(try await client.currentCycle(on: .america))
+        let uid = StoreFixtures.uid
+        let catalog = PublicCatalog.bundled
+        let owned = try [1091, 1131, 1141, 1151, 1161, 1191, 1251, 1311, 1321, 1371, 1391, 1451].map { rawID in
+            let id = AgentID(rawID)
+            let agent = try #require(catalog.agent(id))
+            return HoYoLABAgentSummary(id: id, name: agent.name, level: 60, mindscape: 0, rarity: agent.rarity,
+                                       attribute: agent.attribute, specialty: agent.specialty)
+        }
+        var roster = RosterArchive()
+        roster.recordAgents(owned, for: uid, readAt: now)
+        let pins: [Int: Set<AgentID>] = [1: [AgentID(1091)], 2: [AgentID(1371)]]
+        let allocator = EndgameTeamAllocator()
+        let scan = try allocator.scan(assault: cycle, roster: roster[uid], patch: "3.4", pins: pins, scannedAt: now)
+
+        #expect(scan.cycle.id == "2026-11-20")
+        #expect(scan.cycle.patch == "3.4")
+        #expect(scan.scannedAt == now)
+        #expect(scan.mode == .ranked)
+        #expect(scan.rooms.map(\.bossName) == ["Clockwork Sentinel", "Integrated - Clockwork Sentinel"])
+        #expect(scan.rooms.map(\.bossID) == ["clockworksentinel", "integratedclockworksentinel"])
+        #expect(scan.rooms.map(\.pins) == [[AgentID(1091)], [AgentID(1371)]])
+        #expect(scan.options.map(\.rank) == [1, 2, 3])
+        #expect(Set(scan.options.map(\.teams)).count == 3)
+        for option in scan.options {
+            #expect(option.teams.map(\.encounterID) == ["1", "2"])
+            #expect(Set(option.teams.flatMap(\.agents)).count == 6)
+            #expect(option.teams[0].agents.contains(AgentID(1091)))
+            #expect(option.teams[1].agents.contains(AgentID(1371)))
+        }
+        let store = try StationPublicStore(folder: directory.url)
+        try await store.update { $0.recordScan(scan, for: uid) }
+        let reopened = try StationPublicStore(folder: directory.url)
+        #expect(reopened.opening == .loaded)
+        #expect(await reopened.archive.scanHistory?.records(for: uid) == [scan])
+
+        let newPins: [Int: Set<AgentID>] = [1: [AgentID(1191)], 2: [AgentID(1371)]]
+        let rescan = try allocator.scan(assault: cycle, roster: roster[uid], patch: "3.4", pins: newPins,
+                                        scannedAt: now.addingTimeInterval(60))
+        try await reopened.update { $0.recordScan(rescan, for: uid) }
+        let latest = try StationPublicStore(folder: directory.url)
+        let saved = await latest.archive.scanHistory?.records(for: uid)
+        #expect(saved == [rescan])
+        #expect(saved?.first?.options.map(\.rank) == [1, 2, 3])
+        #expect(saved?.first?.options.map { $0.teams[0].agents.contains(AgentID(1191)) } == [true, true, true])
+    }
+
     @Test func joinsBossStatsAndRecentMatchupsUsingTheWikiTitleAndBossName() async throws {
         let server = EncounterWikiFixture.server()
         let directory = cacheDirectory()

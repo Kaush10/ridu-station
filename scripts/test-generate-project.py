@@ -61,6 +61,22 @@ class GenerateProjectTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertIn('Generated file differs: Apps/RiduStation/Info.plist', result.stderr)
 
+    def test_app_plist_registers_station_refresh(self):
+        directory, root, _ = self.generate_in_temp()
+        with directory:
+            plist = plistlib.loads((root / 'Apps/RiduStation/Info.plist').read_bytes())
+            self.assertEqual(plist.get('BGTaskSchedulerPermittedIdentifiers'), ['com.kaush.ridustation.refresh'])
+            self.assertIn('fetch', plist.get('UIBackgroundModes', []))
+
+    def test_release_targets_have_the_launch_version(self):
+        directory, root, _ = self.generate_in_temp()
+        with directory:
+            project = (root / 'RiduStation.xcodeproj/project.pbxproj').read_text()
+            for target in ('RiduStation', 'RiduStationWidgets'):
+                config = next(line for line in project.splitlines() if ident(target + 'Release') in line
+                              and 'XCBuildConfiguration;' in line)
+                self.assertIn('MARKETING_VERSION = 1.0.0;', config)
+
     def test_check_detects_plist_drift_without_writing(self):
         directory, root, command = self.generate_in_temp()
         with directory:

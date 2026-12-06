@@ -7,7 +7,7 @@ Ridu Station is an independent iOS companion for Zenless Zone Zero. Track Batter
 - [StationPublicUI](Packages/StationPublicUI) contains the five app screens and account flows.
 - [StationPublicWidgets](Packages/StationPublicWidgets) contains widgets and the Battery Charge Live Activity.
 
-Ridu Station stores HoYoLAB sign-in cookies in the app's on-device Keychain. Widgets read a snapshot from the shared app container. Backups and widget snapshots never contain the sign-in cookies.
+Ridu Station stores HoYoLAB sign-in cookies in the app's on-device Keychain. Widgets read a snapshot from the shared app container. Backups and widget snapshots never contain the sign-in cookies. [Privacy policy](PRIVACY.md)
 
 ## Build and test
 
@@ -23,4 +23,4 @@ python3 scripts/generate-project.py --check
 
 Run `python3 scripts/generate-project.py` after editing project settings in the generator.
 
-Ridu Station source code is licensed under the [GNU General Public License v3.0 only](LICENSE). Game names and trademarks belong to their respective owners.
+Ridu Station source code is licensed under the [GNU General Public License v3.0 only](LICENSE). Game names and trademarks belong to their respective owners. [Third-party notices](THIRD_PARTY_NOTICES.md)

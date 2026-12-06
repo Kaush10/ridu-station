@@ -1,23 +1,8 @@
+#if DEBUG
 import Foundation
 import StationCore
 import StationDesignKit
 import SwiftUI
-
-nonisolated enum CeremonyLabAvailability {
-    static var isEnabled: Bool {
-        #if DEBUG
-        true
-        #elseif os(iOS)
-        allows(debug: false, receiptURL: Bundle.main.appStoreReceiptURL)
-        #else
-        false
-        #endif
-    }
-
-    static func allows(debug: Bool, receiptURL: URL?) -> Bool {
-        debug || receiptURL?.lastPathComponent == "sandboxReceipt"
-    }
-}
 
 struct CeremonyLab: View {
     @State private var replay: Replay?
@@ -147,3 +132,11 @@ enum CeremonyLabSamples {
         return EndgameAfterglowPlan.detect(cycle: cycle, bosses: bosses, last: nil, archivedAssault: [], record: record)
     }
 }
+#else
+enum CeremonyLabRedeemReplay {
+    var inputs: PublicInputs { switch self {} }
+    var codes: EventsBoard.Codes { switch self {} }
+
+    func run(on queue: EventsRedeemQueue, reduceMotion: Bool) async { switch self {} }
+}
+#endif

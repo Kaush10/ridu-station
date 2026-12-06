@@ -223,7 +223,6 @@ public actor PublicImageCache {
     private var diskWritesSincePrune = 0
     private var diskBytesSincePrune = 0
     private var lastDiskPruneAt: Date?
-    private var isPruningDisk = false
 
     public init(
         directory: URL = URL.cachesDirectory.appending(path: "StationDesignKit/Images", directoryHint: .isDirectory),
@@ -309,31 +308,36 @@ public actor PublicImageCache {
     }
 
     private func loadAndStore(key: MemoryKey) async -> CGImage? {
+        if lastDiskPruneAt == nil { pruneDisk(at: now(), keeping: nil) }
         let fileURL = diskURL(for: key.url)
-        let bytes: Data?
-        if let cachedBytes = await readDisk(at: fileURL) {
-            bytes = cachedBytes
-        } else {
-            bytes = await fetchRemote(url: key.url, savingTo: fileURL)
+        if let cached = Self.readDiskFile(at: fileURL, timestamp: now()) {
+            if let image = await Self.decode(cached, maxPixelSize: key.maxPixelSize) {
+                guard !Task.isCancelled else { return nil }
+                storeInMemory(image, for: key)
+                return image
+            }
+            if (try? Data(contentsOf: fileURL)) == cached {
+                try? FileManager.default.removeItem(at: fileURL)
+            }
         }
-        guard let bytes, !Task.isCancelled else { return nil }
-        let limit = key.maxPixelSize
-        let decoded = await Task.detached(priority: .utility) {
-            Self.downsample(bytes, maxPixelSize: limit)
-        }.value
-        guard let decoded else { return nil }
+        guard !Task.isCancelled, let bytes = await fetchRemote(url: key.url),
+              let decoded = await Self.decode(bytes, maxPixelSize: key.maxPixelSize), !Task.isCancelled else { return nil }
+        writeDisk(bytes, to: fileURL)
         storeInMemory(decoded, for: key)
         return decoded
     }
 
-    private func fetchRemote(url: URL, savingTo fileURL: URL) async -> Data? {
+    @concurrent private static func decode(_ bytes: Data, maxPixelSize: Int) async -> CGImage? {
+        Self.downsample(bytes, maxPixelSize: maxPixelSize)
+    }
+
+    private func fetchRemote(url: URL) async -> Data? {
         var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         guard let (data, response) = try? await session.data(for: request), !data.isEmpty else { return nil }
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             return nil
         }
-        await writeDisk(data, to: fileURL)
         return data
     }
 
@@ -376,34 +380,19 @@ public actor PublicImageCache {
         return directory.appending(path: name + ".img")
     }
 
-    private func readDisk(at url: URL) async -> Data? {
-        let timestamp = now()
-        return await Task.detached(priority: .utility) {
-            Self.readDiskFile(at: url, timestamp: timestamp)
-        }.value
-    }
-
-    private func writeDisk(_ data: Data, to url: URL) async {
+    private func writeDisk(_ data: Data, to url: URL) {
         guard maxDiskBytes > 0, data.count <= maxDiskBytes else { return }
-        let directory = self.directory
         let timestamp = now()
-        let wrote = await Task.detached(priority: .utility) {
-            Self.writeDiskFile(data, to: url, in: directory, timestamp: timestamp)
-        }.value
-        guard wrote else { return }
+        guard Self.writeDiskFile(data, to: url, in: directory, timestamp: timestamp) else { return }
         diskWritesSincePrune += 1
         diskBytesSincePrune += data.count
-        guard !isPruningDisk, shouldPruneDisk(at: timestamp) else { return }
-        isPruningDisk = true
+        if shouldPruneDisk(at: timestamp) { pruneDisk(at: timestamp, keeping: url) }
+    }
+
+    private func pruneDisk(at timestamp: Date, keeping url: URL?) {
         diskWritesSincePrune = 0
-        diskBytesSincePrune = 0
         lastDiskPruneAt = timestamp
-        let maxDiskBytes = self.maxDiskBytes
-        let remainingBytes = await Task.detached(priority: .utility) {
-            Self.pruneDiskFiles(in: directory, maxDiskBytes: maxDiskBytes, keeping: url)
-        }.value
-        isPruningDisk = false
-        diskBytesSincePrune += remainingBytes
+        diskBytesSincePrune = Self.pruneDiskFiles(in: directory, maxDiskBytes: maxDiskBytes, keeping: url)
     }
 
     private func shouldPruneDisk(at timestamp: Date) -> Bool {
@@ -413,7 +402,7 @@ public actor PublicImageCache {
     }
 
     nonisolated private static func readDiskFile(at url: URL, timestamp: Date) -> Data? {
-        guard let data = try? Data(contentsOf: url), !data.isEmpty else { return nil }
+        guard let data = try? Data(contentsOf: url) else { return nil }
         try? FileManager.default.setAttributes([.modificationDate: timestamp], ofItemAtPath: url.path())
         return data
     }
@@ -425,7 +414,7 @@ public actor PublicImageCache {
         return true
     }
 
-    nonisolated private static func pruneDiskFiles(in directory: URL, maxDiskBytes: Int, keeping protectedURL: URL) -> Int {
+    nonisolated private static func pruneDiskFiles(in directory: URL, maxDiskBytes: Int, keeping protectedURL: URL?) -> Int {
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
         guard let urls = try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
@@ -442,7 +431,7 @@ public actor PublicImageCache {
         }
 
         guard totalBytes > maxDiskBytes else { return totalBytes }
-        let protectedPath = protectedURL.standardizedFileURL.path()
+        let protectedPath = protectedURL?.standardizedFileURL.path()
         let candidates = items.sorted { lhs, rhs in
             if lhs.modifiedAt != rhs.modifiedAt { return lhs.modifiedAt < rhs.modifiedAt }
             return lhs.url.lastPathComponent < rhs.url.lastPathComponent

@@ -16,6 +16,7 @@ struct AccountBackupSheet: View {
             VStack(alignment: .leading, spacing: 0) {
                 AccountSection(title: "Last backup")
                 AccountList {
+                    AccountArchiveWarnings()
                     AccountRow(title: sheet.place, detail: sheet.status.detail, lamp: sheet.status.lamp)
                     if let cloudKit = sheet.cloudKit {
                         AccountRow(title: "CloudKit sync", titleColor: PublicColor.detail, detail: "Live sync across devices") {
@@ -103,18 +104,28 @@ private struct AccountBackupTransfer: ViewModifier {
             .onChange(of: exporting) { _, wants in
                 guard wants else { return }
                 exporting = false
-                file = try? station.backupFile()
-                presentsExporter = file != nil
+                Task {
+                    do {
+                        file = try await station.backupFile()
+                        presentsExporter = true
+                    } catch {
+                        station.backupExportIssue = .encoding
+                    }
+                }
             }
             .fileExporter(isPresented: $presentsExporter, document: file.map { PublicBackupDocument(data: $0.data) },
                           contentType: .stationPublicBackup, defaultFilename: file.map(Self.baseName)) { result in
-                guard let file, case .success(let url) = result else { return }
+                guard let file else { return }
+                guard case .success(let url) = result else {
+                    station.backupExportIssue = .files
+                    return
+                }
                 saved += 1
                 Task { await station.recordExport(file, to: url) }
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: PublicBackupDocument.readableContentTypes) { result in
                 guard case .success(let url) = result else { return }
-                station.readBackup(at: url)
+                Task { await station.readBackup(at: url) }
             }
             .confirmationDialog("Import this backup?", isPresented: confirming, titleVisibility: .visible) {
                 Button("Merge") { importBackup(.merge) }
@@ -130,6 +141,11 @@ private struct AccountBackupTransfer: ViewModifier {
                 Button("OK", role: .cancel) { station.dismissBackupImport() }
             } message: {
                 Text(failureMessage)
+            }
+            .alert("Backup export", isPresented: exportFailed) {
+                Button("OK", role: .cancel) { station.backupExportIssue = nil }
+            } message: {
+                Text(exportFailureMessage)
             }
             .sensoryFeedback(PublicHaptics.success, trigger: saved)
             .sensoryFeedback(PublicHaptics.warning, trigger: replaces)
@@ -157,8 +173,29 @@ private struct AccountBackupTransfer: ViewModifier {
     }
 
     private var failing: Binding<Bool> {
-        Binding(get: { if isFrontmost, case .failed = station.backupImport { true } else { false } },
+        Binding(get: {
+            guard isFrontmost else { return false }
+            switch station.backupImport {
+            case .failed, .saveFailed: return true
+            default: return false
+            }
+        },
                 set: { if !$0 { station.dismissBackupImport() } })
+    }
+
+    private var exportFailed: Binding<Bool> {
+        Binding(get: { isFrontmost && station.backupExportIssue != nil },
+                set: { if !$0 { station.backupExportIssue = nil } })
+    }
+
+    private var exportFailureMessage: String {
+        switch station.backupExportIssue {
+        case .encoding: "Ridu Station couldn't prepare your backup. Try exporting again."
+        case .files: "Files couldn't save your backup. Try another location."
+        case .phoneCopy: "Files saved your backup. Ridu Station couldn't keep an extra copy on this device."
+        case .history: "Files saved your backup. Ridu Station couldn't update your backup history."
+        case nil: ""
+        }
     }
 
     private var confirmMessage: String {
@@ -171,12 +208,14 @@ private struct AccountBackupTransfer: ViewModifier {
     }
 
     private var failureTitle: String {
+        if station.backupImport == .saveFailed { return "Couldn't import the backup" }
         guard case .failed(let error, _) = station.backupImport else { return "" }
         if case .newerSchema = error { return "This backup is from a newer version" }
         return "That isn't a Ridu Station backup"
     }
 
     private var failureMessage: String {
+        if station.backupImport == .saveFailed { return "Ridu Station couldn't save the archive. Try importing again." }
         guard case .failed(let error, let name) = station.backupImport else { return "" }
         if case .newerSchema = error { return "Update Ridu Station, then import \(name) again." }
         return "\(name) couldn't be read as a backup. Nothing changed."
