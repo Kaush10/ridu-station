@@ -52,7 +52,7 @@ struct PublicBoundaryTests {
         // This test defines the denylist and uses it in its probes.
         guard path != "Tests/StationCoreTests/PublicBoundaryTests.swift" else { return nil }
         let source = text
-        let privateTokens = /(?i:[K]aushAPI|[K]aushKit|[Z]ZZKit|StationPublicUI|StationPublicWidgets|[V]oiceGlowKit|[D]istortionWavesKit|[C]Meshopt|[g]lassbox|[k]aushos|[o]nedragon|[l]abart|[Z]ZZModel|[Z]ZZStore|[Z]ZZRouter)|\b(?:[J]ane|[A]rchive|[M]atter)\w*|(?:^|[^\d.])100\.(?:64\b|\d{1,3}\.\d{1,3}\.\d{1,3}\b)/
+        let privateTokens = /(?i:[K]aushAPI|[K]aushKit|[Z]ZZKit|StationPublicUI|StationPublicWidgets|[V]oiceGlowKit|[D]istortionWavesKit|[C]Meshopt|[g]lassbox|[k]aushos|[o]nedragon|[l]abart|[Z]ZZModel|[Z]ZZStore|[Z]ZZRouter)|\b(?:[J]ane|[A]rchive(?!dPlanReceipt(?!\w))|[M]atter)\w*|(?:^|[^\d.])100\.(?:64\b|\d{1,3}\.\d{1,3}\.\d{1,3}\b)/
         if path.contains(privateTokens) || source.contains(privateTokens) { return "private name or address" }
         for run in source.lowercased().matches(of: /[a-z0-9]{8,}/) {
             let letters = Array(run.output.utf8)
@@ -89,6 +89,13 @@ struct PublicBoundaryTests {
     func findsPrivateText(value: String) throws {
         let json = try JSONSerialization.data(withJSONObject: ["value": value])
         #expect(try Self.violation(in: json, at: "Sources/probe.json") == "private name or address")
+    }
+
+    @Test(arguments: ["public struct ArchivedPlanReceipt {}", "let type = ArchivedPlanReceipt.self"])
+    func allowsThePublicPlanReceiptIdentifier(_ source: String) throws {
+        let privatePrefix = Data("public struct ArchivedPlanReceiptStore {}".utf8)
+        #expect(try Self.violation(in: Data(source.utf8), at: "Sources/Probe.swift") == nil)
+        #expect(try Self.violation(in: privatePrefix, at: "Sources/Probe.swift") == "private name or address")
     }
 
     @Test(arguments: ["face.OTF", "face.ttf", "face.ttc", "face.woff", "face.woff2", "art.png", "art.webp", "blob", "blob.txt"])
