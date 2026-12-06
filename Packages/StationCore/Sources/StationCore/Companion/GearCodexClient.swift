@@ -5,6 +5,7 @@ public actor GearCodexClient {
     private let catalog: PublicCatalog
     private let cacheDirectory: URL
     private let detailCache: CompanionCache<WikiGearDetail>
+    private let bangbooCache: CompanionCache<BangbooCodexEntry>
     private let categoryCache: CompanionCache<[String]>
     private var tables: EnkaTables
     private var refresh: Task<Void, Never>?
@@ -18,6 +19,8 @@ public actor GearCodexClient {
         tables = EnkaTables.cached(in: cacheDirectory)
         detailCache = CompanionCache(directory: cacheDirectory, namespace: "gear-details-v1",
                                      freshFor: 86_400, now: now)
+        bangbooCache = CompanionCache(directory: cacheDirectory, namespace: "bangboo-details-v1",
+                                      freshFor: 86_400, now: now)
         categoryCache = CompanionCache(directory: cacheDirectory, namespace: "gear-categories-v1",
                                        freshFor: 86_400, now: now)
     }
@@ -42,7 +45,7 @@ public actor GearCodexClient {
     public func wikiTitles(for category: GearCodexCategory) async throws -> [String] {
         let wiki = self.wiki
         return try await categoryCache.value(for: "\(wiki.apiURL.absoluteString)|\(category.rawValue)") {
-            try await wiki.categoryMembers(category.rawValue, limit: 500)
+            try await wiki.categoryMembers(category == .bangboos ? "Combat Bangboo" : category.rawValue, limit: 500)
         }
     }
 
@@ -72,6 +75,69 @@ public actor GearCodexClient {
         let catalogID = catalog.discSets.first { Self.namesMatch($0.name, name) }?.id
         if let id = enkaID ?? catalogID { return try await driveDiscSet(id: id) }
         return try await discSet(id: nil, name: name)
+    }
+
+    public func bangboo(id: Int) async throws -> BangbooCodexEntry? {
+        guard let entry = catalog.bangboos.first(where: { $0.id == id }) else { return nil }
+        return try await bangboo(named: entry.name)
+    }
+
+    public func bangboo(named name: String) async throws -> BangbooCodexEntry? {
+        let known = catalog.bangboos.first { Self.namesMatch($0.name, name) }
+        let title = Self.wikiTitle(known?.name ?? name)
+        guard !title.isEmpty else { return nil }
+        let wiki = self.wiki
+        do {
+            let cached = try await bangbooCache.entry(for: "\(wiki.apiURL.absoluteString)|\(title.lowercased())",
+                                                       staleWhileRevalidate: true) {
+                try await Self.loadBangboo(title: title, wiki: wiki, known: known)
+            }
+            try Task.checkCancellation()
+            var entry = cached.value
+            entry.savedAt = cached.fetchedAt
+            return entry
+        } catch {
+            try Task.checkCancellation()
+            return known.map {
+                BangbooCodexEntry(id: $0.id, name: $0.name, rarity: $0.rarity,
+                                 iconURL: $0.portrait.flatMap(CompanionURL.https), activeSkill: nil,
+                                 additionalAbility: nil, chainAttack: nil, stats: nil, savedAt: nil)
+            }
+        }
+    }
+
+    private static func loadBangboo(title: String, wiki: MediaWikiClient, known: CatalogBangboo?) async throws -> BangbooCodexEntry {
+        let infoboxName = "Bangboo Infobox"
+        var page = try await wiki.article(title)
+        if page.flatMap({ WikiTemplateParser.templates(in: $0.markup, named: infoboxName).first }) == nil,
+           known != nil {
+            page = try await wiki.article(title + " (Bangboo)")
+        }
+        guard let page, let box = WikiTemplateParser.templates(in: page.markup, named: infoboxName).first else {
+            throw CatalogError.malformed
+        }
+        let wikiID = box["id"].flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil }
+        if let expected = known?.id, let wikiID, expected != wikiID { throw CatalogError.malformed }
+
+        var skills: [WikiSkillTable] = []
+        if let table = WikiTemplateParser.templates(in: page.markup, named: "Skill Table/Bangboo").first {
+            skills = try await WikiSkillTable.skills(in: wiki.expand(table))
+        }
+        var stats: BangbooBaseStats?
+        if let table = WikiTemplateParser.templates(in: page.markup, named: "Bangboo System Optimization and Stats").first {
+            stats = try await BangbooBaseStats(expanded: wiki.expand(table))
+        }
+        let active = skills.first { $0.type == "Active Skill" }.map { BangbooSkill($0) }
+        let additional = skills.first { $0.type == "Additional Ability" }.map { BangbooSkill($0, hasRequirement: true) }
+        let chain = skills.first { $0.type == "Bangboo Chain Attack" }.map { BangbooSkill($0) }
+        let rarity = EncounterWikiMarkup.text(box["rarity"] ?? box["rank"]).flatMap { Rarity(rawValue: $0.uppercased()) }
+        var icon = known?.portrait.flatMap(CompanionURL.https)
+        if icon == nil { icon = try? await wiki.imageURL(box["image"]) }
+        try Task.checkCancellation()
+        return BangbooCodexEntry(id: known?.id ?? wikiID,
+                                 name: known?.name ?? EncounterWikiMarkup.text(box["name"]) ?? page.title,
+                                 rarity: rarity ?? known?.rarity, iconURL: icon, activeSkill: active,
+                                 additionalAbility: additional, chainAttack: chain, stats: stats, savedAt: nil)
     }
 
     private func engine(id: Int?, name: String) async throws -> WEngineCodexEntry? {
@@ -125,7 +191,7 @@ public actor GearCodexClient {
                                    iconURL: wiki?.iconURL, domain: domain, savedAt: cached?.fetchedAt)
     }
 
-    private func detail(named name: String, expectedID: Int?, category: GearCodexCategory,
+    private func detail(named name: String, expectedID: Int?, category: WikiGearCategory,
                         needsIcon: Bool) async throws -> CompanionCache<WikiGearDetail>.Entry? {
         let title = Self.wikiTitle(name)
         guard !title.isEmpty else { return nil }
@@ -175,6 +241,18 @@ public actor GearCodexClient {
     }
 }
 
+private enum WikiGearCategory: String {
+    case wEngines = "W-Engines"
+    case driveDiscs = "Drive_Discs"
+
+    var infobox: String {
+        switch self {
+        case .wEngines: "W-Engine Infobox"
+        case .driveDiscs: "Drive Disc Infobox"
+        }
+    }
+}
+
 private struct WikiGearDetail: Codable, Sendable {
     enum Content: Codable, Sendable {
         case engine(String?, [WEngineRefinement: WEngineCodexEntry.Passive],
@@ -196,7 +274,7 @@ private struct WikiGearDetail: Codable, Sendable {
         }
     }
 
-    init(box: WikiTemplateParser.Template, title: String, iconURL: URL?, category: GearCodexCategory) {
+    init(box: WikiTemplateParser.Template, title: String, iconURL: URL?, category: WikiGearCategory) {
         id = box["id"].flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil }
         name = Self.label(box["name"] ?? box["title"]) ?? title
         self.iconURL = iconURL

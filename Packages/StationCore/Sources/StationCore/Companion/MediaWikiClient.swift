@@ -12,16 +12,46 @@ struct MediaWikiClient: Sendable {
     let apiURL: URL
 
     func article(_ title: String) async throws -> WikiArticle? {
+        try await revisions(for: title)?.pages?.values.first?.article
+    }
+
+    func articles(_ titles: [String]) async throws -> [String: WikiArticle] {
+        var articles: [String: WikiArticle] = [:]
+        for start in stride(from: 0, to: titles.count, by: 50) {
+            let batch = titles[start..<min(start + 50, titles.count)]
+            guard let query = try await revisions(for: batch.joined(separator: "|")) else {
+                throw CatalogError.malformed
+            }
+            let pages = Dictionary((query.pages?.values.compactMap(\.article) ?? []).map {
+                (Self.titleKey($0.title), $0)
+            }, uniquingKeysWith: { first, _ in first })
+            let redirects = Dictionary((query.redirects ?? []).map {
+                (Self.titleKey($0.from), Self.titleKey($0.to))
+            }, uniquingKeysWith: { first, _ in first })
+            for title in batch {
+                var key = Self.titleKey(title)
+                var seen: Set<String> = []
+                while let next = redirects[key], seen.insert(key).inserted {
+                    key = next
+                }
+                articles[title] = pages[key]
+            }
+        }
+        return articles
+    }
+
+    private func revisions(for titles: String) async throws -> Response.Query? {
         let response = try await query([
-            .init(name: "titles", value: title.replacingOccurrences(of: " ", with: "_")),
+            .init(name: "titles", value: titles.replacingOccurrences(of: " ", with: "_")),
             .init(name: "prop", value: "revisions"),
             .init(name: "rvprop", value: "content"),
             .init(name: "redirects", value: "1"),
         ])
-        guard let page = response.query?.pages?.values.first,
-              let markup = page.revisions?.first?.markup, !markup.isEmpty
-        else { return nil }
-        return WikiArticle(title: page.title, markup: markup)
+        return response.query
+    }
+
+    private static func titleKey(_ title: String) -> String {
+        title.replacingOccurrences(of: "_", with: " ").lowercased()
     }
 
     func imageURL(_ file: String?) async throws -> URL? {
@@ -99,6 +129,11 @@ struct MediaWikiClient: Sendable {
         struct Query: Decodable {
             let pages: Pages?
             let categorymembers: [Member]?
+            let redirects: [Redirect]?
+        }
+        struct Redirect: Decodable {
+            let from: String
+            let to: String
         }
         struct Member: Decodable { let title: String }
         struct ImageInfo: Decodable { let url: String? }
@@ -106,6 +141,11 @@ struct MediaWikiClient: Sendable {
             let title: String
             let revisions: [Revision]?
             let imageinfo: [ImageInfo]?
+
+            var article: WikiArticle? {
+                guard let markup = revisions?.first?.markup, !markup.isEmpty else { return nil }
+                return WikiArticle(title: title, markup: markup)
+            }
         }
         struct Pages: Decodable {
             let values: [Page]
