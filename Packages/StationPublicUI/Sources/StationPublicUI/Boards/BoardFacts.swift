@@ -18,11 +18,20 @@ public struct PublicEventRow: Hashable, Identifiable, Sendable {
     public var leadReward: String? { rewards.first }
 
     public var isClaimable: Bool {
-        if case .doubleDrop = kind { false } else { true }
+        switch kind {
+        case .doubleDrop, .shop: false
+        default: !Self.isSpendGated(name: name, summary: summary)
+        }
+    }
+
+    static func isSpendGated(name: String, summary: String) -> Bool {
+        let text = "\(name) \(summary)".lowercased()
+        return text.contains("top-up") || text.contains("top up") || text.contains("monochrome")
+            || text.contains("thank-you gift") || text.contains("filmgoer")
     }
 }
 
-public struct PublicReward: Hashable, Sendable {
+nonisolated public struct PublicReward: Hashable, Sendable {
     public let name: String
     public let count: Int?
 
@@ -37,7 +46,7 @@ public struct PublicReward: Hashable, Sendable {
         }
     }
 
-    var polychromes: Int { name == "Polychrome" ? count ?? 0 : 0 }
+    nonisolated var polychromes: Int { name == "Polychrome" ? count ?? 0 : 0 }
 }
 
 public struct PublicEndgameDeadline: Hashable, Sendable {
@@ -75,6 +84,10 @@ extension PublicInputs {
     }
 
     var activeClaimable: [PublicEventRow] {
+        feedEvents.filter { $0.isClaimableEvent && $0.window.status(at: now, on: region) == .active }.map(row)
+    }
+
+    var activeRunning: [PublicEventRow] {
         feedEvents.filter { !$0.isDoubleDrop && $0.window.status(at: now, on: region) == .active }.map(row)
     }
 
@@ -145,6 +158,13 @@ extension PublicInputs {
 extension GameEvent {
     var isDoubleDrop: Bool {
         if case .doubleDrop = kind { true } else { false }
+    }
+
+    var isClaimableEvent: Bool {
+        switch kind {
+        case .doubleDrop, .shop: false
+        default: !PublicEventRow.isSpendGated(name: name, summary: summary)
+        }
     }
 }
 

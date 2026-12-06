@@ -20,7 +20,7 @@ public enum EventArtwork {
         return ordered + [fallback]
     }
 
-    static func isStatic(_ url: URL) -> Bool {
+    public static func isStatic(_ url: URL) -> Bool {
         ["jpg", "jpeg", "png"].contains(imageExtension(of: url))
     }
 

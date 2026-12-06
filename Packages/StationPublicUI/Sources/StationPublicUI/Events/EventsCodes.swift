@@ -415,37 +415,22 @@ struct EventsCodesSection: View {
     @Environment(EventsRedeemQueue.self) private var queue
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let waiting = codes.waiting
+        VStack(alignment: .leading, spacing: 12) {
             EventsSectionHeader(title: "Redemption codes",
-                                count: codes.waiting.isEmpty ? "No new codes" : "\(codes.waiting.count) new")
+                                count: waiting.isEmpty ? "No new codes" : "\(waiting.count) new")
             PublicSlab(padding: EdgeInsets()) {
                 VStack(spacing: 0) {
-                    ForEach(Array(codes.new.enumerated()), id: \.element.id) { index, code in
-                        if index > 0 { EventsHairline(leading: 16) }
-                        let line = EventsCodeLine(code, now: now, format: format, queued: queue.isQueued(code.code))
-                        if !codes.canRedeem && line.isIdle {
-                            HStack(spacing: 8) {
-                                Button(action: onOpen) {
-                                    EventsCodeRow(code: code, line: line, place: .card, showsTrailing: false)
-                                }
-                                .buttonStyle(EventsRowStyle())
-                                EventsCopyKey(code: line.code)
-                            }
-                            .padding(.horizontal, 16)
-                        } else {
-                            Button(action: line.needsAccount ? onLink : onOpen) {
-                                EventsCodeRow(code: code, line: line, place: .card).padding(.horizontal, 16)
-                            }
-                            .buttonStyle(EventsRowStyle())
+                    if !waiting.isEmpty {
+                        sealedBundle(waiting)
+                        if !codes.canRedeem {
+                            EventsHairline(color: EventsStyle.separator)
+                            EventsRedeemBay(codes: codes, place: .card, onLink: onLink)
+                                .padding(EdgeInsets(top: 12, leading: 14, bottom: 14, trailing: 14))
                         }
-                    }
-                    if !codes.new.isEmpty {
-                        EventsRedeemBay(codes: codes, place: .card, onLink: onLink)
-                            .padding(EdgeInsets(top: 6, leading: 12, bottom: 14, trailing: 12))
-                    }
-                    if !codes.redeemed.isEmpty || !codes.expired.isEmpty {
-                        EventsHistoryFold(codes: codes, now: now, format: format, alone: codes.new.isEmpty)
-                    } else if codes.new.isEmpty {
+                    } else if !codes.redeemed.isEmpty || !codes.expired.isEmpty {
+                        EventsHistoryFold(codes: codes, now: now, format: format, alone: true)
+                    } else {
                         Text("No codes right now")
                             .publicText(PublicTextStyle(15, color: PublicColor.detail))
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -456,6 +441,45 @@ struct EventsCodesSection: View {
                 .clipShape(.rect(cornerRadius: PublicRadius.slab, style: .continuous))
             }
         }
-        .padding(EdgeInsets(top: 28, leading: PublicMetric.gutter, bottom: 0, trailing: PublicMetric.gutter))
+        .padding(.horizontal, PublicMetric.gutter)
+    }
+
+    private func sealedBundle(_ waiting: [EventsBoard.Code]) -> some View {
+        let polychromes = waiting.flatMap(\.rewards).map(\.polychromes).reduce(0, +)
+        return HStack(spacing: 16) {
+            Button(action: onOpen) {
+                EventsMiniEnvelopeView(codes: waiting.map(\.code))
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 0) {
+                Text("\(waiting.count) \(waiting.count == 1 ? "code" : "codes")")
+                    .publicText(PublicType.detail)
+                    .padding(.bottom, 2)
+                if polychromes > 0 {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(EventsFormat.number(polychromes))
+                            .publicText(EventsStyle.bundleFigure)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        Text("Polychromes")
+                            .publicText(EventsStyle.bundleUnit)
+                            .lineLimit(1)
+                    }
+                    .padding(.bottom, 14)
+                } else {
+                    Text("In-game Mail")
+                        .publicText(PublicType.rowTitle)
+                        .padding(.bottom, 14)
+                }
+                Button(codes.canRedeem ? "Open" : "View", action: onOpen)
+                    .buttonStyle(EventsKeyStyle(kind: .lit, height: 40, label: PublicType.keyLabel))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens redemption codes")
     }
 }

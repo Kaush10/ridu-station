@@ -60,7 +60,9 @@ struct TodayBody: View {
                     case .pass(let ticket):
                         TodayInterKnotPass(ticket: ticket, tucked: !channels.isEmpty || broadcastBattery != nil)
                     case .checkIn(let window):
-                        TodayCheckInRitual(window: window).padding(.top, channels.isEmpty && broadcastBattery == nil ? 0 : 12)
+                        TodayCheckInRitual(window: window)
+                            .padding(.top, channels.isEmpty && broadcastBattery == nil ? 0 : 12)
+                            .zIndex(2)
                     case nil: EmptyView()
                     }
                 }
@@ -82,7 +84,10 @@ struct TodayBody: View {
         .padding(EdgeInsets(top: 18, leading: PublicMetric.gutter, bottom: 40, trailing: PublicMetric.gutter))
         .sensoryFeedback(trigger: station.checkInAction) { old, new in
             guard old == .signing else { return nil }
-            return new == .idle ? PublicHaptics.success : PublicHaptics.failure
+            if new == .idle {
+                return accountCard?.hasCheckIn == true ? nil : PublicHaptics.success
+            }
+            return PublicHaptics.failure
         }
     }
 }

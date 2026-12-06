@@ -89,7 +89,7 @@ struct EventsBoardTests {
         let board = EventsBoard(try await openScene(.eventsAllClaimed).inputs)
 
         #expect(board.version?.daysLeft == 34)
-        #expect(board.lip == .unlit)
+        #expect(board.lip == .green)
         #expect(board.toClaim.isEmpty)
         #expect(board.claimed.count == 6)
         #expect(board.allClaimed)

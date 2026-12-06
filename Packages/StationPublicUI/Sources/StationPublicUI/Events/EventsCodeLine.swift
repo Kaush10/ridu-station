@@ -157,10 +157,28 @@ extension EventsBoard.Codes {
 final class EventsRedeemQueue {
     private(set) var waiting: [CodeRedemption.Code] = []
     private(set) var isRunning = false
+    private(set) var ceremony: EventsCeremony?
+    private(set) var stampPulse = 0
+    private(set) var skippedPulse = 0
+    private(set) var cooldownWarnPulse = 0
+    private(set) var payoffSuccessPulse = 0
+    private(set) var payoffWarningPulse = 0
     @ObservationIgnored private let spacing: Duration
+    @ObservationIgnored private let sealPause: Duration
+    @ObservationIgnored private let stepPause: Duration
+    @ObservationIgnored private let payoffPause: Duration
+    @ObservationIgnored private let tickInterval: Duration
 
-    init(spacing: Duration = .seconds(HoYoLABPublicClient.redemptionCooldown) + .milliseconds(500)) {
+    init(spacing: Duration = .seconds(HoYoLABPublicClient.redemptionCooldown) + .milliseconds(500),
+         sealPause: Duration = .milliseconds(500),
+         stepPause: Duration = .milliseconds(620),
+         payoffPause: Duration = .milliseconds(900),
+         tickInterval: Duration = .milliseconds(100)) {
         self.spacing = spacing
+        self.sealPause = sealPause
+        self.stepPause = stepPause
+        self.payoffPause = payoffPause
+        self.tickInterval = tickInterval
     }
 
     func redeem(_ codes: [CodeRedemption.Code], with station: PublicStation) async {
@@ -179,8 +197,114 @@ final class EventsRedeemQueue {
         isRunning = false
     }
 
+    func runCeremony(codes: [EventsBoard.Code], version: String?, with station: PublicStation,
+                     reduceMotion: Bool = false) async {
+        guard !isRunning, !codes.isEmpty else { return }
+        isRunning = true
+        defer {
+            waiting = []
+            isRunning = false
+        }
+        waiting = codes.compactMap { CodeRedemption.Code(rawValue: $0.code) }
+        var model = EventsCeremony.begin(codes: codes, version: version)
+        model.breakSeal()
+        ceremony = model
+        let sealWait = reduceMotion ? min(sealPause, .milliseconds(160)) : sealPause
+        if sealWait > .zero { try? await Task.sleep(for: sealWait) }
+
+        let totalSpacing = Self.seconds(spacing)
+        for index in model.tickets.indices {
+            guard let rawCode = CodeRedemption.Code(rawValue: model.tickets[index].code) else { continue }
+            model.startSending(index: index)
+            ceremony = model
+            await station.redeem(rawCode)
+            if !waiting.isEmpty { waiting.removeFirst() }
+            let phase = station.inputs.redemption(of: rawCode).phase
+            model.recordAnswer(index: index, phase: phase, at: station.now())
+            ceremony = model
+
+            let outcome = model.tickets[index].outcome
+            if outcome.isAccepted {
+                stampPulse += 1
+            } else if outcome.isSkipped {
+                skippedPulse += 1
+            } else {
+                payoffWarningPulse += 1
+            }
+
+            if outcome.isStopped {
+                waiting = []
+                break
+            }
+
+            if index + 1 < model.tickets.count {
+                let pause = reduceMotion ? min(stepPause, .milliseconds(220)) : stepPause
+                if pause > .zero { try? await Task.sleep(for: pause) }
+                if totalSpacing > 0 {
+                    model.beginCooldown(nextIndex: index + 1, duration: totalSpacing)
+                    ceremony = model
+                    await runCooldown(total: totalSpacing, model: &model)
+                }
+            }
+        }
+
+        if model.tickets.contains(where: { $0.outcome.isAccepted }) {
+            model.enterPayoff()
+            ceremony = model
+            payoffSuccessPulse += 1
+            let finishWait = reduceMotion ? min(payoffPause, .milliseconds(250)) : payoffPause
+            if finishWait > .zero { try? await Task.sleep(for: finishWait) }
+            _ = model.finish(at: station.now())
+            ceremony = model
+        } else {
+            _ = model.finish(at: station.now())
+            ceremony = model
+            payoffWarningPulse += 1
+        }
+    }
+
+    func addAfterglowToPlanner(with station: PublicStation) async {
+        guard var model = ceremony, let amount = model.markAddedToPlanner() else { return }
+        ceremony = model
+        await station.addPolychromesToWallet(amount)
+    }
+
+    func clearCeremony() {
+        guard !isRunning else { return }
+        ceremony = nil
+    }
+
+    #if DEBUG
+    func setDebugCeremony(_ model: EventsCeremony) {
+        ceremony = model
+    }
+    #endif
+
     func isQueued(_ code: String) -> Bool {
         waiting.contains { $0.rawValue == code }
+    }
+
+    private func runCooldown(total: TimeInterval, model: inout EventsCeremony) async {
+        let start = ContinuousClock.now
+        var warned = false
+        while true {
+            let elapsed = Self.seconds(ContinuousClock.now - start)
+            let remaining = max(0, total - elapsed)
+            model.updateCooldown(remaining: remaining)
+            ceremony = model
+            if !warned, remaining <= 1.0, remaining > 0 {
+                warned = true
+                cooldownWarnPulse += 1
+            }
+            if remaining <= 0 { break }
+            let slice = min(tickInterval, .milliseconds(Int((remaining * 1000).rounded(.up))))
+            try? await Task.sleep(for: slice)
+        }
+    }
+
+    private static func seconds(_ duration: Duration) -> TimeInterval {
+        let parts = duration.components
+        return Double(parts.seconds) + Double(parts.attoseconds) * 1e-18
     }
 }
 

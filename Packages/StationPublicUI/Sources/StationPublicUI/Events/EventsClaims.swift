@@ -7,6 +7,8 @@ struct EventsClaimSection: View {
     let now: Date
     let format: EventsFormat
     let catalog: PublicCatalog
+    var companion: PublicCompanionState = PublicCompanionState()
+    var remoteArt = true
     var onOpen: (PublicEventRow) -> Void
     @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -16,11 +18,13 @@ struct EventsClaimSection: View {
     private var total: Int { board.toClaim.count + board.claimed.count }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             EventsSectionHeader(title: "To claim", count: board.allClaimed || total == 0 ? nil : "\(board.toClaim.count) of \(total)")
             if board.allClaimed, !foldOpen {
-                EventsCalmStack(board: board, format: format, catalog: catalog) { unfold(true) }
-                    .transition(.opacity)
+                EventsCalmStack(board: board, format: format, catalog: catalog, companion: companion, remoteArt: remoteArt) {
+                    unfold(true)
+                }
+                .transition(.opacity)
             } else if total == 0 {
                 PublicSlab(padding: EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)) {
                     Text(board.nextOpening.map { "Nothing to claim · next opens \(format.weekdayDay($0.starts))" } ?? "Nothing to claim")
@@ -31,7 +35,7 @@ struct EventsClaimSection: View {
                 list.transition(.opacity)
             }
         }
-        .padding(EdgeInsets(top: 24, leading: PublicMetric.gutter, bottom: 0, trailing: PublicMetric.gutter))
+        .padding(.horizontal, PublicMetric.gutter)
         .animation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion), value: board.toClaim.map(\.id))
     }
 
@@ -39,13 +43,16 @@ struct EventsClaimSection: View {
         PublicSlab(padding: EdgeInsets()) {
             VStack(spacing: 0) {
                 ForEach(Array(board.toClaim.enumerated()), id: \.element.id) { index, row in
-                    if index > 0 { EventsHairline(leading: 66) }
-                    EventsClaimRow(row: row, now: now, format: format, art: EventsArt(row, catalog: catalog),
+                    if index > 0 { EventsHairline(color: EventsStyle.separator) }
+                    EventsClaimRow(row: row, now: now, format: format,
+                                   art: EventsArt(row, catalog: catalog, companion: companion),
+                                   remoteArt: remoteArt,
                                    claimed: landing[row.id] != nil, onOpen: { onOpen(row) }, onTick: { tick(row) })
                         .transition(.opacity)
                 }
                 if !board.claimed.isEmpty {
-                    EventsClaimedFold(rows: board.claimed, now: now, format: format, catalog: catalog, open: foldOpen,
+                    EventsClaimedFold(rows: board.claimed, now: now, format: format, catalog: catalog,
+                                      companion: companion, remoteArt: remoteArt, open: foldOpen,
                                       onToggle: { unfold(!foldOpen) }, onOpen: onOpen,
                                       onUntick: { row in Task { await station.setClaimed(false, eventID: row.id) } })
                 }
@@ -77,6 +84,7 @@ struct EventsClaimRow: View {
     let now: Date
     let format: EventsFormat
     let art: EventsArt
+    var remoteArt = true
     var claimed: Bool
     var onOpen: () -> Void
     var onTick: () -> Void
@@ -86,8 +94,8 @@ struct EventsClaimRow: View {
     var body: some View {
         HStack(spacing: 0) {
             Button(action: onOpen) {
-                HStack(spacing: 10) {
-                    EventsScreenArt(art: art, radius: 11)
+                HStack(spacing: 12) {
+                    EventsScreenArt(art: art, radius: 11, remoteArt: remoteArt)
                         .frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(row.name).publicText(PublicType.rowTitle).lineLimit(1)
@@ -105,7 +113,7 @@ struct EventsClaimRow: View {
                 .scaleEffect(settling ? 0.88 : 1)
                 .frame(width: 36)
                 .padding(.leading, 10)
-                .padding(.trailing, 6)
+                .padding(.trailing, 8)
         }
         .onChange(of: claimed) { _, claimed in land(claimed) }
     }
@@ -141,6 +149,8 @@ struct EventsClaimedFold: View {
     let now: Date
     let format: EventsFormat
     let catalog: PublicCatalog
+    var companion: PublicCompanionState = PublicCompanionState()
+    var remoteArt = true
     let open: Bool
     var onToggle: () -> Void
     var onOpen: (PublicEventRow) -> Void
@@ -148,19 +158,18 @@ struct EventsClaimedFold: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            EventsHairline(color: EventsStyle.separator)
             Button(action: onToggle) {
                 HStack(spacing: 10) {
-                    EventsArtStack(arts: rows.prefix(3).map { EventsArt($0, catalog: catalog) }, size: 22, radius: 6,
-                                   overlap: 6, ring: 2, ringColor: PublicColor.recess)
-                        .opacity(0.6)
+                    EventsCheckDot(size: 18)
                     Text("\(rows.count) claimed")
-                        .publicText(PublicTextStyle(13, color: PublicColor.muted))
+                        .publicText(PublicTextStyle(13, color: PublicColor.detail))
                         .contentTransition(.numericText())
                     Spacer(minLength: 8)
                     EventsCaret(open: open)
                 }
-                .padding(.leading, 14)
-                .padding(.trailing, 22)
+                .padding(.leading, 16)
+                .padding(.trailing, 18)
                 .frame(height: 46)
                 .contentShape(Rectangle())
             }
@@ -171,7 +180,9 @@ struct EventsClaimedFold: View {
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         if index > 0 { EventsHairline(leading: 66, color: EventsStyle.hairline) }
-                        EventsClaimRow(row: row, now: now, format: format, art: EventsArt(row, catalog: catalog),
+                        EventsClaimRow(row: row, now: now, format: format,
+                                       art: EventsArt(row, catalog: catalog, companion: companion),
+                                       remoteArt: remoteArt,
                                        claimed: true, onOpen: { onOpen(row) }, onTick: { onUntick(row) })
                             .opacity(0.8)
                     }
@@ -179,7 +190,7 @@ struct EventsClaimedFold: View {
                 .transition(.opacity)
             }
         }
-        .publicSurface(EventsStyle.fold)
+        .background(EventsStyle.foldTint)
     }
 }
 
@@ -190,11 +201,12 @@ struct EventsArtStack: View {
     let overlap: CGFloat
     let ring: CGFloat
     let ringColor: Color
+    var remoteArt = true
 
     var body: some View {
         HStack(spacing: -overlap) {
             ForEach(Array(arts.enumerated()), id: \.offset) { index, art in
-                EventsScreenArt(art: art, radius: radius)
+                EventsScreenArt(art: art, radius: radius, remoteArt: remoteArt)
                     .frame(width: size, height: size)
                     .background { RoundedRectangle(cornerRadius: radius + ring).fill(ringColor).padding(-ring) }
                     .zIndex(Double(index))
@@ -208,13 +220,15 @@ struct EventsCalmStack: View {
     let board: EventsBoard
     let format: EventsFormat
     let catalog: PublicCatalog
+    var companion: PublicCompanionState = PublicCompanionState()
+    var remoteArt = true
     var onOpen: () -> Void
 
     var body: some View {
         Button(action: onOpen) {
             HStack(spacing: 12) {
-                EventsArtStack(arts: board.claimed.prefix(3).map { EventsArt($0, catalog: catalog) }, size: 34, radius: 9,
-                               overlap: 12, ring: 2, ringColor: PublicColor.bezel)
+                EventsArtStack(arts: board.claimed.prefix(3).map { EventsArt($0, catalog: catalog, companion: companion) },
+                               size: 34, radius: 9, overlap: 12, ring: 2, ringColor: PublicColor.bezel, remoteArt: remoteArt)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(board.claimed.count) claimed").publicText(EventsStyle.calmTitle).contentTransition(.numericText())
                     if let next = board.nextOpening {

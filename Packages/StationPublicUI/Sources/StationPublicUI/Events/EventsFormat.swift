@@ -59,7 +59,7 @@ struct EventsFormat {
         date.formatted(Date.VerbatimFormatStyle(format: format, locale: Self.locale, timeZone: zone, calendar: calendar))
     }
 
-    static let locale = Locale(identifier: "en_US")
+    nonisolated static let locale = Locale(identifier: "en_US")
 
     static func countdown(_ interval: TimeInterval) -> [Part] {
         let minutes = max(0, Int(interval) / 60)
@@ -94,8 +94,12 @@ struct EventsFormat {
         rewards.map(reward).joined(separator: " · ")
     }
 
+    static func number(_ count: Int) -> String {
+        count.formatted(.number.locale(locale))
+    }
+
     static func polychromes(_ count: Int) -> String {
-        "\(count.formatted(.number.locale(locale))) \(count == 1 ? "Polychrome" : "Polychromes")"
+        "\(number(count)) \(count == 1 ? "Polychrome" : "Polychromes")"
     }
 
     static func polychromeTotal(_ rewards: [String]) -> Int? {

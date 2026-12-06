@@ -12,9 +12,36 @@ nonisolated public enum CodexKey {
     }
 }
 
+nonisolated public enum RiduStrollRole: String, Hashable, CaseIterable, Sendable {
+    case codesWaiting
+    case codesAlreadyUsed
+    case codesAfterglow
+    case allCaughtUp
+    case checkInStamped
+
+    public var stickerID: String {
+        switch self {
+        case .codesWaiting: "3306"
+        case .codesAlreadyUsed: "8891"
+        case .codesAfterglow: "4983"
+        case .allCaughtUp: "3294"
+        case .checkInStamped: "8896"
+        }
+    }
+
+    public var packID: String {
+        switch self {
+        case .codesWaiting, .allCaughtUp: "794"
+        case .codesAfterglow: "982"
+        case .codesAlreadyUsed, .checkInStamped: "1965"
+        }
+    }
+}
+
 nonisolated public struct PublicCompanionState: Equatable, Sendable {
     public static let maxBossEntries = 48
     public static let maxGearEntries = 64
+    public static let maxEventArtworkEntries = 64
 
     public var currentAssaultBrief: DeadlyAssaultCycleBrief?
     public var recentAssaultBriefs: [DeadlyAssaultCycleBrief] = []
@@ -23,16 +50,21 @@ nonisolated public struct PublicCompanionState: Equatable, Sendable {
     public var wEnginesByKey: [String: WEngineCodexEntry] = [:]
     public var driveDiscsByID: [Int: DriveDiscCodexEntry] = [:]
     public var driveDiscsByKey: [String: DriveDiscCodexEntry] = [:]
+    public var riduStroll: RiduStrollCatalog?
+    public var eventArtworkByID: [String: [URL]] = [:]
     public var isLoadingCycle = false
+    public var isLoadingRiduStroll = false
     public var loadingBossKeys: Set<String> = []
     public var loadingWEngineKeys: Set<String> = []
     public var loadingDriveDiscKeys: Set<String> = []
+    public var loadingEventArtworkIDs: Set<String> = []
     public var isOffline = false
 
     private var bossOrder: [String] = []
     private var bossAliases: [String: Set<String>] = [:]
     private var wEngineOrder: [Int] = []
     private var driveDiscOrder: [Int] = []
+    private var eventArtworkOrder: [String] = []
 
     public init() {}
 
@@ -137,11 +169,48 @@ nonisolated public struct PublicCompanionState: Equatable, Sendable {
         if let id, let entry = driveDiscsByID[id] { return entry }
         return driveDiscsByKey[CodexKey.normalize(name)]
     }
+
+    public mutating func store(eventArtwork urls: [URL], for eventID: String,
+                               maxEntries: Int = Self.maxEventArtworkEntries) {
+        let cap = max(1, maxEntries)
+        eventArtworkByID[eventID] = urls
+        if let index = eventArtworkOrder.firstIndex(of: eventID) {
+            eventArtworkOrder.remove(at: index)
+        }
+        eventArtworkOrder.append(eventID)
+        while eventArtworkOrder.count > cap {
+            let evicted = eventArtworkOrder.removeFirst()
+            eventArtworkByID.removeValue(forKey: evicted)
+        }
+    }
+
+    public func sticker(for role: RiduStrollRole) -> RiduStrollSticker? {
+        riduStroll?.sticker(id: role.stickerID)
+    }
+
+    public func stickerURL(for role: RiduStrollRole) -> URL? {
+        sticker(for: role)?.imageURL
+    }
+
+    public func eventArtworkCandidates(for event: PublicEventRow, officialCovers: [URL] = [],
+                                       fallback: URL? = nil) -> [URL] {
+        let resolvedStatic = (eventArtworkByID[event.id] ?? []).filter(EventArtwork.isStatic)
+        return EventArtwork.candidates(feedCover: event.cover, staticCovers: officialCovers + resolvedStatic,
+                                       fallback: fallback)
+    }
+
+    public func staticEventCover(for event: PublicEventRow, officialCovers: [URL] = [],
+                                 fallback: URL? = nil) -> URL? {
+        eventArtworkCandidates(for: event, officialCovers: officialCovers, fallback: fallback)
+            .first(where: EventArtwork.isStatic)
+    }
 }
 
 private final class StationCompanionClients {
     let assaultCycles: DeadlyAssaultCycleClient
     let bossIntel: BossIntelClient
+    let riduStroll: RiduStrollClient
+    let eventArtwork: EventArtworkClient
     private let services: PublicServices
     private var gearCodexEntry: (generatedAt: Date, client: GearCodexClient)?
 
@@ -151,6 +220,10 @@ private final class StationCompanionClients {
                                                  cacheDirectory: services.companionCacheDirectory, now: services.now)
         bossIntel = BossIntelClient(session: services.session, apiURL: services.wikiAPIURL,
                                     cacheDirectory: services.companionCacheDirectory, now: services.now)
+        riduStroll = RiduStrollClient(cacheDirectory: services.companionCacheDirectory, session: services.session,
+                                      now: services.now)
+        eventArtwork = EventArtworkClient(cacheDirectory: services.companionCacheDirectory, session: services.session,
+                                          apiURL: services.wikiAPIURL, now: services.now)
     }
 
     func gearCodex(for catalog: PublicCatalog) -> GearCodexClient {
@@ -292,6 +365,32 @@ extension PublicStation {
             if Self.isNetworkOffline(error) {
                 inputs.companion.isOffline = true
             }
+        }
+    }
+
+    public func loadRiduStroll() async {
+        guard !Task.isCancelled else { return }
+        inputs.companion.isLoadingRiduStroll = true
+        defer { inputs.companion.isLoadingRiduStroll = false }
+        let client = companionClients.riduStroll
+        guard let catalog = try? await client.catalog(), !Task.isCancelled else { return }
+        inputs.companion.riduStroll = catalog
+    }
+
+    public func loadEventArtwork(for events: [GameEvent], fallback: URL? = nil) async {
+        let client = companionClients.eventArtwork
+        for event in events {
+            guard !Task.isCancelled else { return }
+            if let cover = event.cover, EventArtwork.isStatic(cover) {
+                inputs.companion.store(eventArtwork: event.artworkCandidates(fallback: fallback), for: event.id)
+                continue
+            }
+            guard !inputs.companion.loadingEventArtworkIDs.contains(event.id) else { continue }
+            inputs.companion.loadingEventArtworkIDs.insert(event.id)
+            let urls = await client.candidates(for: event, fallback: fallback)
+            inputs.companion.loadingEventArtworkIDs.remove(event.id)
+            guard !Task.isCancelled else { return }
+            inputs.companion.store(eventArtwork: urls, for: event.id)
         }
     }
 

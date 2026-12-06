@@ -4,66 +4,173 @@ import SwiftUI
 
 struct EventsDoubleDropsSection: View {
     let drops: [EventsBoard.DoubleDrop]
+    let version: EventsBoard.Version?
     let now: Date
     let format: EventsFormat
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            EventsSectionHeader(title: "Double drops", count: drops.contains(where: \.isActive) ? nil : "None this week")
+        let anyActive = drops.contains(where: \.isActive)
+        VStack(alignment: .leading, spacing: 12) {
+            EventsSectionHeader(title: "Double drops", count: anyActive ? nil : "None today")
             PublicSlab(padding: EdgeInsets()) {
                 VStack(spacing: 0) {
-                    ForEach(Array(drops.enumerated()), id: \.element.id) { index, drop in
-                        if index > 0 { EventsHairline(leading: 68) }
-                        row(drop)
+                    if let lead = drops.first {
+                        booster(lead)
+                    }
+                    ForEach(Array(drops.dropFirst())) { drop in
+                        EventsHairline(color: EventsStyle.separator)
+                        secondaryRow(drop)
                     }
                 }
+                .clipShape(.rect(cornerRadius: PublicRadius.slab, style: .continuous))
             }
         }
-        .padding(EdgeInsets(top: 28, leading: PublicMetric.gutter, bottom: 0, trailing: PublicMetric.gutter))
+        .padding(.horizontal, PublicMetric.gutter)
     }
 
-    private func row(_ drop: EventsBoard.DoubleDrop) -> some View {
-        HStack(spacing: 12) {
-            Text("2×")
-                .publicText(EventsStyle.dropKey, color: drop.isActive ? EventsStyle.activeDrop : EventsStyle.faint)
-                .modifier(DropGlow(lit: drop.isActive))
-                .frame(width: 44, height: 44)
-                .publicSurface(EventsStyle.dropSocket)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(drop.name).publicText(PublicType.rowTitle).lineLimit(1)
-                if drop.isActive {
-                    HStack(spacing: 6) {
-                        EventsLamp()
-                        Text("\(Text("Active").foregroundStyle(PublicColor.up).fontWeight(.semibold)) · ends \(format.weekdayDay(drop.window.end))")
+    private func booster(_ drop: EventsBoard.DoubleDrop) -> some View {
+        let target = drop.isActive ? drop.window.end : drop.window.start
+        let parts = EventsFormat.countdown(target.timeIntervalSince(now))
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) {
+                ZStack {
+                    Text("2×")
+                        .publicText(EventsStyle.boosterDrop,
+                                    color: drop.isActive ? EventsStyle.activeDrop : EventsStyle.faint)
+                        .modifier(DropGlow(lit: drop.isActive))
+                }
+                .frame(width: 64, height: 64)
+                .publicSurface(EventsStyle.boosterSocket)
+                .overlay(alignment: .topTrailing) {
+                    EventsLamp(lit: drop.isActive)
+                        .padding(8)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(drop.name)
+                        .publicText(EventsStyle.boosterTitle)
+                        .lineLimit(1)
+                    if drop.isActive {
+                        HStack(spacing: 6) {
+                            EventsLamp()
+                            Text("\(Text("Active").foregroundStyle(PublicColor.up).fontWeight(.semibold)) · \(bountyLabel(for: drop.drop))")
+                                .publicText(PublicType.detail)
+                                .lineLimit(1)
+                        }
+                    } else {
+                        Text(bountyLabel(for: drop.drop))
                             .publicText(PublicType.detail)
                             .lineLimit(1)
                     }
-                } else {
-                    Text("Starts \(format.weekdayDay(drop.window.start)) · \(EventsFormat.length(drop.window))")
-                        .publicText(PublicType.detail)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                EventsCountdownText(parts: parts, style: EventsStyle.boosterFigure, unitStyle: EventsStyle.rowUnit)
+            }
+            VStack(spacing: 7) {
+                chargeBar(drop)
+                HStack {
+                    Text(leadingFoot(drop))
+                        .publicText(EventsStyle.note)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text("\(format.weekdayDay(target)) · \(format.time(target))")
+                        .publicText(EventsStyle.note)
                         .lineLimit(1)
                 }
+                .padding(.horizontal, 2)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            figure(drop).frame(width: 56, alignment: .trailing)
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 16)
-        .frame(height: 66)
+        .padding(16)
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private func figure(_ drop: EventsBoard.DoubleDrop) -> some View {
-        if drop.isActive {
-            let left = EventsFormat.remaining(drop.window.end.timeIntervalSince(now))
-            PublicFigure(left.value, unit: "\(left.unit) left", style: EventsStyle.rowFigure, unitStyle: EventsStyle.rowUnit)
-        } else {
-            let wait = EventsFormat.remaining(drop.window.start.timeIntervalSince(now))
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text("in ").publicText(EventsStyle.rowUnit)
-                PublicFigure(wait.value, unit: wait.unit, style: EventsStyle.rowFigure.colored(PublicColor.figureDim),
-                             unitStyle: EventsStyle.rowUnit)
+    private func chargeBar(_ drop: EventsBoard.DoubleDrop) -> some View {
+        let cells = 16
+        let share = progressShare(drop)
+        let exact = share * Double(cells)
+        let full = min(cells, Int(exact.rounded(.down)))
+        let hasHalf = !drop.isActive && full < cells && (exact - Double(full)) >= 0.25
+        return HStack(spacing: 4) {
+            ForEach(0..<cells, id: \.self) { index in
+                cellFill(index: index, full: full, hasHalf: hasHalf, active: drop.isActive)
+                    .frame(height: 16)
+                    .clipShape(.rect(cornerRadius: 3))
             }
+        }
+        .padding(6)
+        .publicSurface(.well(radius: 12))
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func cellFill(index: Int, full: Int, hasHalf: Bool, active: Bool) -> some View {
+        if index < full {
+            if active {
+                LinearGradient(colors: [PublicColor.liveGreen, PublicColor.lampGreen], startPoint: .top, endPoint: .bottom)
+                    .shadow(color: PublicColor.up.opacity(0.35), radius: 3)
+            } else {
+                LinearGradient(colors: [PublicColor.text, EventsStyle.chargeCellLitBottom], startPoint: .top, endPoint: .bottom)
+                    .shadow(color: PublicColor.white.opacity(0.2), radius: 3)
+            }
+        } else if hasHalf && index == full {
+            LinearGradient(colors: [EventsStyle.chargeCellMidTop, EventsStyle.chargeCellMidBottom],
+                           startPoint: .top, endPoint: .bottom)
+        } else {
+            PublicColor.lampOff
+        }
+    }
+
+    private func secondaryRow(_ drop: EventsBoard.DoubleDrop) -> some View {
+        let wait = EventsFormat.remaining(drop.window.start.timeIntervalSince(now))
+        return HStack(spacing: 14) {
+            Text("2×")
+                .publicText(EventsStyle.secondaryDrop, color: EventsStyle.secondaryDropInk)
+                .frame(width: 40, height: 40)
+                .publicSurface(EventsStyle.secondarySocket)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(drop.name)
+                    .publicText(PublicType.rowTitle, color: PublicColor.figureDim)
+                    .lineLimit(1)
+                Text("\(bountyLabel(for: drop.drop)) · \(format.weekdayDay(drop.window.start))")
+                    .publicText(PublicType.detail, color: PublicColor.muted)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            PublicFigure(wait.value, unit: wait.unit, style: EventsStyle.rowFigure.colored(PublicColor.detail),
+                         unitStyle: EventsStyle.rowUnit)
+                .frame(minWidth: 48, alignment: .trailing)
+        }
+        .padding(.leading, 28)
+        .padding(.trailing, 16)
+        .frame(height: 62)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func progressShare(_ drop: EventsBoard.DoubleDrop) -> Double {
+        if drop.isActive {
+            let duration = drop.window.duration
+            guard duration > 0 else { return 1 }
+            return min(max(drop.window.end.timeIntervalSince(now) / duration, 0), 1)
+        }
+        let origin = version?.window.start ?? drop.window.start.addingTimeInterval(-14 * 86_400)
+        let span = drop.window.start.timeIntervalSince(origin)
+        guard span > 0 else { return 0 }
+        return min(max(now.timeIntervalSince(origin) / span, 0), 1)
+    }
+
+    private func leadingFoot(_ drop: EventsBoard.DoubleDrop) -> String {
+        if drop.isActive {
+            return "Started \(format.weekdayDay(drop.window.start)) · \(EventsFormat.length(drop.window))"
+        }
+        if let version {
+            return "v\(version.number) went live · \(format.day(version.window.start))"
+        }
+        return "Charging · \(EventsFormat.length(drop.window))"
+    }
+
+    private func bountyLabel(for drop: EventKind.DoubleDrop) -> String {
+        switch drop {
+        case .areaPatrol: "Advanced Bounty"
+        case .combatSimulation: "Data Bounty"
+        case .routineCleanup: "Routine Cleanup"
         }
     }
 
@@ -73,108 +180,5 @@ struct EventsDoubleDropsSection: View {
         func body(content: Content) -> some View {
             if lit { content.publicGlow(Color(rgba: 0x39D35399), radius: 4) } else { content }
         }
-    }
-}
-
-struct EventsComingSection: View {
-    let coming: EventsBoard.Coming
-    let now: Date
-    let format: EventsFormat
-    let catalog: PublicCatalog
-    var onOpen: (String) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            EventsSectionHeader(title: "Coming").padding(.trailing, PublicMetric.gutter)
-            if !coming.banners.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 10) {
-                        ForEach(coming.banners) { banner in
-                            let wait = EventsFormat.remaining(banner.window.start.timeIntervalSince(now))
-                            BannerCard(title: banner.name,
-                                       detail: "\(banner.featured.first.map { "\($0) · " } ?? "")from \(format.weekdayDay(banner.window.start))",
-                                       art: banner.featured.first.flatMap { catalog.agent(named: $0)?.portrait },
-                                       rarity: .s, lead: "in ", figure: wait.value, unit: wait.unit)
-                                .frame(width: 300)
-                        }
-                    }
-                    .padding(.trailing, PublicMetric.gutter)
-                }
-                .scrollIndicators(.hidden)
-                .scrollClipDisabled()
-            }
-            let rows = coming.days.compactMap { day in EventsFormat.coming(day).map { (day: day.starts, line: $0) } }
-            let unannounced = coming.banners.isEmpty ? coming.unannounced : nil
-            if !rows.isEmpty || unannounced != nil {
-                PublicSlab(padding: EdgeInsets()) {
-                    VStack(spacing: 0) {
-                        ForEach(rows.indices, id: \.self) { index in
-                            if index > 0 { EventsHairline(leading: 76) }
-                            Button { onOpen(rows[index].line.eventID) } label: { row(day: rows[index].day, line: rows[index].line) }
-                                .buttonStyle(EventsRowStyle())
-                        }
-                        if let unannounced {
-                            if !rows.isEmpty { EventsHairline(leading: 76) }
-                            unannouncedRow(unannounced)
-                        }
-                    }
-                }
-                .padding(.top, 4)
-                .padding(.trailing, PublicMetric.gutter)
-            }
-        }
-        .padding(EdgeInsets(top: 28, leading: PublicMetric.gutter, bottom: 0, trailing: 0))
-    }
-
-    private func row(day: Date, line: EventsFormat.ComingLine) -> some View {
-        HStack(spacing: 12) {
-            dateColumn(format.dayCaps(day), format.weekday(day), dim: false)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(line.title).publicText(PublicType.rowTitle).lineLimit(1)
-                Text(line.detail).publicText(PublicType.detail).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            switch line.trailing {
-            case .none:
-                EmptyView()
-            case .doubleDrop:
-                Text("2×").publicText(EventsStyle.comingDrop)
-            case .polychromes(let total):
-                HStack(spacing: 4) {
-                    PolychromeGlyph().frame(width: 18, height: 18)
-                    Text(total.formatted(.number.locale(EventsFormat.locale))).publicText(EventsStyle.comingFigure)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(EventsFormat.polychromes(total))
-            }
-        }
-        .padding(.leading, 14)
-        .padding(.trailing, 16)
-        .frame(height: 58)
-        .contentShape(Rectangle())
-    }
-
-    private func unannouncedRow(_ unannounced: EventsBoard.Unannounced) -> some View {
-        HStack(spacing: 12) {
-            dateColumn(format.dayCaps(unannounced.at), format.weekday(unannounced.at), dim: true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("\(unannounced.version) banners").publicText(PublicType.rowTitle, color: PublicColor.figureDim)
-                Text("Not announced · teasers only").publicText(PublicType.detail, color: PublicColor.muted)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            EventsLamp(lit: false)
-        }
-        .padding(.leading, 14)
-        .padding(.trailing, 16)
-        .frame(height: 58)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func dateColumn(_ date: String, _ weekday: String, dim: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(date).publicText(EventsStyle.date, color: dim ? PublicColor.muted : PublicColor.text)
-            Text(weekday).publicText(EventsStyle.weekday, color: dim ? EventsStyle.faint : PublicColor.muted)
-        }
-        .frame(width: 50, alignment: .leading)
     }
 }
