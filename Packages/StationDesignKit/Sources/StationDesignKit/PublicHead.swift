@@ -223,12 +223,6 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             if hasExpanded { expandedWindow.blendMode(.plusLighter) }
         }
         .compositingGroup()
-        .overlay(alignment: .top) {
-            Rectangle().fill(.ultraThinMaterial)
-                .modifier(PublicHeadTrack(model: model, part: .frost))
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
     }
 
     private var mediumWindow: some View {
@@ -363,14 +357,22 @@ nonisolated struct PublicHeadFrame: Hashable, Sendable {
     let bottomInset: CGFloat
     let barBottom: CGFloat?
 
-    var origin: CGFloat { barBottom ?? safeTop }
+    var origin: CGFloat {
+        let strip = PublicHeadGeometry.strip
+        let lower = max(min(safeTop, viewport.minY + strip), safeTop - strip)
+        let upper = min(viewport.maxY, safeTop + strip)
+        guard let barBottom, barBottom > max(0, viewport.minY),
+              barBottom >= lower, barBottom <= upper else { return safeTop }
+        return barBottom
+    }
+
     var top: CGFloat { origin - viewport.minY }
     var height: CGFloat { viewport.height + bottomInset }
     var reachFloor: CGFloat { origin + PublicHeadGeometry.lipRow + HeadTune.live.reach }
 }
 
 struct PublicHeadSlide: ViewModifier, Animatable {
-    enum Part: Hashable { case surface, stretch, medium, expanded, frost, lip, veil, recede, scrim, lampOpen }
+    enum Part: Hashable { case surface, stretch, medium, expanded, lip, veil, recede, scrim, lampOpen }
 
     var depth: CGFloat
     let stillDepth: CGFloat?
@@ -398,16 +400,6 @@ struct PublicHeadSlide: ViewModifier, Animatable {
         case .expanded:
             window(content, at: place, emerging: false)
                 .opacity(geometry.swap(level))
-        case .frost:
-            let frost = geometry.frost(at: place, scrollRise: scrollRise, scrollShare: geometry.swap(level))
-            let opacity = HeadTune.live.frostBlur / 40
-            if frost.height > 0, opacity > 0 {
-                content
-                    .modifier(HeadWindowMask(open: frost.height, foot: 0, band: frost.depth, strength: frost.strength,
-                                             backdrop: true))
-                    .frame(height: frost.height)
-                    .opacity(opacity)
-            }
         case .lip: content.offset(y: place - PublicHeadGeometry.lipRow)
         case .veil:
             content.blur(radius: geometry.veilBlur(level))
@@ -445,7 +437,7 @@ nonisolated private struct HeadOpening: Shape {
     }
 }
 
-/// The shader shapes only this alpha mask. The system backdrop blurs the instrument after native composition.
+/// Fade the instrument into the drawer's own anodized slab, including its gradient and lamp light.
 private struct HeadWindowMask: ViewModifier {
     private static let fade = ShaderLibrary.bundle(.module).publicHeadFrostMask
 
@@ -453,7 +445,6 @@ private struct HeadWindowMask: ViewModifier {
     let foot: CGFloat
     let band: CGFloat
     let strength: CGFloat
-    var backdrop = false
 
     func body(content: Content) -> some View {
         let open = max(0, open), foot = min(max(0, foot), open)
@@ -463,7 +454,7 @@ private struct HeadWindowMask: ViewModifier {
                                    .init(color: PublicColor.black.opacity(foot > 0 ? 0 : 1), location: 1)],
                            startPoint: .top, endPoint: .bottom)
                 .frame(height: open)
-                .colorEffect(Self.fade(.float(band), .float(strength), .float(backdrop ? 1 : 0)),
+                .colorEffect(Self.fade(.float(band), .float(strength)),
                              isEnabled: open > 0 && strength > 0)
         }
     }
@@ -475,7 +466,7 @@ struct PublicHeadTrack: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        let scrollRise = part == .expanded || part == .frost ? model.scrollRise : 0
+        let scrollRise = part == .expanded ? model.scrollRise : 0
         content.modifier(PublicHeadSlide(depth: model.shown, stillDepth: reduceMotion ? model.shown : nil,
                                          geometry: model.geometry, part: part,
                                          ceiling: model.capped ? model.geometry.depth(.medium) : .infinity,

@@ -127,21 +127,18 @@ struct KitHeadGeometryTests {
     }
 
     @Test func frostComesInAsTheInstrumentLeavesItsRestUnderTheBar() {
-        #expect(head.frost(at: 428) == PublicHeadFrostBand(depth: 72, height: 0, strength: 0))
-        #expect(head.frost(at: 414) == PublicHeadFrostBand(depth: 72, height: 72, strength: 0.5))
-        #expect(head.frost(at: 400) == PublicHeadFrostBand(depth: 72, height: 72, strength: 1))
-        #expect(head.frost(at: 36) == PublicHeadFrostBand(depth: 72, height: 8, strength: 1))
+        #expect(head.frost(at: 428) == PublicHeadFrostBand(depth: 0, strength: 0))
+        #expect(head.frost(at: 414) == PublicHeadFrostBand(depth: 72, strength: 0.5))
+        #expect(head.frost(at: 400) == PublicHeadFrostBand(depth: 72, strength: 1))
+        #expect(head.frost(at: 36) == PublicHeadFrostBand(depth: 8, strength: 1))
     }
 
     @Test func frostStaysWithinTheOpeningAndTheTunedBandDuringExpandedScroll() {
-        #expect(head.frost(at: 28, scrollRise: 200) == PublicHeadFrostBand(depth: 72, height: 0, strength: 0))
-        #expect(head.frost(at: 628, scrollRise: 0) == PublicHeadFrostBand(depth: 72, height: 0, strength: 0))
-        #expect(head.frost(at: 628, scrollRise: 14) == PublicHeadFrostBand(depth: 72, height: 72, strength: 0.5))
-        #expect(head.frost(at: 488, scrollRise: 14, scrollShare: head.swap(488))
-                == PublicHeadFrostBand(depth: 72, height: 72, strength: 0.25))
-        #expect(head.frost(at: 428, scrollRise: 14, scrollShare: head.swap(428))
-                == PublicHeadFrostBand(depth: 72, height: 0, strength: 0))
-        #expect(head.frost(at: 228, band: 0) == PublicHeadFrostBand(depth: 0, height: 0, strength: 0))
+        #expect(head.frost(at: 28, scrollRise: 200) == PublicHeadFrostBand(depth: 0, strength: 0))
+        #expect(head.frost(at: 628, scrollRise: 0) == PublicHeadFrostBand(depth: 0, strength: 0))
+        #expect(head.frost(at: 628, scrollRise: 14) == PublicHeadFrostBand(depth: 72, strength: 0.5))
+        #expect(head.frost(at: 488, scrollRise: 14) == PublicHeadFrostBand(depth: 72, strength: 0.5))
+        #expect(head.frost(at: 228, band: 0) == PublicHeadFrostBand(depth: 0, strength: 0))
     }
 
     @Test func frostFadeFinishesWithinTheVisibleOpening() {

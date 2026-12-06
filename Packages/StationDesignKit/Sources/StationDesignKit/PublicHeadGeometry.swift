@@ -126,19 +126,11 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
 
     func slide(_ depth: CGFloat) -> CGFloat { min(0, window(depth) - mediumShown) }
 
-    func frost(at depth: CGFloat, scrollRise: CGFloat = 0, scrollShare: Double = 1,
-               band: CGFloat = Self.band) -> PublicHeadFrostBand {
+    func frost(at depth: CGFloat, scrollRise: CGFloat = 0, band: CGFloat = Self.band) -> PublicHeadFrostBand {
         let visible = window(depth)
-        guard visible > 0, band > 0 else { return PublicHeadFrostBand(depth: band, height: 0, strength: 0) }
-        let rise = -slide(depth)
-        let slideStrength = Self.frostStrength(rise)
-        let scrollStrength = Self.frostStrength(rise + scrollRise)
-        let strength = slideStrength + (scrollStrength - slideStrength) * scrollShare
-        return PublicHeadFrostBand(depth: band, height: strength > 0 ? min(visible, band) : 0, strength: strength)
-    }
-
-    private static func frostStrength(_ rise: CGFloat) -> CGFloat {
-        rise > 0.5 ? min(1, rise / frostRamp) : 0
+        let rise = scrollRise - slide(depth)
+        guard visible > 0, band > 0, rise > 0.5 else { return PublicHeadFrostBand(depth: 0, strength: 0) }
+        return PublicHeadFrostBand(depth: min(visible, band), strength: min(1, rise / Self.frostRamp))
     }
 
     /// UIKit's rubber band for an overshoot of `x`, limited to `stretchLimit`.
@@ -150,6 +142,5 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
 
 nonisolated struct PublicHeadFrostBand: Equatable, Sendable {
     let depth: CGFloat
-    let height: CGFloat
     let strength: CGFloat
 }

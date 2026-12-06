@@ -30,7 +30,6 @@ nonisolated struct HeadTune: Codable, Equatable, Sendable {
 
     var slab = Slab.stretch
     var band: CGFloat = 72
-    var frostBlur: CGFloat = 20
     var footFeather: CGFloat = 24
 
     var swapShare: CGFloat = 0.6
@@ -96,7 +95,7 @@ nonisolated extension HeadTune {
         preset: "Shutter", response: 0.48, damping: 0.96, endDamping: 1.0,
         rubber: 0.32, stretch: 28, flick: 650, threshold: 64, catchStrength: 0.8, catchRadius: 28,
         crossClick: true, crossTap: .heavy, crossIntensity: 0.9, crossGlint: true, landTap: .heavy, landIntensity: 0.7,
-        slab: .rigid, frostBlur: 10, footFeather: 16,
+        slab: .rigid, footFeather: 16,
         swapShare: 0.5, flashLength: 0.45,
         dim: 0.45, expandedDim: 0.55, blur: 6, expandedBlur: 9, recede: 0.03)
 
@@ -111,7 +110,7 @@ nonisolated extension HeadTune {
         catch     strength \(n(catchStrength))  radius \(n(catchRadius))
         clicks    cross \(crossClick ? "on" : "off") \(crossTap.rawValue) \(n(crossIntensity))  glint \(crossGlint ? "on" : "off")  land \(landTap.rawValue) \(n(landIntensity))
         slab      \(slab.rawValue)  flash \(n(flashLength))  flashPeak \(n(flashPeak))
-        frost     band \(n(band))  blur \(n(frostBlur))  footFeather \(n(footFeather))
+        frost     band \(n(band))  footFeather \(n(footFeather))
         deepen    swapShare \(n(swapShare))
         backdrop  dim \(n(dim))/\(n(expandedDim))  blur \(n(blur))/\(n(expandedBlur))  recede \(n(recede))
         """
