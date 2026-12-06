@@ -2,6 +2,21 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
+struct CodexMenuLabel: View {
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title).publicText(CodexStyle.bodyStrong)
+            Image(systemName: "chevron.up.chevron.down")
+                .publicText(CodexStyle.detail)
+                .accessibilityHidden(true)
+        }
+        .frame(minHeight: PublicMetric.tap)
+        .contentShape(.rect)
+    }
+}
+
 struct CodexAttributePill: View {
     enum Role {
         case weak, resist, neutral

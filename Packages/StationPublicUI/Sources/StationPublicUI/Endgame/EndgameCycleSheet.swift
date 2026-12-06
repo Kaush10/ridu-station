@@ -33,6 +33,8 @@ struct EndgameCycleSheet: View {
                 EndgameAssaultDetail(detail: assault, now: inputs.now, format: format)
             case .shiyu(let shiyu):
                 EndgameShiyuDetail(detail: shiyu, now: inputs.now, format: format)
+                EndgameSectionHeader("Frontiers") { EmptyView() }
+                ShiyuFrontierDetails(cycleID: inputs.clock.day(containing: shiyu.cycle.opens).description)
             case nil:
                 Text("This cycle isn't on this phone.").publicText(EndgameStyle.detail)
             }

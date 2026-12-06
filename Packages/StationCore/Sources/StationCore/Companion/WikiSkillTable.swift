@@ -92,8 +92,9 @@ enum WikiHTMLTable {
 }
 
 extension MediaWikiClient {
-    func expand(_ template: WikiTemplateParser.Template) async throws -> String {
-        guard let subject = template[1], !subject.isEmpty,
+    func expand(_ template: WikiTemplateParser.Template, defaultSubject: String? = nil) async throws -> String {
+        let subject = template[1].flatMap { $0.isEmpty ? nil : $0 } ?? defaultSubject
+        guard let subject, !subject.isEmpty,
               !subject.contains(where: { "{}[]|\r\n".contains($0) }) else { return "" }
         return try await expand("{{\(template.name)|\(subject)}}")
     }

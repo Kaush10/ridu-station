@@ -3,6 +3,60 @@ import Testing
 import StationCore
 
 struct CodexDepthTests {
+    @Test(arguments: [
+        ("Canonical Agent", "{{Skill Table}}", "Canonical Agent"),
+        ("Canonical Agent", "{{Skill Table|}}", "Canonical Agent"),
+        ("Canonical Agent", "{{Skill Table|Explicit Agent}}", "Explicit Agent"),
+        ("Canonical Agent", "{{Skill Table|[[Unsafe Agent]]}}", nil as String?),
+        ("Canonical [Agent]", "{{Skill Table}}", nil as String?),
+    ])
+    func agentSkillTableUsesTheResolvedTitleUnlessItHasAnExplicitSubject(
+        articleTitle: String, table: String, expansionSubject: String?
+    ) async throws {
+        let server = StubServer { request in
+            if request.query("action") == "expandtemplates" {
+                guard let expansionSubject, request.query("text") == "{{Skill Table|\(expansionSubject)}}" else {
+                    return .json("{}", status: 400)
+                }
+                return Self.expansion(Self.skill("Fixture Combo", type: "Basic Attack", body: "Deals Physical DMG."))
+            }
+            if request.query("titles") == "Agent_Alias" {
+                return Self.article(articleTitle, "{{Agent Infobox|name=Fixture Agent}}\n\(table)")
+            }
+            return .json("{}", status: 404)
+        }
+        let client = AgentKitClient(session: server.session, cacheDirectory: EnkaFixtures.temporaryDirectory())
+        let kit = try await client.agent(named: "Agent Alias")
+        #expect(kit.skills[.basic]?.name == expansionSubject.map { _ in "Fixture Combo" })
+    }
+
+    @Test func bangbooUsesTheResolvedTitleForBareSkillAndStatTables() async throws {
+        let server = StubServer { request in
+            switch request.query("text") {
+            case "{{Skill Table|Fixtureboo}}":
+                return Self.expansion(Self.skill("Fixture Skill", type: "Active Skill", body: "Deals Physical DMG."))
+            case "{{Bangboo System Optimization and Stats|Fixtureboo}}":
+                return Self.expansion("""
+                <table><tr><th>Level</th><th>Base HP</th></tr>
+                <tr><td>60/60</td><td>1,234</td></tr></table>
+                """)
+            default: break
+            }
+            if request.query("titles") == "Bangboo_Alias" {
+                return Self.article("Fixtureboo", """
+                {{Bangboo Infobox|name=Fixtureboo|rarity=A}}
+                {{Skill Table}}
+                {{Bangboo System Optimization and Stats}}
+                """)
+            }
+            return .json("{}", status: 404)
+        }
+        let client = GearCodexClient(cacheDirectory: EnkaFixtures.temporaryDirectory(), session: server.session)
+        let entry = try #require(try await client.bangboo(named: "Bangboo Alias", allowCatalogFallback: false))
+        #expect(entry.activeSkill?.name == "Fixture Skill")
+        #expect(entry.stats?.hp == 1_234)
+    }
+
     @Test func bangboosUseTranscludedSkillsAndMaxLevelStats() async throws {
         let server = StubServer { request in
             switch request.query("text") {
@@ -162,6 +216,7 @@ struct CodexDepthTests {
                     "pages": [
                         ["title": "Airspace Patrolboo", "revisions": [["*": "{{Enemy Infobox|weakness=Fire; Wind}}"]]],
                         ["title": "Lahmu", "revisions": [["*": "{{Enemy Infobox|weakness=Ice; Electric|resistance=Physical}}"]]],
+                        ["title": "Faun", "revisions": [["*": "{{Enemy Infobox|weakness=Ether|resistance=Fire}}"]]],
                     ],
                 ]])
             }
@@ -184,6 +239,8 @@ struct CodexDepthTests {
                 * {{Icon|Objective Rank S}} - '''Get an S-rating in all rooms'''
                 ===Room 3===
                 {{Challenge Stage Table|node=Room 3|eLev=70|eWeak=Wind, Electric|eRes=Physical|tarS=Reach 25,000 points|w1=Miasmic - Thracian}}
+                ===Room 4===
+                {{Challenge Stage Table|node=Room 4|w1=Faun}}
                 """)
             case "Shiyu_Defense/Critical_Node/2026-12-11":
                 return Self.article("Shiyu Defense/Critical Node/2026-12-11", "{{Event Infobox|time_start=soon}}")
@@ -212,6 +269,8 @@ struct CodexDepthTests {
         #expect(cycle.stages[2].rooms.first?.number == 3)
         #expect(cycle.stages[2].rooms.first?.encounter.weaknesses == [.wind, .electric])
         #expect(cycle.stages[2].rooms.first?.targetSRankCondition?.text == "Reach 25,000 points")
+        #expect(cycle.stages[2].rooms.last?.encounter.weaknesses == [.ether])
+        #expect(cycle.stages[2].rooms.last?.encounter.resistances == [.fire])
         #expect(try await client.recentCycles().map(\.cycleId) == ["2026-11-27"])
 
         let offline = StubServer { _ in .failure(.notConnectedToInternet) }

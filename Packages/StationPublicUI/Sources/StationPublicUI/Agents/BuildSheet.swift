@@ -23,9 +23,10 @@ struct BuildSheet: View {
                     StationDrawerHeader(board.agent.name)
                 }
                 Picker("Section", selection: $tab) {
-                    Text("Overview & Grade").tag(BuildTab.overview)
-                    Text("6 Discs").tag(BuildTab.discs)
-                    Text("Stats & Skills").tag(BuildTab.stats)
+                    Text("Overview").tag(BuildTab.overview)
+                    Text("Discs").tag(BuildTab.discs)
+                    Text("Stats").tag(BuildTab.stats)
+                    Text("Kit").tag(BuildTab.kit)
                 }
                 .pickerStyle(.segmented)
                 .padding(.top, tab == .overview ? 6 : 0)
@@ -33,6 +34,7 @@ struct BuildSheet: View {
                 case .overview: BuildOverview(board: board, region: station.inputs.region)
                 case .discs: BuildDiscs(board: board, picked: $picked)
                 case .stats: BuildStats(board: board)
+                case .kit: AgentKitDetails(name: station.inputs.catalog.agent(agent)?.fullName ?? board.agent.name)
                 }
             }
             .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: tab)

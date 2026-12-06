@@ -41,7 +41,6 @@ public struct ShiyuCycleBrief: Hashable, Codable, Sendable {
     public let savedAt: Date?
 }
 
-// style: allow-unwired(GAR-6, expires: 2027-01-05)
 public struct ShiyuCycleClient: Sendable {
     private static let titlePrefix = "Shiyu Defense/Critical Node/"
     private let wiki: MediaWikiClient
@@ -129,7 +128,7 @@ public struct ShiyuCycleClient: Sendable {
 
     private func addingAffinities(to stages: [ShiyuFrontierStage]) async -> [ShiyuFrontierStage] {
         let names = Set(stages.flatMap { stage in
-            [stage.firstHalf, stage.secondHalf].compactMap { $0 }.filter {
+            ([stage.firstHalf, stage.secondHalf].compactMap { $0 } + stage.rooms.map(\.encounter)).filter {
                 $0.weaknesses.isEmpty || $0.resistances.isEmpty
             }.flatMap(\.enemyNames)
         }).sorted()
@@ -141,6 +140,10 @@ public struct ShiyuCycleClient: Sendable {
             var stage = stage
             stage.firstHalf = stage.firstHalf.map { Self.addAffinities(to: $0, from: enemies) }
             stage.secondHalf = stage.secondHalf.map { Self.addAffinities(to: $0, from: enemies) }
+            stage.rooms = stage.rooms.map { room in
+                .init(number: room.number, encounter: Self.addAffinities(to: room.encounter, from: enemies),
+                      targetSRankCondition: room.targetSRankCondition)
+            }
             return stage
         }
     }

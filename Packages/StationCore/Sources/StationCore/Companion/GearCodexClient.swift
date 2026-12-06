@@ -82,7 +82,7 @@ public actor GearCodexClient {
         return try await bangboo(named: entry.name)
     }
 
-    public func bangboo(named name: String) async throws -> BangbooCodexEntry? {
+    public func bangboo(named name: String, allowCatalogFallback: Bool = true) async throws -> BangbooCodexEntry? {
         let known = catalog.bangboos.first { Self.namesMatch($0.name, name) }
         let title = Self.wikiTitle(known?.name ?? name)
         guard !title.isEmpty else { return nil }
@@ -98,6 +98,7 @@ public actor GearCodexClient {
             return entry
         } catch {
             try Task.checkCancellation()
+            guard allowCatalogFallback else { throw error }
             return known.map {
                 BangbooCodexEntry(id: $0.id, name: $0.name, rarity: $0.rarity,
                                  iconURL: $0.portrait.flatMap(CompanionURL.https), activeSkill: nil,
@@ -120,12 +121,13 @@ public actor GearCodexClient {
         if let expected = known?.id, let wikiID, expected != wikiID { throw CatalogError.malformed }
 
         var skills: [WikiSkillTable] = []
-        if let table = WikiTemplateParser.templates(in: page.markup, named: "Skill Table/Bangboo").first {
-            skills = try await WikiSkillTable.skills(in: wiki.expand(table))
+        if let table = WikiTemplateParser.templates(in: page.markup, named: "Skill Table/Bangboo").first
+            ?? WikiTemplateParser.templates(in: page.markup, named: "Skill Table").first {
+            skills = try await WikiSkillTable.skills(in: wiki.expand(table, defaultSubject: page.title))
         }
         var stats: BangbooBaseStats?
         if let table = WikiTemplateParser.templates(in: page.markup, named: "Bangboo System Optimization and Stats").first {
-            stats = try await BangbooBaseStats(expanded: wiki.expand(table))
+            stats = try await BangbooBaseStats(expanded: wiki.expand(table, defaultSubject: page.title))
         }
         let active = skills.first { $0.type == "Active Skill" }.map { BangbooSkill($0) }
         let additional = skills.first { $0.type == "Additional Ability" }.map { BangbooSkill($0, hasRequirement: true) }

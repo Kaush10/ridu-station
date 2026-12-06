@@ -40,7 +40,6 @@ public struct AgentKitCodexEntry: Hashable, Codable, Sendable {
     public internal(set) var savedAt: Date?
 }
 
-// style: allow-unwired(GAR-6, expires: 2027-01-05)
 public struct AgentKitClient: Sendable {
     private let wiki: MediaWikiClient
     private let catalog: PublicCatalog
@@ -84,7 +83,7 @@ public struct AgentKitClient: Sendable {
 
         var tableSkills: [WikiSkillTable] = []
         if let table = WikiTemplateParser.templates(in: article.markup, named: "Skill Table").first {
-            tableSkills = try await WikiSkillTable.skills(in: wiki.expand(table))
+            tableSkills = try await WikiSkillTable.skills(in: wiki.expand(table, defaultSubject: article.title))
         }
         var skills: [AgentSkillCategory: AgentSkillSummary] = [:]
         for category in AgentSkillCategory.allCases {

@@ -17,9 +17,9 @@ struct EndgameBody: View {
                 EndgameAssaultSection(panel: board.assault, now: board.now, format: format, isLinked: board.isLinked,
                                       hasSelectableBuffs: hasSelectableBuffs, present: present,
                                       presentCodex: presentCodex, openAfterglow: openAfterglow)
-                EndgameShiyuSection(panel: board.shiyu, now: board.now, format: format, isLinked: board.isLinked)
+                shiyuSection
             } else {
-                EndgameShiyuSection(panel: board.shiyu, now: board.now, format: format, isLinked: board.isLinked)
+                shiyuSection
                 EndgameAssaultSection(panel: board.assault, now: board.now, format: format, isLinked: board.isLinked,
                                       hasSelectableBuffs: hasSelectableBuffs, present: present,
                                       presentCodex: presentCodex, openAfterglow: openAfterglow)
@@ -41,6 +41,12 @@ struct EndgameBody: View {
         }
         .padding(EdgeInsets(top: 22, leading: PublicMetric.gutter, bottom: 40, trailing: PublicMetric.gutter))
     }
+
+    private var shiyuSection: some View {
+        EndgameShiyuSection(panel: board.shiyu, now: board.now, format: format, isLinked: board.isLinked) {
+            presentCodex(.shiyuFrontiers())
+        }
+    }
 }
 
 private struct EndgameShiyuSection: View {
@@ -48,6 +54,7 @@ private struct EndgameShiyuSection: View {
     let now: Date
     let format: EndgameFormat
     let isLinked: Bool
+    let openFrontiers: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -63,6 +70,7 @@ private struct EndgameShiyuSection: View {
             case .resets(_, let closes): EndgameShiyuResets(closes: closes, now: now, format: format)
             case .unknown: EndgameNotRead(isLinked: isLinked)
             }
+            ShiyuFrontierLink(open: openFrontiers)
         }
     }
 }

@@ -88,6 +88,10 @@ struct CodexPresentedSheet: View {
             DriveDiscInspectSheet(discID: id, discName: name, root: root)
         case .bangboo(let name):
             CodexBangbooSheet(name: name)
+        case .agentKit(let name):
+            CodexAgentKitSheet(name: name)
+        case .shiyuFrontiers(let cycleID):
+            ShiyuFrontierSheet(cycleID: cycleID)
         case .stageBuffs(let cycleId):
             StageBuffsSheet(cycleId: cycleId)
         }
@@ -101,27 +105,35 @@ private struct CodexInstrument: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                metric("Bosses", board.bosses.count, active: category == .bosses) { category = .bosses }
-                metric("W-Engines", board.wEngines.count, active: category == .wEngines) { category = .wEngines }
+                metric(.bosses, board.bosses.count)
+                metric(.wEngines, board.wEngines.count)
             }
             HStack(spacing: 8) {
-                metric("Drive Discs", board.driveDiscs.count, active: category == .driveDiscs) { category = .driveDiscs }
-                metric("Bangboos", board.bangboos.count, active: category == .bangboos) { category = .bangboos }
+                metric(.driveDiscs, board.driveDiscs.count)
+                metric(.bangboos, board.bangboos.count)
+                metric(.agents, board.agents.count)
             }
         }
         .padding(EdgeInsets(top: 16, leading: PublicMetric.gutter, bottom: 6, trailing: PublicMetric.gutter))
     }
 
-    private func metric(_ label: String, _ count: Int, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func metric(_ item: CodexCategory, _ count: Int) -> some View {
+        let active = category == item
+        // style: allow-top-drawer-nav: select a Codex category
+        return Button {
+            category = item
+        } label: {
             VStack(alignment: .leading, spacing: 3) {
-                Text(label.uppercased())
+                Text(item.title.uppercased())
                     .publicText(CodexStyle.kicker, color: active ? PublicColor.onLit : PublicColor.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 PublicFigure("\(count)", style: CodexStyle.statFigure,
                              color: active ? PublicColor.onLit : PublicColor.text)
             }
-            .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: PublicMetric.tap, alignment: .leading)
             .background {
                 if active {
                     PublicSurface.litKey(shape: .rounded(PublicRadius.instrument)).equatable()
@@ -129,8 +141,10 @@ private struct CodexInstrument: View {
                     PublicSurface.well(radius: PublicRadius.instrument).equatable()
                 }
             }
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
@@ -143,6 +157,9 @@ private struct CodexBody: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             categoryPills
+            if category == .bosses {
+                ShiyuFrontierLink { open(.shiyuFrontiers()) }
+            }
             searchBar
             filtersBar
             contentList
@@ -202,6 +219,7 @@ private struct CodexBody: View {
         case .wEngines: "Search W-Engines or agents"
         case .driveDiscs: "Search Drive Discs or Area Patrol stages"
         case .bangboos: "Search Bangboos or factions"
+        case .agents: "Search agents or factions"
         }
     }
 
@@ -223,7 +241,7 @@ private struct CodexBody: View {
                     .padding(.horizontal, -PublicMetric.gutter)
                 }
                 if category == .bosses || category == .wEngines {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 16) {
                         specialtyMenu
                         if category == .wEngines {
                             rarityMenu
@@ -287,46 +305,31 @@ private struct CodexBody: View {
                 }
             }
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "line.3.horizontal.decrease")
-                    .publicText(CodexStyle.chip, color: query.specialty != nil ? PublicColor.onLit : PublicColor.detail)
-                Text(query.specialty.map { "Specialty: \($0.rawValue)" } ?? "Specialty: All")
-                    .publicText(CodexStyle.chip, color: query.specialty != nil ? PublicColor.onLit : PublicColor.text)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 32)
-            .background {
-                if query.specialty != nil {
-                    PublicSurface.litKey().equatable()
-                } else {
-                    PublicSurface.metalKey().equatable()
-                }
-            }
+            CodexMenuLabel(title: query.specialty?.rawValue ?? "All specialties")
         }
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
     }
 
     private var rarityMenu: some View {
         Menu {
             Button("All Ranks") { query.rarity = nil }
             ForEach([Rarity.s, .a, .b], id: \.self) { rarity in
-                Button("\(rarity.rawValue)-Rank") { query.rarity = rarity }
-            }
-        } label: {
-            HStack(spacing: 5) {
-                Text(query.rarity.map { "\($0.rawValue)-Rank" } ?? "Rank: All")
-                    .publicText(CodexStyle.chip, color: query.rarity != nil ? PublicColor.onLit : PublicColor.text)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 32)
-            .background {
-                if query.rarity != nil {
-                    PublicSurface.litKey().equatable()
-                } else {
-                    PublicSurface.metalKey().equatable()
+                Button {
+                    query.rarity = rarity
+                } label: {
+                    if query.rarity == rarity {
+                        Label("\(rarity.rawValue)-Rank", systemImage: "checkmark")
+                    } else {
+                        Text("\(rarity.rawValue)-Rank")
+                    }
                 }
             }
+        } label: {
+            CodexMenuLabel(title: query.rarity.map { "\($0.rawValue)-Rank" } ?? "All ranks")
         }
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
     }
 
     @ViewBuilder private var contentList: some View {
@@ -383,6 +386,17 @@ private struct CodexBody: View {
                     }
                 }
             }
+        case .agents:
+            let rows = board.filteredAgents(query)
+            if rows.isEmpty {
+                emptyState("No matching agents")
+            } else {
+                LazyVStack(spacing: 10) {
+                    ForEach(rows) { agent in
+                        CodexAgentRow(agent: agent) { open(.agentKit(name: agent.referenceName)) }
+                    }
+                }
+            }
         }
     }
 
@@ -394,6 +408,31 @@ private struct CodexBody: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .publicSurface(.slab())
+    }
+}
+
+private struct CodexAgentRow: View {
+    let agent: CodexBoard.AgentRow
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 12) {
+                AgentsPortrait(name: agent.name, art: agent.art, attribute: agent.attribute,
+                               radius: PublicRadius.drawerTile, depth: .strip)
+                    .frame(width: 44, height: 44)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(agent.name).publicText(CodexStyle.cardTitle)
+                    Text("\(agent.attribute.rawValue) · \(agent.specialty.rawValue)").publicText(CodexStyle.detail)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").publicText(CodexStyle.detail)
+            }
+            .padding(12)
+            .contentShape(.rect)
+            .publicSurface(.slab())
+        }
+        .buttonStyle(.plain)
     }
 }
 
