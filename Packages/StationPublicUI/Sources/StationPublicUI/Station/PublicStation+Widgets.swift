@@ -22,7 +22,7 @@ extension PublicStation {
         do {
             try await store.setWidgetFacts(widgetFacts)
         } catch {
-            writeError = error
+            StationDiagnostics.store.error("Could not publish updated widget facts")
         }
         let written = await store.widget
         if written != widgetSnapshot { widgetSnapshot = written }

@@ -256,33 +256,43 @@ struct AccountAboutSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            AccountSection(title: "About")
+            AccountSection(title: "About & legal")
             AccountList {
-                Link(destination: compliance.sourceURL) {
-                    AccountRow(title: compliance.licenseTitle, detail: compliance.licenseDetail) {
-                        Image(systemName: "arrow.up.right")
-                            .fixedPublicFont(.symbol(13, .semibold))
-                            .foregroundStyle(PublicColor.faint)
-                            .accessibilityHidden(true)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                Link(destination: compliance.privacyURL) {
-                    AccountRow(title: compliance.privacyTitle, detail: compliance.privacyDetail) {
-                        Image(systemName: "arrow.up.right")
-                            .fixedPublicFont(.symbol(13, .semibold))
-                            .foregroundStyle(PublicColor.faint)
-                            .accessibilityHidden(true)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                link(compliance.licenseTitle, detail: compliance.licenseDetail, to: compliance.sourceURL)
+                link(compliance.privacyTitle, detail: compliance.privacyDetail, to: compliance.privacyURL)
+                link("Third-party credits", detail: "Includes Zenless Zone Zero Wiki text under CC BY-SA 3.0",
+                     to: compliance.noticesURL)
             }
             Text(compliance.disclaimer)
                 .publicText(PublicTextStyle(12, color: PublicColor.muted))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(EdgeInsets(top: 10, leading: 4, bottom: 0, trailing: 4))
+        }
+    }
+
+    private func link(_ title: String, detail: String, to url: URL) -> some View {
+        Link(destination: url) {
+            AccountRow(title: title, detail: detail) {
+                Image(systemName: "arrow.up.right")
+                    .fixedPublicFont(.symbol(13, .semibold))
+                    .foregroundStyle(PublicColor.faint)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct AccountArchiveWarnings: View {
+    @Environment(PublicStation.self) private var station
+
+    var body: some View {
+        if station.inputs.quarantinedArchive != nil {
+            AccountRow(title: "Unreadable archive set aside", detail: "Import a JSON backup to restore your data.", lamp: .amber)
+        }
+        if station.writeError != nil {
+            AccountRow(title: "Storage error", detail: "Ridu Station couldn't open or save the archive.", lamp: .red)
         }
     }
 }

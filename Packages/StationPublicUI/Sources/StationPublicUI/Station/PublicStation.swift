@@ -23,16 +23,20 @@ public final class PublicStation {
     public internal(set) var signIn = PublicSignIn.idle
     public internal(set) var uidLookup = PublicUIDLookup.editing
     public internal(set) var backupImport = PublicBackupImport.idle
+    public internal(set) var backupExportIssue: PublicBackupExportIssue?
 
     @ObservationIgnored let services: PublicServices
-    @ObservationIgnored let store: StationPublicStore?
+    @ObservationIgnored private(set) var store: StationPublicStore?
+    @ObservationIgnored private var opening: Task<Result<StationPublicStore, StationPublicStoreError>, Never>?
     @ObservationIgnored private let catalogStore: PublicCatalogStore
     @ObservationIgnored private var jar: HoYoLABCookieJar?
     @ObservationIgnored private var started = false
     @ObservationIgnored private var refreshedAt: Date?
+    @ObservationIgnored private var lastHoYoLABReadAt: Date?
     @ObservationIgnored var accountRevision = UUID()
     @ObservationIgnored private var hoYoLABRefresh: Task<Void, Never>?
     @ObservationIgnored private var activityBackfill: Task<Void, Never>?
+    @ObservationIgnored var backupReadRevision = UUID()
     @ObservationIgnored private var feedRevision = UUID()
     @ObservationIgnored var regionRevision = UUID()
     @ObservationIgnored var assaultBriefsTask: Task<Void, Never>?
@@ -47,11 +51,10 @@ public final class PublicStation {
 
     public init(services: PublicServices) {
         self.services = services
-        do {
-            store = try StationPublicStore(folder: services.storeFolder, migratingFrom: services.legacyFolders, now: services.now)
-        } catch {
-            store = nil
-            writeError = error
+        opening = Task.detached(priority: .utility) {
+            Result { () throws(StationPublicStoreError) in
+                try StationPublicStore(folder: services.storeFolder, migratingFrom: services.legacyFolders, now: services.now)
+            }
         }
         catalogStore = PublicCatalogStore(now: services.now)
         inputs = PublicInputs(now: services.now(), gate: services.loadGate(), isReading: true,
@@ -84,9 +87,7 @@ public final class PublicStation {
         guard !started else { return }
         started = true
         refreshedAt = services.now()
-        let archive = await store?.archive ?? PublicArchive()
-        inputs.archive = archive
-        resolveAccount(archive.profiles.selected)
+        await openArchiveIfNeeded()
         startClock()
         startAccount()
         publishWidgetFactsWhenTheyChange()
@@ -98,7 +99,56 @@ public final class PublicStation {
         _ = await (feeds, reads)
     }
 
+    func openArchiveIfNeeded() async {
+        guard let opening else { return }
+        let result = await opening.value
+        let archive: PublicArchive
+        switch result {
+        case .success(let opened):
+            archive = await opened.archive
+            guard self.opening != nil else { return }
+            store = opened
+            if case .setAsideCorruptFile(let url) = opened.opening {
+                inputs.quarantinedArchive = url
+            }
+        case .failure(let error):
+            guard self.opening != nil else { return }
+            archive = PublicArchive()
+            writeError = error
+            StationDiagnostics.store.error("Could not open the archive")
+        }
+        self.opening = nil
+        inputs.archive = archive
+        resolveAccount(archive.profiles.selected)
+    }
+
+    public var nextBackgroundRefresh: Date? {
+        get async {
+            await openArchiveIfNeeded()
+            guard store != nil, inputs.account.isLinked else { return nil }
+            let earliest = services.now().addingTimeInterval(30 * 60)
+            switch inputs.gate {
+            case .open: return earliest
+            case .retryLater(_, let date): return max(date, earliest)
+            case .paused: return nil
+            }
+        }
+    }
+
+    public func backgroundRefresh() async {
+        await openArchiveIfNeeded()
+        let now = services.now()
+        guard !Task.isCancelled, store != nil, inputs.account.isLinked, hoYoLABRefresh == nil,
+              inputs.gate.allowsBackgroundRead(at: now),
+              lastHoYoLABReadAt.map({ now.timeIntervalSince($0) >= Self.resumeAfter }) ?? true else { return }
+        tick()
+        StationDiagnostics.background.debug("Refreshing the linked account")
+        await refreshHoYoLAB(inBackground: true)
+        if !Task.isCancelled { await publishWidgetFacts() }
+    }
+
     public func refresh() async {
+        await openArchiveIfNeeded()
         tick()
         refreshedAt = services.now()
         async let feeds: Void = refreshFeeds()
@@ -115,6 +165,7 @@ public final class PublicStation {
 
     /// The player asked to read again after a pause (verify, sign in again, private chronicle).
     public func retryReads() async {
+        await openArchiveIfNeeded()
         setGate(inputs.gate.on(.youRetried))
         await refreshHoYoLAB()
     }
@@ -129,7 +180,7 @@ public final class PublicStation {
     }
 
     public func signCheckIn() async {
-        guard let client, checkInAction != .signing else { return }
+        guard let client, checkInAction != .signing, inputs.gate.allowsBackgroundRead(at: services.now()) else { return }
         let revision = accountRevision
         checkInAction = .signing
         defer {
@@ -144,19 +195,33 @@ public final class PublicStation {
         } catch {
             guard !Task.isCancelled, accountRevision == revision else { return }
             checkInAction = .failed(error)
+            switch error {
+            case .captchaRequired, .sessionExpired:
+                setGate(inputs.gate.on(.readFailed(error, at: services.now())))
+            default:
+                break
+            }
         }
     }
 
     public func redeem(_ code: CodeRedemption.Code) async {
-        guard let client, let role = inputs.account.role else { return }
+        guard !Task.isCancelled, let client,
+              case .hoyolab(let role, let account) = inputs.account else { return }
+        let revision = accountRevision
         let state = inputs.redemption(of: code)
         guard state.canSend else { return }
-        inputs.redemptions[code] = state.on(.youTapRedeem)
+        let pending = state.on(.youTapRedeem)
+        inputs.redemptions[code] = pending
         let answer = await client.redeem(code, for: role)
-        inputs.redemptions[code] = inputs.redemption(of: code).on(.serverAnswered(answer))
+        if accountRevision == revision {
+            inputs.redemptions[code] = pending.on(.serverAnswered(answer))
+            if case .rateLimited(let until) = answer { tick(at: until) }
+        }
         let at = services.now()
-        await write { $0.claims.logRedemption(of: code, answer: answer, at: at, for: role.uid) }
-        if case .rateLimited(let until) = answer { tick(at: until) }
+        await write { archive in
+            guard archive.profiles[role.uid]?.linkedAccount == account else { return }
+            archive.claims.logRedemption(of: code, answer: answer, at: at, for: role.uid)
+        }
     }
 
     public func setClaimed(_ claimed: Bool, eventID: String) async {
@@ -212,7 +277,13 @@ public final class PublicStation {
         }
         let previousRegion = inputs.region
         jar = profile?.linkedAccount.flatMap { sessions[$0] }
-        inputs.account = PublicAccount(profile: profile, hasCookies: jar != nil)
+        let account = PublicAccount(profile: profile, hasCookies: jar != nil)
+        if inputs.account != account {
+            inputs.redemptions.removeAll()
+        } else {
+            inputs.redemptions = inputs.redemptions.filter { $0.value.phase != .redeeming }
+        }
+        inputs.account = account
         if inputs.region != previousRegion {
             regionRevision = UUID()
             assaultBriefsTask?.cancel()
@@ -221,9 +292,6 @@ public final class PublicStation {
             inputs.companion.recentAssaultBriefs = []
             inputs.companion.currentAssaultBrief = nil
             inputs.banners = nil
-        }
-        inputs.redemptions = inputs.redemptions.mapValues {
-            $0.on(inputs.account.isLinked ? .accountLinked : .accountUnlinked)
         }
     }
 
@@ -265,7 +333,7 @@ public final class PublicStation {
         } catch {}
     }
 
-    private func refreshHoYoLAB() async {
+    private func refreshHoYoLAB(inBackground: Bool = false) async {
         if let hoYoLABRefresh {
             await hoYoLABRefresh.value
             return
@@ -273,19 +341,24 @@ public final class PublicStation {
         guard !Task.isCancelled, let client, let role = inputs.account.role else { return }
         let revision = accountRevision
         inputs.isReading = true
+        if inputs.gate.allowsBackgroundRead(at: services.now()) { lastHoYoLABReadAt = services.now() }
         let task = Task { [weak self] in
             guard let self else { return }
-            await readHoYoLAB(client, for: role)
+            await readHoYoLAB(client, for: role, includeHistory: !inBackground)
             if accountRevision == revision {
                 hoYoLABRefresh = nil
                 inputs.isReading = false
             }
         }
         hoYoLABRefresh = task
-        await task.value
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
-    private func readHoYoLAB(_ client: HoYoLABPublicClient, for role: GameRole) async {
+    private func readHoYoLAB(_ client: HoYoLABPublicClient, for role: GameRole, includeHistory: Bool) async {
         let previous = inputs.today
         let refresh = await client.refresh(role, gate: inputs.gate)
         guard !Task.isCancelled else { return }
@@ -294,6 +367,7 @@ public final class PublicStation {
         let readAt = services.now()
         let reads = refresh.reads
         await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
+            guard !Task.isCancelled else { return }
             for read in reads {
                 switch read {
                 case .today(let snapshot):
@@ -322,7 +396,7 @@ public final class PublicStation {
                 setGate(inputs.gate.on(.readFailed(error, at: services.now())))
             }
         }
-        guard !Task.isCancelled, refresh.today != nil, inputs.gate == .open else { return }
+        guard includeHistory, !Task.isCancelled, refresh.today != nil, inputs.gate == .open else { return }
         startActivityBackfill(client, for: role)
     }
 
@@ -366,12 +440,15 @@ public final class PublicStation {
 
     @discardableResult
     func write(_ change: @escaping @Sendable (inout PublicArchive) throws(PublicArchiveError) -> Void) async -> Bool {
+        await openArchiveIfNeeded()
         guard let store else { return false }
         do {
             try await store.update(change)
             inputs.archive = await store.archive
+            writeError = nil
             return true
         } catch {
+            StationDiagnostics.store.error("Could not save the archive")
             writeError = error
             return false
         }

@@ -1,21 +1,10 @@
+#if DEBUG
 import Foundation
 import StationCore
 import Testing
 @testable import StationPublicUI
 
 struct CeremonyLabTests {
-    @Test func debugAndSandboxCanOpenTheLab() throws {
-        let sandbox = try #require(URL(string: "file:///app/StoreKit/sandboxReceipt"))
-        let production = try #require(URL(string: "file:///app/StoreKit/receipt"))
-        let lookalike = try #require(URL(string: "file:///app/StoreKit/sandboxReceipt.bak"))
-
-        #expect(CeremonyLabAvailability.allows(debug: true, receiptURL: nil))
-        #expect(CeremonyLabAvailability.allows(debug: false, receiptURL: sandbox))
-        #expect(!CeremonyLabAvailability.allows(debug: false, receiptURL: production))
-        #expect(!CeremonyLabAvailability.allows(debug: false, receiptURL: lookalike))
-        #expect(!CeremonyLabAvailability.allows(debug: false, receiptURL: nil))
-    }
-
     @Test(arguments: zip([false, true], [200, 100]))
     func redemptionReplayReachesAfterglowWithOnlyAcceptedRewards(alreadyUsed: Bool, total: Int) async throws {
         let queue = EventsRedeemQueue(spacing: .milliseconds(5), sealPause: .zero, stepPause: .zero, payoffPause: .zero)
@@ -54,3 +43,4 @@ struct CeremonyLabTests {
         #expect(signed.summary == "4 of 4 signed in December")
     }
 }
+#endif

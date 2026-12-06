@@ -5,6 +5,44 @@ import Testing
 @testable import StationPublicUI
 
 struct StationReliabilityTests {
+    @Test func aColdBackgroundRefreshPublishesCheckInToTheWidget() async throws {
+        let scene = PublicFixtureScene.account
+        let services = try PublicFixture.services(for: scene)
+        let station = PublicStation(services: services)
+
+        await station.backgroundRefresh()
+
+        let snapshot = try #require(PublicWidgetSnapshot.read(from: services.storeFolder))
+        let profile = try #require(snapshot.selected)
+        #expect(snapshot.readStatus(of: profile) == .live(readAt: services.now()))
+        #expect(profile.battery?.current == 182)
+        #expect(snapshot.checkIn?.uid == fixtureRole.uid)
+        #expect(await station.nextBackgroundRefresh == station.now().addingTimeInterval(30 * 60))
+    }
+
+    @Test func backgroundRefreshHonorsAPersistedPauseAndRetryDate() async throws {
+        let base = try PublicFixture.services(for: .account)
+        let expectedRetry = base.now().addingTimeInterval(3_600)
+        let gate = Mutex(HoYoLABReadGate.paused(.sessionExpired(retcode: -100), since: base.now()))
+        let requested = Mutex(false)
+        let session = PublicFixtureProtocol.session { _ in
+            requested.withLock { $0 = true }
+            return .failure(.notConnectedToInternet)
+        }
+        defer { session.invalidateAndCancel() }
+        let services = replacingSession(in: base, with: session, loadGate: { gate.withLock { $0 } })
+        let paused = PublicStation(services: services)
+        await paused.backgroundRefresh()
+        #expect(paused.inputs.uid == fixtureRole.uid)
+        #expect(await paused.nextBackgroundRefresh == nil)
+
+        gate.withLock { $0 = .retryLater(.rateLimited, at: expectedRetry) }
+        let delayed = PublicStation(services: services)
+        await delayed.backgroundRefresh()
+        #expect(await delayed.nextBackgroundRefresh == expectedRetry)
+        #expect(!requested.withLock { $0 })
+    }
+
     @Test func signOutClearsPendingAlertsAndPublishesAnEstimate() async throws {
         let station = try await openScene(.account)
         let notifier = try #require(station.services.notifier as? FixtureNotifier)
@@ -327,6 +365,60 @@ struct StationReliabilityTests {
         #expect(station.widgetFacts.checkIn == nil)
     }
 
+    @Test(arguments: [1034, 10035, -100])
+    func checkInPausesForAccountRecovery(retcode: Int) async throws {
+        let scene = PublicFixtureScene.account
+        let base = try PublicFixture.services(for: scene)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let session = PublicFixtureProtocol.session { request in
+            if request.url?.path().hasSuffix("/zzz/os/sign") == true {
+                return .data(Data("{\"retcode\":\(retcode)}".utf8))
+            }
+            return fixture(request)
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        await station.start()
+
+        await station.signCheckIn()
+
+        let expired = retcode == -100
+        let failure: HoYoLABError = expired ? .sessionExpired(retcode: retcode) : .captchaRequired(retcode: retcode)
+        #expect(station.checkInAction == .failed(failure))
+        #expect(station.inputs.gate == .paused(failure, since: base.now()))
+        #expect(AccountBoard(station.inputs).hoyolab?.action == (expired ? .signIn : .verify))
+    }
+
+    @Test func anInFlightRedemptionClearsWhenTheProxyChanges() async throws {
+        let scene = PublicFixtureScene.account
+        let base = try PublicFixture.services(for: scene)
+        let started = Mutex(false)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let session = PublicFixtureProtocol.session { request in
+            if request.url?.path().hasSuffix("/webExchangeCdkeyHyl") == true {
+                started.withLock { $0 = true }
+                return .hold
+            }
+            return fixture(request)
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        await station.start()
+        let code = try #require(CodeRedemption.Code(rawValue: "FINALITY34"))
+        let sending = Task { await station.redeem(code) }
+        defer { sending.cancel() }
+        try await until { started.withLock { $0 } }
+        #expect(station.inputs.redemption(of: code).phase == .redeeming)
+
+        let nextUID = try #require(GameUID(rawValue: "1300002186"))
+        await station.selectProfile(nextUID)
+        sending.cancel()
+        await sending.value
+
+        #expect(station.inputs.uid == nextUID)
+        #expect(station.inputs.redemption(of: code).phase == .unlinkedCopyOnly)
+    }
+
     @Test func aCancelledBuildReadCannotChangeTheNextProxysReadGate() async throws {
         let scene = PublicFixtureScene.account
         let base = try PublicFixture.services(for: scene)
@@ -586,10 +678,11 @@ struct StationReliabilityTests {
         #expect(station.inputs.gate == .retryLater(.rateLimited, at: america(12, 4, 9, 56)))
     }
 
-    private func replacingSession(in base: PublicServices, with session: URLSession) -> PublicServices {
+    private func replacingSession(in base: PublicServices, with session: URLSession,
+                                  loadGate: (@Sendable () -> HoYoLABReadGate)? = nil) -> PublicServices {
         PublicServices(storeFolder: base.storeFolder, vault: base.vault, session: session, now: base.now,
                        eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI, catalogURL: nil,
-                       fallbackRegion: base.fallbackRegion, loadGate: base.loadGate, saveGate: base.saveGate,
+                       fallbackRegion: base.fallbackRegion, loadGate: loadGate ?? base.loadGate, saveGate: base.saveGate,
                        remoteArt: false, notifier: base.notifier, loadNotify: base.loadNotify, saveNotify: base.saveNotify,
                        webPages: base.webPages, cloudKit: .noEntitlement)
     }

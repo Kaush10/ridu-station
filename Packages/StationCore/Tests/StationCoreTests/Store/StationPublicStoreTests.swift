@@ -97,6 +97,24 @@ struct StationPublicStoreTests {
                                    "widget-snapshot.json"])
     }
 
+    @Test func aWidgetWriteFailureDoesNotRejectACommittedArchive() async throws {
+        let folder = TemporaryFolder()
+        let store = try StationPublicStore(folder: folder.url, now: now)
+        let widgetFile = folder.file("widget-snapshot.json")
+        try FileManager.default.removeItem(at: widgetFile)
+        try FileManager.default.createDirectory(at: widgetFile, withIntermediateDirectories: false)
+
+        let role = GameRole(uid: GameUID(rawValue: "1000000042")!, region: .america, nickname: "Proxy", level: 40)
+        try await store.update { (archive: inout PublicArchive) throws(PublicArchiveError) in
+            archive.profiles.upsert(role, linkedAccount: nil)
+            try archive.profiles.select(role.uid)
+        }
+
+        let reopened = try StationPublicStore(folder: folder.url, now: now)
+        #expect(await reopened.archive.profiles.selected?.role == role)
+        #expect(PublicWidgetSnapshot.read(from: folder.url) == nil)
+    }
+
     @Test func theWidgetFileFollowsTodayActivityAndEndgameButNotPulls() async throws {
         let folder = TemporaryFolder()
         let store = try StationPublicStore(folder: folder.url, now: now)

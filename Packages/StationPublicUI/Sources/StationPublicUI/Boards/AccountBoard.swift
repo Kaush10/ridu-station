@@ -85,6 +85,7 @@ public struct AccountBoard: Hashable, Sendable {
         public let privacyTitle: String
         public let privacyDetail: String
         public let privacyURL: URL
+        public let noticesURL: URL
 
         public static let riduStation = Compliance(
             disclaimer: "Ridu Station is an unofficial fan-made companion for Zenless Zone Zero. Not affiliated with, "
@@ -94,7 +95,8 @@ public struct AccountBoard: Hashable, Sendable {
             sourceURL: URL(string: "https://github.com/Kaush10/ridu-station")!,
             privacyTitle: "Privacy",
             privacyDetail: "No analytics or tracking. HoYoLAB sessions stay in your device Keychain and are never exported in backups.",
-            privacyURL: URL(string: "https://github.com/Kaush10/ridu-station/blob/main/README.md")!
+            privacyURL: URL(string: "https://github.com/Kaush10/ridu-station/blob/main/PRIVACY.md")!,
+            noticesURL: URL(string: "https://github.com/Kaush10/ridu-station/blob/main/THIRD_PARTY_NOTICES.md")!
         )
     }
 
@@ -223,7 +225,7 @@ public struct AccountBoard: Hashable, Sendable {
         case .paused(.chroniclePrivate, _):
             return source(.amber, "Battle Chronicle private" + read, .retry)
         case .paused:
-            return source(.amber, "Check needed" + read, .verify, enabled: !inputs.isOffline)
+            return source(.amber, "Verify in HoYoLAB" + read, .verify, enabled: !inputs.isOffline)
         case .retryLater(.offline, _):
             return source(.red, "Offline" + read, .refreshHoYoLAB)
         case .retryLater(.maintenance, let at):

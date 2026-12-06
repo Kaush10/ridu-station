@@ -137,7 +137,9 @@ enum AccountSignInStatus: Hashable {
                 self = .failed(title: "HoYoLAB didn't list your Proxies",
                                detail: error == .offline ? "You're offline." : "Try again in a moment.")
             case .keychain:
-                self = .failed(title: "Couldn't save the session", detail: "Nothing was kept. Try again.")
+                self = .failed(title: "Couldn't save the session", detail: "Try signing in again.")
+            case .archive:
+                self = .failed(title: "Couldn't save the Proxy", detail: "Try signing in again.")
             }
         case .idle, .loading, .waiting, .notSignedIn, .signedIn:
             return nil

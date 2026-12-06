@@ -44,6 +44,7 @@ struct AccountContent: View {
         AccountSection(title: "On this phone & iCloud Drive")
         AccountList {
             AccountArchiveFacts(archive: board.archive)
+            AccountArchiveWarnings()
             Button {
                 backupTouches += 1
                 open = .backup

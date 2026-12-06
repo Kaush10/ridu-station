@@ -104,6 +104,7 @@ struct AccountColdStart: View {
     @ViewBuilder private var backup: some View {
         AccountSection(title: "Backup & restore")
         AccountList {
+            AccountArchiveWarnings()
             Button { open = .backup } label: {
                 AccountRow(title: "JSON backup", detail: board.backup.detail, lamp: board.backup.lamp) {
                     AccountChevron()
