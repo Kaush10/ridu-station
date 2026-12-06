@@ -1,3 +1,4 @@
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -10,14 +11,17 @@ PUBLIC_UI = "Packages/StationPublicUI/Sources/StationPublicUI/"
 DESIGN_KIT = "Packages/StationDesignKit/Sources/StationDesignKit/"
 
 
-class CheckStyleDrawerLawsTests(unittest.TestCase):
+class CheckStyleTests(unittest.TestCase):
     def run_check(self, files):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for relative, content in files.items():
                 path = root / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(content)
+                if isinstance(content, bytes):
+                    path.write_bytes(content)
+                else:
+                    path.write_text(content)
             return subprocess.run(
                 [sys.executable, str(SCRIPT), "--root", str(root)],
                 capture_output=True,
@@ -168,6 +172,169 @@ struct AccountSignInSheet {
 """,
         })
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_plists_require_a_true_boolean_in_every_app(self):
+        key = "CADisableMinimumFrameDurationOnPhone"
+        for plist in ({}, {key: False}, {key: 1}, {key: "true"}, []):
+            with self.subTest(plist=plist):
+                result = self.run_check({
+                    "Apps/Allowed/Info.plist": plistlib.dumps({key: True}, fmt=plistlib.FMT_BINARY),
+                    "Apps/Rejected/Info.plist": plistlib.dumps(plist),
+                })
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("Apps/Rejected/Info.plist: promotion-120hz-plist", result.stderr)
+                self.assertNotIn("Apps/Allowed/Info.plist", result.stderr)
+
+        result = self.run_check({
+            "Apps/First/Info.plist": plistlib.dumps({key: True}),
+            "Apps/Second/Info.plist": plistlib.dumps({key: True}, fmt=plistlib.FMT_BINARY),
+            "Extensions/Widget/Info.plist": plistlib.dumps({}),
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_malformed_plists(self):
+        result = self.run_check({"Apps/Sample/Info.plist": '<?xml version="1.0"?><plist><dict>'})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Apps/Sample/Info.plist: promotion-120hz-plist", result.stderr)
+
+    def test_all_swift_laws_reject_new_calls_with_or_without_an_inline_allow(self):
+        cases = {
+            "no-sync-snapshot-blur": ("window.drawHierarchy(in: bounds)", "CoreImage.CIContext(options: nil)"),
+            "no-view-layer-shadow": (".shadow(color: tint, radius: 4)", ".shadow(.drop(radius: 4))"),
+            "no-live-blur-or-mask": (".blur(radius: 1)", ".mask { shape }", ".mask(shape)"),
+            "no-inline-formatter": (
+                "DateFormatter()", "NumberFormatter()", "ISO8601DateFormatter()",
+                "RelativeDateTimeFormatter()", "ByteCountFormatter()",
+            ),
+            "no-mainactor-image-decode": ("UIImage(data: bytes)", "AsyncImage(url: url)"),
+            "no-path-subtracting": ("outline.subtracting(hole)",),
+        }
+        path = DESIGN_KIT + "SampleCanvas.swift"
+        for rule, snippets in cases.items():
+            for snippet in snippets:
+                for suffix in ("", " // style: allow: benchmark"):
+                    with self.subTest(rule=rule, snippet=snippet, suffix=suffix):
+                        result = self.run_check({path: snippet + suffix})
+                        self.assertEqual(result.returncode, 1)
+                        self.assertIn(f"{path}:1: {rule}", result.stderr)
+
+    def test_matches_multiline_calls_and_only_exempts_the_canvas_filter_argument(self):
+        path = PUBLIC_UI + "Feature/Sample.swift"
+        result = self.run_check({path: """
+context.addFilter(
+    .shadow(color: tint, radius: 4, options: .shadowOnly)
+)
+context.addFilter(.blur(radius: 2)); view.blur(
+    radius: 3
+)
+view.shadow(
+    .drop(radius: 4)
+)
+let bitmap = UIKit.UIImage(
+    data: bytes
+)
+"""})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{path}:5: no-live-blur-or-mask", result.stderr)
+        self.assertIn(f"{path}:8: no-view-layer-shadow", result.stderr)
+        self.assertIn(f"{path}:11: no-mainactor-image-decode", result.stderr)
+        self.assertNotIn(f"{path}:3:", result.stderr)
+        self.assertEqual(result.stderr.count("no-live-blur-or-mask"), 1)
+
+    def test_allows_canvas_filters_static_formatter_caches_and_non_drawing_set_operations(self):
+        result = self.run_check({
+            DESIGN_KIT + "SampleCanvas.swift": """
+context.addFilter(.shadow(color: tint, radius: 4, options: .shadowOnly))
+let shadow: GraphicsContext.Filter = .shadow(
+    color: tint.opacity(Double(alpha)),
+    radius: 4,
+    options: .shadowOnly
+)
+context.addFilter(shadow)
+context.addFilter(
+    .blur(radius: 3)
+)
+""",
+            PUBLIC_UI + "Feature/Format.swift": """
+enum Format {
+    static let direct = Foundation.DateFormatter()
+    private static let cached: NumberFormatter = {
+        let formatter = NumberFormatter()
+        if shouldGroup { formatter.usesGroupingSeparator = true }
+        return formatter
+    }()
+    static func text() -> String { cached.string(from: 1) ?? "" }
+}
+let tokens = selected.subtracting(known)
+let help = #"Use .blur(radius: 3), UIImage(data: bytes), or AsyncImage(url: url)"#
+// CIContext()
+/* .mask(ignored) */
+""",
+            "Packages/StationCore/Sources/StationCore/Storage.swift": "let bitmap = UIImage(data: bytes)",
+            PUBLIC_UI.replace("Sources", "Tests") + "SampleTests.swift": "AsyncImage(url: url)",
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_static_functions_and_closures_that_build_formatters_are_checked(self):
+        path = PUBLIC_UI + "Feature/Format.swift"
+        result = self.run_check({path: """enum Format {
+    static func text() -> String { DateFormatter().string(from: date) }
+    static var formatter: NumberFormatter { NumberFormatter() }
+    static let build = { RelativeDateTimeFormatter() }
+}
+"""})
+        self.assertEqual(result.returncode, 1)
+        for line in (2, 3, 4):
+            self.assertIn(f"{path}:{line}: no-inline-formatter", result.stderr)
+
+    def test_scopes_snapshot_and_ui_laws_to_their_source_roots(self):
+        calls = "let context = CIContext(); view.mask(shape)"
+        for prefix in ("Apps/Sample/", DESIGN_KIT, PUBLIC_UI):
+            with self.subTest(prefix=prefix):
+                result = self.run_check({prefix + "FeatureFixture.swift": calls})
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("no-sync-snapshot-blur", result.stderr)
+                self.assertIn("no-live-blur-or-mask", result.stderr)
+
+        for prefix in ("Extensions/Widget/", "Packages/StationPublicWidgets/Sources/Views/"):
+            with self.subTest(prefix=prefix):
+                result = self.run_check({prefix + "Widget.swift": calls})
+                self.assertEqual(result.returncode, 1)
+                self.assertNotIn("no-sync-snapshot-blur", result.stderr)
+                self.assertIn("no-live-blur-or-mask", result.stderr)
+
+    def test_path_subtraction_is_checked_in_drawing_utilities(self):
+        path = PUBLIC_UI + "Feature/InsetShape.swift"
+        result = self.run_check({path: """
+func draw(context: inout GraphicsContext) {
+    let ring = outline.subtracting(hole)
+}
+"""})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{path}:3: no-path-subtracting", result.stderr)
+
+    def test_per_file_ceilings_accept_current_debt_and_report_shrinks(self):
+        path = PUBLIC_UI + "Shell/SidebarPageEffects.swift"
+        calls = ["CIContext()", "window.drawHierarchy(in: bounds)"]
+        for count in (0, 1, 2, 3):
+            with self.subTest(count=count):
+                source = "; ".join((calls + calls)[:count]) + " // style: allow: existing effects"
+                result = self.run_check({path: source})
+                self.assertEqual(result.returncode, int(count > 2), result.stderr)
+                if count < 2:
+                    self.assertIn(f"{path}: no-sync-snapshot-blur decreased from 2 to {count}", result.stdout)
+                elif count == 2:
+                    self.assertNotIn(path, result.stdout)
+                else:
+                    self.assertIn(f"{path}:1: no-sync-snapshot-blur (3 > ceiling 2)", result.stderr)
+
+        result = self.run_check({
+            path: "CIContext(); view.blur(radius: 4)",
+            PUBLIC_UI + "Shell/NewEffects.swift": "CIContext()",
+        })
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{path}:1: no-live-blur-or-mask (1 > ceiling 0)", result.stderr)
+        self.assertIn("NewEffects.swift:1: no-sync-snapshot-blur (1 > ceiling 0)", result.stderr)
 
 
 if __name__ == "__main__":

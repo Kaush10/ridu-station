@@ -25,6 +25,20 @@ class GenerateProjectTests(unittest.TestCase):
         subprocess.run([*command, '--check'], check=True, capture_output=True)
         return directory, root, command
 
+    def test_app_plist_opts_in_to_high_refresh_rates(self):
+        directory, root, command = self.generate_in_temp()
+        with directory:
+            path = root / 'Apps/RiduStation/Info.plist'
+            plist = plistlib.loads(path.read_bytes())
+            key = 'CADisableMinimumFrameDurationOnPhone'
+            self.assertIs(plist.get(key), True)
+
+            del plist[key]
+            path.write_bytes(plistlib.dumps(plist))
+            result = subprocess.run([*command, '--check'], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('Generated file differs: Apps/RiduStation/Info.plist', result.stderr)
+
     def test_check_detects_plist_drift_without_writing(self):
         directory, root, command = self.generate_in_temp()
         with directory:

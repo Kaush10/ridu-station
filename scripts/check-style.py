@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Require shared design tokens and enforce codebase laws on Swift sources."""
+import plistlib
 import re
 import sys
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 root = Path(__file__).resolve().parent.parent
 scan_roots = ("Apps", "Extensions", "Packages")
@@ -35,6 +37,79 @@ public_color_definitions = {
 }
 public_type_definition = station_design + 'StationTypography.swift'
 public_motion_definition = station_design + 'PublicMotion.swift'
+
+promotion_plist_key = "CADisableMinimumFrameDurationOnPhone"
+snapshot_roots = ("Apps/", "Packages/StationDesignKit/", "Packages/StationPublicUI/")
+ui_roots = (*snapshot_roots, "Extensions/", "Packages/StationPublicWidgets/")
+formatter_init = r'\b(?:Date|Number|ISO8601Date|RelativeDateTime|ByteCount)Formatter\s*\(\s*\)'
+promotion_rules = {
+    "no-sync-snapshot-blur": re.compile(r'\b(?:drawHierarchy|CIContext)\s*\('),
+    "no-view-layer-shadow": re.compile(r'\.\s*shadow\s*\(\s*(?:color\s*:|\.\s*drop\s*\()'),
+    "no-live-blur-or-mask": re.compile(r'\.\s*(?:blur\s*\(|mask\s*[({])'),
+    "no-inline-formatter": re.compile(formatter_init),
+    "no-mainactor-image-decode": re.compile(r'\b(?:UIImage\s*\(\s*data\s*:|AsyncImage\s*\()'),
+    "no-path-subtracting": re.compile(r'\.\s*subtracting\s*\('),
+}
+promotion_ceilings = {
+    "no-inline-formatter": {
+        public_ui + "Codex/CodexStyle.swift": 1,
+        public_ui + "Endgame/EndgameFormat.swift": 1,
+        public_ui + "Fixture/PublicFixture+Pulls.swift": 1,
+        public_ui + "Pulls/PullsFormat.swift": 1,
+    },
+    "no-live-blur-or-mask": {
+        station_design + "CRTGlass.swift": 1,
+        station_design + "PublicHead.swift": 2,
+        public_ui + "Endgame/EndgameParts.swift": 2,
+        public_ui + "Events/EventsCodes.swift": 1,
+        public_ui + "Events/EventsStyle.swift": 1,
+        public_ui + "Shell/StationShell.swift": 1,
+        public_widgets + "LiveActivity/PublicLiveActivityViews.swift": 1,
+    },
+    "no-path-subtracting": {
+        station_design + "PublicDraw.swift": 1,
+    },
+    "no-sync-snapshot-blur": {
+        public_ui + "Shell/SidebarPageEffects.swift": 2,
+    },
+    "no-view-layer-shadow": {
+        station_design + "OLEDChroma.swift": 2,
+        station_design + "StationDrawer.swift": 1,
+        public_ui + "Agents/AgentsRoster.swift": 1,
+        public_ui + "Agents/AgentsStyle.swift": 1,
+        public_ui + "Agents/BuildSheet.swift": 2,
+        public_ui + "Endgame/EndgameAfterglowSheet.swift": 6,
+        public_ui + "Endgame/EndgameAfterglowStage.swift": 7,
+        public_ui + "Endgame/EndgameBody.swift": 3,
+        public_ui + "Endgame/EndgameInstrument.swift": 2,
+        public_ui + "Endgame/EndgameParts.swift": 3,
+        public_ui + "Endgame/EndgameShareSheet.swift": 6,
+        public_ui + "Events/EventsArt.swift": 1,
+        public_ui + "Events/EventsCeremonyVisuals.swift": 5,
+        public_ui + "Events/EventsCodesSheet.swift": 3,
+        public_ui + "Events/EventsLeadPoster.swift": 1,
+        public_ui + "Events/EventsSchedule.swift": 2,
+        public_ui + "Pulls/PullsDial.swift": 1,
+        public_ui + "Pulls/PullsStyle.swift": 1,
+        public_ui + "Today/TodayBroadcastDeck.swift": 13,
+        public_ui + "Today/TodayCheckInRitual.swift": 3,
+        public_ui + "Today/TodayInterKnotPass.swift": 6,
+    },
+}
+swift_noncode = re.compile(
+    r'//[^\n]*|/\*.*?\*/|(?P<hashes>#+)(?P<quote>"""|").*?(?P=quote)(?P=hashes)'
+    r'|"""(?:\\.|(?!""").)*"""|"(?:\\.|[^"\\\n])*"',
+    re.DOTALL,
+)
+canvas_filter = re.compile(r'\.\s*addFilter\s*\(\s*\.\s*(?:shadow|blur)\s*\(')
+drawing_symbols = re.compile(r'\b(?:Canvas|GraphicsContext|Path|CGPath|CGMutablePath)\b')
+drawing_filename = re.compile(r'Draw(?!er)|Canvas')
+static_initializer = re.compile(r'\bstatic\s+(?:let|var)\s+\w+\s*(?::[^=;{}\n]+)?=\s*')
+cached_formatter_init = re.compile(r'(?:Foundation\s*\.\s*)?(' + formatter_init + ')')
+braces = re.compile(r'[{}]')
+parentheses = re.compile(r'[()]')
+invoke_closure = re.compile(r'\s*\(\s*\)')
+shadow_only_option = re.compile(r'\boptions\s*:\s*(?:\[[^\]]*?)?\.\s*shadowOnly\b')
 
 drawer_api = {
     station_design + 'StationDrawer.swift',
@@ -100,8 +175,77 @@ def tied_to_selection(lines, index):
                for above in range(max(0, index - 2), index))
 
 
+def blank_noncode(match):
+    return re.sub(r'[^\n]', ' ', match[0])
+
+
+def closing_delimiter(source, start, delimiters):
+    depth = 0
+    for delimiter in delimiters.finditer(source, start):
+        depth += 1 if delimiter[0] == source[start] else -1
+        if depth == 0:
+            return delimiter
+    return None
+
+
+def formatter_cache_ranges(source):
+    for initializer in static_initializer.finditer(source):
+        start = initializer.end()
+        direct = cached_formatter_init.match(source, start)
+        if direct:
+            yield direct.span(1)
+        elif source[start:start + 1] == "{":
+            close = closing_delimiter(source, start, braces)
+            if close and invoke_closure.match(source, close.end()):
+                yield start, close.end()
+
+
+def is_shadow_only_filter(source, match):
+    start = source.index("(", match.start(), match.end())
+    close = closing_delimiter(source, start, parentheses)
+    return close and shadow_only_option.search(source, start, close.start())
+
+
+def promotion_matches(filename, text):
+    if not filename.startswith(ui_roots):
+        return
+    source = swift_noncode.sub(blank_noncode, text)
+    source = canvas_filter.sub(blank_noncode, source)
+    cache_ranges = list(formatter_cache_ranges(source))
+    for rule, pattern in promotion_rules.items():
+        if rule == "no-sync-snapshot-blur" and not filename.startswith(snapshot_roots):
+            continue
+        if rule == "no-path-subtracting" and not (
+            drawing_filename.search(Path(filename).stem) or drawing_symbols.search(source)
+        ):
+            continue
+        lines = []
+        for match in pattern.finditer(source):
+            if rule == "no-view-layer-shadow" and is_shadow_only_filter(source, match):
+                continue
+            if rule == "no-inline-formatter" and any(
+                start <= match.start() < end for start, end in cache_ranges
+            ):
+                continue
+            lines.append(source.count("\n", 0, match.start()) + 1)
+        yield rule, lines
+
+
+def promotion_plist_problems(repo_root):
+    for path in sorted(repo_root.glob("Apps/*/Info.plist")):
+        filename = path.relative_to(repo_root).as_posix()
+        try:
+            plist = plistlib.loads(path.read_bytes())
+        except (OSError, ValueError, ExpatError, plistlib.InvalidFileException) as error:
+            yield f"{filename}: promotion-120hz-plist: could not read plist ({error})"
+            continue
+        if not isinstance(plist, dict) or plist.get(promotion_plist_key) is not True:
+            yield f"{filename}: promotion-120hz-plist: set {promotion_plist_key} to true"
+
+
 def check_repo(repo_root=root):
-    problems = []
+    problems = list(promotion_plist_problems(repo_root))
+    notes = []
     for directory in scan_roots:
         scan_dir = repo_root / directory
         if not scan_dir.exists():
@@ -113,6 +257,16 @@ def check_repo(repo_root=root):
                 continue
             filename = relative.as_posix()
             text = path.read_text()
+            for rule, lines in promotion_matches(filename, text):
+                ceiling = promotion_ceilings.get(rule, {}).get(filename, 0)
+                count = len(lines)
+                if count > ceiling:
+                    problems.extend(
+                        f"{filename}:{line}: {rule} ({count} > ceiling {ceiling})"
+                        for line in lines[ceiling:]
+                    )
+                elif count < ceiling:
+                    notes.append(f"{filename}: {rule} decreased from {ceiling} to {count}")
             is_fixture = "Fixture" in path.name
             is_package_source = filename.startswith(package_source_prefixes)
             is_dict_guarded = filename.startswith(dict_guarded_prefixes)
@@ -199,7 +353,7 @@ def check_repo(repo_root=root):
                     problems.append(f"{filename}:{index + 1}: inline animation curve: use PublicMotion")
                 if stroke.search(source) and tied_to_selection(lines, index):
                     problems.append(f"{filename}:{index + 1}: show selection with a fill")
-    return problems
+    return problems, notes
 
 
 def main(argv=None):
@@ -209,7 +363,9 @@ def main(argv=None):
         target = Path(args[1]).resolve()
     elif args:
         sys.exit("usage: check-style.py [--root <path>]")
-    problems = check_repo(target)
+    problems, notes = check_repo(target)
+    for note in notes:
+        print(note)
     if problems:
         sys.exit("\n".join(problems))
     print("Style check passed.")

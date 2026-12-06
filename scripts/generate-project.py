@@ -206,6 +206,7 @@ def outputs():
     }
     app = {
         **common, "CFBundleDisplayName": "Ridu Station",
+        "CADisableMinimumFrameDurationOnPhone": True,
         "UILaunchScreen": {}, "NSSupportsLiveActivities": True,
         "NSPhotoLibraryAddUsageDescription": "Save shared cards to your photo library.",
         "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
