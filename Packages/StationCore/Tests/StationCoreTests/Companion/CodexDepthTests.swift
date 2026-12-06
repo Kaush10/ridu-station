@@ -3,6 +3,60 @@ import Testing
 import StationCore
 
 struct CodexDepthTests {
+    @Test(arguments: [
+        ("Canonical Agent", "{{Skill Table}}", "Canonical Agent"),
+        ("Canonical Agent", "{{Skill Table|}}", "Canonical Agent"),
+        ("Canonical Agent", "{{Skill Table|Explicit Agent}}", "Explicit Agent"),
+        ("Canonical Agent", "{{Skill Table|[[Unsafe Agent]]}}", nil as String?),
+        ("Canonical [Agent]", "{{Skill Table}}", nil as String?),
+    ])
+    func agentSkillTableUsesTheResolvedTitleUnlessItHasAnExplicitSubject(
+        articleTitle: String, table: String, expansionSubject: String?
+    ) async throws {
+        let server = StubServer { request in
+            if request.query("action") == "expandtemplates" {
+                guard let expansionSubject, request.query("text") == "{{Skill Table|\(expansionSubject)}}" else {
+                    return .json("{}", status: 400)
+                }
+                return Self.expansion(Self.skill("Fixture Combo", type: "Basic Attack", body: "Deals Physical DMG."))
+            }
+            if request.query("titles") == "Agent_Alias" {
+                return Self.article(articleTitle, "{{Agent Infobox|name=Fixture Agent}}\n\(table)")
+            }
+            return .json("{}", status: 404)
+        }
+        let client = AgentKitClient(session: server.session, cacheDirectory: EnkaFixtures.temporaryDirectory())
+        let kit = try await client.agent(named: "Agent Alias")
+        #expect(kit.skills[.basic]?.name == expansionSubject.map { _ in "Fixture Combo" })
+    }
+
+    @Test func bangbooUsesTheResolvedTitleForBareSkillAndStatTables() async throws {
+        let server = StubServer { request in
+            switch request.query("text") {
+            case "{{Skill Table|Fixtureboo}}":
+                return Self.expansion(Self.skill("Fixture Skill", type: "Active Skill", body: "Deals Physical DMG."))
+            case "{{Bangboo System Optimization and Stats|Fixtureboo}}":
+                return Self.expansion("""
+                <table><tr><th>Level</th><th>Base HP</th></tr>
+                <tr><td>60/60</td><td>1,234</td></tr></table>
+                """)
+            default: break
+            }
+            if request.query("titles") == "Bangboo_Alias" {
+                return Self.article("Fixtureboo", """
+                {{Bangboo Infobox|name=Fixtureboo|rarity=A}}
+                {{Skill Table}}
+                {{Bangboo System Optimization and Stats}}
+                """)
+            }
+            return .json("{}", status: 404)
+        }
+        let client = GearCodexClient(cacheDirectory: EnkaFixtures.temporaryDirectory(), session: server.session)
+        let entry = try #require(try await client.bangboo(named: "Bangboo Alias", allowCatalogFallback: false))
+        #expect(entry.activeSkill?.name == "Fixture Skill")
+        #expect(entry.stats?.hp == 1_234)
+    }
+
     @Test func bangboosUseTranscludedSkillsAndMaxLevelStats() async throws {
         let server = StubServer { request in
             switch request.query("text") {

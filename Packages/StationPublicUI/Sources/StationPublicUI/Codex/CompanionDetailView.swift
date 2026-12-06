@@ -48,7 +48,8 @@ struct CompanionDetailView<Value: Hashable & Sendable, Content: View>: View {
     }
 
     private func unavailable(offline: Bool) -> some View {
-        Text(offline ? "Offline · no saved \(subject)" : "\(subject.capitalized) unavailable")
+        let title = subject.prefix(1).uppercased() + subject.dropFirst()
+        return Text(offline ? "Offline · no saved \(subject)" : "\(title) unavailable")
             .publicText(CodexStyle.detail)
     }
 
@@ -73,6 +74,7 @@ struct CodexSkillSection: View {
                         DisclosureGroup {
                             StructuredMechanicVerbatim(mechanic: row.description)
                                 .padding(.top, 8)
+                                .padding(.bottom, 6)
                         } label: {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(row.label).publicText(CodexStyle.muted)

@@ -105,27 +105,35 @@ private struct CodexInstrument: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                metric("Bosses", board.bosses.count, active: category == .bosses) { category = .bosses }
-                metric("W-Engines", board.wEngines.count, active: category == .wEngines) { category = .wEngines }
+                metric(.bosses, board.bosses.count)
+                metric(.wEngines, board.wEngines.count)
             }
             HStack(spacing: 8) {
-                metric("Drive Discs", board.driveDiscs.count, active: category == .driveDiscs) { category = .driveDiscs }
-                metric("Bangboos", board.bangboos.count, active: category == .bangboos) { category = .bangboos }
+                metric(.driveDiscs, board.driveDiscs.count)
+                metric(.bangboos, board.bangboos.count)
+                metric(.agents, board.agents.count)
             }
         }
         .padding(EdgeInsets(top: 16, leading: PublicMetric.gutter, bottom: 6, trailing: PublicMetric.gutter))
     }
 
-    private func metric(_ label: String, _ count: Int, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func metric(_ item: CodexCategory, _ count: Int) -> some View {
+        let active = category == item
+        // style: allow-top-drawer-nav: select a Codex category
+        return Button {
+            category = item
+        } label: {
             VStack(alignment: .leading, spacing: 3) {
-                Text(label.uppercased())
+                Text(item.title.uppercased())
                     .publicText(CodexStyle.kicker, color: active ? PublicColor.onLit : PublicColor.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 PublicFigure("\(count)", style: CodexStyle.statFigure,
                              color: active ? PublicColor.onLit : PublicColor.text)
             }
-            .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: PublicMetric.tap, alignment: .leading)
             .background {
                 if active {
                     PublicSurface.litKey(shape: .rounded(PublicRadius.instrument)).equatable()
@@ -133,8 +141,10 @@ private struct CodexInstrument: View {
                     PublicSurface.well(radius: PublicRadius.instrument).equatable()
                 }
             }
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
@@ -231,7 +241,7 @@ private struct CodexBody: View {
                     .padding(.horizontal, -PublicMetric.gutter)
                 }
                 if category == .bosses || category == .wEngines {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 16) {
                         specialtyMenu
                         if category == .wEngines {
                             rarityMenu

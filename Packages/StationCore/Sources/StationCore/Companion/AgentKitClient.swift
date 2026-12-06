@@ -83,7 +83,7 @@ public struct AgentKitClient: Sendable {
 
         var tableSkills: [WikiSkillTable] = []
         if let table = WikiTemplateParser.templates(in: article.markup, named: "Skill Table").first {
-            tableSkills = try await WikiSkillTable.skills(in: wiki.expand(table))
+            tableSkills = try await WikiSkillTable.skills(in: wiki.expand(table, defaultSubject: article.title))
         }
         var skills: [AgentSkillCategory: AgentSkillSummary] = [:]
         for category in AgentSkillCategory.allCases {
