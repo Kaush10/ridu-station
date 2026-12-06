@@ -23,11 +23,40 @@ private struct SplitMix64 {
 }
 
 private struct IndependentMonteCarloOracle {
+    struct Outcomes {
+        var totalSpent = 0.0
+        var squaredSpent = 0.0
+        var remainingOnSuccess = 0
+        var milestoneCounts: [Int]
+
+        init(goalCount: Int) {
+            milestoneCounts = [Int](repeating: 0, count: goalCount + 1)
+        }
+
+        mutating func record(spent: Int, remaining: Int, reached: Int) {
+            totalSpent += Double(spent)
+            squaredSpent += Double(spent) * Double(spent)
+            milestoneCounts[reached] += 1
+            if reached == milestoneCounts.count - 1 { remainingOnSuccess += remaining }
+        }
+
+        var trials: Double { Double(milestoneCounts.reduce(0, +)) }
+        var mean: Double { totalSpent / trials }
+        var standardDeviation: Double { sqrt(max(0, squaredSpent / trials - mean * mean)) }
+        var meanRemainingOnSuccess: Double? {
+            guard let successes = milestoneCounts.last, successes > 0 else { return nil }
+            return Double(remainingOnSuccess) / Double(successes)
+        }
+        var probabilities: [Double] { milestoneCounts.map { Double($0) / trials } }
+    }
+
     struct Result {
         let rawWinRate: Double
         let cashbackWinRate: Double
         let meanRefundedPulls: Double
         let medianRefundedPulls: Int
+        let rawOutcomes: Outcomes
+        let cashbackOutcomes: Outcomes
     }
 
     static func sRate(channel: SignalChannel, pull: Int) -> Double {
@@ -67,6 +96,8 @@ private struct IndependentMonteCarloOracle {
         var cashbackWins = 0
         var refundSum = 0
         var refundCounts = [Int](repeating: 0, count: max(64, budget + startTapes + 64))
+        var rawOutcomes = Outcomes(goalCount: channels.count)
+        var cashbackOutcomes = Outcomes(goalCount: channels.count)
 
         for _ in 0..<trials {
             var goalIndex = 0
@@ -164,6 +195,9 @@ private struct IndependentMonteCarloOracle {
             if goalIndex == channels.count {
                 cashbackWins += 1
             }
+            let rawSpent = min(pullsSpent, budget)
+            rawOutcomes.record(spent: rawSpent, remaining: budget - rawSpent, reached: rawGoalIndex)
+            cashbackOutcomes.record(spent: pullsSpent, remaining: pullsLeft, reached: goalIndex)
             refundSum += totalRefunded
             if totalRefunded >= refundCounts.count {
                 refundCounts.append(contentsOf: repeatElement(0, count: totalRefunded - refundCounts.count + 16))
@@ -186,7 +220,9 @@ private struct IndependentMonteCarloOracle {
             rawWinRate: Double(rawWins) / Double(trials),
             cashbackWinRate: Double(cashbackWins) / Double(trials),
             meanRefundedPulls: Double(refundSum) / Double(trials),
-            medianRefundedPulls: median
+            medianRefundedPulls: median,
+            rawOutcomes: rawOutcomes,
+            cashbackOutcomes: cashbackOutcomes
         )
     }
 }
@@ -245,6 +281,8 @@ struct PullSimulationTests {
         #expect(mixed.cashbackCDF == genericMixed.cashbackCDF)
         #expect(mixed.summary == genericMixed.summary)
         #expect(mixed.refundDistribution == genericMixed.refundDistribution)
+        #expect(mixed.rawOutcome == genericMixed.rawOutcome)
+        #expect(mixed.cashbackOutcome == genericMixed.cashbackOutcome)
 
         #expect(mixed.rawCDF.count == mixed.summary.hardCapPulls + 1)
         #expect(mixed.cashbackCDF.count == mixed.rawCDF.count)
@@ -466,6 +504,62 @@ struct PullSimulationTests {
                                                       pity: [:], budget: 300, startingResidualSignal: 12,
                                                       m6ARankShare: 0.5, seed: 0xDEAD_BEEF_CAFE_0201)
         checkMonteCarlo(report, against: mc, scenario: "M2W1", rawTolerance: 0.005)
+        try checkOutcomes(report.rawOutcome, against: mc.rawOutcomes, mode: "raw")
+        try checkOutcomes(report.cashbackOutcome, against: mc.cashbackOutcomes, mode: "cashback")
+    }
+
+    @Test func outcomeStatsCountRefundFundedPullsAndUnusedTapes() throws {
+        let goals: [PullGoal] = [.generic(channel: .wEngine), .generic(channel: .exclusive)]
+        let pity: [SignalChannel: GachaPity] = [
+            .wEngine: .init(pulls: 79, guaranteed: true),
+            .exclusive: .init(pulls: 89, guaranteed: true),
+        ]
+        let report = try engine.solve(goals: goals, pity: pity, budget: 1)
+        #expect(report.rawOutcome.expectedPullsSpent == 1)
+        #expect(report.rawOutcome.expectedRemainingOnSuccess == nil)
+        #expect(report.rawOutcome.standardDeviation == 0)
+        #expect(report.rawOutcome.expectedRange == 1...1)
+        #expect(report.rawOutcome.milestoneStopProbabilities == [0, 1, 0])
+        #expect(report.cashbackOutcome.expectedPullsSpent == 2)
+        #expect(report.cashbackOutcome.expectedRemainingOnSuccess == 1)
+        #expect(report.cashbackOutcome.standardDeviation == 0)
+        #expect(report.cashbackOutcome.expectedRange == 2...2)
+        #expect(report.cashbackOutcome.milestoneStopProbabilities == [0, 0, 1])
+
+        let empty = try engine.solve(goals: [], budget: 10, startingResidualSignal: 40)
+        #expect(empty.rawOutcome.expectedRemainingOnSuccess == 10)
+        #expect(empty.cashbackOutcome.expectedRemainingOnSuccess == 12)
+        #expect(empty.cashbackOutcome.expectedRange == 0...0)
+        #expect(empty.cashbackOutcome.milestoneStopProbabilities == [1])
+
+        let zero = try engine.solve(goals: goals, pity: pity, budget: 0)
+        #expect(zero.cashbackOutcome.expectedPullsSpent == 0)
+        #expect(zero.cashbackOutcome.expectedRemainingOnSuccess == nil)
+        #expect(zero.cashbackOutcome.milestoneStopProbabilities == [1, 0, 0])
+
+        let funded = try engine.solve(goals: goals, pity: pity, budget: 10)
+        #expect(funded.rawOutcome.expectedRemainingOnSuccess == 8)
+        #expect(funded.cashbackOutcome.expectedRemainingOnSuccess == 10)
+    }
+
+    private func checkOutcomes(_ stats: PullOutcomeStats, against oracle: IndependentMonteCarloOracle.Outcomes,
+                               mode: String) throws {
+        let spentDelta = stats.expectedPullsSpent - oracle.mean
+        let remaining = try #require(stats.expectedRemainingOnSuccess)
+        let oracleRemaining = try #require(oracle.meanRemainingOnSuccess)
+        let remainingDelta = remaining - oracleRemaining
+        let deviationDelta = stats.standardDeviation - oracle.standardDeviation
+        let probabilities = stats.milestoneStopProbabilities
+        let deltas = zip(probabilities, oracle.probabilities).map { $0 - $1 }
+        print("Outcome oracle 200000 trials, \(mode): spent \(spentDelta), remaining \(remainingDelta), "
+              + "standard deviation \(deviationDelta), milestones \(deltas)")
+        #expect(abs(spentDelta) < 0.5)
+        #expect(abs(remainingDelta) < 0.5)
+        #expect(abs(deviationDelta) < 0.5)
+        #expect(probabilities.count == oracle.milestoneCounts.count)
+        #expect(abs(probabilities.reduce(0, +) - 1) < 1e-9)
+        #expect(probabilities.allSatisfy { 0...1 ~= $0 })
+        #expect(deltas.allSatisfy { abs($0) < 0.003 })
     }
 
     @Test(arguments: [false, true])
@@ -522,13 +616,15 @@ struct PullSimulationTests {
             samples.append(Double(elapsed.components.seconds) * 1000 + Double(elapsed.components.attoseconds) / 1e15)
             #expect(report.summary == reference.summary)
             #expect(report.refundDistribution == reference.refundDistribution)
+            #expect(report.rawOutcome == reference.rawOutcome)
+            #expect(report.cashbackOutcome == reference.cashbackOutcome)
             #expect(report.goalBreakdowns.count == 4)
         }
         let sorted = samples.sorted()
         let median = sorted[sorted.count / 2]
         print("M2W1 solve ms, 1 warmup, 11 timed runs, 0 solve errors: \(samples)")
         print("M2W1 median ms: \(median), range: \(sorted[0])...\(sorted[sorted.count - 1])")
-        #expect(median < 5.0)
+        #expect(median < 2.0)
 #endif
     }
 }

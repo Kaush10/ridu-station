@@ -109,6 +109,60 @@ public struct PullGoalBreakdown: Hashable, Sendable, Identifiable {
     }
 }
 
+public struct PullOutcomeStats: Hashable, Sendable {
+    /// Pulls executed before finishing the goals or running out of tapes, including any funded by cashback.
+    public let expectedPullsSpent: Double
+    /// Unused tapes on success, including cashback available before the final hit.
+    public let expectedRemainingOnSuccess: Double?
+    public let standardDeviation: Double
+    /// One standard deviation on each side of the mean, rounded outward and bounded by feasible pull counts.
+    public let expectedRange: ClosedRange<Int>
+    /// Index k is the probability of stopping with exactly k goals complete.
+    public let milestoneStopProbabilities: [Double]
+
+    init(mean: Double, secondMoment: Double, remainingOnSuccess: Double?, maximumPulls: Int,
+         milestoneStopProbabilities: [Double]) {
+        expectedPullsSpent = mean
+        expectedRemainingOnSuccess = remainingOnSuccess
+        standardDeviation = sqrt(max(0, secondMoment - mean * mean))
+        let maximum = Double(maximumPulls)
+        let lower = min(maximum, max(0, mean - standardDeviation))
+        let upper = min(maximum, max(0, mean + standardDeviation))
+        expectedRange = Int(lower.rounded(.down))...Int(upper.rounded(.up))
+        self.milestoneStopProbabilities = milestoneStopProbabilities
+    }
+
+    static func raw(cdfs: [[Double]], budget: Int) -> Self {
+        let finalCDF = cdfs.last ?? [1]
+        let maxPulls = min(budget, finalCDF.count - 1)
+        var previous = 0.0
+        var successFirst = 0.0
+        var successSecond = 0.0
+        for pulls in 0...maxPulls {
+            let cumulative = finalCDF[pulls]
+            let mass = cumulative - previous
+            let count = Double(pulls)
+            successFirst += mass * count
+            successSecond += mass * count * count
+            previous = cumulative
+        }
+        let miss = 1 - previous
+        let exhausted = Double(budget)
+        let remaining = previous > 0 ? max(0, exhausted - successFirst / previous) : nil
+
+        var reachedPrevious = 1.0
+        var stops = cdfs.map { cdf in
+            let reached = min(reachedPrevious, PullSimulationReport.probability(in: cdf, within: budget))
+            let stop = reachedPrevious - reached
+            reachedPrevious = reached
+            return stop
+        }
+        stops.append(reachedPrevious)
+        return Self(mean: successFirst + miss * exhausted, secondMoment: successSecond + miss * exhausted * exhausted,
+                    remainingOnSuccess: remaining, maximumPulls: maxPulls, milestoneStopProbabilities: stops)
+    }
+}
+
 public struct PullSimulationReport: Hashable, Sendable {
     public let goals: [PullGoal]
     public let budget: Int
@@ -118,6 +172,8 @@ public struct PullSimulationReport: Hashable, Sendable {
     public let rawCDF: [Double]
     public let cashbackCDF: [Double]
     public let refundDistribution: RefundDistribution
+    public let rawOutcome: PullOutcomeStats
+    public let cashbackOutcome: PullOutcomeStats
     public let summary: PullSimulationSummary
     public let goalBreakdowns: [PullGoalBreakdown]
 
@@ -161,7 +217,7 @@ public struct PullSimulationEngine: Hashable, Sendable {
         let rawCDF = rawCDFs.last ?? [1.0]
 
         let solver = PullCashbackSolver(probabilityEngine: probabilityEngine, cashbackProfile: cashbackProfile)
-        let (cashbackCDFs, refundDistribution) = solver.solve(
+        let (cashbackCDFs, refundDistribution, cashbackOutcome) = solver.solve(
             goals: goals,
             pity: pity,
             budget: clampedBudget,
@@ -200,6 +256,8 @@ public struct PullSimulationEngine: Hashable, Sendable {
             rawCDF: rawCDF,
             cashbackCDF: cashbackCDF,
             refundDistribution: refundDistribution,
+            rawOutcome: .raw(cdfs: rawCDFs, budget: clampedBudget),
+            cashbackOutcome: cashbackOutcome,
             summary: summary,
             goalBreakdowns: breakdowns
         )
