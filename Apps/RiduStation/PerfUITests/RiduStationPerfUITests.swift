@@ -34,6 +34,35 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
         }
     }
 
+    @MainActor func testPassPullOpensTucksAndTapOpens() {
+        let app = launchToday()
+        let pass = app.scrollViews["today.scroll"].descendants(matching: .any)["today.interKnotPass"]
+        XCTAssertTrue(pass.waitForExistence(timeout: 5), app.debugDescription)
+        let expanded = NSPredicate(format: "value CONTAINS %@", ", expanded")
+        let peek = NSPredicate(format: "value != nil AND NOT (value CONTAINS %@)", ", expanded")
+        func waitFor(_ state: NSPredicate, _ message: String) {
+            let reached = XCTNSPredicateExpectation(predicate: state, object: pass)
+            XCTAssertEqual(XCTWaiter.wait(for: [reached], timeout: 5), .completed, "\(message)\n\(app.debugDescription)")
+        }
+        waitFor(peek, "The pass did not start collapsed")
+        let peekHeight = pass.frame.height
+
+        let pull = pass.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        pull.press(forDuration: 0.01, thenDragTo: pull.withOffset(CGVector(dx: 0, dy: 200)),
+                   withVelocity: .default, thenHoldForDuration: 0)
+        waitFor(expanded, "Pulling down did not open the pass")
+        XCTAssertGreaterThan(pass.frame.height, peekHeight + 160, "The opened pass did not grow")
+
+        // The tuck gesture lives on the printed card at the top of the expanded pass.
+        let tuck = pass.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 200))
+        tuck.press(forDuration: 0.01, thenDragTo: tuck.withOffset(CGVector(dx: 0, dy: -180)),
+                   withVelocity: .default, thenHoldForDuration: 0)
+        waitFor(peek, "Pushing up did not tuck the pass")
+
+        pass.tap()
+        waitFor(expanded, "Tapping the collapsed pass did not open it")
+    }
+
     @MainActor func testTopDrawerOpenAndClose() {
         let app = launchToday()
         let drawer = app.otherElements["publicHead.drum"]
