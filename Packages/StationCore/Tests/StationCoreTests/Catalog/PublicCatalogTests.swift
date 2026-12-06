@@ -5,6 +5,33 @@ import Testing
 struct PublicCatalogBundleTests {
     let catalog = PublicCatalog.bundled
 
+    @Test func everyBundledBossHasItsOwnHTTPSPortrait() throws {
+        let portraits = try catalog.endgame.bosses.map { boss in
+            let url = try #require(boss.portraitURL)
+            #expect(url.scheme == "https")
+            #expect(url.host() != nil)
+            #expect(!url.path().isEmpty)
+            return url
+        }
+        #expect(Set(portraits).count == portraits.count)
+    }
+
+    @Test func olderCatalogsUseBundledArtWithoutConflatingVariants() throws {
+        let old = try PublicCatalog.decode(CatalogSample.json(endgame: [
+            "bosses": [["name": "Kusarikku", "weaknesses": ["Fire"]]],
+        ]))
+        for (alias, name) in [("  INTEGRATED—Girtablullu ", "Integrated - Girtablullu"),
+                              ("Typhon_Destroyer", "Autonomous Assault Unit - Typhon Destroyer"),
+                              ("Etheric Other - Travis", "Etheric Other - Truvia"),
+                              ("Phaethon of the Scorched Horizon", "Phaethon of the Scorched Horizon")] {
+            let portrait = try #require(catalog.endgame.boss(named: name)?.portraitURL)
+            #expect(old.bossPortrait(named: alias) == portrait)
+        }
+        #expect(old.bossPortrait(named: "Girtablullu") != old.bossPortrait(named: "Integrated - Girtablullu"))
+        #expect(old.bossPortrait(named: "???") == nil)
+        #expect(old.bossPortrait(named: "Unknown", recordedArt: URL(string: "/relative.png")) == nil)
+    }
+
     @Test func coversEveryAgentInTheEnkaStoreWithItsSpecialtyAndAttribute() throws {
         struct EnkaAvatar: Decodable {
             let Rarity: Int

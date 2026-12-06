@@ -9,7 +9,8 @@ from pathlib import Path
 import re
 import sys
 import tempfile
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.error import HTTPError
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -62,7 +63,18 @@ def unique(rows, key, label, *, optional=False, numeric=False):
     return seen
 
 
-def validate(catalog):
+def boss_key(name):
+    return " ".join(re.sub(r"\s*[-‐‑‒–—−]\s*", " - ", name.replace("_", " ").casefold()).split())
+
+
+def portrait_url(value):
+    if not isinstance(value, str) or not value or any(ch.isspace() for ch in value):
+        return False
+    parts = urlsplit(value)
+    return parts.scheme == "https" and bool(parts.hostname and parts.path.strip("/")) and parts.username is None
+
+
+def validate(catalog, *, legacy_portraits=False):
     if type(catalog["schemaVersion"]) is not int or catalog["schemaVersion"] != 1:
         raise ValueError("unsupported schemaVersion")
     generated_at = iso_date(catalog["generatedAt"])
@@ -96,6 +108,14 @@ def validate(catalog):
 
     endgame = catalog.get("endgame") or {}
     unique(endgame.get("bosses", []), "name", "boss name")
+    boss_names = {}
+    for boss in endgame.get("bosses", []):
+        if not (legacy_portraits and "portraitURL" not in boss) and not portrait_url(boss.get("portraitURL")):
+            raise ValueError(f"invalid boss portrait for {boss['name']}")
+        for name in [boss["name"], *boss.get("aliases", [])]:
+            key = boss_key(name)
+            if not key or boss_names.setdefault(key, boss["name"]) != boss["name"]:
+                raise ValueError(f"ambiguous boss name: {name}")
     for window in endgame.get("assaultLineups", []) + endgame.get("shiyuWindows", []):
         if iso_date(window["opens"]) >= iso_date(window["closes"]):
             raise ValueError("invalid endgame window")
@@ -123,6 +143,36 @@ class Wiki:
         if self.fixtures is not None:
             return (self.fixtures / fixture).read_text(encoding="utf-8")
         return self.request(action="parse", page=title, prop="wikitext", redirects=1)["parse"]["wikitext"]["*"]
+
+    def verify_portrait(self, url):
+        if not portrait_url(url):
+            raise ValueError(f"invalid portrait URL: {url!r}")
+        if self.fixtures is None:
+            with urlopen(Request(url, method="HEAD"), timeout=15) as response:
+                if not portrait_url(response.url) or not response.headers.get_content_type().startswith("image/"):
+                    raise ValueError(f"expected image at {url}")
+        return url
+
+    def boss_portrait(self, name):
+        markup = self.article(name, f"boss-{quote(name, safe='')}.wiki")
+        boxes = templates(clean_markup(markup), "Enemy Infobox")
+        image = boxes[0].get("image", "") if boxes else ""
+        if image.lower().startswith("<gallery"):
+            image = next(iter(image.splitlines()[1:]), "")
+        file = image.strip("[] ").split("|", 1)[0].removeprefix("File:").strip()
+        if not file:
+            raise ValueError(f"missing Enemy Infobox image for {name}")
+        if self.fixtures is None:
+            data = self.request(action="query", titles=f"File:{file}", prop="imageinfo", iiprop="url", redirects=1)
+        else:
+            data = read_json(self.fixtures / f"imageinfo-{quote(file, safe='')}.json")
+        pages = data["query"]["pages"].values()
+        url = next((info["url"] for page in pages for info in page.get("imageinfo", [])), None)
+        if url and urlsplit(url).hostname == "static.wikia.nocookie.net":
+            parts = urlsplit(url)
+            query = {**dict(parse_qsl(parts.query)), "format": "original"}
+            url = parts._replace(query=urlencode(query)).geturl()
+        return self.verify_portrait(url)
 
     def assault_titles(self):
         if self.fixtures is not None:
@@ -292,7 +342,10 @@ def active_bosses(wiki, now):
             if len(stages) != len(re.findall(r"\{\{\s*Deadly[ _]Assault[ _]Stage\b", markup, re.I)):
                 raise ValueError("incomplete Deadly Assault stage")
             for stage in stages:
-                name = wiki_text(stage.get("enemy", ""))
+                enemy = stage.get("enemy", "")
+                display = wiki_text(enemy)
+                link = re.fullmatch(r"\[\[([^|\]]+)\|[^\]]+\]\]", enemy)
+                name = wiki_text(link[1]) if link else display
                 if not name or "{{" in name or not re.fullmatch(r"[1-9]\d*", stage.get("enemylv", "")):
                     raise ValueError("malformed Deadly Assault stage")
                 weakness = stage.get("weakness", "")
@@ -301,7 +354,9 @@ def active_bosses(wiki, now):
                     weakness = attributes[0].get(1, "")
                 values = [WEAKNESSES[wiki_text(part).casefold()] for part in re.split(r"[,;/]", weakness)
                           if wiki_text(part).casefold() in WEAKNESSES]
-                boss = bosses.setdefault(name.casefold(), {"name": name, "weaknesses": []})
+                boss = bosses.setdefault(boss_key(name), {"name": name, "weaknesses": []})
+                if display != name and display not in boss.get("aliases", []):
+                    boss.setdefault("aliases", []).append(display)
                 boss["weaknesses"] = list(dict.fromkeys(boss["weaknesses"] + values))
             if not bosses:
                 raise ValueError("no usable Deadly Assault stages")
@@ -321,7 +376,7 @@ def content(catalog):
 
 def build(base, previous, wiki, now):
     base_date = validate(base)
-    previous_date = validate(previous)
+    previous_date = validate(previous, legacy_portraits=True)
     codes = previous["codes"]
     try:
         codes = code_snapshot(wiki, codes, now)
@@ -329,19 +384,40 @@ def build(base, previous, wiki, now):
         print(f"Redemption Code: {error}", file=sys.stderr)
 
     endgame = dict(base.get("endgame") or {})
-    seed = {row["name"].casefold(): row for row in endgame.get("bosses", [])}
-    last = {row["name"].casefold(): row for row in (previous.get("endgame") or {}).get("bosses", [])}
-    bosses = None
+    bosses = {boss_key(row["name"]): dict(row) for row in endgame.get("bosses", [])}
+    aliases = {boss_key(alias): key for key, row in bosses.items() for alias in row.get("aliases", [])}
+
+    def merge_boss(row):
+        key = boss_key(row["name"])
+        key = aliases.get(key, key)
+        known = bosses.get(key, {})
+        names = list(dict.fromkeys(known.get("aliases", []) + row.get("aliases", [])))
+        bosses[key] = {**known, **row, "name": known.get("name", row["name"]),
+                       "weaknesses": row["weaknesses"] or known.get("weaknesses", [])}
+        if names:
+            bosses[key]["aliases"] = names
+            aliases.update((boss_key(alias), key) for alias in names)
+
+    for boss in (previous.get("endgame") or {}).get("bosses", []):
+        merge_boss(boss)
     try:
-        bosses = active_bosses(wiki, now)
+        active = active_bosses(wiki, now) or {}
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"Deadly Assault: {error}", file=sys.stderr)
-    if bosses:
-        known = seed | last
-        bosses = {name: {**known.get(name, {}), **boss,
-                         "weaknesses": boss["weaknesses"] or known.get(name, {}).get("weaknesses", [])}
-                  for name, boss in bosses.items()}
-    endgame["bosses"] = sorted((bosses or last or seed).values(), key=lambda row: row["name"].casefold())
+        active = {}
+    for boss in active.values():
+        merge_boss(boss)
+    for boss in bosses.values():
+        if portrait := boss.get("portraitURL"):
+            try:
+                wiki.verify_portrait(portrait)
+                continue
+            except HTTPError as error:
+                error.close()
+            except ValueError:
+                pass
+        boss["portraitURL"] = wiki.boss_portrait(boss["name"])
+    endgame["bosses"] = sorted(bosses.values(), key=lambda row: row["name"].casefold())
     endgame.setdefault("assaultLineups", [])
     endgame.setdefault("shiyuWindows", [])
 

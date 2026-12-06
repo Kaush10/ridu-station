@@ -5,11 +5,25 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
         public let name: String
         public let shortName: String?
         public let weaknesses: [Attribute]
+        public let aliases: [String]?
+        public let portraitURL: URL?
 
-        public init(name: String, shortName: String? = nil, weaknesses: [Attribute]) {
+        public init(name: String, shortName: String? = nil, weaknesses: [Attribute],
+                    aliases: [String]? = nil, portraitURL: URL? = nil) {
             self.name = name
             self.shortName = shortName
             self.weaknesses = weaknesses
+            self.aliases = aliases
+            self.portraitURL = portraitURL
+        }
+
+        static func key(_ name: String) -> String {
+            name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
+                         locale: Locale(identifier: "en_US_POSIX"))
+                .replacingOccurrences(of: #"\s*[-‐‑‒–—−]\s*"#, with: " - ", options: .regularExpression)
+                .replacingOccurrences(of: "_", with: " ")
+                .split(whereSeparator: \.isWhitespace)
+                .joined(separator: " ")
         }
     }
 
@@ -59,7 +73,10 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
     }
 
     public func boss(named name: String) -> Boss? {
-        bosses.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+        let key = Boss.key(name)
+        return bosses.first { Boss.key($0.name) == key } ?? bosses.first { boss in
+            boss.aliases?.contains { Boss.key($0) == key } == true
+        }
     }
 
     public func assaultLineup(opening opens: Date) -> AssaultLineup? {

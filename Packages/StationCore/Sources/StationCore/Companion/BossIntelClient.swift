@@ -30,23 +30,14 @@ public struct BossIntel: Equatable, Codable, Sendable {
     public var elementalResistances: [Attribute: Double] { phases.first?.elementalResistances ?? [:] }
 
     public func matchupHistory(in cycles: some Sequence<DeadlyAssaultCycleBrief>) -> [BossMatchupSummary] {
-        let names = Set([name, wikiTitle].map(Self.matchupKey))
+        let names = Set([name, wikiTitle].map(CatalogEndgame.Boss.key))
         return cycles.sorted { ($0.startsAt, $0.cycleId) > ($1.startsAt, $1.cycleId) }.flatMap { cycle in
             cycle.stages.compactMap { stage in
-                guard names.contains(Self.matchupKey(stage.bossName)) else { return nil }
+                guard names.contains(CatalogEndgame.Boss.key(stage.bossName)) else { return nil }
                 return BossMatchupSummary(cycleId: cycle.cycleId, startsAt: cycle.startsAt,
                                           endsAt: cycle.endsAt, stage: stage)
             }
         }
-    }
-
-    fileprivate static func matchupKey(_ name: String) -> String {
-        name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
-                     locale: Locale(identifier: "en_US_POSIX"))
-            .replacingOccurrences(of: #"[‐‑‒–—−]"#, with: "-", options: .regularExpression)
-            .replacingOccurrences(of: "_", with: " ")
-            .split(whereSeparator: \.isWhitespace)
-            .joined(separator: " ")
     }
 }
 
@@ -69,11 +60,16 @@ public struct BossIntelClient: Sendable {
     }
 
     public func boss(named name: String) async throws -> BossIntel {
-        let title = name.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { throw EncounterWikiError.missingArticle(name) }
-        let cached = try await cache.entry(for: "\(wiki.apiURL.absoluteString)|\(BossIntel.matchupKey(title))",
+        let requested = name.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !requested.isEmpty else { throw EncounterWikiError.missingArticle(name) }
+        let title = PublicCatalog.bundled.endgame.boss(named: requested)?.name ?? requested
+        let cached = try await cache.entry(for: "\(wiki.apiURL.absoluteString)|\(CatalogEndgame.Boss.key(title))",
                                            staleWhileRevalidate: true) {
-            try await loadBoss(title: title)
+            do {
+                return try await loadBoss(title: title)
+            } catch EncounterWikiError.missingArticle where requested != title {
+                return try await loadBoss(title: requested)
+            }
         }
         var boss = cached.value
         boss.savedAt = cached.fetchedAt
@@ -90,7 +86,12 @@ public struct BossIntelClient: Sendable {
         let combat = sections.first { $0.heading.caseInsensitiveCompare("Combat Info") == .orderedSame }
             .flatMap { WikiTemplateParser.templates(in: $0.body, named: "Description").first?[1] }
             .map(WikiTemplateParser.structured)
-        let portraitURL = try? await wiki.imageURL(infobox["image"])
+        let portraitURL: URL?
+        if let portrait = PublicCatalog.bundled.bossPortrait(named: article.title) {
+            portraitURL = portrait
+        } else {
+            portraitURL = try? await wiki.imageURL(infobox["image"])
+        }
         try Task.checkCancellation()
         return BossIntel(name: EncounterWikiMarkup.text(infobox["name"]) ?? article.title, wikiTitle: article.title,
                          faction: EncounterWikiMarkup.text(infobox["faction"]),

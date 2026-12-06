@@ -240,6 +240,10 @@ public struct AssaultCycle: Hashable, Codable, Sendable {
         public let maxScore: Int?
         public let bossArtCandidates: [URL]
 
+        public var portraitURL: URL? {
+            bossIcon.flatMap(CompanionURL.https) ?? bossArtCandidates.first
+        }
+
         public init(boss: String, stars: Int, score: Int, bossIcon: URL? = nil, bossArt: URL? = nil,
                     buffs: [Buff] = [], team: EndgameTeam? = nil, challengedAt: Date? = nil, maxScore: Int? = nil,
                     bossArtCandidates: [URL]? = nil) {
