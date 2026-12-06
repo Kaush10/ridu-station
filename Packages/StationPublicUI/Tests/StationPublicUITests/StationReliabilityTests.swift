@@ -96,7 +96,6 @@ struct StationReliabilityTests {
             guard request.url?.path().hasSuffix("/note") == true else { return fixture(request) }
             return response.withLock { $0 }
         }
-        defer { session.invalidateAndCancel() }
         let station = PublicStation(services: replacingSession(in: base, with: session))
         await station.start()
 
@@ -182,7 +181,6 @@ struct StationReliabilityTests {
             }
             return fixture(request)
         }
-        defer { session.invalidateAndCancel() }
         let station = PublicStation(services: replacingSession(in: base, with: session))
         let notifier = try #require(base.notifier as? FixtureNotifier)
         let id = PublicNotification.prefix + "battery"
@@ -376,7 +374,6 @@ struct StationReliabilityTests {
             }
             return fixture(request)
         }
-        defer { session.invalidateAndCancel() }
         let station = PublicStation(services: replacingSession(in: base, with: session))
         await station.start()
 
@@ -455,7 +452,6 @@ struct StationReliabilityTests {
             }
             return fixture(request)
         }
-        defer { session.invalidateAndCancel() }
         let station = PublicStation(services: replacingSession(in: base, with: session))
         await station.start()
 
@@ -664,7 +660,6 @@ struct StationReliabilityTests {
             }
             return fixture(request)
         }
-        defer { session.invalidateAndCancel() }
         let station = PublicStation(services: replacingSession(in: base, with: session))
         await station.start()
 

@@ -5,22 +5,27 @@ extension HoYoLABPublicClient {
 
     public func activityBackfill(for role: GameRole, includeCheckInHistory: Bool = true) async -> PlayActivityBackfill? {
         let readAt = now()
+        var failure: HoYoLABError?
         let months: [PolychromeLedger.MonthID]
-        do {
-            let envelope = try await transport.perform(.ledgerMonth, query: ledgerQuery(for: role))
-            months = try envelope.nullablePayload(WireLedgerMonths.self)?.months ?? []
+        do throws(HoYoLABError) {
+            months = try await readHistory(.ledgerMonth, query: ledgerQuery(for: role)) { envelope throws(HoYoLABError) in
+                let months = try envelope.payload(WireLedgerMonths.self).months
+                guard !months.isEmpty else { throw .decodeError }
+                return months
+            }
         } catch {
-            return nil
+            if error.isGlobalFailure || error == .cancelled { return nil }
+            months = []
+            failure = error
         }
         var income: [WireLedgerIncome] = []
         var awards: [WireClaimedAward] = []
-        var failure: HoYoLABError?
         var exhausted = true
         for month in months {
             do throws(HoYoLABError) {
-                let history = try await ledgerIncome(for: role, month: month)
-                income += history.items
-                exhausted = exhausted && history.exhausted
+                let done = try await appendHistory(to: &income, from: .ledgerDetail, query: ledgerQuery(for: role, month: month),
+                                                   pageSize: 20, pageLimit: 30, currency: "PolychromesData")
+                if !done { exhausted = false }
             } catch {
                 failure = error
                 if error.isGlobalFailure || error == .cancelled { break }
@@ -28,13 +33,9 @@ extension HoYoLABPublicClient {
         }
         if includeCheckInHistory, failure != .cancelled, failure?.isGlobalFailure != true {
             do throws(HoYoLABError) {
-                let history = try await historyPages(pageSize: 10, pageLimit: 12) { (page) async throws(HoYoLABError) in
-                    let query = Self.checkInQuery + [URLQueryItem(name: "current_page", value: String(page))]
-                    let envelope = try await transport.perform(.checkInHistory, query: query)
-                    return try envelope.nullablePayload(WireHistoryPage<WireClaimedAward>.self)
-                }
-                awards = history.items
-                exhausted = exhausted && history.exhausted
+                let done = try await appendHistory(to: &awards, from: .checkInHistory, query: Self.checkInQuery,
+                                                   pageSize: 10, pageLimit: 12)
+                if !done { exhausted = false }
             } catch {
                 failure = error
             }
@@ -45,58 +46,52 @@ extension HoYoLABPublicClient {
             ?? clock.day(containing: readAt).adding(days: -90)
         let days = Self.activityDays(income: income, awards: awards, clock: clock, first: first, through: readAt)
         let completedVersion = failure == nil && exhausted ? PlayActivityBackfill.version : nil
+        StationDiagnostics.network.info("Activity backfill months=\(months.count) income=\(income.count) awards=\(awards.count) backfilledDays=\(days.count) complete=\(completedVersion != nil)")
         return PlayActivityBackfill(days: days, completedVersion: completedVersion)
     }
 
-    private func ledgerIncome(for role: GameRole, month: PolychromeLedger.MonthID)
-        async throws(HoYoLABError) -> (items: [WireLedgerIncome], exhausted: Bool) {
-        let pageSize = 20
-        let polychromes = "PolychromesData"
-        var currencyType = "1"
-        return try await historyPages(pageSize: pageSize, pageLimit: 30) { (page) async throws(HoYoLABError) in
-            let query = ledgerQuery(for: role, month: month) + [
-                URLQueryItem(name: "current_page", value: String(page)),
-                URLQueryItem(name: "page_size", value: String(pageSize)),
-            ]
-            func request() async throws(HoYoLABError) -> HoYoLABEnvelope {
-                try await transport.perform(.ledgerDetail, query: query + [URLQueryItem(name: "type", value: currencyType)])
-            }
-            var envelope: HoYoLABEnvelope
-            do throws(HoYoLABError) {
-                envelope = try await request()
-            } catch .httpError(400) where page == 1 {
-                currencyType = polychromes
-                envelope = try await request()
-            }
-            if page == 1, currencyType == "1" {
-                let rejected = envelope.retcode != 0 && HoYoLABError.retcodes[envelope.retcode] == nil
-                let returnedType = envelope.optionalPayload(WireHistoryPage<WireLedgerIncome>.self)?.dataType
-                if rejected || returnedType.map({ $0 != polychromes }) == true {
-                    currencyType = polychromes
-                    envelope = try await request()
-                }
-            }
-            let wire = try envelope.nullablePayload(WireHistoryPage<WireLedgerIncome>.self)
-            guard wire?.dataType == nil || wire?.dataType == polychromes else { throw .decodeError }
-            return wire
+    private func readHistory<Value>(
+        _ endpoint: HoYoLABEndpoint.Action, query: [URLQueryItem],
+        decode: (HoYoLABEnvelope) throws(HoYoLABError) -> Value
+    ) async throws(HoYoLABError) -> Value {
+        var retcode: Int?
+        do {
+            let envelope = try await transport.perform(endpoint, query: query)
+            retcode = envelope.retcode
+            return try decode(envelope)
+        } catch {
+            let code = retcode.map(String.init) ?? "none"
+            StationDiagnostics.network.error("Activity backfill \(String(describing: endpoint), privacy: .public) retcode=\(code, privacy: .public) error=\(String(describing: error), privacy: .public)")
+            throw error
         }
     }
 
-    private func historyPages<Item>(
-        pageSize: Int, pageLimit: Int, load: (Int) async throws(HoYoLABError) -> WireHistoryPage<Item>?
-    ) async throws(HoYoLABError) -> (items: [Item], exhausted: Bool) {
-        var items: [Item] = []
+    private func appendHistory<Item: Decodable>(
+        to items: inout [Item], from endpoint: HoYoLABEndpoint.Action, query: [URLQueryItem],
+        pageSize: Int, pageLimit: Int, currency: String? = nil
+    ) async throws(HoYoLABError) -> Bool {
+        var query = query
+        if let currency {
+            query.append(URLQueryItem(name: "type", value: currency))
+            query.append(URLQueryItem(name: "page_size", value: String(pageSize)))
+        }
         var rowsRead = 0
         for page in 1...pageLimit {
-            guard let wire = try await load(page) else { return (items, true) }
-            guard wire.currentPage == nil || wire.currentPage == page else { throw .decodeError }
+            let pageQuery = query + [URLQueryItem(name: "current_page", value: String(page))]
+            let wire = try await readHistory(endpoint, query: pageQuery) { envelope throws(HoYoLABError) in
+                let wire = try envelope.nullablePayload(WireHistoryPage<Item>.self)
+                guard wire?.currentPage == nil || wire?.currentPage == page,
+                      currency == nil || wire?.dataType == nil || wire?.dataType == currency else { throw .decodeError }
+                return wire
+            }
+            guard let wire else { return true }
             let batch = wire.list ?? []
             rowsRead += batch.count
             items += batch.compactMap { $0 }
             let hasMore = wire.hasMore ?? wire.total.map { rowsRead < $0 } ?? (batch.count >= pageSize)
-            if !hasMore { return (items, true) }
+            if !hasMore { return true }
         }
-        return (items, false)
+        return false
     }
 
     private static func activityDays(
@@ -126,6 +121,7 @@ extension HoYoLABPublicClient {
     }
 
     private static func historyInstant(_ text: String) -> Date? {
+        if let seconds = Int64(text) { return Date(timeIntervalSince1970: TimeInterval(seconds)) }
         if let wall = EventTime.WallClock(text) {
             return wall.instant(atUTCOffset: historyUTCOffset)
         }
