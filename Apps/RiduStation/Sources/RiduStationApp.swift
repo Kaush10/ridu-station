@@ -1,40 +1,55 @@
-import BackgroundTasks
-import StationCore
 import StationPublicUI
 import StationPublicWidgets
 import SwiftUI
 
 @main
 struct RiduStationApp: App {
-    nonisolated private static let refreshIdentifier = "com.kaush.ridustation.refresh"
+    private static let backgroundRefresh = BackgroundRefreshCoordinator(
+        scheduler: SystemBackgroundRefreshScheduler(),
+        nextRefreshDate: { await launchStation.nextBackgroundRefresh },
+        refresh: {
+            let previous = launchStation.widgetSnapshot
+            await launchStation.backgroundRefresh()
+            if !Task.isCancelled, launchStation.widgetSnapshot != previous { PublicWidgetReloader.reload() }
+        }
+    )
+
     @Environment(\.scenePhase) private var scenePhase
-    @State private var station: PublicStation
+    private let station: PublicStation
     @State private var navigation = PublicNavigation()
     @State private var root: PublicRoot = .today
     #if DEBUG
+    private static let fixtureScene = UserDefaults.standard.string(forKey: "PublicFixture")
+        .flatMap(PublicFixtureScene.init(rawValue:))
     private let perfHUD = StationPerfHUD.enabled()
     #endif
 
-    init() {
+    private static let launchStation: PublicStation = {
         #if DEBUG
-        let defaults = UserDefaults.standard
-        if let name = defaults.string(forKey: "PublicFixture"),
-           let scene = PublicFixtureScene(rawValue: name) {
-            let remoteArt = defaults.bool(forKey: "PublicFixtureRemoteArt")
+        if let scene = fixtureScene {
+            let remoteArt = UserDefaults.standard.bool(forKey: "PublicFixtureRemoteArt")
             do {
-                _station = State(initialValue: PublicStation(services: try PublicFixture.services(for: scene, remoteArt: remoteArt)))
+                return PublicStation(services: try PublicFixture.services(for: scene, remoteArt: remoteArt))
             } catch {
                 preconditionFailure("Could not load preview data: \(error)")
             }
-            let link = defaults.string(forKey: "PublicRoute").flatMap(PublicLink.init(path:)) ?? scene.link
+        }
+        #endif
+        return PublicStation(services: .live())
+    }()
+
+    init() {
+        station = Self.launchStation
+        Self.backgroundRefresh.register()
+        #if DEBUG
+        if let scene = Self.fixtureScene {
+            let link = UserDefaults.standard.string(forKey: "PublicRoute").flatMap(PublicLink.init(path:)) ?? scene.link
             _root = State(initialValue: link.root)
             let navigation = PublicNavigation()
             navigation.open(link)
             _navigation = State(initialValue: navigation)
-            return
         }
         #endif
-        _station = State(initialValue: PublicStation(services: .live()))
     }
 
     var body: some Scene {
@@ -60,7 +75,7 @@ struct RiduStationApp: App {
                         await station.refreshSystemPermissions()
                     }
                 } else if phase == .background {
-                    Task { await Self.scheduleBackgroundRefresh(at: station.nextBackgroundRefresh) }
+                    Task { await Self.backgroundRefresh.scheduleNextRefresh() }
                 }
             }
             .onOpenURL { url in
@@ -68,29 +83,6 @@ struct RiduStationApp: App {
                 root = link.root
                 navigation.open(link)
             }
-        }
-        .backgroundTask(.appRefresh(Self.refreshIdentifier)) { await runBackgroundRefresh() }
-    }
-
-    private func runBackgroundRefresh() async {
-        let previous = station.widgetSnapshot
-        await station.backgroundRefresh()
-        if station.widgetSnapshot != previous { PublicWidgetReloader.reload() }
-        await Self.scheduleBackgroundRefresh(at: station.nextBackgroundRefresh)
-    }
-
-    @concurrent nonisolated private static func scheduleBackgroundRefresh(at earliest: Date?) async {
-        let scheduler = BGTaskScheduler.shared
-        guard let earliest else {
-            scheduler.cancel(taskRequestWithIdentifier: Self.refreshIdentifier)
-            return
-        }
-        let request = BGAppRefreshTaskRequest(identifier: Self.refreshIdentifier)
-        request.earliestBeginDate = earliest
-        do {
-            try await scheduler.submitTaskRequest(request)
-        } catch {
-            StationDiagnostics.background.error("Could not schedule the next background refresh")
         }
     }
 }
