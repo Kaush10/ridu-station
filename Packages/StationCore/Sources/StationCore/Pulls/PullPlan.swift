@@ -2,27 +2,36 @@ import Foundation
 
 public struct PullWallet: Hashable, Sendable {
     public static let polychromesPerPull = 160
+    public static let residualSignalPerPull = 20
 
     public let polychromes: Int
     public let encryptedMasterTapes: Int
     public let masterTapes: Int
     public let boopons: Int
+    public let residualSignal: Int
 
-    public init?(polychromes: Int, encryptedMasterTapes: Int, masterTapes: Int = 0, boopons: Int = 0) {
-        guard polychromes >= 0, encryptedMasterTapes >= 0, masterTapes >= 0, boopons >= 0 else { return nil }
+    public init?(polychromes: Int, encryptedMasterTapes: Int, masterTapes: Int = 0, boopons: Int = 0,
+                 residualSignal: Int = 0) {
+        guard polychromes >= 0, encryptedMasterTapes >= 0, masterTapes >= 0, boopons >= 0, residualSignal >= 0 else {
+            return nil
+        }
         self.polychromes = polychromes
         self.encryptedMasterTapes = encryptedMasterTapes
         self.masterTapes = masterTapes
         self.boopons = boopons
+        self.residualSignal = residualSignal
     }
 
     public static let empty = PullWallet(polychromes: 0, encryptedMasterTapes: 0)!
 
     public var limitedPulls: Int { encryptedMasterTapes + polychromes / Self.polychromesPerPull }
+    public var residualSignalTapes: Int { residualSignal / Self.residualSignalPerPull }
+    public var residualSignalRemainder: Int { residualSignal % Self.residualSignalPerPull }
+    public var totalLimitedPullsWithResidualSignal: Int { limitedPulls + residualSignalTapes }
 
     public func adding(polychromes extraPolychromes: Int, encryptedMasterTapes extraTapes: Int) -> PullWallet? {
         PullWallet(polychromes: polychromes + extraPolychromes, encryptedMasterTapes: encryptedMasterTapes + extraTapes,
-                   masterTapes: masterTapes, boopons: boopons)
+                   masterTapes: masterTapes, boopons: boopons, residualSignal: residualSignal)
     }
 
     func spending(limitedPulls pulls: Int) -> PullWallet? {
@@ -30,19 +39,22 @@ public struct PullWallet: Hashable, Sendable {
         let fromTapes = min(pulls, encryptedMasterTapes)
         return PullWallet(polychromes: polychromes - (pulls - fromTapes) * Self.polychromesPerPull,
                           encryptedMasterTapes: encryptedMasterTapes - fromTapes, masterTapes: masterTapes,
-                          boopons: boopons)
+                          boopons: boopons, residualSignal: residualSignal)
     }
 }
 
 extension PullWallet: Codable {
-    private enum CodingKeys: String, CodingKey { case polychromes, encryptedMasterTapes, masterTapes, boopons }
+    private enum CodingKeys: String, CodingKey {
+        case polychromes, encryptedMasterTapes, masterTapes, boopons, residualSignal
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         guard let wallet = PullWallet(polychromes: try c.decode(Int.self, forKey: .polychromes),
                                       encryptedMasterTapes: try c.decode(Int.self, forKey: .encryptedMasterTapes),
                                       masterTapes: try c.decode(Int.self, forKey: .masterTapes),
-                                      boopons: try c.decode(Int.self, forKey: .boopons))
+                                      boopons: try c.decode(Int.self, forKey: .boopons),
+                                      residualSignal: try c.decodeIfPresent(Int.self, forKey: .residualSignal) ?? 0)
         else { throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Negative wallet")) }
         self = wallet
     }
@@ -53,12 +65,14 @@ extension PullWallet: Codable {
         try c.encode(encryptedMasterTapes, forKey: .encryptedMasterTapes)
         try c.encode(masterTapes, forKey: .masterTapes)
         try c.encode(boopons, forKey: .boopons)
+        try c.encode(residualSignal, forKey: .residualSignal)
     }
 }
 
 public enum PullPlanError: Error, Hashable, Sendable {
     case pityOutOfRange(SignalChannel)
     case targetNotQueued(PullTarget)
+    case unsupportedChannel(SignalChannel)
 }
 
 public struct PullQuantiles: Hashable, Sendable {

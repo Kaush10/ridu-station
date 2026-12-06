@@ -117,4 +117,78 @@ struct PullPlannerTests {
         #expect(try JSONDecoder().decode(PullPlanner.self, from: json) == planner)
         #expect(try JSONDecoder().decode(PullPlanner.self, from: JSONEncoder().encode(PullPlanner())) == PullPlanner())
     }
+
+    @Test func migratesLegacyPlannerJSONIntoADefaultSavedPlan() throws {
+        let legacyJSON = Data("""
+        {
+          "pity": {
+            "2001": { "pity": { "pulls": 8, "guaranteed": false }, "source": "manual" },
+            "3001": { "pity": { "pulls": 32, "guaranteed": false }, "source": "manual" }
+          },
+          "queue": [
+            { "agent": 1161, "copy": { "mindscape": { "_0": 0 } } },
+            { "agent": 1161, "copy": { "wEngine": { "refinement": 1 } } }
+          ],
+          "income": "f2p"
+        }
+        """.utf8)
+        let planner = try JSONDecoder().decode(PullPlanner.self, from: legacyJSON)
+        #expect(planner.plans.count == 1)
+        #expect(planner.activePlanID == planner.plans.first?.id)
+        #expect(planner.activePlan?.goals == [.named(lighterM0), .named(blazingLaurel)])
+        #expect(planner.queue == [lighterM0, blazingLaurel])
+        #expect(planner.cashbackEnabled == true)
+        #expect(planner.cashbackProfile == .mixed)
+    }
+
+    @Test func managesMultipleNamedPlansAndStaysInSyncWithQueue() throws {
+        var planner = PullPlanner()
+        let first = planner.createPlan(
+            name: "Patch 2.5 Target",
+            goals: [.named(lighterM0), .named(blazingLaurel)],
+            horizonOverride: GameDay(year: 2026, month: 12, day: 31),
+            at: Self.setAt
+        )
+        let second = planner.createPlan(
+            name: "Generic M2W1",
+            goals: [
+                .generic(channel: .exclusive, label: "Agent 1"),
+                .generic(channel: .exclusive, label: "Agent 2"),
+                .generic(channel: .wEngine, label: "W-Engine"),
+            ],
+            select: false,
+            at: Self.now
+        )
+
+        #expect(planner.plans.count == 2)
+        #expect(planner.activePlanID == first.id)
+        #expect(planner.queue == [lighterM0, blazingLaurel])
+        #expect(planner.effectiveHorizon == GameDay(year: 2026, month: 12, day: 31))
+
+        let selected = planner.selectPlan(second.id)
+        #expect(selected)
+        #expect(planner.activePlanID == second.id)
+        #expect(planner.queue.isEmpty)
+        #expect(planner.activeGoals.count == 3)
+
+        let renamed = planner.renamePlan(second.id, to: "2 Agents + 1 W-Engine", at: Self.now)
+        #expect(renamed)
+        #expect(planner.activePlan?.name == "2 Agents + 1 W-Engine")
+
+        planner.updateGoals([.named(sunbringer), .generic(channel: .wEngine, label: nil)], at: Self.now)
+        #expect(planner.queue == [sunbringer])
+        #expect(planner.activeGoals.count == 2)
+
+        planner.setCashback(enabled: false, profile: .veteran)
+        #expect(!planner.cashbackEnabled)
+        #expect(planner.cashbackProfile == .veteran)
+
+        let roundTripped = try JSONDecoder().decode(PullPlanner.self, from: JSONEncoder().encode(planner))
+        #expect(roundTripped == planner)
+
+        let deleted = planner.deletePlan(second.id)
+        #expect(deleted)
+        #expect(planner.activePlanID == first.id)
+        #expect(planner.queue == [lighterM0, blazingLaurel])
+    }
 }

@@ -107,4 +107,60 @@ struct PullPlanTests {
         let text = String(decoding: json, as: UTF8.self)
         #expect(text.contains(#""2001":{"#))
     }
+
+    @Test func walletResidualSignalHelpersAndBackwardCompatibleJSON() throws {
+        let wallet = try #require(PullWallet(polychromes: 3_200, encryptedMasterTapes: 5, masterTapes: 2, boopons: 4,
+                                             residualSignal: 57))
+        #expect(PullWallet.residualSignalPerPull == 20)
+        #expect(wallet.limitedPulls == 25)
+        #expect(wallet.residualSignalTapes == 2)
+        #expect(wallet.residualSignalRemainder == 17)
+        #expect(wallet.totalLimitedPullsWithResidualSignal == 27)
+        #expect(PullWallet(polychromes: 0, encryptedMasterTapes: 0, residualSignal: -1) == nil)
+
+        let added = try #require(wallet.adding(polychromes: 160, encryptedMasterTapes: 1))
+        #expect(added.residualSignal == 57)
+        let spent = try #require(wallet.spending(limitedPulls: 10))
+        #expect(spent.residualSignal == 57)
+
+        let roundTripped = try JSONDecoder().decode(PullWallet.self, from: JSONEncoder().encode(wallet))
+        #expect(roundTripped == wallet)
+
+        let legacyJSON = Data(#"{"polychromes":1600,"encryptedMasterTapes":3,"masterTapes":1,"boopons":2}"#.utf8)
+        let decodedLegacy = try JSONDecoder().decode(PullWallet.self, from: legacyJSON)
+        #expect(decodedLegacy.residualSignal == 0)
+        #expect(decodedLegacy.limitedPulls == 13)
+        #expect(decodedLegacy.totalLimitedPullsWithResidualSignal == 13)
+
+        let negativeJSON = Data(#"{"polychromes":0,"encryptedMasterTapes":0,"masterTapes":0,"boopons":0,"residualSignal":-20}"#.utf8)
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(PullWallet.self, from: negativeJSON) }
+    }
+
+    @Test func pullGoalSupportsNamedAndLimitedGenericChannels() throws {
+        let named = PullGoal.named(m0)
+        #expect(named.channel == .exclusive)
+        #expect(named.displayTitle == "M0")
+        #expect(named.namedTarget == m0)
+        #expect(named.isSupported)
+
+        let genericAgent = try #require(PullGoal(genericChannel: .exclusive))
+        #expect(genericAgent.channel == .exclusive)
+        #expect(genericAgent.displayTitle == "Featured Agent")
+        #expect(genericAgent.isSupported)
+
+        let labeledWeapon = try #require(PullGoal(genericChannel: .wEngine, label: "  Signature W-Engine  "))
+        #expect(labeledWeapon.channel == .wEngine)
+        #expect(labeledWeapon.displayTitle == "Signature W-Engine")
+
+        #expect(PullGoal(genericChannel: .stable) == nil)
+        #expect(PullGoal(genericChannel: .bangboo) == nil)
+        #expect(!PullGoal.generic(channel: .stable, label: nil).isSupported)
+        #expect(!PullGoal.generic(channel: .bangboo, label: nil).isSupported)
+
+        let encoded = try JSONEncoder().encode([named, genericAgent, labeledWeapon])
+        #expect(try JSONDecoder().decode([PullGoal].self, from: encoded) == [named, genericAgent, labeledWeapon])
+
+        let badGenericJSON = Data(#"{"kind":"generic","channel":1001}"#.utf8)
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(PullGoal.self, from: badGenericJSON) }
+    }
 }
