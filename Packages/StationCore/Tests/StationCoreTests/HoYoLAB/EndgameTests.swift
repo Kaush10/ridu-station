@@ -129,6 +129,14 @@ struct EndgameTests {
         """
         let server = StubServer { _ in .json(response) }
         let cycle = try #require(try await HoYoLABFixtures.client(server).assaultCycle(for: HoYoLABFixtures.america))
+        #expect(cycle.runs.map { $0.portraitURL?.absoluteString } == [
+            nil, "https://example.test/race.png", "https://example.test/background.png",
+        ])
+        let portraits = cycle.runs.map { PublicCatalog.bundled.bossPortrait(named: $0.boss, recordedArt: $0.portraitURL) }
+        #expect(portraits.map { $0?.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent } == [
+            "Enemy_Newborn_Chain_-_Nameless_Kelim.png", "Enemy_Phaethon_of_the_Scorched_Horizon.png",
+            "Enemy_Etheric_Other_-_Truvia.png",
+        ])
         let bosses = cycle.runs.map { PublicCatalog.bundled.endgame.boss(named: $0.boss)?.name }
         #expect(bosses == ["Newborn Chain - Nameless Kelim", "Phaethon of the Scorched Horizon", "Etheric Other - Truvia"])
     }
@@ -269,6 +277,7 @@ struct EndgameTests {
          "bossArt":"https://art.fixture.invalid/old-art.png"}
         """
         let run = try JSONDecoder().decode(AssaultCycle.Run.self, from: Data(assault.utf8))
+        #expect(run.portraitURL?.absoluteString == "https://art.fixture.invalid/old-icon.png")
         #expect(run.bossArtCandidates.map(\.absoluteString) == [
             "https://art.fixture.invalid/old-art.png", "https://art.fixture.invalid/old-icon.png",
         ])

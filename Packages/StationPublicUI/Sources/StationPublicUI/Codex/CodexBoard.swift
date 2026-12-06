@@ -210,7 +210,7 @@ public struct CodexBoard: Hashable, Sendable {
 
         @discardableResult
         func register(_ name: String) -> String {
-            let key = CodexKey.normalize(name)
+            let key = CodexKey.normalize(input.catalog.endgame.boss(named: name)?.name ?? name)
             guard !key.isEmpty else { return "" }
             if namesByKey[key] == nil {
                 orderedKeys.append(key)
@@ -264,7 +264,7 @@ public struct CodexBoard: Hashable, Sendable {
             let key = register(run.boss)
             guard !key.isEmpty else { return }
             runCountsByKey[key, default: 0] += 1
-            if runArtByKey[key] == nil, let art = run.bossArt ?? run.bossIcon {
+            if runArtByKey[key] == nil, let art = run.portraitURL {
                 runArtByKey[key] = art
             }
         }
@@ -287,7 +287,7 @@ public struct CodexBoard: Hashable, Sendable {
             let phase = intel?.phases.first
             let hasZeroResData = intel != nil || stage != nil || recentStage != nil || catalogBoss != nil
             let artURL: URL? = if input.remoteArt {
-                intel?.portraitURL ?? runArtByKey[key]
+                input.catalog.bossPortrait(named: name, intel: intel, recordedArt: runArtByKey[key])
             } else {
                 nil
             }
@@ -423,19 +423,22 @@ public struct BossDossierBoard: Equatable, Sendable {
     public let isLoadingIntel: Bool
 
     public init(_ inputs: PublicInputs, bossName: String, cycleId: String? = nil) {
-        let key = CodexKey.normalize(bossName)
+        func bossKey(_ name: String) -> String {
+            CodexKey.normalize(inputs.catalog.endgame.boss(named: name)?.name ?? name)
+        }
+        let key = bossKey(bossName)
         let companion = inputs.companion
         let intel = companion.bossIntel(named: bossName)
         let matchedStage = companion.stageBrief(for: bossName, cycleId: cycleId)
-        let catalogBoss = inputs.catalog.endgame.bosses.first { CodexKey.normalize($0.name) == key }
+        let catalogBoss = inputs.catalog.endgame.boss(named: bossName)
         let lineups = EndgameLineups(inputs)
         let archiveCycles = inputs.uid.map { inputs.archive.endgame.assaultCycles(of: $0).map(\.cycle) } ?? []
 
         var runEntries: [RunEntry] = []
         var runArt: URL?
         for cycle in archiveCycles.sorted(by: { ($0.opens, $0.id) > ($1.opens, $1.id) }) {
-            for (index, run) in cycle.runs.enumerated() where CodexKey.normalize(run.boss) == key {
-                if runArt == nil { runArt = run.bossArt ?? run.bossIcon }
+            for (index, run) in cycle.runs.enumerated() where bossKey(run.boss) == key {
+                if runArt == nil { runArt = run.portraitURL }
                 runEntries.append(RunEntry(
                     id: "\(cycle.id)-trial-\(index)",
                     cycleID: cycle.id,
@@ -448,8 +451,8 @@ public struct BossDossierBoard: Equatable, Sendable {
                     lineup: run.team.map(lineups.lineup)
                 ))
             }
-            for (index, run) in cycle.hardChallenges.enumerated() where CodexKey.normalize(run.boss) == key {
-                if runArt == nil { runArt = run.bossArt ?? run.bossIcon }
+            for (index, run) in cycle.hardChallenges.enumerated() where bossKey(run.boss) == key {
+                if runArt == nil { runArt = run.portraitURL }
                 runEntries.append(RunEntry(
                     id: "\(cycle.id)-adversity-\(index)",
                     cycleID: cycle.id,
@@ -465,7 +468,7 @@ public struct BossDossierBoard: Equatable, Sendable {
         }
 
         self.bossName = intel?.name ?? matchedStage?.stage.bossName ?? catalogBoss?.name ?? bossName
-        self.art = inputs.remoteArt ? (intel?.portraitURL ?? runArt) : nil
+        self.art = inputs.remoteArt ? inputs.catalog.bossPortrait(named: bossName, intel: intel, recordedArt: runArt) : nil
         self.intel = intel
         self.cycleBrief = matchedStage?.cycle ?? companion.assaultBrief(cycleId: cycleId)
         self.stageBrief = matchedStage?.stage
