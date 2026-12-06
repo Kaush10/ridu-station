@@ -40,7 +40,7 @@ extension HoYoLABPublicClient {
         case .sessionExpired: .sessionExpired
         case .captchaRequired: .captchaRequired
         case .rateLimited: .rateLimited(until: sentAt.addingTimeInterval(Self.rateLimitBackoff))
-        case .chroniclePrivate, .maintenance, .offline, .httpError, .decodeError: .failed(error)
+        case .chroniclePrivate, .maintenance, .offline, .httpError, .decodeError, .cancelled: .failed(error)
         }
     }
 }

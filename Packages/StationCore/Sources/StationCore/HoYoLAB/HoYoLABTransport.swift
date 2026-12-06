@@ -45,11 +45,14 @@ struct HoYoLABTransport: Sendable {
         let data: Data
         let response: HTTPURLResponse
         do {
+            try Task.checkCancellation()
             (data, response) = try await session.httpData(for: request)
+        } catch is CancellationError {
+            throw .cancelled
         } catch let error as URLError {
             throw HoYoLABError(urlError: error)
         } catch {
-            throw .offline
+            throw Task.isCancelled ? .cancelled : .offline
         }
         guard (200..<300).contains(response.statusCode) else { throw HoYoLABError(httpStatus: response.statusCode) }
         guard let status = try? JSONDecoder().decode(WireStatus.self, from: data) else { throw .decodeError }

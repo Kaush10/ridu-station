@@ -89,7 +89,7 @@ extension PublicStation {
             guard revision == accountRevision else { return }
             inputs.agentReads.buildsError = nil
         } catch {
-            guard !Task.isCancelled, revision == accountRevision else { return }
+            guard !Task.isCancelled, error != .cancelled, revision == accountRevision else { return }
             inputs.agentReads.buildsError = error
             setGate(inputs.gate.on(.readFailed(error, at: services.now())))
         }

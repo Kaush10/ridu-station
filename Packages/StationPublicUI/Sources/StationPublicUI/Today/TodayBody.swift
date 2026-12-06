@@ -153,18 +153,6 @@ private struct TodayStatusSlab: View {
                 }
                 .padding(EdgeInsets(top: 0, leading: 16, bottom: 14, trailing: 16))
             }
-        case .offline(let retryAt):
-            TodaySlabRow(title: "Offline", detail: "Trying again at \(format.time(retryAt))", chevron: false) {
-                TodayMetalSocket(symbol: "wifi.slash")
-            } trailing: {
-                EmptyView()
-            }
-        case .unavailable(let retryAt):
-            TodaySlabRow(title: "HoYoLAB unavailable", detail: "Trying again at \(format.time(retryAt))", chevron: false) {
-                TodayMetalSocket(symbol: "icloud.slash")
-            } trailing: {
-                EmptyView()
-            }
         }
     }
 

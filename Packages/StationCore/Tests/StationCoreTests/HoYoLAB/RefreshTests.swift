@@ -108,4 +108,75 @@ struct RefreshTests {
         #expect(refresh.today?.battery.current == 182)
         #expect(server.requests.count == 2)
     }
+
+    @Test func urlErrorCancelledLeavesGateUnchangedOnTodayAndSecondaryReads() async throws {
+        let onTodayServer = StubServer { _ in .failure(.cancelled) }
+        let expiredGate = HoYoLABReadGate.retryLater(.offline, at: HoYoLABFixtures.fixtureNow.addingTimeInterval(-60))
+        let onToday = await HoYoLABFixtures.client(onTodayServer).refresh(HoYoLABFixtures.america, gate: expiredGate)
+        #expect(onToday.gate == expiredGate)
+        #expect(onToday.reads.isEmpty)
+
+        let onSecondaryServer = StubServer { request in
+            request.url.path().hasSuffix("/index") ? .failure(.cancelled) : Self.routed(request)
+        }
+        let onSecondary = await HoYoLABFixtures.client(onSecondaryServer).refresh(HoYoLABFixtures.america, gate: .open)
+        #expect(onSecondary.gate == .open)
+        #expect(onSecondary.today?.battery.current == 182)
+        #expect(onSecondary.reads.count == 1)
+        #expect(onSecondaryServer.requests.count == 2)
+    }
+
+    @Test func taskCancellationLeavesGateUnchanged() async {
+        let server = StubServer(Self.routed)
+        let client = HoYoLABFixtures.client(server)
+        let cancelledTask = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await client.refresh(HoYoLABFixtures.america, gate: .open)
+        }
+        let refresh = await cancelledTask.value
+        #expect(refresh.gate == .open)
+        #expect(refresh.reads.isEmpty)
+    }
+
+    @Test func secondaryDecodeAndHTTPErrorsDoNotPoisonGateAfterTodaySucceeds() async throws {
+        let server = StubServer { request in
+            if request.url.path().hasSuffix("/buddy/info") { return HoYoLABFixtures.retcode(-1) }
+            if request.url.path().hasSuffix("/hadal_info_v2"), request.query("schedule_type") == "2" {
+                return .json("<html>broken</html>")
+            }
+            if request.url.path().hasSuffix("/hadal_mem_detail_v2"), request.query("schedule_type") == "2" {
+                return .json("{}", status: 500)
+            }
+            return Self.routed(request)
+        }
+        let refresh = await HoYoLABFixtures.client(server).refresh(HoYoLABFixtures.america, gate: .open)
+        #expect(refresh.gate == .open)
+        #expect(refresh.today?.battery.current == 182)
+        #expect(refresh.reads.count == 5)
+        let shiyu = refresh.reads.compactMap { if case .shiyu(let cycles) = $0 { cycles } else { nil } }.first
+        let assault = refresh.reads.compactMap { if case .assault(let cycles) = $0 { cycles } else { nil } }.first
+        #expect(shiyu?.map(\.id) == [62031])
+        #expect(assault?.map(\.id) == [1023])
+    }
+
+    @Test(arguments: [
+        (StubReply.json("{}", status: 429), HoYoLABError.rateLimited),
+        (HoYoLABFixtures.retcode(-100), .sessionExpired(retcode: -100)),
+        (HoYoLABFixtures.retcode(1034), .captchaRequired(retcode: 1034)),
+        (.failure(.notConnectedToInternet), .offline),
+        (.json("{}", status: 503), .maintenance(endsAt: nil)),
+    ])
+    func globalErrorOnSecondaryEndpointStopsFurtherCallsAndUpdatesGate(
+        reply: StubReply,
+        expected: HoYoLABError
+    ) async {
+        let server = StubServer { request in
+            request.url.path().hasSuffix("/index") ? reply : Self.routed(request)
+        }
+        let refresh = await HoYoLABFixtures.client(server).refresh(HoYoLABFixtures.america, gate: .open)
+        #expect(refresh.gate == HoYoLABReadGate.open.on(.readFailed(expected, at: HoYoLABFixtures.fixtureNow)))
+        #expect(refresh.today?.battery.current == 182)
+        #expect(refresh.reads.count == 1)
+        #expect(server.requests.count == 2)
+    }
 }

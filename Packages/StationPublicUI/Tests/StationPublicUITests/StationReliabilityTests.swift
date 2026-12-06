@@ -353,6 +353,25 @@ struct StationReliabilityTests {
         #expect(station.inputs.agentReads.buildsError == nil)
     }
 
+    @Test func checkInDecodeErrorAfterTodaySucceedsDoesNotLockOutGate() async throws {
+        let scene = PublicFixtureScene.account
+        let base = try PublicFixture.services(for: scene)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let session = PublicFixtureProtocol.session { request in
+            if request.url?.path().contains("/event/luna/") == true {
+                return .data(Data(#"{"retcode":-1}"#.utf8))
+            }
+            return fixture(request)
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        await station.start()
+
+        #expect(station.inputs.today?.readAt == america(12, 4, 9, 41))
+        #expect(station.inputs.gate == .open)
+        #expect(station.inputs.checkIn == nil)
+    }
+
     private func replacingSession(in base: PublicServices, with session: URLSession) -> PublicServices {
         PublicServices(storeFolder: base.storeFolder, vault: base.vault, session: session, now: base.now,
                        eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI, catalogURL: nil,

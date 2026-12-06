@@ -29,6 +29,8 @@ public enum HoYoLABReadGate: Hashable, Codable, Sendable {
             return .open
         case .readFailed(let error, let at):
             switch error {
+            case .cancelled:
+                return self
             case .sessionExpired, .captchaRequired, .chroniclePrivate:
                 return .paused(error, since: at)
             case .rateLimited:

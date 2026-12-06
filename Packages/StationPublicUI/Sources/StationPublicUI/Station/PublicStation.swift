@@ -313,7 +313,12 @@ public final class PublicStation {
             inputs.checkIn = checkIn
         } catch {
             guard !Task.isCancelled else { return }
-            setGate(inputs.gate.on(.readFailed(error, at: services.now())))
+            switch error {
+            case .cancelled, .httpError, .decodeError:
+                break
+            case .sessionExpired, .chroniclePrivate, .captchaRequired, .maintenance, .offline, .rateLimited:
+                setGate(inputs.gate.on(.readFailed(error, at: services.now())))
+            }
         }
     }
 

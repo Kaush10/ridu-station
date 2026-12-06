@@ -9,6 +9,7 @@ public enum HoYoLABError: Error, Hashable, Codable, Sendable {
     case rateLimited
     case httpError(Int)
     case decodeError
+    case cancelled
 
     // HoYoLAB retcodes (genshin.py errors.py and constants.GEETEST_RETCODES).
     static let retcodes: [Int: HoYoLABError] = [
@@ -37,6 +38,10 @@ public enum HoYoLABError: Error, Hashable, Codable, Sendable {
     }
 
     init(urlError: URLError) {
-        self = urlError.meansOffline ? .offline : .httpError(urlError.code.rawValue)
+        if urlError.code == .cancelled {
+            self = .cancelled
+        } else {
+            self = urlError.meansOffline ? .offline : .httpError(urlError.code.rawValue)
+        }
     }
 }
