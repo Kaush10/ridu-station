@@ -17,6 +17,22 @@ struct KitHeadGeometryTests {
         #expect(head.depth(.expanded) == 628)
     }
 
+    @Test func theToolbarBottomSetsAllThreeDetentsEvenWhenThePageStartsLower() {
+        let model = PublicHeadModel()
+        model.mediumHeight = 140
+        model.expandedHeight = 280
+        model.top = 150
+        model.pageMinY = 150
+        model.stripBottom = 106
+        model.screen = CGSize(width: 402, height: 874)
+
+        let geometry = model.geometry
+        #expect(geometry.top == 106)
+        #expect(geometry.top + geometry.depth(.compact) == 134)
+        #expect(geometry.top + geometry.depth(.medium) == 274)
+        #expect(geometry.top + geometry.depth(.expanded) == 414)
+    }
+
     @Test func slowReleaseSettlesOnTheNearestDetent() {
         #expect(head.settle(depth: 200, velocity: 0) == .compact)
         #expect(head.settle(depth: 250, velocity: 0) == .medium)
