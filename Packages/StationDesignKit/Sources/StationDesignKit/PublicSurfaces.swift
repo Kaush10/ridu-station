@@ -2,9 +2,15 @@ import SwiftUI
 
 
 public extension PublicSurface {
+    fileprivate static let slabStops: [Gradient.Stop] = [
+        .init(color: Color(rgba: 0x2C2E32FF), location: 0),
+        .init(color: Color(rgba: 0x232528FF), location: 0.46),
+        .init(color: Color(rgba: 0x1C1D20FF), location: 1),
+    ]
+
     static func slab(shape: PublicShape = .continuous(PublicRadius.slab)) -> PublicSurface {
         PublicSurface(shape: shape,
-                      paints: [.vertical([(0x2C2E32FF, 0), (0x232528FF, 0.46), (0x1C1D20FF, 1)])],
+                      paints: [.linear(angle: 180, stops: slabStops)],
                       shadows: [.inset(0, 1, 0, 0, 0xFFFFFF33), .inset(0, 0, 0, 1, 0xFFFFFF14), .inset(0, -2, 3, 0, 0x00000059),
                                 .outer(0, 0, 0, 1, 0x000000FF), .outer(0, 16, 30, -12, 0x000000CC)],
                       glassRole: .tile)
@@ -165,6 +171,78 @@ public struct PublicWell<Content: View>: View {
     }
 }
 
+/// A tall slab with a native gradient and stretchable shadow bitmaps at the display's scale.
+public struct PublicSlabBacking: View {
+    private let cornerRadius: CGFloat
+    @Environment(\.self) private var environment
+
+    public init(cornerRadius: CGFloat) {
+        self.cornerRadius = cornerRadius
+    }
+
+    public var body: some View {
+        #if os(iOS)
+        GeometryReader { box in
+            let layers = rasterLayers(in: box.size, scale: environment.displayScale)
+            ZStack {
+                shadow(layers.outer, in: box.size)
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .fill(LinearGradient(stops: PublicSurface.slabStops, startPoint: .top, endPoint: .bottom))
+                shadow(layers.inner, in: box.size)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        #else
+        PublicSurface.slab(shape: .continuous(cornerRadius)).equatable()
+        #endif
+    }
+
+    struct RasterLayer {
+        let surface: PublicSurface
+        let size: CGSize
+        let caps: EdgeInsets
+
+        init(surface: PublicSurface, size: CGSize, radius: CGFloat, scale: CGFloat) {
+            self.surface = surface
+            let outset = surface.outset
+            // Leave the continuous corners and the entire blur falloff in the unstretched edges.
+            let reach = surface.shadows.map { max(abs($0.x), abs($0.y)) + max(0, $0.spread) + 1.5 * $0.blur }.max() ?? 0
+            let cap = ceil((2 * radius + outset + reach) * scale) / scale
+            let sample = 2 * cap + 1 / scale
+            let width = size.width + 2 * outset, height = size.height + 2 * outset
+            let horizontal = width > sample ? cap : 0
+            let vertical = height > sample ? cap : 0
+            self.size = CGSize(width: min(width, sample), height: min(height, sample))
+            caps = EdgeInsets(top: vertical, leading: horizontal, bottom: vertical, trailing: horizontal)
+        }
+    }
+
+    func rasterLayers(in size: CGSize, scale: CGFloat) -> (outer: RasterLayer, inner: RasterLayer) {
+        let slab = PublicSurface.slab(shape: .continuous(cornerRadius))
+        let outer = PublicSurface(shape: slab.shape, paints: [], shadows: slab.shadows.filter { !$0.inset })
+        let inner = PublicSurface(shape: slab.shape, paints: [], shadows: slab.shadows.filter(\.inset))
+        return (RasterLayer(surface: outer, size: size, radius: cornerRadius, scale: scale),
+                RasterLayer(surface: inner, size: size, radius: cornerRadius, scale: scale))
+    }
+
+    #if os(iOS)
+    @ViewBuilder private func shadow(_ layer: RasterLayer, in size: CGSize) -> some View {
+        let scale = environment.displayScale
+        if let image = PublicSurfaceRasterCache.shared.image(for: layer.surface, size: layer.size, scale: scale,
+                                                             environment: environment) {
+            let margin = 2 * layer.surface.outset
+            Image(decorative: image, scale: scale)
+                .resizable(capInsets: layer.caps)
+                .frame(width: size.width + margin, height: size.height + margin)
+                .frame(width: size.width, height: size.height)
+        } else {
+            layer.surface.canvas.padding(-layer.surface.outset)
+        }
+    }
+    #endif
+}
+
 @MainActor
 final class PublicSurfaceRasterCache {
     static let shared = PublicSurfaceRasterCache()
@@ -176,6 +254,7 @@ final class PublicSurfaceRasterCache {
     private var usages: [Key: Usage] = [:]
     private var totalBytes = 0
     private var clock: UInt64 = 0
+    private(set) var counts = StationPerf.SurfaceCacheCounts()
 
     init(countLimit: Int = 96) {
         self.countLimit = countLimit
@@ -185,8 +264,12 @@ final class PublicSurfaceRasterCache {
 
     func image(for surface: PublicSurface, size: CGSize, scale: CGFloat,
                environment: EnvironmentValues) -> CGImage? {
-        guard size.width > 0, size.height > 0, scale > 0,
-              ceil(size.width * scale) * ceil(size.height * scale) * 4 <= CGFloat(imageLimit) else { return nil }
+        guard size.width > 0, size.height > 0, scale > 0 else { return nil }
+        let rowBytes = ceil(size.width * scale * 4 / 64) * 64
+        guard rowBytes * ceil(size.height * scale) <= CGFloat(imageLimit) else {
+            counts.oversizedFallbacks += 1
+            return nil
+        }
 
         let paints = surface.paints.map { paint -> PublicPaint in
             switch paint {
@@ -209,10 +292,12 @@ final class PublicSurfaceRasterCache {
         let box = KeyBox(key)
         clock += 1
         if let image = images.object(forKey: box) {
+            counts.hits += 1
             usages[key]?.lastUse = clock
             return image
         }
 
+        counts.misses += 1
         let image = StationPerf.withInterval("PublicSurface.rasterize") {
             let resolved = PublicSurface(shape: key.shape, paints: key.paints, shadows: key.shadows)
             let renderer = ImageRenderer(content: resolved.canvas.frame(width: size.width, height: size.height))
@@ -221,7 +306,10 @@ final class PublicSurfaceRasterCache {
         }
         guard let image else { return nil }
         let bytes = image.bytesPerRow * image.height
-        guard bytes <= imageLimit else { return image }
+        guard bytes <= imageLimit else {
+            counts.oversizedFallbacks += 1
+            return nil
+        }
 
         if let evicted = usages.removeValue(forKey: key) { totalBytes -= evicted.bytes }
         while usages.count >= countLimit || totalBytes + bytes > byteLimit {

@@ -25,8 +25,8 @@ struct EndgameAfterglowStarSocket: View {
                         .fill(PublicColor.onLit)
                         .frame(width: iconSize, height: iconSize)
                 }
-                .shadow(color: EndgameStyle.litStarHalo, radius: 14)
-                .shadow(color: palette.horizon.opacity(0.35), radius: 28)
+                .publicCastShadow(EndgameStyle.litStarHalo, radius: 14, shape: .rounded(EndgameStyle.ceremonyLitStarRadius))
+                .publicCastShadow(palette.horizon.opacity(0.35), radius: 28, shape: .rounded(EndgameStyle.ceremonyLitStarRadius))
             } else if isLit {
                 ZStack {
                     PublicSurface.metalKey(shape: .rounded(EndgameStyle.ceremonyStarRadius)).equatable()
@@ -34,7 +34,7 @@ struct EndgameAfterglowStarSocket: View {
                         .fill(isFresh ? PublicColor.white : PublicColor.text)
                         .frame(width: iconSize, height: iconSize)
                 }
-                .shadow(color: isFresh ? PublicColor.white.opacity(0.16) : .clear, radius: 8)
+                .publicCastShadow(isFresh ? PublicColor.white.opacity(0.16) : .clear, radius: 8, shape: .rounded(EndgameStyle.ceremonyStarRadius))
             } else {
                 ZStack {
                     PublicSurface(shape: .rounded(EndgameStyle.ceremonyStarRadius), paints: [.solid(PublicColor.recess)],
@@ -70,12 +70,12 @@ struct EndgameAfterglowPip: View {
             RoundedRectangle(cornerRadius: EndgameStyle.pipRadius)
                 .fill(PublicColor.white)
                 .frame(width: 14, height: 6)
-                .shadow(color: EndgameStyle.litPipGlow, radius: 4)
+                .publicCastShadow(EndgameStyle.litPipGlow, radius: 4, shape: .continuous(EndgameStyle.pipRadius))
         case .pending:
             RoundedRectangle(cornerRadius: EndgameStyle.pipRadius)
                 .fill(EndgameStyle.socketAmberInk)
                 .frame(width: 14, height: 6)
-                .shadow(color: EndgameStyle.socketAmberHalo, radius: 4)
+                .publicCastShadow(EndgameStyle.socketAmberHalo, radius: 4, shape: .continuous(EndgameStyle.pipRadius))
         }
     }
 }
@@ -119,11 +119,11 @@ struct EndgameAfterglowTriptych: View {
                 if plan.isNewBest(boss: boss.name) {
                     Text("NEW BEST")
                         .publicText(EndgameStyle.newBestBadge)
-                        .shadow(color: palette.horizon.opacity(0.8), radius: 4)
+                        .publicGlow(palette.horizon.opacity(0.8), radius: 4)
                 }
                 EndgameStars(lit: boss.run?.stars ?? 0, size: 14, spacing: 4)
                 PublicFigure(EndgameFormat.number(boss.run?.score ?? 0), style: EndgameStyle.ceremonyTriptychScore)
-                    .shadow(color: PublicColor.black.opacity(0.8), radius: 2, y: 1)
+                    .publicGlow(PublicColor.black.opacity(0.8), radius: 2, y: 1)
             }
             .padding(.bottom, 14)
         }

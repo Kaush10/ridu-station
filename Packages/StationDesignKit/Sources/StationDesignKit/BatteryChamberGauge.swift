@@ -203,29 +203,34 @@ private struct BatteryChamberTrack: View, Animatable {
             guard width > 2 * style.inset else { return }
             let trackShape = PublicShape.rounded(style.radius)
             let fillShape = PublicShape.rounded(style.radius - style.inset)
+            var filled = Path()
+            var edges = Path()
             for (index, ceiling) in BatteryChamberReading.ceilings.enumerated() {
                 let track = CGRect(x: CGFloat(index) * (width + style.gap), y: 0, width: width, height: size.height)
                 context.fill(trackShape.path(in: track), with: .color(palette?.track ?? PublicColor.lampOff))
-                guard let palette else { continue }
+                guard palette != nil else { continue }
                 let fraction = BatteryChamberReading.fill(value, upTo: ceiling)
                 var fill = track.insetBy(dx: style.inset, dy: style.inset)
                 fill.size.width *= fraction
                 guard fill.width > 0 else { continue }
 
-                let outline = fillShape.path(in: fill)
-                let top = CGPoint(x: fill.midX, y: fill.minY)
-                let bottom = CGPoint(x: fill.midX, y: fill.maxY)
-                var lit = context
-                lit.addFilter(.shadow(color: palette.ink.opacity(0.4), radius: style == .drawer ? 3 : 2))
-                lit.fill(outline, with: .linearGradient(Gradient(colors: palette.fill.reversed()), startPoint: top, endPoint: bottom))
-
+                filled.addPath(fillShape.path(in: fill))
                 if fraction < 1 {
-                    var edgeContext = context
-                    edgeContext.clip(to: outline)
-                    edgeContext.addFilter(.shadow(color: palette.ink.opacity(0.8), radius: 2.5))
                     let edge = CGRect(x: max(fill.minX, fill.maxX - 1), y: fill.minY, width: 1, height: fill.height)
-                    edgeContext.fill(Path(edge), with: .color(palette.edge))
+                    edges.addRect(edge)
                 }
+            }
+            guard let palette, !filled.isEmpty else { return }
+            let top = CGPoint(x: 0, y: style.inset)
+            let bottom = CGPoint(x: 0, y: size.height - style.inset)
+            var lit = context
+            lit.addFilter(.shadow(color: palette.ink.opacity(0.4), radius: style == .drawer ? 3 : 2))
+            lit.fill(filled, with: .linearGradient(Gradient(colors: palette.fill.reversed()), startPoint: top, endPoint: bottom))
+            if !edges.isEmpty {
+                var edgeContext = context
+                edgeContext.clip(to: filled)
+                edgeContext.addFilter(.shadow(color: palette.ink.opacity(0.8), radius: 2.5))
+                edgeContext.fill(edges, with: .color(palette.edge))
             }
         }
     }

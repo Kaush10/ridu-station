@@ -1,10 +1,55 @@
 import Foundation
 import StationCore
-import StationDesignKit
+import SwiftUI
 import Testing
+@testable import StationDesignKit
 @testable import StationPublicUI
 
 struct TodayBroadcastDeckTests {
+    @Test func batteryFigureKeepsTheDotsAndGapsIn182() throws {
+        let matrix = try #require(DotMatrixFigure.matrix(for: "182"))
+        let digits = [
+            ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."],
+            [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
+            [".###.", "#...#", "....#", "..##.", ".#...", "#....", "#####"],
+        ]
+        for (digit, rows) in digits.enumerated() {
+            for (row, pattern) in rows.enumerated() {
+                for (column, mark) in pattern.enumerated() {
+                    let center = CGPoint(x: 1.8 + 26.4 * CGFloat(digit) + 4.7 * CGFloat(column),
+                                         y: 1.8 + 4.7 * CGFloat(row))
+                    #expect(matrix.path.contains(center) == (mark == "#"), "Digit \(digit), row \(row), column \(column)")
+                }
+            }
+        }
+        #expect(abs(matrix.size.width - 75.2) < 0.001)
+        #expect(abs(matrix.size.height - 31.8) < 0.001)
+        #expect(!matrix.path.contains(CGPoint(x: 24, y: 1.8)))
+        #expect(DotMatrixFigure.matrix(for: "?") == nil)
+    }
+
+    @Test(arguments: [393.0, 402.0])
+    func primaryBroadcastSurfacesRasterizeAt3x(phoneWidth: CGFloat) throws {
+        let deckWidth = phoneWidth - 2 * PublicMetric.gutter
+        let layers = TodayBroadcastDeck.slabBacking.rasterLayers(in: CGSize(width: deckWidth, height: 430), scale: 3)
+        let cache = PublicSurfaceRasterCache()
+        let environment = EnvironmentValues()
+        for layer in [layers.outer, layers.inner] {
+            let image = try #require(cache.image(for: layer.surface, size: layer.size, scale: 3, environment: environment))
+            #expect(cache.image(for: layer.surface, size: layer.size, scale: 3, environment: environment) === image)
+        }
+
+        for (surface, height) in [(TodayBroadcastDeck.tvBezel, 234.0), (TodayBroadcastDeck.batteryBaySurface, 156.0)] {
+            let margins = 2 * surface.outset
+            let size = CGSize(width: deckWidth - 24 + margins, height: height + margins)
+            let image = try #require(cache.image(for: surface, size: size, scale: 3, environment: environment))
+            #expect(cache.image(for: surface, size: size, scale: 3, environment: environment) === image)
+        }
+        #expect(cache.counts.misses == 4)
+        #expect(cache.counts.hits == 4)
+        #expect(cache.counts.oversizedFallbacks == 0)
+    }
+
     @Test func versionChannelUsesTheActiveFeedCover() throws {
         let feed = PublicEventsFeedClient.bundled
         var inputs = PublicInputs(now: america(12, 4, 9, 0),
@@ -21,6 +66,7 @@ struct TodayBroadcastDeckTests {
 
     @Test func fullDeckUsesTheVersionTheFeaturedEventAndBothLimitedPortraits() async throws {
         var inputs = try await openScene(.today).inputs
+        #expect(TodayAccountCards(in: inputs).pass?.seal(for: .peek) == .dailyPass(.peek, claimed: true))
         inputs.remoteArt = true
         let channels = TodayBroadcastChannel.channels(in: inputs, activeNow: TodayBoard(inputs).activeNow)
 
@@ -188,6 +234,15 @@ struct TodayCheckInWindowTests {
         let signed = try #require(TodayAccountCards(in: station.inputs).checkIn)
         #expect(signed.signedToday)
         #expect(signed.days.map(\.isSigned) == [true, true, true, true, false, false, false])
+    }
+
+    @Test func collapsedPassOnlyClaimsDownwardDominantDrags() {
+        #expect(!TodayPassSnapGeometry.acceptsPeekPull(CGSize(width: 0, height: -20)))
+        #expect(!TodayPassSnapGeometry.acceptsPeekPull(CGSize(width: 20, height: 0)))
+        #expect(!TodayPassSnapGeometry.acceptsPeekPull(CGSize(width: -20, height: 8)))
+        #expect(!TodayPassSnapGeometry.acceptsPeekPull(CGSize(width: 12, height: 12)))
+        #expect(TodayPassSnapGeometry.acceptsPeekPull(CGSize(width: 0, height: 20)))
+        #expect(TodayPassSnapGeometry.acceptsPeekPull(CGSize(width: -8, height: 20)))
     }
 
     @Test func passSnapGrammarRubberBandsArmsAndCatchesMidFlight() {

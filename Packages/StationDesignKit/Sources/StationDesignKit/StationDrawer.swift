@@ -351,7 +351,7 @@ public struct StationOfflinePill: View {
             Circle()
                 .fill(PublicColor.amber)
                 .frame(width: 7, height: 7)
-                .shadow(color: PublicColor.amber.opacity(0.7), radius: 3)
+                .publicCastShadow(PublicColor.amber.opacity(0.7), radius: 3, shape: .capsule)
             HStack(spacing: 5) {
                 Text("Offline").publicText(PublicTextStyle(12.5, .semibold, maxScale: 1.15))
                 Text("·").publicText(PublicTextStyle(12.5, color: PublicColor.muted, maxScale: 1.15))

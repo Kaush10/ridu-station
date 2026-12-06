@@ -314,100 +314,45 @@ public struct OLEDChromaSeal: View {
 
     private func face(tilt: OLEDChromaTilt, sparkTurn: Double) -> some View {
         let sealed = variant.isSealed
-        let rimAngle = Angle.degrees(tilt.rimAngleDegrees(sealed: sealed))
         return ZStack {
             Circle()
-                .fill(AngularGradient(stops: PublicColor.chromaRim, center: .center, angle: rimAngle))
+                .fill(AngularGradient(stops: PublicColor.chromaRim, center: .center, angle: .degrees(110)))
+                .rotationEffect(.degrees(tilt.rimAngleDegrees(sealed: sealed) - 110))
                 .overlay {
                     if sealed {
                         Circle().fill(PublicColor.chromaVeil)
                     }
-                    rimGlints(tilt: tilt, sparkTurn: sparkTurn)
+                    rimGlints
+                        .rotationEffect(.degrees(sealed ? sparkTurn * 360 : tilt.rimGlintOffsetDegrees(sealed: false)))
                         .clipShape(Circle())
                 }
                 .background {
                     Circle().strokeBorder(PublicColor.black.opacity(0.9), lineWidth: 1).padding(-1)
                 }
             ZStack {
-                plate(tilt: tilt)
+                OLEDChromaPlate(variant: variant, tilt: tilt)
                 inscription
             }
             .padding(variant.rim)
         }
     }
 
-    private func rimGlints(tilt: OLEDChromaTilt, sparkTurn: Double) -> some View {
-        let sealed = variant.isSealed
-        let shift = tilt.rimGlintOffsetDegrees(sealed: sealed)
-        return Canvas { context, size in
-            let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            let radius = center.x - variant.rim / 2
-            let glints: [(angle: Double, span: Double, alpha: Double)] = sealed
-                ? [(20 + sparkTurn * 360, 16, 0.95)]
-                : [(315 + shift, 27, 0.95), (135 + shift, 17, 0.5)]
-            for glint in glints {
-                let start = glint.angle - 90 - glint.span
-                let end = glint.angle - 90 + glint.span
-                let path = Path { path in
-                    path.addArc(center: center, radius: radius, startAngle: .degrees(start),
-                                endAngle: .degrees(end), clockwise: false)
-                }
-                let gradient = Gradient(stops: [
+    private var rimGlints: some View {
+        let glints: [(angle: Double, span: Double, alpha: Double)] = variant.isSealed
+            ? [(20, 16, 0.95)] : [(315, 27, 0.95), (135, 17, 0.5)]
+        return ZStack {
+            ForEach(glints.indices, id: \.self) { index in
+                let glint = glints[index]
+                let gradient = AngularGradient(stops: [
                     .init(color: .clear, location: 0),
                     .init(color: PublicColor.white.opacity(glint.alpha), location: glint.span / 360),
                     .init(color: .clear, location: 2 * glint.span / 360),
                     .init(color: .clear, location: 1),
-                ])
-                context.stroke(path, with: .conicGradient(gradient, center: center, angle: .degrees(start)),
-                               style: StrokeStyle(lineWidth: variant.rim, lineCap: .round))
-            }
-        }
-    }
-
-    private func plate(tilt: OLEDChromaTilt) -> some View {
-        let sealed = variant.isSealed
-        let position = tilt.causticCenter(sealed: sealed)
-        let band = PublicColor.chromaBand.map {
-            Gradient.Stop(color: $0.color.opacity(sealed ? 0.5 : 1), location: $0.location + position)
-        }
-        return PublicSurface(shape: .capsule,
-                             paints: [.linear(angle: 155, stops: Self.plateStops), .linear(angle: 120, stops: band)],
-                             shadows: [.inset(0, 0, 0, 1, 0x000000D9), .inset(0, 1.5, 0, 0, 0xFFFFFF3D),
-                                       .inset(0, -2, 4, 0, 0x000000CC)])
-            .overlay { specular(tilt: tilt) }
-    }
-
-    private static let plateStops: [Gradient.Stop] = [
-        .init(color: Color(rgba: 0x1A1C26FF), location: 0),
-        .init(color: Color(rgba: 0x151720FF), location: 0.48),
-        .init(color: Color(rgba: 0x111218FF), location: 1),
-    ]
-
-    private func specular(tilt: OLEDChromaTilt) -> some View {
-        Canvas { context, size in
-            if variant == .streakPip {
-                let point = CGRect(x: 2, y: 2, width: 2, height: 2)
-                context.fill(Path(ellipseIn: point), with: .color(PublicColor.white.opacity(0.9)))
-                return
-            }
-
-            let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            let radius = center.x - (variant.diameter >= 44 ? 3 : 2)
-            let path = Path { path in
-                path.addArc(center: center, radius: radius, startAngle: .degrees(172), endAngle: .degrees(278), clockwise: false)
-            }
-            let gradient = Gradient(colors: [.clear, PublicColor.white.opacity(variant.isSealed ? 0.5 : 0.8), .clear])
-            context.stroke(path,
-                           with: .linearGradient(gradient, startPoint: CGPoint(x: 0, y: center.y),
-                                                 endPoint: CGPoint(x: center.x, y: 0)),
-                           style: StrokeStyle(lineWidth: variant.diameter >= 44 ? 1.5 : 1, lineCap: .round))
-            if variant.diameter >= 44 {
-                let scale = size.width / 60
-                let offset = tilt.specularOffset(scale: scale)
-                let spot = CGRect(x: -3.5 * scale, y: -1.25 * scale, width: 7 * scale, height: 2.5 * scale)
-                context.translateBy(x: size.width * 0.29 + offset.width, y: size.height * 0.24 + offset.height)
-                context.rotate(by: .degrees(-45))
-                context.fill(Path(ellipseIn: spot), with: .color(PublicColor.white.opacity(variant.isSealed ? 0.55 : 0.85)))
+                ], center: .center)
+                Circle().trim(from: 0, to: 2 * glint.span / 360)
+                    .stroke(gradient, style: StrokeStyle(lineWidth: variant.rim, lineCap: .round))
+                    .padding(variant.rim / 2)
+                    .rotationEffect(.degrees(glint.angle - 90 - glint.span))
             }
         }
     }
@@ -450,5 +395,67 @@ public struct OLEDChromaSeal: View {
             .foregroundStyle(variant.isSealed ? AnyShapeStyle(PublicColor.chromaSealedInk) : AnyShapeStyle(silver))
             .lineLimit(1)
             .minimumScaleFactor(0.7)
+    }
+}
+
+struct OLEDChromaPlate: View {
+    let variant: OLEDChromaSeal.Variant
+    let tilt: OLEDChromaTilt
+    let surface = OLEDChromaPlate.base
+
+    private static let base = PublicSurface(shape: .capsule, paints: [.linear(angle: 155, stops: [
+        .init(color: Color(rgba: 0x1A1C26FF), location: 0),
+        .init(color: Color(rgba: 0x151720FF), location: 0.48),
+        .init(color: Color(rgba: 0x111218FF), location: 1),
+    ])])
+    private static let bevel = PublicSurface(shape: .capsule, paints: [],
+        shadows: [.inset(0, 0, 0, 1, 0x000000D9), .inset(0, 1.5, 0, 0, 0xFFFFFF3D), .inset(0, -2, 4, 0, 0x000000CC)])
+
+    private static let bandLine = PublicDraw.gradientLine(angle: 120, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    private static let band = LinearGradient(
+        stops: PublicColor.chromaBand.map { .init(color: $0.color, location: 0.5 + $0.location / 2) },
+        startPoint: UnitPoint(x: bandLine.start.x, y: bandLine.start.y),
+        endPoint: UnitPoint(x: bandLine.end.x, y: bandLine.end.y)
+    )
+
+    private var diameter: CGFloat { variant.diameter - 2 * variant.rim }
+
+    var body: some View {
+        let travel = tilt.causticCenter(sealed: variant.isSealed) - 0.5
+        surface.equatable()
+            .overlay {
+                Self.band
+                    .frame(width: 2 * diameter, height: 2 * diameter)
+                    .offset(x: travel * diameter * (Self.bandLine.end.x - Self.bandLine.start.x),
+                            y: travel * diameter * (Self.bandLine.end.y - Self.bandLine.start.y))
+                    .frame(width: diameter, height: diameter)
+                    .clipShape(Circle())
+                    .opacity(variant.isSealed ? 0.5 : 1)
+            }
+            .overlay { Self.bevel.equatable() }
+            .overlay(alignment: .topLeading) { specular }
+    }
+
+    @ViewBuilder private var specular: some View {
+        if variant == .streakPip {
+            Circle().fill(PublicColor.white.opacity(0.9)).frame(width: 2, height: 2).offset(x: 2, y: 2)
+        } else {
+            let large = variant.diameter >= 44
+            let inset: CGFloat = large ? 3 : 2
+            let gradientEdge = -inset / (diameter - 2 * inset)
+            Circle().trim(from: 172.0 / 360, to: 278.0 / 360)
+                .stroke(LinearGradient(colors: [.clear, PublicColor.white.opacity(variant.isSealed ? 0.5 : 0.8), .clear],
+                                       startPoint: UnitPoint(x: gradientEdge, y: 0.5), endPoint: UnitPoint(x: 0.5, y: gradientEdge)),
+                        style: StrokeStyle(lineWidth: large ? 1.5 : 1, lineCap: .round))
+                .padding(inset)
+            if large {
+                let scale = diameter / 60
+                let offset = tilt.specularOffset(scale: scale)
+                Ellipse().fill(PublicColor.white.opacity(variant.isSealed ? 0.55 : 0.85))
+                    .frame(width: 7 * scale, height: 2.5 * scale)
+                    .rotationEffect(.degrees(-45))
+                    .position(x: diameter * 0.29 + offset.width, y: diameter * 0.24 + offset.height)
+            }
+        }
     }
 }

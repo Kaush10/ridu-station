@@ -6,7 +6,7 @@ import UIKit
 
 struct StationPerfHUD: View {
     @Environment(\.scenePhase) private var scenePhase
-    @State private var readout = "— fps · — ms/s · — ms · — MB"
+    @State private var readout = "— fps · — ms/s · — ms · — MB\nSurface cache · — hit · — miss · — oversized"
 
     private init() {}
 
@@ -86,8 +86,10 @@ private struct DisplayLinkReader: UIViewRepresentable {
 
             let metrics = tracker.metrics
             let memory = Self.footprintMB().map { String(format: "%.0f MB", $0) } ?? "— MB"
+            let surface = StationDesignKit.StationPerf.surfaceCacheCounts
             report(String(format: "%.0f fps · %.1f hitch ms/s · %.1f max ms · %@",
-                          metrics.framesPerSecond, metrics.hitchMillisecondsPerSecond, metrics.maxFrameMilliseconds, memory))
+                          metrics.framesPerSecond, metrics.hitchMillisecondsPerSecond, metrics.maxFrameMilliseconds, memory)
+                   + "\nSurface cache · \(surface.hits) hit · \(surface.misses) miss · \(surface.oversizedFallbacks) oversized")
         }
 
         private static func footprintMB() -> Double? {

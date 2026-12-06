@@ -312,12 +312,16 @@ private struct TodayCheckInTile: View {
                 Rectangle()
                     .fill(PublicColor.checkInRankAccent)
                     .frame(height: 3)
-                    .shadow(color: PublicColor.checkInRankAccent.opacity(0.5), radius: 4)
+                    .publicCastShadow(PublicColor.checkInRankAccent.opacity(0.5), radius: 4, shape: .rounded(0))
             }
         }
         .clipShape(.rect(cornerRadius: 10))
         .publicSurface(tileSurface)
-        .shadow(color: breatheOpacity > 0 ? PublicColor.white.opacity(breatheOpacity) : .clear, radius: 10)
+        .background {
+            if isToday && !signedFace && !reduceMotion {
+                Self.breathingHalo.equatable().opacity(breatheOpacity)
+            }
+        }
         .overlay {
             if stamping {
                 stampOverlay
@@ -385,7 +389,7 @@ private struct TodayCheckInTile: View {
                         .fixedPublicFont(.symbol(10.5, .bold))
                         .foregroundStyle(PublicColor.checkInCheckInk)
                 }
-                .shadow(color: PublicColor.up.opacity(0.35), radius: 4)
+                .publicCastShadow(PublicColor.up.opacity(0.35), radius: 4, shape: .capsule)
         } else if let reward = day.reward {
             if isToday && isPolychrome {
                 OLEDChromaSeal(.checkInReward(amount: reward.count))
@@ -464,6 +468,9 @@ private struct TodayCheckInTile: View {
         paints: [.vertical([(0x23252AFF, 0), (0x1B1D20FF, 1)])],
         shadows: [.inset(0, 1, 0, 0, 0xFFFFFF14), .outer(0, 0, 0, 1, 0x000000FF)]
     )
+
+    private static let breathingHalo = PublicSurface(shape: .rounded(10), paints: [],
+                                                     shadows: [.outer(0, 0, 20, 0, 0xFFFFFFFF)])
 
     private static let todaySurface = PublicSurface(
         shape: .rounded(10),

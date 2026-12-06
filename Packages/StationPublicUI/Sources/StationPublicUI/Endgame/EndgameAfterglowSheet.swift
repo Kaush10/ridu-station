@@ -112,10 +112,10 @@ struct EndgameAfterglowSheet: View {
             VStack(spacing: 0) {
                 Text("Deadly Assault")
                     .publicText(EndgameStyle.ceremonyHeaderTitle)
-                    .shadow(color: PublicColor.black.opacity(0.7), radius: 2, y: 1)
+                    .publicGlow(PublicColor.black.opacity(0.7), radius: 2, y: 1)
                 Text(headerSubtitle)
                     .publicText(EndgameStyle.ceremonyHeaderSub)
-                    .shadow(color: PublicColor.black.opacity(0.7), radius: 2, y: 1)
+                    .publicGlow(PublicColor.black.opacity(0.7), radius: 2, y: 1)
             }
             .frame(maxWidth: .infinity)
 
@@ -170,7 +170,7 @@ struct EndgameAfterglowSheet: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(beat.boss.name)\(beat.isRerun ? " · rerun" : "")")
                             .publicText(EndgameStyle.ceremonyBossSub)
-                            .shadow(color: PublicColor.black.opacity(0.8), radius: 2, y: 1)
+                            .publicGlow(PublicColor.black.opacity(0.8), radius: 2, y: 1)
                         if beat.isNewBest {
                             Text("NEW BEST")
                                 .publicText(EndgameStyle.ceremonyBestTitle)
@@ -203,7 +203,7 @@ struct EndgameAfterglowSheet: View {
 
                     VStack(spacing: 2) {
                         PublicFigure(EndgameFormat.number(displayScore), style: EndgameStyle.ceremonyScoreHero)
-                            .shadow(color: palette.horizon.opacity(0.25), radius: 12)
+                            .publicGlow(palette.horizon.opacity(0.25), radius: 12)
                             .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(displayScore)))
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(EndgameFormat.signed(beat.deltaScore))
@@ -413,8 +413,8 @@ struct EndgameAfterglowSheet: View {
                     }
                     .frame(width: 80, height: 98)
                     .clipShape(.rect(cornerRadius: PublicRadius.well))
-                    .shadow(color: PublicColor.white.opacity(0.20), radius: 9)
-                    .shadow(color: PublicColor.black.opacity(0.90), radius: 9, y: 6)
+                    .publicCastShadow(PublicColor.white.opacity(0.20), radius: 9, shape: .continuous(PublicRadius.well))
+                    .publicCastShadow(PublicColor.black.opacity(0.90), radius: 9, y: 6, shape: .continuous(PublicRadius.well))
                     .offset(y: trophyMinted || reduceMotion ? 0 : -14)
                     .opacity(trophyMinted ? 1 : 0)
                 }

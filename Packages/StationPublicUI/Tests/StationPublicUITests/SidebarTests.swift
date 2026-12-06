@@ -26,6 +26,22 @@ nonisolated private final class SidebarAvatarTypography: StationTypography {
 
 @MainActor
 struct SidebarTests {
+    @Test func pageBackdropTracksTheSidebarAndRestoresAfterBackgrounding() {
+        func fraction(_ progress: CGFloat, presented: Bool = true, foreground: Bool = true) -> CGFloat? {
+            SidebarBlurPresentation.fraction(progress: progress, presented: presented, foreground: foreground)
+        }
+
+        #expect(fraction(1, presented: false) == nil)
+        #expect(fraction(0) == nil)
+        #expect(fraction(0.5) == 0.17)
+        #expect(fraction(1) == 0.34)
+        #expect(fraction(1.2) == 0.34)
+        #expect(fraction(1, foreground: false) == nil)
+        #expect(fraction(1) == 0.34)
+        #expect(fraction(0.25) == 0.085)
+        #expect(fraction(0, presented: false) == nil)
+    }
+
     @Test func accountHeaderUsesTheLinkedProfilesHoYoLABAvatar() async throws {
         var inputs = try await openScene(.today).inputs
         let role = try #require(inputs.account.role)

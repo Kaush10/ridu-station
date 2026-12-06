@@ -3,6 +3,43 @@ import Testing
 @testable import StationDesignKit
 
 struct PublicSurfacePerfTests {
+    @Test(arguments: [OLEDChromaSeal.Variant.dailyPass(.peek, claimed: true), .dailyPass(.ticket, claimed: true),
+                      .dailyPass(.ticket, claimed: false), .checkInReward(amount: 60), .claimedCheck, .streakPip])
+    func oledPlateReusesTheWarmRasterThroughTilt(variant: OLEDChromaSeal.Variant) throws {
+        let cache = PublicSurfaceRasterCache()
+        let diameter = variant.diameter - 2 * variant.rim
+        let size = CGSize(width: diameter, height: diameter)
+        let environment = EnvironmentValues()
+        let plate = OLEDChromaPlate(variant: variant, tilt: .rest)
+        let resting = try #require(cache.image(for: plate.surface, size: size, scale: 3, environment: environment))
+        for angle in [-15.0, -8, 4, 12, 15] {
+            let tilted = OLEDChromaPlate(variant: variant, tilt: OLEDChromaTilt(roll: angle, pitch: -angle))
+            #expect(cache.image(for: tilted.surface, size: size, scale: 3, environment: environment) === resting,
+                    "Tilt \(angle) should reuse the warm OLED plate bitmap")
+        }
+        #expect(cache.counts.hits == 5)
+        #expect(cache.counts.misses == 1)
+        #expect(cache.counts.oversizedFallbacks == 0)
+    }
+
+    @Test(arguments: [393.0, 402.0])
+    func broadcastSlabCachesAtPhoneWidth(phoneWidth: CGFloat) throws {
+        let cache = PublicSurfaceRasterCache()
+        let backing = PublicSlabBacking(cornerRadius: 28)
+        let size = CGSize(width: phoneWidth - 2 * PublicMetric.gutter, height: 400)
+        let layers = backing.rasterLayers(in: size, scale: 3)
+        let taller = backing.rasterLayers(in: CGSize(width: size.width, height: 500), scale: 3)
+        let environment = EnvironmentValues()
+        for (layer, resized) in [(layers.outer, taller.outer), (layers.inner, taller.inner)] {
+            let image = try #require(cache.image(for: layer.surface, size: layer.size, scale: 3, environment: environment))
+            #expect(image.height < 1_200)
+            #expect(cache.image(for: resized.surface, size: resized.size, scale: 3, environment: environment) === image)
+        }
+        #expect(cache.counts.hits == 2)
+        #expect(cache.counts.misses == 2)
+        #expect(cache.counts.oversizedFallbacks == 0)
+    }
+
     @Test(arguments: [
         PublicShadow.inset(5, -3, 2, 1, 0x00000099),
         .inset(-5, 3, 0, 22, 0x00000099),
@@ -78,5 +115,8 @@ struct PublicSurfacePerfTests {
         let rebuilt = try #require(image(width: 50))
         #expect(rebuilt !== second)
         #expect(image(width: 100_000) == nil)
+        #expect(cache.counts.hits == 2)
+        #expect(cache.counts.misses == 4)
+        #expect(cache.counts.oversizedFallbacks == 1)
     }
 }

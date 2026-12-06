@@ -54,8 +54,8 @@ struct EndgameShareSheet: View {
                             stickerURL: stickerURL,
                             stickerImage: stickerImage
                         )
-                        .shadow(color: PublicColor.black.opacity(0.95), radius: 28, y: 18)
-                        .shadow(color: EndgameStyle.electricHeroCore.opacity(0.20), radius: 20)
+                        .publicCastShadow(PublicColor.black.opacity(0.95), radius: 28, y: 18, shape: .continuous(EndgameStyle.shareRadius))
+                        .publicCastShadow(EndgameStyle.electricHeroCore.opacity(0.20), radius: 20, shape: .continuous(EndgameStyle.shareRadius))
                         .padding(.top, 28)
                         .task(id: allArtURLs) { await load(card, stickerURL: stickerURL) }
 
@@ -101,7 +101,7 @@ struct EndgameShareSheet: View {
                 }
                 .frame(width: 40, height: 50)
                 .clipShape(.rect(cornerRadius: 6))
-                .shadow(color: PublicColor.white.opacity(0.10), radius: 0.5)
+                .publicCastShadow(PublicColor.white.opacity(0.10), radius: 0.5, shape: .continuous(6))
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(card.shareHeadline).publicText(EndgameStyle.trophySheetTitle)
@@ -331,12 +331,12 @@ struct EndgameShareCardView: View {
                 if let spotlight, let delta = card.spotlightDelta, delta > 0 {
                     VStack(alignment: .trailing, spacing: 1) {
                         PublicFigure(EndgameFormat.signed(delta), style: EndgameStyle.trophyCalloutFigure)
-                            .shadow(color: PublicColor.black.opacity(0.8), radius: 3, y: 2)
+                            .publicGlow(PublicColor.black.opacity(0.8), radius: 3, y: 2)
                         Text(card.spotlightIsNewBest
                              ? "\(spotlight.shortLabel.uppercased()) · NEW BEST"
                              : "\(spotlight.shortLabel.uppercased()) · \(spotlight.stars) STARS")
                             .publicText(EndgameStyle.trophyCalloutSub)
-                            .shadow(color: PublicColor.black.opacity(0.8), radius: 2, y: 1)
+                            .publicGlow(PublicColor.black.opacity(0.8), radius: 2, y: 1)
                     }
                     .rotationEffect(.degrees(-4), anchor: .topLeading)
                     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -390,7 +390,7 @@ struct EndgameShareCardView: View {
                 .background {
                     LinearGradient(colors: [palette.slabTop, palette.slabMid, palette.slabBottom],
                                    startPoint: .top, endPoint: .bottom)
-                        .shadow(color: palette.deep.opacity(0.60), radius: 12, y: -6)
+                        .publicCastShadow(palette.deep.opacity(0.60), radius: 12, y: -6, shape: .rounded(0))
                 }
                 .overlay(alignment: .top) {
                     LinearGradient(stops: EndgameStyle.chromaDividerStops, startPoint: .leading, endPoint: .trailing)

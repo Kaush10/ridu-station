@@ -1,15 +1,66 @@
 import XCTest
 
 nonisolated final class RiduStationPerfUITests: XCTestCase {
-    @MainActor func testTodayScroll() {
+    @MainActor func testTodayScroll() throws {
         let app = launchToday()
-        let scroll = app.scrollViews.firstMatch
-        XCTAssertTrue(scroll.waitForExistence(timeout: 5))
+        let scroll = app.scrollViews["today.scroll"]
+        XCTAssertTrue(scroll.waitForExistence(timeout: 5), app.debugDescription)
+        let pass = scroll.descendants(matching: .any)["today.interKnotPass"]
+        XCTAssertTrue(pass.waitForExistence(timeout: 5), app.debugDescription)
+        let claimed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "Claimed today"),
+                                                object: pass)
+        XCTAssertEqual(XCTWaiter.wait(for: [claimed], timeout: 5), .completed, app.debugDescription)
+        let baseline = try XCTUnwrap(scroll.value as? String, "Today scroll did not expose its offset")
+        let baselineOffset = try XCTUnwrap(Int(baseline), "Invalid Today scroll offset: \(baseline)")
+        // Start below the drawer in the page gutter, outside the Pass's drag area.
+        let returnStart = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.25))
+        let returnEnd = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.94))
 
         measure(metrics: [XCTOSSignpostMetric.scrollingAndDecelerationMetric, XCTHitchMetric(application: app)]) {
-            scroll.swipeUp(velocity: .fast)
-            scroll.swipeDown(velocity: .fast)
+            XCTAssertTrue(pass.isHittable, "The upward swipe must start on the collapsed pass")
+            let start = pass.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let end = start.withOffset(CGVector(dx: 0, dy: -320))
+            start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+            guard let value = scroll.value as? String, let offset = Int(value) else {
+                XCTFail("Today scroll offset was missing after swipe up")
+                return
+            }
+            XCTAssertGreaterThan(offset, baselineOffset, "Swipe up did not move the main Today scroll view")
+            returnStart.press(forDuration: 0.01, thenDragTo: returnEnd, withVelocity: .fast, thenHoldForDuration: 0)
+            let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", baseline),
+                                                     object: scroll)
+            XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 5), .completed,
+                           "Today scroll did not return from \(offset) to \(baseline). Current offset \(scroll.value ?? "missing")")
         }
+    }
+
+    @MainActor func testPassPullOpensTucksAndTapOpens() {
+        let app = launchToday()
+        let pass = app.scrollViews["today.scroll"].descendants(matching: .any)["today.interKnotPass"]
+        XCTAssertTrue(pass.waitForExistence(timeout: 5), app.debugDescription)
+        let expanded = NSPredicate(format: "value CONTAINS %@", ", expanded")
+        let peek = NSPredicate(format: "value != nil AND NOT (value CONTAINS %@)", ", expanded")
+        func waitFor(_ state: NSPredicate, _ message: String) {
+            let reached = XCTNSPredicateExpectation(predicate: state, object: pass)
+            XCTAssertEqual(XCTWaiter.wait(for: [reached], timeout: 5), .completed, "\(message)\n\(app.debugDescription)")
+        }
+        waitFor(peek, "The pass did not start collapsed")
+        let peekHeight = pass.frame.height
+
+        let pull = pass.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        pull.press(forDuration: 0.01, thenDragTo: pull.withOffset(CGVector(dx: 0, dy: 200)),
+                   withVelocity: .default, thenHoldForDuration: 0)
+        waitFor(expanded, "Pulling down did not open the pass")
+        XCTAssertGreaterThan(pass.frame.height, peekHeight + 160, "The opened pass did not grow")
+
+        // The tuck gesture lives on the printed card at the top of the expanded pass.
+        let tuck = pass.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 200))
+        tuck.press(forDuration: 0.01, thenDragTo: tuck.withOffset(CGVector(dx: 0, dy: -180)),
+                   withVelocity: .default, thenHoldForDuration: 0)
+        waitFor(peek, "Pushing up did not tuck the pass")
+
+        pass.tap()
+        waitFor(expanded, "Tapping the collapsed pass did not open it")
     }
 
     @MainActor func testTopDrawerOpenAndClose() {

@@ -6,6 +6,16 @@ nonisolated public enum StationPerf {
         ? OSSignposter(subsystem: "com.kaush.ridustation", category: .pointsOfInterest)
         : nil
 
+    public struct SurfaceCacheCounts: Equatable, Sendable {
+        public internal(set) var hits = 0
+        public internal(set) var misses = 0
+        public internal(set) var oversizedFallbacks = 0
+    }
+
+    @MainActor public static var surfaceCacheCounts: SurfaceCacheCounts { PublicSurfaceRasterCache.shared.counts }
+
+    static var isEnabled: Bool { signposter != nil }
+
     public struct Interval {
         fileprivate let signposter: OSSignposter
         fileprivate let name: StaticString

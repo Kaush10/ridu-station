@@ -142,8 +142,14 @@ struct EventsSealedEnvelopeView: View {
                     .frame(width: 40, height: 40)
             }
             .frame(width: 68, height: 68)
-            .shadow(color: PublicColor.white.opacity(holdProgress > 0 ? 0.35 + holdProgress * 0.35 : 0.12),
-                    radius: holdProgress > 0 ? 18 + holdProgress * 12 : 10)
+            .background {
+                if holdProgress > 0 {
+                    Self.holdHalo.equatable().opacity(0.35 * (1 - holdProgress))
+                    Self.fullHalo.equatable().opacity(0.7 * holdProgress)
+                } else {
+                    Self.restHalo.equatable().opacity(0.12)
+                }
+            }
             .rotationEffect(.degrees(breaking ? 22 : tremble))
             .scaleEffect(breaking && !reduceMotion ? 0.72 : (1 + holdProgress * 0.04))
             .offset(x: 143, y: breaking && !reduceMotion ? 264 : 204)
@@ -153,6 +159,10 @@ struct EventsSealedEnvelopeView: View {
         .animation(reduceMotion ? PublicMotion.ceremonySealReducedFade : PublicMotion.ceremonySealBreak, value: breaking)
         .accessibilityHidden(true)
     }
+
+    private static let restHalo = PublicSurface(shape: .capsule, paints: [], shadows: [.outer(0, 0, 20, 0, PublicColor.white)])
+    private static let holdHalo = PublicSurface(shape: .capsule, paints: [], shadows: [.outer(0, 0, 36, 0, PublicColor.white)])
+    private static let fullHalo = PublicSurface(shape: .capsule, paints: [], shadows: [.outer(0, 0, 60, 0, PublicColor.white)])
 
     private func peekTicket(_ ticket: EventsCeremony.Ticket, offset: CGPoint, angle: Double) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -620,10 +630,8 @@ struct EventsCooldownLCD: View {
                 Group {
                     if index < full {
                         EventsStyle.lcdCellFull
-                            .shadow(color: EventsStyle.lcdCellGlow, radius: 4)
                     } else if half && index == full {
                         EventsStyle.lcdCellHalf
-                            .shadow(color: EventsStyle.lcdCellGlow.opacity(0.5), radius: 2)
                     } else {
                         EventsStyle.lcdCellEmpty
                     }
@@ -720,7 +728,7 @@ struct EventsKeepsakeShareCard: View {
                     PolychromeGlyph().frame(width: 40, height: 40)
                     Text(afterglow.totalPolychromes.formatted(.number.locale(EventsFormat.locale)))
                         .publicText(EventsStyle.ceremonyTallyAfterglow)
-                        .shadow(color: PublicColor.white.opacity(0.15), radius: 16)
+                        .publicGlow(PublicColor.white.opacity(0.15), radius: 16)
                 }
                 Text("Polychromes sent to your in-game Mail")
                     .publicText(PublicTextStyle(14, color: PublicColor.figureDim))

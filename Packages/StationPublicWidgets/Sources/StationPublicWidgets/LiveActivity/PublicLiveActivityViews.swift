@@ -152,7 +152,8 @@ struct LiveFigure: View {
 
 struct LiveBar: View {
     let parts: PublicLiveActivityParts
-    static let segments = 24
+    nonisolated static let segments = 24
+    nonisolated private static let segmentSpacing: CGFloat = 3
     @Environment(\.publicFrozenClock) private var frozen
 
     var body: some View {
@@ -176,7 +177,7 @@ struct LiveBar: View {
                 .tint(PublicColor.lampGreen)
                 .scaleEffect(x: 1, y: 3, anchor: .center)
                 .frame(height: 7)
-                .mask { segmented { _ in PublicColor.white } }
+                .clipShape(SegmentClip())
                 .background { segmented { _ in LiveInk.off } }
             }
         case .endgame(let endgame):
@@ -209,10 +210,25 @@ struct LiveBar: View {
     }
 
     private func segmented(_ color: @escaping (Int) -> Color) -> some View {
-        HStack(spacing: 3) {
+        HStack(spacing: Self.segmentSpacing) {
             ForEach(0..<Self.segments, id: \.self) { index in
                 RoundedRectangle(cornerRadius: WidgetInk.graphRadius).fill(color(index)).frame(height: 7)
             }
+        }
+    }
+
+    nonisolated struct SegmentClip: Shape {
+        func path(in rect: CGRect) -> Path {
+            let count = LiveBar.segments, spacing = LiveBar.segmentSpacing
+            let width = (rect.width - CGFloat(count - 1) * spacing) / CGFloat(count)
+            guard width > 0 else { return Path() }
+            let segment = RoundedRectangle(cornerRadius: WidgetInk.graphRadius)
+            var path = Path()
+            for index in 0..<count {
+                let x = rect.minX + CGFloat(index) * (width + spacing)
+                path.addPath(segment.path(in: CGRect(x: x, y: rect.minY, width: width, height: rect.height)))
+            }
+            return path
         }
     }
 }

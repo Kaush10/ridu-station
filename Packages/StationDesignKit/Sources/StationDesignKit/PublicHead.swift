@@ -84,6 +84,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     private let readout: String
     private let pips: PublicReadoutPips?
     private let title: String
+    private let pageScrollIdentifier: String?
     private let titleFace: Title
     private let trailingItems: Int
     private let medium: Medium
@@ -95,13 +96,15 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(detent: Binding<HeadDetent>, lip: LipTone, readout: String, pips: PublicReadoutPips? = nil,
-                title: String, trailingItems: Int = 1, @ViewBuilder titleFace: () -> Title, @ViewBuilder medium: () -> Medium,
+                title: String, trailingItems: Int = 1, pageScrollIdentifier: String? = nil,
+                @ViewBuilder titleFace: () -> Title, @ViewBuilder medium: () -> Medium,
                 @ViewBuilder expanded: () -> Expanded, @ViewBuilder content: () -> Content) {
         self._detent = detent
         self.lip = lip
         self.readout = readout
         self.pips = pips
         self.title = title
+        self.pageScrollIdentifier = pageScrollIdentifier
         self.titleFace = titleFace()
         self.trailingItems = trailingItems
         self.medium = medium()
@@ -174,7 +177,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             }
     }
 
-    private func page(reachFloor: CGFloat) -> some View {
+    @ViewBuilder private func page(reachFloor: CGFloat) -> some View {
         let scroll = ScrollView {
             LazyVStack(spacing: 0) {
                 content
@@ -184,14 +187,15 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         .scrollIndicators(.hidden)
         .contentMargins(.top, PublicHeadGeometry.lipRow, for: .scrollContent)
         .scrollEdgeEffectHidden(true, for: .top)
+        .modifier(PublicHeadPageIdentifier(identifier: pageScrollIdentifier))
         .background(PublicColor.ground)
         .modifier(PublicHeadTrack(model: model, part: .veil))
         #if os(iOS)
-        return scroll.gesture(PublicHeadReach(floor: reachFloor,
-                                             active: model.detent == .compact && model.held == nil,
-                                             changed: dragChanged, ended: dragEnded))
+        scroll.gesture(PublicHeadReach(floor: reachFloor,
+                                       active: model.detent == .compact && model.held == nil,
+                                       changed: dragChanged, ended: dragEnded))
         #else
-        return scroll
+        scroll
         #endif
     }
 
@@ -341,6 +345,42 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         model.flashes += 1
     }
 }
+
+private struct PublicHeadPageIdentifier: ViewModifier {
+    let identifier: String?
+
+    func body(content: Content) -> some View {
+        if let identifier {
+            #if DEBUG
+            if StationPerf.isEnabled {
+                content.modifier(PublicHeadScrollOffset()).accessibilityIdentifier(identifier)
+            } else {
+                content.accessibilityIdentifier(identifier)
+            }
+            #else
+            content.accessibilityIdentifier(identifier)
+            #endif
+        } else {
+            content
+        }
+    }
+}
+
+#if DEBUG
+private struct PublicHeadScrollOffset: ViewModifier {
+    @State private var offset = 0
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Int.self) { geometry in
+                Int((geometry.contentOffset.y + geometry.contentInsets.top) / 32) * 32
+            } action: { _, newValue in
+                offset = newValue
+            }
+            .accessibilityValue(String(offset))
+    }
+}
+#endif
 
 public extension PublicHead where Expanded == EmptyView {
     init(detent: Binding<HeadDetent>, lip: LipTone, readout: String, pips: PublicReadoutPips? = nil,

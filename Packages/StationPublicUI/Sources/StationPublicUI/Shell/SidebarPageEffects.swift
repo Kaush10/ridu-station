@@ -1,3 +1,12 @@
+import CoreGraphics
+
+nonisolated enum SidebarBlurPresentation {
+    static func fraction(progress: CGFloat, presented: Bool, foreground: Bool) -> CGFloat? {
+        guard presented, foreground, progress > 0 else { return nil }
+        return 0.34 * min(progress, 1)
+    }
+}
+
 #if os(iOS)
 import StationDesignKit
 import SwiftUI
@@ -5,6 +14,7 @@ import UIKit
 
 struct SidebarPageMotion: ViewModifier {
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.scenePhase) private var scenePhase
     @State private var shadow: UIImage?
 
     let motion: SidebarMotionModel
@@ -18,19 +28,24 @@ struct SidebarPageMotion: ViewModifier {
     func body(content: Content) -> some View {
         let progress = motion.progress(for: width)
         content
-            .overlay(alignment: .topLeading) {
-                PublicColor.black.opacity(0.32 * progress)
-                    .overlay {
-                        SidebarLeadingEdge(radius: radius, inset: 0.5 / displayScale)
-                            .stroke(PublicColor.white.opacity(0.09), lineWidth: 1 / displayScale)
-                            .opacity(progress)
-                    }
-                    .frame(height: height)
-                    .offset(y: -top)
-                    .accessibilityHidden(true)
-                    .allowsHitTesting(false)
-            }
             .clipShape(SidebarPageClip(radius: radius, top: top, bottom: bottom, enabled: presentsSidebar))
+            .overlay(alignment: .topLeading) {
+                ZStack {
+                    SidebarPageBackdrop(progress: progress, presented: presentsSidebar, foreground: scenePhase == .active,
+                                        radius: radius)
+                    PublicColor.black.opacity(0.32 * progress)
+                        .overlay {
+                            SidebarLeadingEdge(radius: radius, inset: 0.5 / displayScale)
+                                .stroke(PublicColor.white.opacity(0.09), lineWidth: 1 / displayScale)
+                                .opacity(progress)
+                        }
+                        .clipShape(SidebarPageClip(radius: radius, top: 0, bottom: 0, enabled: presentsSidebar))
+                }
+                .frame(height: height)
+                .offset(y: -top)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+            }
             .background(alignment: .topLeading) {
                 if let shadow {
                     Image(uiImage: shadow)
@@ -51,6 +66,107 @@ struct SidebarPageMotion: ViewModifier {
     private struct ScreenEdge: Equatable {
         let height: CGFloat
         let radius: CGFloat
+    }
+}
+
+private struct SidebarPageBackdrop: View, Animatable {
+    var progress: CGFloat
+    let presented: Bool
+    let foreground: Bool
+    let radius: CGFloat
+
+    nonisolated var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        if let fraction = SidebarBlurPresentation.fraction(progress: progress, presented: presented, foreground: foreground) {
+            SidebarBackdropEffect(fraction: fraction, radius: radius)
+                .transition(.identity)
+        }
+    }
+}
+
+private struct SidebarBackdropEffect: UIViewRepresentable {
+    let fraction: CGFloat
+    let radius: CGFloat
+
+    func makeUIView(context: Context) -> SidebarBackdropView {
+        let view = SidebarBackdropView(effect: nil)
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: SidebarBackdropView, context: Context) {
+        view.apply(fraction: fraction, radius: radius)
+    }
+
+    static func dismantleUIView(_ view: SidebarBackdropView, coordinator: ()) {
+        view.clear()
+    }
+}
+
+private final class SidebarBackdropView: UIVisualEffectView {
+    private var animator: UIViewPropertyAnimator?
+    private var fraction: CGFloat = 0
+    private var radius: CGFloat = 0
+    private var maskBounds: CGRect = .null
+    private let outline = UIView()
+
+    func apply(fraction: CGFloat, radius: CGFloat) {
+        self.fraction = fraction
+        if self.radius != radius {
+            self.radius = radius
+            maskBounds = .null
+            setNeedsLayout()
+        }
+        updateEffect()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { resetEffect() } else { updateEffect() }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard maskBounds != bounds else { return }
+        maskBounds = bounds
+        outline.frame = bounds
+        outline.backgroundColor = .black
+        outline.layer.cornerRadius = radius
+        outline.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
+        mask = radius > 0 ? outline : nil
+    }
+
+    func clear() {
+        fraction = 0
+        resetEffect()
+    }
+
+    private func resetEffect() {
+        if animator?.state == .active { animator?.stopAnimation(true) }
+        animator = nil
+        effect = nil
+    }
+
+    private func updateEffect() {
+        guard window != nil, fraction > 0 else { return }
+        if animator?.state != .active {
+            effect = nil
+            let blur = UIBlurEffect(style: .regular)
+            let next = UIViewPropertyAnimator(duration: 1, curve: .linear) { [weak self] in
+                self?.effect = blur
+            }
+            next.pausesOnCompletion = true
+            next.startAnimation()
+            next.pauseAnimation()
+            animator = next
+        }
+        if animator?.fractionComplete != fraction {
+            animator?.fractionComplete = fraction
+        }
     }
 }
 

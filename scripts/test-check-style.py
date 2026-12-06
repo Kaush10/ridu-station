@@ -439,6 +439,9 @@ ScrollView {
             (PUBLIC_UI + "Pulls/PullsFormat.swift", "DateFormatter()", "no-inline-formatter"),
             (DESIGN_KIT + "CRTGlass.swift", ".blur(radius: 1)", "no-live-blur-or-mask"),
             (DESIGN_KIT + "OLEDChroma.swift", ".shadow(color: tint, radius: 4)", "no-view-layer-shadow"),
+            (DESIGN_KIT + "StationDrawer.swift", ".shadow(color: tint, radius: 4)", "no-view-layer-shadow"),
+            (PUBLIC_UI + "Today/TodayBroadcastDeck.swift", ".shadow(color: tint, radius: 4)", "no-view-layer-shadow"),
+            (WIDGETS + "LiveActivity/PublicLiveActivityViews.swift", ".mask { segments }", "no-live-blur-or-mask"),
         ]
         for path, snippet, rule in cases:
             with self.subTest(path=path):
@@ -468,6 +471,85 @@ let bitmap = UIKit.UIImage(
         self.assertIn(f"{path}:11: no-mainactor-image-decode", result.stderr)
         self.assertNotIn(f"{path}:3:", result.stderr)
         self.assertEqual(result.stderr.count("no-live-blur-or-mask"), 1)
+
+    def test_canvas_loops_reject_each_filtered_draw(self):
+        path = PUBLIC_UI + "Today/TodayBroadcastDeck.swift"
+        result = self.run_check({path: """Canvas { context, _ in
+    context.addFilter(.shadow(color: glow, radius: 5))
+    for rows in glyphs {
+        for row in rows {
+            context.fill(row, with: .color(ink))
+        }
+    }
+    while running {
+        var blurred = context
+        blurred.addFilter(.blur(radius: 2))
+        blurred.stroke(edge, with: .color(ink))
+    }
+}
+"""})
+        self.assertEqual(result.returncode, 1)
+        for line in (5, 11):
+            self.assertIn(f"{path}:{line}: no-filtered-canvas-loop", result.stderr)
+
+    def test_canvas_accepts_one_filtered_draw_after_building_the_path(self):
+        path = PUBLIC_UI + "Endgame/EndgameParts.swift"
+        result = self.run_check({path: """Canvas { context, _ in
+    var lit = Path()
+    var glowing = context
+    glowing.addFilter(.shadow(color: glow, radius: 4))
+    for dot in dots {
+        lit.addPath(dot)
+        context.fill(track, with: .color(ink))
+    }
+    glowing.fill(lit, with: .color(ink))
+}
+"""})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_public_surface_rejects_motion_in_cache_inputs(self):
+        path = DESIGN_KIT + "OLEDChroma.swift"
+        result = self.run_check({path: """func plate(tilt: Tilt, timeline: Time) -> some View {
+    let position = tilt.roll / 15
+    let band = chromaBand.map {
+        Gradient.Stop(color: $0.color, location: $0.location + position)
+    }
+    let plate = PublicSurface(shape: .capsule, paints: [.linear(angle: 120, stops: band)])
+    let key = PublicSurface(shape: .capsule, paints: [],
+                            shadows: [.outer(0, 0, 4, 0, glow.opacity(timeline.phase))])
+    return plate.overlay { key.offset(x: tilt.pitch) }
+}
+"""})
+        self.assertEqual(result.returncode, 1)
+        for line in (6, 7):
+            self.assertIn(f"{path}:{line}: no-motion-surface-style", result.stderr)
+
+    def test_public_surface_accepts_static_paints_with_a_motion_overlay(self):
+        path = DESIGN_KIT + "OLEDChroma.swift"
+        result = self.run_check({path: """func plate(tilt: Tilt) -> some View {
+    let phase = tilt.roll / 15
+    let stops = Self.causticStops
+    return PublicSurface(shape: .capsule, paints: [.linear(angle: 120, stops: stops)])
+        .overlay { caustic.offset(x: phase) }
+}
+"""})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_public_surface_tracks_timeline_context_through_local_values(self):
+        path = PUBLIC_UI + "Today/TodayBroadcastDeck.swift"
+        result = self.run_check({path: """TimelineView(.animation) { tick in
+    let progress = tick.date.timeIntervalSince(start)
+    let shade = ink.opacity(progress)
+    PublicSurface(shape: .capsule, paints: [.solid(shade)])
+}
+func still() -> some View {
+    let shade = ink.opacity(0.5)
+    return PublicSurface(shape: .capsule, paints: [.solid(shade)],
+                         shadows: reduceMotion ? [] : [glow])
+}
+"""})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{path}:4: no-motion-surface-style (1 > ceiling 0)", result.stderr)
 
     def test_allows_canvas_filters_static_formatter_caches_and_non_drawing_set_operations(self):
         result = self.run_check({

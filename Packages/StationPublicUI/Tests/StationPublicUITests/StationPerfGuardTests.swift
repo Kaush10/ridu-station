@@ -8,7 +8,7 @@ struct StationPerfGuardTests {
         let shell = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "Sources/StationPublicUI/Shell")
-        let forbidden = ["drawHierarchy", "CIContext", "SidebarPageCapture", ".mask"]
+        let forbidden = ["drawHierarchy", "CIContext", "SidebarPageCapture", ".blur(", ".mask(", ".mask {"]
         let sources = try ["StationShell.swift", "SidebarPageEffects.swift"].map {
             try String(contentsOf: shell.appending(path: $0), encoding: .utf8)
         }

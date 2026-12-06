@@ -137,7 +137,7 @@ struct BuildRankBadge: View {
             .publicText(PublicTextStyle(24, .black, expanded: true, italic: true, color: PublicColor.onLit, maxScale: 1))
             .frame(width: 40, height: 40)
             .background(color, in: .rect(cornerRadius: 10))
-            .shadow(color: color.opacity(0.5), radius: 8)
+            .publicCastShadow(color.opacity(0.5), radius: 8, shape: .continuous(10))
             .accessibilityLabel("\(rarity.rawValue)-rank")
     }
 }
