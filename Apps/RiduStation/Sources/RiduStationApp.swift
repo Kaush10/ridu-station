@@ -8,6 +8,9 @@ struct RiduStationApp: App {
     @State private var station: PublicStation
     @State private var navigation = PublicNavigation()
     @State private var root: PublicRoot = .today
+    #if DEBUG
+    private let perfHUD = StationPerfHUD.enabled()
+    #endif
 
     init() {
         #if DEBUG
@@ -40,6 +43,9 @@ struct RiduStationApp: App {
             .environment(station)
             .environment(navigation)
             .preferredColorScheme(.dark)
+            #if DEBUG
+            .overlay(alignment: .topTrailing) { perfHUD }
+            #endif
             .task { await Task { await station.start() }.value }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {

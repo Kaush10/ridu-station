@@ -91,14 +91,7 @@ promotion_ceilings = {
         public_ui + "Endgame/EndgameParts.swift": 2,
         public_ui + "Events/EventsCodes.swift": 1,
         public_ui + "Events/EventsStyle.swift": 1,
-        public_ui + "Shell/StationShell.swift": 1,
         public_widgets + "LiveActivity/PublicLiveActivityViews.swift": 1,
-    },
-    "no-path-subtracting": {
-        station_design + "PublicDraw.swift": 1,
-    },
-    "no-sync-snapshot-blur": {
-        public_ui + "Shell/SidebarPageEffects.swift": 2,
     },
     "no-view-layer-shadow": {
         station_design + "StationDrawer.swift": 1,

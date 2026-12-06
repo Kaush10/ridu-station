@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from xml.etree import ElementTree
 
 
 def ident(key):
@@ -14,6 +15,27 @@ def ident(key):
 
 
 class GenerateProjectTests(unittest.TestCase):
+    def test_perf_ui_tests_are_opt_in(self):
+        directory, root, _ = self.generate_in_temp()
+        with directory:
+            target = 'RiduStationPerfUITests'
+            project = root / 'RiduStation.xcodeproj'
+            pbxproj = (project / 'project.pbxproj').read_text()
+            self.assertRegex(
+                pbxproj,
+                rf'{ident(target)} = \{{ isa = PBXNativeTarget;[^}}]*productType = "com.apple.product-type.bundle.ui-testing";',
+            )
+
+            perf = ElementTree.parse(project / f'xcshareddata/xcschemes/{target}.xcscheme')
+            testables = './TestAction/Testables/TestableReference/BuildableReference'
+            workspace = root / 'RiduStation.xcworkspace'
+            default = ElementTree.parse(workspace / 'xcshareddata/xcschemes/RiduStation.xcscheme')
+            self.assertNotIn(target, [ref.get('BlueprintName') for ref in default.findall(testables)])
+            self.assertEqual([ref.get('BlueprintName') for ref in perf.findall(testables)], [target])
+            buildables = './BuildAction/BuildActionEntries/BuildActionEntry/BuildableReference'
+            self.assertEqual([ref.get('BlueprintName') for ref in perf.findall(buildables)], [target])
+            self.assertEqual(perf.find('./TestAction').get('buildConfiguration'), 'Debug')
+
     def generate_in_temp(self):
         generator = Path(__file__).with_name('generate-project.py')
         directory = tempfile.TemporaryDirectory()
@@ -110,7 +132,7 @@ class GenerateProjectTests(unittest.TestCase):
         with directory:
             pbxproj = (root / 'RiduStation.xcodeproj/project.pbxproj').read_text()
             families = re.findall(r'TARGETED_DEVICE_FAMILY = ([^;]+);', pbxproj)
-            self.assertEqual(len(families), 6)
+            self.assertEqual(len(families), 8)
             self.assertTrue(all(value == '1' for value in families), families)
             self.assertNotIn('TARGETED_DEVICE_FAMILY = "1,2";', pbxproj)
 

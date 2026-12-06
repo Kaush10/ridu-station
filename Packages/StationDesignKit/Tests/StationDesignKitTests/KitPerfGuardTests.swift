@@ -2,6 +2,12 @@ import Foundation
 import Testing
 
 struct KitPerfGuardTests {
+    @Test func insetShadowsAvoidBooleanPathOperations() throws {
+        let url = PublicBoundaryTests.packageRoot.appending(path: "Sources/StationDesignKit/PublicDraw.swift")
+        let source = try String(contentsOf: url, encoding: .utf8)
+        #expect(source.split(separator: "\n").filter { $0.contains(".subtracting(") } == [])
+    }
+
     @Test func headDoesNotRasterizeLiveInstrumentsIntoAShader() throws {
         let url = PublicBoundaryTests.packageRoot.appending(path: "Sources/StationDesignKit/PublicHead.swift")
         let source = try String(contentsOf: url, encoding: .utf8)

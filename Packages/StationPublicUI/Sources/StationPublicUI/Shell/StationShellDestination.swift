@@ -43,34 +43,55 @@ public struct StationShellSection<Destination: StationShellDestination>: Identif
 
 extension StationShellSection: Sendable where Destination: Sendable {}
 
-public struct StationShellActions {
-    public let isOpen: Bool
-    public let isPresentingSidebar: Bool
-    private let openAction: (Bool) -> Void
-    private let closeAction: (Bool) -> Void
-    private let selectAction: (Bool, @escaping () -> Void) -> Void
-    private let closeAndPerformAction: (@escaping () -> Void) -> Void
-    private let prepareTapAction: () -> Void
-    private let prepareSelectionAction: () -> Void
+@MainActor
+public final class StationShellActions: Equatable {
+    fileprivate nonisolated static let empty = StationShellActions()
 
-    public init(
+    private let status: @MainActor () -> (isOpen: Bool, isPresentingSidebar: Bool)
+    private let openAction: @MainActor (Bool) -> Void
+    private let closeAction: @MainActor (Bool) -> Void
+    private let selectAction: @MainActor (Bool, @escaping () -> Void) -> Void
+    private let closeAndPerformAction: @MainActor (@escaping () -> Void) -> Void
+    private let prepareTapAction: @MainActor () -> Void
+    private let prepareSelectionAction: @MainActor () -> Void
+
+    public var isOpen: Bool { status().isOpen }
+    public var isPresentingSidebar: Bool { status().isPresentingSidebar }
+
+    public nonisolated convenience init(
         isOpen: Bool = false,
         isPresentingSidebar: Bool = false,
-        open: @escaping (Bool) -> Void = { _ in },
-        close: @escaping (Bool) -> Void = { _ in },
-        select: @escaping (Bool, @escaping () -> Void) -> Void = { _, action in action() },
-        closeAndPerform: @escaping (@escaping () -> Void) -> Void = { action in action() },
-        prepareTap: @escaping () -> Void = {},
-        prepareSelection: @escaping () -> Void = {}
+        open: @escaping @MainActor (Bool) -> Void = { _ in },
+        close: @escaping @MainActor (Bool) -> Void = { _ in },
+        select: @escaping @MainActor (Bool, @escaping () -> Void) -> Void = { _, action in action() },
+        closeAndPerform: @escaping @MainActor (@escaping () -> Void) -> Void = { action in action() },
+        prepareTap: @escaping @MainActor () -> Void = {},
+        prepareSelection: @escaping @MainActor () -> Void = {}
     ) {
-        self.isOpen = isOpen
-        self.isPresentingSidebar = isPresentingSidebar
+        self.init(status: { (isOpen, isPresentingSidebar) }, open: open, close: close, select: select,
+                  closeAndPerform: closeAndPerform, prepareTap: prepareTap, prepareSelection: prepareSelection)
+    }
+
+    nonisolated init(
+        status: @escaping @MainActor () -> (isOpen: Bool, isPresentingSidebar: Bool),
+        open: @escaping @MainActor (Bool) -> Void,
+        close: @escaping @MainActor (Bool) -> Void,
+        select: @escaping @MainActor (Bool, @escaping () -> Void) -> Void,
+        closeAndPerform: @escaping @MainActor (@escaping () -> Void) -> Void,
+        prepareTap: @escaping @MainActor () -> Void,
+        prepareSelection: @escaping @MainActor () -> Void
+    ) {
+        self.status = status
         self.openAction = open
         self.closeAction = close
         self.selectAction = select
         self.closeAndPerformAction = closeAndPerform
         self.prepareTapAction = prepareTap
         self.prepareSelectionAction = prepareSelection
+    }
+
+    nonisolated public static func == (lhs: StationShellActions, rhs: StationShellActions) -> Bool {
+        lhs === rhs
     }
 
     public func open(withHaptic tap: Bool = true) { openAction(tap) }
@@ -82,7 +103,7 @@ public struct StationShellActions {
 }
 
 public extension EnvironmentValues {
-    @Entry var stationShell = StationShellActions()
+    @Entry var stationShell = StationShellActions.empty
 }
 
 extension PublicRoot: @MainActor StationShellDestination {

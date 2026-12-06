@@ -4,6 +4,17 @@ import Testing
 @testable import StationPublicUI
 
 struct StationPerfGuardTests {
+    @Test func sidebarShellNeverCapturesOrMasksThePage() throws {
+        let shell = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Sources/StationPublicUI/Shell")
+        let forbidden = ["drawHierarchy", "CIContext", "SidebarPageCapture", ".mask"]
+        let sources = try ["StationShell.swift", "SidebarPageEffects.swift"].map {
+            try String(contentsOf: shell.appending(path: $0), encoding: .utf8)
+        }
+        #expect(forbidden.filter { token in sources.contains { $0.contains(token) } } == [])
+    }
+
     @Test func liveServicesUseThePublishedCatalog() {
         let url = PublicServices.live().catalogURL
         #expect(url == PublicCatalog.defaultOTAURL)

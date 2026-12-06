@@ -12,6 +12,7 @@ PROJECT = f"{NAME}.xcodeproj"
 WORKSPACE = f"{NAME}.xcworkspace"
 APP = f"Apps/{NAME}"
 WIDGET = f"{NAME}Widgets"
+PERF_TESTS = f"{NAME}PerfUITests"
 EXTENSION = f"Extensions/{WIDGET}"
 BUNDLE = "com.kaush.ridustation"
 GROUP = f"group.{BUNDLE}"
@@ -123,7 +124,7 @@ class Project:
             "CODE_SIGN_ENTITLEMENTS": f"{APP}/{NAME}.entitlements",
             "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
             "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
-        }, packages=("StationDesignKit", "StationPublicUI", "StationPublicWidgets"),
+        }, packages=PACKAGES,
             resources=(assets, fixtures, app_privacy), extra_phases=(phase,), dependencies=(self.dependency("extension", WIDGET),),
             release={"EXCLUDED_SOURCE_FILE_NAMES": "Fixture"})
         tests = self.target(f"{NAME}Tests", f"{APP}/Tests", f"{NAME}Tests.xctest", "wrapper.cfbundle",
@@ -133,6 +134,11 @@ class Project:
                                 "TEST_HOST": f'"$(BUILT_PRODUCTS_DIR)/{NAME}.app/{NAME}"',
                                 "BUNDLE_LOADER": '"$(TEST_HOST)"',
                             }, packages=("StationCore",), dependencies=(self.dependency("tests", NAME),))
+        perf_tests = self.target(PERF_TESTS, f"{APP}/PerfUITests", f"{PERF_TESTS}.xctest", "wrapper.cfbundle",
+                                 "bundle.ui-testing", {
+                                     **signing, "PRODUCT_BUNDLE_IDENTIFIER": f"{BUNDLE}.perf-uitests",
+                                     "GENERATE_INFOPLIST_FILE": "YES", "TEST_TARGET_NAME": NAME,
+                                 }, dependencies=(self.dependency("perf-tests", NAME),))
         products = self.object("products", "PBXGroup", children=array(self.products),
                                name="Products", sourceTree='"<group>"')
         root = self.object("root", "PBXGroup", children=array([*self.groups, products]), sourceTree='"<group>"')
@@ -147,22 +153,23 @@ class Project:
         project = self.object("project", "PBXProject", mainGroup=root, productRefGroup=products,
                               buildConfigurationList=configs, compatibilityVersion='"Xcode 16.0"',
                               packageReferences=array(self.packages.values()), projectDirPath='""', projectRoot='""',
-                              targets=array((app, widget, tests)))
+                              targets=array((app, widget, tests, perf_tests)))
         objects = "".join(self.objects)
         return (f"// !$*UTF8*$!\n{{\n\tarchiveVersion = 1;\n\tclasses = {{}};\n\tobjectVersion = 77;\n"
                 f"\tobjects = {{\n{objects}\t}};\n\trootObject = {project};\n}}\n").encode()
 
 
-def scheme():
-    def ref(target, product, container=PROJECT, identifier=None):
-        return (f'<BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{identifier or ident(target)}" '
-                f'BuildableName="{product}" BlueprintName="{target}" ReferencedContainer="container:{container}"/>')
+def buildable_ref(target, product, container=PROJECT, identifier=None):
+    return (f'<BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{identifier or ident(target)}" '
+            f'BuildableName="{product}" BlueprintName="{target}" ReferencedContainer="container:{container}"/>')
 
-    app = ref(NAME, f"{NAME}.app")
-    testables = [ref(f"{NAME}Tests", f"{NAME}Tests.xctest")]
+
+def scheme():
+    app = buildable_ref(NAME, f"{NAME}.app")
+    testables = [buildable_ref(f"{NAME}Tests", f"{NAME}Tests.xctest")]
     for package in PACKAGES:
         tests = f"{package}Tests"
-        testables.append(ref(tests, f"{tests}.xctest", f"Packages/{package}", identifier=tests))
+        testables.append(buildable_ref(tests, f"{tests}.xctest", f"Packages/{package}", identifier=tests))
     entries = "\n".join(f'      <TestableReference skipped="NO">{test}</TestableReference>' for test in testables)
     return f'''<?xml version="1.0" encoding="UTF-8"?>
 <Scheme LastUpgradeVersion="2720" version="1.7">
@@ -186,6 +193,26 @@ def scheme():
   </ProfileAction>
   <AnalyzeAction buildConfiguration="Debug"/>
   <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
+</Scheme>
+'''.encode()
+
+
+def perf_scheme():
+    tests = buildable_ref(PERF_TESTS, f"{PERF_TESTS}.xctest")
+    return f'''<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="2720" version="1.7">
+  <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
+    <BuildActionEntries>
+      <BuildActionEntry buildForTesting="YES" buildForRunning="NO" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="NO">
+        {tests}
+      </BuildActionEntry>
+    </BuildActionEntries>
+  </BuildAction>
+  <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB">
+    <Testables>
+      <TestableReference skipped="NO">{tests}</TestableReference>
+    </Testables>
+  </TestAction>
 </Scheme>
 '''.encode()
 
@@ -236,6 +263,7 @@ def outputs():
     entitlements = plistlib.dumps({"com.apple.security.application-groups": [GROUP]})
     return {
         f"{PROJECT}/project.pbxproj": Project().render(),
+        f"{PROJECT}/xcshareddata/xcschemes/{PERF_TESTS}.xcscheme": perf_scheme(),
         f"{WORKSPACE}/xcshareddata/xcschemes/{NAME}.xcscheme": scheme(),
         f"{WORKSPACE}/contents.xcworkspacedata": workspace(),
         f"{APP}/Info.plist": plistlib.dumps(app),

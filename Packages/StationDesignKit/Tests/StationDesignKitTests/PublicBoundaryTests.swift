@@ -16,7 +16,7 @@ struct PublicBoundaryTests {
 
     private static let allowedImports: Set<String> = ["CoreGraphics", "CoreMotion", "CoreText", "CryptoKit", "Foundation",
                                                       "ImageIO", "PackageDescription", "StationDesignKit", "SwiftUI",
-                                                      "Synchronization", "Testing", "UIKit"]
+                                                      "Synchronization", "Testing", "UIKit", "os"]
 
     @Test func packageContainsOnlyPortableSourceAndData() throws {
         let entries = try #require(FileManager.default.enumerator(at: Self.packageRoot,
