@@ -148,6 +148,22 @@ public final class PublicStation {
         }
     }
 
+    public func acknowledgeAssaultBeat(boss: String, stars: Int, score: Int, isNewBest: Bool,
+                                       deltaScore: Int = 0, cycleID: Int) async {
+        guard let uid = inputs.uid else { return }
+        await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
+            archive.endgame.acknowledgeAssaultBeat(boss: boss, stars: stars, score: score, isNewBest: isNewBest,
+                                                   deltaScore: deltaScore, cycleID: cycleID, for: uid)
+        }
+    }
+
+    public func acknowledgeAssaultCycleComplete(cycleID: Int) async {
+        guard let uid = inputs.uid else { return }
+        await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
+            archive.endgame.acknowledgeAssaultCycleComplete(cycleID: cycleID, for: uid)
+        }
+    }
+
     var client: HoYoLABPublicClient? {
         guard inputs.account.isLinked, let jar else { return nil }
         return HoYoLABPublicClient(session: services.session, jar: jar, now: services.now)

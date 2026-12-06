@@ -91,14 +91,41 @@ extension PublicFixture {
                 ],
             ],
             [
+                "id": "1035",
+                "title": "Zenless Zone Zero Ridu Stroll Sticker Pack 3",
+                "url": "",
+                "details": [
+                    [
+                        "id": "5071",
+                        "url": "https://upload-os-bbs.hoyolab.com/upload/2024/08/21/d298a7cca93f5fb4f94612103ff808eb_2446754917980972069.png",
+                        "sort": 1,
+                    ],
+                    [
+                        "id": "5072",
+                        "url": "https://upload-os-bbs.hoyolab.com/upload/2024/08/21/7a66b0183866e7c64e31a4e142a68039_1163242628925833273.png",
+                        "sort": 2,
+                    ],
+                ],
+            ],
+            [
                 "id": "1965",
                 "title": "Zenless Zone Zero Ridu Stroll Sticker Pack 5",
                 "url": "",
                 "details": [
                     [
+                        "id": "8885",
+                        "url": "https://upload-os-bbs.hoyolab.com/upload/2025/07/11/10818fdd0e5f08f71aa8c5dc681ea4a9_7048282157245824394.png",
+                        "sort": 4,
+                    ],
+                    [
                         "id": "8891",
                         "url": "https://upload-os-bbs.hoyolab.com/upload/2025/07/11/5d5c12dbefafab301082b9bda798c96b_3967912478462863218.png",
                         "sort": 10,
+                    ],
+                    [
+                        "id": "8893",
+                        "url": "https://upload-os-bbs.hoyolab.com/upload/2025/07/11/2086256ae2fa27cfde3ea253bb614350_8025451422894618257.png",
+                        "sort": 12,
                     ],
                     [
                         "id": "8896",

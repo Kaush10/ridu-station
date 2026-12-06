@@ -34,6 +34,10 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
     case endgameUnlinked = "endgame-unlinked"
     case endgameColdStart = "endgame-cold-start"
     case endgameAdversity = "endgame-adversity"
+    case endgameAfterglowSealed = "endgame-afterglow-sealed"
+    case endgameAfterglowStage2 = "endgame-afterglow-stage2"
+    case endgameAfterglowStage3 = "endgame-afterglow-stage3"
+    case endgameTrophyShare = "endgame-trophy-share"
     case codex
     case codexOffline = "codex-offline"
     case agents
@@ -85,6 +89,8 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
             PublicLink(root: .endgame, detent: .expanded)
         case .endgame, .endgameNewReset, .endgameTallying, .endgamePartial, .endgameUnlinked, .endgameColdStart:
             PublicLink(root: .endgame)
+        case .endgameAfterglowSealed, .endgameAfterglowStage2, .endgameAfterglowStage3, .endgameTrophyShare:
+            endgameAfterglowLink
         case .endgameAdversity, .codex, .codexOffline:
             codexLink
         case .agents, .agentsBangboos, .agentsColdStart, .agentsEnkaOnly, .agentsHoYoLABUngraded, .agentsUnbuilt,
@@ -170,6 +176,8 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
         case .endgameColdStart:
             setup.account = false
             setup.history = false
+        case .endgameAfterglowSealed, .endgameAfterglowStage2, .endgameAfterglowStage3, .endgameTrophyShare:
+            endgameAfterglowSetup(&setup)
         case .endgameAdversity, .codex, .codexOffline:
             codexSetup(&setup)
         case .agents, .agentsBangboos, .agentsColdStart, .agentsEnkaOnly, .agentsHoYoLABUngraded, .agentsUnbuilt,
@@ -224,6 +232,7 @@ public enum PublicFixture {
         var redeemedToday: [String] = []
         var endgame: EndgameFiles?
         var endgameHistory: EndgameHistory?
+        var endgameAfterglow: EndgameAfterglowFixture?
         var agents: AgentsSetup?
         var pulls: PullsSetup?
         var accountSheet: AccountSetup?
@@ -231,13 +240,15 @@ public enum PublicFixture {
         var includeAdversity = false
         var passActive = true
         var ceremonyCodes = false
+        var remoteArt = false
     }
 
     /// A fixture scene's services. Pins the default time zone to the scene's server so times read consistently on
     /// any Mac, and writes the scene's archive into a fresh temporary store.
     public static func services(for scene: PublicFixtureScene, remoteArt: Bool = false) throws -> PublicServices {
         NSTimeZone.default = region.timeZone
-        let setup = scene.setup
+        var setup = scene.setup
+        setup.remoteArt = remoteArt
         let now = scene.now
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "StationPublicFixture/\(scene.rawValue)-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -306,6 +317,7 @@ public enum PublicFixture {
             try record(read, on: &archive)
         }
         seedEndgame(setup.endgameHistory ?? .none, into: &archive)
+        seedEndgameAfterglow(setup.endgameAfterglow, into: &archive)
         if setup.includeAdversity {
             let adversityRun = AssaultCycle.Run(
                 boss: "Clockwork Sentinel", stars: 3, score: 24_800,
@@ -432,6 +444,8 @@ public enum PublicFixture {
         var includeAdversity = false
         var passActive = true
         var ceremonyCodes = false
+        var endgameAfterglow: EndgameAfterglowFixture?
+        var remoteArt = false
     }
 
     nonisolated static func router(_ files: Files) -> @Sendable (URLRequest) -> FixtureReply? {
@@ -446,9 +460,13 @@ public enum PublicFixture {
                 if let agents = files.agents, let reply = agents.reply(to: path) { return reply }
                 let previous = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
                     .first { $0.name == "schedule_type" }?.value == HoYoLABPublicClient.Schedule.previous.rawValue
+                if files.endgameAfterglow != nil, !previous, path.hasSuffix("/hadal_mem_detail_v2"),
+                   let data = assaultAfterglowData() {
+                    return .data(files.remoteArt ? resolvingRemoteEndgameArt(data) : data)
+                }
                 if files.includeAdversity, !previous, path.hasSuffix("/hadal_mem_detail_v2"),
                    let data = assaultWithAdversityData() {
-                    return .data(data)
+                    return .data(files.remoteArt ? resolvingRemoteEndgameArt(data) : data)
                 }
                 if !files.passActive, path.hasSuffix("/note"), let data = noteWithoutPassData(from: files.note) {
                     return .data(data)
@@ -458,7 +476,15 @@ public enum PublicFixture {
                     "/buddy/info": "buddy-info.json", "/hadal_info_v2": previous ? files.shiyuPrevious : files.shiyu,
                     "/hadal_mem_detail_v2": previous ? files.assaultPrevious : files.assault,
                 ]
-                return records.first { path.hasSuffix($0.key) }.map { .file($0.value) }
+                if let match = records.first(where: { path.hasSuffix($0.key) }) {
+                    if files.remoteArt,
+                       match.key == "/hadal_info_v2" || match.key == "/hadal_mem_detail_v2",
+                       let data = FixtureFiles.data(match.value) {
+                        return .data(resolvingRemoteEndgameArt(data))
+                    }
+                    return .file(match.value)
+                }
+                return nil
             case "enka.network":
                 return files.agents?.showcaseReply
             case "sg-public-api.hoyolab.com":
@@ -483,7 +509,7 @@ public enum PublicFixture {
             case "bbs-api-os.hoyolab.com":
                 return riduStrollReply()
             case "zenless-zone-zero.fandom.com":
-                return codexWikiReply(for: url) ?? .file("banners.json")
+                return codexWikiReply(for: url, remoteArt: files.remoteArt) ?? .file("banners.json")
             case catalogURL.host():
                 return catalogData(generatedAt: files.catalogGeneratedAt, ceremonyCodes: files.ceremonyCodes).map(FixtureReply.data)
             default:
@@ -558,7 +584,7 @@ extension PublicFixture.Setup {
                             events: events, catalogGeneratedAt: PublicCatalog.bundled.generatedAt.addingTimeInterval(1),
                             agents: agents, pulls: pulls,
                             codexOffline: codexOffline, includeAdversity: includeAdversity, passActive: passActive,
-                            ceremonyCodes: ceremonyCodes)
+                            ceremonyCodes: ceremonyCodes, endgameAfterglow: endgameAfterglow, remoteArt: remoteArt)
     }
 }
 

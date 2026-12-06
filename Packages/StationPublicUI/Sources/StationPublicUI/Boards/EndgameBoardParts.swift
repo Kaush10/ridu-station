@@ -140,6 +140,28 @@ public struct EndgameBossCard: Hashable, Identifiable, Sendable {
     public var showsAllResZero: Bool {
         weaknesses.isEmpty && resistances.isEmpty && hasCompanionIntel
     }
+
+    public var rackLabel: String {
+        Self.compactBossLabel(name: name, shortName: shortName)
+    }
+
+    public static func compactBossLabel(name: String, shortName: String) -> String {
+        if shortName != name, shortName.count <= 12 {
+            return shortName
+        }
+        let cleaned = shortName
+            .replacingOccurrences(of: "Corrupted Overlord ", with: "")
+            .replacingOccurrences(of: "Notorious - ", with: "")
+            .replacingOccurrences(of: "Dead End ", with: "")
+            .replacingOccurrences(of: " Destroyer", with: "")
+            .replacingOccurrences(of: "Black Veil ", with: "")
+            .replacingOccurrences(of: "Unknown Corruption ", with: "")
+        let trimmed = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, trimmed.count <= 14 {
+            return trimmed
+        }
+        return shortName.split(separator: " ").last.map(String.init) ?? shortName
+    }
 }
 
 struct EndgameLineups {
@@ -158,7 +180,8 @@ struct EndgameLineups {
     func face(_ agent: EndgameAgent) -> EndgameFace {
         let known = catalog.agent(agent.id)
         return EndgameFace(id: agent.id.rawValue, name: name(of: agent.id), rarity: agent.rarity ?? known?.rarity,
-                           attribute: agent.attribute ?? known?.attribute, art: agent.icon)
+                           attribute: agent.attribute ?? known?.attribute,
+                           art: agent.icon ?? (remoteArt ? known?.circleIcon : nil))
     }
 
     func face(_ agent: HoYoLABAgentSummary) -> EndgameFace {
@@ -172,8 +195,10 @@ struct EndgameLineups {
 
     func lineup(_ team: EndgameTeam) -> EndgameLineup {
         let bangboo = team.bangboo.map { bangboo in
-            EndgameFace(id: bangboo.id, name: catalog.bangboos.first { $0.id == bangboo.id }?.name ?? "Bangboo",
-                        rarity: bangboo.rarity, attribute: nil, art: bangboo.icon)
+            let known = catalog.bangboos.first { $0.id == bangboo.id }
+            return EndgameFace(id: bangboo.id, name: known?.name ?? "Bangboo",
+                               rarity: bangboo.rarity, attribute: nil,
+                               art: bangboo.icon ?? (remoteArt ? known?.portrait : nil))
         }
         return EndgameLineup(agents: team.agents.map(face), bangboo: bangboo, agentIDs: team.agentIDs)
     }

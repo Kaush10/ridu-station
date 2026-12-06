@@ -39,7 +39,7 @@ extension PublicFixture {
         return wall.instant(atUTCOffset: ServerRegion.america.utcOffsetSeconds)
     }()
 
-    nonisolated static func codexWikiReply(for url: URL) -> FixtureReply? {
+    nonisolated static func codexWikiReply(for url: URL, remoteArt: Bool = false) -> FixtureReply? {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         let items = components.queryItems ?? []
         func query(_ name: String) -> String? {
@@ -84,6 +84,9 @@ extension PublicFixture {
 
         let title = (query("titles") ?? "").replacingOccurrences(of: "_", with: " ")
         if query("prop") == "imageinfo" {
+            if remoteArt, let resolved = bossPortraitURL(forImageTitle: title) {
+                return wikiPage(["title": title, "imageinfo": [["url": resolved]]])
+            }
             return wikiPage(["title": title, "missing": ""])
         }
 
@@ -152,7 +155,15 @@ extension PublicFixture {
         payload["hard_list"] = [hardRun]
         payload["hard_rank_percent"] = 420
         root["data"] = payload
-        return try? JSONSerialization.data(withJSONObject: root)
+        return try? JSONSerialization.data(withJSONObject: root, options: [.withoutEscapingSlashes])
+    }
+
+    nonisolated private static func bossPortraitURL(forImageTitle title: String) -> String? {
+        let lower = title.lowercased()
+        if lower.contains("pompey") { return officialBossArtURLs["pompey"] }
+        if lower.contains("butcher") { return officialBossArtURLs["butcher"] }
+        if lower.contains("typhon") { return officialBossArtURLs["typhon"] }
+        return nil
     }
 
     nonisolated private static func wikiJSON(_ body: [String: Any]) -> FixtureReply {
@@ -324,6 +335,7 @@ extension PublicFixture {
         "Corrupted Overlord Pompey": """
         {{Enemy Infobox
         |name=Corrupted Overlord Pompey
+        |image=Enemy_Corrupted_Overlord_-_Pompey.png
         |faction=Sons of Calydon (Corrupted)
         |type=Ethereal Boss
         |tier=Deadly Boss
@@ -343,6 +355,7 @@ extension PublicFixture {
         "Dead End Butcher": """
         {{Enemy Infobox
         |name=Dead End Butcher
+        |image=Enemy_Notorious_-_Dead_End_Butcher.png
         |faction=Hollow Raiders
         |type=Ethereal
         |tier=Notorious Boss
@@ -362,6 +375,7 @@ extension PublicFixture {
         "Typhon Destroyer": """
         {{Enemy Infobox
         |name=Typhon Destroyer
+        |image=Enemy_Autonomous_Assault_Unit_-_Typhon_Destroyer.png
         |faction=Autonomous Defense
         |type=Machine
         |tier=Heavy Boss

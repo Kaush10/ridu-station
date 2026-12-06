@@ -54,6 +54,7 @@ public struct EndgameBoard: Hashable, Sendable {
         public let last: EndgameArchiveRow?
         public let best: EndgameArchiveRow?
         public let bosses: [EndgameBossCard]
+        public let afterglow: EndgameAfterglowPlan
 
         public var change: Int? { last?.score.map { cycle.score - $0 } }
         public var bossesTried: Int { bosses.count { $0.run != nil } }
@@ -110,9 +111,14 @@ public struct EndgameBoard: Hashable, Sendable {
         let assaultNow = archive.assault.first { $0.isOpen }
         let assaultLast = archive.assault.first { $0.closes <= now }
         if let row = assaultNow, let cycle = archive.assaultCycle(row.ref.id) {
-            assault = .live(AssaultLive(cycle: cycle, last: archive.previous(sameModeAs: row),
+            let lastRow = archive.previous(sameModeAs: row)
+            let bosses = lineups.bosses(of: cycle, archive: archive)
+            let record = inputs.uid.flatMap { inputs.archive.endgame.assaultAfterglow(for: $0, cycleID: cycle.id) }
+            let afterglow = EndgameAfterglowPlan.detect(cycle: cycle, bosses: bosses, last: lastRow,
+                                                        archivedAssault: archive.assaultCycles, record: record)
+            assault = .live(AssaultLive(cycle: cycle, last: lastRow,
                                         best: archive.assault.first(where: \.isBest),
-                                        bosses: lineups.bosses(of: cycle, archive: archive)))
+                                        bosses: bosses, afterglow: afterglow))
         } else if isLinked, let row = assaultLast, let cycle = archive.assaultCycle(row.ref.id),
                   let next = catalog.nextAssaultLineup(after: now), cycle.closes <= now, now < next.opens {
             assault = .tallying(AssaultTally(cycle: cycle, last: archive.previous(sameModeAs: row),
@@ -176,12 +182,14 @@ public struct EndgameBoard: Hashable, Sendable {
             switch assault {
             case .live(let live):
                 let left = live.cycle.closes.timeIntervalSince(now)
-                let stars = live.bosses.prefix(3).map { $0.run?.stars ?? 0 }
-                let padded = stars + Array(repeating: 0, count: max(0, 3 - stars.count))
+                let stars = live.afterglow.sealedBossKeys.isEmpty
+                    ? live.bosses.prefix(3).map { $0.run?.stars ?? 0 }
+                    : live.afterglow.baselineBossStars
+                let padded = Array(stars.prefix(3)) + Array(repeating: 0, count: max(0, 3 - stars.count))
                 return PublicHeadEndgameStatus(
                     mode: .assault(bossStars: padded),
                     timer: Self.closesIn(left),
-                    isUrgent: left <= urgentWindow && live.cycle.stars < AssaultCycle.maxStars,
+                    isUrgent: left <= urgentWindow && live.afterglow.revealedCycleStars < AssaultCycle.maxStars,
                     accessibilitySummary: readout.lowercased()
                 )
             case .unlinked(_, let closes, _):
@@ -222,12 +230,14 @@ public struct EndgameBoard: Hashable, Sendable {
     static func lip(shiyu: ShiyuPanel, assault: AssaultPanel, now: Date) -> LipTone {
         var closing: [(closes: Date, isComplete: Bool)] = []
         switch shiyu {
-        case .live(let live): closing.append((live.cycle.closes, live.cycle.outcome.rating == .sPlus))
+        case .live(let live):
+            let cleared = live.cycle.outcome.rating == .sPlus || live.cycle.outcome.rating == .s
+            closing.append((live.cycle.closes, cleared))
         case .resets(_, let closes): closing.append((closes, false))
         case .unknown: break
         }
         switch assault {
-        case .live(let live): closing.append((live.cycle.closes, live.cycle.stars >= AssaultCycle.maxStars))
+        case .live(let live): closing.append((live.cycle.closes, live.afterglow.revealedCycleStars >= AssaultCycle.maxStars))
         case .unlinked(_, let closes, _): closing.append((closes, false))
         case .tallying, .unknown: break
         }
@@ -253,7 +263,7 @@ public struct EndgameBoard: Hashable, Sendable {
         }
         switch assault {
         case .live(let live):
-            parts.append("ASSAULT \(live.cycle.stars)/\(AssaultCycle.maxStars)")
+            parts.append("ASSAULT \(live.afterglow.revealedCycleStars)/\(AssaultCycle.maxStars)")
             closes.append(live.cycle.closes)
         case .tallying(let tally):
             parts.append("ASSAULT FINAL \(tally.cycle.stars)/\(AssaultCycle.maxStars)")

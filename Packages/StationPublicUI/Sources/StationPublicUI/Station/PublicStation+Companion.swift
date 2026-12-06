@@ -18,6 +18,8 @@ nonisolated public enum RiduStrollRole: String, Hashable, CaseIterable, Sendable
     case codesAfterglow
     case allCaughtUp
     case checkInStamped
+    case endgameAfterglow
+    case endgameTrophyCorner
 
     public var stickerID: String {
         switch self {
@@ -26,6 +28,8 @@ nonisolated public enum RiduStrollRole: String, Hashable, CaseIterable, Sendable
         case .codesAfterglow: "4983"
         case .allCaughtUp: "3294"
         case .checkInStamped: "8896"
+        case .endgameAfterglow: "5071"
+        case .endgameTrophyCorner: "5072"
         }
     }
 
@@ -34,8 +38,14 @@ nonisolated public enum RiduStrollRole: String, Hashable, CaseIterable, Sendable
         case .codesWaiting, .allCaughtUp: "794"
         case .codesAfterglow: "982"
         case .codesAlreadyUsed, .checkInStamped: "1965"
+        case .endgameAfterglow, .endgameTrophyCorner: "1035"
         }
     }
+}
+
+nonisolated public enum RiduStrollSlot: String, Hashable, CaseIterable, Sendable {
+    case celebration
+    case trophyCorner
 }
 
 nonisolated public struct PublicCompanionState: Equatable, Sendable {
@@ -190,6 +200,33 @@ nonisolated public struct PublicCompanionState: Equatable, Sendable {
 
     public func stickerURL(for role: RiduStrollRole) -> URL? {
         sticker(for: role)?.imageURL
+    }
+
+    public static let endgameStickerAssociations: [AgentID: [RiduStrollSlot: String]] = [
+        AgentID(1261): [.celebration: "5071", .trophyCorner: "5072"],
+        AgentID(1171): [.celebration: "7486", .trophyCorner: "7492"],
+        AgentID(1251): [.celebration: "5075", .trophyCorner: "5073"],
+        AgentID(1241): [.celebration: "5077", .trophyCorner: "5076"],
+        AgentID(1271): [.celebration: "5078", .trophyCorner: "5074"],
+        AgentID(1281): [.celebration: "7488", .trophyCorner: "7488"],
+        AgentID(1151): [.celebration: "7490", .trophyCorner: "7490"],
+        AgentID(1391): [.celebration: "8885", .trophyCorner: "8885"],
+        AgentID(1371): [.celebration: "8896", .trophyCorner: "8893"],
+    ]
+
+    public func sticker(for agents: [AgentID], slot: RiduStrollSlot) -> RiduStrollSticker? {
+        guard let catalog = riduStroll else { return nil }
+        for agentID in agents {
+            if let stickerID = Self.endgameStickerAssociations[agentID]?[slot],
+               let found = catalog.sticker(id: stickerID) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    public func stickerURL(for agents: [AgentID], slot: RiduStrollSlot) -> URL? {
+        sticker(for: agents, slot: slot)?.imageURL
     }
 
     public func eventArtworkCandidates(for event: PublicEventRow, officialCovers: [URL] = [],
