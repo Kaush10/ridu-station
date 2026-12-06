@@ -3,7 +3,7 @@ public enum TeamScoringMode: Sendable {
 }
 
 public struct TeamScoreBreakdown: Hashable, Sendable {
-    public enum Grade: String, Sendable {
+    public enum Grade: String, Codable, Sendable {
         case excellent, great, good, ok, weak
 
         init(score: Int) {
