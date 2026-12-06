@@ -250,35 +250,15 @@ private struct PullsBangbooMeter: View {
 
 struct PullsPityNoteCard: View {
     let note: PullsBoard.PityNote
-    let importHistory: () -> Void
-    let markPulled: (PullTarget) -> Void
 
     var body: some View {
         switch note {
         case .soft(let target, let title, let detail):
             PullsCallout(target: target, title: title, detail: detail)
         case .hard(let target, let title, let detail):
-            PullsCallout(target: target, title: title, detail: detail, urgent: true,
-                         markPulled: target.flatMap { target in target.canMarkPulled ? { markPulled(target.target) } : nil })
+            PullsCallout(target: target, title: title, detail: detail, urgent: true)
         case .coldStart:
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: "square.and.arrow.down")
-                        .fixedPublicFont(.symbol(15, .semibold))
-                        .foregroundStyle(PublicColor.text)
-                        .frame(width: 36, height: 36)
-                        .publicSurface(.well(radius: 10))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Bring in your pulls").publicText(PullsStyle.cardTitle)
-                        Text("Paste a Signal Search link, or set pity with the keys above")
-                            .publicText(PullsStyle.detail)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                LitKey("Import history", fillsWidth: true, action: importHistory)
-            }
-            .padding(14)
-            .publicSurface(.slab())
+            EmptyView()
         }
     }
 }
@@ -288,7 +268,6 @@ struct PullsCallout: View {
     let title: String
     let detail: String
     var urgent = false
-    var markPulled: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -306,7 +285,6 @@ struct PullsCallout: View {
                 Spacer(minLength: 0)
             }
             .accessibilityElement(children: .combine)
-            if let markPulled { PullsMarkPulledKey(action: markPulled) }
         }
         .padding(.vertical, 14)
         .padding(.horizontal, 16)

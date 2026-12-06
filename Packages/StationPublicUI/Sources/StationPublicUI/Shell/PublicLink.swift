@@ -378,6 +378,28 @@ public struct PublicLink: Hashable, Sendable {
             items.append(URLQueryItem(name: "sheet", value: "wallet"))
         case .editTargets:
             items.append(URLQueryItem(name: "sheet", value: "targets"))
+        case .markGoal(let id):
+            items.append(URLQueryItem(name: "sheet", value: "markGoal"))
+            items.append(URLQueryItem(name: "goal", value: id.uuidString))
+        case .planEditor(let entry):
+            items.append(URLQueryItem(name: "sheet", value: "planEditor"))
+            switch entry {
+            case .new: break
+            case .catalog: items.append(URLQueryItem(name: "entry", value: "catalog"))
+            case .unreleased: items.append(URLQueryItem(name: "entry", value: "unreleased"))
+            case .edit(let id):
+                items.append(URLQueryItem(name: "entry", value: "edit"))
+                items.append(URLQueryItem(name: "plan", value: id.uuidString))
+            }
+        case .forecast:
+            items.append(URLQueryItem(name: "sheet", value: "forecast"))
+        case .archivedPlans:
+            items.append(URLQueryItem(name: "sheet", value: "archivedPlans"))
+        case .archivedPlan(let id):
+            items.append(URLQueryItem(name: "sheet", value: "archivedPlans"))
+            items.append(URLQueryItem(name: "plan", value: id.uuidString))
+        case .liveBanners:
+            items.append(URLQueryItem(name: "sheet", value: "liveBanners"))
         }
     }
 

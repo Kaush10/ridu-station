@@ -72,11 +72,11 @@ struct PullsImportSheetTests {
         #expect(board.title == "Read 140 pulls")
         #expect(board.meta == "Jun 4 – Dec 2")
         #expect(board.columns.map { "\($0.title) \($0.figure) \($0.detail)" }
-            == ["Agent 62 Guaranteed", "W-Engine 12 75/25 open", "Bangboo 52 of 80", "Standard 41 of 90"])
+            == ["Agent 62 Guaranteed", "W-Engine 12 75/25 open", "Bangboo 52 of 80", "Stable 41 of 90"])
         #expect(board.change.map { "\($0.title) · \($0.detail)" }
             == "64 new since your archive · 1 S-rank · Lycaon, Nov 14, lost the 50/50")
         #expect(board.key == .add("Add 64 to my archive"))
-        #expect(PullsBoard(station.inputs).readout == "84 PULLS · PITY 79 · 50/50")
+        #expect(PullsBoard(station.inputs).overview.pity == "Pity 79 · 50/50")
         guard case .preview(let link, let summary) = station.pullImport else {
             Issue.record("No preview")
             return
@@ -85,14 +85,17 @@ struct PullsImportSheetTests {
             .on(.importer(.completed(summary), selected: GameUID(rawValue: "1300000001")))
         #expect(elsewhere == .otherUID(link: link, summary: summary))
         #expect(elsewhere.on(.youAdd) == elsewhere)
+        let mismatch = PullsImportBoard(elsewhere, inputs: station.inputs)
+        #expect(mismatch.title == "Another account's UID")
+        #expect(mismatch.key == .paste("Paste a new link"))
 
         await station.addImportedPulls()
 
         #expect(PullsImportBoard(station.pullImport, inputs: station.inputs).title == "Added 64 pulls")
         #expect(station.inputs.archive.pulls.history(of: fixtureRole.uid).records(on: .exclusive).count == 548)
         let pulls = PullsBoard(station.inputs)
-        #expect(pulls.readout == "84 PULLS · PITY 62 · GUAR.")
-        #expect(pulls.pitySource == "Signal Search · Dec 4")
+        #expect(pulls.overview.pity == "Pity 62 · Guaranteed")
+        #expect(pulls.pitySource == "Synced · just now")
     }
 
     @Test func aLongReadShowsItsPageAndHowFarBackItReached() async throws {
@@ -105,7 +108,7 @@ struct PullsImportSheetTests {
         #expect(board.meta == "260 pulls read")
         #expect(board.progress.map { [$0.newest, $0.reached, $0.oldest] } == ["Dec 2", "Back to Aug 9", "Jun 4"])
         #expect(board.rows.map { "\($0.title) \($0.state)" }
-            == ["Exclusive Page 14", "W-Engine Next", "Standard Waiting", "Bangboo Waiting"])
+            == ["Exclusive Page 14", "W-Engine Next", "Stable Waiting", "Bangboo Waiting"])
         #expect(board.key == .stop)
 
         station.stopImport()
@@ -137,7 +140,7 @@ struct PullsImportSheetTests {
         let station = try await read(.pullsImportEmpty) { !$0.isReading }
         let board = PullsImportBoard(station.pullImport, inputs: station.inputs)
 
-        #expect(board.title == "Read 0 pulls")
+        #expect(board.title == "Read 0 pulls in 6 months")
         #expect(board.change?.title == "Nothing to change")
         #expect(board.columns.map(\.figure) == ["0", "0", "0", "0"])
         #expect(board.key == .done)
@@ -191,10 +194,55 @@ struct PullsImportSheetTests {
         #expect(station.inputs.archive.profiles.selectedUID == fixtureRole.uid)
         #expect(station.inputs.archive.pulls.history(of: fixtureRole.uid).records.count == 63)
         let board = PullsBoard(station.inputs)
-        #expect(board.readout == "50 PULLS · PITY 62 · GUAR.")
+        #expect(board.overview.pity == "Pity 62 · Guaranteed")
         #expect(board.targets.map(\.target) == [lighter])
-        #expect(board.pitySource == "Signal Search · Dec 4")
+        #expect(board.pitySource == "Synced · just now")
         #expect(station.inputs.archive.claims.claimedEventIDs(of: fixtureRole.uid) == [eventID])
         #expect(AccountBoard(station.inputs).header?.title == "Proxy")
+    }
+}
+
+@MainActor
+struct PullsHistoryAndSyncTests {
+    @Test func aColdArchiveHasFourPityChannelsAndAnEmptyTimeline() async throws {
+        let station = try await openScene(.pullsColdStart)
+        let history = PullsHistoryBoard(station.inputs, channel: .stable)
+        let idle = PullsImportBoard(station.pullImport, inputs: station.inputs)
+
+        #expect(history.sync.timestamp == "Never synced")
+        #expect(history.sync.pity.map(\.channel) == [.exclusive, .wEngine, .bangboo, .stable])
+        #expect(history.sync.pity.map(\.pity) == [0, 0, 0, 0])
+        #expect(history.rowsTitle == "S-Rank Timeline")
+        #expect(history.rows.isEmpty)
+        #expect(history.sync.confirmation == nil)
+        #expect(idle.key == .paste("Paste link"))
+        #expect(idle.steps.count == 3)
+        #expect(idle.footnote == "Read once, never saved.")
+    }
+
+    @Test func savingAReadShowsAnInlineReceiptAfterClosingTheSheet() async throws {
+        let station = try await openScene(.pullsImport)
+        station.importPulls(try #require(PublicFixture.pullsLink(named: "valid")))
+        for _ in 0..<200 where station.pullImport.isReading {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let wallet = station.inputs.archive.plans.planner(of: station.inputs.uid).wallet
+        let preview = PullsHistoryBoard(station.inputs, channel: .exclusive, receipt: station.pullSyncReceipt)
+        #expect(preview.sync.confirmation == nil)
+
+        await station.addImportedPulls()
+        station.closeImport()
+        let saved = PullsHistoryBoard(station.inputs, channel: .exclusive, receipt: station.pullSyncReceipt)
+        #expect(station.pullImport == .idle)
+        #expect(saved.sync.confirmation == "Added 64 pulls to your archive")
+        #expect(saved.sync.pity.map(\.pity) == [62, 12, 52, 41])
+        #expect(saved.sync.timestamp.hasPrefix("Last synced · Dec 4, 2026"))
+        #expect(station.inputs.archive.plans.planner(of: station.inputs.uid).wallet == wallet)
+        let receipt = try #require(station.pullSyncReceipt)
+        let archive = try JSONDecoder().decode(PublicArchive.self, from: JSONEncoder().encode(station.inputs.archive))
+        #expect(archive.pulls.lastSyncedAt(for: receipt.uid) == station.inputs.now)
+        var guest = station.inputs
+        guest.account = .none
+        #expect(PullsHistoryBoard(guest, channel: .exclusive, receipt: receipt).sync.confirmation == nil)
     }
 }

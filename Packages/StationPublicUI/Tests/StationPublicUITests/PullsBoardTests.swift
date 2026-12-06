@@ -12,23 +12,24 @@ struct PullsBoardTests {
     @Test func theReadoutAndPlannerReadAsPaperDrawsThem() async throws {
         let board = try await board(.pulls)
 
-        #expect(board.readout == "84 PULLS · PITY 62 · GUAR.")
+        #expect(board.overview.budget == 84)
+        #expect(board.overview.pity == "Pity 62 · Guaranteed")
         #expect(board.lip == .unlit)
-        #expect(board.pitySource == "Signal Search · Dec 2")
+        #expect(board.pitySource.hasPrefix("Synced · "))
         #expect(board.dials.map { [$0.title, "\($0.pity)", $0.caption, $0.keyTitle] }
             == [["Agent", "62", "28 to go", "Guaranteed"], ["W-Engine", "12", "68 to go", "75/25"]])
         #expect(board.bangboo.percent == 100)
         #expect(board.bangboo.caption == "28 Boopons reach 80")
         #expect([board.wallet.now, board.wallet.byHorizon] as [Int] == [84, 134])
         #expect(board.wallet.setLabel == "You set it · Dec 3")
-        #expect(board.wallet.marks.map(\.text) == ["Today", "Phase 2", "Dec 31"])
         #expect(board.alert == nil)
         #expect(board.pityNote == nil)
-        #expect(board.shortfall == nil)
     }
 
     @Test func eachTargetReadsItsOddsByTheHorizon() async throws {
-        let board = try await board(.pulls)
+        var inputs = try await openScene(.pulls).inputs
+        inputs.archive.plans.update(for: inputs.uid) { $0.setCashback(enabled: false) }
+        let board = PullsBoard(inputs)
 
         #expect(board.targets.map { "\($0.number) \($0.name) \($0.percent)%" }
             == ["1 Lighter 100%", "2 Blazing Laurel 92%", "3 Sunbringer 28%"])
@@ -42,15 +43,13 @@ struct PullsBoardTests {
         #expect(board.targets.map(\.bannerNote) == ["On banner · 7d 14h", "On banner · 7d 14h", "Opens Dec 12"])
     }
 
-    @Test func theHeadCountsThePhaseAndThePulls() async throws {
-        let head = try #require(try await board(.pulls).head)
-
-        #expect(head.phaseLabel == "V3.4 · PHASE 1")
-        #expect(PullsFormat.span(head.left) == "7d 14h")
-        #expect([head.nextLabel, head.nextDay] == ["PHASE 2", "Dec 12"])
-        #expect(head.pair.map { "\($0.name) · \($0.detail)" } == ["Lighter · Target 1 · 100%", "Miyabi · Ice Anomaly"])
-        #expect(head.ruler?.marks.map(\.text) == ["Dec 2", "Now", "Dec 12", "Ends Jan 8"])
-        #expect([head.pullsNow, head.byHorizon, head.added] as [Int] == [84, 134, 50])
+    @Test func theForecastUsesTheBannerCalendarForItsPresets() async throws {
+        let station = try await openScene(.pulls)
+        let board = station.pullsBoard()
+        let format = PullsFormat(region: station.inputs.region)
+        #expect(board.farming.phaseTwo.map(format.day) == "Dec 11")
+        #expect(board.farming.patchEnd.map(format.day) == "Jan 7")
+        #expect(board.farming.horizon == day("2026-12-31"))
     }
 
     @Test func theIncomeLinesAddUpToTheForecast() async throws {
@@ -115,7 +114,7 @@ struct PullsBoardTests {
     @Test func softAndHardPityWarmTheDialAndTheLip() async throws {
         let soft = try await board(.pullsSoftPity), hard = try await board(.pullsHardPity)
 
-        #expect(soft.readout == "84 PULLS · PITY 86 · GUAR.")
+        #expect(soft.overview.pity == "Pity 86 · Guaranteed")
         #expect(soft.lip == .amber)
         #expect(soft.dials[0].verdict == .soft)
         #expect(soft.dials[0].caption == "4 to go")
@@ -134,32 +133,32 @@ struct PullsBoardTests {
         #expect([hardTitle, hardDetail] == ["Next pull is Lighter", "Hard pity · 7d 14h left"])
     }
 
-    @Test func aShortfallNamesThePullsAndWhatEachPlanAdds() async throws {
-        let short = try #require(try await board(.pullsShortfall).shortfall)
-        let covered = try #require(try await board(.pullsShortfallClosed).shortfall)
+    @Test func theForecastComparesEveryTierAtTheSameHorizon() async throws {
+        let free = try await board(.pullsShortfall)
+        let fund = try await board(.pullsShortfallClosed)
 
-        #expect(short.title == "Short by Dec 31")
-        #expect(short.detail == "Lighter for sure and Blazing Laurel at 80% odds take 83")
-        #expect([short.figure, short.unit] == ["+3", "pulls needed"])
-        #expect(short.suggestions.map { "\($0.title) \($0.figure) \($0.included)" }
-            == ["Inter-Knot Pass from today +17 false", "City Fund, Growth tier +6 false"])
-        #expect(covered.title == "Covered by Dec 31")
-        #expect(covered.detail == "Lighter for sure and Blazing Laurel at 80% odds take 83 of 103")
-        #expect([covered.figure, covered.unit] == ["+23", "pulls added"])
-        #expect(covered.suggestions.map(\.included) == [true, true])
-        #expect(try await board(.pullsShortfall).lip == .amber)
-        #expect(try await board(.pullsShortfallClosed).lip == .unlit)
+        #expect(free.farming.byPlan == [.f2p: 80, .interKnotPass: 97, .passAndCityFund: 103])
+        #expect(free.farming.byPlan == fund.farming.byPlan)
+        #expect(free.wallet.byHorizon == 80)
+        #expect(fund.wallet.byHorizon == 103)
+        #expect(fund.income.lines.contains { $0.title == "City Fund" })
     }
 
-    @Test func aColdStartAsksForTheHistory() async throws {
+    @Test func coldStartKeepsWalletAndPityWithoutAnEmptyPlan() async throws {
         let board = try await board(.pullsColdStart)
 
-        #expect(board.readout == "0 PULLS · PITY 0 · 50/50")
+        #expect(board.plans.isColdStart)
+        #expect(board.plans.available.isEmpty)
+        #expect(board.odds == nil)
+        #expect(board.readout == "0 PULLS")
+        #expect(board.pitySource == "Manual")
+        #expect(board.dials.map(\.pity) == [0, 0])
+        #expect(board.wallet.now == 0)
+        #expect(PullsPlanPreset.quick.map(\.title) == ["1 Agent", "M0+W1", "M2+W1"])
         #expect(board.pityNote == .coldStart)
         #expect(board.wallet.setLabel == "Not set")
         #expect(board.targets.isEmpty)
         #expect(board.targetHint == "Lighter, Miyabi on now")
-        #expect(board.history == nil)
     }
 
     @Test func theBannersOnNowAndNextOfferTheirAgents() async throws {
@@ -174,15 +173,6 @@ struct PullsBoardTests {
         #expect(next.rows.map { "\($0.agent.name) \($0.banner) \($0.addable?.description ?? "queued")" }
             == ["Sunbringer Burning Night Into Day queued", "Robin Radiant Timbre M0"])
     }
-
-    @Test func theHistorySummaryScoresTheExclusiveChannel() async throws {
-        let history = try #require(try await board(.pulls).history)
-
-        #expect(history.keptLabel == "1,284 pulls kept")
-        #expect([history.won, history.played] as [Int] == [4, 6])
-        #expect(history.average.map { ($0 * 10).rounded() / 10 } == 69.4)
-        #expect(history.percentile == 37)
-    }
 }
 
 @MainActor
@@ -192,7 +182,7 @@ struct PullsHistoryBoardTests {
 
         #expect(board.subtitle == "1,284 pulls · since Jun 2025")
         #expect(board.stats.map { "\($0.title) \($0.figure)\($0.unit ?? "") · \($0.detail)" }
-            == ["50/50 win rate 67% · 4 of 6 · rates say 50", "Avg S-rank pity 69.4 · Rates say 62.3"])
+            == ["50/50 win rate 67% · 4 of 6 · published 50%", "Avg S-rank pity 69.4 · Expected 62.3"])
         #expect(board.stats.map(\.tone) == [.green, .amber])
         #expect(board.percentile == 37)
         #expect(board.narrative == "Your 50/50s ran lucky, but S-ranks came 7 pulls late on average. "
@@ -242,9 +232,9 @@ struct PullsMarkPulledTests {
         await station.markPulled(lighter, pityAtPull: 76)
         let board = PullsBoard(station.inputs)
 
-        #expect(board.readout == "70 PULLS · PITY 0 · 50/50")
+        #expect(board.overview.pity == "Pity 0 · 50/50")
         #expect(board.targets.map(\.name) == ["Blazing Laurel", "Sunbringer"])
-        #expect(board.pitySource == "Set by hand · Dec 4")
+        #expect(board.pitySource == "Manual")
     }
 
     @Test func theDialKeysStepPityAndFlipTheGuarantee() async throws {
@@ -255,7 +245,7 @@ struct PullsMarkPulledTests {
         await station.toggleGuarantee(on: .exclusive)
         let board = PullsBoard(station.inputs)
 
-        #expect(board.readout == "84 PULLS · PITY 63 · 50/50")
+        #expect(board.overview.pity == "Pity 63 · 50/50")
         #expect(board.dials.map(\.pity) == [63, 11])
         #expect(board.dials[0].keyTitle == "50/50")
     }
@@ -266,5 +256,125 @@ struct PullsMarkPulledTests {
         await station.stepPity(on: .exclusive, by: 1)
 
         #expect(PullsBoard(station.inputs).dials[0].pity == 89)
+    }
+}
+
+@MainActor
+struct PullsPhase4BTests {
+    @Test func theDrawerHasOnlyHistoryArchiveAndBannerDestinations() async throws {
+        let board = PullsBoard(try await openScene(.pulls).inputs)
+
+        #expect(board.overview.rows(expanded: false).isEmpty)
+        #expect(board.overview.rows(expanded: true).map(\.destination) == [.history, .archivedPlans, .liveBanners])
+        #expect(board.overview.rows(expanded: true).map(\.count) == [1_284, 0, 4])
+        #expect(board.overview.now == board.odds?.now)
+        #expect(board.overview.horizon == board.odds?.horizon)
+    }
+
+    @Test func bothFarmingMarkersUseTheSelectedCashbackCurveAndExactOutcomes() async throws {
+        let station = try await openScene(.pulls)
+        var inputs = station.inputs
+        inputs.archive.plans.update(for: inputs.uid) { planner in
+            planner.setWallet(PullWallet(polychromes: 0, encryptedMasterTapes: 1, residualSignal: 200)!, at: inputs.now)
+            planner.createPlan(name: "New agent", goals: [.generic(channel: .exclusive)], at: inputs.now)
+        }
+        let enabled = PullsBoard(inputs)
+        let withCashback = try #require(enabled.odds)
+        let futureWith = try #require(withCashback.horizon)
+        #expect(withCashback.now.title == "NOW")
+        #expect(futureWith.title == "BY DEC 31")
+        #expect(withCashback.now.budget == 1)
+        #expect(withCashback.now.bonus >= 10)
+        #expect(futureWith.budget == enabled.wallet.byHorizon)
+        #expect(withCashback.now.probability == withCashback.probability(at: 1))
+        #expect(futureWith.probability == withCashback.probability(at: futureWith.budget))
+        #expect(withCashback.outcome.milestoneStopProbabilities.count == 2)
+        let finished = try #require(withCashback.outcome.milestoneStopProbabilities.last)
+        #expect(abs(finished - withCashback.now.probability) < 1e-9)
+
+        inputs.archive.plans.update(for: inputs.uid) { $0.setCashback(enabled: false) }
+        let disabled = PullsBoard(inputs)
+        let without = try #require(disabled.odds)
+        let futureWithout = try #require(without.horizon)
+        #expect(without.now.bonus == 0)
+        #expect(futureWithout.bonus == 0)
+        #expect(without.now.probability < withCashback.now.probability)
+        #expect(futureWithout.probability <= futureWith.probability)
+        #expect(without.now.probability == without.probability(at: 1))
+        #expect(futureWithout.probability == without.probability(at: futureWithout.budget))
+        #expect(without.outcome.expectedPullsSpent <= 1)
+        #expect(disabled.readout == "1 · " + PullsFormat.odds(without.now.probability))
+        #expect(disabled.overview.horizon == futureWithout)
+    }
+
+    @Test func todayUsesOnlyTheWalletWithoutCreatingAForecastMarker() async throws {
+        let station = try await openScene(.pulls)
+        let current = station.pullsBoard()
+        await station.setForecastHorizon(current.farming.today, planID: current.plans.active?.id)
+        let today = station.pullsBoard()
+        #expect(today.wallet.now == today.wallet.byHorizon)
+        #expect(today.odds?.horizon == nil)
+        #expect(today.farming.byPlan.values.allSatisfy { $0 == 84 })
+        #expect(today.income.lines.isEmpty)
+    }
+
+    @Test func avatarUsesThePlanChoiceAndFallsBackWithoutTheChibiCatalog() async throws {
+        let station = try await openScene(.pullsColdStart)
+        let catalog = station.inputs.catalog
+        let agent = try #require(catalog.agent(AgentID(1161)))
+        let stickerData = Data("""
+        {"packs":[{"id":"pack","title":"Fixture","stickers":[{"id":"sticker","imageURL":"https://example.com/chibi.png","sort":0}]}]}
+        """.utf8)
+        let stickers = try JSONDecoder().decode(RiduStrollCatalog.self, from: stickerData)
+        let chibi = PlanAvatar.riduStroll(stickerID: "sticker", customLabel: "Proxy")
+        let empty = PullsBoard.Avatar(.none, catalog: catalog, stickers: nil, remoteArt: true)
+        #expect(empty.title == "Empty avatar")
+        #expect(empty.art == nil)
+        let known = PullsBoard.Avatar(.agent(agent.id), catalog: catalog, stickers: nil, remoteArt: true)
+        #expect(known.title == "Lighter")
+        #expect(known.art == agent.circleIcon)
+        let online = PullsBoard.Avatar(chibi, catalog: catalog, stickers: stickers, remoteArt: true)
+        let offline = PullsBoard.Avatar(chibi, catalog: catalog, stickers: nil, remoteArt: true)
+        #expect(online.art?.absoluteString == "https://example.com/chibi.png")
+        #expect(offline.art == nil)
+        #expect(offline.title == "Proxy")
+
+        let options = PullsPlanPreset.goals(agent: nil, label: "Unreleased", mindscape: 2, engine: 1)
+        await station.savePlan(id: nil, name: "Next agent", goals: options, avatar: chibi)
+        let created = try #require(station.pullsBoard().plans.active)
+        #expect(created.avatar == chibi)
+        #expect(created.goals.map(\.displayTitle) == ["Unreleased", "Unreleased", "Unreleased", "Unreleased's W-Engine"])
+        await station.savePlan(id: created.id, name: created.name, goals: [], avatar: .agent(agent.id))
+        #expect(station.pullsBoard().plans.active?.avatar == .agent(agent.id))
+        #expect(station.pullsBoard().plans.active?.goals == created.goals)
+    }
+
+    @Test func finalMarkPulledArchivesAndStartsTheNextPlanWithoutAZombie() async throws {
+        let station = try await openScene(.pullsColdStart)
+        await station.setWallet(PullWallet(polychromes: 0, encryptedMasterTapes: 20)!)
+        let goals = PullsPlanPreset.goals(agent: nil, label: "Unreleased", mindscape: 0, engine: 1)
+        await station.savePlan(id: nil, name: "First Plan", goals: goals, avatar: .none)
+        let first = try #require(station.pullsBoard().plans.active)
+        #expect(PullsMarkPulled(station.inputs, goalID: goals[0].id)?.archivesPlan == false)
+
+        await station.markPulled(goalID: goals[0].id, pityAtPull: 5)
+        let final = try #require(PullsMarkPulled(station.inputs, goalID: goals[1].id))
+        #expect(final.archivesPlan)
+        #expect(final.changes(at: 6).last == .init(title: "Pulls in hand", before: "15", after: "9"))
+        await station.markPulled(goalID: goals[1].id, pityAtPull: 6)
+        let done = station.pullsBoard()
+        #expect(done.plans.available.isEmpty)
+        #expect(done.plans.isColdStart)
+        #expect(done.plans.archived.map(\.id) == [first.id])
+        #expect(done.plans.archived.first?.archiveReceipt?.pullsSpent == 11)
+        #expect(done.plans.archived.first?.archiveReceipt?.landedPity == 6)
+        #expect(done.wallet.now == 9)
+
+        await station.markPulled(goalID: goals[1].id, pityAtPull: 6)
+        #expect(station.pullsBoard().wallet.now == 9)
+        let next = PullsPlanPreset.goals(agent: nil, label: nil, mindscape: 0, engine: nil)
+        await station.savePlan(id: nil, name: "Next", goals: next, avatar: .none)
+        #expect(station.pullsBoard().plans.available.map(\.name) == ["Next"])
+        #expect(station.pullsBoard().plans.archived.map(\.name) == ["First Plan"])
     }
 }

@@ -1,17 +1,12 @@
 import Foundation
 import StationCore
 
-struct PullsForecast {
-    let budget: Budget
-    let income: PullsBoard.Income
-    let wallet: PullsBoard.Wallet
-    let shortfall: PullsBoard.Shortfall?
-    let targets: [PullsBoard.Target]
-
-    struct Budget {
+enum PullsForecast {
+    struct Budget: Hashable, Sendable {
+        let today: GameDay
+        let phaseTwo: GameDay?
+        let patchEnd: GameDay?
         let horizon: GameDay
-        let until: Date
-        let lastDay: GameDay
         let byHorizon: Int
         let byPlan: [PatchIncomeCalculator.Plan: Int]
         let projection: PatchIncomeCalculator.Projection?
@@ -19,11 +14,22 @@ struct PullsForecast {
         init(_ context: PullsContext) {
             let planner = context.planner
             let clock = context.clock
+            today = context.today
+            patchEnd = context.schedule.versionEnds.map {
+                clock.day(containing: $0.addingTimeInterval(-1))
+            }
             let versionEndDay = context.schedule.versionEnds.map { clock.day(containing: $0) }
+            if let current = context.schedule.current, let next = context.schedule.next,
+               next.version == current.version, next.number == 2 {
+                phaseTwo = clock.day(containing: next.interval.start)
+            } else if context.schedule.current?.number == 2 {
+                phaseTwo = today
+            } else {
+                phaseTwo = nil
+            }
             let fallback = context.today.adding(days: PatchIncomeCalculator.Rates().patchDays)
-            horizon = max(context.today, planner.horizon ?? versionEndDay ?? fallback)
-            until = clock.start(of: horizon.adding(days: 1)).addingTimeInterval(-1)
-            lastDay = max(horizon, versionEndDay ?? horizon)
+            horizon = max(context.today, planner.effectiveHorizon ?? versionEndDay ?? fallback)
+            let until = clock.start(of: horizon.adding(days: 1)).addingTimeInterval(-1)
             let endgame = context.catalog.endgame
             let lastShiyuOpens = endgame.shiyuWindows.map(\.opens).filter { $0 <= context.now }.max()
                 ?? endgame.shiyuWindow(at: context.now, on: context.input.region).opens
@@ -35,7 +41,7 @@ struct PullsForecast {
             var byPlan: [PatchIncomeCalculator.Plan: Int] = [:]
             var selectedProjection: PatchIncomeCalculator.Projection?
             for plan in PatchIncomeCalculator.Plan.allCases {
-                guard let schedule else { byPlan[plan] = wallet.limitedPulls; continue }
+                guard let schedule, horizon > today else { byPlan[plan] = wallet.limitedPulls; continue }
                 let projection = calculator.project(plan, from: context.now, until: until, schedule: schedule,
                                                     alreadyClaimed: context.input.claimed)
                 if plan == planner.income { selectedProjection = projection }
@@ -44,33 +50,6 @@ struct PullsForecast {
             byHorizon = byPlan[planner.income] ?? wallet.limitedPulls
             self.byPlan = byPlan
             projection = selectedProjection
-        }
-    }
-
-    init(_ context: PullsContext) {
-        let budget = Budget(context)
-        self.init(context, budget: budget, oddsByHorizon: context.odds(budget: budget.byHorizon))
-    }
-
-    init(_ context: PullsContext, budget: Budget, oddsByHorizon: [PullTargetOdds]) {
-        self.budget = budget
-        let targets = Self.targets(context, odds: oddsByHorizon)
-        self.targets = targets
-        income = PullsBoard.Income(context, horizon: budget.horizon, projection: budget.projection,
-                                   byHorizon: budget.byHorizon)
-        wallet = PullsBoard.Wallet(context, horizon: budget.horizon, byHorizon: budget.byHorizon,
-                                   lastDay: budget.lastDay)
-        shortfall = PullsBoard.Shortfall(context, horizon: budget.horizon, until: budget.until, odds: oddsByHorizon,
-                                        targets: targets, byPlan: budget.byPlan)
-    }
-
-    private static func targets(_ context: PullsContext, odds: [PullTargetOdds]) -> [PullsBoard.Target] {
-        var described: Set<SignalChannel> = []
-        return odds.enumerated().map { index, odds in
-            let channel = odds.target.channel
-            let first = described.insert(channel).inserted
-            return PullsBoard.Target(context, odds: odds, number: index + 1, isHead: index == 0,
-                                     describesChannel: first)
         }
     }
 }
@@ -92,8 +71,7 @@ extension PullsBoard {
         var percent: Int { PullsFormat.percent(probability) }
         var tone: Tone { percent >= 100 ? .green : percent < 50 ? .amber : .text }
 
-        init(_ context: PullsContext, odds: PullTargetOdds, number: Int, isHead: Bool, describesChannel: Bool) {
-            let target = odds.target
+        init(_ context: PullsContext, goal: Goal, target: PullTarget, number: Int, describesChannel: Bool) {
             let agent = context.catalog.agent(target.agent)
             self.target = target
             self.number = number
@@ -103,12 +81,12 @@ extension PullsBoard {
             case .wEngine: art = context.art(context.catalog.signatureWEngine(of: target.agent)?.icon)
             }
             attribute = agent?.attribute
-            probability = odds.probability
+            probability = goal.probability
             banner = context.banner(for: target)
             var parts: [String] = []
             if case .later(let phase, _, _) = banner { parts.append("Phase \(phase)") }
-            parts.append("50% by \(odds.pullsNeeded.fifty)")
-            parts.append("95% by \(odds.pullsNeeded.ninetyFive)")
+            parts.append("50% by \(goal.milestones.p50)")
+            parts.append("95% by \(goal.milestones.p95)")
             if describesChannel {
                 let pity = context.planner.pity(on: target.channel)
                 let model = context.engine.model(for: target.channel)
@@ -118,7 +96,7 @@ extension PullsBoard {
                 }
             }
             detail = parts.joined(separator: " · ")
-            canMarkPulled = isHead && (banner == .unknown || banner.isOn)
+            canMarkPulled = goal.canMarkPulled
             switch banner {
             case .onNow(_, let ends): bannerNote = "On banner · \(PullsFormat.span(ends.timeIntervalSince(context.now)))"
             case .later(_, let opens, _): bannerNote = "Opens \(context.format.day(opens))"
@@ -187,12 +165,6 @@ extension PullsBoard {
     }
 
     struct Wallet: Hashable, Sendable {
-        struct Mark: Hashable, Sendable {
-            let text: String
-            let day: GameDay
-            let strong: Bool
-        }
-
         let polychromes: Int
         let encrypted: Int
         let master: Int
@@ -204,12 +176,10 @@ extension PullsBoard {
         let horizonLabel: String
         let plan: PatchIncomeCalculator.Plan
         let firstDay: GameDay
-        let lastDay: GameDay
         let horizon: GameDay
-        let marks: [Mark]
         let ratesNote: String
 
-        init(_ context: PullsContext, horizon: GameDay, byHorizon: Int, lastDay: GameDay) {
+        init(_ context: PullsContext, horizon: GameDay, byHorizon: Int) {
             let wallet = context.planner.wallet ?? .empty
             polychromes = wallet.polychromes
             encrypted = wallet.encryptedMasterTapes
@@ -222,73 +192,10 @@ extension PullsBoard {
             horizonLabel = context.format.day(horizon)
             plan = context.planner.income
             firstDay = context.today
-            self.lastDay = lastDay
             self.horizon = horizon
-            var marks = [Mark(text: "Today", day: context.today, strong: false)]
-            if let next = context.schedule.next, next.version == context.schedule.current?.version {
-                let day = context.clock.day(containing: next.interval.start)
-                if day > context.today, day <= lastDay {
-                    marks.append(Mark(text: "Phase \(next.number)", day: day, strong: false))
-                }
-            }
-            marks.append(Mark(text: horizonLabel, day: horizon, strong: true))
-            self.marks = marks
             ratesNote = "Game income rates · \(context.input.region.pullsTitle) server"
         }
 
         var added: Int { byHorizon - now }
-    }
-
-    struct Shortfall: Hashable, Sendable {
-        struct Suggestion: Hashable, Sendable {
-            let title: String
-            let figure: String
-            let included: Bool
-        }
-
-        let covered: Bool
-        let title: String
-        let detail: String
-        let figure: String
-        let unit: String
-        let fraction: Double
-        let suggestions: [Suggestion]
-
-        init?(_ context: PullsContext, horizon: GameDay, until: Date, odds: [PullTargetOdds], targets: [Target],
-              byPlan: [PatchIncomeCalculator.Plan: Int]) {
-            guard let last = targets.prefix(odds.count).lastIndex(where: { target in
-                target.banner.end.map { $0 <= until } ?? false
-            }) else { return nil }
-            let chosen = context.planner.income
-            let budget = byPlan[chosen] ?? 0, free = byPlan[.f2p] ?? 0
-            let need = odds[last].pullsNeeded.eighty
-            let short = need > budget
-            guard short || (chosen != .f2p && need > free) else { return nil }
-            covered = !short
-            let day = context.format.day(horizon)
-            title = short ? "Short by \(day)" : "Covered by \(day)"
-            let due = targets[...last]
-            let sure = due.filter { $0.probability >= 1 - 1e-9 }.map { $0.name }
-            let likely = due.filter { $0.probability < 1 - 1e-9 }.map { $0.name }
-            var clauses: [String] = []
-            if !sure.isEmpty { clauses.append(Self.list(sure) + " for sure") }
-            if !likely.isEmpty { clauses.append(Self.list(likely) + " at 80% odds") }
-            let verb = due.count > 1 ? "take" : "takes"
-            detail = clauses.joined(separator: " and ") + " \(verb) \(need)" + (short ? "" : " of \(budget)")
-            figure = short ? "+\(need - budget)" : "+\(budget - free)"
-            unit = short ? "pulls needed" : "pulls added"
-            fraction = short ? Double(budget) / Double(max(1, need)) : Double(need) / Double(max(1, budget))
-            let pass = byPlan[.interKnotPass] ?? free, fund = byPlan[.passAndCityFund] ?? pass
-            suggestions = [
-                Suggestion(title: "Inter-Knot Pass from today", figure: PullsFormat.signed(pass - free),
-                           included: chosen != .f2p),
-                Suggestion(title: "City Fund, Growth tier", figure: PullsFormat.signed(fund - pass),
-                           included: chosen == .passAndCityFund),
-            ]
-        }
-
-        static func list(_ names: [String]) -> String {
-            names.count <= 1 ? names.joined() : names.dropLast().joined(separator: ", ") + " and " + names.last!
-        }
     }
 }

@@ -5,10 +5,7 @@ import SwiftUI
 struct PullsWalletCard: View {
     let wallet: PullsBoard.Wallet
     let editWallet: () -> Void
-    let setPlan: (PatchIncomeCalculator.Plan) -> Void
-    @Binding var horizon: GameDay?
-    let commitHorizon: (GameDay) -> Void
-    @State private var planTouches = 0
+    let forecast: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -48,17 +45,24 @@ struct PullsWalletCard: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            Picker("Income", selection: Binding(get: { wallet.plan }, set: { plan in
-                planTouches += 1
-                setPlan(plan)
-            })) {
-                ForEach(PatchIncomeCalculator.Plan.allCases, id: \.self) { plan in
-                    Text(plan.pullsKey).tag(plan)
+            Button(action: forecast) {
+                HStack(spacing: 8) {
+                    Text("Now").publicText(PullsStyle.caption.colored(wallet.horizon == wallet.firstDay
+                                                                      ? PublicColor.white : PublicColor.muted))
+                    ForEach(PatchIncomeCalculator.Plan.allCases, id: \.self) { plan in
+                        Text(plan.pullsKey).publicText(PullsStyle.caption.colored(plan == wallet.plan
+                                                                               ? PublicColor.white : PublicColor.muted))
+                    }
+                    Spacer(minLength: 0)
+                    Text(wallet.horizonLabel).publicText(PullsStyle.caption).stationDisplayStamp()
+                    Image(systemName: "chevron.right").foregroundStyle(PublicColor.muted)
                 }
+                .frame(minHeight: 44)
+                .contentShape(.rect)
             }
-            .pickerStyle(.segmented)
-            .sensoryFeedback(PublicHaptics.segment, trigger: planTouches)
-            PullsHorizonSlider(wallet: wallet, horizon: $horizon, commit: commitHorizon)
+            .buttonStyle(PullsPressStyle())
+            .accessibilityLabel("Farming Forecast Breakdown")
+            .accessibilityValue(wallet.plan.pullsTitle + " · " + wallet.horizonLabel)
             HStack(spacing: 6) {
                 PullsDot(color: wallet.isSet ? PullsStyle.green : PublicColor.unlit)
                 Text(wallet.ratesNote).publicText(PullsStyle.muted)
@@ -84,86 +88,5 @@ private struct PullsCurrency<Glyph: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
-    }
-}
-
-private struct PullsHorizonSlider: View {
-    let wallet: PullsBoard.Wallet
-    @Binding var horizon: GameDay?
-    let commit: (GameDay) -> Void
-    @State private var ticks = 0
-
-    var body: some View {
-        let span = max(1, wallet.lastDay.index - wallet.firstDay.index)
-        let value = Binding<Double>(
-            get: { Double((horizon ?? wallet.horizon).index - wallet.firstDay.index) },
-            set: { offset in
-                let day = wallet.firstDay.adding(days: Int(offset.rounded()))
-                if day != horizon { ticks += 1 }
-                horizon = day
-            })
-        VStack(spacing: 6) {
-            Slider(value: value, in: 0...Double(span), step: 1) { editing in
-                guard !editing, let horizon else { return }
-                commit(horizon)
-            }
-            .tint(PublicColor.white)
-            .sensoryFeedback(PublicHaptics.selection, trigger: ticks)
-            .accessibilityLabel("Plan until")
-            .accessibilityValue(wallet.horizonLabel)
-            let marks = wallet.marks.filter(\.strong) + wallet.marks.filter { !$0.strong }
-            PullsTrackLabels(fractions: marks.map { Double($0.day.index - wallet.firstDay.index) / Double(span) }) {
-                ForEach(marks, id: \.self) { mark in
-                    Text(mark.text)
-                        .publicText(mark.strong ? PullsStyle.muted.colored(PublicColor.text) : PullsStyle.caption)
-                        .fontWeight(mark.strong ? .bold : .regular)
-                        .fixedSize()
-                }
-            }
-            .accessibilityHidden(true)
-        }
-    }
-}
-
-struct PullsShortfallCard: View {
-    let shortfall: PullsBoard.Shortfall
-
-    var body: some View {
-        let tone = shortfall.covered ? PullsStyle.green : PullsStyle.amber
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        PullsDot(color: tone)
-                        Text(shortfall.title).publicText(PullsStyle.cardTitle)
-                    }
-                    Text(shortfall.detail).publicText(PullsStyle.detail).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 8)
-                VStack(alignment: .trailing, spacing: 0) {
-                    PublicFigure(shortfall.figure, style: PullsStyle.bigStat, color: tone)
-                    Text(shortfall.unit).publicText(PullsStyle.caption)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            PullsMeter(fraction: shortfall.fraction, tone: .text, rest: shortfall.covered ? nil : .amber)
-            VStack(spacing: 0) {
-                ForEach(shortfall.suggestions, id: \.self) { suggestion in
-                    PullsHairline()
-                    HStack {
-                        Text(suggestion.title).publicText(PullsStyle.body)
-                        Spacer(minLength: 8)
-                        Text(suggestion.figure)
-                            .publicText(PullsStyle.detail.colored(suggestion.included ? PullsStyle.green : PublicColor.detail))
-                            .fontWeight(.semibold)
-                    }
-                    .frame(minHeight: 40)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityValue(suggestion.included ? "In your plan" : "")
-                }
-            }
-        }
-        .padding(16)
-        .publicSurface(.slab())
     }
 }

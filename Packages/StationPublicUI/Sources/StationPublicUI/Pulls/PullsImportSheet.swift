@@ -8,8 +8,8 @@ struct PullsImportSheet: View {
 
     var body: some View {
         let board = PullsImportBoard(station.pullImport, inputs: station.inputs)
-        StationDrawer(.workspace) {
-            StationDrawerHeader("Import history", subtitle: "Signal Search link")
+        StationDrawer(.heroPeek, prefersFull: station.pullImport.isReading) {
+            StationDisplayHeading("Sync Signal Search", size: 30)
             HStack(spacing: 10) {
                 Image(systemName: "link")
                     .fixedPublicFont(.symbol(14, .medium))
@@ -20,7 +20,7 @@ struct PullsImportSheet: View {
                     .truncationMode(.head)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 PullsPasteKey(title: "Paste", prominent: false)
-                    .disabled(station.pullImport.isReading)
+                    .disabled(station.pullImport.isReading || station.isSavingPullImport)
             }
             .padding(.leading, 14)
             .padding(.trailing, 6)
@@ -31,7 +31,14 @@ struct PullsImportSheet: View {
             case .paste(let title):
                 PullsPasteKey(title: title, prominent: true)
             case .add(let title):
-                Button(title) { Task { await station.addImportedPulls() } }.buttonStyle(PullsStyle.sheetKey(.lit))
+                Button(title) {
+                    Task {
+                        await station.addImportedPulls()
+                        if case .added = station.pullImport { dismiss() }
+                    }
+                }
+                .buttonStyle(PullsStyle.sheetKey(.lit))
+                .disabled(station.isSavingPullImport)
             case .stop:
                 Button("Stop") { station.stopImport() }.buttonStyle(PullsStyle.sheetKey(.metal))
             case .done:
@@ -42,6 +49,7 @@ struct PullsImportSheet: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
         }
+        .interactiveDismissDisabled(station.isSavingPullImport)
         .onDisappear { station.closeImport() }
         .sensoryFeedback(PublicHaptics.success, trigger: board.lamp == .green && board.key == .done) { _, done in done }
     }

@@ -12,6 +12,12 @@ public enum PullsSheet: Hashable, Sendable {
     case addTarget
     case wallet
     case editTargets
+    case markGoal(UUID)
+    case planEditor(PullsPlanEntry)
+    case forecast
+    case archivedPlans
+    case archivedPlan(UUID)
+    case liveBanners
 
     var path: String {
         switch self {
@@ -21,6 +27,12 @@ public enum PullsSheet: Hashable, Sendable {
         case .addTarget: "addTarget"
         case .wallet: "wallet"
         case .editTargets: "targets"
+        case .markGoal(let id): "markGoal:\(id)"
+        case .planEditor(let entry): "planEditor:\(entry)"
+        case .forecast: "forecast"
+        case .archivedPlans: "archivedPlans"
+        case .archivedPlan(let id): "archivedPlans:\(id)"
+        case .liveBanners: "liveBanners"
         }
     }
 
@@ -38,6 +50,27 @@ public enum PullsSheet: Hashable, Sendable {
         case "addTarget": self = .addTarget
         case "wallet": self = .wallet
         case "targets": self = .editTargets
+        case "markGoal":
+            guard let id = query["goal"].flatMap(UUID.init(uuidString:)) else { return nil }
+            self = .markGoal(id)
+        case "planEditor":
+            switch query["entry"] {
+            case "catalog": self = .planEditor(.catalog)
+            case "unreleased": self = .planEditor(.unreleased)
+            case "edit":
+                guard let id = query["plan"].flatMap(UUID.init(uuidString:)) else { return nil }
+                self = .planEditor(.edit(id))
+            default: self = .planEditor(.new)
+            }
+        case "forecast": self = .forecast
+        case "archivedPlans":
+            if let value = query["plan"] {
+                guard let id = UUID(uuidString: value) else { return nil }
+                self = .archivedPlan(id)
+            } else {
+                self = .archivedPlans
+            }
+        case "liveBanners": self = .liveBanners
         default: return nil
         }
     }
@@ -67,4 +100,9 @@ public enum PullsSheet: Hashable, Sendable {
         default: return nil
         }
     }
+}
+
+public enum PullsPlanEntry: Hashable, Sendable {
+    case new, catalog, unreleased
+    case edit(UUID)
 }

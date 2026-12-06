@@ -2,6 +2,41 @@ import Foundation
 import StationCore
 
 struct PullsHistoryBoard: Hashable, Sendable {
+    struct Sync: Hashable, Sendable {
+        struct Pity: Hashable, Sendable {
+            let channel: SignalChannel
+            let pity: Int
+            let detail: String
+        }
+
+        let timestamp: String
+        let pity: [Pity]
+        let confirmation: String?
+
+        init(_ inputs: PublicInputs, receipt: PullSyncReceipt?, engine: GachaProbabilityEngine) {
+            let planner = inputs.archive.plans.planner(of: inputs.uid)
+            let lastSync = inputs.uid.flatMap { inputs.archive.pulls.lastSyncedAt(for: $0) }
+                ?? planner.pity.values.filter { $0.source == .signalSearch }.compactMap(\.setAt).max()
+            let format = PullsFormat(region: inputs.region)
+            timestamp = lastSync.map { "Last synced · " + format.timestamp($0) } ?? "Never synced"
+            pity = SignalChannel.pullsOrder.map { channel in
+                let tally = planner.pity(on: channel)
+                let model = engine.model(for: channel)
+                let detail: String
+                switch channel {
+                case .exclusive: detail = tally.guaranteed ? "Guaranteed" : "50/50"
+                case .wEngine: detail = tally.guaranteed ? "Guaranteed" : "75/25"
+                case .bangboo, .stable: detail = "of \(model.hardPity)"
+                }
+                return Pity(channel: channel, pity: tally.pulls, detail: detail)
+            }
+            confirmation = receipt.flatMap { receipt in
+                guard receipt.uid == inputs.uid else { return nil }
+                return "Added \(PullsFormat.number(receipt.count)) pulls to your archive"
+            }
+        }
+    }
+
     struct Stat: Hashable, Sendable {
         let title: String
         let figure: String
@@ -24,6 +59,7 @@ struct PullsHistoryBoard: Hashable, Sendable {
         let firstBeyondHoYo: Bool
     }
 
+    let sync: Sync
     let subtitle: String
     let channel: SignalChannel
     let stats: [Stat]
@@ -35,7 +71,8 @@ struct PullsHistoryBoard: Hashable, Sendable {
     let keptSince: String
     let isEmpty: Bool
 
-    init(_ inputs: PublicInputs, channel: SignalChannel, engine: GachaProbabilityEngine = GachaProbabilityEngine()) {
+    init(_ inputs: PublicInputs, channel: SignalChannel, receipt: PullSyncReceipt? = nil, engine: GachaProbabilityEngine = GachaProbabilityEngine()) {
+        sync = Sync(inputs, receipt: receipt, engine: engine)
         let format = PullsFormat(region: inputs.region)
         let catalog = inputs.catalog
         let history = inputs.uid.map { inputs.archive.pulls.history(of: $0) } ?? PullHistory()
@@ -57,22 +94,22 @@ struct PullsHistoryBoard: Hashable, Sendable {
         if let rate = luck.fiftyFiftyRate {
             let played = summary.fiftyFiftyWins + summary.fiftyFiftyLosses
             stats.append(Stat(title: "\(odds) win rate", figure: "\(Int((rate * 100).rounded()))", unit: "%",
-                              detail: "\(summary.fiftyFiftyWins) of \(played) · rates say \(rateNow)",
+                              detail: "\(summary.fiftyFiftyWins) of \(played) · published \(rateNow)%",
                               tone: rate >= luck.featuredRate ? .green : .amber))
         } else {
             stats.append(Stat(title: "S-ranks", figure: "\(summary.sRanks.count)", unit: nil,
                               detail: "in \(PullsFormat.number(summary.totalPulls)) pulls", tone: .text))
         }
         if let average = summary.averagePullsPerS {
-            stats.append(Stat(title: "Avg S-rank pity", figure: String(format: "%.1f", average), unit: nil,
-                              detail: String(format: "Rates say %.1f", luck.expectedPity),
+            stats.append(Stat(title: "Avg S-rank pity", figure: PullsFormat.decimal(average), unit: nil,
+                              detail: "Expected " + PullsFormat.decimal(luck.expectedPity),
                               tone: average > luck.expectedPity ? .amber : .green))
         }
         self.stats = stats
         percentile = luck.percentile.map { Int($0.rounded()) }
         narrative = Self.narrative(luck, odds: "\(odds)s")
 
-        rowsTitle = "S-ranks"
+        rowsTitle = "S-Rank Timeline"
         rowsMeta = "\(summary.sRanks.count) in \(PullsFormat.number(summary.totalPulls)) pulls"
         var crossed = false
         rows = summary.sRanks.reversed().map { pull in

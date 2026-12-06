@@ -125,12 +125,14 @@ extension PublicBoundaryTests {
         try FileManager.default.createDirectory(at: workflows, withIntermediateDirectories: true)
         try Data("host: \u{67}lassbox.local".utf8).write(to: workflows.appending(path: "ci.yml"))
         try Data("import Foundation".utf8).write(to: root.appending(path: "\u{4b}aushKit.swift"))
-        try Data("Ridu Station backup".utf8).write(to: root.appending(path: "README.md"))
+        try Data("Archive Plan is a public control".utf8).write(to: root.appending(path: "README.md"))
+        try Data("Open \u{41}rchive Settings".utf8).write(to: root.appending(path: "private.md"))
 
         let violations = try RepositoryBoundary.violations(under: root)
         #expect(violations == [
             ".github/workflows/ci.yml contains a private reference",
             "\u{4b}aushKit.swift contains a private reference",
+            "private.md contains a private reference",
         ])
     }
 }
@@ -141,7 +143,7 @@ private enum RepositoryBoundary {
         (?ix)
         [K]aushAPI | [K]aushKit | [Z]ZZKit | [L]abArt | [O]neDragon | [G]lassbox | [P]roxyDeck | [K]aushOS
         | [V]oiceGlowKit | [D]istortionWavesKit | [C]Meshopt | [Z]ZZ(?:Model|Store|Router)
-        | \b(?:[J]ane|[M]atter)\b | (?-i:\b[J]ane[A-Z]\w* | \b[A]rchive(?:\b|(?!Action\b|InOrganizer\b)[A-Z]\w*))
+        | \b(?:[J]ane|[M]atter)\b | (?-i:\b[J]ane[A-Z]\w* | \b[A]rchive(?!\x20Plan\b)(?:\b|(?!Action\b|InOrganizer\b)[A-Z]\w*))
         | (?<![\d.])100\.64(?:\.\d{1,3}\.\d{1,3})?\b | @[i]llinois\.edu
         """#)
     private static let media = [

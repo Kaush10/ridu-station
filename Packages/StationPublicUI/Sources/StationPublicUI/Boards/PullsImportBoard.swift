@@ -92,7 +92,7 @@ struct PullsImportBoard: Hashable, Sendable {
             title = "Where the link comes from"
             steps = Self.freshLinkSteps.enumerated().map { $0.offset == 1 ? "Copy its link" : $0.element }
             key = .paste("Paste link")
-            footnote = "The link is read once and never saved."
+            footnote = "Read once, never saved."
         case .reading(_, let state, let read):
             lamp = .spinning
             if case .fetching(let channel, let page, _) = state {
@@ -110,7 +110,8 @@ struct PullsImportBoard: Hashable, Sendable {
             meta = "\(PullsFormat.number(read.read)) pulls read"
             let newest = read.newest ?? inputs.now
             let span = newest.timeIntervalSince(since)
-            progress = Progress(fraction: read.oldest.map { span > 0 ? newest.timeIntervalSince($0) / span : 0 } ?? 0,
+            let elapsed = read.oldest.map { newest.timeIntervalSince($0) } ?? 0
+            progress = Progress(fraction: span > 0 ? min(1, max(0, elapsed / span)) : 0,
                                 newest: format.day(newest),
                                 reached: read.oldest.map { "Back to \(format.day($0))" } ?? "",
                                 oldest: format.day(since))
@@ -140,7 +141,7 @@ struct PullsImportBoard: Hashable, Sendable {
             footnote = "History and pity unchanged."
         case .nothingNew(_, nil):
             lamp = .unlit
-            title = "Read 0 pulls"
+            title = "Read 0 pulls in 6 months"
             meta = window(nil)
             message = "The link works, but this account has no pulls in the last \(SignalSearchImporter.keptMonths) "
                 + "months, and HoYo keeps no more than that."
@@ -152,7 +153,7 @@ struct PullsImportBoard: Hashable, Sendable {
             footnote = "History and pity unchanged."
         case .otherUID(_, let summary):
             lamp = .amber
-            title = "Another account's history"
+            title = "Another account's UID"
             message = "This link reads UID \(summary.uid?.rawValue ?? "unknown"), not the account selected here. "
                 + "Switch accounts, or paste this account's link."
             key = .paste("Paste a new link")
@@ -185,7 +186,7 @@ struct PullsImportBoard: Hashable, Sendable {
                 title = "The connection dropped"
                 message = "Nothing was read. Paste the link again to retry."
             case .emptyHistory:
-                title = "Read 0 pulls"
+                title = "Read 0 pulls in 6 months"
                 message = "HoYo keeps no pulls for this account."
             case .unexpectedResponse(let retcode):
                 title = "HoYo couldn't read the history"

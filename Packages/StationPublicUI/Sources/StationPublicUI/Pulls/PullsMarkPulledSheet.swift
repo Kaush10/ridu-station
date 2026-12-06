@@ -9,7 +9,8 @@ struct PullsMarkPulled: Hashable, Sendable {
         let after: String
     }
 
-    let target: PullTarget
+    let goal: PullGoal
+    let archivesPlan: Bool
     let name: String
     let art: URL?
     let attribute: Attribute?
@@ -22,15 +23,24 @@ struct PullsMarkPulled: Hashable, Sendable {
 
     init?(_ inputs: PublicInputs, target: PullTarget, engine: GachaProbabilityEngine = GachaProbabilityEngine()) {
         let planner = inputs.archive.plans.planner(of: inputs.uid)
-        guard planner.queue.contains(target) else { return nil }
+        guard let goal = planner.activeGoals.first(where: { $0.namedTarget == target }) else { return nil }
+        self.init(inputs, goalID: goal.id, engine: engine)
+    }
+
+    init?(_ inputs: PublicInputs, goalID: UUID, engine: GachaProbabilityEngine = GachaProbabilityEngine()) {
         let context = PullsContext(inputs, engine: engine)
-        let channel = target.channel
+        let planner = context.planner
+        guard let goal = planner.activeGoals.first(where: { $0.id == goalID }) else { return nil }
+        let channel = goal.channel
         let pity = planner.pity(on: channel)
-        self.target = target
-        name = context.name(of: target)
-        let agent = inputs.catalog.agent(target.agent)
-        art = channel == .wEngine ? context.art(inputs.catalog.signatureWEngine(of: target.agent)?.icon)
-            : context.art(agent?.portrait)
+        self.goal = goal
+        archivesPlan = planner.activeGoals.count == 1
+        let target = goal.namedTarget
+        name = target.map(context.name(of:)) ?? goal.displayTitle
+        let agent = target.flatMap { inputs.catalog.agent($0.agent) }
+        art = channel == .wEngine
+            ? context.art(target.flatMap { inputs.catalog.signatureWEngine(of: $0.agent)?.icon })
+            : context.art(agent?.circleIcon)
         attribute = agent?.attribute
         detail = (channel == .wEngine ? "W-Engine channel" : "Exclusive channel")
             + (pity.guaranteed ? " · guaranteed" : "")
@@ -48,9 +58,9 @@ struct PullsMarkPulled: Hashable, Sendable {
     }
 
     func changes(at pull: Int) -> [Change] {
-        let odds = target.channel == .wEngine ? "75/25" : "50/50"
+        let odds = goal.channel == .wEngine ? "75/25" : "50/50"
         var rows = [
-            Change(title: target.channel == .wEngine ? "W-Engine pity" : "Agent pity", before: "\(current)", after: "0"),
+            Change(title: goal.channel == .wEngine ? "W-Engine pity" : "Agent pity", before: "\(current)", after: "0"),
             Change(title: "Next S-rank", before: guaranteed ? "Guaranteed" : odds, after: odds),
         ]
         if let wallet {
@@ -64,15 +74,17 @@ struct PullsMarkPulled: Hashable, Sendable {
 
 struct PullsMarkPulledSheet: View {
     let target: PullTarget?
+    var goalID: UUID? = nil
     @State private var pull: Int?
     @Environment(PublicStation.self) private var station
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        if let target, let mark = PullsMarkPulled(station.inputs, target: target) {
-            let pull = pull ?? mark.medianPity
+        if let mark = goalID.flatMap({ PullsMarkPulled(station.inputs, goalID: $0) })
+            ?? target.flatMap({ PullsMarkPulled(station.inputs, target: $0) }) {
+            let pull = min(mark.range.upperBound, max(mark.range.lowerBound, pull ?? mark.medianPity))
             let caption = mark.caption(at: pull)
-            StationDrawer(.fitted) {
+            StationDrawer(.heroPeek) {
                 StationDrawerHeader("Mark pulled")
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 12) {
@@ -124,20 +136,19 @@ struct PullsMarkPulledSheet: View {
                 }
                 .padding(.horizontal, 14)
                 .publicSurface(.drawerGroup(radius: 18))
-                Button("Mark pulled") {
+            } footer: {
+                Button(mark.archivesPlan ? "Mark pulled & Archive Plan" : "Mark pulled") {
                     Task {
-                        await station.markPulled(target, pityAtPull: pull)
+                        await station.markPulled(goalID: mark.goal.id, pityAtPull: pull)
                         dismiss()
                     }
                 }
                 .buttonStyle(PullsStyle.sheetKey(.lit))
-                Text("Your next Signal Search import replaces this with the real record.")
-                    .publicText(PullsStyle.muted)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, PublicMetric.gutter)
+                    .padding(.bottom, 8)
             }
         } else {
-            StationDrawer(.fitted) {
+            StationDrawer(.heroPeek) {
                 StationDrawerHeader("Mark pulled")
                 Text("Nothing to mark: the target left the queue.").publicText(PullsStyle.detail)
             }
