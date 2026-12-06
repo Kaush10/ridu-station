@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import Observation
 import StationCore
 import StationDesignKit
 import SwiftUI
@@ -100,20 +101,12 @@ struct SidebarTests {
 
     @Test(arguments: [false, true])
     func hapticRearmsOnlyAfterFivePercentBacktrack(wasOpen: Bool) {
-        var drag = SidebarDrag(wasOpen: wasOpen, width: 300)
+        let drag = SidebarDrag(wasOpen: wasOpen, width: 300)
         let direction: CGFloat = wasOpen ? -1 : 1
         let crossings = [104, 105, 104, 107, 91, 106, 90, 106].map {
             drag.crossesCommitPoint(translation: direction * CGFloat($0))
         }
         #expect(crossings == [false, true, false, false, false, false, false, true])
-    }
-
-    @Test func theCachedBlurFadesInOverTheLastFortyPercent() {
-        #expect(SidebarMotion.blurOpacity(at: 0.59) == 0)
-        #expect(SidebarMotion.blurOpacity(at: 0.6) == 0)
-        #expect(abs(SidebarMotion.blurOpacity(at: 0.8) - 0.5) < 0.000_001)
-        #expect(SidebarMotion.blurOpacity(at: 1) == 1)
-        #expect(SidebarMotion.blurOpacity(at: 1.1) == 1)
     }
 
     @Test func footerProjectsChargeAndFillsChambersLeftToRight() {
@@ -272,6 +265,39 @@ struct SidebarTests {
     }
 
     #if os(iOS)
+    @Test func draggingKeepsShellActionsStableAndOnlyInvalidatesMotionReaders() {
+        let motion = SidebarMotionModel(isOpen: false)
+        motion.layout(width: 300, reduceMotion: false, externalIsOpen: nil)
+        let actions = motion.actions
+        #expect(!actions.isPresentingSidebar)
+
+        motion.updateDrag(translation: CGSize(width: 15, height: 0), startX: 4, canOpenFromEdge: true)
+        #expect(actions.isPresentingSidebar)
+        #expect(!actions.isOpen)
+        #expect(motion.position(for: 300) == 15)
+
+        let shellChanged = Mutex(false)
+        let transformChanged = Mutex(false)
+        withObservationTracking {
+            _ = actions.isPresentingSidebar
+            _ = actions.isOpen
+            _ = motion.canInteractWithSidebar
+        } onChange: {
+            shellChanged.withLock { $0 = true }
+        }
+        withObservationTracking {
+            _ = motion.position(for: 300)
+        } onChange: {
+            transformChanged.withLock { $0 = true }
+        }
+
+        motion.updateDrag(translation: CGSize(width: 80, height: 0), startX: 4, canOpenFromEdge: true)
+        #expect(motion.actions === actions)
+        #expect(motion.position(for: 300) == 80)
+        #expect(!shellChanged.withLock { $0 })
+        #expect(transformChanged.withLock { $0 })
+    }
+
     @Test func stationShellAcceptsDefaultRootsCustomSectionsAndCallerOwnedPages() {
         enum CustomDestination: String, @MainActor StationShellDestination {
             case overview, tools

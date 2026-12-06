@@ -5,7 +5,6 @@ import UIKit
 
 public struct StationShell<Page: View, Header: View, Rows: View, Footer: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.displayScale) private var displayScale
 
     private let externalIsOpen: Binding<Bool>?
     private let canOpenFromEdge: Bool
@@ -18,22 +17,10 @@ public struct StationShell<Page: View, Header: View, Rows: View, Footer: View>: 
     private let rows: (StationShellActions) -> Rows
     private let footer: (StationShellActions) -> Footer
 
-    @State private var offset: CGFloat = 0
-    @State private var hasLaidOut = false
-    @State private var isOpen: Bool
-    @State private var isSettling = false
-    @State private var targetOpen = false
-    @State private var pendingExternalOpen: Bool?
-    @State private var drag: SidebarDrag?
+    @State private var motion: SidebarMotionModel
     @GestureState private var tracking = false
-    @State private var capture = SidebarPageCapture()
-    @State private var blurredPage: UIImage?
-    @State private var showsReducedBlur = false
-    @State private var shadow: UIImage?
-    @State private var haptics = SidebarHaptics()
 
     private let coordinateSpace = "sidebar"
-    private var presentsSidebar: Bool { isOpen || isSettling || drag != nil }
 
     public init(
         isOpen: Binding<Bool>,
@@ -83,23 +70,19 @@ public struct StationShell<Page: View, Header: View, Rows: View, Footer: View>: 
         self.header = header
         self.rows = rows
         self.footer = footer
-        _isOpen = State(initialValue: externalIsOpen?.wrappedValue ?? false)
+        _motion = State(initialValue: SidebarMotionModel(isOpen: externalIsOpen?.wrappedValue ?? false))
     }
 
     public var body: some View {
         GeometryReader { viewport in
             let width = SidebarMotion.width(for: viewport.size.width)
-            let drawnOffset = (!hasLaidOut && isOpen) ? width : offset
-            let progress = drawnOffset / max(1, width)
             let top = viewport.safeAreaInsets.top
-            let height = viewport.size.height + top + viewport.safeAreaInsets.bottom
+            let bottom = viewport.safeAreaInsets.bottom
+            let height = viewport.size.height + top + bottom
             let radius: CGFloat = UIDevice.current.userInterfaceIdiom == .phone && top >= 44 ? 55 : 0
-            let shape = UnevenRoundedRectangle(
-                topLeadingRadius: presentsSidebar ? radius : 0,
-                bottomLeadingRadius: presentsSidebar ? radius : 0,
-                style: .circular
-            )
-            let actions = shellActions(width: width)
+            let presentsSidebar = motion.presentsSidebar
+            let canInteract = motion.canInteractWithSidebar
+            let actions = motion.actions
 
             ZStack(alignment: .leading) {
                 PublicColor.sidebarGround.ignoresSafeArea()
@@ -110,9 +93,9 @@ public struct StationShell<Page: View, Header: View, Rows: View, Footer: View>: 
                     footer: footer(actions)
                 )
                 .frame(width: width, height: viewport.size.height)
-                .offset(x: reduceMotion ? 0 : -24 * (1 - min(1, max(0, progress))))
-                .allowsHitTesting(isOpen && !isSettling && drag == nil)
-                .accessibilityHidden(!isOpen || isSettling)
+                .modifier(SidebarPanelOffset(motion: motion, width: width, reduceMotion: reduceMotion))
+                .allowsHitTesting(canInteract)
+                .accessibilityHidden(!motion.isOpen || motion.isSettling)
 
                 page(actions)
                     .accessibilityHidden(presentsSidebar)
@@ -120,173 +103,66 @@ public struct StationShell<Page: View, Header: View, Rows: View, Footer: View>: 
                     .overlay {
                         if presentsSidebar {
                             Button {
-                                settle(open: false, width: width, tap: true)
+                                actions.close()
                             } label: {
                                 Rectangle().fill(.clear).contentShape(Rectangle()).ignoresSafeArea()
                             }
-                            .buttonStyle(StationShellButtonStyle(prepare: haptics.prepareTap))
+                            .buttonStyle(StationShellButtonStyle(prepare: actions.prepareTap))
                             .accessibilityLabel("Close sidebar")
                             .accessibilityIdentifier(closeIdentifier)
-                            .disabled(!isOpen || isSettling || drag != nil)
+                            .disabled(!canInteract)
                         }
                     }
                     .background(pageBackground.ignoresSafeArea())
-                    .overlay(alignment: .topLeading) {
-                        SidebarPageEffects(progress: progress, page: blurredPage, radius: radius,
-                                           showBlur: showsReducedBlur, reduceMotion: reduceMotion, displayScale: displayScale)
-                            .frame(width: viewport.size.width, height: height)
-                            .offset(y: -top)
-                    }
-                    .mask { shape.ignoresSafeArea() }
-                    .background(alignment: .topLeading) {
-                        if let shadow {
-                            Image(uiImage: shadow)
-                                .offset(x: -SidebarPageShadow.margin, y: -top)
-                                .opacity(min(1, max(0, progress)))
-                                .accessibilityHidden(true)
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    .offset(x: drawnOffset)
+                    .modifier(SidebarPageMotion(motion: motion, width: width, height: height, radius: radius,
+                                                top: top, bottom: bottom, presentsSidebar: presentsSidebar))
             }
             .environment(\.stationShell, actions)
-            .background {
-                SidebarCaptureAnchor(capture: capture)
-                    .accessibilityHidden(true)
-                    .allowsHitTesting(false)
-            }
             .coordinateSpace(.named(coordinateSpace))
-            .simultaneousGesture(dragGesture(width: width))
-            .onAppear {
-                hasLaidOut = true
-                if isOpen {
-                    offset = width
-                    showsReducedBlur = true
-                }
+            .simultaneousGesture(dragGesture)
+            .onChange(of: Layout(width: width, reduceMotion: reduceMotion), initial: true) { _, layout in
+                motion.layout(width: layout.width, reduceMotion: layout.reduceMotion, externalIsOpen: externalIsOpen)
             }
             .onChange(of: tracking) { _, active in
-                if !active, let drag {
-                    self.drag = nil
-                    settle(open: drag.wasOpen, width: width)
-                }
-            }
-            .onChange(of: width) { _, width in
-                if isOpen && !isSettling && drag == nil { offset = width }
+                if !active { motion.cancelDrag() }
             }
             .onChange(of: externalIsOpen?.wrappedValue) { _, requested in
-                guard let requested, requested != isOpen else { return }
-                if isSettling {
-                    if requested != targetOpen { pendingExternalOpen = requested }
-                    return
-                }
-                if drag == nil {
-                    settle(open: requested, width: width)
-                }
+                if let requested { motion.externalOpenChanged(requested) }
             }
             .onChange(of: presentsSidebar, initial: true) { _, presenting in
                 onPresentingChange?(presenting)
             }
-            .task {
-                if isOpen && blurredPage == nil {
-                    blurredPage = capture.blurredPage()
-                }
-            }
-            .task(id: ScreenEdge(height: height, radius: radius)) {
-                shadow = SidebarPageShadow.render(height: height, radius: radius)
-            }
         }
         .accessibilityAction(.escape) {
-            if isOpen { settle(open: false, width: max(offset, 1), tap: true) }
+            if motion.isOpen { motion.actions.close() }
         }
     }
 
-    private func shellActions(width: CGFloat) -> StationShellActions {
-        StationShellActions(
-            isOpen: isOpen,
-            isPresentingSidebar: presentsSidebar,
-            open: { tap in settle(open: true, width: width, tap: tap) },
-            close: { tap in settle(open: false, width: width, tap: tap) },
-            select: { changed, action in
-                if changed { haptics.selection.selectionChanged() }
-                settle(open: false, width: width, completion: action)
-            },
-            closeAndPerform: { action in
-                settle(open: false, width: width, completion: action)
-            },
-            prepareTap: haptics.prepareTap,
-            prepareSelection: haptics.prepareSelection
-        )
-    }
-
-    private func dragGesture(width: CGFloat) -> some Gesture {
+    private var dragGesture: some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .named(coordinateSpace))
             .updating($tracking) { _, active, _ in active = true }
             .onChanged { value in
-                guard !isSettling else { return }
-                if drag == nil {
-                    guard abs(value.translation.width) > abs(value.translation.height),
-                          isOpen || (canOpenFromEdge && value.startLocation.x <= 28 && value.translation.width > 0) else { return }
-                    if !isOpen { blurredPage = capture.blurredPage() }
-                    haptics.rigid.prepare()
-                    drag = SidebarDrag(wasOpen: isOpen, width: width)
-                }
-                guard var drag else { return }
-                offset = drag.position(translation: value.translation.width)
-                if drag.crossesCommitPoint(translation: value.translation.width) {
-                    haptics.rigid.impactOccurred(intensity: 0.55)
-                    haptics.rigid.prepare()
-                }
-                self.drag = drag
+                motion.updateDrag(translation: value.translation, startX: value.startLocation.x,
+                                  canOpenFromEdge: canOpenFromEdge)
             }
             .onEnded { value in
-                guard let drag else { return }
-                self.drag = nil
-                let open = drag.opens(translation: value.translation.width, velocity: value.velocity.width)
-                settle(open: open, width: width, velocity: value.velocity.width)
+                motion.endDrag(translation: value.translation.width, velocity: value.velocity.width)
             }
     }
 
-    private func settle(open: Bool, width: CGFloat, velocity: CGFloat = 0, tap: Bool = false,
-                        completion: (() -> Void)? = nil) {
-        guard !isSettling else { return }
-        targetOpen = open
-        if open && blurredPage == nil { blurredPage = capture.blurredPage() }
-
-        let target = open ? width : 0
-        let speed = SidebarMotion.initialVelocity(velocity, from: offset, to: target)
-        let animation: Animation = if reduceMotion {
-            PublicMotion.sidebarReduced
-        } else if speed != 0 {
-            .interpolatingSpring(PublicMotion.sidebarSpring, initialVelocity: speed)
-        } else {
-            PublicMotion.sidebarSnap
-        }
-        isSettling = true
-        if !open { showsReducedBlur = false }
-        withAnimation(animation, completionCriteria: .removed) {
-            offset = target
-        } completion: {
-            isOpen = open
-            if let externalIsOpen, externalIsOpen.wrappedValue != open {
-                externalIsOpen.wrappedValue = open
-            }
-            isSettling = false
-            showsReducedBlur = open
-            if !open { blurredPage = nil }
-            if tap { haptics.soft.impactOccurred(intensity: 0.4) }
-            completion?()
-            if let pending = pendingExternalOpen {
-                pendingExternalOpen = nil
-                if pending != isOpen {
-                    settle(open: pending, width: width)
-                }
-            }
-        }
+    private struct Layout: Equatable {
+        let width: CGFloat
+        let reduceMotion: Bool
     }
+}
 
-    private struct ScreenEdge: Equatable {
-        let height: CGFloat
-        let radius: CGFloat
+private struct SidebarPanelOffset: ViewModifier {
+    let motion: SidebarMotionModel
+    let width: CGFloat
+    let reduceMotion: Bool
+
+    func body(content: Content) -> some View {
+        content.offset(x: reduceMotion ? 0 : -24 * (1 - motion.progress(for: width)))
     }
 }
 
@@ -438,13 +314,4 @@ public extension StationShell {
     }
 }
 
-@MainActor
-private final class SidebarHaptics {
-    let rigid = UIImpactFeedbackGenerator(style: .rigid)
-    let soft = UIImpactFeedbackGenerator(style: .soft)
-    let selection = UISelectionFeedbackGenerator()
-
-    func prepareTap() { soft.prepare() }
-    func prepareSelection() { selection.prepare() }
-}
 #endif

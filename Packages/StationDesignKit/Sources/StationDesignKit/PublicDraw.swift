@@ -92,12 +92,18 @@ nonisolated public enum PublicDraw {
         for shadow in shadows.reversed() where shadow.inset {
             var layer = context
             layer.clip(to: outline)
-            let hole = shape.path(in: rect.offsetBy(dx: shadow.x, dy: shadow.y), grow: -shadow.spread)
-            let margin = abs(shadow.x) + abs(shadow.y) + shadow.blur * 2 + 4
-            let ring = Path(rect.insetBy(dx: -margin, dy: -margin)).subtracting(hole)
             if shadow.blur > 0 { layer.addFilter(.blur(radius: shadow.blur / 2)) }
-            layer.fill(ring, with: .color(shadow.color))
+            layer.fill(insetShadowRing(in: rect, shape: shape, shadow: shadow),
+                       with: .color(shadow.color), style: FillStyle(eoFill: true))
         }
+    }
+
+    static func insetShadowRing(in rect: CGRect, shape: PublicShape, shadow: PublicShadow) -> Path {
+        let hole = shape.path(in: rect.offsetBy(dx: shadow.x, dy: shadow.y), grow: -shadow.spread)
+        let margin = abs(shadow.x) + abs(shadow.y) + max(0, -shadow.spread) + shadow.blur * 2 + 4
+        var ring = Path(rect.insetBy(dx: -margin, dy: -margin))
+        ring.addPath(hole)
+        return ring
     }
 
     static func fill(_ context: inout GraphicsContext, _ path: Path, in rect: CGRect, with paint: PublicPaint) {
@@ -169,6 +175,10 @@ public struct PublicSurface: View, Equatable {
     public var shadows: [PublicShadow]
     public var glassRole: PublicGlassRole?
 
+    #if os(iOS)
+    @Environment(\.self) private var environment
+    #endif
+
     public init(shape: PublicShape, paints: [PublicPaint], shadows: [PublicShadow] = [],
                 glassRole: PublicGlassRole? = nil) {
         self.shape = shape
@@ -184,14 +194,36 @@ public struct PublicSurface: View, Equatable {
     var outset: CGFloat { (shadows.map(\.reach).max() ?? 0).rounded(.up) }
 
     public var body: some View {
+        drawing
+            .padding(-outset)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var drawing: some View {
+        #if os(iOS)
+        GeometryReader { box in
+            let scale = environment.displayScale
+            if let image = PublicSurfaceRasterCache.shared.image(for: self, size: box.size, scale: scale,
+                                                                environment: environment) {
+                Image(decorative: image, scale: scale)
+                    .resizable()
+                    .frame(width: box.size.width, height: box.size.height)
+            } else {
+                canvas
+            }
+        }
+        #else
+        canvas
+        #endif
+    }
+
+    var canvas: Canvas<EmptyView> {
         let outset = outset, shape = shape, paints = paints, shadows = shadows
-        Canvas { context, size in
+        return Canvas { context, size in
             let rect = CGRect(origin: .zero, size: size).insetBy(dx: outset, dy: outset)
             PublicDraw.surface(&context, in: rect, shape: shape, paints: paints, shadows: shadows)
         }
-        .padding(-outset)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 
     /// The same surface with another background layer over its own.

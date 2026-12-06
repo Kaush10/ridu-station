@@ -1,68 +1,72 @@
 #if os(iOS)
-import CoreImage
 import StationDesignKit
 import SwiftUI
 import UIKit
 
-@MainActor
-final class SidebarPageCapture {
-    weak var anchor: UIView?
-    private let context = CIContext()
+struct SidebarPageMotion: ViewModifier {
+    @Environment(\.displayScale) private var displayScale
+    @State private var shadow: UIImage?
 
-    func blurredPage() -> UIImage? {
-        guard let window = anchor?.window, !window.bounds.isEmpty else { return nil }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = true
-        let bitmap = UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
-        }
-        guard let source = CIImage(image: bitmap) else { return nil }
-        let blurred = source.clampedToExtent().applyingGaussianBlur(sigma: 7).cropped(to: source.extent)
-        return context.createCGImage(blurred, from: source.extent).map(UIImage.init(cgImage:))
-    }
-}
-
-struct SidebarCaptureAnchor: UIViewRepresentable {
-    let capture: SidebarPageCapture
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.isUserInteractionEnabled = false
-        capture.anchor = view
-        return view
-    }
-
-    func updateUIView(_ view: UIView, context: Context) {}
-}
-
-struct SidebarPageEffects: View, Animatable {
-    var progress: CGFloat
-    let page: UIImage?
+    let motion: SidebarMotionModel
+    let width: CGFloat
+    let height: CGFloat
     let radius: CGFloat
-    let showBlur: Bool
-    let reduceMotion: Bool
-    let displayScale: CGFloat
+    let top: CGFloat
+    let bottom: CGFloat
+    let presentsSidebar: Bool
 
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
+    func body(content: Content) -> some View {
+        let progress = motion.progress(for: width)
+        content
+            .overlay(alignment: .topLeading) {
+                PublicColor.black.opacity(0.32 * progress)
+                    .overlay {
+                        SidebarLeadingEdge(radius: radius, inset: 0.5 / displayScale)
+                            .stroke(PublicColor.white.opacity(0.09), lineWidth: 1 / displayScale)
+                            .opacity(progress)
+                    }
+                    .frame(height: height)
+                    .offset(y: -top)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+            .clipShape(SidebarPageClip(radius: radius, top: top, bottom: bottom, enabled: presentsSidebar))
+            .background(alignment: .topLeading) {
+                if let shadow {
+                    Image(uiImage: shadow)
+                        .offset(x: -SidebarPageShadow.margin, y: -top)
+                        .opacity(progress)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                }
+            }
+            .offset(x: motion.position(for: width))
+            .task(id: ScreenEdge(height: height, radius: radius)) {
+                shadow = StationPerf.withInterval("StationShell.edgeShadow") {
+                    SidebarPageShadow.render(height: height, radius: radius)
+                }
+            }
     }
 
-    var body: some View {
-        ZStack {
-            if let page {
-                Image(uiImage: page)
-                    .resizable()
-                    .opacity(reduceMotion ? (showBlur ? 1 : 0) : SidebarMotion.blurOpacity(at: progress))
-            }
-            PublicColor.black.opacity(0.32 * min(1, max(0, progress)))
-            SidebarLeadingEdge(radius: radius, inset: 0.5 / displayScale)
-                .stroke(PublicColor.white.opacity(0.09), lineWidth: 1 / displayScale)
-                .opacity(min(1, max(0, progress)))
-        }
-        .accessibilityHidden(true)
-        .allowsHitTesting(false)
+    private struct ScreenEdge: Equatable {
+        let height: CGFloat
+        let radius: CGFloat
+    }
+}
+
+nonisolated struct SidebarPageClip: Shape {
+    let radius: CGFloat
+    let top: CGFloat
+    let bottom: CGFloat
+    let enabled: Bool
+
+    func path(in rect: CGRect) -> Path {
+        // Keep the page's navigation and scroll state mounted across presentation.
+        guard enabled else { return Path(.infinite) }
+        let bounds = CGRect(x: rect.minX, y: rect.minY - top, width: rect.width,
+                            height: rect.height + top + bottom)
+        return UnevenRoundedRectangle(topLeadingRadius: radius, bottomLeadingRadius: radius, style: .circular)
+            .path(in: bounds)
     }
 }
 

@@ -164,3 +164,100 @@ public struct PublicWell<Content: View>: View {
             .publicSurface(.well(radius: radius))
     }
 }
+
+@MainActor
+final class PublicSurfaceRasterCache {
+    static let shared = PublicSurfaceRasterCache()
+
+    private let images = NSCache<KeyBox, CGImage>()
+    private let countLimit: Int
+    private let byteLimit = 24 * 1_024 * 1_024
+    private let imageLimit = 4 * 1_024 * 1_024
+    private var usages: [Key: Usage] = [:]
+    private var totalBytes = 0
+    private var clock: UInt64 = 0
+
+    init(countLimit: Int = 96) {
+        self.countLimit = countLimit
+        images.countLimit = countLimit
+        images.totalCostLimit = byteLimit
+    }
+
+    func image(for surface: PublicSurface, size: CGSize, scale: CGFloat,
+               environment: EnvironmentValues) -> CGImage? {
+        guard size.width > 0, size.height > 0, scale > 0,
+              ceil(size.width * scale) * ceil(size.height * scale) * 4 <= CGFloat(imageLimit) else { return nil }
+
+        let paints = surface.paints.map { paint -> PublicPaint in
+            switch paint {
+            case .solid(let color):
+                PublicPaint.solid(Color(color.resolve(in: environment)))
+            case .linear(let angle, let stops):
+                .linear(angle: angle, stops: stops.map {
+                    .init(color: Color($0.color.resolve(in: environment)), location: $0.location)
+                })
+            case .stripes(let angle, let color, let from, let to, let period):
+                .stripes(angle: angle, color: Color(color.resolve(in: environment)), from: from, to: to, period: period)
+            }
+        }
+        let shadows = surface.shadows.map { shadow in
+            var resolved = shadow
+            resolved.color = Color(shadow.color.resolve(in: environment))
+            return resolved
+        }
+        let key = Key(size: size, scale: scale, shape: surface.shape, paints: paints, shadows: shadows)
+        let box = KeyBox(key)
+        clock += 1
+        if let image = images.object(forKey: box) {
+            usages[key]?.lastUse = clock
+            return image
+        }
+
+        let image = StationPerf.withInterval("PublicSurface.rasterize") {
+            let resolved = PublicSurface(shape: key.shape, paints: key.paints, shadows: key.shadows)
+            let renderer = ImageRenderer(content: resolved.canvas.frame(width: size.width, height: size.height))
+            renderer.scale = scale
+            return renderer.cgImage
+        }
+        guard let image else { return nil }
+        let bytes = image.bytesPerRow * image.height
+        guard bytes <= imageLimit else { return image }
+
+        if let evicted = usages.removeValue(forKey: key) { totalBytes -= evicted.bytes }
+        while usages.count >= countLimit || totalBytes + bytes > byteLimit {
+            guard let oldest = usages.min(by: { $0.value.lastUse < $1.value.lastUse }) else { break }
+            usages.removeValue(forKey: oldest.key)
+            totalBytes -= oldest.value.bytes
+            images.removeObject(forKey: KeyBox(oldest.key))
+        }
+        usages[key] = Usage(bytes: bytes, lastUse: clock)
+        totalBytes += bytes
+        images.setObject(image, forKey: box, cost: bytes)
+        return image
+    }
+
+    private nonisolated struct Key: Hashable {
+        let size: CGSize
+        let scale: CGFloat
+        let shape: PublicShape
+        let paints: [PublicPaint]
+        let shadows: [PublicShadow]
+    }
+
+    private struct Usage {
+        let bytes: Int
+        var lastUse: UInt64
+    }
+
+    private nonisolated final class KeyBox: NSObject {
+        let key: Key
+
+        init(_ key: Key) { self.key = key }
+
+        override var hash: Int { key.hashValue }
+
+        override func isEqual(_ object: Any?) -> Bool {
+            (object as? KeyBox)?.key == key
+        }
+    }
+}
