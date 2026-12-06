@@ -51,8 +51,16 @@ struct AgentsBoardTests {
         let agent = try #require(AgentsBoard(inputs).agent(id))
         let build = try #require(BuildBoard(inputs, agent: id))
 
-        #expect(AgentsTile(agent: agent).portrait.art?.absoluteString == "https://enka.network/ui/zzz/IconRoleCircle13.png")
+        let portrait = AgentsTile(agent: agent).portrait
+        #expect(portrait.art?.absoluteString == "https://art.fixture.invalid/role_square_avatar_1091.png")
+        #expect(portrait.focus == .center)
+        #expect(portrait.depth == .tile)
         #expect(build.agent.art?.absoluteString == "https://enka.network/ui/zzz/IconRole13.png")
+
+        let fallbackAgent = try #require(AgentsBoard(inputs).agent(AgentID(rawValue: 1261)))
+        let fallback = AgentsTile(agent: fallbackAgent).portrait
+        #expect(fallback.art?.absoluteString == "https://enka.network/ui/zzz/IconRole24.png")
+        #expect(fallback.focus == .top)
 
         inputs.remoteArt = false
         let offlineAgent = try #require(AgentsBoard(inputs).agent(id))

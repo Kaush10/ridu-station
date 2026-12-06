@@ -187,7 +187,7 @@ struct EventRewards: View {
                             }
                             .padding(.horizontal, 12)
                             .frame(height: 28)
-                            .publicSurface(.drawerPill())
+                            .stationInteractiveGlass(in: Capsule())
                         }
                         .buttonStyle(.plain)
                         .sensoryFeedback(PublicHaptics.success, trigger: claimControl.claimed) { _, now in now }

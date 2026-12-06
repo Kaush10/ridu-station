@@ -72,7 +72,7 @@ public struct CRTArt: View {
     }
 }
 
-public struct PublicRemoteImage: View {
+public struct PublicRemoteImage<Placeholder: View>: View {
     private struct LoadKey: Equatable {
         let url: URL?
         let pixelSize: Int
@@ -81,14 +81,17 @@ public struct PublicRemoteImage: View {
     let url: URL?
     let focus: UnitPoint
     let fit: Bool
+    private let placeholder: Placeholder
     @Environment(\.displayScale) private var displayScale
     @State private var pixelSize = 0
     @State private var loaded: (url: URL, image: CGImage)?
 
-    public init(_ url: URL?, focus: UnitPoint = .center, fit: Bool = false) {
+    public init(_ url: URL?, focus: UnitPoint = .center, fit: Bool = false,
+                @ViewBuilder placeholder: () -> Placeholder) {
         self.url = url
         self.focus = focus
         self.fit = fit
+        self.placeholder = placeholder()
     }
 
     public var body: some View {
@@ -115,6 +118,10 @@ public struct PublicRemoteImage: View {
                     }
                 }
                 .transition(PublicReveal())
+            } else {
+                placeholder
+                    .frame(width: box.size.width, height: box.size.height)
+                    .transition(.identity)
             }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
@@ -143,6 +150,12 @@ public struct PublicRemoteImage: View {
         }
         .clipped()
         .accessibilityHidden(true)
+    }
+}
+
+public extension PublicRemoteImage where Placeholder == EmptyView {
+    init(_ url: URL?, focus: UnitPoint = .center, fit: Bool = false) {
+        self.init(url, focus: focus, fit: fit) { EmptyView() }
     }
 }
 

@@ -135,34 +135,6 @@ struct EndgameStars: View {
     static let perBoss = 3
 }
 
-struct EndgameChromaticStamp: View {
-    let text: String
-    let size: CGFloat
-    var split: CGFloat = 2
-    var tracking: CGFloat = 0.02
-
-    var body: some View {
-        let style = PublicTextStyle(size, .black, tracking: tracking, italic: true, color: PublicColor.white, maxScale: 1.05)
-        ZStack {
-            if split > 0 {
-                Text(text)
-                    .publicText(style, color: PublicColor.titleGlitchMagenta)
-                    .offset(x: split)
-                    .accessibilityHidden(true)
-                Text(text)
-                    .publicText(style, color: PublicColor.titleGlitchCyan)
-                    .offset(x: -split)
-                    .accessibilityHidden(true)
-            }
-            Text(text)
-                .publicText(style)
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
 struct EndgameDotMatrixClock: View {
     let digits: String
     let caption: String

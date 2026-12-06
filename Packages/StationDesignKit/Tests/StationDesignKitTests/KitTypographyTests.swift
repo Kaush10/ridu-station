@@ -26,7 +26,7 @@ struct KitTypographyTests {
 
     @Test func textAsksTheInjectedTypography() {
         #expect(render(Text("Notorious Hunt").publicText(PublicType.rowTitle)) == [.text(15, .semibold)])
-        #expect(render(Text("Station").publicText(PublicType.displayName)) == [.text(40, .black, italic: true)])
+        #expect(render(Text("Station").publicText(PublicType.displayName)) == [.text(40, .black)])
     }
 
     @Test func figuresAskForTheirDigitsAndUnit() {

@@ -143,18 +143,24 @@ public struct StationShellRow: View {
 public struct StationShellAccountHeader: View {
     private let fallbackTitle: String
     private let inputsOverride: PublicInputs?
+    private let openSettings: (() -> Void)?
     private let openAccount: () -> Void
     @Environment(PublicStation.self) private var station: PublicStation?
+    @State private var showsSettings = false
 
-    public init(fallbackTitle: String = "Ridu Station", openAccount: @escaping () -> Void) {
+    public init(fallbackTitle: String = "Ridu Station", openSettings: (() -> Void)? = nil,
+                openAccount: @escaping () -> Void) {
         self.fallbackTitle = fallbackTitle
         self.inputsOverride = nil
+        self.openSettings = openSettings
         self.openAccount = openAccount
     }
 
-    init(fallbackTitle: String = "Ridu Station", inputs: PublicInputs, openAccount: @escaping () -> Void) {
+    init(fallbackTitle: String = "Ridu Station", inputs: PublicInputs, openSettings: (() -> Void)? = nil,
+         openAccount: @escaping () -> Void) {
         self.fallbackTitle = fallbackTitle
         self.inputsOverride = inputs
+        self.openSettings = openSettings
         self.openAccount = openAccount
     }
 
@@ -162,43 +168,70 @@ public struct StationShellAccountHeader: View {
         inputsOverride ?? station?.inputs ?? PublicInputs(now: Date())
     }
 
+    var avatarURL: URL? {
+        inputs.account.isLinked && inputs.remoteArt ? inputs.stats?.avatarURL : nil
+    }
+
     public var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "person.crop.circle.fill")
-                .fixedPublicFont(.symbol(26))
-                .foregroundStyle(PublicColor.figureDim)
-                .frame(width: 44, height: 44)
-                .background(PublicColor.recess, in: Circle())
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 0) {
-                Text(inputs.account.role?.nickname ?? fallbackTitle)
-                    .fixedPublicFont(.text(26, .bold))
-                    .foregroundStyle(PublicColor.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                if let role = inputs.account.role {
-                    Text("Inter-Knot \(role.level) · \(role.region.sidebarName)")
-                        .fixedPublicFont(.text(13))
-                        .foregroundStyle(PublicColor.muted)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: openAccount) {
+                HStack(spacing: 12) {
+                    avatar
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(inputs.account.role?.nickname ?? fallbackTitle)
+                            .fixedPublicFont(.text(26, .bold))
+                            .foregroundStyle(PublicColor.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        if let role = inputs.account.role {
+                            Text("Inter-Knot \(role.level) · \(role.region.sidebarName)")
+                                .fixedPublicFont(.text(13))
+                                .foregroundStyle(PublicColor.muted)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens Account")
+
+            Button {
+                if let openSettings {
+                    openSettings()
+                } else {
+                    showsSettings = true
+                }
+            } label: {
                 Image(systemName: "gearshape")
                     .fixedPublicFont(.symbol(18, .medium))
                     .foregroundStyle(PublicColor.text)
                     .frame(width: 34, height: 34)
-                    .background(PublicColor.bezel, in: Circle())
+                    .stationInteractiveGlass(in: Circle())
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Account")
+            .accessibilityLabel("Settings")
         }
         .frame(minHeight: 48)
+        .sheet(isPresented: $showsSettings) {
+            SidebarSettingsSheet()
+        }
+    }
+
+    private var avatar: some View {
+        PublicRemoteImage(avatarURL) {
+            Image(systemName: "person.crop.circle.fill")
+                .fixedPublicFont(.symbol(26))
+                .foregroundStyle(PublicColor.figureDim)
+        }
+        .frame(width: 44, height: 44)
+        .clipShape(Circle())
+        .background(PublicColor.recess, in: Circle())
     }
 }
 

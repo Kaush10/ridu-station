@@ -35,7 +35,6 @@ struct EndgameAfterglowSheet: View {
     @State private var pulsingStarIndex: Int?
     @State private var stampVisible = false
     @State private var stampScale: CGFloat = 1.25
-    @State private var stampSplit: CGFloat = 6
     @State private var showsNextPeek = false
     @State private var beatTask: Task<Void, Never>?
     @State private var acknowledgedBeats: Set<String> = []
@@ -130,7 +129,7 @@ struct EndgameAfterglowSheet: View {
                         .fixedPublicFont(.symbol(16, .medium))
                         .foregroundStyle(PublicColor.text)
                         .frame(width: PublicMetric.tap, height: PublicMetric.tap)
-                        .publicSurface(.glass(shape: .capsule))
+                        .stationInteractiveGlass(in: Circle())
                 }
                 .buttonStyle(EndgamePressStyle())
                 .accessibilityLabel("Share trophy card")
@@ -173,8 +172,8 @@ struct EndgameAfterglowSheet: View {
                             .publicText(EndgameStyle.ceremonyBossSub)
                             .shadow(color: PublicColor.black.opacity(0.8), radius: 2, y: 1)
                         if beat.isNewBest {
-                            EndgameChromaticStamp(text: "NEW BEST", size: 40,
-                                                  split: reduceMotion ? 2 : stampSplit)
+                            Text("NEW BEST")
+                                .publicText(EndgameStyle.ceremonyBestTitle)
                                 .scaleEffect(reduceMotion ? 1 : stampScale, anchor: .leading)
                                 .opacity(stampVisible ? 1 : 0)
                         } else {
@@ -328,7 +327,7 @@ struct EndgameAfterglowSheet: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .center, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        EndgameChromaticStamp(text: "9 OF 9", size: 28, split: 2)
+                        PublicFigure("9 OF 9", style: EndgameStyle.ceremonyCompletion)
                             .scaleEffect(reduceMotion ? 1 : nineScale, anchor: .leading)
                             .opacity(nineStamped ? 1 : 0)
                         PublicFigure(EndgameFormat.number(displayCycleScore), style: EndgameStyle.ceremonyCycleScore)
@@ -409,7 +408,7 @@ struct EndgameAfterglowSheet: View {
                                        startPoint: .top, endPoint: .bottom)
                             .frame(height: 34)
                             .frame(maxHeight: .infinity, alignment: .bottom)
-                        EndgameChromaticStamp(text: "\(current.stars)/\(AssaultCycle.maxStars)", size: 15, split: 1)
+                        PublicFigure("\(current.stars)/\(AssaultCycle.maxStars)", style: EndgameStyle.ceremonyTrophyMark)
                             .padding(EdgeInsets(top: 0, leading: 8, bottom: 6, trailing: 8))
                     }
                     .frame(width: 80, height: 98)
@@ -484,7 +483,6 @@ struct EndgameAfterglowSheet: View {
                 litStars = first.newStars
                 stampVisible = true
                 stampScale = 1.0
-                stampSplit = 2
                 showsNextPeek = plan.beats.count > 1
             } else {
                 applyDebugStage(.stage3)
@@ -520,7 +518,6 @@ struct EndgameAfterglowSheet: View {
         pulsingStarIndex = nil
         stampVisible = false
         stampScale = reduceMotion ? 1.0 : 1.25
-        stampSplit = reduceMotion ? 2 : 6
         showsNextPeek = false
         liftPulse += 1
 
@@ -564,7 +561,6 @@ struct EndgameAfterglowSheet: View {
             withAnimation(reduceMotion ? PublicMotion.afterglowReducedFade : PublicMotion.afterglowStamp) {
                 stampVisible = true
                 stampScale = 1.0
-                stampSplit = 2
             }
             if beat.isNewBest {
                 successPulse += 1
@@ -599,7 +595,6 @@ struct EndgameAfterglowSheet: View {
                 pulsingStarIndex = nil
                 stampVisible = true
                 stampScale = 1.0
-                stampSplit = 2
                 showsNextPeek = plan.beats.indices.contains(index + 1)
                 beatPhase = .readyToAdvance
             }

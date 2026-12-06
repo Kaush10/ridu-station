@@ -162,7 +162,6 @@ struct KitInstrumentTests {
 
         #expect(PublicSurface.litKey().resolved(for: .glass) == PublicSurface.litKey())
         #expect(PublicSurface.instrumentWell().resolved(for: .glass) == PublicSurface.instrumentWell())
-        #expect(PublicSurface.heroActionPill.resolved(for: .glass) == PublicSurface.heroActionPill)
 
         #expect(PublicText.resolvedInk(PublicColor.detail, on: .solid) == PublicColor.detail)
         #expect(PublicText.resolvedInk(PublicColor.detail, on: .glass) == PublicColor.glassDetail)

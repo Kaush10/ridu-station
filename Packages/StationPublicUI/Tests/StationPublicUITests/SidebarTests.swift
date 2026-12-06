@@ -1,15 +1,60 @@
 import CoreGraphics
 import Foundation
 import StationCore
+import StationDesignKit
 import SwiftUI
+import Synchronization
 import Testing
 #if os(iOS)
 import UIKit
 #endif
 @testable import StationPublicUI
 
+nonisolated private final class SidebarAvatarTypography: StationTypography {
+    private let requestedAvatarSymbol = Mutex(false)
+
+    var drewAvatarSymbol: Bool { requestedAvatarSymbol.withLock { $0 } }
+
+    func font(_ spec: StationFontSpec) -> Font {
+        if spec == .symbol(26) {
+            requestedAvatarSymbol.withLock { $0 = true }
+        }
+        return SystemTypography().font(spec)
+    }
+}
+
 @MainActor
 struct SidebarTests {
+    @Test func accountHeaderUsesTheLinkedProfilesHoYoLABAvatar() async throws {
+        var inputs = try await openScene(.today).inputs
+        let role = try #require(inputs.account.role)
+        inputs.remoteArt = true
+        let avatar = try #require(StationShellAccountHeader(inputs: inputs, openAccount: {}).avatarURL)
+        #expect(avatar.absoluteString == "https://enka.network/ui/zzz/IconRoleCircle13.png")
+
+        inputs.account = .uidOnly(role)
+        #expect(StationShellAccountHeader(inputs: inputs, openAccount: {}).avatarURL == nil)
+
+        inputs.account = .none
+        #expect(StationShellAccountHeader(inputs: inputs, openAccount: {}).avatarURL == nil)
+    }
+
+    @Test(arguments: [nil, URL(string: "https://uncached-avatar.invalid/profile.png")] as [URL?])
+    func accountHeaderDrawsFallbackWithoutLoadedAvatar(avatar: URL?) {
+        let now = Date(timeIntervalSince1970: 0)
+        var inputs = PublicInputs(now: now, account: .hoyolab(fixtureRole, fixtureAccount))
+        let stats = HoYoLABAccountStats(activeDays: 1, agentsOwned: 1, bangboosOwned: 0, achievements: 0,
+                                        shiyuFrontiers: 0, reputation: "", avatarURL: avatar)
+        inputs.archive.roster.recordStats(stats, for: fixtureRole.uid, readAt: now)
+
+        let typography = SidebarAvatarTypography()
+        let header = StationShellAccountHeader(inputs: inputs, openAccount: {})
+        ImageRenderer(content: header.environment(\.stationTypography, typography).frame(width: 290))
+            .render { _, _ in }
+
+        #expect(typography.drewAvatarSymbol)
+    }
+
     @Test func sidebarIncludesAllSixRootsInLockedOrderWithNoFactOnCodex() {
         let roots = PublicRoot.allCases
         #expect(roots.count == 6)

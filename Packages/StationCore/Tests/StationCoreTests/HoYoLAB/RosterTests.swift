@@ -35,4 +35,19 @@ struct RosterTests {
         #expect(stats == HoYoLABAccountStats(activeDays: 540, agentsOwned: 36, bangboosOwned: 24, achievements: 812,
                                              shiyuFrontiers: 7, reputation: "Lv. 60"))
     }
+
+    @Test func preservesTheIndexAvatarAcrossArchiveEncoding() async throws {
+        let avatar = "https://art.fixture.invalid/profile.png"
+        let server = StubServer { _ in
+            let fixture = try! Fixture.data("HoYoLAB/index.json")
+            let response = String(decoding: fixture, as: UTF8.self)
+                .replacingOccurrences(of: #""cur_head_icon_url":"""#, with: #""cur_head_icon_url":"\#(avatar)""#)
+            return .json(response)
+        }
+        let stats = try await HoYoLABFixtures.client(server).accountStats(for: HoYoLABFixtures.america)
+        let encoded = try JSONEncoder().encode(stats)
+        let archived = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        #expect(archived["avatarURL"] as? String == avatar)
+        #expect(try JSONDecoder().decode(HoYoLABAccountStats.self, from: encoded) == stats)
+    }
 }

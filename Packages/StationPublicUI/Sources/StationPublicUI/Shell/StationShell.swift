@@ -347,6 +347,7 @@ public extension StationShell {
         selection: Binding<Destination>,
         sections: [StationShellSection<Destination>],
         fallbackTitle: String = "Ridu Station",
+        onOpenSettings: (() -> Void)? = nil,
         onOpenAccount: @escaping (Destination) -> Void,
         @ViewBuilder footer: @escaping () -> ExtraFooter
     ) where Page == StationShellNavigationPage<Destination>,
@@ -361,9 +362,9 @@ public extension StationShell {
             closeIdentifier: "sidebar.close",
             onPresentingChange: nil,
             page: { _ in StationShellNavigationPage(selection: selection.wrappedValue) },
-            header: { shell in
-                StationShellAccountHeader(fallbackTitle: fallbackTitle) {
-                    shell.closeAndPerform { onOpenAccount(selection.wrappedValue) }
+            header: { _ in
+                StationShellAccountHeader(fallbackTitle: fallbackTitle, openSettings: onOpenSettings) {
+                    onOpenAccount(selection.wrappedValue)
                 }
             },
             rows: { _ in
@@ -379,6 +380,7 @@ public extension StationShell {
         selection: Binding<Destination>,
         destinations: [Destination],
         fallbackTitle: String = "Ridu Station",
+        onOpenSettings: (() -> Void)? = nil,
         onOpenAccount: @escaping (Destination) -> Void,
         @ViewBuilder footer: @escaping () -> ExtraFooter
     ) where Page == StationShellNavigationPage<Destination>,
@@ -389,6 +391,7 @@ public extension StationShell {
             selection: selection,
             sections: [StationShellSection(id: "default", destinations: destinations)],
             fallbackTitle: fallbackTitle,
+            onOpenSettings: onOpenSettings,
             onOpenAccount: onOpenAccount,
             footer: footer
         )
@@ -398,6 +401,7 @@ public extension StationShell {
         selection: Binding<Destination>,
         sections: [StationShellSection<Destination>],
         fallbackTitle: String = "Ridu Station",
+        onOpenSettings: (() -> Void)? = nil,
         onOpenAccount: @escaping (Destination) -> Void
     ) where Page == StationShellNavigationPage<Destination>,
             Header == StationShellAccountHeader,
@@ -407,6 +411,7 @@ public extension StationShell {
             selection: selection,
             sections: sections,
             fallbackTitle: fallbackTitle,
+            onOpenSettings: onOpenSettings,
             onOpenAccount: onOpenAccount,
             footer: { EmptyView() }
         )
@@ -416,6 +421,7 @@ public extension StationShell {
         selection: Binding<Destination>,
         destinations: [Destination],
         fallbackTitle: String = "Ridu Station",
+        onOpenSettings: (() -> Void)? = nil,
         onOpenAccount: @escaping (Destination) -> Void
     ) where Page == StationShellNavigationPage<Destination>,
             Header == StationShellAccountHeader,
@@ -425,6 +431,7 @@ public extension StationShell {
             selection: selection,
             destinations: destinations,
             fallbackTitle: fallbackTitle,
+            onOpenSettings: onOpenSettings,
             onOpenAccount: onOpenAccount,
             footer: { EmptyView() }
         )

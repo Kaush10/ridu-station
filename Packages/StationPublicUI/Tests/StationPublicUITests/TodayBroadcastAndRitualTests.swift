@@ -5,6 +5,20 @@ import Testing
 @testable import StationPublicUI
 
 struct TodayBroadcastDeckTests {
+    @Test func versionChannelUsesTheActiveFeedCover() throws {
+        let feed = PublicEventsFeedClient.bundled
+        var inputs = PublicInputs(now: america(12, 4, 9, 0),
+                                  events: CatalogFeed(content: feed, origin: .bundled(fallbackFrom: nil)))
+        let cover = try #require(feed.versionCover)
+        let channels = TodayBroadcastChannel.channels(in: inputs, activeNow: TodayBoard(inputs).activeNow)
+        #expect(channels.first?.id == .version)
+        #expect(channels.first?.artwork == [cover])
+
+        inputs.remoteArt = false
+        let offlineChannels = TodayBroadcastChannel.channels(in: inputs, activeNow: TodayBoard(inputs).activeNow)
+        #expect(offlineChannels.first?.artwork == [])
+    }
+
     @Test func fullDeckUsesTheVersionTheFeaturedEventAndBothLimitedPortraits() async throws {
         var inputs = try await openScene(.today).inputs
         inputs.remoteArt = true

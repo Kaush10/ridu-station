@@ -6,7 +6,8 @@ extension HoYoLABPublicClient {
             HoYoLABAgentSummary(id: AgentID(agent.id), name: agent.name, level: agent.level, mindscape: agent.rank,
                                 rarity: Rarity(rawValue: agent.rarity),
                                 attribute: HoYoLABGameCodes.attributes[agent.elementType],
-                                specialty: HoYoLABGameCodes.specialties[agent.avatarProfession])
+                                specialty: HoYoLABGameCodes.specialties[agent.avatarProfession],
+                                portraitURL: agent.roleSquareURL.flatMap(CompanionURL.https))
         }
     }
 
@@ -18,10 +19,11 @@ extension HoYoLABPublicClient {
     }
 
     public func accountStats(for role: GameRole) async throws(HoYoLABError) -> HoYoLABAccountStats {
-        let stats = try await transport.read(.index, role: role).payload(WireIndex.self).stats
+        let index = try await transport.read(.index, role: role).payload(WireIndex.self)
+        let stats = index.stats
         return HoYoLABAccountStats(activeDays: stats.activeDays, agentsOwned: stats.avatarNum, bangboosOwned: stats.buddyNum,
                                    achievements: stats.achievementCount, shiyuFrontiers: stats.curPeriodZoneLayerCount,
-                                   reputation: stats.worldLevelName)
+                                   reputation: stats.worldLevelName, avatarURL: index.curHeadIconURL.flatMap(CompanionURL.https))
     }
 }
 
@@ -31,6 +33,7 @@ private struct WireAgents: Decodable {
         private enum CodingKeys: String, CodingKey {
             case id, level, elementType, avatarProfession, rarity, rank
             case name = "nameMi18N"
+            case roleSquareURL = "roleSquareUrl"
         }
 
         let id: Int
@@ -40,6 +43,7 @@ private struct WireAgents: Decodable {
         let avatarProfession: Int
         let rarity: String
         let rank: Int
+        let roleSquareURL: String?
     }
 
     let avatarList: [Agent]
@@ -58,6 +62,11 @@ private struct WireBangboos: Decodable {
 }
 
 private struct WireIndex: Decodable {
+    private enum CodingKeys: String, CodingKey {
+        case stats
+        case curHeadIconURL = "curHeadIconUrl"
+    }
+
     struct Stats: Decodable {
         let activeDays: Int
         let avatarNum: Int
@@ -68,4 +77,5 @@ private struct WireIndex: Decodable {
     }
 
     let stats: Stats
+    let curHeadIconURL: String?
 }

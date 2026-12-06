@@ -8,9 +8,10 @@ public struct HoYoLABAgentSummary: Hashable, Codable, Sendable {
     public let rarity: Rarity?
     public let attribute: Attribute?
     public let specialty: Specialty?
+    public let portraitURL: URL?
 
     public init(id: AgentID, name: String, level: Int, mindscape: Int, rarity: Rarity?, attribute: Attribute?,
-                specialty: Specialty?) {
+                specialty: Specialty?, portraitURL: URL? = nil) {
         self.id = id
         self.name = name
         self.level = level
@@ -18,6 +19,7 @@ public struct HoYoLABAgentSummary: Hashable, Codable, Sendable {
         self.rarity = rarity
         self.attribute = attribute
         self.specialty = specialty
+        self.portraitURL = portraitURL
     }
 }
 
@@ -44,15 +46,17 @@ public struct HoYoLABAccountStats: Hashable, Codable, Sendable {
     public let achievements: Int
     public let shiyuFrontiers: Int
     public let reputation: String
+    public let avatarURL: URL?
 
     public init(activeDays: Int, agentsOwned: Int, bangboosOwned: Int, achievements: Int, shiyuFrontiers: Int,
-                reputation: String) {
+                reputation: String, avatarURL: URL? = nil) {
         self.activeDays = activeDays
         self.agentsOwned = agentsOwned
         self.bangboosOwned = bangboosOwned
         self.achievements = achievements
         self.shiyuFrontiers = shiyuFrontiers
         self.reputation = reputation
+        self.avatarURL = avatarURL
     }
 }
 

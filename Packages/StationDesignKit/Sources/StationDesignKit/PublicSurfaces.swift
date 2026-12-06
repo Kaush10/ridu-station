@@ -82,9 +82,6 @@ public extension PublicSurface {
                       shadows: [.inset(0, 0, 0, 1, 0xFFFFFF17)])
     }
 
-    static let heroActionPill = PublicSurface(shape: .capsule, paints: [.solid(Color(rgba: 0x14151873))],
-                                              shadows: [.inset(0, 1, 0, 0, 0xFFFFFF2E), .inset(0, 0, 0, 1, 0xFFFFFF24)])
-
     static let sheetGround = PublicPaint.vertical([(0x2E3034FF, 0), (0x232528FF, 0.5), (0x1A1B1EFF, 1)])
 
     func resolved(for sheetSurface: StationSheetSurface) -> PublicSurface {

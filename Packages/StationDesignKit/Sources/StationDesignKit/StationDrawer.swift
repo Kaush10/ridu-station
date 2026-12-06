@@ -306,23 +306,36 @@ public struct StationHeroAction<Content: View>: View {
     }
 
     public var body: some View {
-        HStack(spacing: 0) {
+        let actions = HStack(spacing: 4) {
             content
         }
         .frame(height: 34)
         .padding(.horizontal, 4)
-        .background { PublicSurface.heroActionPill.equatable() }
-        .clipShape(Capsule())
+        .stationInteractiveGlass(in: Capsule())
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer { actions }
+        } else {
+            actions
+        }
+        #else
+        actions
+        #endif
     }
 }
 
-public struct StationHeroActionDivider: View {
-    public init() {}
-
-    public var body: some View {
-        PublicColor.heroActionDivider
-            .frame(width: 1, height: 16)
-            .accessibilityHidden(true)
+public extension View {
+    @ViewBuilder
+    func stationInteractiveGlass(in shape: some Shape) -> some View {
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular.interactive(), in: shape)
+        } else {
+            background(.ultraThinMaterial, in: shape)
+        }
+        #else
+        background(.ultraThinMaterial, in: shape)
+        #endif
     }
 }
 

@@ -28,6 +28,49 @@ class CheckStyleTests(unittest.TestCase):
                 text=True,
             )
 
+    def test_broadcast_thumbnail_frame_sits_behind_the_artwork(self):
+        path = PUBLIC_UI + "Today/TodayBroadcastDeck.swift"
+        frame = "PublicSurface(shape: .rounded(10), paints: [], shadows: [.outer(0, 0, 0, 1, 0x000000FF)])"
+        result = self.run_check({path: f"artwork.overlay {{ if isSelected {{ {frame} }} }}"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("thumbnail frame: draw PublicSurface behind the artwork", result.stderr)
+        result = self.run_check({path: f"artwork.publicSurface({frame})"})
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_rejects_retired_chromatic_headings_and_mock_action_pills(self):
+        result = self.run_check({
+            PUBLIC_UI + "Today/TodayBroadcastDeck.swift": "title.shadow(color: PublicColor.titleGlitchCyan, radius: 0)",
+            DESIGN_KIT + "StationDrawer.swift": "row.background { PublicSurface.heroActionPill }",
+            PUBLIC_UI + "Events/EventDetailSheet.swift": "label.publicSurface(.drawerPill())",
+            PUBLIC_UI + "Shell/SidebarPanel.swift": "gear.background(PublicColor.bezel, in: Circle())",
+        })
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("retired chromatic heading", result.stderr)
+        self.assertEqual(result.stderr.count("mock glass action: use native interactive Liquid Glass"), 3)
+
+    def test_sidebar_account_presents_without_closing_the_sidebar(self):
+        path = PUBLIC_UI + "Shell/StationShell.swift"
+        result = self.run_check({path: "shell.closeAndPerform { onOpenAccount(selection.wrappedValue) }"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("sidebar Account: present directly from the Account button", result.stderr)
+        result = self.run_check({path: "StationShellAccountHeader { onOpenAccount(selection.wrappedValue) }"})
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_tektur_is_reserved_for_existing_crt_poster_titles(self):
+        path = PUBLIC_UI + "Today/TodayBroadcastDeck.swift"
+        result = self.run_check({
+            path: 'StationDisplayHeading("The Finality of the Day")',
+            PUBLIC_UI + "Agents/CompareSheet.swift": 'Text("Yixuan").publicText(PublicType.rowTitle)',
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_check({
+            path: 'StationDisplayHeading("The Finality of the Day")\nStationDisplayHeading("42")',
+            PUBLIC_UI + "Endgame/EndgameAfterglowSheet.swift": 'StationDisplayHeading("9 OF 9")',
+            PUBLIC_UI + "Agents/CompareSheet.swift": 'StationDisplayHeading("Yixuan")',
+        })
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.count("Tektur is reserved for CRT poster headings"), 3)
+
     def test_law_1_rejects_retired_sheet_wrappers_without_bypass(self):
         cases = [
             ("PublicSheet", 'PublicSheet("Title") { EmptyView() } // style: allow'),

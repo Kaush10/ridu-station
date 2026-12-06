@@ -53,7 +53,10 @@ struct CompareCard: View {
                 AgentsAttributeMark(attribute: agent.attribute, size: 14).padding(8)
             }
             VStack(alignment: .leading, spacing: 5) {
-                StationDisplayHeading(agent.name, size: compact ? 18 : 24)
+                Text(agent.name)
+                    .publicText(PublicTextStyle(compact ? 18 : 24, .bold, maxScale: 1.2))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 Text(CompareWords.detail(column)).stationDisplayStamp()
             }
             .padding(.horizontal, 6)
