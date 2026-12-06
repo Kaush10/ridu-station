@@ -15,7 +15,9 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
     static let lipRow: CGFloat = 28
     static let openLipGap: CGFloat = 2
     static let strip: CGFloat = 44
-    /// How deep the frost under the bar runs, and how far from its rest an instrument starts to clear.
+    /// How far an instrument rises off its rest before its frost is full.
+    static let gap: CGFloat = 28
+    /// How deep under the bar an instrument that has left its rest blurs and fades on its way up.
     static var band: CGFloat { HeadTune.live.band }
     static var threshold: CGFloat { HeadTune.live.threshold }
     static var flick: CGFloat { HeadTune.live.flick }
@@ -123,14 +125,6 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
     func window(_ depth: CGFloat) -> CGFloat { min(tallest, max(0, depth - Self.lipRow)) }
 
     func slide(_ depth: CGFloat) -> CGFloat { min(0, window(depth) - mediumShown) }
-
-    /// How frosted an instrument is while it slides under the bar: wholly until its last frost band of travel, clearing
-    /// to nothing as it lands on its rest.
-    func frost(_ depth: CGFloat) -> CGFloat {
-        let risen = -slide(depth), band = Self.band
-        guard risen >= 1, window(depth) > 0 else { return 0 }
-        return band > 0 ? min(1, risen / band) : 1
-    }
 
     /// UIKit's rubber band for an overshoot of `x`, limited to `stretchLimit`.
     static func rubber(_ x: CGFloat) -> CGFloat {

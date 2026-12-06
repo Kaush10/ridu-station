@@ -44,6 +44,8 @@ public extension View {
     /// While the drawer settles up into medium, what shows past medium holds at medium, so the spring's overshoot
     /// never starts the swap to the expanded instrument.
     var capped = false
+    /// Whether the expanded instrument is scrolled up under the bar.
+    var scrolled = false
     var landed = 0
     var crossed = 0
     var flashes = 0
@@ -218,6 +220,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             .highPriorityGesture(drag)
         }
         .frame(maxWidth: .infinity, alignment: .top)
+        .coordinateSpace(.named(PublicHeadFrost.space))
     }
 
     /// Both instruments in one layer below the bar. The swap adds their light instead of stacking them, so whatever
@@ -235,6 +238,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         return medium
             .padding(.bottom, PublicHeadGeometry.openLipGap)
             .frame(maxWidth: .infinity)
+            .modifier(PublicHeadFrost(model: model))
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.mediumHeight = $0 }
             .modifier(PublicHeadTrack(model: model, part: .medium))
@@ -251,12 +255,15 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                 .padding(.bottom, PublicHeadGeometry.openLipGap)
                 .frame(maxWidth: .infinity)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.expandedHeight = $0 }
+                .modifier(PublicHeadFrost(model: model, scrolls: true))
+        }
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 0.5 } action: { _, under in
+            model.scrolled = under
         }
         .scrollDisabled(fits)
         .scrollBounceBehavior(.basedOnSize)
         .scrollIndicators(.hidden)
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        .scrollEdgeEffectHidden(true, for: .bottom)
+        .scrollEdgeEffectHidden(true, for: .all)
         .scrollClipDisabled()
         .frame(height: geometry.expandedShown)
         .modifier(PublicHeadTrack(model: model, part: .expanded))
@@ -405,12 +412,11 @@ struct PublicHeadSlide: ViewModifier, Animatable {
     private func window(_ content: Content, at depth: CGFloat, emerging: Bool) -> some View {
         let tallest = geometry.tallest, open = geometry.window(depth), slide = geometry.slide(depth)
         let length = emerging ? geometry.mediumHeight : geometry.expandedHeight
-        let foot = min(HeadTune.live.footFeather, max(0, slide + length - open)), frost = geometry.frost(depth)
+        let foot = min(HeadTune.live.footFeather, max(0, slide + length - open))
         return content
-            .blur(radius: HeadTune.live.frostBlur * frost)
             .offset(y: slide)
             .frame(height: tallest, alignment: .top)
-            .mask(alignment: .top) { HeadWindowMask(open: open, foot: foot, frost: frost) }
+            .mask(alignment: .top) { HeadWindowMask(open: open, foot: foot) }
             .contentShape(HeadOpening(height: open))
     }
 }
@@ -423,22 +429,69 @@ nonisolated private struct HeadOpening: Shape {
     }
 }
 
-/// What of the instrument shows: fading into the bar by `frost` over the frost band, and fading over the last `foot`
-/// points while the foot is still uncovering more.
+/// What of the instrument shows: all of it down to the foot, fading over the last `foot` points while the foot is still
+/// uncovering more.
 private struct HeadWindowMask: View {
     let open: CGFloat
     let foot: CGFloat
-    let frost: CGFloat
 
     var body: some View {
-        let open = max(0, open), foot = min(max(0, foot), open), span = max(1, open)
-        let band = min(PublicHeadGeometry.band, open - foot)
-        LinearGradient(stops: [.init(color: PublicColor.black.opacity(1 - frost), location: 0),
-                               .init(color: PublicColor.black, location: band / span),
-                               .init(color: PublicColor.black, location: (open - foot) / span),
+        let open = max(0, open), foot = min(max(0, foot), open)
+        LinearGradient(stops: [.init(color: PublicColor.black, location: 0),
+                               .init(color: PublicColor.black, location: open > 0 ? (open - foot) / open : 0),
                                .init(color: PublicColor.black.opacity(foot > 0 ? 0 : 1), location: 1)],
                        startPoint: .top, endPoint: .bottom)
             .frame(height: open)
+    }
+}
+
+/// Frost under the bar for an instrument that is sliding or scrolled under it. Reads the model here, so a drag
+/// redraws only the instruments.
+struct PublicHeadFrost: ViewModifier {
+    /// The drawer's own coordinates, whose top is the bar's bottom.
+    nonisolated static let space = "PublicHead.drawer"
+    let model: PublicHeadModel
+    var scrolls = false
+
+    func body(content: Content) -> some View {
+        content.modifier(PublicHeadFrostPass(depth: model.shown, geometry: model.geometry,
+                                             scrolled: scrolls && model.scrolled))
+    }
+}
+
+/// The shader is in the tree only while the instrument is off its rest, because a layer effect can't draw UIKit-backed
+/// views even switched off: a settled drawer shows its instrument untouched.
+struct PublicHeadFrostPass: ViewModifier, Animatable {
+    private static let pass = ShaderLibrary.bundle(.module).publicHeadFrost
+    var depth: CGFloat
+    let geometry: PublicHeadGeometry
+    let scrolled: Bool
+
+    nonisolated var animatableData: CGFloat {
+        get { depth }
+        set { depth = newValue }
+    }
+
+    nonisolated static func strength(_ risen: CGFloat) -> CGFloat {
+        min(1, max(0, risen / PublicHeadGeometry.gap))
+    }
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if scrolled || geometry.slide(depth) < -0.5 { frosted(content) } else { content }
+    }
+
+    private func frosted(_ content: Content) -> some View {
+        let band = PublicHeadGeometry.band, radius = HeadTune.live.frostBlur, pass = Self.pass
+        let space = PublicHeadFrost.space
+        return content.visualEffect { content, proxy in
+            let edge = -proxy.frame(in: .named(space)).minY, strength = Self.strength(edge)
+            let reach = radius * strength
+            return content
+                .layerEffect(pass(.float(edge), .float(band), .float(radius), .float(strength), .float2(1, 0), .float(0)),
+                             maxSampleOffset: CGSize(width: reach.rounded(.up), height: 0), isEnabled: strength > 0)
+                .layerEffect(pass(.float(edge), .float(band), .float(radius), .float(strength), .float2(0, 1), .float(1)),
+                             maxSampleOffset: CGSize(width: 0, height: reach.rounded(.up)), isEnabled: strength > 0)
+        }
     }
 }
 
