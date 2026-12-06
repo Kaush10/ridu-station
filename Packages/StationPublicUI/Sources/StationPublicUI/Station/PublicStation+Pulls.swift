@@ -1,6 +1,11 @@
 import Foundation
 import StationCore
 
+nonisolated struct PullSyncReceipt: Hashable, Sendable {
+    let uid: GameUID
+    let count: Int
+}
+
 extension PublicStation {
     func updatePlanner(_ change: @escaping @Sendable (inout PullPlanner, Date) -> Void) async {
         let uid = inputs.uid
@@ -47,6 +52,46 @@ extension PublicStation {
         await updatePlanner { planner, _ in planner.horizon = day }
     }
 
+    func setForecastHorizon(_ day: GameDay, planID: UUID?) async {
+        await updatePlanner { planner, now in
+            if let planID {
+                planner.setHorizonOverride(day, for: planID, at: now)
+            } else {
+                planner.horizon = day
+            }
+        }
+    }
+
+    func setCashback(_ enabled: Bool) async {
+        await updatePlanner { planner, _ in planner.setCashback(enabled: enabled) }
+    }
+
+    func savePlan(id: UUID?, name: String, goals: [PullGoal], avatar: PlanAvatar) async {
+        await updatePlanner { planner, now in
+            if let id {
+                planner.renamePlan(id, to: name, at: now)
+                planner.setAvatar(avatar, for: id, at: now)
+            } else if !goals.isEmpty {
+                planner.createPlan(name: name, goals: goals, avatar: avatar, at: now)
+            }
+        }
+    }
+
+    func selectPlan(_ id: UUID) async {
+        await updatePlanner { planner, _ in planner.selectPlan(id) }
+    }
+
+    func archivePlan(_ id: UUID) async {
+        let catalog = inputs.catalog
+        await updatePlanner { planner, now in planner.archivePlan(id: id, at: now, catalog: catalog) }
+    }
+
+    func markPulled(goalID: UUID, pityAtPull: Int) async {
+        await updatePlanner { planner, now in
+            try? planner.markPulled(goalID: goalID, pityAtPull: pityAtPull, at: now)
+        }
+    }
+
     func addTarget(_ target: PullTarget) async {
         await updatePlanner { planner, _ in planner.add(target) }
     }
@@ -63,24 +108,31 @@ extension PublicStation {
         await updatePlanner { planner, now in try? planner.markPulled(target, pityAtPull: pityAtPull, at: now) }
     }
 
-    /// Reads a pasted Signal Search link. The link stays in this task alone: it is never stored or logged.
-    func importPulls(_ text: String) {
-        guard !pullImport.isReading else { return }
+    func importPulls(_ pastedLink: String) {
+        guard !pullImport.isReading, !isSavingPullImport else { return }
         pullImportTask?.cancel()
-        let archive = inputs.uid.map { inputs.archive.pulls.history(of: $0) } ?? PullHistory()
+        let store = self.store
         let importer = SignalSearchImporter(session: services.session, now: services.now)
-        pullImport = pullImport.on(.youPaste(PullImportFlow.Pasted(text)))
+        pullImport = pullImport.on(.youPaste(PullImportFlow.Pasted(pastedLink)))
         pullImportTask = Task { [weak self] in
+            let archive = await store?.archive
+            let history = archive.flatMap { archive in
+                archive.profiles.selectedUID.map { archive.pulls.history(of: $0) }
+            } ?? PullHistory()
+            guard !Task.isCancelled else { return }
             let (events, sink) = AsyncStream.makeStream(of: PullImportFlow.Event.self)
             let run = Task {
-                let final = await importer.run(link: text, archive: archive,
+                let final = await importer.run(link: pastedLink, archive: history,
                                                onChange: { sink.yield(.importer($0, selected: nil)) },
                                                onProgress: { sink.yield(.progress($0)) })
                 sink.yield(.importer(final, selected: nil))
                 sink.finish()
             }
             await withTaskCancellationHandler {
-                for await event in events { self?.receiveImport(event) }
+                for await event in events {
+                    guard !Task.isCancelled else { break }
+                    self?.receiveImport(event)
+                }
             } onCancel: {
                 run.cancel()
             }
@@ -107,9 +159,8 @@ extension PublicStation {
         pullImport = pullImport.on(.youClose)
     }
 
-    /// The read's new pulls join the archive and set each channel's pity and guarantee.
     func addImportedPulls() async {
-        guard case .preview(_, let summary) = pullImport else { return }
+        guard !isSavingPullImport, case .preview(_, let summary) = pullImport else { return }
         let uid: GameUID
         let creatingProfile: Bool
         if let selected = inputs.uid {
@@ -121,12 +172,14 @@ extension PublicStation {
             uid = importedUID
             creatingProfile = true
         }
+        isSavingPullImport = true
+        defer { isSavingPullImport = false }
         let records = summary.newRecords
         let standardPool = inputs.catalog.standardPool.itemIDs
         let now = services.now()
         let previousRegion = inputs.region
         let region = uid.region ?? previousRegion
-        await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
+        let saved = await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
             if creatingProfile {
                 let existing = archive.profiles[uid]
                 let role = existing?.role ?? GameRole(uid: uid, region: region, nickname: "Proxy", level: 0)
@@ -135,15 +188,18 @@ extension PublicStation {
                 archive.absorbGuestScratchpad(into: uid)
             }
             _ = archive.pulls.merge(records, for: uid)
+            archive.pulls.recordSync(for: uid, at: now)
             let history = archive.pulls.history(of: uid)
             archive.plans.update(for: uid) { $0.adoptImported(history, standardPool: standardPool, at: now) }
         }
+        guard saved else { return }
+        pullSyncReceipt = PullSyncReceipt(uid: uid, count: records.count)
+        pullImport = pullImport.on(.youAdd)
         if creatingProfile {
             resolveAccount(inputs.archive.profiles.selected)
             if inputs.region != previousRegion {
                 await refresh()
             }
         }
-        pullImport = pullImport.on(.youAdd)
     }
 }

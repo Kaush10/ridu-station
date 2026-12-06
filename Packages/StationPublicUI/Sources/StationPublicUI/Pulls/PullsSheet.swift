@@ -1,8 +1,12 @@
 import Foundation
 import StationCore
 
-/// A sheet on Pulls: `sheet=history&channel=<exclusive|wEngine|bangboo|standard>`, `sheet=import`,
-/// `sheet=markPulled&target=<agent>:<M0|W1>`, `sheet=addTarget`, `sheet=wallet`, `sheet=targets`.
+/// The Pulls destination selected by the `sheet` query item.
+/// `history` accepts an optional `channel` (exclusive, wEngine, bangboo, or standard).
+/// `markPulled` accepts an optional `target` such as `1161:M0`. `markGoal` requires a `goal` UUID.
+/// `planEditor` opens a new plan by default. Use `entry=catalog`, `entry=unreleased`, or `entry=edit&plan=<UUID>`.
+/// `archivedPlans` opens the list. Adding `plan=<UUID>` opens the corresponding `archivedPlan`.
+/// `import`, `addTarget`, `wallet`, `targets`, `forecast`, and `liveBanners` take no additional query items.
 public enum PullsSheet: Hashable, Sendable {
     /// The pull history; nil opens the Exclusive channel.
     case history(SignalChannel?)
@@ -12,6 +16,12 @@ public enum PullsSheet: Hashable, Sendable {
     case addTarget
     case wallet
     case editTargets
+    case markGoal(UUID)
+    case planEditor(PullsPlanEntry)
+    case forecast
+    case archivedPlans
+    case archivedPlan(UUID)
+    case liveBanners
 
     var path: String {
         switch self {
@@ -21,6 +31,12 @@ public enum PullsSheet: Hashable, Sendable {
         case .addTarget: "addTarget"
         case .wallet: "wallet"
         case .editTargets: "targets"
+        case .markGoal(let id): "markGoal:\(id)"
+        case .planEditor(let entry): "planEditor:\(entry)"
+        case .forecast: "forecast"
+        case .archivedPlans: "archivedPlans"
+        case .archivedPlan(let id): "archivedPlans:\(id)"
+        case .liveBanners: "liveBanners"
         }
     }
 
@@ -38,6 +54,27 @@ public enum PullsSheet: Hashable, Sendable {
         case "addTarget": self = .addTarget
         case "wallet": self = .wallet
         case "targets": self = .editTargets
+        case "markGoal":
+            guard let id = query["goal"].flatMap(UUID.init(uuidString:)) else { return nil }
+            self = .markGoal(id)
+        case "planEditor":
+            switch query["entry"] {
+            case "catalog": self = .planEditor(.catalog)
+            case "unreleased": self = .planEditor(.unreleased)
+            case "edit":
+                guard let id = query["plan"].flatMap(UUID.init(uuidString:)) else { return nil }
+                self = .planEditor(.edit(id))
+            default: self = .planEditor(.new)
+            }
+        case "forecast": self = .forecast
+        case "archivedPlans":
+            if let value = query["plan"] {
+                guard let id = UUID(uuidString: value) else { return nil }
+                self = .archivedPlan(id)
+            } else {
+                self = .archivedPlans
+            }
+        case "liveBanners": self = .liveBanners
         default: return nil
         }
     }
@@ -67,4 +104,9 @@ public enum PullsSheet: Hashable, Sendable {
         default: return nil
         }
     }
+}
+
+public enum PullsPlanEntry: Hashable, Sendable {
+    case new, catalog, unreleased
+    case edit(UUID)
 }

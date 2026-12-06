@@ -46,11 +46,10 @@ struct StationPerfGuardTests {
         #expect(station.agentsBoardMemo.buildCount == 2)
     }
 
-    @Test func pullsMemoReusesCalculationsWhileItsCountdownAdvances() async throws {
+    @Test func pullsMemoReusesCalculationDuringClockTicks() async throws {
         let station = try await openScene(.pulls)
         station.inputs.now.addTimeInterval(-60)
         let initial = station.pullsBoard()
-        let initialHead = try #require(initial.head)
 
         station.inputs.isReading.toggle()
         #expect(station.pullsBoard() == initial)
@@ -58,8 +57,7 @@ struct StationPerfGuardTests {
 
         station.tick()
         let current = station.pullsBoard()
-        let currentHead = try #require(current.head)
-        #expect(currentHead.left == initialHead.left - 60)
+        #expect(current.odds == initial.odds)
         #expect(current == PullsBoard(station.inputs))
         #expect(station.pullsBoardMemo.buildCount == 1)
 
@@ -72,7 +70,7 @@ struct StationPerfGuardTests {
         let opening = try #require(schedule.next)
         station.inputs.now = opening.interval.start
         let next = station.pullsBoard()
-        #expect(next.head?.phaseLabel == "V3.4 · PHASE 2")
+        #expect(next.onNow?.detail.hasPrefix("Phase 2") == true)
         #expect(next == PullsBoard(station.inputs))
     }
 

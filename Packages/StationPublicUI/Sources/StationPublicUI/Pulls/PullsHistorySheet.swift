@@ -2,41 +2,73 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-struct PullsHistorySheet: View {
-    @State var channel: SignalChannel
+struct PullsHistoryPage: View {
+    @Binding var channel: SignalChannel
+    let sync: () -> Void
     @Environment(PublicStation.self) private var station
-    @Environment(PublicNavigation.self) private var navigation
 
     var body: some View {
-        let board = PullsHistoryBoard(station.inputs, channel: channel)
-        StationDrawer(.workspace) {
-            StationDrawerHeader("Pull history") {
-                MetalKey("Import", compact: true) {
-                    navigation.present(.pulls(.importHistory), on: .pulls)
-                }
-                .accessibilityLabel("Import history")
-            }
-            Picker("Channel", selection: $channel) {
-                ForEach(SignalChannel.pullsOrder, id: \.self) { channel in
-                    Text(channel.pullsTitle).tag(channel)
-                }
-            }
-            .pickerStyle(.segmented)
-            .sensoryFeedback(PublicHaptics.segment, trigger: channel)
-            Text(board.subtitle).publicText(PullsStyle.muted).frame(maxWidth: .infinity)
-            if board.isEmpty {
-                Text("No \(channel.pullsTitle) pulls kept yet. Import your Signal Search history to fill this in.")
-                    .publicText(PullsStyle.detail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .publicSurface(.slab())
-            } else {
-                PullsLuckCard(board: board)
-                PullsSectionHeader(board.rowsTitle, meta: board.rowsMeta).publicText(PullsStyle.sectionMeta)
-                    .padding(.top, 6)
-                PullsSRankList(board: board)
+        let board = PullsHistoryBoard(station.inputs, channel: channel, receipt: station.pullSyncReceipt)
+        syncCard(board.sync)
+        Picker("Channel", selection: $channel) {
+            ForEach(SignalChannel.pullsOrder, id: \.self) { channel in
+                Text(channel.pullsTitle).tag(channel)
             }
         }
+        .pickerStyle(.segmented)
+        .sensoryFeedback(PublicHaptics.segment, trigger: channel)
+        .padding(.vertical, 12)
+        PullsSectionHeader("Luck Telemetry")
+        if board.isEmpty {
+            Text("No \(channel.pullsTitle) pulls in your archive yet.")
+                .publicText(PullsStyle.detail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .publicSurface(.slab())
+        } else {
+            PullsLuckCard(board: board)
+        }
+        PullsSectionHeader(board.rowsTitle, meta: board.rowsMeta).publicText(PullsStyle.sectionMeta)
+            .padding(.top, 16)
+        if board.rows.isEmpty {
+            Text("S-rank pulls will appear here.")
+                .publicText(PullsStyle.detail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .publicSurface(.slab())
+        } else {
+            PullsSRankList(board: board)
+        }
+    }
+
+    private func syncCard(_ status: PullsHistoryBoard.Sync) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("History & Sync").publicText(PullsStyle.sectionTitle)
+                .accessibilityAddTraits(.isHeader)
+            Text(status.timestamp).publicText(PullsStyle.detail)
+            HStack(alignment: .top, spacing: 6) {
+                ForEach(status.pity, id: \.channel) { row in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(row.channel.pullsTitle).publicText(PullsStyle.caption).lineLimit(1).minimumScaleFactor(0.7)
+                        Text("\(row.pity)").publicText(PullsStyle.statFigure)
+                        Text(row.detail).publicText(PullsStyle.caption).lineLimit(1).minimumScaleFactor(0.65)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(7)
+                    .publicSurface(.well(radius: 9))
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            if let confirmation = status.confirmation {
+                Label(confirmation, systemImage: "checkmark.circle")
+                    .publicText(PullsStyle.detail)
+                    .accessibilityIdentifier("pulls-sync-saved")
+            }
+            Button("Sync Signal Search", systemImage: "arrow.trianglehead.clockwise", action: sync)
+                .buttonStyle(PullsStyle.sheetKey(.lit))
+        }
+        .padding(14)
+        .publicSurface(.slab())
     }
 }
 
@@ -125,9 +157,9 @@ private struct PullsSRankList: View {
                             .fixedPublicFont(.symbol(13, .medium))
                             .foregroundStyle(PublicColor.muted)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("HoYo drops pulls older than \(board.keptSince)")
+                            Text("Beyond HoYo’s 6-month window")
                                 .publicText(PullsStyle.detail.colored(PublicColor.text))
-                            Text("Rows below live only in your archive").publicText(PullsStyle.muted)
+                            Text("Before \(board.keptSince) · kept in your archive").publicText(PullsStyle.muted)
                         }
                         Spacer(minLength: 0)
                     }

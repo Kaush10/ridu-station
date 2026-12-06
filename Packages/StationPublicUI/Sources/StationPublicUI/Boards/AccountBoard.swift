@@ -287,10 +287,11 @@ public struct AccountBoard: Hashable, Sendable {
     }
 
     static func pullPlanner(_ inputs: PublicInputs) -> Figure? {
-        let forecast = PullsForecast(PullsContext(inputs, engine: GachaProbabilityEngine()))
-        guard forecast.wallet.isSet || !forecast.targets.isEmpty else { return nil }
-        return Figure(value: "\(TodayFormat.number(forecast.wallet.byHorizon)) by \(forecast.wallet.horizonLabel)",
-                      label: "Pull Planner")
+        let context = PullsContext(inputs, engine: GachaProbabilityEngine())
+        guard context.planner.wallet != nil || !context.planner.activeGoals.isEmpty else { return nil }
+        let budget = PullsForecast.Budget(context)
+        let horizon = context.format.day(budget.horizon)
+        return Figure(value: "\(TodayFormat.number(budget.byHorizon)) by \(horizon)", label: "Pull Planner")
     }
 
     static func backupSheet(_ inputs: PublicInputs, format: AccountFormat, contents: [Figure]) -> BackupSheet {

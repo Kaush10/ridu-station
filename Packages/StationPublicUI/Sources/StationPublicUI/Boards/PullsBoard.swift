@@ -7,9 +7,12 @@ struct PullsBoard: Hashable, Sendable {
         case green, text, amber, faint
     }
 
-    let readout: String
+    var readout: String { overview.readout }
+    let overview: Overview
+    let plans: Plans
+    let odds: Odds?
+    let farming: PullsForecast.Budget
     let lip: LipTone
-    let head: Head?
     let income: Income
     let wallet: Wallet
     let pitySource: String
@@ -17,12 +20,10 @@ struct PullsBoard: Hashable, Sendable {
     let bangboo: Bangboo
     let alert: Alert?
     let pityNote: PityNote?
-    let shortfall: Shortfall?
     let targets: [Target]
     let targetHint: String?
     let onNow: OnNow?
     let next: NextPhase?
-    let history: History?
 
     static let closingWindow: TimeInterval = 48 * 3600
 
@@ -37,11 +38,11 @@ struct PullsBoard: Hashable, Sendable {
             return presentation.value(for: input) {
                 let context = PullsContext(input, engine: GachaProbabilityEngine())
                 let budget = PullsForecast.Budget(context)
-                let key = Analysis.Input(planner: context.planner, history: context.history,
-                                         standardPool: context.catalog.standardPool, byHorizon: budget.byHorizon)
+                let slots = context.planner.queue.map(context.banner(for:))
+                let key = Analysis.Input(planner: context.planner, catalog: context.catalog, budget: budget, slots: slots)
                 let prepared = analysis.value(for: key) {
                     StationPerf.boardBuild.withIntervalSignpost("PullsBoard") {
-                        Analysis(context, byHorizon: budget.byHorizon)
+                        Analysis(context, budget: budget)
                     }
                 }
                 return PullsBoard(context, budget: budget, analysis: prepared)
@@ -52,66 +53,72 @@ struct PullsBoard: Hashable, Sendable {
     private struct Analysis {
         struct Input: Equatable {
             let planner: PullPlanner
-            let history: PullHistory
-            let standardPool: StandardPool
-            let byHorizon: Int
+            let catalog: PublicCatalog
+            let budget: PullsForecast.Budget
+            let slots: [BannerSlot]
         }
 
-        let oddsByHorizon: [PullTargetOdds]
-        let oddsNow: [PullTargetOdds]
+        let odds: Odds?
         let dials: [Dial]
         let bangboo: Bangboo
-        let history: History?
 
-        init(_ context: PullsContext, byHorizon: Int) {
-            oddsByHorizon = context.odds(budget: byHorizon)
-            oddsNow = context.odds(budget: context.walletNow)
+        init(_ context: PullsContext, budget: PullsForecast.Budget) {
+            odds = Odds(context: context, budget: budget)
             dials = [SignalChannel.exclusive, .wEngine].map { Dial(context, channel: $0) }
             bangboo = Bangboo(context)
-            history = History(context)
         }
     }
 
     init(_ inputs: PublicInputs, engine: GachaProbabilityEngine = GachaProbabilityEngine()) {
         let context = PullsContext(inputs, engine: engine)
         let budget = PullsForecast.Budget(context)
-        self.init(context, budget: budget, analysis: Analysis(context, byHorizon: budget.byHorizon))
+        self.init(context, budget: budget, analysis: Analysis(context, budget: budget))
     }
 
     private init(_ context: PullsContext, budget: PullsForecast.Budget, analysis: Analysis) {
-        let forecast = PullsForecast(context, budget: budget, oddsByHorizon: analysis.oddsByHorizon)
-        let targets = forecast.targets
+        let goals = analysis.odds?.goals ?? []
+        var described: Set<SignalChannel> = []
+        let targets = goals.enumerated().compactMap { index, goal -> Target? in
+            guard let target = goal.target else { return nil }
+            return Target(context, goal: goal, target: target, number: index + 1,
+                          describesChannel: described.insert(target.channel).inserted)
+        }
         let urgent = targets.first { $0.banner.closes(within: Self.closingWindow, at: context.now) }
 
-        readout = "\(context.walletNow) PULLS · PITY \(context.planner.pity(on: .exclusive).pulls) · "
-            + (context.planner.pity(on: .exclusive).guaranteed ? "GUAR." : "50/50")
-        head = Head(context, forecast: forecast)
-        income = forecast.income
-        wallet = forecast.wallet
+        plans = Plans(context.planner)
+        odds = analysis.odds
+        farming = budget
+        let pity = context.planner.pity(on: .exclusive)
+        overview = Overview(now: odds?.now, horizon: odds?.horizon, budget: context.walletNow,
+                            pity: "Pity \(pity.pulls) · " + (pity.guaranteed ? "Guaranteed" : "50/50"),
+                            navigation: [
+                                NavigationRow(destination: .history, count: context.history.records.count),
+                                NavigationRow(destination: .archivedPlans, count: plans.archived.count),
+                                NavigationRow(destination: .liveBanners,
+                                              count: context.schedule.current?.banners.count ?? 0),
+                            ])
+        income = Income(context, horizon: budget.horizon, projection: budget.projection, byHorizon: budget.byHorizon)
+        wallet = Wallet(context, horizon: budget.horizon, byHorizon: budget.byHorizon)
         pitySource = Self.source(context)
         dials = analysis.dials
         bangboo = analysis.bangboo
-        alert = urgent.map { Alert($0, context: context, oddsNow: analysis.oddsNow) }
+        alert = urgent.map { Alert($0, context: context, goals: goals) }
         pityNote = PityNote(context, dials: dials, targets: targets)
-        shortfall = forecast.shortfall
         self.targets = targets
         let featured = context.schedule.current?.banners.filter { $0.channel == .exclusive }
             .compactMap { $0.featuredS.first.flatMap(context.catalog.agent(named:))?.name } ?? []
         targetHint = targets.isEmpty && !featured.isEmpty ? featured.joined(separator: ", ") + " on now" : nil
         onNow = OnNow(context, targets: targets)
         next = NextPhase(context, targets: targets)
-        history = analysis.history
-        lip = urgent != nil || dials.contains { $0.verdict != .calm } || forecast.shortfall?.covered == false
+        lip = urgent != nil || dials.contains { $0.verdict != .calm }
             ? .amber : .unlit
     }
 
     private static func source(_ context: PullsContext) -> String {
-        guard let set = context.planner.pity[.exclusive] else { return "Set by hand" }
-        let day = set.setAt.map { " · " + context.format.day($0) } ?? ""
-        switch set.source {
-        case .signalSearch: return "Signal Search" + day
-        case .manual: return "Set by hand" + day
-        }
+        let tracked = [SignalChannel.exclusive, .wEngine].compactMap { context.planner.pity[$0] }
+        guard !tracked.contains(where: { $0.source == .manual }),
+              let synced = tracked.compactMap(\.setAt).max() else { return "Manual" }
+        return "Synced · " + PullsFormat.age(since: synced, now: context.now)
     }
 
     struct Dial: Hashable, Sendable {
@@ -175,12 +182,12 @@ struct PullsBoard: Hashable, Sendable {
         let title: String
         let detail: String
 
-        init(_ target: Target, context: PullsContext, oddsNow: [PullTargetOdds]) {
+        init(_ target: Target, context: PullsContext, goals: [Goal]) {
             self.target = target
             let left = target.banner.end.map { $0.timeIntervalSince(context.now) } ?? 0
             title = "\(target.name)'s banner ends in \(PullsFormat.span(left))"
             let now = context.walletNow
-            let odds = oddsNow.first { $0.target == target.target }?.probability ?? 0
+            let odds = goals.first { $0.target == target.target }?.nowProbability ?? 0
             let cover = odds >= 1 - 1e-9 ? "\(now) pulls cover it" : "\(PullsFormat.percent(odds))% with \(now) pulls"
             let ends = target.banner.end.map { " · " + context.format.weekdayDay($0) } ?? ""
             detail = "Target \(target.number) · \(cover)\(ends)"
@@ -211,27 +218,6 @@ struct PullsBoard: Hashable, Sendable {
             self = .coldStart
         }
     }
-
-    struct History: Hashable, Sendable {
-        let kept: Int
-        let won: Int
-        let played: Int
-        let average: Double?
-        let percentile: Int?
-
-        init?(_ context: PullsContext) {
-            guard !context.history.isEmpty else { return nil }
-            let luck = PullLuck(history: context.history, channel: .exclusive,
-                                standardPool: context.catalog.standardPool.itemIDs, engine: context.engine)
-            kept = context.history.records.count
-            won = luck.summary.fiftyFiftyWins
-            played = luck.summary.fiftyFiftyWins + luck.summary.fiftyFiftyLosses
-            average = luck.summary.averagePullsPerS
-            percentile = luck.percentile.map { Int($0.rounded()) }
-        }
-
-        var keptLabel: String { "\(PullsFormat.number(kept)) pulls kept" }
-    }
 }
 
 struct PullsContext {
@@ -252,7 +238,13 @@ struct PullsContext {
             region = inputs.region
             catalog = inputs.catalog
             var planner = inputs.archive.plans.planner(of: inputs.uid)
-            if let horizon { planner.horizon = horizon }
+            if let horizon {
+                if let id = planner.activePlanID {
+                    planner.setHorizonOverride(horizon, for: id, at: planner.activePlan?.updatedAt ?? now)
+                } else {
+                    planner.horizon = horizon
+                }
+            }
             self.planner = planner
             history = inputs.uid.map { inputs.archive.pulls.history(of: $0) } ?? PullHistory()
             banners = inputs.banners?.content ?? []
@@ -306,10 +298,6 @@ struct PullsContext {
     }
 
     func art(_ url: URL?) -> URL? { input.remoteArt ? url : nil }
-
-    func odds(budget: Int) -> [PullTargetOdds] {
-        (try? planner.plan.solve(budget: budget, engine: engine)) ?? []
-    }
 
     func banner(for target: PullTarget) -> PullsBoard.BannerSlot {
         guard let banner = schedule.banner(for: target, in: catalog) else { return .unknown }

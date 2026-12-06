@@ -28,6 +28,7 @@ public struct SavedPullPlan: Hashable, Codable, Sendable, Identifiable {
     fileprivate struct Progress: Hashable, Codable, Sendable {
         var completedGoals: [PullGoal] = []
         var pullsSpent = 0
+        var landedPity: Int?
     }
 
     public let id: UUID
@@ -282,6 +283,22 @@ public struct PullPlanner: Hashable, Sendable {
     }
 
     @discardableResult
+    public mutating func archivePlan(id: UUID, at now: Date, catalog: PublicCatalog = .bundled) -> Bool {
+        guard let index = activePlanIndex(for: id) else { return false }
+        let plan = plans[index]
+        let progress = plan.progress ?? SavedPullPlan.Progress()
+        let report = try? PullSimulationEngine().solve(
+            goals: plan.goals, pity: pity.mapValues(\.pity), budget: wallet?.limitedPulls ?? 0,
+            startingResidualSignal: wallet?.residualSignal ?? 0, cashbackProfile: cashbackProfile)
+        let completed = PullGoalSummary.compact(progress.completedGoals) { agent in
+            catalog.agent(agent)?.name ?? "Agent \(agent)"
+        }
+        return archivePlan(id: id, at: now, receipt: ArchivedPlanReceipt(
+            completedAt: now, pullsSpent: progress.pullsSpent, landedPity: progress.landedPity ?? 0,
+            completedGoalsSummary: completed, finalCashbackProbability: report?.summary.cashbackProbability ?? 0))
+    }
+
+    @discardableResult
     public mutating func deletePlan(_ id: UUID) -> Bool {
         guard let index = plans.firstIndex(where: { $0.id == id }) else { return false }
         plans.remove(at: index)
@@ -367,6 +384,7 @@ public struct PullPlanner: Hashable, Sendable {
         var progress = plans[planIndex].progress ?? SavedPullPlan.Progress()
         progress.completedGoals.append(goal)
         progress.pullsSpent += pullsSpent
+        progress.landedPity = pityAtPull
         plans[planIndex].goals.remove(at: goalIndex)
         if let finalCashbackProbability {
             let summary = PullGoalSummary.compact(progress.completedGoals) { agent in

@@ -18,6 +18,8 @@ public final class PublicStation {
     /// The snapshot the widgets read, as the store last wrote it; nil until the first write or without a store.
     public internal(set) var widgetSnapshot: PublicWidgetSnapshot?
     var pullImport = PullImportFlow.idle
+    var pullSyncReceipt: PullSyncReceipt?
+    var isSavingPullImport = false
     public internal(set) var signIn = PublicSignIn.idle
     public internal(set) var uidLookup = PublicUIDLookup.editing
     public internal(set) var backupImport = PublicBackupImport.idle
@@ -362,13 +364,16 @@ public final class PublicStation {
         services.saveGate(gate)
     }
 
-    func write(_ change: @escaping @Sendable (inout PublicArchive) throws(PublicArchiveError) -> Void) async {
-        guard let store else { return }
+    @discardableResult
+    func write(_ change: @escaping @Sendable (inout PublicArchive) throws(PublicArchiveError) -> Void) async -> Bool {
+        guard let store else { return false }
         do {
             try await store.update(change)
             inputs.archive = await store.archive
+            return true
         } catch {
             writeError = error
+            return false
         }
     }
 

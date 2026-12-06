@@ -3,48 +3,81 @@ import StationDesignKit
 import SwiftUI
 
 struct PullsScreen: View {
+    private enum Mode: String, CaseIterable { case plan = "Plan", history = "History" }
+
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
-    @State private var sliderHorizon: GameDay?
+    @State private var mode = Mode.plan
+    @State private var channel = SignalChannel.exclusive
 
     var body: some View {
-        let board = station.pullsBoard(horizon: sliderHorizon)
+        let board = station.pullsBoard()
         let wordmark = BrushWordmark.Name.pulls
         PublicHead(detent: navigation.detentBinding(for: .pulls), lip: board.lip, readout: board.readout, title: wordmark.title) {
             BrushWordmark(wordmark)
         } medium: {
-            PullsInstrument(board: board, expanded: false, link: link)
+            PullsInstrument(overview: board.overview, expanded: false, open: open)
         } expanded: {
-            PullsInstrument(board: board, expanded: true, link: link)
+            PullsInstrument(overview: board.overview, expanded: true, open: open)
         } content: {
-            PullsBody(board: board, horizon: $sliderHorizon, present: present)
+            Picker("Pulls mode", selection: $mode) {
+                ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, PublicMetric.gutter)
+            .padding(.vertical, 12)
+
+            Group {
+                switch mode {
+                case .plan:
+                    PullsBody(board: board, present: present) { open(.history) }
+                case .history:
+                    PullsHistoryPage(channel: $channel) { present(.importHistory) }
+                }
+            }
+            .padding(.horizontal, PublicMetric.gutter)
+            .padding(.bottom, 32)
         }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("Import history", systemImage: "square.and.arrow.down") { present(.importHistory) }
+        .sheet(item: navigation.sheet(of: .pulls, where: Self.presentsSheet)) { route in
+            if case .pulls(let sheet) = route { PullsSheetView(sheet: sheet, board: station.pullsBoard()) }
+        }
+        .onChange(of: navigation.sheet(of: .pulls), initial: true) { _, route in
+            switch route {
+            case .pulls(.history(let requested)):
+                channel = requested ?? .exclusive
+                open(.history)
+                navigation.present(nil as PublicSheetRoute?, on: .pulls)
+            case .pulls(.importHistory):
+                open(.history)
+            default:
+                break
             }
         }
-        .sheet(item: navigation.sheet(of: .pulls, where: { !$0.isAccount })) { route in
-            if case .pulls(let sheet) = route { PullsSheetView(sheet: sheet, board: board) }
+        .onChange(of: navigation.extras(of: .pulls), initial: true) { _, extras in
+            #if DEBUG
+            if let name = extras["paste"], let link = PublicFixture.pullsLink(named: name) {
+                station.importPulls(link)
+            }
+            #endif
         }
-        .task { open(navigation.extras(of: .pulls)) }
-        .onChange(of: navigation.extras(of: .pulls)) { _, extras in open(extras) }
+    }
+
+    private static func presentsSheet(_ route: PublicSheetRoute) -> Bool {
+        if case .pulls(.history) = route { return false }
+        return !route.isAccount
     }
 
     private func present(_ sheet: PullsSheet) {
         navigation.present(.pulls(sheet), on: .pulls)
     }
 
-    private func link() {
-        navigation.present(.account, on: .pulls)
-    }
-
-    private func open(_ extras: [String: String]) {
-        #if DEBUG
-        if let name = extras["paste"], let link = PublicFixture.pullsLink(named: name) {
-            station.importPulls(link)
+    private func open(_ destination: PullsBoard.Destination) {
+        navigation.setDetent(.compact, of: .pulls)
+        switch destination {
+        case .history: mode = .history
+        case .archivedPlans: present(.archivedPlans)
+        case .liveBanners: present(.liveBanners)
         }
-        #endif
     }
 }
 
@@ -54,12 +87,31 @@ private struct PullsSheetView: View {
 
     var body: some View {
         switch sheet {
-        case .history(let channel): PullsHistorySheet(channel: channel ?? .exclusive)
+        case .history: EmptyView()
         case .importHistory: PullsImportSheet()
-        case .markPulled(let target): PullsMarkPulledSheet(target: target ?? board.targets.first?.target)
+        case .markPulled(let target): PullsMarkPulledSheet(target: target, goalID: target == nil ? board.odds?.goals.first?.id : nil)
+        case .markGoal(let id): PullsMarkPulledSheet(target: nil, goalID: id)
         case .addTarget: PullsAddTargetSheet()
         case .wallet: PullsWalletSheet()
         case .editTargets: PullsEditTargetsSheet(targets: board.targets)
+        case .planEditor(let entry):
+            if case .edit(let id) = entry {
+                if let plan = board.plans.available.first(where: { $0.id == id }) {
+                    PullsPlanEditor(entry: entry, plan: plan)
+                } else {
+                    StationDrawer(.heroPeek) { StationDrawerHeader("Plan unavailable") }
+                }
+            } else {
+                PullsPlanEditor(entry: entry, plan: nil)
+            }
+        case .forecast: PullsFarmingSheet()
+        case .archivedPlans: PullsArchiveSheet(plans: board.plans.archived)
+        case .archivedPlan(let id): PullsArchiveSheet(plans: board.plans.archived.filter { $0.id == id })
+        case .liveBanners:
+            StationDrawer(.heroPeek) {
+                if board.onNow == nil { StationDrawerHeader("No live banners") }
+                PullsBanners(board: board)
+            }
         }
     }
 }

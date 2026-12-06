@@ -26,7 +26,7 @@ struct GuestScratchpadTests {
         await station.moveTargets(fromOffsets: IndexSet(integer: 1), toOffset: 0)
 
         let board = PullsBoard(station.inputs)
-        #expect(board.readout == "84 PULLS · PITY 12 · GUAR.")
+        #expect(board.overview.pity == "Pity 12 · Guaranteed")
         #expect(board.dials[0].pity == 12)
         #expect(board.dials[0].guaranteed)
         #expect(board.wallet.now == 84)
@@ -40,7 +40,7 @@ struct GuestScratchpadTests {
         await station.markPulled(miyabi, pityAtPull: 22)
 
         let afterPull = PullsBoard(station.inputs)
-        #expect(afterPull.readout == "74 PULLS · PITY 0 · 50/50")
+        #expect(afterPull.overview.pity == "Pity 0 · 50/50")
         #expect(afterPull.targets.map(\.target) == [lighter])
 
         await station.removeTargets([lighter])
@@ -53,7 +53,7 @@ struct GuestScratchpadTests {
         await reloaded.start()
         let persisted = PullsBoard(reloaded.inputs)
         #expect(reloaded.inputs.uid == nil)
-        #expect(persisted.readout == "74 PULLS · PITY 5 · 50/50")
+        #expect(persisted.overview.pity == "Pity 5 · 50/50")
         #expect(persisted.wallet.plan == .interKnotPass)
         #expect(persisted.wallet.horizon == horizon)
         #expect(persisted.targets.map(\.target) == [lighter])

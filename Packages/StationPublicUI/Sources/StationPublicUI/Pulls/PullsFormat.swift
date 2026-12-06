@@ -23,6 +23,21 @@ struct PullsFormat: Hashable, Sendable {
         return percent == 100 && probability < 1 - 1e-9 ? 99 : percent
     }
 
+    static func odds(_ probability: Double) -> String {
+        let percent = probability >= 1 - 1e-9 ? 100 : min(99.9, probability * 100)
+        return "\(decimal(percent))%"
+    }
+
+    static func decimal(_ value: Double) -> String { String(format: "%.1f", locale: locale, value) }
+
+    static func age(since date: Date, now: Date) -> String {
+        let seconds = now.timeIntervalSince(date)
+        if seconds < 60 { return "just now" }
+        return span(seconds) + " ago"
+    }
+
+    func timestamp(_ date: Date) -> String { string(date, "MMM d, yyyy · h:mm a") }
+
     static func ordinal(_ value: Int) -> (number: String, suffix: String) {
         let tens = value % 100, ones = value % 10
         let suffix = (11...13).contains(tens) ? "th" : ones == 1 ? "st" : ones == 2 ? "nd" : ones == 3 ? "rd" : "th"
@@ -74,7 +89,7 @@ extension SignalChannel {
         case .exclusive: "Exclusive"
         case .wEngine: "W-Engine"
         case .bangboo: "Bangboo"
-        case .stable: "Standard"
+        case .stable: "Stable"
         }
     }
 
@@ -97,7 +112,7 @@ extension PatchIncomeCalculator.Plan {
         switch self {
         case .f2p: "F2P"
         case .interKnotPass: "+Pass"
-        case .passAndCityFund: "+City Fund"
+        case .passAndCityFund: "+Fund"
         }
     }
 

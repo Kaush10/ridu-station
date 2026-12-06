@@ -3,6 +3,7 @@ import StationDesignKit
 import SwiftUI
 
 enum PullsStyle {
+    static let cashback = Color(rgba: 0xCEFA58FF)
     static let sectionTitle = PublicTextStyle(21, .bold, tracking: -0.01)
     static let sectionMeta = PublicTextStyle(13, tabular: true, color: PublicColor.detail)
     static let cardTitle = PublicTextStyle(15, .semibold)

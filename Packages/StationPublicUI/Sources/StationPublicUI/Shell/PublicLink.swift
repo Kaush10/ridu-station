@@ -139,8 +139,9 @@ nonisolated public enum CodexSheetRoute: Hashable, Identifiable, Sendable {
 
 /// A Public place: `<root>?detent=<compact|medium|expanded>&sheet=<…>`, with `day=yyyy-MM-dd`, `event=<id or name>`,
 /// `cycle=<shiyu|assault>-<id>`, `mode=<shiyu|assault>`, `agent=<id>` (and `tab=<overview|discs|stats>`),
-/// `agents=<id,id>`, `bangboo=<id>` or `page=<backup|signIn|uid|verify>` naming what the sheet shows; Pulls sheets read
-/// `channel` and `target`; Codex and Endgame companion sheets accept `boss`, `wEngine`, `driveDisc`, `buffs`, `id`,
+/// `agents=<id,id>`, `bangboo=<id>` or `page=<backup|signIn|uid|verify>` naming what the sheet shows.
+/// Pulls sheets read `channel`, `target`, `goal`, `entry`, and `plan`.
+/// Codex and Endgame companion sheets accept `boss`, `wEngine`, `driveDisc`, `buffs`, `id`,
 /// `name`, and `tab`. `share` is the cycle's card on Endgame and the
 /// agent's build card on Agents. Other keys are kept in `extras` for the root to read.
 public struct PublicLink: Hashable, Sendable {
@@ -378,6 +379,28 @@ public struct PublicLink: Hashable, Sendable {
             items.append(URLQueryItem(name: "sheet", value: "wallet"))
         case .editTargets:
             items.append(URLQueryItem(name: "sheet", value: "targets"))
+        case .markGoal(let id):
+            items.append(URLQueryItem(name: "sheet", value: "markGoal"))
+            items.append(URLQueryItem(name: "goal", value: id.uuidString))
+        case .planEditor(let entry):
+            items.append(URLQueryItem(name: "sheet", value: "planEditor"))
+            switch entry {
+            case .new: break
+            case .catalog: items.append(URLQueryItem(name: "entry", value: "catalog"))
+            case .unreleased: items.append(URLQueryItem(name: "entry", value: "unreleased"))
+            case .edit(let id):
+                items.append(URLQueryItem(name: "entry", value: "edit"))
+                items.append(URLQueryItem(name: "plan", value: id.uuidString))
+            }
+        case .forecast:
+            items.append(URLQueryItem(name: "sheet", value: "forecast"))
+        case .archivedPlans:
+            items.append(URLQueryItem(name: "sheet", value: "archivedPlans"))
+        case .archivedPlan(let id):
+            items.append(URLQueryItem(name: "sheet", value: "archivedPlans"))
+            items.append(URLQueryItem(name: "plan", value: id.uuidString))
+        case .liveBanners:
+            items.append(URLQueryItem(name: "sheet", value: "liveBanners"))
         }
     }
 
