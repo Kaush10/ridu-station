@@ -50,7 +50,7 @@ struct AccountBoardTests {
     @Test func aPausedReadAsksForTheCheck() async throws {
         let board = try await board(.accountVerify)
 
-        #expect(board.hoyolab?.status == .init(lamp: .amber, detail: "Check needed · read 8:53 AM"))
+        #expect(board.hoyolab?.status == .init(lamp: .amber, detail: "Verify in HoYoLAB · read 8:53 AM"))
         #expect(board.hoyolab?.action == .verify)
         #expect(board.hoyolab?.action?.isLit == true)
     }
@@ -160,6 +160,8 @@ struct AccountBoardTests {
         #expect(board.compliance.licenseTitle.contains("GPLv3"))
         #expect(board.compliance.sourceURL.absoluteString == "https://github.com/Kaush10/ridu-station")
         #expect(board.compliance.privacyDetail.localizedCaseInsensitiveContains("keychain"))
+        #expect(board.compliance.privacyURL.lastPathComponent == "PRIVACY.md")
+        #expect(board.compliance.noticesURL.lastPathComponent == "THIRD_PARTY_NOTICES.md")
     }
 
     @Test func chroniclePrivateExposesInstructionAndHoYoLABURL() {

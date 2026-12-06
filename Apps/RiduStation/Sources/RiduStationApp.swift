@@ -1,9 +1,12 @@
+import BackgroundTasks
+import StationCore
 import StationPublicUI
 import StationPublicWidgets
 import SwiftUI
 
 @main
 struct RiduStationApp: App {
+    nonisolated private static let refreshIdentifier = "com.kaush.ridustation.refresh"
     @Environment(\.scenePhase) private var scenePhase
     @State private var station: PublicStation
     @State private var navigation = PublicNavigation()
@@ -46,13 +49,18 @@ struct RiduStationApp: App {
             #if DEBUG
             .overlay(alignment: .topTrailing) { perfHUD }
             #endif
-            .task { await Task { await station.start() }.value }
+            .task(id: scenePhase) {
+                guard scenePhase == .active else { return }
+                await Task { await station.start() }.value
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     Task {
                         await station.resumed()
                         await station.refreshSystemPermissions()
                     }
+                } else if phase == .background {
+                    Task { await Self.scheduleBackgroundRefresh(at: station.nextBackgroundRefresh) }
                 }
             }
             .onOpenURL { url in
@@ -60,6 +68,29 @@ struct RiduStationApp: App {
                 root = link.root
                 navigation.open(link)
             }
+        }
+        .backgroundTask(.appRefresh(Self.refreshIdentifier)) { await runBackgroundRefresh() }
+    }
+
+    private func runBackgroundRefresh() async {
+        let previous = station.widgetSnapshot
+        await station.backgroundRefresh()
+        if station.widgetSnapshot != previous { PublicWidgetReloader.reload() }
+        await Self.scheduleBackgroundRefresh(at: station.nextBackgroundRefresh)
+    }
+
+    @concurrent nonisolated private static func scheduleBackgroundRefresh(at earliest: Date?) async {
+        let scheduler = BGTaskScheduler.shared
+        guard let earliest else {
+            scheduler.cancel(taskRequestWithIdentifier: Self.refreshIdentifier)
+            return
+        }
+        let request = BGAppRefreshTaskRequest(identifier: Self.refreshIdentifier)
+        request.earliestBeginDate = earliest
+        do {
+            try await scheduler.submitTaskRequest(request)
+        } catch {
+            StationDiagnostics.background.error("Could not schedule the next background refresh")
         }
     }
 }

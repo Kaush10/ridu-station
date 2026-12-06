@@ -37,7 +37,7 @@ public actor StationPublicStore {
     public nonisolated let opening: Opening
     public private(set) var archive: PublicArchive
     /// The widget snapshot as last written to the folder.
-    public private(set) var widget: PublicWidgetSnapshot
+    public private(set) var widget: PublicWidgetSnapshot?
 
     public init(folder: URL, migratingFrom legacyFolders: [URL] = [],
                 now: @Sendable () -> Date = { Date() }) throws(StationPublicStoreError) {
@@ -46,13 +46,18 @@ public actor StationPublicStore {
         let (archive, opening) = try Self.load(from: folder, now: now())
         let existing = PublicWidgetSnapshot.read(from: folder)
         let widget = PublicWidgetSnapshot(archive: archive, facts: existing?.facts ?? .none)
-        if widget != existing {
-            try Self.write(widget, in: folder)
-        }
         self.folder = folder
         self.opening = opening
         self.archive = archive
-        self.widget = widget
+        self.widget = existing
+        if widget != existing {
+            do {
+                try Self.write(widget, in: folder)
+                self.widget = widget
+            } catch {
+                StationDiagnostics.store.error("Could not publish the initial widget snapshot")
+            }
+        }
     }
 
     public static let appGroupInfoKey = "StationPublicAppGroup"
@@ -112,12 +117,16 @@ public actor StationPublicStore {
             try StoreFiles.write(data, to: folder.appending(path: Self.archiveFileName))
         }
         archive = next
-        try refreshWidget(facts: widget.facts)
+        do {
+            try refreshWidget(facts: widget?.facts ?? .none)
+        } catch {
+            StationDiagnostics.store.error("Could not publish the widget snapshot after saving the archive")
+        }
     }
 
     /// Facts without a feed keep the last feed's events.
     public func setWidgetFacts(_ facts: PublicWidgetFacts) throws(StationPublicStoreError) {
-        try refreshWidget(facts: facts.keepingFeed(of: widget.facts))
+        try refreshWidget(facts: facts.keepingFeed(of: widget?.facts ?? .none))
     }
 
     private func refreshWidget(facts: PublicWidgetFacts) throws(StationPublicStoreError) {
@@ -140,6 +149,7 @@ public actor StationPublicStore {
             return (archive, .loaded)
         }
         let aside = try fileStep { () throws(StoreFileError) in try setAside(archiveURL, at: now) }
+        StationDiagnostics.store.notice("Unreadable archive set aside")
         return (PublicArchive(), .setAsideCorruptFile(aside))
     }
 

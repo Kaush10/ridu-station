@@ -103,7 +103,7 @@ struct AccountFlowTests {
         #expect(saving.on(.youClose) == saving)
         #expect(saving.on(.youOpen(reload)) == saving)
         #expect(saving.on(.saved(reload)) == saving)
-        #expect(saving.on(.saveFailed(first)) == .failed(.keychain))
+        #expect(saving.on(.saveFailed(first, .keychain)) == .failed(.keychain))
     }
 
     @Test func failuresSettleAndATapStartsOver() {
