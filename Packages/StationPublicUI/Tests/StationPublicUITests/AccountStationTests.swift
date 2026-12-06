@@ -389,7 +389,6 @@ struct AccountStationTests {
             }
             return fixture(request)
         }
-        defer { session.invalidateAndCancel() }
         let services = PublicServices(storeFolder: base.storeFolder, vault: base.vault, session: session,
                                       now: base.now, eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI,
                                       catalogURL: base.catalogURL, fallbackRegion: base.fallbackRegion,
