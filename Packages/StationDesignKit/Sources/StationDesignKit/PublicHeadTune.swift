@@ -32,8 +32,8 @@ nonisolated struct HeadTune: Codable, Equatable, Sendable {
     var footFeather: CGFloat = 24
 
     var swapShare: CGFloat = 0.6
-    var flashLength = 0.36
-    var flashPeak = 0.5
+    var flashLength = 0.30
+    var flashPeak = 0.20
 
     var dim = 0.30
     var expandedDim = 0.40
@@ -120,7 +120,7 @@ nonisolated extension HeadTune {
     enum Panel { case closed, mini, open }
 
     static let shared = HeadTuner()
-    private static let key = "station.headTune.v7"
+    private static let key = "station.headTune.v8"
 
     var tune: HeadTune {
         didSet { save() }
