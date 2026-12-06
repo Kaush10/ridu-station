@@ -75,6 +75,85 @@ struct PullPlannerTests {
         #expect(unset.queue.isEmpty)
     }
 
+    @Test func markingTheFinalGoalReturnsToColdStartAndAddsToAFreshPlan() throws {
+        var planner = PullPlanner(queue: [lighterM0])
+        let completedID = planner.activePlanID
+        try planner.markPulled(lighterM0, pityAtPull: 1, at: Self.now)
+
+        #expect(planner.activePlanID == nil)
+        #expect(planner.activePlan == nil)
+        #expect(planner.plans.first?.id == completedID)
+
+        planner.add(blazingLaurel)
+        #expect(planner.activePlanID != completedID)
+        #expect(planner.queue == [blazingLaurel])
+    }
+
+    @Test func avatarsRoundTripThroughThePlanner() throws {
+        var planner = PullPlanner()
+        let plan = planner.createPlan(name: "Future agent", avatar: .riduStroll(stickerID: nil, customLabel: "Future agent"))
+        #expect(planner.activePlan?.avatar == .riduStroll(stickerID: nil, customLabel: "Future agent"))
+
+        let avatars: [PlanAvatar] = [.agent(Self.lighter), .riduStroll(stickerID: "sticker-1", customLabel: nil), .none]
+        for avatar in avatars {
+            let updated = planner.setAvatar(avatar, for: plan.id, at: Self.now)
+            #expect(updated)
+            let decoded = try JSONDecoder().decode(PullPlanner.self, from: JSONEncoder().encode(planner))
+            #expect(decoded.activePlan?.avatar == avatar)
+            #expect(decoded.activePlan?.updatedAt == Self.now)
+        }
+    }
+
+    @Test func archivesTheFullProgressAndSelectsTheNextPlan() throws {
+        var planner = PullPlanner(wallet: PullWallet(polychromes: 0, encryptedMasterTapes: 4, residualSignal: 20))
+        let next = planner.createPlan(name: "Next", goals: [.named(sunbringer)])
+        let goal = PullGoal.named(blazingLaurel)
+        let completing = planner.createPlan(name: "Lighter", goals: [.named(lighterM0), goal], avatar: .agent(Self.lighter))
+        try planner.markPulled(lighterM0, pityAtPull: 4, at: Self.setAt)
+        #expect(planner.activePlanID == completing.id)
+        #expect(planner.archivedPlans.isEmpty)
+        planner = try JSONDecoder().decode(PullPlanner.self, from: JSONEncoder().encode(planner))
+        planner.setPity(.init(pulls: 79, guaranteed: true), on: .wEngine, at: Self.setAt)
+        try planner.markPulled(goalID: goal.id, pityAtPull: 80, at: Self.now)
+
+        let archived = try #require(planner.archivedPlans.first)
+        #expect(archived.id == completing.id)
+        #expect(archived.avatar == .agent(Self.lighter))
+        #expect(archived.archivedAt == Self.now)
+        #expect(archived.archiveReceipt == ArchivedPlanReceipt(completedAt: Self.now, pullsSpent: 5, landedPity: 80,
+                                                              completedGoalsSummary: "Lighter M0 + W1",
+                                                              finalCashbackProbability: 1))
+        #expect(planner.activePlans == [next])
+        #expect(planner.activePlanID == next.id)
+        #expect(try JSONDecoder().decode(PullPlanner.self, from: JSONEncoder().encode(planner)) == planner)
+
+        let staleSelection = PullPlanner(plans: [archived, next], activePlanID: archived.id)
+        #expect(staleSelection.activePlanID == next.id)
+    }
+
+    @Test func explicitArchivePreservesTheReceiptAndSortsByArchiveDate() throws {
+        var planner = PullPlanner()
+        let first = planner.createPlan(name: "First")
+        let second = planner.createPlan(name: "Second", select: false)
+        let third = planner.createPlan(name: "Third", select: false)
+        let receipt = ArchivedPlanReceipt(completedAt: Self.now, pullsSpent: 25, landedPity: 40,
+                                          completedGoalsSummary: "1× Featured Agent", finalCashbackProbability: 0.6)
+        let archivedSecond = planner.archivePlan(id: second.id, at: Self.now, receipt: receipt)
+        let archivedFirst = planner.archivePlan(id: first.id, at: Self.setAt, receipt: receipt)
+        #expect(archivedSecond && archivedFirst)
+        #expect(planner.archivedPlans.map(\.id) == [second.id, first.id])
+        #expect(planner.archivedPlans.first?.archiveReceipt == receipt)
+        #expect(planner.activePlanID == third.id)
+        let selectedArchived = planner.selectPlan(second.id)
+        let archivedAgain = planner.archivePlan(id: second.id, at: Self.setAt, receipt: receipt)
+        #expect(!selectedArchived && !archivedAgain)
+        #expect(planner.archivedPlans.first?.archivedAt == Self.now)
+        let deletedThird = planner.deletePlan(third.id)
+        #expect(deletedThird)
+        #expect(planner.activePlans.isEmpty)
+        #expect(planner.activePlan == nil)
+    }
+
     @Test func markPulledRefusesWhatCannotHaveHappened() {
         let before = paper
         var planner = before
@@ -285,6 +364,9 @@ struct PullPlannerTests {
         """.utf8)
         let planner = try JSONDecoder().decode(PullPlanner.self, from: payload)
         #expect(planner.queue.isEmpty)
+        #expect(planner.activePlan?.avatar == PlanAvatar.none)
+        #expect(planner.activePlan?.archivedAt == nil)
+        #expect(planner.activePlan?.archiveReceipt == nil)
         #expect(planner.activeGoals.count == 2)
         #expect(Set(planner.activeGoals.map(\.id)).count == 2)
         #expect(try JSONDecoder().decode(PullPlanner.self, from: payload).activeGoals == planner.activeGoals)

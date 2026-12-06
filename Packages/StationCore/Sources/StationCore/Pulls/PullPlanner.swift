@@ -1,20 +1,56 @@
 import CryptoKit
 import Foundation
 
+public enum PlanAvatar: Hashable, Codable, Sendable {
+    case none
+    case agent(AgentID)
+    case riduStroll(stickerID: String?, customLabel: String?)
+}
+
+public struct ArchivedPlanReceipt: Hashable, Codable, Sendable {
+    public let completedAt: Date
+    public let pullsSpent: Int
+    public let landedPity: Int
+    public let completedGoalsSummary: String
+    public let finalCashbackProbability: Double
+
+    public init(completedAt: Date, pullsSpent: Int, landedPity: Int, completedGoalsSummary: String,
+                finalCashbackProbability: Double) {
+        self.completedAt = completedAt
+        self.pullsSpent = pullsSpent
+        self.landedPity = landedPity
+        self.completedGoalsSummary = completedGoalsSummary
+        self.finalCashbackProbability = finalCashbackProbability
+    }
+}
+
 public struct SavedPullPlan: Hashable, Codable, Sendable, Identifiable {
+    fileprivate struct Progress: Hashable, Codable, Sendable {
+        var completedGoals: [PullGoal] = []
+        var pullsSpent = 0
+    }
+
     public let id: UUID
     public var name: String
     public fileprivate(set) var goals: [PullGoal]
     public var horizonOverride: GameDay?
     public var updatedAt: Date
+    public fileprivate(set) var avatar: PlanAvatar
+    public fileprivate(set) var archivedAt: Date?
+    public fileprivate(set) var archiveReceipt: ArchivedPlanReceipt?
+    fileprivate var progress: Progress?
 
     public init(id: UUID = UUID(), name: String, goals: [PullGoal] = [], horizonOverride: GameDay? = nil,
-                updatedAt: Date = Date()) {
+                updatedAt: Date = Date(), avatar: PlanAvatar = .none, archivedAt: Date? = nil,
+                archiveReceipt: ArchivedPlanReceipt? = nil) {
         self.id = id
         self.name = name
         self.goals = Self.uniqueGoals(goals)
         self.horizonOverride = horizonOverride
         self.updatedAt = updatedAt
+        self.avatar = avatar
+        self.archivedAt = archivedAt
+        self.archiveReceipt = archiveReceipt
     }
 
     public var namedTargets: [PullTarget] { goals.compactMap(\.namedTarget) }
@@ -28,7 +64,9 @@ public struct SavedPullPlan: Hashable, Codable, Sendable, Identifiable {
         }
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, goals, horizonOverride, updatedAt }
+    private enum CodingKeys: String, CodingKey {
+        case id, name, goals, horizonOverride, updatedAt, avatar, archivedAt, archiveReceipt, progress
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -44,7 +82,11 @@ public struct SavedPullPlan: Hashable, Codable, Sendable, Identifiable {
                   name: try c.decode(String.self, forKey: .name),
                   goals: goals,
                   horizonOverride: try c.decodeIfPresent(GameDay.self, forKey: .horizonOverride),
-                  updatedAt: try c.decode(Date.self, forKey: .updatedAt))
+                  updatedAt: try c.decode(Date.self, forKey: .updatedAt),
+                  avatar: try c.decodeIfPresent(PlanAvatar.self, forKey: .avatar) ?? .none,
+                  archivedAt: try c.decodeIfPresent(Date.self, forKey: .archivedAt),
+                  archiveReceipt: try c.decodeIfPresent(ArchivedPlanReceipt.self, forKey: .archiveReceipt))
+        progress = try c.decodeIfPresent(Progress.self, forKey: .progress)
     }
 
     fileprivate static func legacyGoalID(planID: UUID, index: Int) -> UUID {
@@ -103,11 +145,8 @@ public struct PullPlanner: Hashable, Sendable {
         self.cashbackProfile = cashbackProfile
         if let plans {
             self.plans = plans
-            if let activePlanID, plans.contains(where: { $0.id == activePlanID }) {
-                self.activePlanID = activePlanID
-            } else {
-                self.activePlanID = plans.first?.id
-            }
+            self.activePlanID = plans.first { $0.archivedAt == nil && $0.id == activePlanID }?.id
+                ?? plans.first { $0.archivedAt == nil }?.id
         } else if queue.isEmpty {
             self.plans = []
             self.activePlanID = nil
@@ -126,8 +165,15 @@ public struct PullPlanner: Hashable, Sendable {
     }
 
     public var activePlan: SavedPullPlan? {
-        guard let activePlanID else { return nil }
-        return plans.first { $0.id == activePlanID }
+        activePlanIndex.map { plans[$0] }
+    }
+
+    public var activePlans: [SavedPullPlan] { plans.filter { $0.archivedAt == nil } }
+
+    public var archivedPlans: [SavedPullPlan] {
+        plans.compactMap { plan in plan.archivedAt.map { (date: $0, plan: plan) } }
+            .sorted { $0.date > $1.date }
+            .map(\.plan)
     }
 
     public var activeGoals: [PullGoal] {
@@ -187,18 +233,19 @@ public struct PullPlanner: Hashable, Sendable {
 
     @discardableResult
     public mutating func selectPlan(_ id: UUID) -> Bool {
-        guard plans.contains(where: { $0.id == id }) else { return false }
+        guard activePlanIndex(for: id) != nil else { return false }
         activePlanID = id
         return true
     }
 
     @discardableResult
     public mutating func createPlan(name: String, goals: [PullGoal] = [], horizonOverride: GameDay? = nil,
-                                    select: Bool = true, at now: Date = Date()) -> SavedPullPlan {
+                                    avatar: PlanAvatar = .none, select: Bool = true, at now: Date = Date())
+        -> SavedPullPlan {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedName = trimmed.isEmpty ? "Plan \(plans.count + 1)" : trimmed
         let created = SavedPullPlan(id: UUID(), name: resolvedName, goals: goals, horizonOverride: horizonOverride,
-                                    updatedAt: now)
+                                    updatedAt: now, avatar: avatar)
         plans.append(created)
         if select || activePlanID == nil {
             activePlanID = created.id
@@ -209,9 +256,28 @@ public struct PullPlanner: Hashable, Sendable {
     @discardableResult
     public mutating func renamePlan(_ id: UUID, to name: String, at now: Date = Date()) -> Bool {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let index = plans.firstIndex(where: { $0.id == id }) else { return false }
+        guard !trimmed.isEmpty, let index = activePlanIndex(for: id) else { return false }
         plans[index].name = trimmed
         plans[index].updatedAt = now
+        return true
+    }
+
+    @discardableResult
+    public mutating func setAvatar(_ avatar: PlanAvatar, for id: UUID, at now: Date = Date()) -> Bool {
+        guard let index = activePlanIndex(for: id) else { return false }
+        plans[index].avatar = avatar
+        plans[index].updatedAt = now
+        return true
+    }
+
+    @discardableResult
+    public mutating func archivePlan(id: UUID, at now: Date, receipt: ArchivedPlanReceipt) -> Bool {
+        guard let index = activePlanIndex(for: id) else { return false }
+        plans[index].archivedAt = now
+        plans[index].archiveReceipt = receipt
+        plans[index].progress = nil
+        plans[index].updatedAt = now
+        if activePlanID == id { selectFirstActivePlan() }
         return true
     }
 
@@ -219,16 +285,14 @@ public struct PullPlanner: Hashable, Sendable {
     public mutating func deletePlan(_ id: UUID) -> Bool {
         guard let index = plans.firstIndex(where: { $0.id == id }) else { return false }
         plans.remove(at: index)
-        if activePlanID == id {
-            activePlanID = plans.first?.id
-        }
+        if activePlanID == id { selectFirstActivePlan() }
         return true
     }
 
     public mutating func updateGoals(_ goals: [PullGoal], for planID: UUID? = nil, at now: Date = Date()) {
         let targetIndex: Int
         if let planID {
-            guard let found = plans.firstIndex(where: { $0.id == planID }) else { return }
+            guard let found = activePlanIndex(for: planID) else { return }
             targetIndex = found
         } else {
             targetIndex = ensureActivePlanIndex(at: now)
@@ -241,7 +305,7 @@ public struct PullPlanner: Hashable, Sendable {
                                             at now: Date = Date()) {
         let targetIndex: Int
         if let planID {
-            guard let found = plans.firstIndex(where: { $0.id == planID }) else { return }
+            guard let found = activePlanIndex(for: planID) else { return }
             targetIndex = found
         } else {
             targetIndex = ensureActivePlanIndex(at: now)
@@ -284,20 +348,38 @@ public struct PullPlanner: Hashable, Sendable {
 
     private mutating func markPulled(in planIndex: Int, goalIndex: Int, pityAtPull: Int, at now: Date)
         throws(PullPlanError) {
-        let channel = plans[planIndex].goals[goalIndex].channel
+        let goal = plans[planIndex].goals[goalIndex]
+        let channel = goal.channel
         let current = pity(on: channel)
         let range = Self.markablePity(from: current, on: channel)
         guard range.contains(pityAtPull), (0..<range.upperBound).contains(current.pulls) else {
             throw .pityOutOfRange(channel)
         }
+        let finalCashbackProbability = plans[planIndex].goals.count == 1
+            ? try simulate().summary.cashbackProbability : nil
+        let pullsSpent = pityAtPull - current.pulls
         if let wallet {
-            let spent = min(pityAtPull - current.pulls, wallet.limitedPulls)
+            let spent = min(pullsSpent, wallet.limitedPulls)
             self.wallet = wallet.spending(limitedPulls: spent) ?? wallet
             walletSetAt = now
         }
         pity[channel] = ChannelPity(pity: .fresh, source: .manual, setAt: now)
+        var progress = plans[planIndex].progress ?? SavedPullPlan.Progress()
+        progress.completedGoals.append(goal)
+        progress.pullsSpent += pullsSpent
         plans[planIndex].goals.remove(at: goalIndex)
-        plans[planIndex].updatedAt = now
+        if let finalCashbackProbability {
+            let summary = PullGoalSummary.compact(progress.completedGoals) { agent in
+                PublicCatalog.bundled.agent(agent)?.name ?? "Agent \(agent)"
+            }
+            archivePlan(id: plans[planIndex].id, at: now,
+                        receipt: ArchivedPlanReceipt(completedAt: now, pullsSpent: progress.pullsSpent,
+                                                     landedPity: pityAtPull, completedGoalsSummary: summary,
+                                                     finalCashbackProbability: finalCashbackProbability))
+        } else {
+            plans[planIndex].progress = progress
+            plans[planIndex].updatedAt = now
+        }
     }
 
     /// The pity values a pull for `channel` can land on from `current`: one past it, up to hard pity.
@@ -309,15 +391,24 @@ public struct PullPlanner: Hashable, Sendable {
 
     private var activePlanIndex: Int? {
         guard let activePlanID else { return nil }
-        return plans.firstIndex { $0.id == activePlanID }
+        return activePlanIndex(for: activePlanID)
+    }
+
+    private func activePlanIndex(for id: UUID) -> Int? {
+        plans.firstIndex { $0.id == id && $0.archivedAt == nil }
+    }
+
+    private mutating func selectFirstActivePlan() {
+        activePlanID = plans.first { $0.archivedAt == nil }?.id
     }
 
     private mutating func ensureActivePlanIndex(at now: Date) -> Int {
         if let index = activePlanIndex { return index }
-        let created = SavedPullPlan(id: Self.defaultPlanID, name: Self.defaultPlanName, updatedAt: now)
+        let id = plans.contains { $0.id == Self.defaultPlanID } ? UUID() : Self.defaultPlanID
+        let created = SavedPullPlan(id: id, name: Self.defaultPlanName, updatedAt: now)
         plans.append(created)
         activePlanID = created.id
-        return 0
+        return plans.count - 1
     }
 }
 

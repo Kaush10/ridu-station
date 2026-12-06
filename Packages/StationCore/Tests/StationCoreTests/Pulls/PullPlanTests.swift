@@ -23,6 +23,15 @@ struct TargetPlanTests {
         #expect(plan.targets.map(\.channel) == [.exclusive, .wEngine])
         #expect(PullTarget(agent: sunbringer, copy: .mindscape(7)) == nil)
     }
+
+    @Test func orderingPresetsMoveOnlyTheFirstWEngineBeforeMindscapes() throws {
+        let plan = try #require(TargetPlan(agent: sunbringer, "M2W3"))
+        #expect(plan.targets(order: .engineFirst).map(\.description) == ["M0", "W1", "M1", "M2", "W2", "W3"])
+        #expect(plan.targets(order: .mindscapesFirst).map(\.description) == ["M0", "M1", "M2", "W1", "W2", "W3"])
+        #expect(plan.targets == plan.targets(order: .mindscapesFirst))
+        let engines = try #require(TargetPlan(agent: sunbringer, "W2"))
+        #expect(engines.targets(order: .engineFirst).map(\.description) == ["W1", "W2"])
+    }
 }
 
 struct PullPlanTests {

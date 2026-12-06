@@ -48,6 +48,11 @@ public struct PullTarget: Hashable, Codable, Sendable, CustomStringConvertible {
     }
 }
 
+public enum PullOrderPreset: Hashable, Sendable {
+    case engineFirst
+    case mindscapesFirst
+}
+
 public struct TargetPlan: Hashable, Codable, Sendable, CustomStringConvertible {
     public let agent: AgentID
     public let mindscape: Int?
@@ -79,9 +84,16 @@ public struct TargetPlan: Hashable, Codable, Sendable, CustomStringConvertible {
         }
     }
 
-    public var targets: [PullTarget] {
-        let copies = (mindscape.map { Array(0...$0) } ?? []).map(PullTarget.Copy.mindscape)
-            + (refinement.map { Array(1...$0) } ?? []).map { PullTarget.Copy.wEngine(refinement: $0) }
+    public var targets: [PullTarget] { targets(order: .mindscapesFirst) }
+
+    public func targets(order: PullOrderPreset) -> [PullTarget] {
+        let mindscapes = (mindscape.map { Array(0...$0) } ?? []).map(PullTarget.Copy.mindscape)
+        let engines = (refinement.map { Array(1...$0) } ?? []).map { PullTarget.Copy.wEngine(refinement: $0) }
+        var copies = mindscapes + engines
+        if order == .engineFirst, mindscapes.count > 1, !engines.isEmpty {
+            let firstEngine = copies.remove(at: mindscapes.count)
+            copies.insert(firstEngine, at: 1)
+        }
         return copies.compactMap { PullTarget(agent: agent, copy: $0) }
     }
 

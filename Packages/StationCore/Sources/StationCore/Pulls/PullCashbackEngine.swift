@@ -171,16 +171,38 @@ struct PullCashbackSolver {
         let values: [Double]
     }
 
+    private struct BudgetMoments {
+        var mass = 0.0
+        var refundFirst = 0.0
+        var refundSecond = 0.0
+        var spentFirst = 0.0
+        var spentSecond = 0.0
+
+        mutating func add(_ source: Self, weight: Double, refund: Double = 0, spent: Double = 0, variance: Double = 0) {
+            let addedMass = source.mass * weight
+            mass += addedMass
+            refundFirst += weight * source.refundFirst + addedMass * refund
+            refundSecond += weight * (source.refundSecond + 2 * refund * source.refundFirst)
+                + addedMass * (variance + refund * refund)
+            spentFirst += weight * source.spentFirst + addedMass * spent
+            spentSecond += weight * (source.spentSecond + 2 * spent * source.spentFirst)
+                + addedMass * (variance + spent * spent)
+        }
+    }
+
     let probabilityEngine: GachaProbabilityEngine
     let cashbackProfile: PullCashbackProfile
 
     func solve(goals: [PullGoal], pity: [SignalChannel: GachaPity], budget: Int, startingResidualSignal: Int,
-               rawHardCaps: [Int]) -> (cashbackCDFs: [[Double]], refundDistribution: RefundDistribution) {
+               rawHardCaps: [Int]) -> ([[Double]], RefundDistribution, PullOutcomeStats) {
         let startTapes = startingResidualSignal / ResidualSignalPayout.perTape
         let startRem = (startingResidualSignal % ResidualSignalPayout.perTape) / 4
 
         guard !goals.isEmpty else {
-            return ([], .pointMass(at: startTapes, budget: budget))
+            let outcome = PullOutcomeStats(mean: 0, secondMoment: 0,
+                                           remainingOnSuccess: Double(budget) + Double(startTapes), maximumPulls: 0,
+                                           milestoneStopProbabilities: [1])
+            return ([], .pointMass(at: startTapes, budget: budget), outcome)
         }
 
         let uniformRemDist = [Double](repeating: 1.0 / Double(Self.remStates), count: Self.remStates)
@@ -215,8 +237,8 @@ struct PullCashbackSolver {
         }
 
         let cashbackCDFs = solveCashbackCDFs(cycles: cycles, startTapes: startTapes, rawHardCaps: rawHardCaps)
-        let refundDistribution = solveRefundDistribution(cycles: cycles, budget: budget, startTapes: startTapes)
-        return (cashbackCDFs, refundDistribution)
+        let (refundDistribution, outcome) = solveBudget(cycles: cycles, budget: budget, startTapes: startTapes)
+        return (cashbackCDFs, refundDistribution, outcome)
     }
 
     private func solveCashbackCDFs(cycles: [GoalCycles], startTapes: Int, rawHardCaps: [Int]) -> [[Double]] {
@@ -244,9 +266,12 @@ struct PullCashbackSolver {
         return cdfs
     }
 
-    private func solveRefundDistribution(cycles: [GoalCycles], budget: Int, startTapes: Int) -> RefundDistribution {
+    private func solveBudget(cycles: [GoalCycles], budget: Int, startTapes: Int) -> (RefundDistribution, PullOutcomeStats) {
         guard budget > 0 || startTapes > 0 else {
-            return .pointMass(at: 0, budget: budget)
+            let stops = [1.0] + [Double](repeating: 0, count: cycles.count)
+            let outcome = PullOutcomeStats(mean: 0, secondMoment: 0, remainingOnSuccess: nil, maximumPulls: 0,
+                                           milestoneStopProbabilities: stops)
+            return (.pointMass(at: 0, budget: budget), outcome)
         }
 
         var remainingCaps = [Int](repeating: 0, count: cycles.count + 1)
@@ -257,76 +282,51 @@ struct PullCashbackSolver {
 
         let cap = remainingCaps[0]
         let initialCap = min(budget, cap) + min(startTapes, max(0, cap - budget))
-        var aliveMass = [Double](repeating: 0, count: initialCap + 1)
-        var aliveM1 = [Double](repeating: 0, count: initialCap + 1)
-        var aliveM2 = [Double](repeating: 0, count: initialCap + 1)
-        aliveMass[initialCap] = 1
-        aliveM1[initialCap] = Double(startTapes)
-        aliveM2[initialCap] = Double(startTapes) * Double(startTapes)
+        let initialRefund = Double(startTapes)
+        var alive = [BudgetMoments](repeating: BudgetMoments(), count: initialCap + 1)
+        alive[initialCap] = BudgetMoments(mass: 1, refundFirst: initialRefund, refundSecond: initialRefund * initialRefund)
 
+        var stops: [BudgetMoments] = []
         var pmf: [Double] = []
-        var exactExpectedSum = 0.0
-        var exactMassSum = 0.0
         for (index, cycle) in cycles.enumerated() {
             let nextCap = remainingCaps[index + 1]
+            var stopped = BudgetMoments()
+            let win = stepBudget(alive, cycle: cycle.first, awardedTapes: cycle.winTapes, nextCap: nextCap,
+                                 weight: cycle.winRate, minK: startTapes, stopped: &stopped, pmf: &pmf)
             if let afterLoss = cycle.afterLoss {
-                let (winMass, winM1, winM2) = stepRefundMoments(
-                    mass: aliveMass, m1: aliveM1, m2: aliveM2, cycle: cycle.first, awardedTapes: cycle.winTapes,
-                    nextCap: nextCap, weightScale: cycle.winRate, minK: startTapes, pmf: &pmf,
-                    expectedSum: &exactExpectedSum, massSum: &exactMassSum
-                )
-                let midCap = nextCap + afterLoss.maxPulls
-                let (midMass, midM1, midM2) = stepRefundMoments(
-                    mass: aliveMass, m1: aliveM1, m2: aliveM2, cycle: cycle.first, awardedTapes: Self.lossTapes,
-                    nextCap: midCap, weightScale: 1 - cycle.winRate, minK: startTapes, pmf: &pmf,
-                    expectedSum: &exactExpectedSum, massSum: &exactMassSum
-                )
-                let (loseMass, loseM1, loseM2) = stepRefundMoments(
-                    mass: midMass, m1: midM1, m2: midM2, cycle: afterLoss, awardedTapes: cycle.winTapes,
-                    nextCap: nextCap, weightScale: 1 - cycle.winRate, minK: startTapes, pmf: &pmf,
-                    expectedSum: &exactExpectedSum, massSum: &exactMassSum
-                )
-                var mergedMass = [Double](repeating: 0, count: nextCap + 1)
-                var mergedM1 = [Double](repeating: 0, count: nextCap + 1)
-                var mergedM2 = [Double](repeating: 0, count: nextCap + 1)
-                let loseWeight = 1 - cycle.winRate
-                var l = 0
-                while l <= nextCap {
-                    mergedMass[l] = cycle.winRate * winMass[l] + loseWeight * loseMass[l]
-                    mergedM1[l] = cycle.winRate * winM1[l] + loseWeight * loseM1[l]
-                    mergedM2[l] = cycle.winRate * winM2[l] + loseWeight * loseM2[l]
-                    l &+= 1
+                let loseRate = 1 - cycle.winRate
+                let mid = stepBudget(alive, cycle: cycle.first, awardedTapes: Self.lossTapes,
+                                     nextCap: nextCap + afterLoss.maxPulls, weight: loseRate,
+                                     minK: startTapes, stopped: &stopped, pmf: &pmf)
+                let lose = stepBudget(mid, cycle: afterLoss, awardedTapes: cycle.winTapes, nextCap: nextCap,
+                                      weight: 1, minK: startTapes, stopped: &stopped, pmf: &pmf)
+                alive = win
+                for bucket in lose.indices {
+                    alive[bucket].add(lose[bucket], weight: 1)
                 }
-                aliveMass = mergedMass
-                aliveM1 = mergedM1
-                aliveM2 = mergedM2
             } else {
-                (aliveMass, aliveM1, aliveM2) = stepRefundMoments(
-                    mass: aliveMass, m1: aliveM1, m2: aliveM2, cycle: cycle.first, awardedTapes: cycle.winTapes,
-                    nextCap: nextCap, weightScale: 1, minK: startTapes, pmf: &pmf, expectedSum: &exactExpectedSum,
-                    massSum: &exactMassSum
-                )
+                alive = win
             }
+            stops.append(stopped)
         }
 
-        var l = 0
-        while l < aliveMass.count {
-            let p = aliveMass[l]
-            if p > 1e-12 {
-                let mean = aliveM1[l] / p
-                let variance = max(0, aliveM2[l] / p - mean * mean)
-                exactExpectedSum += p * mean
-                exactMassSum += p
-                if p >= Self.refundComponentThreshold {
-                    addDiscreteNormal(to: &pmf, weight: p, mean: mean, variance: variance, minK: startTapes)
-                }
-            }
-            l &+= 1
+        let success = alive[0]
+        stops.append(success)
+        addRefundComponent(success, to: &pmf, minK: startTapes)
+        var terminal = BudgetMoments()
+        for stop in stops {
+            terminal.add(stop, weight: 1)
         }
+        let remaining = success.mass > 0
+            ? max(0, Double(budget) + (success.refundFirst - success.spentFirst) / success.mass) : nil
+        let outcome = PullOutcomeStats(mean: terminal.spentFirst / terminal.mass,
+                                       secondMoment: terminal.spentSecond / terminal.mass,
+                                       remainingOnSuccess: remaining, maximumPulls: cap,
+                                       milestoneStopProbabilities: stops.map { $0.mass / terminal.mass })
 
         let totalMass = pmf.reduce(0, +)
-        guard totalMass > 0, exactMassSum > 0 else {
-            return .pointMass(at: startTapes, budget: budget)
+        guard totalMass > 0 else {
+            return (.pointMass(at: startTapes, budget: budget), outcome)
         }
         var i = 0
         while i < pmf.count {
@@ -363,9 +363,10 @@ struct PullCashbackSolver {
             cumulative[cumulative.count - 1] = 1
         }
 
-        let expected = exactExpectedSum / exactMassSum
-        return RefundDistribution(probabilities: pmf, cumulative: cumulative, expectedRefundedPulls: expected,
-                                  medianRefundedPulls: median, effectiveBudget: Double(budget) + expected)
+        let expected = terminal.refundFirst / terminal.mass
+        let refunds = RefundDistribution(probabilities: pmf, cumulative: cumulative, expectedRefundedPulls: expected,
+                                         medianRefundedPulls: median, effectiveBudget: Double(budget) + expected)
+        return (refunds, outcome)
     }
 
     private func computeCycleTable(channel: SignalChannel, startPity: Int, initialRemDist: [Double]) -> CycleTable {
@@ -664,81 +665,41 @@ struct PullCashbackSolver {
         return cdf
     }
 
-    private func stepRefundMoments(mass: [Double], m1: [Double], m2: [Double], cycle: CycleTable,
-                                   awardedTapes: Int, nextCap: Int, weightScale: Double, minK: Int,
-                                   pmf: inout [Double], expectedSum: inout Double,
-                                   massSum: inout Double) -> ([Double], [Double], [Double]) {
-        var nextMass = [Double](repeating: 0, count: nextCap + 1)
-        var nextM1 = [Double](repeating: 0, count: nextCap + 1)
-        var nextM2 = [Double](repeating: 0, count: nextCap + 1)
-        let awarded = Double(awardedTapes)
-        let hitCount = cycle.hits.count
+    private func stepBudget(_ alive: [BudgetMoments], cycle: CycleTable, awardedTapes: Int, nextCap: Int,
+                            weight: Double, minK: Int, stopped: inout BudgetMoments, pmf: inout [Double])
+        -> [BudgetMoments] {
+        var next = [BudgetMoments](repeating: BudgetMoments(), count: nextCap + 1)
+        var exhausted = BudgetMoments()
+        exhausted.add(alive[0], weight: weight)
+        stopped.add(exhausted, weight: 1)
+        addRefundComponent(exhausted, to: &pmf, minK: minK)
 
-        mass.withUnsafeBufferPointer { massBuf in
-            m1.withUnsafeBufferPointer { m1Buf in
-                m2.withUnsafeBufferPointer { m2Buf in
-                    nextMass.withUnsafeMutableBufferPointer { nmBuf in
-                        nextM1.withUnsafeMutableBufferPointer { nm1Buf in
-                            nextM2.withUnsafeMutableBufferPointer { nm2Buf in
-                                cycle.hits.withUnsafeBufferPointer { hitsBuf in
-                                    guard let mp = massBuf.baseAddress, let m1p = m1Buf.baseAddress,
-                                          let m2p = m2Buf.baseAddress, let nmp = nmBuf.baseAddress,
-                                          let nm1p = nm1Buf.baseAddress, let nm2p = nm2Buf.baseAddress,
-                                          let hits = hitsBuf.baseAddress
-                                    else { return }
-
-                                    let count = massBuf.count
-                                    var l = 0
-                                    while l < count {
-                                        let ps = mp[l]
-                                        if ps > 1e-10 {
-                                            let muS = m1p[l] / ps
-                                            let varS = max(0, m2p[l] / ps - muS * muS)
-                                            if l == 0 {
-                                                let weighted = weightScale * ps
-                                                expectedSum += weighted * muS
-                                                massSum += weighted
-                                                if weighted >= Self.refundComponentThreshold {
-                                                    addDiscreteNormal(to: &pmf, weight: weighted, mean: muS,
-                                                                      variance: varS, minK: minK)
-                                                }
-                                            } else {
-                                                if l <= cycle.maxPulls, let bust = cycle.bustByRemaining[l] {
-                                                    let weighted = weightScale * ps * bust.probability
-                                                    let mean = muS + bust.mean
-                                                    expectedSum += weighted * mean
-                                                    massSum += weighted
-                                                    if weighted >= Self.refundComponentThreshold {
-                                                        addDiscreteNormal(to: &pmf, weight: weighted, mean: mean,
-                                                                          variance: varS + bust.variance, minK: minK)
-                                                    }
-                                                }
-                                                var hi = 0
-                                                while hi < hitCount {
-                                                    let hit = hits[hi]
-                                                    if hit.netPulls > l { break }
-                                                    let rawNewL = l &- hit.netPulls &+ awardedTapes
-                                                    let newL = rawNewL < nextCap ? rawNewL : nextCap
-                                                    let w = ps * hit.probability
-                                                    let muNew = muS + hit.mean + awarded
-                                                    let varNew = varS + hit.variance
-                                                    nmp[newL] += w
-                                                    nm1p[newL] += w * muNew
-                                                    nm2p[newL] += w * (varNew + muNew * muNew)
-                                                    hi &+= 1
-                                                }
-                                            }
-                                        }
-                                        l &+= 1
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+        for remaining in 1..<alive.count {
+            let source = alive[remaining]
+            guard source.mass > 0 else { continue }
+            if remaining <= cycle.maxPulls, let bust = cycle.bustByRemaining[remaining] {
+                var miss = BudgetMoments()
+                miss.add(source, weight: weight * bust.probability, refund: bust.mean,
+                         spent: Double(remaining) + bust.mean, variance: bust.variance)
+                stopped.add(miss, weight: 1)
+                addRefundComponent(miss, to: &pmf, minK: minK)
+            }
+            for hit in cycle.hits {
+                if hit.netPulls > remaining { break }
+                let newRemaining = min(nextCap, remaining - hit.netPulls + awardedTapes)
+                next[newRemaining].add(source, weight: weight * hit.probability,
+                                       refund: hit.mean + Double(awardedTapes),
+                                       spent: Double(hit.netPulls) + hit.mean, variance: hit.variance)
             }
         }
-        return (nextMass, nextM1, nextM2)
+        return next
+    }
+
+    private func addRefundComponent(_ moments: BudgetMoments, to pmf: inout [Double], minK: Int) {
+        guard moments.mass >= Self.refundComponentThreshold else { return }
+        let mean = moments.refundFirst / moments.mass
+        let variance = max(0, moments.refundSecond / moments.mass - mean * mean)
+        addDiscreteNormal(to: &pmf, weight: moments.mass, mean: mean, variance: variance, minK: minK)
     }
 
     private func addDiscreteNormal(to pmf: inout [Double], weight: Double, mean: Double, variance: Double, minK: Int) {
