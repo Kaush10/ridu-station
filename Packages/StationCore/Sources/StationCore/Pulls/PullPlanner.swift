@@ -1,9 +1,10 @@
+import CryptoKit
 import Foundation
 
 public struct SavedPullPlan: Hashable, Codable, Sendable, Identifiable {
     public let id: UUID
     public var name: String
-    public var goals: [PullGoal]
+    public fileprivate(set) var goals: [PullGoal]
     public var horizonOverride: GameDay?
     public var updatedAt: Date
 
@@ -11,19 +12,47 @@ public struct SavedPullPlan: Hashable, Codable, Sendable, Identifiable {
                 updatedAt: Date = Date()) {
         self.id = id
         self.name = name
-        self.goals = goals
+        self.goals = Self.uniqueGoals(goals)
         self.horizonOverride = horizonOverride
         self.updatedAt = updatedAt
     }
 
-    public var namedTargets: [PullTarget] {
-        var seen: Set<PullTarget> = []
-        var result: [PullTarget] = []
-        for goal in goals {
-            guard case .named(let target) = goal, seen.insert(target).inserted else { continue }
-            result.append(target)
+    public var namedTargets: [PullTarget] { goals.compactMap(\.namedTarget) }
+
+    fileprivate static func uniqueGoals(_ goals: [PullGoal]) -> [PullGoal] {
+        var seenIDs = Set<UUID>()
+        var seenTargets = Set<PullTarget>()
+        return goals.compactMap { goal in
+            if let target = goal.namedTarget, !seenTargets.insert(target).inserted { return nil }
+            return seenIDs.insert(goal.id).inserted ? goal : goal.withFreshID()
         }
-        return result
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, name, goals, horizonOverride, updatedAt }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let id = try c.decode(UUID.self, forKey: .id)
+        var decoded = try c.nestedUnkeyedContainer(forKey: .goals)
+        var goals: [PullGoal] = []
+        while !decoded.isAtEnd {
+            let index = decoded.currentIndex
+            let goal = try PullGoal(from: decoded.superDecoder(), fallbackID: Self.legacyGoalID(planID: id, index: index))
+            goals.append(goal)
+        }
+        self.init(id: id,
+                  name: try c.decode(String.self, forKey: .name),
+                  goals: goals,
+                  horizonOverride: try c.decodeIfPresent(GameDay.self, forKey: .horizonOverride),
+                  updatedAt: try c.decode(Date.self, forKey: .updatedAt))
+    }
+
+    fileprivate static func legacyGoalID(planID: UUID, index: Int) -> UUID {
+        let name = "PullGoal:\(planID.uuidString):\(index)"
+        let digest = Array(SHA256.hash(data: Data(name.utf8)))
+        return UUID(uuid: (digest[0], digest[1], digest[2], digest[3], digest[4], digest[5],
+                           (digest[6] & 0x0F) | 0x80, digest[7], (digest[8] & 0x3F) | 0x80, digest[9],
+                           digest[10], digest[11], digest[12], digest[13], digest[14], digest[15]))
     }
 }
 
@@ -52,12 +81,12 @@ public struct PullPlanner: Hashable, Sendable {
     public private(set) var wallet: PullWallet?
     public private(set) var walletSetAt: Date?
     public private(set) var pity: [SignalChannel: ChannelPity]
-    public private(set) var queue: [PullTarget]
+    public var queue: [PullTarget] { activePlan?.namedTargets ?? [] }
     public var income: PatchIncomeCalculator.Plan
     /// The last game day the forecast counts income for; nil until the player moves the horizon.
     public var horizon: GameDay?
-    public var plans: [SavedPullPlan]
-    public var activePlanID: UUID?
+    public private(set) var plans: [SavedPullPlan]
+    public private(set) var activePlanID: UUID?
     public var cashbackEnabled: Bool
     public var cashbackProfile: PullCashbackProfile
 
@@ -68,7 +97,6 @@ public struct PullPlanner: Hashable, Sendable {
         self.wallet = wallet
         self.walletSetAt = walletSetAt
         self.pity = pity
-        self.queue = []
         self.income = income
         self.horizon = horizon
         self.cashbackEnabled = cashbackEnabled
@@ -80,23 +108,16 @@ public struct PullPlanner: Hashable, Sendable {
             } else {
                 self.activePlanID = plans.first?.id
             }
-            if queue.isEmpty, let active = self.activePlan {
-                self.queue = active.namedTargets
-            } else {
-                self.queue = Self.deduplicated(queue)
-            }
+        } else if queue.isEmpty {
+            self.plans = []
+            self.activePlanID = nil
         } else {
-            let uniqueQueue = Self.deduplicated(queue)
-            self.queue = uniqueQueue
-            if uniqueQueue.isEmpty {
-                self.plans = []
-                self.activePlanID = nil
-            } else {
-                self.plans = [SavedPullPlan(id: Self.defaultPlanID, name: Self.defaultPlanName,
-                                            goals: uniqueQueue.map(PullGoal.named), horizonOverride: nil,
-                                            updatedAt: Self.legacyEpoch)]
-                self.activePlanID = Self.defaultPlanID
+            let goals = queue.enumerated().map { index, target in
+                PullGoal.named(target, id: SavedPullPlan.legacyGoalID(planID: Self.defaultPlanID, index: index))
             }
+            self.plans = [SavedPullPlan(id: Self.defaultPlanID, name: Self.defaultPlanName,
+                                        goals: goals, updatedAt: Self.legacyEpoch)]
+            self.activePlanID = Self.defaultPlanID
         }
     }
 
@@ -110,7 +131,7 @@ public struct PullPlanner: Hashable, Sendable {
     }
 
     public var activeGoals: [PullGoal] {
-        activePlan?.goals ?? queue.map(PullGoal.named)
+        activePlan?.goals ?? []
     }
 
     public var effectiveHorizon: GameDay? {
@@ -139,42 +160,35 @@ public struct PullPlanner: Hashable, Sendable {
     /// Queues `target` once; a copy already queued stays where it is.
     public mutating func add(_ target: PullTarget) {
         guard !queue.contains(target) else { return }
-        queue.append(target)
         let index = ensureActivePlanIndex(at: Self.legacyEpoch)
-        if !plans[index].goals.contains(.named(target)) {
-            plans[index].goals.append(.named(target))
-        }
+        plans[index].goals.append(.named(target))
     }
 
     public mutating func remove(_ target: PullTarget) {
-        queue.removeAll { $0 == target }
-        if let index = activePlanIndex {
-            plans[index].goals.removeAll { $0 == .named(target) }
-        }
+        guard let index = activePlanIndex else { return }
+        plans[index].goals.removeAll { $0.namedTarget == target }
     }
 
     public mutating func move(fromOffsets source: IndexSet, toOffset destination: Int) {
-        let moving = source.filter(queue.indices.contains).map { queue[$0] }
-        var kept = queue.enumerated().filter { !source.contains($0.offset) }.map(\.element)
-        let before = source.filter { $0 < destination }.count
-        kept.insert(contentsOf: moving, at: min(kept.count, max(0, destination - before)))
-        queue = kept
-        if let index = activePlanIndex {
-            var namedCursor = 0
-            for goalIndex in plans[index].goals.indices {
-                if case .named = plans[index].goals[goalIndex], namedCursor < queue.count {
-                    plans[index].goals[goalIndex] = .named(queue[namedCursor])
-                    namedCursor += 1
-                }
-            }
-        }
+        guard let index = activePlanIndex else { return }
+        let goals = plans[index].goals
+        let named = goals.filter { $0.namedTarget != nil }
+        let offsets = source.filter(named.indices.contains)
+        guard !offsets.isEmpty else { return }
+
+        let moving = offsets.map { named[$0] }
+        var kept = named.enumerated().filter { !source.contains($0.offset) }.map(\.element)
+        let boundedDestination = min(named.count, max(0, destination))
+        let before = offsets.count { $0 < boundedDestination }
+        kept.insert(contentsOf: moving, at: boundedDestination - before)
+        var reordered = kept.makeIterator()
+        plans[index].goals = goals.map { $0.namedTarget == nil ? $0 : reordered.next()! }
     }
 
     @discardableResult
     public mutating func selectPlan(_ id: UUID) -> Bool {
-        guard let plan = plans.first(where: { $0.id == id }) else { return false }
+        guard plans.contains(where: { $0.id == id }) else { return false }
         activePlanID = id
-        queue = plan.namedTargets
         return true
     }
 
@@ -188,7 +202,6 @@ public struct PullPlanner: Hashable, Sendable {
         plans.append(created)
         if select || activePlanID == nil {
             activePlanID = created.id
-            queue = created.namedTargets
         }
         return created
     }
@@ -208,7 +221,6 @@ public struct PullPlanner: Hashable, Sendable {
         plans.remove(at: index)
         if activePlanID == id {
             activePlanID = plans.first?.id
-            queue = activePlan?.namedTargets ?? []
         }
         return true
     }
@@ -221,11 +233,8 @@ public struct PullPlanner: Hashable, Sendable {
         } else {
             targetIndex = ensureActivePlanIndex(at: now)
         }
-        plans[targetIndex].goals = goals
+        plans[targetIndex].goals = SavedPullPlan.uniqueGoals(goals)
         plans[targetIndex].updatedAt = now
-        if plans[targetIndex].id == activePlanID {
-            queue = plans[targetIndex].namedTargets
-        }
     }
 
     public mutating func setHorizonOverride(_ horizonOverride: GameDay?, for planID: UUID? = nil,
@@ -260,29 +269,42 @@ public struct PullPlanner: Hashable, Sendable {
     /// The player got `target` when the channel's pity read `pityAtPull`: the pulls since the last S-rank come out of
     /// the wallet (tapes first, never below empty), the channel starts fresh and the target leaves the queue.
     public mutating func markPulled(_ target: PullTarget, pityAtPull: Int, at now: Date) throws(PullPlanError) {
-        let channel = target.channel
-        guard let index = queue.firstIndex(of: target) else { throw .targetNotQueued(target) }
-        guard Self.markablePity(from: pity(on: channel), on: channel).contains(pityAtPull) else {
+        guard let planIndex = activePlanIndex,
+              let goalIndex = plans[planIndex].goals.firstIndex(where: { $0.namedTarget == target })
+        else { throw .targetNotQueued(target) }
+        try markPulled(in: planIndex, goalIndex: goalIndex, pityAtPull: pityAtPull, at: now)
+    }
+
+    public mutating func markPulled(goalID: UUID, pityAtPull: Int, at now: Date) throws(PullPlanError) {
+        guard let planIndex = activePlanIndex,
+              let goalIndex = plans[planIndex].goals.firstIndex(where: { $0.id == goalID })
+        else { throw .goalNotQueued(goalID) }
+        try markPulled(in: planIndex, goalIndex: goalIndex, pityAtPull: pityAtPull, at: now)
+    }
+
+    private mutating func markPulled(in planIndex: Int, goalIndex: Int, pityAtPull: Int, at now: Date)
+        throws(PullPlanError) {
+        let channel = plans[planIndex].goals[goalIndex].channel
+        let current = pity(on: channel)
+        let range = Self.markablePity(from: current, on: channel)
+        guard range.contains(pityAtPull), (0..<range.upperBound).contains(current.pulls) else {
             throw .pityOutOfRange(channel)
         }
         if let wallet {
-            let spent = min(pityAtPull - pity(on: channel).pulls, wallet.limitedPulls)
+            let spent = min(pityAtPull - current.pulls, wallet.limitedPulls)
             self.wallet = wallet.spending(limitedPulls: spent) ?? wallet
             walletSetAt = now
         }
         pity[channel] = ChannelPity(pity: .fresh, source: .manual, setAt: now)
-        queue.remove(at: index)
-        if let planIndex = activePlanIndex {
-            plans[planIndex].goals.removeAll { $0 == .named(target) }
-            plans[planIndex].updatedAt = now
-        }
+        plans[planIndex].goals.remove(at: goalIndex)
+        plans[planIndex].updatedAt = now
     }
 
     /// The pity values a pull for `channel` can land on from `current`: one past it, up to hard pity.
     public static func markablePity(from current: GachaPity, on channel: SignalChannel,
                                     engine: GachaProbabilityEngine = GachaProbabilityEngine()) -> ClosedRange<Int> {
         let hard = engine.model(for: channel).hardPity
-        return min(current.pulls + 1, hard)...hard
+        return (min(max(0, current.pulls), hard - 1) + 1)...hard
     }
 
     private var activePlanIndex: Int? {
@@ -292,25 +314,10 @@ public struct PullPlanner: Hashable, Sendable {
 
     private mutating func ensureActivePlanIndex(at now: Date) -> Int {
         if let index = activePlanIndex { return index }
-        if !plans.isEmpty {
-            activePlanID = plans[0].id
-            return 0
-        }
-        let created = SavedPullPlan(id: Self.defaultPlanID, name: Self.defaultPlanName,
-                                    goals: queue.map(PullGoal.named), horizonOverride: nil, updatedAt: now)
+        let created = SavedPullPlan(id: Self.defaultPlanID, name: Self.defaultPlanName, updatedAt: now)
         plans.append(created)
         activePlanID = created.id
         return 0
-    }
-
-    private static func deduplicated(_ targets: [PullTarget]) -> [PullTarget] {
-        var seen: Set<PullTarget> = []
-        var result: [PullTarget] = []
-        result.reserveCapacity(targets.count)
-        for target in targets where seen.insert(target).inserted {
-            result.append(target)
-        }
-        return result
     }
 }
 
@@ -326,33 +333,20 @@ extension PullPlanner: Codable {
         if let stamped = try? c.decode([SignalChannel: ChannelPity].self, forKey: .pity) {
             pity = stamped
         } else {
-            pity = try c.decode([SignalChannel: GachaPity].self, forKey: .pity)
-                .mapValues { ChannelPity(pity: $0, source: .manual, setAt: nil) }
+            let legacy = try c.decodeIfPresent([SignalChannel: GachaPity].self, forKey: .pity) ?? [:]
+            pity = legacy.mapValues { ChannelPity(pity: $0, source: .manual, setAt: nil) }
         }
-        let decodedQueue = try c.decode([PullTarget].self, forKey: .queue)
         let decodedPlans = try c.decodeIfPresent([SavedPullPlan].self, forKey: .plans)
+        let decodedQueue = decodedPlans == nil ? try c.decodeIfPresent([PullTarget].self, forKey: .queue) ?? [] : []
         let decodedActiveID = try c.decodeIfPresent(UUID.self, forKey: .activePlanID)
-        let resolvedPlans: [SavedPullPlan]
-        let resolvedActiveID: UUID?
-        if let decodedPlans {
-            resolvedPlans = decodedPlans
-            resolvedActiveID = decodedActiveID
-        } else {
-            let uniqueQueue = Self.deduplicated(decodedQueue)
-            let migrated = SavedPullPlan(id: Self.defaultPlanID, name: Self.defaultPlanName,
-                                         goals: uniqueQueue.map(PullGoal.named), horizonOverride: nil,
-                                         updatedAt: Self.legacyEpoch)
-            resolvedPlans = [migrated]
-            resolvedActiveID = migrated.id
-        }
         self.init(wallet: try c.decodeIfPresent(PullWallet.self, forKey: .wallet),
                   walletSetAt: try c.decodeIfPresent(Date.self, forKey: .walletSetAt),
                   pity: pity,
                   queue: decodedQueue,
                   income: try c.decodeIfPresent(PatchIncomeCalculator.Plan.self, forKey: .income) ?? .f2p,
                   horizon: try c.decodeIfPresent(GameDay.self, forKey: .horizon),
-                  plans: resolvedPlans,
-                  activePlanID: resolvedActiveID,
+                  plans: decodedPlans,
+                  activePlanID: decodedActiveID,
                   cashbackEnabled: try c.decodeIfPresent(Bool.self, forKey: .cashbackEnabled) ?? true,
                   cashbackProfile: try c.decodeIfPresent(PullCashbackProfile.self, forKey: .cashbackProfile) ?? .mixed)
     }

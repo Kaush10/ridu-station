@@ -128,14 +128,13 @@ public struct RefundDistribution: Hashable, Sendable {
         cumulative[count] = 1
         return RefundDistribution(probabilities: probabilities, cumulative: cumulative,
                                   expectedRefundedPulls: Double(count), medianRefundedPulls: count,
-                                  effectiveBudget: Double(budget + count))
+                                  effectiveBudget: Double(budget) + Double(count))
     }
 }
 
 struct PullCashbackSolver {
     private static let remStates = 5
-    private static let maxCredit = 3
-    private static let creditStates = maxCredit + 1
+    private static let lossTapes = ResidualSignalPayout.sRankNonM6 / ResidualSignalPayout.perTape
     private static let pruneThreshold = 1e-10
     private static let cyclePruneThreshold = 1e-11
     private static let refundComponentThreshold = 1e-6
@@ -143,7 +142,7 @@ struct PullCashbackSolver {
     private struct CycleKey: Hashable {
         let channel: SignalChannel
         let startPity: Int
-        let isFirstCycle: Bool
+        let initialRemainder: Int?
     }
 
     private struct MomentEntry {
@@ -159,183 +158,155 @@ struct PullCashbackSolver {
         let bustByRemaining: [MomentEntry?]
     }
 
-    private struct CashbackState {
-        var maxB: Int
-        var values: [Double]
-        var creditMask: UInt8
+    private struct GoalCycles {
+        let first: CycleTable
+        let afterLoss: CycleTable?
+        let winRate: Double
+        let winTapes: Int
+    }
 
-        static let initial = CashbackState(maxB: 0, values: [1, 0, 0, 0], creditMask: 1)
+    private struct CashbackState {
+        let maxB: Int
+        let maxCredit: Int
+        let values: [Double]
     }
 
     let probabilityEngine: GachaProbabilityEngine
     let cashbackProfile: PullCashbackProfile
 
-    func solve(channels: [SignalChannel], pity: [SignalChannel: GachaPity], budget: Int, startingResidualSignal: Int,
+    func solve(goals: [PullGoal], pity: [SignalChannel: GachaPity], budget: Int, startingResidualSignal: Int,
                rawHardCaps: [Int]) -> (cashbackCDFs: [[Double]], refundDistribution: RefundDistribution) {
         let startTapes = startingResidualSignal / ResidualSignalPayout.perTape
         let startRem = (startingResidualSignal % ResidualSignalPayout.perTape) / 4
 
-        guard !channels.isEmpty else {
+        guard !goals.isEmpty else {
             return ([], .pointMass(at: startTapes, budget: budget))
         }
 
-        var firstRemDist = [Double](repeating: 0, count: Self.remStates)
-        firstRemDist[startRem] = 1
         let uniformRemDist = [Double](repeating: 1.0 / Double(Self.remStates), count: Self.remStates)
-
         var cycleCache: [CycleKey: CycleTable] = [:]
-        func table(for channel: SignalChannel, startPity: Int, isFirstCycle: Bool) -> CycleTable {
-            let key = CycleKey(channel: channel, startPity: startPity, isFirstCycle: isFirstCycle)
+        func table(for channel: SignalChannel, startPity: Int, initialRemainder: Int?) -> CycleTable {
+            let key = CycleKey(channel: channel, startPity: startPity, initialRemainder: initialRemainder)
             if let cached = cycleCache[key] { return cached }
-            let computed = computeCycleTable(channel: channel, startPity: startPity,
-                                             initialRemDist: isFirstCycle ? firstRemDist : uniformRemDist)
+            var remDist = uniformRemDist
+            if let initialRemainder {
+                remDist = [Double](repeating: 0, count: Self.remStates)
+                remDist[initialRemainder] = 1
+            }
+            let computed = computeCycleTable(channel: channel, startPity: startPity, initialRemDist: remDist)
             cycleCache[key] = computed
             return computed
         }
 
-        let cashbackCDFs = solveCashbackCDFs(channels: channels, pity: pity, startTapes: startTapes,
-                                             rawHardCaps: rawHardCaps, table: table)
-        let refundDistribution = solveRefundDistribution(channels: channels, pity: pity, budget: budget,
-                                                         startTapes: startTapes, table: table)
+        var currentPity = pity
+        var knownRemainder: Int? = startRem
+        let cycles = goals.enumerated().map { index, goal in
+            let channel = goal.channel
+            let channelPity = currentPity[channel] ?? .fresh
+            let model = probabilityEngine.model(for: channel)
+            let winRate = channelPity.guaranteed ? 1 : model.featuredRate
+            let winTapes = index == goals.count - 1 ? 0 : goal.featuredResidualSignal / ResidualSignalPayout.perTape
+            let first = table(for: channel, startPity: channelPity.pulls, initialRemainder: knownRemainder)
+            if model.rate(atPull: channelPity.pulls + 1) < 1 { knownRemainder = nil }
+            let afterLoss = winRate < 1 ? table(for: channel, startPity: 0, initialRemainder: knownRemainder) : nil
+            if afterLoss != nil, model.rate(atPull: 1) < 1 { knownRemainder = nil }
+            currentPity[channel] = .fresh
+            return GoalCycles(first: first, afterLoss: afterLoss, winRate: winRate, winTapes: winTapes)
+        }
+
+        let cashbackCDFs = solveCashbackCDFs(cycles: cycles, startTapes: startTapes, rawHardCaps: rawHardCaps)
+        let refundDistribution = solveRefundDistribution(cycles: cycles, budget: budget, startTapes: startTapes)
         return (cashbackCDFs, refundDistribution)
     }
 
-    private func solveCashbackCDFs(
-        channels: [SignalChannel], pity: [SignalChannel: GachaPity], startTapes: Int, rawHardCaps: [Int],
-        table: (SignalChannel, Int, Bool) -> CycleTable
-    ) -> [[Double]] {
-        var state = CashbackState.initial
-        var currentPity = pity
-        var exclusiveSeen = 0
+    private func solveCashbackCDFs(cycles: [GoalCycles], startTapes: Int, rawHardCaps: [Int]) -> [[Double]] {
+        let creditStates = 2 + cycles.reduce(0) { count, cycle in
+            count + max(0, cycle.winTapes - 1) + (cycle.afterLoss == nil ? 0 : max(0, Self.lossTapes - 1))
+        }
+        var initialValues = [Double](repeating: 0, count: creditStates)
+        initialValues[0] = 1
+        var state = CashbackState(maxB: 0, maxCredit: 0, values: initialValues)
         var cdfs: [[Double]] = []
-        cdfs.reserveCapacity(channels.count)
+        cdfs.reserveCapacity(cycles.count)
 
-        for (index, channel) in channels.enumerated() {
-            let channelPity = currentPity[channel] ?? .fresh
-            let pityModel = probabilityEngine.model(for: channel)
-            let featuredRate = pityModel.featuredRate
-            let isLast = index == channels.count - 1
-
-            let winTapes: Int
-            if isLast {
-                winTapes = 0
-            } else if channel == .exclusive {
-                winTapes = exclusiveSeen == 0 ? 0 : ResidualSignalPayout.sRankNonM6 / ResidualSignalPayout.perTape
+        for (index, cycle) in cycles.enumerated() {
+            let win = convolve(state: state, with: cycle.first, awardedTapes: cycle.winTapes, creditStates: creditStates)
+            if let afterLoss = cycle.afterLoss {
+                let lost = convolve(state: state, with: cycle.first, awardedTapes: Self.lossTapes, creditStates: creditStates)
+                let guaranteed = convolve(state: lost, with: afterLoss, awardedTapes: cycle.winTapes, creditStates: creditStates)
+                state = blend(weight: cycle.winRate, primary: win, secondary: guaranteed, creditStates: creditStates)
             } else {
-                winTapes = ResidualSignalPayout.sRankNonM6 / ResidualSignalPayout.perTape
+                state = win
             }
-            if channel == .exclusive {
-                exclusiveSeen += 1
-            }
-            let loseTapes = ResidualSignalPayout.sRankNonM6 / ResidualSignalPayout.perTape
-
-            let firstCycle = table(channel, channelPity.pulls, index == 0)
-            if channelPity.guaranteed || featuredRate >= 1 {
-                state = convolve(state: state, with: firstCycle, awardedTapes: winTapes)
-            } else {
-                let winState = convolve(state: state, with: firstCycle, awardedTapes: winTapes)
-                let midState = convolve(state: state, with: firstCycle, awardedTapes: loseTapes)
-                let freshCycle = table(channel, 0, false)
-                let loseState = convolve(state: midState, with: freshCycle, awardedTapes: winTapes)
-                state = blend(weight: featuredRate, primary: winState, secondary: loseState)
-            }
-
-            currentPity[channel] = .fresh
-            cdfs.append(collapseToCDF(state: state, startTapes: startTapes, targetMaxPulls: rawHardCaps[index]))
+            cdfs.append(collapseToCDF(state: state, startTapes: startTapes, targetMaxPulls: rawHardCaps[index],
+                                      creditStates: creditStates))
         }
         return cdfs
     }
 
-    private func solveRefundDistribution(
-        channels: [SignalChannel], pity: [SignalChannel: GachaPity], budget: Int, startTapes: Int,
-        table: (SignalChannel, Int, Bool) -> CycleTable
-    ) -> RefundDistribution {
-        let totalUpfrontBudget = budget + startTapes
-        guard totalUpfrontBudget > 0 else {
+    private func solveRefundDistribution(cycles: [GoalCycles], budget: Int, startTapes: Int) -> RefundDistribution {
+        guard budget > 0 || startTapes > 0 else {
             return .pointMass(at: 0, budget: budget)
         }
 
-        var remainingCaps = [Int](repeating: 0, count: channels.count + 1)
-        for index in stride(from: channels.count - 1, through: 0, by: -1) {
-            let hard = probabilityEngine.model(for: channels[index]).hardPity
-            remainingCaps[index] = remainingCaps[index + 1] + 2 * hard
+        var remainingCaps = [Int](repeating: 0, count: cycles.count + 1)
+        for index in cycles.indices.reversed() {
+            let cycle = cycles[index]
+            remainingCaps[index] = remainingCaps[index + 1] + cycle.first.maxPulls + (cycle.afterLoss?.maxPulls ?? 0)
         }
 
-        let initialCap = min(remainingCaps[0], totalUpfrontBudget)
+        let cap = remainingCaps[0]
+        let initialCap = min(budget, cap) + min(startTapes, max(0, cap - budget))
         var aliveMass = [Double](repeating: 0, count: initialCap + 1)
         var aliveM1 = [Double](repeating: 0, count: initialCap + 1)
         var aliveM2 = [Double](repeating: 0, count: initialCap + 1)
         aliveMass[initialCap] = 1
         aliveM1[initialCap] = Double(startTapes)
-        aliveM2[initialCap] = Double(startTapes * startTapes)
+        aliveM2[initialCap] = Double(startTapes) * Double(startTapes)
 
         var pmf: [Double] = []
         var exactExpectedSum = 0.0
         var exactMassSum = 0.0
-        var currentPity = pity
-        var exclusiveSeen = 0
-
-        for (index, channel) in channels.enumerated() {
-            let channelPity = currentPity[channel] ?? .fresh
-            let pityModel = probabilityEngine.model(for: channel)
-            let featuredRate = pityModel.featuredRate
-            let isLast = index == channels.count - 1
-
-            let winTapes: Int
-            if isLast {
-                winTapes = 0
-            } else if channel == .exclusive {
-                winTapes = exclusiveSeen == 0 ? 0 : ResidualSignalPayout.sRankNonM6 / ResidualSignalPayout.perTape
-            } else {
-                winTapes = ResidualSignalPayout.sRankNonM6 / ResidualSignalPayout.perTape
-            }
-            if channel == .exclusive {
-                exclusiveSeen += 1
-            }
-            let loseTapes = ResidualSignalPayout.sRankNonM6 / ResidualSignalPayout.perTape
+        for (index, cycle) in cycles.enumerated() {
             let nextCap = remainingCaps[index + 1]
-
-            let firstMoments = table(channel, channelPity.pulls, index == 0)
-            if channelPity.guaranteed || featuredRate >= 1 {
-                (aliveMass, aliveM1, aliveM2) = stepRefundMoments(
-                    mass: aliveMass, m1: aliveM1, m2: aliveM2, cycle: firstMoments, awardedTapes: winTapes,
-                    nextCap: nextCap, weightScale: 1, minK: startTapes, pmf: &pmf, expectedSum: &exactExpectedSum,
-                    massSum: &exactMassSum
-                )
-            } else {
+            if let afterLoss = cycle.afterLoss {
                 let (winMass, winM1, winM2) = stepRefundMoments(
-                    mass: aliveMass, m1: aliveM1, m2: aliveM2, cycle: firstMoments, awardedTapes: winTapes,
-                    nextCap: nextCap, weightScale: featuredRate, minK: startTapes, pmf: &pmf,
+                    mass: aliveMass, m1: aliveM1, m2: aliveM2, cycle: cycle.first, awardedTapes: cycle.winTapes,
+                    nextCap: nextCap, weightScale: cycle.winRate, minK: startTapes, pmf: &pmf,
                     expectedSum: &exactExpectedSum, massSum: &exactMassSum
                 )
-                let freshMoments = table(channel, 0, false)
-                let midCap = nextCap + freshMoments.maxPulls
+                let midCap = nextCap + afterLoss.maxPulls
                 let (midMass, midM1, midM2) = stepRefundMoments(
-                    mass: aliveMass, m1: aliveM1, m2: aliveM2, cycle: firstMoments, awardedTapes: loseTapes,
-                    nextCap: midCap, weightScale: 1 - featuredRate, minK: startTapes, pmf: &pmf,
+                    mass: aliveMass, m1: aliveM1, m2: aliveM2, cycle: cycle.first, awardedTapes: Self.lossTapes,
+                    nextCap: midCap, weightScale: 1 - cycle.winRate, minK: startTapes, pmf: &pmf,
                     expectedSum: &exactExpectedSum, massSum: &exactMassSum
                 )
                 let (loseMass, loseM1, loseM2) = stepRefundMoments(
-                    mass: midMass, m1: midM1, m2: midM2, cycle: freshMoments, awardedTapes: winTapes,
-                    nextCap: nextCap, weightScale: 1 - featuredRate, minK: startTapes, pmf: &pmf,
+                    mass: midMass, m1: midM1, m2: midM2, cycle: afterLoss, awardedTapes: cycle.winTapes,
+                    nextCap: nextCap, weightScale: 1 - cycle.winRate, minK: startTapes, pmf: &pmf,
                     expectedSum: &exactExpectedSum, massSum: &exactMassSum
                 )
                 var mergedMass = [Double](repeating: 0, count: nextCap + 1)
                 var mergedM1 = [Double](repeating: 0, count: nextCap + 1)
                 var mergedM2 = [Double](repeating: 0, count: nextCap + 1)
-                let loseWeight = 1 - featuredRate
+                let loseWeight = 1 - cycle.winRate
                 var l = 0
                 while l <= nextCap {
-                    mergedMass[l] = featuredRate * winMass[l] + loseWeight * loseMass[l]
-                    mergedM1[l] = featuredRate * winM1[l] + loseWeight * loseM1[l]
-                    mergedM2[l] = featuredRate * winM2[l] + loseWeight * loseM2[l]
+                    mergedMass[l] = cycle.winRate * winMass[l] + loseWeight * loseMass[l]
+                    mergedM1[l] = cycle.winRate * winM1[l] + loseWeight * loseM1[l]
+                    mergedM2[l] = cycle.winRate * winM2[l] + loseWeight * loseM2[l]
                     l &+= 1
                 }
                 aliveMass = mergedMass
                 aliveM1 = mergedM1
                 aliveM2 = mergedM2
+            } else {
+                (aliveMass, aliveM1, aliveM2) = stepRefundMoments(
+                    mass: aliveMass, m1: aliveM1, m2: aliveM2, cycle: cycle.first, awardedTapes: cycle.winTapes,
+                    nextCap: nextCap, weightScale: 1, minK: startTapes, pmf: &pmf, expectedSum: &exactExpectedSum,
+                    massSum: &exactMassSum
+                )
             }
-            currentPity[channel] = .fresh
         }
 
         var l = 0
@@ -581,70 +552,42 @@ struct PullCashbackSolver {
         return CycleTable(maxPulls: maxPulls, hits: hits, bustByRemaining: bustByRemaining)
     }
 
-    private func convolve(state: CashbackState, with cycle: CycleTable, awardedTapes: Int) -> CashbackState {
+    private func convolve(state: CashbackState, with cycle: CycleTable, awardedTapes: Int,
+                          creditStates: Int) -> CashbackState {
         let newMaxB = state.maxB + cycle.maxPulls
-        var out = [Double](repeating: 0, count: (newMaxB + 1) * Self.creditStates)
-        var outCreditMask: UInt8 = 0
+        let newMaxCredit = awardedTapes + max(0, state.maxCredit - 1)
+        var out = [Double](repeating: 0, count: (newMaxB + 1) * creditStates)
         var highestB = 0
-        let clampedAwarded = min(Self.maxCredit, awardedTapes)
-
-        var activeCredits: [Int] = []
-        var c = 0
-        while c <= Self.maxCredit {
-            if (state.creditMask & (1 << c)) != 0 {
-                activeCredits.append(c)
-            }
-            c &+= 1
-        }
-        let activeCount = activeCredits.count
-        let hitCount = cycle.hits.count
         let threshold = Self.pruneThreshold
 
-        state.values.withUnsafeBufferPointer { srcBuf in
-            out.withUnsafeMutableBufferPointer { dstBuf in
-                cycle.hits.withUnsafeBufferPointer { hitsBuf in
-                    activeCredits.withUnsafeBufferPointer { credBuf in
-                        guard let src = srcBuf.baseAddress, let dst = dstBuf.baseAddress,
-                              let hits = hitsBuf.baseAddress, let creds = credBuf.baseAddress
-                        else { return }
+        state.values.withUnsafeBufferPointer { source in
+            out.withUnsafeMutableBufferPointer { destination in
+                cycle.hits.withUnsafeBufferPointer { cycleHits in
+                    guard let src = source.baseAddress, let dst = destination.baseAddress,
+                          let hits = cycleHits.baseAddress else { return }
 
-                        var b = 0
-                        let maxB = state.maxB
-                        let lastHitCost = hitCount > 0 ? hits[hitCount &- 1].netPulls : 0
-                        let awardedBit: UInt8 = 1 << clampedAwarded
-                        while b <= maxB {
-                            let baseB = b &* Self.creditStates
-                            var ci = 0
-                            while ci < activeCount {
-                                let credit = creds[ci]
-                                let ps = src[baseB &+ credit]
-                                if ps > threshold {
-                                    var hi = 0
-                                    while hi < hitCount {
-                                        let entry = hits[hi]
-                                        if entry.netPulls > credit { break }
-                                        let remCredit = (credit &- entry.netPulls) &+ awardedTapes
-                                        let newCredit = remCredit < Self.maxCredit ? remCredit : Self.maxCredit
-                                        outCreditMask |= (1 << newCredit)
-                                        dst[baseB &+ newCredit] += ps * entry.probability
-                                        if b > highestB { highestB = b }
-                                        hi &+= 1
-                                    }
-                                    if hi < hitCount {
-                                        outCreditMask |= awardedBit
-                                        let tailHighest = b &+ (lastHitCost &- credit)
-                                        if tailHighest > highestB { highestB = tailHighest }
-                                        let shiftBase = (b &- credit) &* Self.creditStates &+ clampedAwarded
-                                        while hi < hitCount {
-                                            let entry = hits[hi]
-                                            dst[shiftBase &+ entry.netPulls &* Self.creditStates] += ps * entry.probability
-                                            hi &+= 1
-                                        }
-                                    }
-                                }
-                                ci &+= 1
+                    let hitCount = cycleHits.count
+                    let lastNetPulls = cycleHits.last?.netPulls ?? 0
+                    for b in 0...state.maxB {
+                        let base = b &* creditStates
+                        for credit in 0...state.maxCredit {
+                            let mass = src[base &+ credit]
+                            if mass <= threshold { continue }
+                            var i = 0
+                            while i < hitCount {
+                                let hit = hits[i]
+                                if hit.netPulls > credit { break }
+                                let newCredit = credit &- hit.netPulls &+ awardedTapes
+                                dst[base &+ newCredit] += mass * hit.probability
+                                i &+= 1
                             }
-                            b &+= 1
+                            highestB = max(highestB, b &+ max(0, lastNetPulls &- credit))
+                            let shift = (b &- credit) &* creditStates &+ awardedTapes
+                            while i < hitCount {
+                                let hit = hits[i]
+                                dst[shift &+ hit.netPulls &* creditStates] += mass * hit.probability
+                                i &+= 1
+                            }
                         }
                     }
                 }
@@ -652,14 +595,15 @@ struct PullCashbackSolver {
         }
 
         if highestB < newMaxB {
-            out.removeLast((newMaxB - highestB) * Self.creditStates)
+            out.removeLast((newMaxB - highestB) * creditStates)
         }
-        return CashbackState(maxB: highestB, values: out, creditMask: outCreditMask)
+        return CashbackState(maxB: highestB, maxCredit: newMaxCredit, values: out)
     }
 
-    private func blend(weight: Double, primary: CashbackState, secondary: CashbackState) -> CashbackState {
+    private func blend(weight: Double, primary: CashbackState, secondary: CashbackState,
+                       creditStates: Int) -> CashbackState {
         let maxB = max(primary.maxB, secondary.maxB)
-        let count = (maxB + 1) * Self.creditStates
+        let count = (maxB + 1) * creditStates
         var values = [Double](repeating: 0, count: count)
         let secondaryWeight = 1 - weight
         values.withUnsafeMutableBufferPointer { dstBuf in
@@ -683,17 +627,21 @@ struct PullCashbackSolver {
                 }
             }
         }
-        return CashbackState(maxB: maxB, values: values, creditMask: primary.creditMask | secondary.creditMask)
+        return CashbackState(maxB: maxB, maxCredit: max(primary.maxCredit, secondary.maxCredit), values: values)
     }
 
-    private func collapseToCDF(state: CashbackState, startTapes: Int, targetMaxPulls: Int) -> [Double] {
+    private func collapseToCDF(state: CashbackState, startTapes: Int, targetMaxPulls: Int,
+                               creditStates: Int) -> [Double] {
         let length = max(targetMaxPulls, max(0, state.maxB - startTapes)) + 1
         var pmf = [Double](repeating: 0, count: length)
         var total = 0.0
         var b = 0
         while b <= state.maxB {
-            let baseB = b &* Self.creditStates
-            let sum = state.values[baseB] + state.values[baseB &+ 1] + state.values[baseB &+ 2] + state.values[baseB &+ 3]
+            let baseB = b &* creditStates
+            var sum = 0.0
+            for credit in 0...state.maxCredit {
+                sum += state.values[baseB &+ credit]
+            }
             if sum > 0 {
                 let effectiveB = b > startTapes ? (b &- startTapes) : 0
                 pmf[effectiveB] += sum

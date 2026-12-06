@@ -141,26 +141,38 @@ struct PullPlanTests {
         #expect(named.channel == .exclusive)
         #expect(named.displayTitle == "M0")
         #expect(named.namedTarget == m0)
-        #expect(named.isSupported)
 
-        let genericAgent = try #require(PullGoal(genericChannel: .exclusive))
+        let genericAgent = PullGoal.generic(channel: .exclusive, isDuplicate: true)
         #expect(genericAgent.channel == .exclusive)
         #expect(genericAgent.displayTitle == "Featured Agent")
-        #expect(genericAgent.isSupported)
 
-        let labeledWeapon = try #require(PullGoal(genericChannel: .wEngine, label: "  Signature W-Engine  "))
+        let labeledWeapon = PullGoal.generic(channel: .wEngine, label: "  Signature W-Engine  ")
         #expect(labeledWeapon.channel == .wEngine)
         #expect(labeledWeapon.displayTitle == "Signature W-Engine")
 
-        #expect(PullGoal(genericChannel: .stable) == nil)
-        #expect(PullGoal(genericChannel: .bangboo) == nil)
-        #expect(!PullGoal.generic(channel: .stable, label: nil).isSupported)
-        #expect(!PullGoal.generic(channel: .bangboo, label: nil).isSupported)
+        #expect(LimitedSignalChannel(.stable) == nil)
+        #expect(LimitedSignalChannel(.bangboo) == nil)
+        #expect(genericAgent.kind == .generic(channel: .exclusive, label: nil, isDuplicate: true))
 
         let encoded = try JSONEncoder().encode([named, genericAgent, labeledWeapon])
         #expect(try JSONDecoder().decode([PullGoal].self, from: encoded) == [named, genericAgent, labeledWeapon])
 
         let badGenericJSON = Data(#"{"kind":"generic","channel":1001}"#.utf8)
         #expect(throws: DecodingError.self) { try JSONDecoder().decode(PullGoal.self, from: badGenericJSON) }
+    }
+
+    @Test func identicalGenericGoalsHaveDistinctIdentities() {
+        let goals: [PullGoal] = [.generic(channel: .exclusive), .generic(channel: .exclusive)]
+        #expect(Set(goals.map(\.id)).count == 2)
+    }
+
+    @Test func rejectsInvalidSavedCopyLevels() {
+        let target = Data(#"{"agent":1091,"copy":{"mindscape":{"_0":7}}}"#.utf8)
+        let plan = Data(#"{"agent":1091,"mindscape":-1}"#.utf8)
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(PullTarget.self, from: target) }
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(TargetPlan.self, from: plan) }
+    }
+    @Test func negativeBudgetHasTheSameShortfallAsAnEmptyWallet() throws {
+        #expect(try paperPlan.solve(budget: Int.min) == paperPlan.solve(budget: 0))
     }
 }

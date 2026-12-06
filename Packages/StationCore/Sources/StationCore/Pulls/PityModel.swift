@@ -8,8 +8,8 @@ public struct PityModel: Hashable, Sendable {
     public let featuredRate: Double
 
     public init?(baseRate: Double, softPityStart: Int, softPityStep: Double, hardPity: Int, featuredRate: Double) {
-        guard baseRate > 0, baseRate <= 1, softPityStep >= 0, (1...hardPity).contains(softPityStart),
-              featuredRate > 0, featuredRate <= 1
+        guard baseRate > 0, baseRate <= 1, softPityStep.isFinite, softPityStep >= 0,
+              softPityStart > 0, softPityStart <= hardPity, featuredRate > 0, featuredRate <= 1
         else { return nil }
         self.init(checkedBaseRate: baseRate, softPityStart: softPityStart, softPityStep: softPityStep,
                   hardPity: hardPity, featuredRate: featuredRate)
@@ -38,7 +38,8 @@ public struct PityModel: Hashable, Sendable {
 
     public func rate(atPull pull: Int) -> Double {
         guard pull < hardPity else { return 1 }
-        return min(1, baseRate + softPityStep * Double(max(0, pull - softPityStart + 1)))
+        guard pull >= softPityStart else { return baseRate }
+        return min(1, baseRate + softPityStep * Double(pull - softPityStart + 1))
     }
 
     public func pullsToNextS(pity: Int) -> PullDistribution? {
@@ -48,6 +49,7 @@ public struct PityModel: Hashable, Sendable {
         for pull in (pity + 1)...hardPity {
             let rate = rate(atPull: pull)
             probabilities.append(survival * rate)
+            if rate == 1 { break }
             survival *= 1 - rate
         }
         return PullDistribution(probabilities: probabilities)

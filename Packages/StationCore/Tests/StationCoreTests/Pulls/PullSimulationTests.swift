@@ -41,9 +41,20 @@ private struct IndependentMonteCarloOracle {
         }
     }
 
-    static func simulate(channels: [SignalChannel], pity: [SignalChannel: GachaPity], budget: Int,
+    static func simulate(goals: [PullGoal], pity: [SignalChannel: GachaPity], budget: Int,
                          startingResidualSignal: Int, m6ARankShare: Double, trials: Int = 200_000,
                          seed: UInt64 = 0x5A5A_5A31_3633_4D4F) -> Result {
+        let channels = goals.map(\.channel)
+        let featuredPayouts = goals.map { goal in
+            switch goal.kind {
+            case .named(let target):
+                return target.copy == .mindscape(0) ? 0 : 40
+            case .generic(.exclusive, _, let isDuplicate):
+                return isDuplicate ? 40 : 0
+            case .generic(.wEngine, _, _):
+                return 40
+            }
+        }
         var rng = SplitMix64(seed: seed)
         let startExPity = pity[.exclusive]?.pulls ?? 0
         let startExGuar = pity[.exclusive]?.guaranteed ?? false
@@ -71,7 +82,6 @@ private struct IndependentMonteCarloOracle {
             var pullsLeft = budget + startTapes
             var signal = startRemSignal
             var totalRefunded = startTapes
-            var exclusiveWins = 0
 
             while pullsLeft > 0 && goalIndex < channels.count {
                 pullsLeft -= 1
@@ -103,8 +113,7 @@ private struct IndependentMonteCarloOracle {
                         exAPity = 0
                         let won = exGuar || rng.nextUnitDouble() < 0.5
                         if won {
-                            if exclusiveWins > 0 { signal += 40 }
-                            exclusiveWins += 1
+                            signal += featuredPayouts[goalIndex]
                             exGuar = false
                             goalIndex += 1
                         } else {
@@ -114,12 +123,13 @@ private struct IndependentMonteCarloOracle {
                     } else {
                         wePity = 0
                         weAPity = 0
-                        signal += 40
                         let won = weGuar || rng.nextUnitDouble() < 0.75
                         if won {
+                            signal += featuredPayouts[goalIndex]
                             weGuar = false
                             goalIndex += 1
                         } else {
+                            signal += 40
                             weGuar = true
                         }
                     }
@@ -292,20 +302,90 @@ struct PullSimulationTests {
         #expect(zero.refundDistribution.expectedRefundedPulls == 0.0)
         #expect(zero.refundDistribution.medianRefundedPulls == 0)
 
-        #expect(throws: PullPlanError.unsupportedChannel(.stable)) {
-            try engine.solve(goals: [.generic(channel: .stable, label: nil)], budget: 50)
-        }
         #expect(throws: PullPlanError.pityOutOfRange(.exclusive)) {
             try engine.solve(goals: [.generic(channel: .exclusive, label: nil)],
                              pity: [.exclusive: GachaPity(pulls: 90, guaranteed: false)], budget: 50)
         }
     }
 
+    @Test func forcedAgentHitPreservesResidualSignalForTheNextChannel() throws {
+        let weapon = try #require(PityModel(baseRate: 0.5, softPityStart: 2, softPityStep: 0, hardPity: 2, featuredRate: 1))
+        let simulator = PullSimulationEngine(probabilityEngine: GachaProbabilityEngine(wEngine: weapon))
+        let goals: [PullGoal] = [.generic(channel: .exclusive), .generic(channel: .wEngine)]
+        let pity: [SignalChannel: GachaPity] = [.exclusive: .init(pulls: 89, guaranteed: true)]
+        let report = try simulator.solve(goals: goals, pity: pity, budget: 2,
+                                         startingResidualSignal: 12, cashbackProfile: .early)
+        #expect(abs(report.summary.cashbackProbability - 0.65) < 1e-12)
+        #expect(abs(report.refundDistribution.expectedRefundedPulls - 0.15) < 1e-12)
+    }
+
+    @Test func forcedLossPreservesResidualSignalForTheGuaranteedCycle() throws {
+        let weapon = try #require(PityModel(baseRate: 0.5, softPityStart: 3, softPityStep: 0, hardPity: 3, featuredRate: 0.75))
+        let simulator = PullSimulationEngine(probabilityEngine: GachaProbabilityEngine(wEngine: weapon))
+        let goals: [PullGoal] = [.generic(channel: .wEngine)]
+        let pity: [SignalChannel: GachaPity] = [.wEngine: .init(pulls: 2, guaranteed: false)]
+        let report = try simulator.solve(goals: goals, pity: pity, budget: 1,
+                                         startingResidualSignal: 16, cashbackProfile: .early)
+        #expect(abs(report.summary.cashbackProbability - 0.969375) < 1e-12)
+        #expect(abs(report.refundDistribution.expectedRefundedPulls - 0.550625) < 1e-12)
+    }
+
+    @Test func usesTheLastPossiblePullAsTheHardCapForCustomModels() throws {
+        let model = try #require(PityModel(baseRate: 1, softPityStart: 5, softPityStep: 0, hardPity: 5, featuredRate: 1))
+        let simulator = PullSimulationEngine(probabilityEngine: GachaProbabilityEngine(exclusive: model))
+        let report = try simulator.solve(goals: [.generic(channel: .exclusive)], budget: 1)
+        #expect(report.summary.hardCapPulls == 1)
+        #expect(report.goalBreakdowns[0].hardCapPulls == 1)
+        #expect(report.summary.verdict(includeCashback: false).headline == "Guaranteed — even at worst luck.")
+    }
+
+    @Test func acceptsTheLargestBudgetWithAnUpfrontRefund() throws {
+        let report = try engine.solve(goals: [.generic(channel: .exclusive)], budget: Int.max, startingResidualSignal: 20)
+        #expect(report.summary.cashbackProbability == 1)
+        #expect(report.refundDistribution.expectedRefundedPulls > 1)
+        let empty = try engine.solve(goals: [], budget: Int.max, startingResidualSignal: 20)
+        #expect(empty.refundDistribution.expectedRefundedPulls == 1)
+        #expect(empty.refundDistribution.effectiveBudget == Double(Int.max))
+    }
+
+    @Test func featuredCashbackDependsOnTheCopyBeingPulled() throws {
+        let model = try #require(PityModel(baseRate: 1, softPityStart: 1, softPityStep: 0, hardPity: 1, featuredRate: 1))
+        let simulator = PullSimulationEngine(probabilityEngine: GachaProbabilityEngine(exclusive: model))
+        let miyabi = AgentID(1091)
+        let sunbringer = AgentID(1601)
+        let m0 = try #require(PullTarget(agent: miyabi, copy: .mindscape(0)))
+        let otherM0 = try #require(PullTarget(agent: sunbringer, copy: .mindscape(0)))
+        let m1 = try #require(PullTarget(agent: miyabi, copy: .mindscape(1)))
+        let m2 = try #require(PullTarget(agent: miyabi, copy: .mindscape(2)))
+
+        let newAgents = try simulator.solve(goals: [.named(m0), .named(otherM0), .named(m1)], budget: 2)
+        #expect(newAgents.summary.cashbackProbability == 0)
+        #expect(newAgents.refundDistribution.expectedRefundedPulls == 0)
+
+        let duplicates = try simulator.solve(goals: [.named(m1), .named(m2)], budget: 1)
+        #expect(duplicates.summary.cashbackProbability == 1)
+        #expect(duplicates.refundDistribution.expectedRefundedPulls == 2)
+
+        let generic = try simulator.solve(goals: [.generic(channel: .exclusive, isDuplicate: true),
+                                                 .generic(channel: .exclusive, isDuplicate: true)], budget: 1)
+        #expect(generic.cashbackCDF == duplicates.cashbackCDF)
+        #expect(generic.refundDistribution == duplicates.refundDistribution)
+    }
+
+    @Test func fourEarlyWeaponSRanksCanFundASixPullCycle() throws {
+        let weapon = try #require(PityModel(baseRate: 1, softPityStart: 1, softPityStep: 0, hardPity: 1, featuredRate: 0.5))
+        let agent = try #require(PityModel(baseRate: 1e-6, softPityStart: 6, softPityStep: 0, hardPity: 6, featuredRate: 1))
+        let simulator = PullSimulationEngine(probabilityEngine: GachaProbabilityEngine(exclusive: agent, wEngine: weapon))
+        let report = try simulator.solve(goals: [.generic(channel: .wEngine), .generic(channel: .wEngine),
+                                                 .generic(channel: .exclusive)], budget: 2)
+        #expect(report.summary.cashbackProbability >= 0.25)
+    }
+
     @Test func matchesIndependentMonteCarloOracleOnSingleAgentScenarios() throws {
         let goals: [PullGoal] = [.generic(channel: .exclusive, label: nil)]
 
         let fiftyFifty = try engine.solve(goals: goals, pity: [:], budget: 80, cashbackProfile: .mixed)
-        let mcFifty = IndependentMonteCarloOracle.simulate(channels: [.exclusive], pity: [:], budget: 80,
+        let mcFifty = IndependentMonteCarloOracle.simulate(goals: goals, pity: [:], budget: 80,
                                                            startingResidualSignal: 0, m6ARankShare: 0.5)
         #expect(abs(fiftyFifty.summary.rawProbability - mcFifty.rawWinRate) < 0.005)
         #expect(abs(fiftyFifty.summary.cashbackProbability - mcFifty.cashbackWinRate) < 0.005)
@@ -313,7 +393,7 @@ struct PullSimulationTests {
 
         let guaranteedPity: [SignalChannel: GachaPity] = [.exclusive: GachaPity(pulls: 0, guaranteed: true)]
         let guaranteed = try engine.solve(goals: goals, pity: guaranteedPity, budget: 72, cashbackProfile: .veteran)
-        let mcGuaranteed = IndependentMonteCarloOracle.simulate(channels: [.exclusive], pity: guaranteedPity,
+        let mcGuaranteed = IndependentMonteCarloOracle.simulate(goals: goals, pity: guaranteedPity,
                                                                 budget: 72, startingResidualSignal: 0,
                                                                 m6ARankShare: 0.9, seed: 0x1111_2222_3333_4444)
         #expect(abs(guaranteed.summary.rawProbability - mcGuaranteed.rawWinRate) < 0.005)
@@ -324,7 +404,7 @@ struct PullSimulationTests {
     @Test func matchesIndependentMonteCarloOracleOnSingleWEngineScenario() throws {
         let goals: [PullGoal] = [.generic(channel: .wEngine, label: nil)]
         let report = try engine.solve(goals: goals, pity: [:], budget: 68, cashbackProfile: .mixed)
-        let mc = IndependentMonteCarloOracle.simulate(channels: [.wEngine], pity: [:], budget: 68,
+        let mc = IndependentMonteCarloOracle.simulate(goals: goals, pity: [:], budget: 68,
                                                       startingResidualSignal: 0, m6ARankShare: 0.5,
                                                       seed: 0x7777_8888_9999_AAAA)
         #expect(abs(report.summary.rawProbability - mc.rawWinRate) < 0.005)
@@ -353,13 +433,13 @@ struct PullSimulationTests {
         #expect(early.summary.cashbackProbability > early.summary.rawProbability + 0.10)
         #expect(early.refundDistribution.medianRefundedPulls >= 5)
 
-        let mcEarly = IndependentMonteCarloOracle.simulate(channels: [.exclusive, .wEngine], pity: pity, budget: 105,
+        let mcEarly = IndependentMonteCarloOracle.simulate(goals: goals, pity: pity, budget: 105,
                                                            startingResidualSignal: 0, m6ARankShare: 0.0,
                                                            seed: 0xA1B2_C3D4_E5F6_0101)
-        let mcMixed = IndependentMonteCarloOracle.simulate(channels: [.exclusive, .wEngine], pity: pity, budget: 105,
+        let mcMixed = IndependentMonteCarloOracle.simulate(goals: goals, pity: pity, budget: 105,
                                                            startingResidualSignal: 0, m6ARankShare: 0.5,
                                                            seed: 0xA1B2_C3D4_E5F6_0202)
-        let mcVeteran = IndependentMonteCarloOracle.simulate(channels: [.exclusive, .wEngine], pity: pity, budget: 105,
+        let mcVeteran = IndependentMonteCarloOracle.simulate(goals: goals, pity: pity, budget: 105,
                                                              startingResidualSignal: 0, m6ARankShare: 0.9,
                                                              seed: 0xA1B2_C3D4_E5F6_0303)
 
@@ -378,43 +458,77 @@ struct PullSimulationTests {
     }
 
     @Test func matchesIndependentMonteCarloOracleOnM2W1MultiCopyPlan() throws {
-        let goals: [PullGoal] = [
-            .generic(channel: .exclusive, label: "M0"),
-            .generic(channel: .exclusive, label: "M1"),
-            .generic(channel: .exclusive, label: "M2"),
-            .generic(channel: .wEngine, label: "W1"),
-        ]
+        let plan = try #require(TargetPlan(agent: AgentID(1091), "M2W1"))
+        let goals = plan.targets.map { PullGoal.named($0) }
         let report = try engine.solve(goals: goals, pity: [:], budget: 300, startingResidualSignal: 12,
                                       cashbackProfile: .mixed)
-        let mc = IndependentMonteCarloOracle.simulate(channels: [.exclusive, .exclusive, .exclusive, .wEngine],
+        let mc = IndependentMonteCarloOracle.simulate(goals: goals,
                                                       pity: [:], budget: 300, startingResidualSignal: 12,
                                                       m6ARankShare: 0.5, seed: 0xDEAD_BEEF_CAFE_0201)
-        #expect(abs(report.summary.rawProbability - mc.rawWinRate) < 0.005)
-        #expect(abs(report.summary.cashbackProbability - mc.cashbackWinRate) < 0.005)
-        #expect(abs(report.refundDistribution.expectedRefundedPulls - mc.meanRefundedPulls) < 0.4)
-        #expect(abs(report.refundDistribution.medianRefundedPulls - mc.medianRefundedPulls) <= 1)
+        checkMonteCarlo(report, against: mc, scenario: "M2W1", rawTolerance: 0.005)
+    }
+
+    @Test(arguments: [false, true])
+    func matchesIndependentMonteCarloOracleOnTwoNamedAgents(duplicates: Bool) throws {
+        let first = try #require(PullTarget(agent: AgentID(1091), copy: .mindscape(duplicates ? 1 : 0)))
+        let second = try #require(PullTarget(agent: AgentID(duplicates ? 1091 : 1601), copy: .mindscape(duplicates ? 2 : 0)))
+        let goals: [PullGoal] = [.named(first), .named(second)]
+        let report = try engine.solve(goals: goals, budget: 148)
+        let mc = IndependentMonteCarloOracle.simulate(goals: goals, pity: [:], budget: 148, startingResidualSignal: 0,
+                                                      m6ARankShare: 0.5)
+        checkMonteCarlo(report, against: mc, scenario: duplicates ? "Miyabi M1 + M2" : "Miyabi M0 + Sunbringer M0")
+    }
+
+    @Test(arguments: [12, 16], [false, true])
+    func matchesIndependentMonteCarloOracleWithResidualRemainders(signal: Int, twoGoals: Bool) throws {
+        var goals: [PullGoal] = [.generic(channel: .exclusive)]
+        if twoGoals { goals.append(.generic(channel: .wEngine)) }
+        let budget = twoGoals ? 105 : 80
+        let pity: [SignalChannel: GachaPity] = [
+            .exclusive: GachaPity(pulls: 8, guaranteed: false),
+            .wEngine: GachaPity(pulls: 32, guaranteed: false),
+        ]
+        let report = try engine.solve(goals: goals, pity: pity, budget: budget, startingResidualSignal: signal)
+        let mc = IndependentMonteCarloOracle.simulate(goals: goals, pity: pity, budget: budget, startingResidualSignal: signal,
+                                                      m6ARankShare: 0.5, seed: 0xA1B2_C3D4_E5F6_0202)
+        checkMonteCarlo(report, against: mc, scenario: "\(goals.count) goals, \(signal) Residual Signal")
+    }
+
+    private func checkMonteCarlo(_ report: PullSimulationReport, against oracle: IndependentMonteCarloOracle.Result,
+                                 scenario: String, rawTolerance: Double = 0.0035) {
+        let rawDelta = report.summary.rawProbability - oracle.rawWinRate
+        let cashbackDelta = report.summary.cashbackProbability - oracle.cashbackWinRate
+        let refundDelta = report.refundDistribution.expectedRefundedPulls - oracle.meanRefundedPulls
+        print("Oracle 200000 trials, \(scenario): raw delta \(rawDelta), cashback delta \(cashbackDelta), refund delta \(refundDelta)")
+        #expect(abs(rawDelta) < rawTolerance)
+        #expect(abs(cashbackDelta) < 0.0035)
+        #expect(abs(refundDelta) < 0.25)
+        #expect(abs(report.refundDistribution.medianRefundedPulls - oracle.medianRefundedPulls) <= 1)
     }
 
     @Test func solvesFourGoalM2W1WithinPerformanceBudget() throws {
-        let goals: [PullGoal] = [
-            .generic(channel: .exclusive, label: "M0"),
-            .generic(channel: .exclusive, label: "M1"),
-            .generic(channel: .exclusive, label: "M2"),
-            .generic(channel: .wEngine, label: "W1"),
-        ]
-        _ = try engine.solve(goals: goals, pity: [:], budget: 300, cashbackProfile: .mixed)
+        let plan = try #require(TargetPlan(agent: AgentID(1091), "M2W1"))
+        let goals = plan.targets.map { PullGoal.named($0) }
+        let reference = try engine.solve(goals: goals, budget: 300, startingResidualSignal: 12)
 
+        #expect(reference.goalBreakdowns.count == 4)
+#if !DEBUG
         let clock = ContinuousClock()
-        let runs = 5
-        var fastest = Duration.seconds(10)
-        for _ in 0..<runs {
-            let elapsed = try clock.measure {
-                _ = try engine.solve(goals: goals, pity: [:], budget: 300, cashbackProfile: .mixed)
-            }
-            if elapsed < fastest { fastest = elapsed }
+        var samples: [Double] = []
+        for _ in 0..<11 {
+            let start = clock.now
+            let report = try engine.solve(goals: goals, budget: 300, startingResidualSignal: 12)
+            let elapsed = start.duration(to: clock.now)
+            samples.append(Double(elapsed.components.seconds) * 1000 + Double(elapsed.components.attoseconds) / 1e15)
+            #expect(report.summary == reference.summary)
+            #expect(report.refundDistribution == reference.refundDistribution)
+            #expect(report.goalBreakdowns.count == 4)
         }
-        let milliseconds = Double(fastest.components.seconds) * 1000
-            + Double(fastest.components.attoseconds) / 1e15
-        #expect(milliseconds < 20.0, "M2W1 solve took \(milliseconds) ms")
+        let sorted = samples.sorted()
+        let median = sorted[sorted.count / 2]
+        print("M2W1 solve ms, 1 warmup, 11 timed runs, 0 solve errors: \(samples)")
+        print("M2W1 median ms: \(median), range: \(sorted[0])...\(sorted[sorted.count - 1])")
+        #expect(median < 5.0)
+#endif
     }
 }

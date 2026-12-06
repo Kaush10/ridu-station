@@ -72,7 +72,7 @@ extension PullWallet: Codable {
 public enum PullPlanError: Error, Hashable, Sendable {
     case pityOutOfRange(SignalChannel)
     case targetNotQueued(PullTarget)
-    case unsupportedChannel(SignalChannel)
+    case goalNotQueued(UUID)
 }
 
 public struct PullQuantiles: Hashable, Sendable {
@@ -117,12 +117,13 @@ public struct PullPlan: Hashable, Codable, Sendable {
 
     public func solve(budget: Int, engine: GachaProbabilityEngine = GachaProbabilityEngine()) throws(PullPlanError)
         -> [PullTargetOdds] {
+        let available = max(0, budget)
         let cumulative = try engine.cumulativePulls(for: queue, from: pity)
         return zip(queue, cumulative).map { target, pulls in
             let needed = PullQuantiles(pulls.pullsNeeded(confidence:))
-            return PullTargetOdds(target: target, probability: pulls.probability(within: budget),
+            return PullTargetOdds(target: target, probability: pulls.probability(within: available),
                                   pullsNeeded: needed,
-                                  shortfall: PullQuantiles { max(0, pulls.pullsNeeded(confidence: $0) - budget) },
+                                  shortfall: PullQuantiles { max(0, pulls.pullsNeeded(confidence: $0) - available) },
                                   cumulativePulls: pulls)
         }
     }

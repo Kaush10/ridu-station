@@ -40,6 +40,7 @@ public struct PullMilestones: Hashable, Sendable {
 }
 
 public struct PullSimulationSummary: Hashable, Sendable {
+    public let budget: Int
     public let rawProbability: Double
     public let cashbackProbability: Double
     public let probabilityDelta: Double
@@ -49,9 +50,11 @@ public struct PullSimulationSummary: Hashable, Sendable {
     public let rawMilestones: PullMilestones
     public let cashbackMilestones: PullMilestones
 
-    public init(rawProbability: Double, cashbackProbability: Double, probabilityDelta: Double, expectedRawPulls: Double,
+    public init(budget: Int, rawProbability: Double, cashbackProbability: Double, probabilityDelta: Double,
+                expectedRawPulls: Double,
                 expectedCashbackInitialPulls: Double, hardCapPulls: Int, rawMilestones: PullMilestones,
                 cashbackMilestones: PullMilestones) {
+        self.budget = budget
         self.rawProbability = rawProbability
         self.cashbackProbability = cashbackProbability
         self.probabilityDelta = probabilityDelta
@@ -61,6 +64,10 @@ public struct PullSimulationSummary: Hashable, Sendable {
         self.rawMilestones = rawMilestones
         self.cashbackMilestones = cashbackMilestones
     }
+    public func verdict(includeCashback: Bool) -> PullOddsVerdict {
+        PullOddsVerdict.evaluate(probability: includeCashback ? cashbackProbability : rawProbability,
+                                 atPulls: budget, hardCapPulls: hardCapPulls)
+    }
 }
 
 public struct PullGoalBreakdown: Hashable, Sendable, Identifiable {
@@ -69,18 +76,36 @@ public struct PullGoalBreakdown: Hashable, Sendable, Identifiable {
     public let goal: PullGoal
     public let rawProbability: Double
     public let cashbackProbability: Double
-    public let rawQuantiles: PullQuantiles
-    public let cashbackQuantiles: PullQuantiles
+    public var hardCapPulls: Int { rawCDF.count - 1 }
+    public let rawMilestones: PullMilestones
+    public let cashbackMilestones: PullMilestones
 
-    public init(goalIndex: Int, goal: PullGoal, rawProbability: Double, cashbackProbability: Double,
-                rawQuantiles: PullQuantiles, cashbackQuantiles: PullQuantiles) {
+    private let rawCDF: [Double]
+    private let cashbackCDF: [Double]
+
+    public var rawQuantiles: PullQuantiles {
+        PullQuantiles(fifty: rawMilestones.p50, eighty: rawMilestones.p80, ninetyFive: rawMilestones.p95)
+    }
+
+    public var cashbackQuantiles: PullQuantiles {
+        PullQuantiles(fifty: cashbackMilestones.p50, eighty: cashbackMilestones.p80, ninetyFive: cashbackMilestones.p95)
+    }
+
+    init(goalIndex: Int, goal: PullGoal, budget: Int, rawCDF: [Double], cashbackCDF: [Double]) {
         id = goalIndex
         self.goalIndex = goalIndex
         self.goal = goal
-        self.rawProbability = rawProbability
-        self.cashbackProbability = cashbackProbability
-        self.rawQuantiles = rawQuantiles
-        self.cashbackQuantiles = cashbackQuantiles
+        self.rawCDF = rawCDF
+        self.cashbackCDF = cashbackCDF
+        rawProbability = PullSimulationReport.probability(in: rawCDF, within: budget)
+        cashbackProbability = PullSimulationReport.probability(in: cashbackCDF, within: budget)
+        rawMilestones = PullMilestones(fromCDF: rawCDF)
+        cashbackMilestones = PullMilestones(fromCDF: cashbackCDF)
+    }
+
+    public func verdict(atPulls pulls: Int, includeCashback: Bool) -> PullOddsVerdict {
+        let probability = PullSimulationReport.probability(in: includeCashback ? cashbackCDF : rawCDF, within: pulls)
+        return PullOddsVerdict.evaluate(probability: probability, atPulls: pulls, hardCapPulls: hardCapPulls)
     }
 }
 
@@ -104,6 +129,11 @@ public struct PullSimulationReport: Hashable, Sendable {
         Self.probability(in: cashbackCDF, within: pulls)
     }
 
+    public func verdict(atPulls pulls: Int, includeCashback: Bool) -> PullOddsVerdict {
+        let probability = includeCashback ? cashbackProbability(within: pulls) : rawProbability(within: pulls)
+        return PullOddsVerdict.evaluate(probability: probability, atPulls: pulls, hardCapPulls: summary.hardCapPulls)
+    }
+
     static func probability(in cdf: [Double], within pulls: Int) -> Double {
         guard pulls >= 0, !cdf.isEmpty else { return 0 }
         guard pulls < cdf.count else { return 1 }
@@ -121,9 +151,6 @@ public struct PullSimulationEngine: Hashable, Sendable {
     public func solve(goals: [PullGoal], pity: [SignalChannel: GachaPity] = [:], budget: Int,
                       startingResidualSignal: Int = 0, cashbackProfile: PullCashbackProfile = .mixed)
         throws(PullPlanError) -> PullSimulationReport {
-        for goal in goals where !goal.isSupported {
-            throw .unsupportedChannel(goal.channel)
-        }
         let clampedBudget = max(0, budget)
         let clampedSignal = max(0, startingResidualSignal)
         let channels = goals.map(\.channel)
@@ -135,7 +162,7 @@ public struct PullSimulationEngine: Hashable, Sendable {
 
         let solver = PullCashbackSolver(probabilityEngine: probabilityEngine, cashbackProfile: cashbackProfile)
         let (cashbackCDFs, refundDistribution) = solver.solve(
-            channels: channels,
+            goals: goals,
             pity: pity,
             budget: clampedBudget,
             startingResidualSignal: clampedSignal,
@@ -148,6 +175,7 @@ public struct PullSimulationEngine: Hashable, Sendable {
         let expectedCashbackInitialPulls = Self.expectedPulls(fromCDF: cashbackCDF)
 
         let summary = PullSimulationSummary(
+            budget: clampedBudget,
             rawProbability: rawProbability,
             cashbackProbability: cashbackProbability,
             probabilityDelta: cashbackProbability - rawProbability,
@@ -158,21 +186,9 @@ public struct PullSimulationEngine: Hashable, Sendable {
             cashbackMilestones: PullMilestones(fromCDF: cashbackCDF)
         )
 
-        var breakdowns: [PullGoalBreakdown] = []
-        breakdowns.reserveCapacity(goals.count)
-        for index in goals.indices {
-            let goalRawCDF = rawCDFs[index]
-            let goalCashbackCDF = cashbackCDFs[index]
-            let rawQuantiles = PullQuantiles { PullMilestones.pullsNeeded(in: goalRawCDF, confidence: $0) }
-            let cashbackQuantiles = PullQuantiles { PullMilestones.pullsNeeded(in: goalCashbackCDF, confidence: $0) }
-            breakdowns.append(PullGoalBreakdown(
-                goalIndex: index,
-                goal: goals[index],
-                rawProbability: PullSimulationReport.probability(in: goalRawCDF, within: clampedBudget),
-                cashbackProbability: PullSimulationReport.probability(in: goalCashbackCDF, within: clampedBudget),
-                rawQuantiles: rawQuantiles,
-                cashbackQuantiles: cashbackQuantiles
-            ))
+        let breakdowns = goals.indices.map { index in
+            PullGoalBreakdown(goalIndex: index, goal: goals[index], budget: clampedBudget,
+                              rawCDF: rawCDFs[index], cashbackCDF: cashbackCDFs[index])
         }
 
         return PullSimulationReport(
