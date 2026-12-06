@@ -40,11 +40,10 @@ public extension View {
     var detent = HeadDetent.compact { didSet { turnDrum() } }
     var depth = PublicHeadGeometry.lipRow
     var held: CGFloat? { didSet { turnDrum() } }
-    var pulling = false { didSet { turnDrum() } }
-    /// The page holds still from the start of a pull on its top until its scroll comes to rest.
-    var pinned = false
-    @ObservationIgnored var page = PublicHeadOffset(y: 0, top: 0, height: 0)
-    var armed = false { didSet { turnDrum() } }
+    var armed = false
+    /// While the drawer settles up into medium, what shows past medium holds at medium, so the spring's overshoot
+    /// never starts the swap to the expanded instrument.
+    var ceiling: CGFloat?
     var landed = 0
     var crossed = 0
     var flashes = 0
@@ -78,7 +77,7 @@ public extension View {
     }
 
     private func turnDrum() {
-        let title = pulling ? armed : held.map { geometry.progress($0) >= 0.5 } ?? (detent != .compact)
+        let title = held.map { geometry.progress($0) >= 0.5 } ?? (detent != .compact)
         if title != showsTitle { showsTitle = title }
     }
 }
@@ -159,6 +158,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                 }
             }
             .task { await HeadProbe.autoplay { move(to: $0, velocity: 0, touched: false) } } // PROBE-REMOVE
+            .background(HeadFrameMeter()) // PROBE-REMOVE
             .sensoryFeedback(PublicHaptics.detent, trigger: model.landed)
             .sensoryFeedback(trigger: model.crossed) { _, _ in PublicHaptics.detentCrossed }
             #if DEBUG && os(iOS)
@@ -183,28 +183,14 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     }
 
     private var page: some View {
-        let pinned = model.pinned
-        return ScrollView {
+        ScrollView {
             LazyVStack(spacing: 0) {
                 content
             }
-            .visualEffect { content, proxy in
-                // Cancels the page's own stretch past its top (where its content sits above 0), frame by frame.
-                content.offset(y: pinned ? -max(0, proxy.frame(in: .scrollView(axis: .vertical)).minY) : 0)
-            }
+            .modifier(PublicHeadTrack(model: model, part: .recede))
         }
         .contentMargins(.top, PublicHeadGeometry.lipRow - model.barInset, for: .scrollContent)
         .scrollEdgeEffectHidden(true, for: .top)
-        .onScrollGeometryChange(for: PublicHeadOffset.self) {
-            PublicHeadOffset(y: $0.contentOffset.y, top: -$0.contentInsets.top, height: $0.containerSize.height)
-        } action: { old, offset in
-            if old.top != offset.top { print("HEADTRACE page top \(old.top) -> \(offset.top) y \(offset.y) barInset \(model.barInset)") } // TRACE-REMOVE
-            model.page = offset
-            pulled(offset)
-        }
-        .onScrollPhaseChange { old, new, context in
-            phased(from: old, to: new, velocity: context.velocity)
-        }
         .background(PublicColor.ground)
         .modifier(PublicHeadTrack(model: model, part: .veil))
     }
@@ -307,6 +293,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     /// Moves the held drawer to `next`, clicking past detents. From compact, the lamp arms once the drawer is pulled
     /// far enough to open on release.
     private func hold(_ next: CGFloat, fromCompact: Bool) {
+        if model.ceiling != nil { model.ceiling = nil }
         if model.geometry.crosses(from: model.held ?? model.depth, to: next) {
             model.crossed += 1
             if HeadTune.live.crossGlint { glint() }
@@ -324,30 +311,6 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         move(to: target, velocity: velocity, touched: true)
     }
 
-    /// A pull on the page's top drives the drawer as if the finger held the lip: the page's stretch is read back to
-    /// the finger's travel and the page itself is pinned in place.
-    private func pulled(_ offset: PublicHeadOffset) {
-        guard model.pulling else { return }
-        let travel = PublicHeadGeometry.unbanded(max(0, offset.top - offset.y), over: offset.height)
-        hold(model.geometry.dragged(from: PublicHeadGeometry.lipRow, by: travel), fromCompact: true)
-    }
-
-    private func phased(from old: ScrollPhase, to new: ScrollPhase, velocity: CGVector?) {
-        if new == .interacting, old != .interacting {
-            // Only a touch on a page already resting on its top (or still pinned from the last pull) is a pull; a
-            // touch that catches a fling's bounce scrolls the page.
-            let atTop = model.page.y <= model.page.top + 0.5
-            model.pulling = model.detent == .compact && atTop && (old == .idle || model.pinned)
-            if model.pulling { model.pinned = true }
-            return
-        }
-        if new == .idle { model.pinned = false }
-        guard old == .interacting, new != .interacting, model.pulling else { return }
-        model.pulling = false
-        // The scroll view's velocity is positive while the offset grows (the page moving up).
-        release(velocity: -PublicHeadGeometry.speed(velocity?.dy ?? 0))
-    }
-
     private func move(to target: HeadDetent, velocity: CGFloat, touched: Bool) {
         let geometry = model.geometry, now = ContinuousClock.now
         let previousDetent = model.detent
@@ -356,6 +319,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         model.landingTask?.cancel()
         model.landingTask = nil
         model.detent = target
+        model.ceiling = target == .medium && presentedFrom < to ? to : nil
         if detent != target { detent = target }
         let settle = PublicHeadSettle(from: presentedFrom, to: to, velocity: velocity,
                                       endStop: target == .compact || target == geometry.detents.last,
@@ -394,13 +358,6 @@ public extension PublicHead where Expanded == EmptyView {
     }
 }
 
-nonisolated struct PublicHeadOffset: Hashable, Sendable {
-    var y: CGFloat
-    /// The offset with the page resting on its top.
-    var top: CGFloat
-    var height: CGFloat
-}
-
 nonisolated struct PublicHeadFrame: Hashable, Sendable {
     var top: CGFloat
     var minY: CGFloat
@@ -408,12 +365,13 @@ nonisolated struct PublicHeadFrame: Hashable, Sendable {
 }
 
 struct PublicHeadSlide: ViewModifier, Animatable {
-    enum Part: Hashable { case surface, stretch, medium, expanded, lip, veil, scrim, fog, lampOpen }
+    enum Part: Hashable { case surface, stretch, medium, expanded, lip, veil, recede, scrim, fog, lampOpen }
 
     var depth: CGFloat
     let stillDepth: CGFloat?
     let geometry: PublicHeadGeometry
     let part: Part
+    var ceiling: CGFloat = .infinity
     var scrolled: CGFloat = 0
 
     nonisolated var animatableData: CGFloat {
@@ -423,28 +381,34 @@ struct PublicHeadSlide: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         let place = stillDepth ?? depth
+        // The drawer itself moves with `depth`; what shows past medium (the swap, the backdrop) keys on `level`.
+        let level = min(depth, ceiling)
         let progress = geometry.progress(depth)
         switch part {
         case .surface: content.offset(y: place - PublicHeadSurface.height(geometry))
         case .stretch: content.frame(height: max(0, geometry.top + place), alignment: .bottom)
         case .medium:
             let shown = stillDepth == nil ? min(1, geometry.window(depth) / 12) : progress
-            let swap = geometry.swap(depth)
             window(content, at: place, emerging: true)
-                .opacity(shown * (1 - swap))
+                .opacity(shown * (1 - geometry.swap(level)))
         case .expanded:
             window(content, at: place, emerging: false)
-                .opacity(geometry.swap(depth))
+                .opacity(geometry.swap(level))
         case .lip: content.offset(y: place - PublicHeadGeometry.lipRow)
         case .veil:
-            let recede = HeadTune.live.recede * (progress + 0.5 * geometry.expandProgress(depth))
-            content
-                .blur(radius: HeadProbe.skips("veil") ? 0 : geometry.veilBlur(depth)) // PROBE-REMOVE
-                .scaleEffect(1 - recede, anchor: .top)
-        case .scrim: content.opacity(geometry.scrimOpacity(depth))
+            content.blur(radius: HeadProbe.skips("veil") ? 0 : geometry.veilBlur(level)) // PROBE-REMOVE
+        case .recede:
+            // Scales the page's content inside its scroll view, toward the visible bottom: scaling the scroll view
+            // itself makes it re-read its safe area every frame, shifting and re-laying out the whole page.
+            let scale = 1 - HeadTune.live.recede * (geometry.progress(level) + 0.5 * geometry.expandProgress(level))
+            content.visualEffect { content, proxy in
+                let bottom = proxy.bounds(of: .scrollView(axis: .vertical))?.maxY ?? proxy.size.height
+                return content.scaleEffect(scale, anchor: UnitPoint(x: 0.5, y: bottom / max(1, proxy.size.height)))
+            }
+        case .scrim: content.opacity(geometry.scrimOpacity(level))
         case .fog:
             // Frost only while instrument is under the bar, and never at rest in compact.
-            let swap = geometry.swap(depth)
+            let swap = geometry.swap(level)
             let under = max(0, -geometry.slide(depth)) * (1 - swap) + scrolled * swap
             content.opacity(Self.gate(progress) * min(1, under / 16))
         case .lampOpen: content.opacity(progress)
@@ -546,7 +510,7 @@ struct PublicHeadTrack: ViewModifier {
     func body(content: Content) -> some View {
         // Only the frost reads the expanded scroll, so scrolling doesn't redraw every other part.
         content.modifier(PublicHeadSlide(depth: model.shown, stillDepth: reduceMotion ? model.shown : nil,
-                                         geometry: model.geometry, part: part,
+                                         geometry: model.geometry, part: part, ceiling: model.ceiling ?? .infinity,
                                          scrolled: part == .fog ? model.scrolled : 0))
     }
 }
@@ -777,7 +741,7 @@ struct PublicHeadDrum<Title: View>: View {
         }
         .buttonStyle(.plain)
         .sensoryFeedback(PublicHaptics.selection, trigger: model.showsTitle) { _, _ in
-            model.held != nil && !model.pulling
+            model.held != nil
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)

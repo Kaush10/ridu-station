@@ -126,14 +126,4 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
         guard x > 0 else { return 0 }
         return (1 - 1 / (x * HeadTune.live.rubber / stretchLimit + 1)) * stretchLimit
     }
-
-    /// The finger travel behind a scroll view's stretch of `x` past its end, undoing UIKit's band over `size`.
-    static func unbanded(_ x: CGFloat, over size: CGFloat) -> CGFloat {
-        guard x > 0, size > 0 else { return 0 }
-        let band = min(x, size * 0.99)
-        return size / 0.55 * band / (size - band)
-    }
-
-    /// A scroll view's velocity (points per millisecond, as `onScrollPhaseChange` reports it) in points per second.
-    static func speed(_ scrollVelocity: CGFloat) -> CGFloat { scrollVelocity * 1000 }
 }

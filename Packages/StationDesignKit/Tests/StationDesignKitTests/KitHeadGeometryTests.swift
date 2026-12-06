@@ -58,12 +58,6 @@ struct KitHeadGeometryTests {
         #expect(under < 28 && under > 28 - 64)
     }
 
-    @Test func aPagePullIsReadBackToTheFingersTravel() {
-        #expect(PublicHeadGeometry.unbanded(0, over: 800) == 0)
-        let band = (1 - 1 / (120 * 0.55 / 800 + 1)) * 800
-        #expect(abs(PublicHeadGeometry.unbanded(band, over: 800) - 120) < 0.001)
-    }
-
     @Test func barRollsAndPageDimsBetweenCompactAndMedium() {
         #expect(head.progress(28) == 0)
         #expect(head.progress(228) == 0.5)
@@ -103,11 +97,7 @@ struct KitHeadGeometryTests {
         model.detent = .medium
         #expect(model.showsTitle)
         model.detent = .compact
-        model.pulling = true
-        model.held = 300
         #expect(!model.showsTitle)
-        model.armed = true
-        #expect(model.showsTitle)
     }
 
     @Test func aDrumFaceAtRestDrawsAtItsOwnSizeAndRisesAsItTurnsAway() {
