@@ -18,6 +18,8 @@ public enum CatalogViolation: Hashable, Sendable {
     case unpairedCleanupDomain(DiscSet.CleanupDomain)
     case unknownComingAgent(AgentID)
     case duplicateCode(String)
+    case unknownCombatAgent(AgentID)
+    case duplicateCombatBoss(String)
 }
 
 public enum CatalogOrigin: Hashable, Sendable {
