@@ -47,6 +47,19 @@ struct KitHeadGeometryTests {
         #expect(initial.origin == 118)
     }
 
+    @Test(arguments: [nil, 0, -12, 58, 167, 900] as [CGFloat?])
+    func anUnusableToolbarBottomFallsBackToTheNavigationSafeArea(barBottom: CGFloat?) {
+        let frame = PublicHeadFrame(viewport: CGRect(x: 0, y: 0, width: 402, height: 840), safeTop: 122,
+                                    bottomInset: 34, barBottom: barBottom)
+        #expect(frame.top == 122)
+    }
+
+    @Test func theToolbarBottomCanSitAboveTheNavigationSafeArea() {
+        let frame = PublicHeadFrame(viewport: CGRect(x: 0, y: 0, width: 402, height: 840), safeTop: 122,
+                                    bottomInset: 34, barBottom: 106)
+        #expect(frame.top == 106)
+    }
+
     @Test func slowReleaseSettlesOnTheNearestDetent() {
         #expect(head.settle(depth: 200, velocity: 0) == .compact)
         #expect(head.settle(depth: 250, velocity: 0) == .medium)
@@ -129,6 +142,13 @@ struct KitHeadGeometryTests {
         #expect(head.frost(at: 428, scrollRise: 14, scrollShare: head.swap(428))
                 == PublicHeadFrostBand(depth: 72, height: 0, strength: 0))
         #expect(head.frost(at: 228, band: 0) == PublicHeadFrostBand(depth: 0, height: 0, strength: 0))
+    }
+
+    @Test func frostFadeFinishesWithinTheVisibleOpening() {
+        #expect(head.frost(at: 28).depth == 0)
+        #expect(head.frost(at: 46).depth == 18)
+        #expect(head.frost(at: 66).depth == 38)
+        #expect(head.frost(at: 120).depth == 72)
     }
 
     @Test func instrumentRidesTheFootOutThenHoldsWhileTheFootRevealsTheRest() {
