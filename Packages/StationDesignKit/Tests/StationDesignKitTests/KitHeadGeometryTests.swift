@@ -123,4 +123,31 @@ struct KitHeadGeometryTests {
         #expect(abs(x - 129) < 0.001)
         #expect(y < 15 - 14)
     }
+
+    @Test func scrimVeilAndLampSpillScaleSmoothlyAcrossAllThreeDetents() {
+        #expect(head.scrimOpacity(28) == 0)
+        #expect(abs(head.scrimOpacity(428) - 0.35) < 0.0001)
+        #expect(abs(head.scrimOpacity(628) - 0.45) < 0.0001)
+        #expect(abs(head.scrimOpacity(528) - 0.40) < 0.0001)
+
+        #expect(head.veilBlur(28) == 0)
+        #expect(abs(head.veilBlur(428) - 4) < 0.0001)
+        #expect(abs(head.veilBlur(628) - 6) < 0.0001)
+        #expect(abs(head.veilBlur(528) - 5) < 0.0001)
+
+        let compactSpill = head.lampSpill(28, armed: false, glinting: false, reduceMotion: false)
+        #expect(compactSpill == PublicLampSpill(width: 220, height: 30, opacity: 0.14))
+
+        let openSpill = head.lampSpill(428, armed: false, glinting: false, reduceMotion: false)
+        #expect(openSpill == PublicLampSpill(width: 260, height: 40, opacity: 0.20))
+
+        let armedSpill = head.lampSpill(28, armed: true, glinting: false, reduceMotion: false)
+        #expect(armedSpill.opacity > compactSpill.opacity)
+
+        let glintSpill = head.lampSpill(428, armed: false, glinting: true, reduceMotion: false)
+        #expect(glintSpill.opacity > openSpill.opacity)
+
+        let reducedSpill = head.lampSpill(428, armed: true, glinting: true, reduceMotion: true)
+        #expect(reducedSpill == PublicLampSpill(width: 260, height: 40, opacity: 0.20))
+    }
 }

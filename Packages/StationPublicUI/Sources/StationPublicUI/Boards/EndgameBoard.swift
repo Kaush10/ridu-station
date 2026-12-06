@@ -155,6 +155,70 @@ public struct EndgameBoard: Hashable, Sendable {
         return closes.min()
     }
 
+    public var assaultLeads: Bool {
+        let shiyuCloses: Date? = switch shiyu {
+        case .live(let live): live.cycle.closes
+        case .resets(_, let closes): closes
+        case .unknown: nil
+        }
+        let assaultCloses: Date? = switch assault {
+        case .live(let live): live.cycle.closes
+        case .unlinked(_, let closes, _): closes
+        case .tallying, .unknown: nil
+        }
+        guard let assaultCloses else { return false }
+        guard let shiyuCloses else { return true }
+        return assaultCloses < shiyuCloses
+    }
+
+    public var headStatus: PublicHeadEndgameStatus? {
+        if assaultLeads {
+            switch assault {
+            case .live(let live):
+                let left = live.cycle.closes.timeIntervalSince(now)
+                let stars = live.bosses.prefix(3).map { $0.run?.stars ?? 0 }
+                let padded = stars + Array(repeating: 0, count: max(0, 3 - stars.count))
+                return PublicHeadEndgameStatus(
+                    mode: .assault(bossStars: padded),
+                    timer: Self.closesIn(left),
+                    isUrgent: left <= urgentWindow && live.cycle.stars < AssaultCycle.maxStars,
+                    accessibilitySummary: readout.lowercased()
+                )
+            case .unlinked(_, let closes, _):
+                let left = closes.timeIntervalSince(now)
+                return PublicHeadEndgameStatus(
+                    mode: .assault(bossStars: [0, 0, 0]),
+                    timer: Self.closesIn(left),
+                    isUrgent: left <= urgentWindow,
+                    accessibilitySummary: readout.lowercased()
+                )
+            case .tallying, .unknown:
+                break
+            }
+        }
+        switch shiyu {
+        case .live(let live):
+            let left = live.cycle.closes.timeIntervalSince(now)
+            return PublicHeadEndgameStatus(
+                mode: .shiyu(cleared: live.frontier, total: ShiyuCycle.frontierCount,
+                             rating: live.cycle.outcome.rating?.rawValue),
+                timer: Self.closesIn(left),
+                isUrgent: left <= urgentWindow && live.cycle.outcome.rating != .sPlus,
+                accessibilitySummary: readout.lowercased()
+            )
+        case .resets(_, let closes):
+            let left = closes.timeIntervalSince(now)
+            return PublicHeadEndgameStatus(
+                mode: .shiyu(cleared: 0, total: ShiyuCycle.frontierCount, rating: nil),
+                timer: Self.closesIn(left),
+                isUrgent: left <= urgentWindow,
+                accessibilitySummary: readout.lowercased()
+            )
+        case .unknown:
+            return nil
+        }
+    }
+
     static func lip(shiyu: ShiyuPanel, assault: AssaultPanel, now: Date) -> LipTone {
         var closing: [(closes: Date, isComplete: Bool)] = []
         switch shiyu {

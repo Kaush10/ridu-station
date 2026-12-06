@@ -18,17 +18,21 @@ nonisolated public struct PublicHeadBatteryStatus: Equatable, Sendable {
     }
 }
 
-private struct PublicHeadBatteryPreference: PreferenceKey {
-    static let defaultValue: PublicHeadBatteryStatus? = nil
+private struct PublicHeadReadoutPreference: PreferenceKey {
+    static let defaultValue: PublicHeadReadout? = nil
 
-    static func reduce(value: inout PublicHeadBatteryStatus?, nextValue: () -> PublicHeadBatteryStatus?) {
+    static func reduce(value: inout PublicHeadReadout?, nextValue: () -> PublicHeadReadout?) {
         value = nextValue() ?? value
     }
 }
 
 public extension View {
     func publicHeadBatteryStatus(_ status: PublicHeadBatteryStatus) -> some View {
-        preference(key: PublicHeadBatteryPreference.self, value: status)
+        preference(key: PublicHeadReadoutPreference.self, value: .battery(status))
+    }
+
+    func publicHeadReadout(_ readout: PublicHeadReadout?) -> some View {
+        preference(key: PublicHeadReadoutPreference.self, value: readout)
     }
 }
 
@@ -41,8 +45,11 @@ public extension View {
     @ObservationIgnored var pullTop: CGFloat = 0
     @ObservationIgnored var inset: CGFloat = 0
     var armed = false
+    var glinting = false
     var landed = 0
     @ObservationIgnored var flights: [PublicHeadFlight] = []
+    @ObservationIgnored var landingTask: Task<Void, Never>?
+    @ObservationIgnored var glintTask: Task<Void, Never>?
 
     var mediumHeight: CGFloat = 0
     var expandedHeight: CGFloat = 0
@@ -90,7 +97,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     private let content: Content
     @State private var model = PublicHeadModel()
     @State private var dragStart: CGFloat?
-    @State private var batteryStatus: PublicHeadBatteryStatus?
+    @State private var readoutStatus: PublicHeadReadout?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(detent: Binding<HeadDetent>, lip: LipTone, readout: String, pips: PublicReadoutPips? = nil,
@@ -109,6 +116,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     }
 
     private var hasExpanded: Bool { Expanded.self != EmptyView.self }
+    private var activeLip: LipTone { readoutStatus?.lip ?? lip }
 
     private var drumWidth: CGFloat {
         let key = PublicMetric.tap + 12
@@ -123,7 +131,11 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                     .onTapGesture { move(to: .compact, velocity: 0, touched: true) }
             }
             .overlay(alignment: .top) { drawer.offset(y: -model.barInset) }
-            .onPreferenceChange(PublicHeadBatteryPreference.self) { batteryStatus = $0 }
+            .onPreferenceChange(PublicHeadReadoutPreference.self) { readoutStatus = $0 }
+            .onDisappear {
+                model.landingTask?.cancel()
+                model.glintTask?.cancel()
+            }
             .onGeometryChange(for: PublicHeadFrame.self) { proxy in
                 PublicHeadFrame(top: proxy.safeAreaInsets.top, minY: proxy.frame(in: .global).minY,
                                 screen: CGSize(width: proxy.size.width,
@@ -155,8 +167,8 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             #endif
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    PublicHeadDrum(model: model, width: drumWidth, readout: readout, pips: pips, batteryStatus: batteryStatus,
-                                   title: title, titleFace: titleFace,
+                    PublicHeadDrum(model: model, width: drumWidth, readout: readout, pips: pips,
+                                   readoutStatus: readoutStatus, title: title, titleFace: titleFace,
                                    reduceMotion: reduceMotion) {
                         move(to: model.detent == .compact ? .medium : .compact, velocity: 0, touched: true)
                     }
@@ -188,12 +200,12 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
 
     private var drawer: some View {
         ZStack(alignment: .top) {
-            PublicHeadSurface(model: model)
+            PublicHeadSurface(model: model, lip: activeLip)
                 .modifier(PublicHeadTrack(model: model, part: .surface))
                 .gesture(drag)
             mediumWindow
             if hasExpanded { expandedWindow }
-            PublicHeadLip(model: model, tone: batteryStatus?.lip ?? lip, name: title) { target in
+            PublicHeadLip(model: model, tone: activeLip, name: title) { target in
                 move(to: target, velocity: 0, touched: true)
             }
             .modifier(PublicHeadTrack(model: model, part: .lip))
@@ -244,6 +256,8 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                 if dragStart == nil {
                     dragStart = start
                     model.flights = []
+                    model.landingTask?.cancel()
+                    model.landingTask = nil
                 }
                 withAnimation(PublicMotion.takeOver) {
                     model.held = model.geometry.dragged(from: start, by: value.translation.height)
@@ -285,11 +299,14 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
 
     private func move(to target: HeadDetent, velocity: CGFloat, touched: Bool) {
         let geometry = model.geometry, now = ContinuousClock.now
+        let previousDetent = model.detent
         let from = model.shown, to = geometry.depth(target)
-        if PublicHeadSettle.earnsDetentHaptic(from: model.detent, to: target, touched: touched) { model.landed += 1 }
+        let presentedFrom = model.presented(at: now)
+        model.landingTask?.cancel()
+        model.landingTask = nil
         model.detent = target
         if detent != target { detent = target }
-        let settle = PublicHeadSettle(from: model.presented(at: now), to: to, velocity: velocity,
+        let settle = PublicHeadSettle(from: presentedFrom, to: to, velocity: velocity,
                                       endStop: target == .compact || target == geometry.detents.last,
                                       reduceMotion: reduceMotion)
         let flight = PublicHeadFlight(settle: settle, from: from, to: to, start: now)
@@ -297,6 +314,27 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         withAnimation(settle.animation) {
             model.depth = to
             model.held = nil
+        }
+        if PublicHeadSettle.earnsDetentHaptic(from: previousDetent, to: target, touched: touched) {
+            let delay = settle.landingDelay(from: presentedFrom, to: to)
+            let reduced = reduceMotion
+            model.landingTask = Task {
+                if delay > 0 {
+                    try? await Task.sleep(for: .seconds(delay))
+                }
+                guard !Task.isCancelled else { return }
+                model.landed += 1
+                guard !reduced else { return }
+                model.glintTask?.cancel()
+                model.glinting = true
+                model.glintTask = Task {
+                    try? await Task.sleep(for: .milliseconds(120))
+                    guard !Task.isCancelled else { return }
+                    withAnimation(PublicMotion.lipGlintFade) {
+                        model.glinting = false
+                    }
+                }
+            }
         }
     }
 }
@@ -346,8 +384,8 @@ struct PublicHeadSlide: ViewModifier, Animatable {
             window(content, at: place).opacity(shown * (1 - geometry.swap(depth)))
         case .expanded: window(content, at: place).opacity(geometry.swap(depth))
         case .lip: content.offset(y: place - PublicHeadGeometry.lipRow)
-        case .veil: content.blur(radius: PublicHeadGeometry.blur * progress)
-        case .scrim: content.opacity(PublicHeadGeometry.dim * progress)
+        case .veil: content.blur(radius: geometry.veilBlur(depth))
+        case .scrim: content.opacity(geometry.scrimOpacity(depth))
         }
     }
 
@@ -376,6 +414,8 @@ struct PublicHeadTrack: ViewModifier {
 
 struct PublicHeadSurface: View {
     let model: PublicHeadModel
+    let lip: LipTone
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func height(_ geometry: PublicHeadGeometry) -> CGFloat {
         geometry.screen + footHeight(geometry)
@@ -387,6 +427,8 @@ struct PublicHeadSurface: View {
 
     private static let insetFoot = PublicSurface(shape: PublicSurface.head.shape, paints: PublicSurface.head.paints,
                                                  shadows: PublicSurface.head.shadows.filter(\.inset))
+    private static let footClip = UnevenRoundedRectangle(bottomLeadingRadius: PublicRadius.head,
+                                                         bottomTrailingRadius: PublicRadius.head)
 
     var body: some View {
         let geometry = model.geometry
@@ -408,12 +450,53 @@ struct PublicHeadSurface: View {
                 Self.insetFoot.equatable()
                     .frame(height: geometry.top + PublicHeadGeometry.lipRow)
                     .modifier(PublicHeadTrack(model: model, part: .shortFoot))
+                if let color = lip.spillColor {
+                    PublicHeadLampSpill(depth: model.shown, geometry: geometry, color: color,
+                                        armed: model.armed, glinting: model.glinting, reduceMotion: reduceMotion)
+                        .clipShape(Self.footClip)
+                        .allowsHitTesting(false)
+                }
             }
             .frame(height: Self.footHeight(geometry))
         }
         .frame(height: Self.height(geometry), alignment: .top)
-        .contentShape(UnevenRoundedRectangle(bottomLeadingRadius: PublicRadius.head, bottomTrailingRadius: PublicRadius.head))
+        .contentShape(Self.footClip)
         .accessibilityHidden(true)
+    }
+}
+
+private struct PublicHeadLampSpill: View, Animatable {
+    var depth: CGFloat
+    let geometry: PublicHeadGeometry
+    let color: Color
+    let armed: Bool
+    let glinting: Bool
+    let reduceMotion: Bool
+
+    nonisolated var animatableData: CGFloat {
+        get { depth }
+        set { depth = newValue }
+    }
+
+    var body: some View {
+        let spill = geometry.lampSpill(depth, armed: armed, glinting: glinting, reduceMotion: reduceMotion)
+        Canvas { context, size in
+            let rect = CGRect(x: (size.width - spill.width) / 2, y: size.height - spill.height,
+                              width: spill.width, height: spill.height)
+            guard rect.width > 0, rect.height > 0 else { return }
+            var draw = context
+            draw.translateBy(x: rect.midX, y: rect.midY)
+            draw.scaleBy(x: rect.width / 2, y: rect.height / 2)
+            let gradient = Gradient(stops: [
+                .init(color: color.opacity(spill.opacity), location: 0),
+                .init(color: color.opacity(spill.opacity * 0.45), location: 0.5),
+                .init(color: color.opacity(0), location: 1),
+            ])
+            draw.fill(Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2)),
+                      with: .radialGradient(gradient, center: .zero, startRadius: 0, endRadius: 1))
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: PublicLampSpill.glint.height)
     }
 }
 
@@ -435,7 +518,7 @@ struct PublicHeadDrum<Title: View>: View {
     let width: CGFloat
     let readout: String
     let pips: PublicReadoutPips?
-    var batteryStatus: PublicHeadBatteryStatus?
+    var readoutStatus: PublicHeadReadout?
     let title: String
     let titleFace: Title
     let reduceMotion: Bool
@@ -445,7 +528,7 @@ struct PublicHeadDrum<Title: View>: View {
         let turn: Double = model.showsTitle ? 1 : 0
         Button(action: toggle) {
             ZStack {
-                PublicLCD(text: readout, pips: pips, batteryStatus: batteryStatus)
+                PublicLCD(text: readout, pips: pips, readoutStatus: readoutStatus)
                     .modifier(PublicHeadDrumFace(turn: turn, face: .readout, still: reduceMotion))
                 titleFace
                     .padding(.top, 2)
@@ -463,7 +546,7 @@ struct PublicHeadDrum<Title: View>: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(model.detent == .compact ? batteryStatus?.accessibilityValue ?? readout.lowercased() : "Expanded")
+        .accessibilityValue(model.detent == .compact ? readoutStatus?.accessibilityValue ?? readout.lowercased() : "Expanded")
         .accessibilityHint("Opens and closes the head")
     }
 }
@@ -521,11 +604,18 @@ struct PublicHeadLip: View {
     let name: String
     let move: (HeadDetent) -> Void
 
+    private var lampState: LipLamp.State {
+        if model.glinting { return .glint }
+        if model.armed { return .armed }
+        if model.detent != .compact { return .open }
+        return .rest
+    }
+
     var body: some View {
         Button {
             move(model.detent == .compact ? .medium : .compact)
         } label: {
-            LipLamp(tone: tone)
+            LipLamp(tone: tone, state: lampState)
                 .padding(.top, 6)
                 .padding(.bottom, 2)
                 .frame(width: LipLamp.slot.width + PublicMetric.tap)

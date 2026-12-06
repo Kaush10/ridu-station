@@ -61,11 +61,38 @@ nonisolated public enum PublicColor {
     public static let lcdGlass = Color(hex: 0x0A0C0A)
     public static let lcdInk = Color(hex: 0x8DFF9E)
     public static let lcdGlow = Color(hex: 0x50FF78, 0.5)
+    public static let lcdAmberInk = Color(hex: 0xFFC24D)
+    public static let lcdAmberGlow = Color(hex: 0xFFB400, 0.5)
+
+    public static let spillAmber = Color(hex: 0xFFB400)
+    public static let spillGreen = Color(hex: 0x39D353)
+    public static let spillCobalt = Color(hex: 0x5B82FF)
+    public static let spillCrimson = Color(hex: 0xFF5466)
 
     static let batteryGreenTrack = Color(hex: 0x17211A)
     static let batteryAmberTrack = Color(hex: 0x231B0D)
     static let batteryCobaltTrack = Color(hex: 0x121830)
     static let batteryCrimsonTrack = Color(hex: 0x26110F)
+    static let batteryGreenEdge = Color(hex: 0xE4FFE9)
+    static let batteryAmberEdge = Color(hex: 0xFFF3D6)
+    static let batteryCobaltEdge = Color(hex: 0xDCE7FF)
+    static let batteryCrimsonEdge = Color(hex: 0xFFD9DD)
+
+    public static let passPurple = Color(hex: 0x6A56E0)
+    public static let passHalo = Color(hex: 0x856EEE)
+    public static let passYellow = Color(hex: 0xFFE908)
+    public static let passStubPaper = Color(hex: 0xEEE9FF)
+    public static let passStubInk = Color(hex: 0x232327)
+    public static let passStubMuted = Color(hex: 0x6A6A70)
+    public static let passShadowTint = Color(hex: 0x0B0A1C)
+    public static let passAmber = Color(hex: 0xFFC24A)
+    public static let checkInCheckInk = Color(hex: 0x0B2A12)
+    public static let checkInDayMuted = Color(hex: 0x6E6E73)
+    public static let checkInRankAccent = Color(hex: 0x4DA3FF)
+    public static let onAirPhosphor = Color(hex: 0xEAFFE8)
+    public static let onAirGlow = Color(hex: 0x78FF8C, 0.55)
+    public static let titleGlitchMagenta = Color(hex: 0xFF3C8C, 0.6)
+    public static let titleGlitchCyan = Color(hex: 0x3CC8FF, 0.5)
 
     static let chromaRim: [Gradient.Stop] = [
         .init(color: Color(rgba: 0x3BE7FFFF), location: 0),

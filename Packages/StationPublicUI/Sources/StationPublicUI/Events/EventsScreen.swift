@@ -23,6 +23,7 @@ struct EventsScreen: View {
         } medium: {
             EventsInstrument(board: board, now: inputs.now, format: format, timeline: timeline, versionArt: versionArt,
                              expanded: false)
+                .publicHeadReadout(format.headStatus(board, now: inputs.now).map(PublicHeadReadout.events))
         } expanded: {
             EventsInstrument(board: board, now: inputs.now, format: format, timeline: timeline, versionArt: versionArt,
                              expanded: true, onPick: pick)

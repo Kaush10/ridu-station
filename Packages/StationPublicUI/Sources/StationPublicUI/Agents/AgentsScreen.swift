@@ -23,6 +23,11 @@ struct AgentsScreen: View {
             BrushWordmark(wordmark)
         } medium: {
             AgentsInstrument(board: board, face: $face, expanded: false)
+                .publicHeadReadout(AgentsFormat.headStatus(board, query: query, list: list,
+                                                           selected: selection?.agents.count,
+                                                           linked: inputs.account.isLinked,
+                                                           reading: inputs.agentReads.isReading)
+                    .map(PublicHeadReadout.agents))
         } expanded: {
             AgentsInstrument(board: board, face: $face, expanded: true) { present(.discDomains) }
         } content: {
@@ -56,7 +61,7 @@ struct AgentsScreen: View {
         .sheet(item: navigation.sheet(of: .agents, where: { !$0.isAccount })) { route in
             AgentsSheet(route: route)
         }
-        .task {
+        .task(id: inputs.uid) {
             open(navigation.extras(of: .agents))
             await station.readAgents()
         }

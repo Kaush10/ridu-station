@@ -33,14 +33,25 @@ struct TodayInstrument: View {
                     .padding(EdgeInsets(top: 16, leading: 18, bottom: 0, trailing: 18))
                 if let pass {
                     HStack(spacing: 6) {
-                        Image(systemName: "ticket").fixedPublicFont(.symbol(11))
-                        Text("Inter-Knot Pass · \(pass.days)")
+                        Image(systemName: "ticket")
+                            .fixedPublicFont(.symbol(11))
+                            .foregroundStyle(PublicColor.detail)
+                        Text("Inter-Knot Pass")
+                            .publicText(PublicTextStyle(12, .semibold, color: PublicColor.text, maxScale: 1.2))
+                        Text("· \(pass.days)")
+                            .publicText(PublicTextStyle(12, tabular: true, color: PublicColor.muted, maxScale: 1.2))
                         if let claim = pass.claim {
                             Spacer(minLength: 4)
-                            Text(claim)
+                            let claimed = claim == "Claimed today"
+                            HStack(spacing: 4) {
+                                Image(systemName: claimed ? "checkmark.circle.fill" : "circle.dashed")
+                                    .fixedPublicFont(.symbol(11, .semibold))
+                                    .foregroundStyle(claimed ? PublicColor.up : PublicColor.passAmber)
+                                Text(claim)
+                                    .publicText(PublicTextStyle(12, tabular: true, color: PublicColor.detail, maxScale: 1.2))
+                            }
                         }
                     }
-                    .publicText(PublicTextStyle(12, tabular: true, color: PublicColor.detail))
                     .padding(EdgeInsets(top: 10, leading: 18, bottom: 0, trailing: 20))
                     .accessibilityElement(children: .combine)
                 }
@@ -99,7 +110,11 @@ private struct TodayBattery: View {
                             .accessibilityHidden(true)
                         switch instrument.battery.state {
                         case .charging(let next, let full):
-                            TodayChargeTicker(next: next, full: full)
+                            if reading.state == .amber {
+                                TodayNearCapTicker(full: full)
+                            } else {
+                                TodayChargeTicker(next: next, full: full)
+                            }
                         case .capped:
                             Text(TodayFormat.cappedDuration(instrument))
                                 .publicText(PublicTextStyle(15, .semibold, tabular: true, maxScale: 1.25))
@@ -109,10 +124,15 @@ private struct TodayBattery: View {
                         }
                     }
                     if case .charging(_, let full) = instrument.battery.state {
-                        Text("Full at \(TodayFormat().time(full))")
+                        Text(reading.state == .amber ? TodayFormat().time(full) : "Full at \(TodayFormat().time(full))")
                             .publicText(PublicTextStyle(13, color: PublicColor.muted, maxScale: 1.25))
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
+                        if reading.state == .amber {
+                            Text("then 3× slower")
+                                .publicText(PublicTextStyle(11, color: PublicColor.muted, maxScale: 1.2))
+                                .lineLimit(1)
+                        }
                     }
                 }
                 .padding(.bottom, 6)
@@ -132,6 +152,24 @@ private struct TodayChargeTicker: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             let text = TodayFormat.nextCharge(next: next, full: full, now: station.now())
+            Text(text)
+                .publicText(PublicTextStyle(15, .semibold, tabular: true, maxScale: 1.25))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .contentTransition(.numericText(countsDown: true))
+                .animation(PublicMotion.unlessReduced(PublicMotion.number, reduceMotion), value: text)
+        }
+    }
+}
+
+private struct TodayNearCapTicker: View {
+    let full: Date
+    @Environment(PublicStation.self) private var station
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.everyMinute) { _ in
+            let text = "Full in \(TodayFormat.span(full.timeIntervalSince(station.now())))"
             Text(text)
                 .publicText(PublicTextStyle(15, .semibold, tabular: true, maxScale: 1.25))
                 .lineLimit(1)

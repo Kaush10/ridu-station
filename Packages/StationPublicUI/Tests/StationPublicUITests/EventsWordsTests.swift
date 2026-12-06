@@ -173,4 +173,18 @@ struct EventsWordsTests {
             .map(EventsFormat.capsuleName) == ["Theatrical Dream", "Surprises", "Enter the Knight", "Auction Tycoon"])
         #expect(EventsFormat.loginDays("Log in for 7 days during the event to obtain 1,600 Polychromes.") == 7)
     }
+
+    @Test func headStatusBuildsStructuredClaimTapeForEventsLCD() async throws {
+        let (events, now) = try await board(.events)
+        let status = try #require(format.headStatus(events, now: now))
+        #expect(status.toClaim == 4)
+        #expect(status.claimed == 2)
+        #expect(status.versionTag == "v3.4 35D")
+
+        let (allClaimed, claimedNow) = try await board(.eventsAllClaimed)
+        let done = try #require(format.headStatus(allClaimed, now: claimedNow))
+        #expect(done.toClaim == 0)
+        #expect(done.claimed == 6)
+        #expect(done.versionTag == "v3.4 34D")
+    }
 }

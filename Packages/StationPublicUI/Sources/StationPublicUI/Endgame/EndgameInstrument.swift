@@ -11,8 +11,13 @@ struct EndgameInstrument: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            EndgameShiyuBay(panel: board.shiyu, bars: board.season.shiyuBars, now: board.now)
-            EndgameAssaultBay(panel: board.assault, bars: board.season.assaultBars, now: board.now)
+            if board.assaultLeads {
+                EndgameAssaultBay(panel: board.assault, bars: board.season.assaultBars, now: board.now)
+                EndgameShiyuBay(panel: board.shiyu, bars: board.season.shiyuBars, now: board.now)
+            } else {
+                EndgameShiyuBay(panel: board.shiyu, bars: board.season.shiyuBars, now: board.now)
+                EndgameAssaultBay(panel: board.assault, bars: board.season.assaultBars, now: board.now)
+            }
             EndgameTrackView(track: board.track, format: format).padding(.top, 6)
             if expanded {
                 EndgameSeasonPanel(season: board.season, now: board.now, format: format, present: present)

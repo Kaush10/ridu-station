@@ -12,10 +12,17 @@ struct EndgameBody: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 30) {
-            EndgameShiyuSection(panel: board.shiyu, now: board.now, format: format, isLinked: board.isLinked)
-            EndgameAssaultSection(panel: board.assault, now: board.now, format: format, isLinked: board.isLinked,
-                                  hasSelectableBuffs: hasSelectableBuffs, present: present,
-                                  presentCodex: presentCodex)
+            if board.assaultLeads {
+                EndgameAssaultSection(panel: board.assault, now: board.now, format: format, isLinked: board.isLinked,
+                                      hasSelectableBuffs: hasSelectableBuffs, present: present,
+                                      presentCodex: presentCodex)
+                EndgameShiyuSection(panel: board.shiyu, now: board.now, format: format, isLinked: board.isLinked)
+            } else {
+                EndgameShiyuSection(panel: board.shiyu, now: board.now, format: format, isLinked: board.isLinked)
+                EndgameAssaultSection(panel: board.assault, now: board.now, format: format, isLinked: board.isLinked,
+                                      hasSelectableBuffs: hasSelectableBuffs, present: present,
+                                      presentCodex: presentCodex)
+            }
             if board.isLinked {
                 if !board.season.rows.isEmpty {
                     EndgameUsageRow { present(.teams(nil)) }

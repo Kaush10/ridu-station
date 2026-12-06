@@ -1,5 +1,16 @@
 import CoreGraphics
 
+nonisolated struct PublicLampSpill: Equatable, Sendable {
+    var width: CGFloat
+    var height: CGFloat
+    var opacity: Double
+
+    static let compact = PublicLampSpill(width: 220, height: 30, opacity: 0.14)
+    static let open = PublicLampSpill(width: 260, height: 40, opacity: 0.20)
+    static let armed = PublicLampSpill(width: 260, height: 40, opacity: 0.24)
+    static let glint = PublicLampSpill(width: 300, height: 48, opacity: 0.30)
+}
+
 nonisolated struct PublicHeadGeometry: Hashable, Sendable {
     static let lipRow: CGFloat = 28
     static let openLipGap: CGFloat = 2
@@ -9,7 +20,9 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
     static let deepestShare: CGFloat = 0.92
     static let stretchLimit: CGFloat = 64
     static let dim: Double = 0.35
+    static let expandedDim: Double = 0.45
     static let blur: CGFloat = 4
+    static let expandedBlur: CGFloat = 6
     static let swapShare: CGFloat = 0.6
 
     var mediumHeight: CGFloat
@@ -72,6 +85,31 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
         let travel = (expandedShown - mediumShown) * Self.swapShare
         guard travel > 0 else { return 0 }
         return Double(min(1, max(0, (depth - Self.lipRow - mediumShown) / travel)))
+    }
+
+    func expandProgress(_ depth: CGFloat) -> Double {
+        let travel = expandedShown - mediumShown
+        guard travel > 0 else { return 0 }
+        return Double(min(1, max(0, (depth - Self.lipRow - mediumShown) / travel)))
+    }
+
+    func scrimOpacity(_ depth: CGFloat) -> Double {
+        Self.dim * progress(depth) + (Self.expandedDim - Self.dim) * expandProgress(depth)
+    }
+
+    func veilBlur(_ depth: CGFloat) -> CGFloat {
+        Self.blur * progress(depth) + (Self.expandedBlur - Self.blur) * expandProgress(depth)
+    }
+
+    func lampSpill(_ depth: CGFloat, armed: Bool = false, glinting: Bool = false, reduceMotion: Bool = false) -> PublicLampSpill {
+        if glinting && !reduceMotion { return .glint }
+        if armed && !reduceMotion { return .armed }
+        let p = progress(depth)
+        return PublicLampSpill(
+            width: PublicLampSpill.compact.width + (PublicLampSpill.open.width - PublicLampSpill.compact.width) * p,
+            height: PublicLampSpill.compact.height + (PublicLampSpill.open.height - PublicLampSpill.compact.height) * p,
+            opacity: PublicLampSpill.compact.opacity + (PublicLampSpill.open.opacity - PublicLampSpill.compact.opacity) * p
+        )
     }
 
     func window(_ depth: CGFloat) -> CGFloat { min(tallest, max(0, depth - Self.lipRow)) }
