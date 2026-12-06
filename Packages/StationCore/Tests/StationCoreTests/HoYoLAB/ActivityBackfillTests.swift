@@ -55,7 +55,7 @@ struct ActivityBackfillTests {
         let details = requests.filter { $0.url.lastPathComponent == "month_detail" }
         #expect(details.count == 3)
         #expect(details.allSatisfy { $0.query("uid") == role.uid.rawValue && $0.query("region") == "prod_gf_us" })
-        #expect(details.allSatisfy { $0.query("type") == "1" && $0.query("page_size") == "20" })
+        #expect(details.allSatisfy { $0.query("type") == "PolychromesData" && $0.query("page_size") == "20" })
         let awards = requests.filter { $0.url.lastPathComponent == "award" }
         #expect(awards.map { $0.query("current_page") } == ["1", "2"])
         #expect(awards.allSatisfy { $0.header("x-rpc-signgame") == "zzz" })
@@ -158,11 +158,10 @@ struct ActivityBackfillTests {
         #expect(restored.activity.needsBackfill(for: role.uid))
     }
 
-    @Test(arguments: [HoYoLABFixtures.retcode(-1), StubReply.json("{}", status: 400)])
-    func acceptsTheNamedPolychromeTypeWhenTheLedgerRejectsTheNumber(_ rejection: StubReply) async throws {
+    @Test func importsOnlyPositivePolychromeIncome() async throws {
         let server = StubServer { request in
             if request.url.lastPathComponent == "month_info" { return HoYoLABFixtures.json("ledger-month-info") }
-            if request.query("type") == "1" { return rejection }
+            if request.query("type") != "PolychromesData" { return HoYoLABFixtures.retcode(-1) }
             return .json(#"""
             {"retcode":0,"data":{"data_type":"PolychromesData","list":[
                 {"id":"1","time":"2026-11-29T18:00:00Z","num":20,"action":"shiyu_rewards"},
@@ -180,7 +179,7 @@ struct ActivityBackfillTests {
     }
 
     @Test(arguments: [StubReply.json("{}", status: 500), .json(#"{"retcode":0,"data":{"list":{}}}"#)])
-    func aFailedLedgerMonthStillAllowsCheckInHistoryAndRemainsRetryable(_ reply: StubReply) async throws {
+    func aFailedLedgerDetailStillAllowsCheckInHistoryAndRemainsRetryable(_ reply: StubReply) async throws {
         let server = StubServer { request in
             switch request.url.lastPathComponent {
             case "month_info":
@@ -196,6 +195,86 @@ struct ActivityBackfillTests {
         activities.mergeBackfill(result, for: role.uid)
         #expect(activities.state(of: role.uid, on: day("2026-12-02")) == .active)
         #expect(activities.needsBackfill(for: role.uid))
+    }
+
+    @Test(arguments: [HoYoLABFixtures.retcode(-1), .json("{}", status: 502),
+                      .json(#"{"retcode":0,"data":{}}"#)])
+    func failedMonthDiscoveryImportsAwardsAndLeavesTheLedgerRetryable(_ failure: StubReply) async throws {
+        let server = StubServer { request in
+            switch request.url.lastPathComponent {
+            case "month_info": failure
+            case "award": .json(#"{"retcode":0,"data":{"list":[{"created_at":"2026-12-02 17:00:00"}]}}"#)
+            default: .json("{}", status: 404)
+            }
+        }
+        let backfill = await HoYoLABFixtures.client(server).activityBackfill(for: role)
+        #expect(server.requests.map { $0.url.lastPathComponent } == ["month_info", "award"])
+        let result = try #require(backfill)
+        #expect(result.days == [day("2026-12-02"): .partial])
+        #expect(result.completedVersion == nil)
+    }
+
+    @Test func failedSecondAwardPagePreservesAlreadyClaimedDays() async throws {
+        let server = StubServer { request in
+            switch (request.url.lastPathComponent, request.query("current_page")) {
+            case ("month_info", _): .json(#"{"retcode":0,"data":{"data_month":"202612"}}"#)
+            case ("month_detail", _): .json(#"{"retcode":0,"data":{"list":[]}}"#)
+            case ("award", "1"):
+                .json(#"{"retcode":0,"data":{"total":2,"list":[{"created_at":"2026-12-02 17:00:00"}]}}"#)
+            case ("award", "2"): .json("{}", status: 502)
+            default: .json("{}", status: 404)
+            }
+        }
+        let result = try #require(await HoYoLABFixtures.client(server).activityBackfill(for: role))
+        #expect(result.days == [day("2026-12-02"): .partial])
+        #expect(result.completedVersion == nil)
+    }
+
+    @Test func ledgerUnixSecondsStraddleTheAmericaReset() async throws {
+        let server = StubServer { request in
+            if request.url.lastPathComponent == "month_info" { return HoYoLABFixtures.json("ledger-month-info") }
+            if request.query("month") != "202612" { return .json(#"{"retcode":0,"data":{"list":[]}}"#) }
+            return .json(#"""
+            {"retcode":0,"data":{"data_month":"202612","current_page":1,"total":2,"data_type":"PolychromesData","list":[
+                {"id":"1","time":"1796288399","num":60,"action":"daily_activity_rewards"},
+                {"id":"2","time":"1796288400","num":60,"action":"event_rewards"}
+            ]}}
+            """#)
+        }
+        let result = try #require(await HoYoLABFixtures.client(server).activityBackfill(for: role, includeCheckInHistory: false))
+        #expect(result.days == [day("2026-12-02"): .full, day("2026-12-03"): .partial])
+        #expect(result.completedVersion == 3)
+    }
+
+    @Test func versionTwoArchiveRetriesUntilVersionThreeCompletes() async throws {
+        var archive = StoreFixtures.archiveWithProfile()
+        let oldDay = day("2026-11-28")
+        archive.activity.mergeBackfill(.init(days: [oldDay: .full], completedVersion: 2), for: role.uid)
+        var restored = try JSONDecoder().decode(PublicArchive.self, from: JSONEncoder().encode(archive))
+        #expect(restored.activity.needsBackfill(for: role.uid))
+
+        let server = StubServer { request in
+            switch request.url.lastPathComponent {
+            case "month_info": .json(#"{"retcode":0,"data":{"data_month":"202612"}}"#)
+            case "month_detail": .json(#"{"retcode":0,"data":{"list":[]}}"#)
+            default: .json(#"{"retcode":0,"data":{"list":[{"created_at":"2026-12-02 17:00:00"}]}}"#)
+            }
+        }
+        let result = try #require(await HoYoLABFixtures.client(server).activityBackfill(for: role))
+        restored.activity.mergeBackfill(result, for: role.uid)
+        let once = restored
+        restored.activity.mergeBackfill(result, for: role.uid)
+        #expect(restored == once)
+        #expect(restored.activity.state(of: role.uid, on: oldDay) == .dailiesComplete)
+        #expect(restored.activity.state(of: role.uid, on: day("2026-12-02")) == .active)
+        #expect(!restored.activity.needsBackfill(for: role.uid))
+    }
+
+    @Test(arguments: [HoYoLABFixtures.retcode(-100), .json("{}", status: 429)])
+    func globalMonthFailureStopsBeforeAwards(_ failure: StubReply) async {
+        let server = StubServer { _ in failure }
+        #expect(await HoYoLABFixtures.client(server).activityBackfill(for: role) == nil)
+        #expect(server.requests.map { $0.url.lastPathComponent } == ["month_info"])
     }
 
     @Test func cancellationStopsBackfillBeforeReadingAwards() async {
