@@ -224,19 +224,14 @@ public struct StationShellAccountHeader: View {
     }
 
     private var avatar: some View {
-        Group {
-            if let avatarURL {
-                PublicRemoteImage(avatarURL)
-            } else {
-                Image(systemName: "person.crop.circle.fill")
-                    .fixedPublicFont(.symbol(26))
-                    .foregroundStyle(PublicColor.figureDim)
-            }
+        PublicRemoteImage(avatarURL) {
+            Image(systemName: "person.crop.circle.fill")
+                .fixedPublicFont(.symbol(26))
+                .foregroundStyle(PublicColor.figureDim)
         }
         .frame(width: 44, height: 44)
         .clipShape(Circle())
         .background(PublicColor.recess, in: Circle())
-        .accessibilityHidden(true)
     }
 }
 
