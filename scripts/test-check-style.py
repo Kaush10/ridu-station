@@ -8,6 +8,8 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("check-style.py")
 PUBLIC_UI = "Packages/StationPublicUI/Sources/StationPublicUI/"
+CORE = "Packages/StationCore/Sources/StationCore/"
+WIDGETS = "Packages/StationPublicWidgets/Sources/StationPublicWidgets/"
 DESIGN_KIT = "Packages/StationDesignKit/Sources/StationDesignKit/"
 
 
@@ -70,6 +72,134 @@ class CheckStyleTests(unittest.TestCase):
         })
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stderr.count("Tektur is reserved for CRT poster headings"), 3)
+
+    def test_pulls_plan_editor_rejects_display_fonts_in_regular_headers(self):
+        path = PUBLIC_UI + "Pulls/PullsPlanEditor.swift"
+        result = self.run_check({path: '''
+StationDrawer(.heroPeek) {
+    StationDisplayHeading(planID == nil ? "New Plan" : "Plan Avatar", size: 26)
+    Text("Default Plan").font(Tektur.font(size: 26))
+}
+'''})
+        self.assertEqual(result.returncode, 1)
+        for line in (3, 4):
+            self.assertIn(f"{path}:{line}: strict-3-font-law", result.stderr)
+        self.assertIn("StationTypography", result.stderr)
+
+        allowed = self.run_check({path: '''
+StationDrawer(.heroPeek) {
+    StationDrawerHeader(planID == nil ? "New Plan" : "Plan Avatar")
+    Text("Default Plan").publicText(PublicType.rowTitle)
+}
+'''})
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
+
+    def test_top_drawer_rejects_the_plan_editor_save_action(self):
+        button = 'SwiftUI.Button(planID == nil ? "Start Plan" : "Save Avatar", action: save)'
+        path = PUBLIC_UI + "Pulls/PullsInstrument.swift"
+        result = self.run_check({path: f'''VStack {{
+    Button {{ open(row.destination) }} label: {{ Text(row.destination.title) }}
+    {button}
+}}'''})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{path}:3: top-drawer-overview-only", result.stderr)
+        self.assertEqual(result.stderr.count("top-drawer-overview-only"), 1)
+        allowed = self.run_check({PUBLIC_UI + "Pulls/PullsPlanEditor.swift": button})
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
+
+    def test_top_drawer_allows_overviews_and_navigation(self):
+        result = self.run_check({
+            PUBLIC_UI + "Agents/AgentsInstrument.swift": "Button(action: action) { Text(title) }",
+            PUBLIC_UI + "Today/TodayInstrument.swift": '''
+VStack {
+    Text("Battery")
+    Picker("Meter", selection: $face) { Text("Levels").tag(0) }
+    DisclosureGroup("Details", isExpanded: $expanded) { Text(status) }
+    NavigationLink("History", value: Route.history)
+    // style: allow-top-drawer-nav: Expands the drawer to show activity history.
+    Button("More history") { setDetent(.expanded) }
+    Button(action: openDay) { Text("Today") } // style: allow-top-drawer-nav: Opens the selected day.
+    Text("Button(action: save)")
+    // Button("Save") { save() }
+}
+''',
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_top_drawer_requires_a_reason_on_the_button(self):
+        path = PUBLIC_UI + "Today/TodayInstrument.swift"
+        for prefix in (
+            "// style: allow-top-drawer-nav:  \n",
+            "// style: allow: old bypass\n",
+            "// style: allow-top-drawer-nav: Opens another screen.\n\n",
+            "/*\n// style: allow-top-drawer-nav: Opens another screen.\n*/\n",
+        ):
+            with self.subTest(prefix=prefix):
+                result = self.run_check({path: prefix + '''Button<Text>\n(
+    "Check in", systemImage: "calendar.badge.checkmark"
+) { Task { await station.signCheckIn() } }'''})
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("top-drawer-overview-only", result.stderr)
+
+    def test_navigation_justification_does_not_waive_other_rules(self):
+        result = self.run_check({PUBLIC_UI + "Today/TodayInstrument.swift": '''
+Button("History") { open(Dictionary(uniqueKeysWithValues: days)) }.cornerRadius(8) // style: allow-top-drawer-nav: Opens history.
+'''})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("unguarded Dictionary(uniqueKeysWithValues:)", result.stderr)
+        self.assertIn("literal radius: use PublicRadius", result.stderr)
+        self.assertNotIn("top-drawer-overview-only", result.stderr)
+
+    def test_previously_unwired_clients_and_allocator_require_their_waivers(self):
+        for relative, declaration, issue in (
+            ("Companion/AgentKitClient.swift", "public struct AgentKitClient: Sendable {}", "GAR-6"),
+            ("Companion/ShiyuCycleClient.swift", "public struct ShiyuCycleClient: Sendable {}", "GAR-6"),
+            ("Endgame/EndgameTeamAllocator.swift", "public struct EndgameTeamAllocator: Sendable {}", "GAR-15"),
+        ):
+            path = CORE + relative
+            with self.subTest(path=path):
+                waived = self.run_check({path: f"// style: allow-unwired({issue}, expires: 2099-01-01)\n{declaration}"})
+                self.assertEqual(waived.returncode, 0, waived.stderr)
+                unwaived = self.run_check({path: declaration})
+                self.assertEqual(unwaived.returncode, 1)
+                self.assertIn(f"{path}:1: anti-void-unwired-client: {Path(path).stem}", unwaived.stderr)
+
+    def test_client_waivers_expire_and_must_be_above_the_declaration(self):
+        path = CORE + "Feature/SampleClient.swift"
+        declaration = "public final class SampleClient {}"
+        for annotation in (
+            "// style: allow-unwired(GAR-20, expires: 2000-01-01)\n",
+            "// style: allow-unwired(GAR-20, expires: 2099-02-30)\n",
+            "// style: allow-unwired(GAR-20, expires: 2099-01-01)\n\n",
+            "/*\n// style: allow-unwired(GAR-20, expires: 2099-01-01)\n*/\n",
+        ):
+            with self.subTest(annotation=annotation):
+                result = self.run_check({path: annotation + declaration})
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("anti-void-unwired-client: SampleClient", result.stderr)
+
+    def test_only_ui_or_widget_code_can_reference_a_client(self):
+        path = CORE + "Feature/Clients.swift"
+        files = {
+            path: "public actor GearCodexClient {}\npublic enum WidgetClient {}\nstruct InternalClient {}",
+            CORE + "Feature/Store.swift": "let core = GearCodexClient.self",
+            PUBLIC_UI + "Fixture/PublicFixture+Gear.swift": "let fixture = GearCodexClient()",
+            PUBLIC_UI + "Feature/Gear.swift": '''
+// GearCodexClient()
+/* nested /* comment */ GearCodexClient() */
+let name = "GearCodexClient"
+let type = OldGearCodexClient.self
+''',
+            WIDGETS + "Board/Widget.swift": "let widget = WidgetClient.self",
+        }
+        result = self.run_check(files)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{path}:1: anti-void-unwired-client: GearCodexClient", result.stderr)
+        self.assertEqual(result.stderr.count("anti-void-unwired-client"), 1)
+
+        files[PUBLIC_UI + "Feature/Gear.swift"] = "let gear: StationCore.GearCodexClient = .init()"
+        allowed = self.run_check(files)
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
 
     def test_law_1_rejects_retired_sheet_wrappers_without_bypass(self):
         cases = [

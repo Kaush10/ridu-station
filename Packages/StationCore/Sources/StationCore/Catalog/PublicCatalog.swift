@@ -85,6 +85,13 @@ public struct PublicCatalog: Hashable, Sendable {
             ?? agents.first { $0.fullName.caseInsensitiveCompare(name) == .orderedSame }
     }
 
+    public func bossPortrait(named name: String, intel: BossIntel? = nil, recordedArt: URL? = nil) -> URL? {
+        let local = Self.bundled.endgame.boss(named: name)
+        let boss = endgame.boss(named: name) ?? local.flatMap { endgame.boss(named: $0.name) }
+        return boss?.portraitURL.flatMap(CompanionURL.https) ?? local?.portraitURL
+            ?? intel?.portraitURL.flatMap(CompanionURL.https) ?? recordedArt.flatMap(CompanionURL.https)
+    }
+
     public func wEngine(_ id: Int) -> CatalogWEngine? {
         wEngines.first { $0.id == id }
     }

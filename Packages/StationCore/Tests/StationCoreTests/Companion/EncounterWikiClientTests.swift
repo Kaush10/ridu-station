@@ -76,6 +76,14 @@ struct EncounterWikiClientTests {
         #expect(history.map(\.stage.bossName) == ["Clockwork Sentinel", "Sentinel Prototype"])
     }
 
+    @Test func maskedEnemyOpensItsWikiArticleAndUsesTheBundledPortrait() async throws {
+        let server = EncounterWikiFixture.server()
+        let client = BossIntelClient(session: server.session, cacheDirectory: cacheDirectory())
+        let boss = try await client.boss(named: "Newborn Chain - ???")
+        #expect(boss.wikiTitle == "Newborn Chain - Nameless Kelim")
+        #expect(boss.portraitURL?.path().contains("Enemy_Newborn_Chain_-_Nameless_Kelim.png") == true)
+    }
+
     @Test func newClientsKeepTheLastSuccessfulBossAndCycleTimestampsOffline() async throws {
         let server = EncounterWikiFixture.server()
         let directory = cacheDirectory()
@@ -155,6 +163,7 @@ private enum EncounterWikiFixture {
             case "Deadly Assault/2026-11-20": return article(request, title: title, currentCycle)
             case "Deadly Assault/2026-11-06": return article(request, title: title, previousCycle)
             case "Deadly Assault/2026-01-01": return article(request, title: title, "{{Event Infobox|time_start=unknown}}")
+            case "Newborn Chain - Nameless Kelim": return article(request, title: title, "{{Enemy Infobox|weakness=Fire}}")
             case "Clockwork Sentinel", "Sentinel Prototype": return article(request, title: "Sentinel Prototype", boss)
             default: return missing(request, title: title)
             }

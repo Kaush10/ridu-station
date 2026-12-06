@@ -189,7 +189,7 @@ public struct EndgameShareCard: Hashable, Sendable {
             resolvedBosses.append(Boss(
                 name: run.boss,
                 shortLabel: card?.rackLabel ?? EndgameBossCard.compactBossLabel(name: run.boss, shortName: run.boss),
-                art: run.bossArt ?? run.bossIcon ?? card?.art,
+                art: card?.art ?? run.portraitURL,
                 stars: run.stars,
                 score: run.score,
                 weakness: card?.weaknesses.first,

@@ -131,7 +131,6 @@ struct HeadTunerPanel: View {
 
             section("FROST UNDER THE BAR")
             slider("Frost depth", \.band, 0...160, step: 2)
-            slider("Frost blur", \.frostBlur, 0...40, step: 1)
             slider("Foot feather", \.footFeather, 0...60, step: 1)
 
             section("DEEPEN")

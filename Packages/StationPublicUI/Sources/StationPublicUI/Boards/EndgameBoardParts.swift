@@ -229,14 +229,14 @@ struct EndgameLineups {
         let weaknesses = mergedAttributes(known?.weaknesses, stage?.weaknesses, intel?.weaknesses)
         let resistances = mergedAttributes(stage?.resistances, intel?.resistances)
         let phase = intel?.phases.first
-        let intelArt = remoteArt ? intel?.portraitURL : nil
+        let portrait = remoteArt ? catalog.bossPortrait(named: name, intel: intel) : nil
         return EndgameBossCard(
             name: name,
             shortName: known?.shortName ?? name,
             weaknesses: weaknesses,
             resistances: resistances,
             buffs: [],
-            art: archive.flatMap { art(of: name, in: $0.assaultCycles) } ?? intelArt,
+            art: portrait ?? archive.flatMap { art(of: name, in: $0.assaultCycles) },
             run: nil,
             fits: archive.flatMap { fits(weaknesses: weaknesses, teams: $0.teams) },
             isAdversity: isAdversity || stage?.mode == .adversity,
@@ -262,14 +262,14 @@ struct EndgameLineups {
                 return pool.first { $0.boss == run.boss }.map { (older.opens, $0.score) }
             }
             .first
-        let intelArt = remoteArt ? intel?.portraitURL : nil
+        let portrait = remoteArt ? catalog.bossPortrait(named: run.boss, intel: intel) : nil
         return EndgameBossCard(
             name: run.boss,
             shortName: known?.shortName ?? run.boss,
             weaknesses: weaknesses,
             resistances: resistances,
             buffs: run.buffs,
-            art: run.bossArt ?? run.bossIcon ?? art(of: run.boss, in: archive.assaultCycles) ?? intelArt,
+            art: portrait ?? run.portraitURL ?? art(of: run.boss, in: archive.assaultCycles),
             run: EndgameRun(stars: run.stars, score: run.score, lineup: run.team.map(lineup),
                             delta: earlier.map { EndgameDelta(amount: run.score - $0.1, since: $0.0) }),
             fits: nil,
@@ -295,7 +295,7 @@ struct EndgameLineups {
 
     private func art(of boss: String, in cycles: [AssaultCycle]) -> URL? {
         cycles.lazy.compactMap { cycle in
-            (cycle.runs + cycle.hardChallenges).first { $0.boss == boss }.flatMap { $0.bossArt ?? $0.bossIcon }
+            (cycle.runs + cycle.hardChallenges).first { $0.boss == boss }.flatMap { $0.portraitURL }
         }.first
     }
 

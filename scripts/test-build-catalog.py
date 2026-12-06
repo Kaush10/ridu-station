@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 
+import io
 import json
 import os
+import runpy
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import textwrap
 import unittest
+from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "scripts/build-catalog.py"
@@ -44,6 +49,12 @@ class BuildCatalogTests(unittest.TestCase):
         self.fixtures.mkdir()
         self.output = self.root / "catalog.json"
         self.base = json.loads(BASE.read_text())
+        self.write_fixture("boss-Fixture%20Boss.wiki", "{{Enemy Infobox|image=[[File:Enemy Automaton.png|portrait]]}}")
+        self.imageinfo = "imageinfo-Enemy%20Automaton.png.json"
+        self.portrait = "https://images.example.test/automaton.png"
+        self.write_fixture(self.imageinfo, json.dumps({"query": {"pages": {
+            "42": {"imageinfo": [{"url": self.portrait}]},
+        }}}))
         self.write_fixture("redemption-code.wiki", CODE_PAGE)
         self.write_fixture("deadly-assault-rotations.json", json.dumps({"query": {"categorymembers": [
             {"title": "Deadly Assault"}, {"title": "Deadly Assault/2026-12-04"},
@@ -80,11 +91,66 @@ class BuildCatalogTests(unittest.TestCase):
             "source": "https://zenless-zone-zero.fandom.com/wiki/Redemption_Code",
         })
         self.assertEqual(catalog["codes"][0]["regions"], ["prod_gf_jp"])
-        self.assertEqual(catalog["endgame"]["bosses"], [
-            {"name": "Fixture Automaton", "weaknesses": ["Wind", "Ice"]},
-            {"name": "Kusarikku", "weaknesses": ["Fire", "Electric"]},
-        ])
+        bosses = {row["name"]: row for row in catalog["endgame"]["bosses"]}
+        self.assertEqual(bosses.pop("Fixture Boss"), {"name": "Fixture Boss", "aliases": ["Fixture Automaton"],
+                         "weaknesses": ["Wind", "Ice"], "portraitURL": self.portrait})
+        self.assertEqual(list(bosses.values()), self.base["endgame"]["bosses"])
         self.assertEqual(self.output.read_text(), json.dumps(catalog, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+
+    def test_bundled_boss_portraits_cover_the_reported_names(self):
+        bosses = self.base["endgame"]["bosses"]
+        missing = [boss["name"] for boss in bosses if not urlsplit(boss.get("portraitURL", "")).hostname]
+        self.assertEqual(missing, [])
+        self.assertTrue({"Integrated - Girtablullu", "Etheric Other - Truvia", "Unknown Corruption Complex",
+                         "Autonomous Assault Unit - Typhon Destroyer", "Rewritten - Sanguine Sweeper",
+                         "Discordant Solo - Vesper", "Newborn Chain - Nameless Kelim",
+                         "Phaethon of the Scorched Horizon"}.issubset({boss["name"] for boss in bosses}))
+
+    def test_migrates_legacy_ota_and_merges_masked_stages_without_losing_portraits(self):
+        previous = self.root / "previous.json"
+        previous.write_text(json.dumps({**self.base, "endgame": {"bosses": [
+            {"name": "Kusarikku", "weaknesses": ["Wind"]},
+        ]}}))
+        self.write_fixture("deadly-assault-2026-11-20.wiki", CYCLE_PAGE.replace(
+            "[[Fixture Boss|Fixture Automaton]]", "Newborn Chain - ???"))
+        self.build("--previous", previous)
+        bosses = self.catalog()["endgame"]["bosses"]
+        self.assertEqual({boss["name"] for boss in bosses}, {boss["name"] for boss in self.base["endgame"]["bosses"]})
+        kelim = next(boss for boss in bosses if boss["name"] == "Newborn Chain - Nameless Kelim")
+        self.assertIn("Nameless_Kelim.png", kelim["portraitURL"])
+        self.assertEqual(kelim["weaknesses"], ["Wind", "Ice"])
+
+    def test_unusable_new_portrait_leaves_previous_output_intact(self):
+        self.output.write_text("previous output")
+        for url in [None, "", "/relative.png", "https:missing-host", "http://example.test/boss.png",
+                    "https://name@example.test/boss.png"]:
+            with self.subTest(url=url):
+                info = [] if url is None else [{"url": url}]
+                self.write_fixture(self.imageinfo, json.dumps({"query": {"pages": {"1": {"imageinfo": info}}}}))
+                self.assertNotEqual(self.build(check=False).returncode, 0)
+                self.assertEqual(self.output.read_text(), "previous output")
+
+    def test_dead_cdn_link_is_replaced_from_imageinfo(self):
+        old = "https://images.example.test/deleted.png"
+        self.base["endgame"]["bosses"].append({"name": "Fixture Boss", "portraitURL": old, "weaknesses": []})
+
+        def head(request, timeout):
+            self.assertEqual(request.get_method(), "HEAD")
+            if request.full_url == old:
+                raise HTTPError(old, 404, "Not found", None, io.BytesIO())
+            response = MagicMock()
+            response.__enter__.return_value = response
+            response.url = request.full_url
+            response.headers.get_content_type.return_value = "image/png"
+            return response
+
+        with patch("urllib.request.urlopen", side_effect=head):
+            script = runpy.run_path(str(BUILD))
+            wiki = script["Wiki"](self.fixtures)
+            wiki.verify_portrait = script["Wiki"](None).verify_portrait
+            result = script["build"](self.base, self.base, wiki, script["iso_date"](AT))
+        boss = next(row for row in result["endgame"]["bosses"] if row["name"] == "Fixture Boss")
+        self.assertEqual(boss["portraitURL"], self.portrait)
 
     def test_source_failure_preserves_the_last_published_codes_and_bosses(self):
         self.build()

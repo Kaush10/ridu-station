@@ -1,3 +1,4 @@
+// style: allow-unwired(GAR-15, expires: 2027-01-05)
 public struct EndgameTeamAllocator: Sendable {
     public struct Encounter: Hashable, Sendable {
         public let id: String

@@ -8,6 +8,15 @@ struct KitPerfGuardTests {
         #expect(source.split(separator: "\n").filter { $0.contains(".subtracting(") } == [])
     }
 
+    @Test func headDoesNotRasterizeLiveInstrumentsIntoAShader() throws {
+        let url = PublicBoundaryTests.packageRoot.appending(path: "Sources/StationDesignKit/PublicHead.swift")
+        let source = try String(contentsOf: url, encoding: .utf8)
+        let rasterizers = source.split(separator: "\n").filter {
+            $0.contains(".layerEffect(") || $0.contains(".drawingGroup(")
+        }
+        #expect(rasterizers == [])
+    }
+
     @Test func crtGlassUsesZeroLiveBlurPasses() throws {
         let url = PublicBoundaryTests.packageRoot.appending(path: "Sources/StationDesignKit/CRTGlass.swift")
         let source = try String(contentsOf: url, encoding: .utf8)

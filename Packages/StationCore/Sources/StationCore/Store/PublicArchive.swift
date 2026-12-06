@@ -105,7 +105,7 @@ extension PublicArchive: Codable {
         }
         profiles = try c.decode(PublicProfiles.self, forKey: .profiles)
         today = try c.decode(TodayCache.self, forKey: .today)
-        activity = try c.decode(PlayActivityMatrix.self, forKey: .activity)
+        activity = c.contains(.activity) ? try c.decode(PlayActivityMatrix.self, forKey: .activity) : PlayActivityMatrix()
         endgame = try c.decode(EndgameArchive.self, forKey: .endgame)
         builds = try c.decode(BuildSnapshotHistory.self, forKey: .builds)
         pulls = try c.decode(PullHistoryStore.self, forKey: .pulls)

@@ -90,17 +90,23 @@ struct PublicStoreMigrationTests {
     }
 
     @Test func interruptedCleanupMergesLegacyDataIntoAnExistingSharedArchive() async throws {
-        let archive = try StoreFixtures.fullArchive()
+        var archive = try StoreFixtures.fullArchive()
+        archive.plans.update(for: StoreFixtures.uid) { $0.createPlan(name: "Legacy plan", at: StoreFixtures.now) }
         try await seedLegacy(archive)
         let store = try StationPublicStore(folder: shared.url, now: now)
         try await store.update {
             $0.pulls.merge([StoreFixtures.pull(1_700_000_003)], for: StoreFixtures.uid)
+            $0.plans.update(for: StoreFixtures.uid) { $0.createPlan(name: "Shared plan", at: StoreFixtures.now) }
         }
 
         let migrated = try openShared()
         let pulls = await migrated.archive.pulls.history(of: StoreFixtures.uid).records.map(\.id.rawValue).sorted()
 
         #expect(pulls == [1_700_000_001, 1_700_000_002, 1_700_000_003])
+        let reopened = try StationPublicStore(folder: shared.url, now: now)
+        let planner = await reopened.archive.plans.planner(of: StoreFixtures.uid)
+        #expect(planner.plans.map(\.name) == ["Shared plan", "Default Plan", "Legacy plan"])
+        #expect(planner.activePlan?.name == "Shared plan")
         #expect(PublicWidgetSnapshot.read(from: shared.url)?.selected?.endgame?.assault?.score == 14_920)
         #expect(legacy.bytes("archive.json") == nil)
     }
