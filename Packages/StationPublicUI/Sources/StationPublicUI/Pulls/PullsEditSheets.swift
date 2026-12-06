@@ -96,6 +96,7 @@ struct PullsAddTargetSheet: View {
                 .padding(EdgeInsets(top: 16, leading: PublicMetric.gutter, bottom: 24, trailing: PublicMetric.gutter))
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
             #if os(iOS)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find an agent")

@@ -42,6 +42,24 @@ struct AgentsBoardTests {
         #expect(sections[0].agents.map { $0.tier } == [BuildGrade.Tier.sss, .s, .ss])
     }
 
+    @Test func rosterTileUsesTheFaceCardAndBuildUsesTheStandingPortrait() async throws {
+        let station = try await openScene(.agents)
+        await station.readAgents()
+        var inputs = station.inputs
+        inputs.remoteArt = true
+        let id = AgentID(rawValue: 1091)
+        let agent = try #require(AgentsBoard(inputs).agent(id))
+        let build = try #require(BuildBoard(inputs, agent: id))
+
+        #expect(AgentsTile(agent: agent).portrait.art?.absoluteString == "https://enka.network/ui/zzz/IconRoleCircle13.png")
+        #expect(build.agent.art?.absoluteString == "https://enka.network/ui/zzz/IconRole13.png")
+
+        inputs.remoteArt = false
+        let offlineAgent = try #require(AgentsBoard(inputs).agent(id))
+        #expect(AgentsTile(agent: offlineAgent).portrait.art == nil)
+        #expect(BuildBoard(inputs, agent: id)?.agent.art == nil)
+    }
+
     @Test func filterSubmenusSayWhatTheyLetThrough() {
         #expect(AgentsFormat.picked([]) == "All")
         #expect(AgentsFormat.picked(["Ice", "Fire"]) == "Ice and Fire")

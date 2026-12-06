@@ -52,9 +52,9 @@ struct CompareCard: View {
             .overlay(alignment: .topLeading) {
                 AgentsAttributeMark(attribute: agent.attribute, size: 14).padding(8)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                ChromaticName(agent.name, size: compact ? 18 : 24)
-                Text(CompareWords.detail(column)).publicText(CompareStyle.detail).lineLimit(1).minimumScaleFactor(0.8)
+            VStack(alignment: .leading, spacing: 5) {
+                StationDisplayHeading(agent.name, size: compact ? 18 : 24)
+                Text(CompareWords.detail(column)).stationDisplayStamp()
             }
             .padding(.horizontal, 6)
             HStack(alignment: .firstTextBaseline, spacing: 8) {

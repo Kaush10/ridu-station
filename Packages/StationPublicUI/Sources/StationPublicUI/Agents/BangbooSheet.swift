@@ -38,10 +38,10 @@ struct BangbooHero: View {
                 LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: UnitPoint(x: 0.5, y: 0.55), endPoint: .bottom)
                     .clipShape(.rect(cornerRadius: PublicRadius.heroArt))
                     .allowsHitTesting(false)
-                VStack(alignment: .leading, spacing: 2) {
-                    ChromaticName(bangboo.name, size: 34)
+                VStack(alignment: .leading, spacing: 5) {
+                    StationDisplayHeading(bangboo.name, size: 34)
                     Text([board.attribute?.rawValue, "Bangboo"].compactMap { $0 }.joined(separator: " "))
-                        .publicText(BangbooStyle.heroDetail)
+                        .stationDisplayStamp()
                 }
                 .padding(14)
                 if let rarity = AgentsStyle.rarity(bangboo.rarity) { RarityLine(rarity).clipShape(.rect(cornerRadius: PublicRadius.heroArt)) }
@@ -107,7 +107,6 @@ struct BangbooPartners: View {
 }
 
 enum BangbooStyle {
-    static let heroDetail = PublicTextStyle(13, color: PublicColor.figureDim)
     static let figure = PublicTextStyle(22, .bold, expanded: true, tabular: true, maxScale: 1.2)
     static let rowTitle = PublicTextStyle(15, .medium)
     static let rowDetail = PublicTextStyle(12, color: PublicColor.muted)

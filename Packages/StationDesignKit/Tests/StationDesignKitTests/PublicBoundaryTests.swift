@@ -42,6 +42,9 @@ struct PublicBoundaryTests {
     }
 
     private static func violation(in data: Data, at path: String) throws -> String? {
+        if path == "Sources/StationDesignKit/Tektur/Tektur[wdth,wght].ttf", data.starts(with: [0, 1, 0, 0]) {
+            return nil
+        }
         let ext = (path as NSString).pathExtension.lowercased()
         guard path == "LICENSE" || path == ".gitignore" || textExtensions.contains(ext),
               let text = String(data: data, encoding: .utf8),

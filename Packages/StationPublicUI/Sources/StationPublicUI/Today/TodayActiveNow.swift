@@ -51,8 +51,8 @@ private struct TodayRail: View {
             }
             .scrollTargetLayout()
         }
-        .scrollTargetBehavior(.viewAligned)
         .scrollIndicators(.hidden)
+        .scrollTargetBehavior(.viewAligned)
         .contentMargins(.horizontal, PublicMetric.gutter, for: .scrollContent)
         .padding(.horizontal, -PublicMetric.gutter)
     }

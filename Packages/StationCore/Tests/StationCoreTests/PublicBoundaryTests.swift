@@ -170,6 +170,11 @@ private enum RepositoryBoundary {
 
     private static func contentsViolation(_ url: URL, path: String) throws -> String? {
         let data = try Data(contentsOf: url)
+        if path == "Packages/StationDesignKit/Sources/StationDesignKit/Tektur/Tektur[wdth,wght].ttf" {
+            let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            return digest == "a4c451e5336874811267c2a514efa09bca7bc8cabf32a310f0b44e111eacb933"
+                ? nil : "\(path) differs from the approved Tektur font"
+        }
         let text: String
         if media.contains(path), data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) {
             text = String(decoding: data, as: UTF8.self)

@@ -43,6 +43,7 @@ nonisolated public enum PublicColor {
     public static let figureDim = Color(hex: 0xD0D2D6)
     public static let onLit = Color(hex: 0x0B0B0B)
     public static let white = Color(hex: 0xFFFFFF)
+    static let displaySteel = Color(hex: 0xA9AFBA)
 
     public static let up = Color(hex: 0x39D353)
     public static let down = Color(hex: 0xFF6B5E)
@@ -143,6 +144,7 @@ nonisolated public enum PublicRadius {
     public static let well: CGFloat = 12
     public static let instrument: CGFloat = 14
     public static let lcd: CGFloat = 10
+    static let displayStamp: CGFloat = 8
     public static let head: CGFloat = 36
     public static let tile: CGFloat = 18
     public static let banner: CGFloat = 20

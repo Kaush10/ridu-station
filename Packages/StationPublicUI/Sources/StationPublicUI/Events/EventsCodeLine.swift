@@ -169,7 +169,7 @@ final class EventsRedeemQueue {
     @ObservationIgnored private let payoffPause: Duration
     @ObservationIgnored private let tickInterval: Duration
 
-    init(spacing: Duration = .seconds(HoYoLABPublicClient.redemptionCooldown) + .milliseconds(500),
+    init(spacing: Duration = .seconds(EventsCeremony.defaultCooldown),
          sealPause: Duration = .milliseconds(500),
          stepPause: Duration = .milliseconds(620),
          payoffPause: Duration = .milliseconds(900),
@@ -199,9 +199,18 @@ final class EventsRedeemQueue {
 
     func runCeremony(codes: [EventsBoard.Code], version: String?, with station: PublicStation,
                      reduceMotion: Bool = false) async {
-        guard !isRunning, !codes.isEmpty else { return }
+        await runCeremony(codes: codes, version: version, reduceMotion: reduceMotion, now: station.now) { code in
+            await station.redeem(code)
+            return station.inputs.redemption(of: code).phase
+        }
+    }
+
+    func runCeremony(codes: [EventsBoard.Code], version: String?, reduceMotion: Bool = false,
+                     now: () -> Date, redeem: (CodeRedemption.Code) async -> CodeRedemption.Phase) async {
+        guard !isRunning, !codes.isEmpty, !Task.isCancelled else { return }
         isRunning = true
         defer {
+            if Task.isCancelled { ceremony = nil }
             waiting = []
             isRunning = false
         }
@@ -214,13 +223,14 @@ final class EventsRedeemQueue {
 
         let totalSpacing = Self.seconds(spacing)
         for index in model.tickets.indices {
+            guard !Task.isCancelled else { return }
             guard let rawCode = CodeRedemption.Code(rawValue: model.tickets[index].code) else { continue }
             model.startSending(index: index)
             ceremony = model
-            await station.redeem(rawCode)
+            let phase = await redeem(rawCode)
+            guard !Task.isCancelled else { return }
             if !waiting.isEmpty { waiting.removeFirst() }
-            let phase = station.inputs.redemption(of: rawCode).phase
-            model.recordAnswer(index: index, phase: phase, at: station.now())
+            model.recordAnswer(index: index, phase: phase, at: now())
             ceremony = model
 
             let outcome = model.tickets[index].outcome
@@ -240,6 +250,7 @@ final class EventsRedeemQueue {
             if index + 1 < model.tickets.count {
                 let pause = reduceMotion ? min(stepPause, .milliseconds(220)) : stepPause
                 if pause > .zero { try? await Task.sleep(for: pause) }
+                guard !Task.isCancelled else { return }
                 if totalSpacing > 0 {
                     model.beginCooldown(nextIndex: index + 1, duration: totalSpacing)
                     ceremony = model
@@ -248,16 +259,18 @@ final class EventsRedeemQueue {
             }
         }
 
+        guard !Task.isCancelled else { return }
         if model.tickets.contains(where: { $0.outcome.isAccepted }) {
             model.enterPayoff()
             ceremony = model
             payoffSuccessPulse += 1
             let finishWait = reduceMotion ? min(payoffPause, .milliseconds(250)) : payoffPause
             if finishWait > .zero { try? await Task.sleep(for: finishWait) }
-            _ = model.finish(at: station.now())
+            guard !Task.isCancelled else { return }
+            _ = model.finish(at: now())
             ceremony = model
         } else {
-            _ = model.finish(at: station.now())
+            _ = model.finish(at: now())
             ceremony = model
             payoffWarningPulse += 1
         }
@@ -287,7 +300,7 @@ final class EventsRedeemQueue {
     private func runCooldown(total: TimeInterval, model: inout EventsCeremony) async {
         let start = ContinuousClock.now
         var warned = false
-        while true {
+        while !Task.isCancelled {
             let elapsed = Self.seconds(ContinuousClock.now - start)
             let remaining = max(0, total - elapsed)
             model.updateCooldown(remaining: remaining)

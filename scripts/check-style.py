@@ -71,7 +71,7 @@ promotion_ceilings = {
         station_design + "StationDrawer.swift": 1,
         public_ui + "Agents/AgentsRoster.swift": 1,
         public_ui + "Agents/AgentsStyle.swift": 1,
-        public_ui + "Agents/BuildSheet.swift": 2,
+        public_ui + "Agents/BuildSheet.swift": 1,
         public_ui + "Endgame/EndgameAfterglowSheet.swift": 6,
         public_ui + "Endgame/EndgameAfterglowStage.swift": 7,
         public_ui + "Endgame/EndgameBody.swift": 3,
@@ -91,10 +91,15 @@ promotion_ceilings = {
     },
 }
 swift_noncode = re.compile(
-    r'//[^\n]*|/\*.*?\*/|(?P<hashes>#+)(?P<quote>"""|").*?(?P=quote)(?P=hashes)'
+    r'//[^\n]*|(?P<block>/\*)|(?P<hashes>#+)(?P<quote>"""|").*?(?P=quote)(?P=hashes)'
     r'|"""(?:\\.|(?!""").)*"""|"(?:\\.|[^"\\\n])*"',
     re.DOTALL,
 )
+block_comment_delimiters = re.compile(r'/\*|\*/')
+scroll_view = re.compile(r"\bScrollView\b\s*")
+scroll_indicators = re.compile(r"\.\s*scrollIndicators\b")
+hidden_indicators = re.compile(r"\s*\.\s*scrollIndicators\s*\(\s*\.\s*hidden\s*\)")
+whitespace = re.compile(r"\s*")
 canvas_filter = re.compile(r'\.\s*addFilter\s*\(\s*\.\s*(?:shadow|blur)\s*\(')
 drawing_symbols = re.compile(r'\b(?:Canvas|GraphicsContext|Path|CGPath|CGMutablePath)\b')
 drawing_filename = re.compile(r'Draw(?!er)|Canvas')
@@ -169,17 +174,53 @@ def tied_to_selection(lines, index):
                for above in range(max(0, index - 2), index))
 
 
-def blank_noncode(match):
-    return re.sub(r'[^\n]', ' ', match[0])
+def blank_noncode(text):
+    return re.sub(r'[^\n]', ' ', text)
 
 
 def closing_delimiter(source, start, delimiters):
+    opening = delimiters.match(source, start)[0]
     depth = 0
     for delimiter in delimiters.finditer(source, start):
-        depth += 1 if delimiter[0] == source[start] else -1
+        depth += 1 if delimiter[0] == opening else -1
         if depth == 0:
             return delimiter
     return None
+
+
+def strip_swift_noncode(text):
+    chunks = []
+    start = 0
+    while match := swift_noncode.search(text, start):
+        end = match.end()
+        if match["block"]:
+            close = closing_delimiter(text, match.start(), block_comment_delimiters)
+            end = close.end() if close else len(text)
+        chunks.append(text[start:match.start()])
+        chunks.append(blank_noncode(text[match.start():end]))
+        start = end
+    chunks.append(text[start:])
+    return "".join(chunks)
+
+
+def scroll_indicator_problems(filename, source):
+    for match in scroll_view.finditer(source):
+        end = match.end()
+        if source[end:end + 1] == "(":
+            close = closing_delimiter(source, end, parentheses)
+            if close:
+                end = whitespace.match(source, close.end()).end()
+        if source[end:end + 1] == "{":
+            close = closing_delimiter(source, end, braces)
+            if close:
+                end = close.end()
+        if end == match.end() or not hidden_indicators.match(source, end):
+            line = source.count("\n", 0, match.start()) + 1
+            yield f"{filename}:{line}: hidden-scroll-indicators: add .scrollIndicators(.hidden) directly to ScrollView"
+    for match in scroll_indicators.finditer(source):
+        if not hidden_indicators.match(source, match.start()):
+            line = source.count("\n", 0, match.start()) + 1
+            yield f"{filename}:{line}: hidden-scroll-indicators: hide indicators on both axes"
 
 
 def formatter_cache_ranges(source):
@@ -200,11 +241,10 @@ def is_shadow_only_filter(source, match):
     return close and shadow_only_option.search(source, start, close.start())
 
 
-def promotion_matches(filename, text):
+def promotion_matches(filename, source):
     if not filename.startswith(ui_roots):
         return
-    source = swift_noncode.sub(blank_noncode, text)
-    source = canvas_filter.sub(blank_noncode, source)
+    source = canvas_filter.sub(lambda match: blank_noncode(match[0]), source)
     cache_ranges = list(formatter_cache_ranges(source))
     for rule, pattern in promotion_rules.items():
         if rule == "no-sync-snapshot-blur" and not filename.startswith(snapshot_roots):
@@ -251,7 +291,9 @@ def check_repo(repo_root=root):
                 continue
             filename = relative.as_posix()
             text = path.read_text()
-            for rule, lines in promotion_matches(filename, text):
+            swift_code = strip_swift_noncode(text)
+            problems.extend(scroll_indicator_problems(filename, swift_code))
+            for rule, lines in promotion_matches(filename, swift_code):
                 ceiling = promotion_ceilings.get(rule, {}).get(filename, 0)
                 count = len(lines)
                 if count > ceiling:

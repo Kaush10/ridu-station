@@ -13,7 +13,12 @@ struct EndgameAfterglowSheet: View {
     let plan: EndgameAfterglowPlan
     let initialBossName: String?
     let format: EndgameFormat
-    let onShare: (EndgameCycleRef) -> Void
+    let mode: Mode
+
+    enum Mode {
+        case live(onShare: (EndgameCycleRef) -> Void)
+        case replay
+    }
     #if DEBUG
     var debugStage: EndgameAfterglowDebugStage?
     #endif
@@ -62,8 +67,10 @@ struct EndgameAfterglowSheet: View {
     }
 
     var body: some View {
-        let companion = station.inputs.companion
-        let remoteArt = station.inputs.remoteArt
+        let (companion, remoteArt) = switch mode {
+        case .live: (station.inputs.companion, station.inputs.remoteArt)
+        case .replay: (PublicCompanionState(), false)
+        }
         StationDrawer(.workspace, layout: .plain) {
             GeometryReader { box in
                 ZStack(alignment: .top) {
@@ -92,7 +99,7 @@ struct EndgameAfterglowSheet: View {
         .sensoryFeedback(PublicHaptics.afterglowTrophy, trigger: trophyPulse)
         .onAppear { startCeremony() }
         .task {
-            if station.inputs.remoteArt, station.inputs.companion.riduStroll == nil {
+            if case .live = mode, remoteArt, companion.riduStroll == nil {
                 await station.loadRiduStroll()
             }
         }
@@ -113,19 +120,23 @@ struct EndgameAfterglowSheet: View {
             }
             .frame(maxWidth: .infinity)
 
-            Button {
-                let ref = EndgameCycleRef(.assault, plan.cycleID)
-                dismiss()
-                onShare(ref)
-            } label: {
-                Image(systemName: "square.and.arrow.up")
-                    .fixedPublicFont(.symbol(16, .medium))
-                    .foregroundStyle(PublicColor.text)
-                    .frame(width: PublicMetric.tap, height: PublicMetric.tap)
-                    .publicSurface(.glass(shape: .capsule))
+            if case .live(let onShare) = mode {
+                Button {
+                    let ref = EndgameCycleRef(.assault, plan.cycleID)
+                    dismiss()
+                    onShare(ref)
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                        .fixedPublicFont(.symbol(16, .medium))
+                        .foregroundStyle(PublicColor.text)
+                        .frame(width: PublicMetric.tap, height: PublicMetric.tap)
+                        .publicSurface(.glass(shape: .capsule))
+                }
+                .buttonStyle(EndgamePressStyle())
+                .accessibilityLabel("Share trophy card")
+            } else {
+                Color.clear.frame(width: PublicMetric.tap, height: PublicMetric.tap)
             }
-            .buttonStyle(EndgamePressStyle())
-            .accessibilityLabel("Share trophy card")
         }
         .padding(EdgeInsets(top: 18, leading: 16, bottom: 0, trailing: 16))
         .zIndex(3)
@@ -350,23 +361,25 @@ struct EndgameAfterglowSheet: View {
                     }
                     .buttonStyle(EndgamePressStyle())
 
-                    Button {
-                        let ref = EndgameCycleRef(.assault, plan.cycleID)
-                        dismiss()
-                        onShare(ref)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "square.and.arrow.up")
-                                .fixedPublicFont(.symbol(15, .semibold))
-                            Text("Share trophy card")
-                                .publicText(EndgameStyle.ceremonyButton, color: PublicColor.onLit)
+                    if case .live(let onShare) = mode {
+                        Button {
+                            let ref = EndgameCycleRef(.assault, plan.cycleID)
+                            dismiss()
+                            onShare(ref)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "square.and.arrow.up")
+                                    .fixedPublicFont(.symbol(15, .semibold))
+                                Text("Share trophy card")
+                                    .publicText(EndgameStyle.ceremonyButton, color: PublicColor.onLit)
+                            }
+                            .foregroundStyle(PublicColor.onLit)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 50)
+                            .publicSurface(.litKey(shape: .capsule))
                         }
-                        .foregroundStyle(PublicColor.onLit)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
-                        .publicSurface(.litKey(shape: .capsule))
+                        .buttonStyle(EndgamePressStyle())
                     }
-                    .buttonStyle(EndgamePressStyle())
                 }
                 .padding(.top, 2)
             }
@@ -665,7 +678,7 @@ struct EndgameAfterglowSheet: View {
     }
 
     private func persistBeat(_ beat: EndgameAfterglowBeat) {
-        guard acknowledgedBeats.insert(beat.id).inserted else { return }
+        guard case .live = mode, acknowledgedBeats.insert(beat.id).inserted else { return }
         Task {
             await station.acknowledgeAssaultBeat(
                 boss: beat.boss.name,
@@ -679,7 +692,7 @@ struct EndgameAfterglowSheet: View {
     }
 
     private func persistCycleComplete() {
-        guard !cycleAcknowledged else { return }
+        guard case .live = mode, !cycleAcknowledged else { return }
         cycleAcknowledged = true
         Task {
             await station.acknowledgeAssaultCycleComplete(cycleID: plan.cycleID)
