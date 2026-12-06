@@ -248,6 +248,7 @@ public struct OLEDChromaSeal: View {
             }
         }
         .frame(width: variant.diameter, height: variant.diameter)
+        .background { rimGlow }
         .onAppear { syncMotion(visible: true) }
         .onDisappear { OLEDChromaMotion.shared.release(token) }
         .onChange(of: scenePhase) { _, phase in
@@ -274,10 +275,46 @@ public struct OLEDChromaSeal: View {
         }
     }
 
+    private var rimGlow: some View {
+        let sealed = variant.isSealed
+        let scale = variant.diameter / 64
+        let innerRadius = variant.diameter / 2
+        let violetOuter = innerRadius + 24 * scale
+        let magentaOuter = innerRadius + 44 * scale
+        return ZStack {
+            if !sealed {
+                Circle()
+                    .fill(RadialGradient(
+                        stops: [
+                            .init(color: PublicColor.chromaMagentaGlow, location: 0),
+                            .init(color: PublicColor.chromaMagentaGlow.opacity(0.35), location: 0.48),
+                            .init(color: .clear, location: 1),
+                        ],
+                        center: .center,
+                        startRadius: innerRadius * 0.85,
+                        endRadius: magentaOuter
+                    ))
+                    .frame(width: magentaOuter * 2, height: magentaOuter * 2)
+            }
+            Circle()
+                .fill(RadialGradient(
+                    stops: [
+                        .init(color: PublicColor.chromaVioletGlow.opacity(sealed ? 0.4 : 1), location: 0),
+                        .init(color: PublicColor.chromaVioletGlow.opacity(sealed ? 0.16 : 0.42), location: 0.42),
+                        .init(color: .clear, location: 1),
+                    ],
+                    center: .center,
+                    startRadius: innerRadius * 0.72,
+                    endRadius: violetOuter
+                ))
+                .frame(width: violetOuter * 2, height: violetOuter * 2)
+        }
+        .allowsHitTesting(false)
+    }
+
     private func face(tilt: OLEDChromaTilt, sparkTurn: Double) -> some View {
         let sealed = variant.isSealed
         let rimAngle = Angle.degrees(tilt.rimAngleDegrees(sealed: sealed))
-        let scale = variant.diameter / 64
         return ZStack {
             Circle()
                 .fill(AngularGradient(stops: PublicColor.chromaRim, center: .center, angle: rimAngle))
@@ -291,8 +328,6 @@ public struct OLEDChromaSeal: View {
                 .background {
                     Circle().strokeBorder(PublicColor.black.opacity(0.9), lineWidth: 1).padding(-1)
                 }
-                .shadow(color: PublicColor.chromaVioletGlow.opacity(sealed ? 0.4 : 1), radius: 14 * scale)
-                .shadow(color: PublicColor.chromaMagentaGlow.opacity(sealed ? 0 : 1), radius: 30 * scale)
             ZStack {
                 plate(tilt: tilt)
                 inscription
