@@ -58,11 +58,10 @@ struct KitHeadGeometryTests {
         #expect(under < 28 && under > 28 - 64)
     }
 
-    @Test func pullOpensPastTheThresholdOrOnAFlick() {
-        #expect(PublicHeadGeometry.opens(pull: 57, velocity: 0))
-        #expect(!PublicHeadGeometry.opens(pull: 40, velocity: 0))
-        #expect(PublicHeadGeometry.opens(pull: 10, velocity: 600))
-        #expect(!PublicHeadGeometry.opens(pull: 0, velocity: 900))
+    @Test func aPagePullIsReadBackToTheFingersTravel() {
+        #expect(PublicHeadGeometry.unbanded(0, over: 800) == 0)
+        let band = (1 - 1 / (120 * 0.55 / 800 + 1)) * 800
+        #expect(abs(PublicHeadGeometry.unbanded(band, over: 800) - 120) < 0.001)
     }
 
     @Test func barRollsAndPageDimsBetweenCompactAndMedium() {

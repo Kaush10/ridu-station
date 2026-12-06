@@ -41,9 +41,9 @@ public extension View {
     var depth = PublicHeadGeometry.lipRow
     var held: CGFloat? { didSet { turnDrum() } }
     var pulling = false { didSet { turnDrum() } }
-    var pull: CGFloat = 0
-    @ObservationIgnored var pullTop: CGFloat = 0
-    @ObservationIgnored var inset: CGFloat = 0
+    /// The page holds still from the start of a pull on its top until its scroll comes to rest.
+    var pinned = false
+    @ObservationIgnored var page = PublicHeadOffset(y: 0, top: 0, height: 0)
     var armed = false { didSet { turnDrum() } }
     var landed = 0
     var crossed = 0
@@ -158,6 +158,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                     move(to: new, velocity: 0, touched: false)
                 }
             }
+            .task { await HeadProbe.autoplay { move(to: $0, velocity: 0, touched: false) } } // PROBE-REMOVE
             .sensoryFeedback(PublicHaptics.detent, trigger: model.landed)
             .sensoryFeedback(trigger: model.crossed) { _, _ in PublicHaptics.detentCrossed }
             #if DEBUG && os(iOS)
@@ -182,21 +183,27 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     }
 
     private var page: some View {
-        ScrollView {
+        let pinned = model.pinned
+        return ScrollView {
             LazyVStack(spacing: 0) {
                 content
+            }
+            .visualEffect { content, proxy in
+                // Cancels the page's own stretch past its top (where its content sits above 0), frame by frame.
+                content.offset(y: pinned ? -max(0, proxy.frame(in: .scrollView(axis: .vertical)).minY) : 0)
             }
         }
         .contentMargins(.top, PublicHeadGeometry.lipRow - model.barInset, for: .scrollContent)
         .scrollEdgeEffectHidden(true, for: .top)
         .onScrollGeometryChange(for: PublicHeadOffset.self) {
-            PublicHeadOffset(y: $0.contentOffset.y, inset: $0.contentInsets.top)
-        } action: { _, offset in
-            if !model.pulling { model.inset = offset.inset }
+            PublicHeadOffset(y: $0.contentOffset.y, top: -$0.contentInsets.top, height: $0.containerSize.height)
+        } action: { old, offset in
+            if old.top != offset.top { print("HEADTRACE page top \(old.top) -> \(offset.top) y \(offset.y) barInset \(model.barInset)") } // TRACE-REMOVE
+            model.page = offset
             pulled(offset)
         }
         .onScrollPhaseChange { old, new, context in
-            released(from: old, to: new, velocity: context.velocity)
+            phased(from: old, to: new, velocity: context.velocity)
         }
         .background(PublicColor.ground)
         .modifier(PublicHeadTrack(model: model, part: .veil))
@@ -213,10 +220,12 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                     .gesture(drag)
             }
             windows
+            if !HeadProbe.skips("frost") { // PROBE-REMOVE
             PublicHeadBarFog(top: model.geometry.top)
                 .modifier(PublicHeadTrack(model: model, part: .fog))
                 .offset(y: -model.geometry.top)
                 .allowsHitTesting(false)
+            } // PROBE-REMOVE
             PublicHeadLip(model: model, tone: activeLip, name: title) { target in
                 move(to: target, velocity: 0, touched: true)
             }
@@ -232,7 +241,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         let lift = model.geometry.top
         return ZStack(alignment: .top) {
             mediumWindow
-            if hasExpanded { expandedWindow.blendMode(.plusLighter) }
+            if hasExpanded { expandedWindow.blendMode(HeadProbe.skips("swap") ? .normal : .plusLighter) } // PROBE-REMOVE
         }
         .padding(.top, lift)
         .compositingGroup()
@@ -286,45 +295,57 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                     model.landingTask?.cancel()
                     model.landingTask = nil
                 }
-                let next = model.geometry.dragged(from: start, by: value.translation.height)
-                if model.geometry.crosses(from: model.held ?? start, to: next) {
-                    model.crossed += 1
-                    if HeadTune.live.crossGlint { glint() }
-                }
-                withAnimation(PublicMotion.takeOver) { model.held = next }
+                hold(model.geometry.dragged(from: start, by: value.translation.height),
+                     fromCompact: start <= PublicHeadGeometry.lipRow + 1)
             }
             .onEnded { value in
-                let depth = model.held ?? model.depth
                 dragStart = nil
-                let velocity = value.velocity.height
-                move(to: model.geometry.settle(depth: depth, velocity: velocity), velocity: velocity, touched: true)
+                release(velocity: value.velocity.height)
             }
     }
 
-    private func pulled(_ offset: PublicHeadOffset) {
-        guard model.pulling, model.detent == .compact else { return }
-        let pull = max(0, model.pullTop - offset.y)
-        guard model.pull != pull else { return }
-        model.pull = pull
-        model.armed = pull > PublicHeadGeometry.threshold
-        withAnimation(PublicMotion.takeOver) { model.held = pull > 0 ? model.geometry.pulled(pull) : nil }
+    /// Moves the held drawer to `next`, clicking past detents. From compact, the lamp arms once the drawer is pulled
+    /// far enough to open on release.
+    private func hold(_ next: CGFloat, fromCompact: Bool) {
+        if model.geometry.crosses(from: model.held ?? model.depth, to: next) {
+            model.crossed += 1
+            if HeadTune.live.crossGlint { glint() }
+        }
+        model.armed = fromCompact && next - PublicHeadGeometry.lipRow > PublicHeadGeometry.threshold
+        withAnimation(PublicMotion.takeOver) { model.held = next }
     }
 
-    private func released(from old: ScrollPhase, to new: ScrollPhase, velocity: CGVector?) {
+    /// Lets go of a held drawer: to the nearest detent or the next one along a flick, and open from compact once armed.
+    private func release(velocity: CGFloat) {
+        guard let depth = model.held else { return }
+        var target = model.geometry.settle(depth: depth, velocity: velocity)
+        if target == .compact, model.armed { target = .medium }
+        model.armed = false
+        move(to: target, velocity: velocity, touched: true)
+    }
+
+    /// A pull on the page's top drives the drawer as if the finger held the lip: the page's stretch is read back to
+    /// the finger's travel and the page itself is pinned in place.
+    private func pulled(_ offset: PublicHeadOffset) {
+        guard model.pulling else { return }
+        let travel = PublicHeadGeometry.unbanded(max(0, offset.top - offset.y), over: offset.height)
+        hold(model.geometry.dragged(from: PublicHeadGeometry.lipRow, by: travel), fromCompact: true)
+    }
+
+    private func phased(from old: ScrollPhase, to new: ScrollPhase, velocity: CGVector?) {
         if new == .interacting, old != .interacting {
-            model.pulling = model.detent == .compact
-            model.pullTop = -model.inset
+            // Only a touch on a page already resting on its top (or still pinned from the last pull) is a pull; a
+            // touch that catches a fling's bounce scrolls the page.
+            let atTop = model.page.y <= model.page.top + 0.5
+            model.pulling = model.detent == .compact && atTop && (old == .idle || model.pinned)
+            if model.pulling { model.pinned = true }
             return
         }
+        if new == .idle { model.pinned = false }
         guard old == .interacting, new != .interacting, model.pulling else { return }
         model.pulling = false
-        model.armed = false
         // The scroll view's velocity is positive while the offset grows (the page moving up).
-        let downward = -PublicHeadGeometry.speed(velocity?.dy ?? 0)
-        let pull = model.pull
-        model.pull = 0
-        guard model.held != nil else { return }
-        move(to: PublicHeadGeometry.opens(pull: pull, velocity: downward) ? .medium : .compact, velocity: downward, touched: true)
+        release(velocity: -PublicHeadGeometry.speed(velocity?.dy ?? 0))
     }
 
     private func move(to target: HeadDetent, velocity: CGFloat, touched: Bool) {
@@ -375,7 +396,9 @@ public extension PublicHead where Expanded == EmptyView {
 
 nonisolated struct PublicHeadOffset: Hashable, Sendable {
     var y: CGFloat
-    var inset: CGFloat
+    /// The offset with the page resting on its top.
+    var top: CGFloat
+    var height: CGFloat
 }
 
 nonisolated struct PublicHeadFrame: Hashable, Sendable {
@@ -416,7 +439,7 @@ struct PublicHeadSlide: ViewModifier, Animatable {
         case .veil:
             let recede = HeadTune.live.recede * (progress + 0.5 * geometry.expandProgress(depth))
             content
-                .blur(radius: geometry.veilBlur(depth))
+                .blur(radius: HeadProbe.skips("veil") ? 0 : geometry.veilBlur(depth)) // PROBE-REMOVE
                 .scaleEffect(1 - recede, anchor: .top)
         case .scrim: content.opacity(geometry.scrimOpacity(depth))
         case .fog:
@@ -557,7 +580,7 @@ struct PublicHeadSurface: View {
         return ZStack(alignment: .bottom) {
             PublicSurface(shape: PublicSurface.head.shape, paints: [paint], shadows: PublicSurface.head.shadows)
                 .equatable()
-            if let color = lip.spillColor {
+            if let color = lip.spillColor, !HeadProbe.skips("spill") { // PROBE-REMOVE
                 PublicHeadSpill(model: model, geometry: geometry, color: color, reduceMotion: reduceMotion)
                     .clipShape(Self.footClip)
                     .allowsHitTesting(false)
@@ -598,7 +621,7 @@ struct PublicHeadStretchSlab: View {
                 .frame(height: Self.foot)
                 .mask(LinearGradient(colors: [PublicColor.black.opacity(0), PublicColor.black],
                                      startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.5)))
-            if let color = lip.spillColor {
+            if let color = lip.spillColor, !HeadProbe.skips("spill") { // PROBE-REMOVE
                 PublicHeadSpill(model: model, geometry: geometry, color: color, reduceMotion: reduceMotion)
                     .clipShape(Self.shape)
                     .allowsHitTesting(false)
@@ -644,7 +667,7 @@ struct HeadFlash: ViewModifier {
         content.keyframeAnimator(initialValue: 0.0, trigger: trigger) { view, value in
             view.opacity(value)
         } keyframes: { _ in
-            LinearKeyframe(1.0, duration: 0.04 / HeadTune.speed)
+            LinearKeyframe(HeadTune.live.flashPeak, duration: 0.04 / HeadTune.speed)
             CubicKeyframe(0.0, duration: HeadTune.live.flashLength / HeadTune.speed)
         }
     }

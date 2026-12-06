@@ -73,22 +73,12 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
         detents.contains { (old - depth($0)) * (new - depth($0)) < 0 }
     }
 
-    /// A pull on the page's top, read as the content's own (already rubber-banded) overscroll: the foot rides the
-    /// content's top edge, up to the deepest detent.
-    func pulled(_ pull: CGFloat) -> CGFloat {
-        let raw = depth(.compact) + max(0, pull)
-        return raw > deepest ? deepest + Self.rubber(raw - deepest) : raw
-    }
 
     func settle(depth: CGFloat, velocity: CGFloat) -> HeadDetent {
         let stops = detents.map { ($0, self.depth($0)) }
         if velocity > Self.flick, let next = stops.first(where: { $0.1 > depth + 1 }) { return next.0 }
         if velocity < -Self.flick, let next = stops.last(where: { $0.1 < depth - 1 }) { return next.0 }
         return stops.min { abs($0.1 - depth) < abs($1.1 - depth) }?.0 ?? .compact
-    }
-
-    static func opens(pull: CGFloat, velocity: CGFloat) -> Bool {
-        pull > threshold || (pull > 0 && velocity > flick)
     }
 
     func progress(_ depth: CGFloat) -> Double {
@@ -135,6 +125,13 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
     static func rubber(_ x: CGFloat) -> CGFloat {
         guard x > 0 else { return 0 }
         return (1 - 1 / (x * HeadTune.live.rubber / stretchLimit + 1)) * stretchLimit
+    }
+
+    /// The finger travel behind a scroll view's stretch of `x` past its end, undoing UIKit's band over `size`.
+    static func unbanded(_ x: CGFloat, over size: CGFloat) -> CGFloat {
+        guard x > 0, size > 0 else { return 0 }
+        let band = min(x, size * 0.99)
+        return size / 0.55 * band / (size - band)
     }
 
     /// A scroll view's velocity (points per millisecond, as `onScrollPhaseChange` reports it) in points per second.

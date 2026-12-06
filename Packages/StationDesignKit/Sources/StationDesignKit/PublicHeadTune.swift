@@ -34,6 +34,7 @@ nonisolated struct HeadTune: Codable, Equatable, Sendable {
 
     var swapShare: CGFloat = 0.35
     var flashLength = 0.28
+    var flashPeak = 0.5
 
     var dim = 0.35
     var expandedDim = 0.45
@@ -111,7 +112,7 @@ nonisolated extension HeadTune {
         drag      rubber \(n(rubber))  stretch \(n(stretch))  flick \(n(flick))  openPull \(n(threshold))
         catch     strength \(n(catchStrength))  radius \(n(catchRadius))
         clicks    cross \(crossClick ? "on" : "off") \(crossTap.rawValue) \(n(crossIntensity))  glint \(crossGlint ? "on" : "off")  land \(landTap.rawValue) \(n(landIntensity))
-        slab      \(slab.rawValue)  flash \(n(flashLength))
+        slab      \(slab.rawValue)  flash \(n(flashLength))  flashPeak \(n(flashPeak))
         frost     reach \(n(fogReach))  spill \(n(fogSpill))  tint \(n(fogTint))  footFeather \(n(footFeather))
         deepen    swapShare \(n(swapShare))
         backdrop  dim \(n(dim))/\(n(expandedDim))  blur \(n(blur))/\(n(expandedBlur))  recede \(n(recede))
@@ -124,7 +125,7 @@ nonisolated extension HeadTune {
     enum Panel { case closed, mini, open }
 
     static let shared = HeadTuner()
-    private static let key = "station.headTune.v3"
+    private static let key = "station.headTune.v4"
 
     var tune: HeadTune {
         didSet { save() }

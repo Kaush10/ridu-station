@@ -139,6 +139,7 @@ struct HeadTunerPanel: View {
 
             section("LAMP")
             slider("Flash length", \.flashLength, 0.1...1, step: 0.02)
+            slider("Flash power", \.flashPeak, 0...1, step: 0.05)
 
             section("BACKDROP")
             slider("Dim", \.dim, 0...0.8, step: 0.01)
