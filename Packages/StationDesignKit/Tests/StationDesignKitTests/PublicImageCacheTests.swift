@@ -96,6 +96,93 @@ struct PublicImageCacheTests {
         #expect(requests.withLock { $0 } == [a, b, c, a])
     }
 
+    @Test func cachedImageReturnsSynchronouslyAndReflectsEvictionAndClearing() async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try makePNG(width: 256, height: 256)
+        let session = StubImageProtocol.session { _ in png }
+        defer { session.invalidateAndCancel() }
+
+        let cache = PublicImageCache(directory: dir, session: session, maxMemoryEntries: 2,
+                                     maxMemoryBytes: 16 * 1024 * 1024, maxDiskBytes: 16 * 1024 * 1024)
+        let a = URL(string: "https://images.example.invalid/sync-a.png")!
+        let b = URL(string: "https://images.example.invalid/sync-b.png")!
+        let c = URL(string: "https://images.example.invalid/sync-c.png")!
+
+        #expect(cache.cachedImage(for: a, maxPixelSize: 128) == nil)
+
+        _ = try #require(await cache.image(for: a, maxPixelSize: 128))
+        let syncA = try #require(cache.cachedImage(for: a, maxPixelSize: 128))
+        #expect(syncA.width == 128)
+        #expect(syncA.height == 128)
+        #expect(cache.cachedImage(for: a, maxPixelSize: 256) == nil)
+
+        let detachedHit = await Task.detached(priority: .utility) {
+            cache.cachedImage(for: a, maxPixelSize: 128)?.width
+        }.value
+        #expect(detachedHit == 128)
+
+        _ = try #require(await cache.image(for: b, maxPixelSize: 128))
+        _ = try #require(await cache.image(for: c, maxPixelSize: 128))
+        #expect(cache.cachedImage(for: a, maxPixelSize: 128) == nil)
+        #expect(cache.cachedImage(for: b, maxPixelSize: 128) != nil)
+        #expect(cache.cachedImage(for: c, maxPixelSize: 128) != nil)
+
+        await cache.clearMemory()
+        #expect(cache.cachedImage(for: b, maxPixelSize: 128) == nil)
+        #expect(cache.cachedImage(for: c, maxPixelSize: 128) == nil)
+    }
+
+    @Test func concurrentRequestsDeduplicateInFlightFetchAndRoundTripThroughDisk() async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try makePNG(width: 256, height: 256)
+        let requestCount = Mutex(0)
+        let session = StubImageProtocol.session { _ in
+            requestCount.withLock { $0 += 1 }
+            Thread.sleep(forTimeInterval: 0.05)
+            return png
+        }
+        defer { session.invalidateAndCancel() }
+
+        let cache = PublicImageCache(directory: dir, session: session, maxMemoryEntries: 8,
+                                     maxMemoryBytes: 16 * 1024 * 1024, maxDiskBytes: 16 * 1024 * 1024)
+        let url = URL(string: "https://images.example.invalid/dedupe.png")!
+
+        let images = await withTaskGroup(of: CGImage?.self) { group in
+            for _ in 0..<6 {
+                group.addTask {
+                    await cache.image(for: url, maxPixelSize: 128)
+                }
+            }
+            var results: [CGImage] = []
+            for await image in group {
+                if let image { results.append(image) }
+            }
+            return results
+        }
+        #expect(images.count == 6)
+        #expect(images.allSatisfy { $0.width == 128 && $0.height == 128 })
+        #expect(requestCount.withLock { $0 } == 1)
+        #expect(cache.cachedImage(for: url, maxPixelSize: 128) != nil)
+
+        await cache.clearMemory()
+        #expect(cache.cachedImage(for: url, maxPixelSize: 128) == nil)
+
+        let fromDisk = try #require(await cache.image(for: url, maxPixelSize: 128))
+        #expect(fromDisk.width == 128)
+        #expect(requestCount.withLock { $0 } == 1)
+        #expect(cache.cachedImage(for: url, maxPixelSize: 128) != nil)
+
+        let fresh = PublicImageCache(directory: dir, session: session, maxMemoryEntries: 8,
+                                     maxMemoryBytes: 16 * 1024 * 1024, maxDiskBytes: 16 * 1024 * 1024)
+        #expect(fresh.cachedImage(for: url, maxPixelSize: 128) == nil)
+        let freshDisk = try #require(await fresh.image(for: url, maxPixelSize: 128))
+        #expect(freshDisk.width == 128)
+        #expect(requestCount.withLock { $0 } == 1)
+        #expect(fresh.cachedImage(for: url, maxPixelSize: 128) != nil)
+    }
+
     private func tempDir() -> URL {
         FileManager.default.temporaryDirectory.appending(path: "image-cache-\(UUID())", directoryHint: .isDirectory)
     }
