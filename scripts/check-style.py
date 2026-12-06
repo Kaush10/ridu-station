@@ -22,6 +22,35 @@ rules = [
 public_ui = 'Packages/StationPublicUI/Sources/StationPublicUI/'
 public_widgets = 'Packages/StationPublicWidgets/Sources/StationPublicWidgets/'
 station_design = 'Packages/StationDesignKit/Sources/StationDesignKit/'
+broadcast_deck = public_ui + 'Today/TodayBroadcastDeck.swift'
+chromatic_heading = re.compile(r'\b(?:ChromaticName|titleGlitchCyan|titleGlitchMagenta|EndgameChromaticStamp)\b')
+display_heading = re.compile(r'\b(?:StationDisplayHeading|Tektur\s*\.\s*font)\s*\(')
+display_heading_sites = {
+    station_design + 'StationDisplayHeading.swift',
+    broadcast_deck,
+    public_ui + 'Kit/AgentCards.swift',
+    public_ui + 'Agents/BangbooSheet.swift',
+    public_ui + 'Agents/BuildSheet.swift',
+    public_ui + 'Agents/ShareSheet.swift',
+}
+mock_glass = "mock glass action: use native interactive Liquid Glass"
+ui_regression_rules = {
+    (station_design, public_ui): (
+        (chromatic_heading, "retired chromatic heading: use SF Pro or StationDisplayHeading on CRT posters"),
+        (re.compile(r'\b(?:heroActionPill|StationHeroActionDivider)\b'), mock_glass),
+    ),
+    (public_ui + 'Events/EventDetailSheet.swift', public_ui + 'Endgame/EndgameAfterglowSheet.swift'): (
+        (re.compile(r'\.\s*publicSurface\s*\(\s*\.(?:drawerPill|glass)\s*\('), mock_glass),
+    ),
+    (public_ui + 'Shell/SidebarPanel.swift',): (
+        (re.compile(r'\.\s*background\s*\(\s*PublicColor\.bezel\s*,\s*in:\s*Circle\('), mock_glass),
+    ),
+    (public_ui + 'Shell/StationShell.swift',): (
+        (re.compile(r'\bcloseAndPerform\s*\{\s*onOpenAccount\('),
+         "sidebar Account: present directly from the Account button"),
+    ),
+}
+surface_overlay = re.compile(r'\.\s*overlay\s*\{\s*(?:if\s+\w+\s*\{\s*)?PublicSurface\s*\(')
 public_color_definitions = {
     station_design + 'PublicTokens.swift': r'(init|.*\bstatic let )',
     public_ui + 'Kit/PolychromeGlyph.swift': r'private static let ',
@@ -74,7 +103,7 @@ promotion_ceilings = {
         public_ui + "Agents/BuildSheet.swift": 1,
         public_ui + "Endgame/EndgameAfterglowSheet.swift": 6,
         public_ui + "Endgame/EndgameAfterglowStage.swift": 7,
-        public_ui + "Endgame/EndgameBody.swift": 3,
+        public_ui + "Endgame/EndgameBody.swift": 1,
         public_ui + "Endgame/EndgameInstrument.swift": 2,
         public_ui + "Endgame/EndgameParts.swift": 3,
         public_ui + "Endgame/EndgameShareSheet.swift": 6,
@@ -85,7 +114,7 @@ promotion_ceilings = {
         public_ui + "Events/EventsSchedule.swift": 2,
         public_ui + "Pulls/PullsDial.swift": 1,
         public_ui + "Pulls/PullsStyle.swift": 1,
-        public_ui + "Today/TodayBroadcastDeck.swift": 13,
+        public_ui + "Today/TodayBroadcastDeck.swift": 11,
         public_ui + "Today/TodayCheckInRitual.swift": 3,
         public_ui + "Today/TodayInterKnotPass.swift": 6,
     },
@@ -277,6 +306,28 @@ def promotion_plist_problems(repo_root):
             yield f"{filename}: promotion-120hz-plist: set {promotion_plist_key} to true"
 
 
+def ui_regression_problems(filename, source):
+    if "/Pulls/" in filename:
+        return
+    for prefixes, ruleset in ui_regression_rules.items():
+        if filename.startswith(prefixes):
+            for pattern, message in ruleset:
+                for match in pattern.finditer(source):
+                    line = source.count("\n", 0, match.start()) + 1
+                    yield f"{filename}:{line}: {message}"
+    if filename.startswith(("Apps/", station_design, public_ui)):
+        allowed = 1 if filename in display_heading_sites else 0
+        for match in list(display_heading.finditer(source))[allowed:]:
+            line = source.count("\n", 0, match.start()) + 1
+            yield f"{filename}:{line}: Tektur is reserved for CRT poster headings"
+    if filename == broadcast_deck:
+        for match in surface_overlay.finditer(source):
+            close = closing_delimiter(source, match.end() - 1, parentheses)
+            if close and re.search(r'\.\s*outer\s*\(', source[match.end():close.start()]):
+                line = source.count("\n", 0, match.start()) + 1
+                yield f"{filename}:{line}: thumbnail frame: draw PublicSurface behind the artwork"
+
+
 def check_repo(repo_root=root):
     problems = list(promotion_plist_problems(repo_root))
     notes = []
@@ -293,6 +344,7 @@ def check_repo(repo_root=root):
             text = path.read_text()
             swift_code = strip_swift_noncode(text)
             problems.extend(scroll_indicator_problems(filename, swift_code))
+            problems.extend(ui_regression_problems(filename, swift_code))
             for rule, lines in promotion_matches(filename, swift_code):
                 ceiling = promotion_ceilings.get(rule, {}).get(filename, 0)
                 count = len(lines)
