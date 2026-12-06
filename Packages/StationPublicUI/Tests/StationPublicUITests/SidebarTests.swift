@@ -10,6 +10,20 @@ import UIKit
 
 @MainActor
 struct SidebarTests {
+    @Test func accountHeaderUsesTheLinkedProfilesHoYoLABAvatar() async throws {
+        var inputs = try await openScene(.today).inputs
+        let role = try #require(inputs.account.role)
+        inputs.remoteArt = true
+        #expect(StationShellAccountHeader(inputs: inputs, openAccount: {}).avatarURL?.absoluteString
+                == "https://art.fixture.invalid/profile.png")
+
+        inputs.account = .uidOnly(role)
+        #expect(StationShellAccountHeader(inputs: inputs, openAccount: {}).avatarURL == nil)
+
+        inputs.account = .none
+        #expect(StationShellAccountHeader(inputs: inputs, openAccount: {}).avatarURL == nil)
+    }
+
     @Test func sidebarIncludesAllSixRootsInLockedOrderWithNoFactOnCodex() {
         let roots = PublicRoot.allCases
         #expect(roots.count == 6)

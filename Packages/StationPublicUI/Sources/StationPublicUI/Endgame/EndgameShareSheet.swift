@@ -330,7 +330,7 @@ struct EndgameShareCardView: View {
 
                 if let spotlight, let delta = card.spotlightDelta, delta > 0 {
                     VStack(alignment: .trailing, spacing: 1) {
-                        EndgameChromaticStamp(text: EndgameFormat.signed(delta), size: 22, split: 2, tracking: 0.01)
+                        PublicFigure(EndgameFormat.signed(delta), style: EndgameStyle.trophyCalloutFigure)
                             .shadow(color: PublicColor.black.opacity(0.8), radius: 3, y: 2)
                         Text(card.spotlightIsNewBest
                              ? "\(spotlight.shortLabel.uppercased()) · NEW BEST"
@@ -349,7 +349,7 @@ struct EndgameShareCardView: View {
             ZStack(alignment: .bottomTrailing) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .center) {
-                        EndgameChromaticStamp(text: card.miniMark, size: 58, split: 3, tracking: -0.01)
+                        PublicFigure(card.miniMark, style: EndgameStyle.trophyResult)
                         Spacer(minLength: 8)
                         VStack(alignment: .trailing, spacing: 1) {
                             if let score = primaryScore {

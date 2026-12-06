@@ -92,8 +92,6 @@ nonisolated public enum PublicColor {
     public static let checkInRankAccent = Color(hex: 0x4DA3FF)
     public static let onAirPhosphor = Color(hex: 0xEAFFE8)
     public static let onAirGlow = Color(hex: 0x78FF8C, 0.55)
-    public static let titleGlitchMagenta = Color(hex: 0xFF3C8C, 0.6)
-    public static let titleGlitchCyan = Color(hex: 0x3CC8FF, 0.5)
 
     static let chromaRim: [Gradient.Stop] = [
         .init(color: Color(rgba: 0x3BE7FFFF), location: 0),
@@ -131,7 +129,6 @@ nonisolated public enum PublicColor {
     public static let glassPillInk = Color(rgba: 0xEBEBF5BF)
     public static let glassHairline = Color(rgba: 0xFFFFFF14)
     public static let glassCellUnlit = Color(rgba: 0xFFFFFF29)
-    public static let heroActionDivider = Color(rgba: 0xFFFFFF2E)
 }
 
 nonisolated public enum PublicRadius {

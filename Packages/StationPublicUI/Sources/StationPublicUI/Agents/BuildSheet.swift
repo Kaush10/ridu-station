@@ -69,9 +69,6 @@ struct BuildHero: View {
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Build history")
                             }
-                            if onHistory != nil && onShare != nil {
-                                StationHeroActionDivider()
-                            }
                             if let onShare {
                                 Button(action: onShare) {
                                     Image(systemName: "square.and.arrow.up")

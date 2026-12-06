@@ -61,7 +61,7 @@ nonisolated public enum PublicType {
     public static let grade = PublicTextStyle(15, .bold, expanded: true)
     public static let gradeWhisper = PublicTextStyle(11, .bold, tracking: 0.02, color: PublicColor.detail, maxScale: 1.3)
 
-    public static let displayName = PublicTextStyle(40, .black, tracking: 0.02, italic: true, color: PublicColor.white, maxScale: 1.1)
+    public static let displayName = PublicTextStyle(40, .black, tracking: 0.02, color: PublicColor.white, maxScale: 1.1)
 }
 
 public struct PublicText: ViewModifier {

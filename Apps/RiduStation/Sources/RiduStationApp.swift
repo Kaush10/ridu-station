@@ -33,9 +33,9 @@ struct RiduStationApp: App {
 
     var body: some Scene {
         WindowGroup {
-            StationShell(selection: $root, destinations: PublicRoot.allCases) { destination in
+            StationShell(selection: $root, destinations: PublicRoot.allCases, onOpenAccount: { destination in
                 navigation.present(.account, on: destination)
-            }
+            })
             .background { PublicWidgetHost() }
             .environment(station)
             .environment(navigation)

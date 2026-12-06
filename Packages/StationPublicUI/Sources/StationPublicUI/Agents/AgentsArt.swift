@@ -51,7 +51,8 @@ struct AgentsTile: View {
     var note: String?
 
     var portrait: AgentsPortrait {
-        AgentsPortrait(name: agent.name, art: agent.faceCard, attribute: agent.attribute, focus: .center)
+        AgentsPortrait(name: agent.name, art: agent.faceCard ?? agent.art, attribute: agent.attribute,
+                       focus: agent.faceCard == nil ? .top : .center)
     }
 
     var body: some View {

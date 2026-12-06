@@ -174,14 +174,8 @@ struct TodayBroadcastDeck: View {
                                 .publicText(PublicTextStyle(11, .bold, tracking: 0.14, color: PublicColor.white.opacity(0.8),
                                                             maxScale: 1.2))
                                 .shadow(color: PublicColor.black.opacity(0.8), radius: 2, y: 1)
-                            Text(channel.title.uppercased())
-                                .publicText(PublicTextStyle(27, .black, tracking: 0.01, italic: true,
-                                                            color: PublicColor.white, maxScale: 1.2))
+                            StationDisplayHeading(channel.title, size: 27, lineLimit: 3)
                                 .lineSpacing(-2)
-                                .lineLimit(3)
-                                .minimumScaleFactor(0.7)
-                                .shadow(color: PublicColor.titleGlitchMagenta, radius: 0, x: 1.5, y: 0)
-                                .shadow(color: PublicColor.titleGlitchCyan, radius: 0, x: -1.5, y: 0)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         countdown(ends: channel.ends)
@@ -401,17 +395,7 @@ struct TodayBroadcastDeck: View {
                     .frame(height: 48)
                     .clipShape(.rect(cornerRadius: 10))
                     .crtGlass(radius: 10, depth: .strip)
-                    .overlay {
-                        if isSelected {
-                            PublicSurface(shape: .rounded(10), paints: [],
-                                          shadows: [.inset(0, 1, 0, 0, 0xFFFFFF33), .inset(0, 0, 0, 1, 0xFFFFFF26),
-                                                    .outer(0, 0, 0, 1, 0x000000FF), .outer(0, 6, 12, -4, 0x000000E6),
-                                                    .outer(0, 0, 14, 0, 0xFFFFFF1F)])
-                        } else {
-                            PublicSurface(shape: .rounded(10), paints: [],
-                                          shadows: [.outer(0, 0, 0, 1, 0x000000FF)])
-                        }
-                    }
+                    .publicSurface(isSelected ? Self.selectedChannelFrame : Self.channelFrame)
                     .opacity(isSelected ? 1 : 0.62)
 
                 HStack(spacing: 5) {
@@ -436,6 +420,13 @@ struct TodayBroadcastDeck: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
+    private static let channelFrame = PublicSurface(shape: .rounded(10), paints: [],
+                                                    shadows: [.outer(0, 0, 0, 1, 0x000000FF)])
+    private static let selectedChannelFrame = PublicSurface(
+        shape: .rounded(10), paints: [],
+        shadows: [.outer(0, 0, 0, 1, 0x000000FF), .outer(0, 6, 12, -4, 0x000000E6),
+                  .outer(0, 0, 14, 0, 0xFFFFFF1F)]
+    )
     private static let tvBezel = PublicSurface(
         shape: .rounded(16),
         paints: [.vertical([(0x1C1D20FF, 0), (0x111214FF, 0.6), (0x0D0E10FF, 1)])],

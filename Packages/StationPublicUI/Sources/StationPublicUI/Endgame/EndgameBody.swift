@@ -695,8 +695,6 @@ struct EndgameBossCardView: View {
                         if isNewBest {
                             Text("NEW BEST")
                                 .publicText(EndgameStyle.newBestBadge)
-                                .shadow(color: PublicColor.titleGlitchMagenta, radius: 0, x: 1)
-                                .shadow(color: PublicColor.titleGlitchCyan, radius: 0, x: -1)
                         } else if !isSealed && remaining > 0 {
                             Text("\(remaining) to go").publicText(EndgameStyle.bossRemaining)
                         }

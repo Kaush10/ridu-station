@@ -3,7 +3,7 @@ import StationDesignKit
 import SwiftUI
 
 enum CodexStyle {
-    static let wordmark = PublicTextStyle(26, .black, expanded: true, tracking: 0.04, italic: true, color: PublicColor.white, maxScale: 1.1)
+    static let wordmark = PublicTextStyle(26, .black, expanded: true, tracking: 0.04, color: PublicColor.white, maxScale: 1.1)
     static let sectionTitle = PublicTextStyle(19, .bold, tracking: -0.01)
     static let cardTitle = PublicTextStyle(16, .semibold)
     static let body = PublicTextStyle(13.5, color: PublicColor.detail)

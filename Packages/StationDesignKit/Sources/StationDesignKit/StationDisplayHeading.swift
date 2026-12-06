@@ -4,12 +4,14 @@ import SwiftUI
 public struct StationDisplayHeading: View {
     private let name: String
     private let size: CGFloat
+    private let lineLimit: Int
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     @Environment(\.stationTypography) private var typography
 
-    public init(_ name: String, size: CGFloat = PublicType.displayName.size) {
+    public init(_ name: String, size: CGFloat = PublicType.displayName.size, lineLimit: Int = 1) {
         self.name = name
         self.size = size
+        self.lineLimit = lineLimit
     }
 
     public var body: some View {
@@ -24,7 +26,7 @@ public struct StationDisplayHeading: View {
                 .init(color: PublicColor.white, location: 0.48),
                 .init(color: PublicColor.displaySteel, location: 1),
             ], startPoint: .top, endPoint: .bottom))
-            .lineLimit(1)
+            .lineLimit(lineLimit)
             .minimumScaleFactor(0.6)
             .accessibilityLabel(name)
     }

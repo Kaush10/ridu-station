@@ -128,7 +128,7 @@ public struct AgentsBoard: Hashable, Sendable {
         let art = input.remoteArt
 
         func entry(_ id: AgentID, name: String?, level: Int?, mindscape: Int?, rarity: Rarity?, attribute: Attribute?,
-                   specialty: Specialty?) -> Agent {
+                   specialty: Specialty?, portraitURL: URL? = nil) -> Agent {
             let known = catalog.agent(id)
             let build = roster.build(of: id)
             let specialty = specialty ?? known?.specialty
@@ -138,7 +138,7 @@ public struct AgentsBoard: Hashable, Sendable {
                          fullName: known?.fullName ?? name ?? "", rarity: rarity ?? known?.rarity, attribute: attribute,
                          specialty: specialty, level: level ?? build?.value.level ?? 0,
                          mindscape: mindscape ?? build?.value.mindscape ?? 0, art: art ? known?.portrait : nil,
-                         faceCard: art ? known?.circleIcon : nil, build: build,
+                         faceCard: art ? portraitURL : nil, build: build,
                          grade: build.map { DiscGradingEngine.grade($0.value, profile: profile) },
                          isStarred: roster.isStarred(id), changedAt: input.changed[id])
         }
@@ -146,7 +146,7 @@ public struct AgentsBoard: Hashable, Sendable {
         if let summaries = roster.agents?.value {
             agents = summaries.map {
                 entry($0.id, name: $0.name, level: $0.level, mindscape: $0.mindscape, rarity: $0.rarity,
-                      attribute: $0.attribute, specialty: $0.specialty)
+                      attribute: $0.attribute, specialty: $0.specialty, portraitURL: $0.portraitURL)
             }
             source = .hoyolab
         } else if let showcase = roster.showcase {
