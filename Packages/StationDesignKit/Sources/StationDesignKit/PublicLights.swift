@@ -617,19 +617,25 @@ private struct PublicEndgameStarRackCanvas: View, Equatable {
         let groupWidth = CGFloat(Self.starsPerBoss) * Self.starSize + CGFloat(Self.starsPerBoss - 1) * Self.starGap
         let width = CGFloat(groups.count) * groupWidth + CGFloat(max(0, groups.count - 1)) * Self.groupGap
         Canvas { context, _ in
+            var lit = Path()
+            var dim = Path()
             for (groupIndex, stars) in groups.enumerated() {
                 let groupX = CGFloat(groupIndex) * (groupWidth + Self.groupGap)
                 for starIndex in 0..<Self.starsPerBoss {
                     let x = groupX + CGFloat(starIndex) * (Self.starSize + Self.starGap)
                     let path = Self.starPath.applying(CGAffineTransform(translationX: x, y: 0))
                     if starIndex < stars {
-                        var glow = context
-                        glow.addFilter(.shadow(color: PublicColor.lcdGlow, radius: 1.5))
-                        glow.fill(path, with: .color(PublicColor.lcdInk))
+                        lit.addPath(path)
                     } else {
-                        context.fill(path, with: .color(PublicColor.lcdInk.opacity(0.16)))
+                        dim.addPath(path)
                     }
                 }
+            }
+            context.fill(dim, with: .color(PublicColor.lcdInk.opacity(0.16)))
+            if !lit.isEmpty {
+                var glow = context
+                glow.addFilter(.shadow(color: PublicColor.lcdGlow, radius: 1.5))
+                glow.fill(lit, with: .color(PublicColor.lcdInk))
             }
         }
         .frame(width: width, height: Self.starSize)

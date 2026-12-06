@@ -36,7 +36,7 @@ struct TodayBody: View {
             nil
         }
         let hasBroadcast = !channels.isEmpty || broadcastBattery != nil
-        VStack(alignment: .leading, spacing: 26) {
+        LazyVStack(alignment: .leading, spacing: 26) {
             if !board.slabs.isEmpty {
                 TodayStatusSlab(slabs: board.slabs)
             }
@@ -47,13 +47,15 @@ struct TodayBody: View {
                 EmptyView()
             }
             if hasBroadcast || accountCards.pass != nil || accountCards.checkIn != nil {
-                VStack(spacing: 0) {
-                    TodayBroadcastDeck(channels: channels, battery: broadcastBattery) {
-                        navigation.setDetent(.medium, of: .today)
-                    }
-                    .zIndex(1)
-                    if let ticket = accountCards.pass {
-                        TodayInterKnotPass(ticket: ticket, tucked: hasBroadcast)
+                LazyVStack(spacing: 0) {
+                    VStack(spacing: 0) {
+                        TodayBroadcastDeck(channels: channels, battery: broadcastBattery) {
+                            navigation.setDetent(.medium, of: .today)
+                        }
+                        .zIndex(1)
+                        if let ticket = accountCards.pass {
+                            TodayInterKnotPass(ticket: ticket, tucked: hasBroadcast)
+                        }
                     }
                     if let window = accountCards.checkIn {
                         TodayCheckInRitual(window: window, inputs: inputs, action: station.checkInAction,

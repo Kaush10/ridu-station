@@ -166,6 +166,7 @@ struct TodayInterKnotPass: View {
         .onAppear { applyRouteExtraIfNeeded() }
         .onChange(of: navigation.extras(of: .today)) { _, _ in applyRouteExtraIfNeeded() }
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("today.interKnotPass")
         .accessibilityLabel("Inter-Knot Pass")
         .accessibilityValue(accessibilityValue)
         .accessibilityHint(presentation == .peek ? "Expands the pass" : "Collapses the pass")

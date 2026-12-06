@@ -11,7 +11,7 @@ struct TodayScreen: View {
         let board = TodayBoard(station.inputs)
         let wordmark = BrushWordmark.Name.today
         PublicHead(detent: navigation.detentBinding(for: .today), lip: board.lip, readout: TodayFormat.readout(board.readout),
-                   pips: TodayFormat.pips(board.readout), title: wordmark.title) {
+                   pips: TodayFormat.pips(board.readout), title: wordmark.title, pageScrollIdentifier: "today.scroll") {
             BrushWordmark(wordmark)
         } medium: {
             TodayInstrument(board: board, history: false, openDay: openDay, pick: pick)

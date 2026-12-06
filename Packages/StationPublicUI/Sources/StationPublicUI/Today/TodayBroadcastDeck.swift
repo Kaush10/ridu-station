@@ -128,9 +128,11 @@ struct TodayBroadcastDeck: View {
                 }
             }
             .padding(12)
-            .publicSurface(.slab(shape: .continuous(28)))
+            .background { Self.slabBacking }
         }
     }
+
+    static let slabBacking = PublicSlabBacking(cornerRadius: 28)
 
     private func viewport(_ channel: TodayBroadcastChannel) -> some View {
         PublicColor.artGround
@@ -429,20 +431,20 @@ struct TodayBroadcastDeck: View {
         shadows: [.outer(0, 0, 0, 1, 0x000000FF), .outer(0, 6, 12, -4, 0x000000E6),
                   .outer(0, 0, 14, 0, 0xFFFFFF1F)]
     )
-    private static let tvBezel = PublicSurface(
+    static let tvBezel = PublicSurface(
         shape: .rounded(16),
         paints: [.vertical([(0x1C1D20FF, 0), (0x111214FF, 0.6), (0x0D0E10FF, 1)])],
         shadows: [.inset(0, 0, 0, 1, 0x000000CC), .outer(0, 1, 0, 0, 0xFFFFFF12)]
     )
 
-    private static let batteryBaySurface = PublicSurface(
+    static let batteryBaySurface = PublicSurface(
         shape: .rounded(16),
         paints: [.solid(PublicColor.lcdGlass)],
         shadows: [.inset(0, 2, 3, 0, 0x000000E6), .inset(0, 0, 0, 1, 0xFFFFFF0D), .outer(0, 1, 0, 0, 0xFFFFFF12)]
     )
 }
 
-private struct DotMatrixFigure: View {
+struct DotMatrixFigure: View {
     let text: String
     let ink: Color
     let glow: Color
@@ -454,28 +456,12 @@ private struct DotMatrixFigure: View {
     private static let cols = 5
 
     var body: some View {
-        let glyphs = text.compactMap(Self.bitmap(for:))
-        if glyphs.count == text.count, !glyphs.isEmpty {
-            let glyphWidth = CGFloat(Self.cols - 1) * Self.cell + Self.dot
-            let totalWidth = CGFloat(glyphs.count) * glyphWidth + CGFloat(max(0, glyphs.count - 1)) * Self.glyphGap
-            let totalHeight = CGFloat(Self.rows - 1) * Self.cell + Self.dot
+        if let matrix = Self.matrix(for: text) {
             Canvas { context, _ in
                 context.addFilter(.shadow(color: glow, radius: 5))
-                for (index, rows) in glyphs.enumerated() {
-                    let originX = CGFloat(index) * (glyphWidth + Self.glyphGap)
-                    for (rowIndex, mask) in rows.enumerated() {
-                        for colIndex in 0..<Self.cols {
-                            let bit = UInt8(1 << (Self.cols - 1 - colIndex))
-                            guard (mask & bit) != 0 else { continue }
-                            let rect = CGRect(x: originX + CGFloat(colIndex) * Self.cell,
-                                              y: CGFloat(rowIndex) * Self.cell,
-                                              width: Self.dot, height: Self.dot)
-                            context.fill(PublicShape.rounded(1.1).path(in: rect), with: .color(ink))
-                        }
-                    }
-                }
+                context.fill(matrix.path, with: .color(ink))
             }
-            .frame(width: totalWidth, height: totalHeight)
+            .frame(width: matrix.size.width, height: matrix.size.height)
             .accessibilityLabel(text)
         } else {
             Text(text)
@@ -483,6 +469,26 @@ private struct DotMatrixFigure: View {
                 .foregroundStyle(ink)
                 .publicGlow(glow, radius: 6)
         }
+    }
+
+    static func matrix(for text: String) -> (path: Path, size: CGSize)? {
+        let glyphs = text.compactMap(bitmap(for:))
+        guard glyphs.count == text.count, !glyphs.isEmpty else { return nil }
+        let glyphWidth = CGFloat(cols - 1) * cell + dot
+        let size = CGSize(width: CGFloat(glyphs.count) * glyphWidth + CGFloat(glyphs.count - 1) * glyphGap,
+                          height: CGFloat(rows - 1) * cell + dot)
+        var path = Path()
+        for (index, rows) in glyphs.enumerated() {
+            let originX = CGFloat(index) * (glyphWidth + glyphGap)
+            for (rowIndex, mask) in rows.enumerated() {
+                for colIndex in 0..<cols where mask & UInt8(1 << (cols - 1 - colIndex)) != 0 {
+                    let rect = CGRect(x: originX + CGFloat(colIndex) * cell, y: CGFloat(rowIndex) * cell,
+                                      width: dot, height: dot)
+                    path.addPath(PublicShape.rounded(1.1).path(in: rect))
+                }
+            }
+        }
+        return (path, size)
     }
 
     private static func bitmap(for character: Character) -> [UInt8]? {

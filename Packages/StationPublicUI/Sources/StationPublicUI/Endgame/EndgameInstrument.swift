@@ -296,18 +296,22 @@ private struct EndgameTrackWell: View {
                 context.fill(Path(CGRect(x: rail.minX + day * CGFloat(index), y: rail.minY, width: 1, height: rail.height)),
                              with: .color(PublicColor.ground))
             }
+            var closing = Path()
             for pin in track.pins {
                 let dot = CGRect(x: rail.minX + rail.width * pin.fraction - 4, y: rail.midY - 4, width: 8, height: 8)
                 switch pin.kind {
                 case .assaultCloses:
-                    var glow = context
-                    glow.addFilter(.shadow(color: PublicColor.amber.opacity(0.6), radius: 4))
-                    glow.fill(Path(ellipseIn: dot), with: .color(PublicColor.amber))
+                    closing.addEllipse(in: dot)
                 case .assaultOpens:
                     context.stroke(Path(ellipseIn: dot.insetBy(dx: 1, dy: 1)), with: .color(EndgameStyle.silverDeep), lineWidth: 2)
                 case .shiyuResets:
                     context.fill(Path(ellipseIn: dot), with: .color(EndgameStyle.silver))
                 }
+            }
+            if !closing.isEmpty {
+                var glow = context
+                glow.addFilter(.shadow(color: PublicColor.amber.opacity(0.6), radius: 4))
+                glow.fill(closing, with: .color(PublicColor.amber))
             }
             let now = CGRect(x: rail.minX + rail.width * track.elapsed - 1.5, y: (size.height - 24) / 2, width: 3, height: 24)
             context.fill(Path(roundedRect: now, cornerRadius: 2), with: .color(PublicColor.white))

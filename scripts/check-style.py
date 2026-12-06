@@ -111,6 +111,19 @@ scroll_indicators = re.compile(r"\.\s*scrollIndicators\b")
 hidden_indicators = re.compile(r"\s*\.\s*scrollIndicators\s*\(\s*\.\s*hidden\s*\)")
 whitespace = re.compile(r"\s*")
 canvas_filter = re.compile(r'\.\s*addFilter\s*\(\s*\.\s*(?:shadow|blur)\s*\(')
+filtered_receiver = re.compile(r'(?P<receiver>\b\w+)' + canvas_filter.pattern)
+canvas_block = re.compile(r'\bCanvas\s*(?=\(|\{)')
+swift_loop = re.compile(r'\b(?:for\s+(?:case\s+)?[\w(][^{};]*?\bin\b|while\s+(?!\{))[^{};]*\{')
+canvas_draw = re.compile(r'\b(?P<receiver>\w+)\s*\.\s*(?:fill|stroke|draw|drawLayer)\s*(?=\(|\{)')
+surface_init = re.compile(r'\bPublicSurface\s*(?:\.\s*init\s*)?\(')
+surface_style = re.compile(r'\b(?:paints|shadows)\s*:\s*')
+local_binding = re.compile(r'\b(?:let|var)\s+(?P<name>\w+)(?:\s*:[^=;{}\n]+)?\s*=\s*(?!=)')
+swift_word = re.compile(r'\b[A-Za-z_]\w*\b')
+frame_input = re.compile(r'^(?:roll|pitch|tilt|motion|timeline|phase|displayLink|timestamp)$'
+                         r'|^(?:roll|pitch|tilt|motion|timeline|phase)[A-Z]|(?:Roll|Pitch|Tilt|Motion|Timeline|Phase)$')
+timeline_view = re.compile(r'\bTimelineView\s*\(')
+timeline_parameter = re.compile(r'\s*\{\s*(?P<name>\w+)\s+in\b')
+expression_delimiter = re.compile(r'[()\[\]{},;\n]')
 drawing_symbols = re.compile(r'\b(?:Canvas|GraphicsContext|Path|CGPath|CGMutablePath)\b')
 drawing_filename = re.compile(r'Draw(?!er)|Canvas')
 static_initializer = re.compile(r'\bstatic\s+(?:let|var)\s+\w+\s*(?::[^=;{}\n]+)?=\s*')
@@ -316,9 +329,103 @@ def is_shadow_only_filter(source, match):
     return close and shadow_only_option.search(source, start, close.start())
 
 
+def filtered_canvas_loop_lines(source):
+    for canvas in canvas_block.finditer(source):
+        opening = canvas.end()
+        if source[opening] == '(':
+            arguments = closing_delimiter(source, opening, parentheses)
+            if not arguments:
+                continue
+            opening = whitespace.match(source, arguments.end()).end()
+        if source[opening:opening + 1] != '{':
+            continue
+        end = closing_delimiter(source, opening, braces)
+        if not end:
+            continue
+        loops = []
+        for loop in swift_loop.finditer(source, opening + 1, end.start()):
+            close = closing_delimiter(source, loop.end() - 1, braces)
+            if close:
+                loops.append((loop.end(), close.start()))
+        filters = list(filtered_receiver.finditer(source, opening + 1, end.start()))
+        for draw in canvas_draw.finditer(source, opening + 1, end.start()):
+            if any(start <= draw.start() < stop for start, stop in loops) and any(
+                f.start() < draw.start() and f['receiver'] == draw['receiver'] for f in filters
+            ):
+                yield source.count('\n', 0, draw.start()) + 1
+
+
+def expression_end(source, start, limit):
+    groups = {'(': parentheses, '[': re.compile(r'[\[\]]'), '{': braces}
+    while delimiter := expression_delimiter.search(source, start, limit):
+        token = delimiter[0]
+        if token in groups:
+            close = closing_delimiter(source, delimiter.start(), groups[token])
+            if not close:
+                break
+            start = close.end()
+        elif token == '\n' and source[whitespace.match(source, delimiter.end()).end():].startswith(('.', '?')):
+            start = delimiter.end()
+        else:
+            return delimiter.start()
+    return limit
+
+
+def motion_surface_lines(source):
+    calls = list(surface_init.finditer(source))
+    if not calls:
+        return
+    timelines = []
+    for timeline in timeline_view.finditer(source):
+        arguments = closing_delimiter(source, timeline.end() - 1, parentheses)
+        parameter = arguments and timeline_parameter.match(source, arguments.end())
+        if parameter:
+            opening = source.index('{', parameter.start(), parameter.end())
+            close = closing_delimiter(source, opening, braces)
+            if close:
+                timelines.append((parameter['name'], parameter.end(), close.start()))
+    bindings = {}
+    stack = []
+    tokens = sorted([*braces.finditer(source), *local_binding.finditer(source)], key=lambda token: token.start())
+    for token in tokens:
+        if token[0] == '{':
+            stack.append([])
+        elif token[0] == '}':
+            if stack:
+                for binding in stack.pop():
+                    binding[2] = token.start()
+        else:
+            binding = [token.start(), token.end(), len(source)]
+            bindings.setdefault(token['name'], []).append(binding)
+            if stack:
+                stack[-1].append(binding)
+
+    def reads_motion(start, end, before):
+        for word in swift_word.finditer(source, start, end):
+            name = word[0]
+            if name != 'reduceMotion' and frame_input.search(name):
+                return True
+            if any(name == parameter and first <= word.start() < last for parameter, first, last in timelines):
+                return True
+            for declaration, value, scope_end in reversed(bindings.get(name, ())):
+                if declaration < before < scope_end:
+                    if reads_motion(value, expression_end(source, value, scope_end), declaration):
+                        return True
+                    break
+        return False
+
+    for call in calls:
+        close = closing_delimiter(source, call.end() - 1, parentheses)
+        if close and any(reads_motion(arg.end(), expression_end(source, arg.end(), close.start()), call.start())
+                         for arg in surface_style.finditer(source, call.end(), close.start())):
+            yield source.count('\n', 0, call.start()) + 1
+
+
 def promotion_matches(filename, source):
     if not filename.startswith(ui_roots):
         return
+    yield "no-filtered-canvas-loop", list(filtered_canvas_loop_lines(source))
+    yield "no-motion-surface-style", list(motion_surface_lines(source))
     source = canvas_filter.sub(lambda match: blank_noncode(match[0]), source)
     cache_ranges = list(formatter_cache_ranges(source))
     for rule, pattern in promotion_rules.items():
