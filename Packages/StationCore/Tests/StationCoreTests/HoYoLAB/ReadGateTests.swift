@@ -42,4 +42,12 @@ struct ReadGateTests {
         let gate = HoYoLABReadGate.paused(.captchaRequired(retcode: 1034), since: now)
         #expect(try JSONDecoder().decode(HoYoLABReadGate.self, from: JSONEncoder().encode(gate)) == gate)
     }
+
+    @Test func cancellationLeavesGateUnchanged() {
+        #expect(HoYoLABReadGate.open.on(.readFailed(.cancelled, at: now)) == .open)
+        let paused = HoYoLABReadGate.paused(.sessionExpired(retcode: -100), since: now)
+        #expect(paused.on(.readFailed(.cancelled, at: now.addingTimeInterval(60))) == paused)
+        let waiting = HoYoLABReadGate.retryLater(.offline, at: now.addingTimeInterval(300))
+        #expect(waiting.on(.readFailed(.cancelled, at: now.addingTimeInterval(60))) == waiting)
+    }
 }

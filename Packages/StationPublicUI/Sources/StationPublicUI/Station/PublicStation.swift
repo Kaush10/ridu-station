@@ -313,7 +313,9 @@ public final class PublicStation {
             inputs.checkIn = checkIn
         } catch {
             guard !Task.isCancelled else { return }
-            setGate(inputs.gate.on(.readFailed(error, at: services.now())))
+            if error.isGlobalFailure {
+                setGate(inputs.gate.on(.readFailed(error, at: services.now())))
+            }
         }
     }
 

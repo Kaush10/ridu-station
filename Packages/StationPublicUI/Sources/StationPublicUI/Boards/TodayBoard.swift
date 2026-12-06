@@ -21,8 +21,6 @@ public struct TodayBoard: Hashable, Sendable {
         case signedOut(estimatingFrom: Date?)
         case verify(since: Date)
         case chroniclePrivate(since: Date)
-        case offline(retryAt: Date)
-        case unavailable(retryAt: Date)
     }
 
     public enum Readout: Hashable, Sendable {
@@ -254,9 +252,7 @@ public struct TodayBoard: Hashable, Sendable {
         case .verify(let since): slabs.append(.verify(since: since))
         case .chroniclePrivate(let since): slabs.append(.chroniclePrivate(since: since))
         case .maintenance(let until) where slabs.isEmpty: slabs.append(.patchMaintenance(backAt: until))
-        case .offline(_, let retryAt): slabs.append(.offline(retryAt: retryAt))
-        case .unavailable(_, let retryAt): slabs.append(.unavailable(retryAt: retryAt))
-        case .noAccount, .uidOnly, .reading, .fresh, .maintenance: break
+        case .noAccount, .uidOnly, .reading, .fresh, .maintenance, .offline, .unavailable: break
         }
         return slabs
     }

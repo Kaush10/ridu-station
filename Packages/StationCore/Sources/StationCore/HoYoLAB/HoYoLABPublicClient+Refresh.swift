@@ -26,16 +26,84 @@ extension HoYoLABPublicClient {
         var reads: [HoYoLABRead] = []
         do throws(HoYoLABError) {
             reads.append(.today(try await today(for: role)))
-            reads.append(.stats(try await accountStats(for: role)))
-            reads.append(.agents(try await agents(for: role)))
-            reads.append(.bangboos(try await bangboos(for: role)))
-            reads.append(.shiyu([try await shiyuCycle(for: role, schedule: .current),
-                                 try await shiyuCycle(for: role, schedule: .previous)].compactMap { $0 }))
-            reads.append(.assault([try await assaultCycle(for: role, schedule: .current),
-                                   try await assaultCycle(for: role, schedule: .previous)].compactMap { $0 }))
+        } catch .cancelled {
+            return HoYoLABRefresh(gate: gate, reads: reads)
         } catch {
             return HoYoLABRefresh(gate: gate.on(.readFailed(error, at: now())), reads: reads)
         }
-        return HoYoLABRefresh(gate: gate.on(.readSucceeded), reads: reads)
+        let gate = gate.on(.readSucceeded)
+        if let halt = await collect(role, into: &reads, wrap: HoYoLABRead.stats, read: accountStats) {
+            return halt.finish(gate: gate, reads: reads, at: now())
+        }
+        if let halt = await collect(role, into: &reads, wrap: HoYoLABRead.agents, read: agents) {
+            return halt.finish(gate: gate, reads: reads, at: now())
+        }
+        if let halt = await collect(role, into: &reads, wrap: HoYoLABRead.bangboos, read: bangboos) {
+            return halt.finish(gate: gate, reads: reads, at: now())
+        }
+        if let halt = await collectCycles(role, into: &reads, wrap: HoYoLABRead.shiyu, read: shiyuCycle) {
+            return halt.finish(gate: gate, reads: reads, at: now())
+        }
+        if let halt = await collectCycles(role, into: &reads, wrap: HoYoLABRead.assault, read: assaultCycle) {
+            return halt.finish(gate: gate, reads: reads, at: now())
+        }
+        return HoYoLABRefresh(gate: gate, reads: reads)
+    }
+
+    private enum RefreshHalt {
+        case cancelled
+        case failed(HoYoLABError)
+
+        func finish(gate: HoYoLABReadGate, reads: [HoYoLABRead], at now: Date) -> HoYoLABRefresh {
+            switch self {
+            case .cancelled: HoYoLABRefresh(gate: gate, reads: reads)
+            case .failed(let error): HoYoLABRefresh(gate: gate.on(.readFailed(error, at: now)), reads: reads)
+            }
+        }
+    }
+
+    private func collect<Value>(
+        _ role: GameRole,
+        into reads: inout [HoYoLABRead],
+        wrap: (Value) -> HoYoLABRead,
+        read: (GameRole) async throws(HoYoLABError) -> Value
+    ) async -> RefreshHalt? {
+        do throws(HoYoLABError) {
+            reads.append(wrap(try await read(role)))
+            return nil
+        } catch .cancelled {
+            return .cancelled
+        } catch {
+            return error.isGlobalFailure ? .failed(error) : nil
+        }
+    }
+
+    private func collectCycles<Cycle>(
+        _ role: GameRole,
+        into reads: inout [HoYoLABRead],
+        wrap: ([Cycle]) -> HoYoLABRead,
+        read: (GameRole, Schedule) async throws(HoYoLABError) -> Cycle?
+    ) async -> RefreshHalt? {
+        var cycles: [Cycle] = []
+        var succeeded = false
+        for schedule in [Schedule.current, .previous] {
+            do throws(HoYoLABError) {
+                if let cycle = try await read(role, schedule) {
+                    cycles.append(cycle)
+                }
+                succeeded = true
+            } catch .cancelled {
+                if !cycles.isEmpty { reads.append(wrap(cycles)) }
+                return .cancelled
+            } catch {
+                guard error.isGlobalFailure else { continue }
+                if !cycles.isEmpty { reads.append(wrap(cycles)) }
+                return .failed(error)
+            }
+        }
+        if succeeded {
+            reads.append(wrap(cycles))
+        }
+        return nil
     }
 }

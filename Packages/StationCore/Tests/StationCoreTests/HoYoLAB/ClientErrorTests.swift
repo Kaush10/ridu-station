@@ -30,6 +30,7 @@ struct ClientErrorTests {
         (.json(#"{"retcode":0,"message":"OK","data":{"energy":"surprise"}}"#), .decodeError),
         (.failure(.notConnectedToInternet), .offline),
         (.failure(.timedOut), .offline),
+        (.failure(.cancelled), .cancelled),
         (.failure(.secureConnectionFailed), .httpError(URLError.Code.secureConnectionFailed.rawValue)),
     ])
     func transportFailuresBecomeTypedErrors(reply: StubReply, expected: HoYoLABError) async {

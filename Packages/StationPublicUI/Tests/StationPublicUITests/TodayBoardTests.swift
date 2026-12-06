@@ -218,4 +218,27 @@ struct TodayBoardTests {
 
         #expect(TodayBoard(station.inputs).thisWeek?.notoriousHunt == .init(current: 1, max: 3))
     }
+
+    @Test func transientConnectionFailuresStaySilentOnToday() async throws {
+        let station = try await openScene(.today)
+        let retryAt = america(12, 4, 10, 11)
+
+        var offlineInputs = station.inputs
+        offlineInputs.gate = .retryLater(.offline, at: retryAt)
+        let offlineBoard = TodayBoard(offlineInputs)
+        #expect(offlineBoard.connection == .offline(lastRead: america(12, 4, 9, 41), retryAt: retryAt))
+        #expect(offlineBoard.slabs.isEmpty)
+        #expect(offlineBoard.battery?.isEstimate == true)
+        #expect(offlineBoard.thisWeek?.asOf == america(12, 4, 9, 41))
+        #expect(AccountBoard(offlineInputs).hoyolab?.status.detail.hasPrefix("Offline") == true)
+
+        var unavailableInputs = station.inputs
+        unavailableInputs.gate = .retryLater(.httpError(500), at: retryAt)
+        let unavailableBoard = TodayBoard(unavailableInputs)
+        #expect(unavailableBoard.connection == .unavailable(lastRead: america(12, 4, 9, 41), retryAt: retryAt))
+        #expect(unavailableBoard.slabs.isEmpty)
+        #expect(unavailableBoard.battery?.isEstimate == true)
+        #expect(unavailableBoard.thisWeek?.asOf == america(12, 4, 9, 41))
+        #expect(AccountBoard(unavailableInputs).hoyolab?.status.detail.hasPrefix("Unavailable") == true)
+    }
 }
