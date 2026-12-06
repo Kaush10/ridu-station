@@ -128,14 +128,20 @@ struct HeadTunerPanel: View {
             tapPicker(\.landTap)
             slider("Land power", \.landIntensity, 0.1...1, step: 0.05)
 
-            section("EDGES")
-            slider("Bar feather", \.topFeather, 0...60, step: 1)
+            section("UNDER THE BAR")
+            toggle("Frosted bar", \.underBar)
+            slider("Frost reach", \.fogReach, 0...1, step: 0.05)
+            slider("Frost spill", \.fogSpill, 0...48, step: 1)
+            slider("Frost tint", \.fogTint, 0...1, step: 0.05)
             slider("Foot feather", \.footFeather, 0...60, step: 1)
-            slider("Edge blur", \.edgeBlur, 0...20, step: 0.5)
 
             section("DEEPEN")
+            toggle("Steady swap", \.steadySwap)
             slider("Swap share", \.swapShare, 0.05...1, step: 0.05)
-            slider("Swap blur", \.swapBlur, 0...20, step: 0.5)
+
+            section("LAMP")
+            toggle("Steady lamp", \.steadyLamp)
+            slider("Flash length", \.flashLength, 0.1...1, step: 0.02)
 
             section("BACKDROP")
             slider("Dim", \.dim, 0...0.8, step: 0.01)

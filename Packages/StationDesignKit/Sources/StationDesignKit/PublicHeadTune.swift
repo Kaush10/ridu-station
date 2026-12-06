@@ -27,12 +27,16 @@ nonisolated struct HeadTune: Codable, Equatable, Sendable {
     var landIntensity = 0.6
 
     var slab = Slab.layered
-    var topFeather: CGFloat = 0
+    var underBar = false
+    var fogReach: CGFloat = 0.6
+    var fogSpill: CGFloat = 16
+    var fogTint: CGFloat = 0.35
     var footFeather: CGFloat = 0
-    var edgeBlur: CGFloat = 0
 
     var swapShare: CGFloat = 0.6
-    var swapBlur: CGFloat = 0
+    var steadySwap = false
+    var steadyLamp = false
+    var flashLength = 0.32
 
     var dim = 0.35
     var expandedDim = 0.45
@@ -79,8 +83,8 @@ extension HeadTune {
         preset: "Latch", response: 0.30, damping: 0.88, endDamping: 1.0,
         rubber: 0.45, stretch: 40, flick: 380, threshold: 48, catchStrength: 0.55, catchRadius: 18,
         crossClick: true, crossTap: .rigid, crossIntensity: 0.8, crossGlint: true, landTap: .rigid, landIntensity: 0.5,
-        slab: .stretch, topFeather: 20, footFeather: 16, edgeBlur: 6,
-        swapShare: 0.3, swapBlur: 6,
+        slab: .stretch, underBar: true, fogReach: 0.55, fogSpill: 14, fogTint: 0.35, footFeather: 12,
+        swapShare: 0.35, steadySwap: true, steadyLamp: true, flashLength: 0.28,
         dim: 0.35, expandedDim: 0.45, blur: 4, expandedBlur: 6, recede: 0)
 
     /// Heavy hardware: slow to start, damped, a deep catch at each stop and a thunk on landing.
@@ -88,8 +92,8 @@ extension HeadTune {
         preset: "Shutter", response: 0.48, damping: 0.96, endDamping: 1.0,
         rubber: 0.32, stretch: 28, flick: 650, threshold: 64, catchStrength: 0.8, catchRadius: 28,
         crossClick: true, crossTap: .heavy, crossIntensity: 0.9, crossGlint: true, landTap: .heavy, landIntensity: 0.7,
-        slab: .rigid, topFeather: 28, footFeather: 24, edgeBlur: 8,
-        swapShare: 0.45, swapBlur: 8,
+        slab: .rigid, underBar: true, fogReach: 0.7, fogSpill: 20, fogTint: 0.5, footFeather: 16,
+        swapShare: 0.5, steadySwap: true, steadyLamp: true, flashLength: 0.45,
         dim: 0.45, expandedDim: 0.55, blur: 6, expandedBlur: 9, recede: 0.03)
 
     /// Loose and alive: long stretch past the ends, overshoot on landing, soft ticks.
@@ -97,8 +101,8 @@ extension HeadTune {
         preset: "Elastic", response: 0.46, damping: 0.70, endDamping: 0.78,
         rubber: 0.75, stretch: 110, flick: 300, threshold: 44, catchStrength: 0.2, catchRadius: 30,
         crossClick: true, crossTap: .soft, crossIntensity: 0.5, crossGlint: false, landTap: .soft, landIntensity: 0.7,
-        slab: .stretch, topFeather: 32, footFeather: 32, edgeBlur: 10,
-        swapShare: 0.5, swapBlur: 10,
+        slab: .stretch, underBar: true, fogReach: 0.5, fogSpill: 24, fogTint: 0.3, footFeather: 24,
+        swapShare: 0.6, steadySwap: true, steadyLamp: true, flashLength: 0.36,
         dim: 0.30, expandedDim: 0.40, blur: 5, expandedBlur: 8, recede: 0.02)
 
     /// The values as text to paste back into the thread.
@@ -111,9 +115,9 @@ extension HeadTune {
         drag      rubber \(n(rubber))  stretch \(n(stretch))  flick \(n(flick))  openPull \(n(threshold))
         catch     strength \(n(catchStrength))  radius \(n(catchRadius))
         clicks    cross \(crossClick ? "on" : "off") \(crossTap.rawValue) \(n(crossIntensity))  glint \(crossGlint ? "on" : "off")  land \(landTap.rawValue) \(n(landIntensity))
-        slab      \(slab.rawValue)
-        edges     top \(n(topFeather))  foot \(n(footFeather))  blur \(n(edgeBlur))
-        deepen    swapShare \(n(swapShare))  swapBlur \(n(swapBlur))
+        slab      \(slab.rawValue)  steadyLamp \(steadyLamp ? "on" : "off")  flash \(n(flashLength))
+        underBar  \(underBar ? "on" : "off")  reach \(n(fogReach))  spill \(n(fogSpill))  tint \(n(fogTint))  footFeather \(n(footFeather))
+        deepen    swapShare \(n(swapShare))  steadySwap \(steadySwap ? "on" : "off")
         backdrop  dim \(n(dim))/\(n(expandedDim))  blur \(n(blur))/\(n(expandedBlur))  recede \(n(recede))
         """
     }
