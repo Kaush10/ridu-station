@@ -32,6 +32,36 @@ nonisolated enum PublicHeadSettle: Hashable, Sendable {
         return from + (to - from) * CGFloat(spring.value(target: 1.0, initialVelocity: unitVelocity, time: elapsed))
     }
 
+    func landingDelay(from: CGFloat, to: CGFloat) -> TimeInterval {
+        guard case .spring(let spring, let unitVelocity) = self else { return 0 }
+        let distance = abs(to - from)
+        guard distance > 1 else { return 0 }
+        let horizon = max(spring.settlingDuration, spring.response * 4)
+        let threshold = spring.dampingRatio < 1 ? 1.0 : max(0, 1.0 - 1.0 / Double(distance))
+        let steps = max(60, Int((horizon * 240).rounded(.up)))
+        let dt = horizon / Double(steps)
+        var previous: TimeInterval = 0
+        for step in 1...steps {
+            let time = Double(step) * dt
+            let value = spring.value(target: 1.0, initialVelocity: unitVelocity, time: time)
+            if value >= threshold {
+                var low = previous
+                var high = time
+                for _ in 0..<12 {
+                    let mid = (low + high) / 2
+                    if spring.value(target: 1.0, initialVelocity: unitVelocity, time: mid) >= threshold {
+                        high = mid
+                    } else {
+                        low = mid
+                    }
+                }
+                return high
+            }
+            previous = time
+        }
+        return spring.settlingDuration
+    }
+
     static func earnsDetentHaptic(from: HeadDetent, to: HeadDetent, touched: Bool) -> Bool {
         touched && from != to
     }

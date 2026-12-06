@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import SwiftUI
 import Testing
 @testable import StationDesignKit
@@ -134,5 +135,72 @@ struct KitInstrumentTests {
             PublicFlowLayout.Row(indices: [2], width: 30, height: 18),
             PublicFlowLayout.Row(indices: [3], width: 90, height: 22),
         ])
+    }
+
+    @Test func lipSpillAndLampGlowFollowVerdictAndReduceMotion() {
+        #expect(LipTone.unlit.spillColor == nil)
+        #expect(LipTone.amber.spillColor == PublicColor.spillAmber)
+        #expect(LipTone.green.spillColor == PublicColor.spillGreen)
+        #expect(LipTone.cobalt.spillColor == PublicColor.spillCobalt)
+        #expect(LipTone.crimson.spillColor == PublicColor.spillCrimson)
+        #expect(LipTone.red.spillColor == PublicColor.spillCrimson)
+
+        let rest = LipTone.amber.lamp(for: .rest, reduceMotion: false)
+        let glint = LipTone.amber.lamp(for: .glint, reduceMotion: false)
+        let reducedGlint = LipTone.amber.lamp(for: .glint, reduceMotion: true)
+        #expect(glint.shadows.contains { $0.blur == 22 })
+        #expect(rest.shadows.contains { $0.blur == 10 })
+        #expect(reducedGlint.shadows.allSatisfy { $0.blur == 0 })
+        #expect(LipTone.unlit.lamp(for: .glint, reduceMotion: true).shadows.allSatisfy { $0.blur == 0 })
+    }
+
+    @Test func chromaTiltClampsAndMapsToRimAndCausticAndRespectsLifecycle() {
+        let clamped = OLEDChromaTilt(roll: 40, pitch: -30)
+        #expect(clamped.roll == 15)
+        #expect(clamped.pitch == -15)
+
+        let fromRadians = OLEDChromaTilt.fromRadians(roll: .pi / 12, pitch: -.pi / 36)
+        #expect(abs(fromRadians.roll - 15) < 0.001)
+        #expect(abs(fromRadians.pitch + 5) < 0.001)
+
+        let smoothed = OLEDChromaTilt.rest.smoothed(toward: clamped, alpha: 0.15)
+        #expect(abs(smoothed.roll - 2.25) < 0.001)
+        #expect(abs(smoothed.pitch + 2.25) < 0.001)
+
+        let rest = OLEDChromaTilt.rest
+        #expect(rest.rimAngleDegrees(sealed: false) == 110)
+        #expect(rest.causticCenter(sealed: false) == 0.5)
+        #expect(clamped.rimAngleDegrees(sealed: false) == 140)
+        #expect(clamped.rimAngleDegrees(sealed: true) == 110)
+        #expect(clamped.causticCenter(sealed: false) > rest.causticCenter(sealed: false))
+        #expect(clamped.causticCenter(sealed: true) == 0.84)
+        let specular = clamped.specularOffset(scale: 1)
+        #expect(specular.width != 0 && specular.height != 0)
+
+        var lifecycle = OLEDChromaMotionLifecycle()
+        let first = UUID(), second = UUID()
+        #expect(!lifecycle.shouldRun)
+        let started = lifecycle.acquire(first)
+        #expect(started)
+        #expect(lifecycle.shouldRun)
+        let keptRunning = lifecycle.acquire(second)
+        #expect(!keptRunning)
+        let backgrounded = lifecycle.setForeground(false)
+        #expect(backgrounded)
+        #expect(!lifecycle.shouldRun)
+        let releasedWhileHidden = lifecycle.release(first)
+        #expect(!releasedWhileHidden)
+        let resumed = lifecycle.setForeground(true)
+        #expect(resumed)
+        #expect(lifecycle.shouldRun)
+        let disallowed = lifecycle.setAllowed(false)
+        #expect(disallowed)
+        #expect(!lifecycle.shouldRun)
+        let allowed = lifecycle.setAllowed(true)
+        #expect(allowed)
+        #expect(lifecycle.shouldRun)
+        let stopped = lifecycle.release(second)
+        #expect(stopped)
+        #expect(!lifecycle.shouldRun)
     }
 }

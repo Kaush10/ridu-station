@@ -98,7 +98,7 @@ class Project:
     def render(self):
         signing = {
             "CODE_SIGN_STYLE": "Automatic", "DEVELOPMENT_TEAM": TEAM,
-            "TARGETED_DEVICE_FAMILY": '"1,2"', "PRODUCT_NAME": '"$(TARGET_NAME)"',
+            "TARGETED_DEVICE_FAMILY": "1", "PRODUCT_NAME": '"$(TARGET_NAME)"',
             "MARKETING_VERSION": "0.1.0", "CURRENT_PROJECT_VERSION": "1",
             "ENABLE_PREVIEWS": "YES", "SUPPORTS_MACCATALYST": "NO",
         }
@@ -209,10 +209,6 @@ def outputs():
         "UILaunchScreen": {}, "NSSupportsLiveActivities": True,
         "NSPhotoLibraryAddUsageDescription": "Save shared cards to your photo library.",
         "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
-        "UISupportedInterfaceOrientations~ipad": [
-            "UIInterfaceOrientationPortrait", "UIInterfaceOrientationPortraitUpsideDown",
-            "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight",
-        ],
         "CFBundleURLTypes": [{"CFBundleURLName": BUNDLE, "CFBundleURLSchemes": ["ridustation"]}],
         "UTExportedTypeDeclarations": [{
             "UTTypeIdentifier": "com.kaush.stationpublic.archive", "UTTypeDescription": "Ridu Station Backup",

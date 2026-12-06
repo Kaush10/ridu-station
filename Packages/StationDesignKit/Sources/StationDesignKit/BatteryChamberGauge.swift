@@ -57,10 +57,18 @@ nonisolated public struct BatteryChamberReading: Hashable, Sendable {
 nonisolated extension BatteryChamberReading.State {
     var palette: BatteryChamberPalette {
         switch self {
-        case .green: .init(ink: PublicColor.lcdInk, fill: PublicColor.sidebarGreenTrack, track: PublicColor.batteryGreenTrack)
-        case .amber: .init(ink: PublicColor.sidebarAmber, fill: PublicColor.sidebarAmberTrack, track: PublicColor.batteryAmberTrack)
-        case .cobalt: .init(ink: PublicColor.sidebarCobalt, fill: PublicColor.sidebarCobaltTrack, track: PublicColor.batteryCobaltTrack)
-        case .crimson: .init(ink: PublicColor.sidebarCrimson, fill: PublicColor.sidebarCrimsonTrack, track: PublicColor.batteryCrimsonTrack)
+        case .green:
+            .init(ink: PublicColor.lcdInk, fill: PublicColor.sidebarGreenTrack,
+                  track: PublicColor.batteryGreenTrack, edge: PublicColor.batteryGreenEdge)
+        case .amber:
+            .init(ink: PublicColor.sidebarAmber, fill: PublicColor.sidebarAmberTrack,
+                  track: PublicColor.batteryAmberTrack, edge: PublicColor.batteryAmberEdge)
+        case .cobalt:
+            .init(ink: PublicColor.sidebarCobalt, fill: PublicColor.sidebarCobaltTrack,
+                  track: PublicColor.batteryCobaltTrack, edge: PublicColor.batteryCobaltEdge)
+        case .crimson:
+            .init(ink: PublicColor.sidebarCrimson, fill: PublicColor.sidebarCrimsonTrack,
+                  track: PublicColor.batteryCrimsonTrack, edge: PublicColor.batteryCrimsonEdge)
         }
     }
 }
@@ -69,6 +77,7 @@ nonisolated struct BatteryChamberPalette: Sendable {
     let ink: Color
     let fill: [Color]
     let track: Color
+    let edge: Color
 }
 
 public struct BatteryChamberGauge: View {
@@ -82,7 +91,7 @@ public struct BatteryChamberGauge: View {
         VStack(spacing: 4) {
             BatteryChamberStrip(reading: reading, style: .drawer)
                 .padding(6)
-                .publicSurface(.instrumentWell(radius: 18))
+                .publicSurface(.instrumentWell(radius: 10))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Battery")
                 .accessibilityValue(reading?.accessibilityValue ?? "Unavailable")
@@ -126,7 +135,7 @@ public struct BatteryChamberGauge: View {
                     path.addLine(to: CGPoint(x: size.width, y: size.height / 2))
                 }
                 context.stroke(line, with: .color(reading.state.palette.ink.opacity(0.65)),
-                               style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [4, 4]))
+                               style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [4, 3]))
             }
             .frame(minWidth: 12, maxWidth: .infinity)
             .frame(height: 2)
@@ -137,14 +146,32 @@ public struct BatteryChamberGauge: View {
     }
 }
 
+public struct BatteryChamberRunBar: View {
+    private let reading: BatteryChamberReading?
+
+    public init(_ reading: BatteryChamberReading?) {
+        self.reading = reading
+    }
+
+    public var body: some View {
+        BatteryChamberStrip(reading: reading, style: .bay)
+    }
+}
+
 struct BatteryChamberStrip: View {
     enum Style {
-        case drawer, lcd
+        case drawer, bay, lcd
 
-        var gap: CGFloat { self == .drawer ? 6 : 2 }
-        var height: CGFloat { self == .drawer ? 16 : 9 }
-        var inset: CGFloat { self == .drawer ? 2 : 0 }
-        var radius: CGFloat { self == .drawer ? 4 : 2 }
+        var gap: CGFloat { self == .lcd ? 2 : 6 }
+        var height: CGFloat {
+            switch self {
+            case .drawer: 16
+            case .bay: 14
+            case .lcd: 9
+            }
+        }
+        var inset: CGFloat { self == .lcd ? 0 : 2 }
+        var radius: CGFloat { self == .lcd ? 2 : 4 }
     }
 
     let reading: BatteryChamberReading?
@@ -192,11 +219,12 @@ private struct BatteryChamberTrack: View, Animatable {
                 lit.addFilter(.shadow(color: palette.ink.opacity(0.4), radius: style == .drawer ? 3 : 2))
                 lit.fill(outline, with: .linearGradient(Gradient(colors: palette.fill.reversed()), startPoint: top, endPoint: bottom))
 
-                if fraction < 1 || style == .drawer {
+                if fraction < 1 {
                     var edgeContext = context
                     edgeContext.clip(to: outline)
-                    let edge = CGRect(x: fill.maxX - 1, y: fill.minY, width: 1, height: fill.height)
-                    edgeContext.fill(Path(edge), with: .color(palette.ink))
+                    edgeContext.addFilter(.shadow(color: palette.ink.opacity(0.8), radius: 2.5))
+                    let edge = CGRect(x: max(fill.minX, fill.maxX - 1), y: fill.minY, width: 1, height: fill.height)
+                    edgeContext.fill(Path(edge), with: .color(palette.edge))
                 }
             }
         }

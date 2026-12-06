@@ -15,6 +15,7 @@ struct EndgameScreen: View {
             BrushWordmark(wordmark)
         } medium: {
             EndgameInstrument(board: board, format: format, region: inputs.region, expanded: false, present: present)
+                .publicHeadReadout(board.headStatus.map(PublicHeadReadout.endgame))
         } expanded: {
             EndgameInstrument(board: board, format: format, region: inputs.region, expanded: true, present: present)
         } content: {

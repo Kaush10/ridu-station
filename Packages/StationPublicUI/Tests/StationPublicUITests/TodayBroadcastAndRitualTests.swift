@@ -176,4 +176,60 @@ struct TodayCheckInWindowTests {
         #expect(signed.signedToday)
         #expect(signed.days.map(\.isSigned) == [true, true, true, true, false, false, false])
     }
+
+    @Test func passSnapGrammarRubberBandsArmsAndCatchesMidFlight() {
+        #expect(TodayPassSnapGeometry.pullOffset(0) == 0)
+        #expect(TodayPassSnapGeometry.pullOffset(20) == 20)
+        #expect(TodayPassSnapGeometry.pullOffset(32) == 32)
+        let stretched = TodayPassSnapGeometry.pullOffset(100)
+        #expect(stretched > 32 && stretched < 32 + 48)
+
+        #expect(!TodayPassSnapGeometry.isArmed(pull: 31.9))
+        #expect(TodayPassSnapGeometry.isArmed(pull: 32))
+        #expect(TodayPassSnapGeometry.shouldOpen(pull: 32, velocity: 0))
+        #expect(TodayPassSnapGeometry.shouldOpen(pull: 12, velocity: 350))
+        #expect(!TodayPassSnapGeometry.shouldOpen(pull: 20, velocity: 100))
+        #expect(!TodayPassSnapGeometry.shouldOpen(pull: 0, velocity: 600))
+
+        #expect(TodayPassSnapGeometry.shouldTuck(pushUp: 32, velocity: 0))
+        #expect(TodayPassSnapGeometry.shouldTuck(pushUp: 8, velocity: 350))
+        #expect(!TodayPassSnapGeometry.shouldTuck(pushUp: 16, velocity: 100))
+
+        #expect(TodayPassSnapGeometry.settleMidFlight(progress: 0.2, velocity: 400) == .expanded)
+        #expect(TodayPassSnapGeometry.settleMidFlight(progress: 0.8, velocity: -400) == .peek)
+        #expect(TodayPassSnapGeometry.settleMidFlight(progress: 0.6, velocity: 0) == .expanded)
+        #expect(TodayPassSnapGeometry.settleMidFlight(progress: 0.4, velocity: 0) == .peek)
+
+        #expect(TodayPassSnapGeometry.unitVelocity(velocity: 560, from: 0, to: 1) == 2)
+        #expect(TodayPassSnapGeometry.unitVelocity(velocity: -560, from: 0, to: 1) == 0)
+
+        let start = ContinuousClock.now
+        let flight = TodayPassFlight(from: 0, to: 1, unitVelocity: 0, start: start)
+        #expect(flight.progress(at: start) == 0)
+        let midway = flight.progress(at: start + .milliseconds(120))
+        #expect(midway > 0.1 && midway < 1.1)
+        #expect(flight.progress(at: start + .seconds(3)) == 1)
+    }
+
+    @Test func broadcastBatteryMapsThreeInGameBulbsAndCheckInSummarySplitsLead() async throws {
+        let station = try await openScene(.today)
+        let board = TodayBoard(station.inputs)
+        let source = try #require(station.inputs.today?.battery)
+        let battery = try #require(board.battery)
+        let bay = TodayBroadcastBattery(
+            instrument: TodayBatteryInstrument(battery, source: source, now: station.inputs.now),
+            dailies: board.bulbs,
+            nextDailyReset: station.inputs.clock.nextDailyReset(after: station.inputs.now)
+        )
+        #expect(bay.inGameBulbs.map(\.label) == ["ENGAGE", "SCRATCH", "VIDEO"])
+        #expect(bay.inGameBulbs.map(\.isDone) == [true, true, true])
+
+        let checkInStation = try await openScene(.todayCheckIn)
+        guard case .checkIn(let ritual) = TodayAccountCard(in: checkInStation.inputs) else {
+            Issue.record("Expected check-in ritual")
+            return
+        }
+        #expect(ritual.summaryLead == "3 of 4")
+        #expect(ritual.summaryTail == " signed in December")
+    }
 }

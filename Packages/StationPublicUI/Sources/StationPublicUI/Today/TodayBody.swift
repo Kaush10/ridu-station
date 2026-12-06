@@ -26,12 +26,21 @@ enum TodayAccountCard {
 struct TodayBody: View {
     let board: TodayBoard
     @Environment(PublicStation.self) private var station
+    @Environment(PublicNavigation.self) private var navigation
 
     var body: some View {
         let inputs = station.inputs
         let channels = TodayBroadcastChannel.channels(in: inputs, activeNow: board.activeNow)
         let accountCard = TodayAccountCard(in: inputs)
-        VStack(alignment: .leading, spacing: 30) {
+        let broadcastBattery: TodayBroadcastBattery? = if inputs.account.isLinked, let battery = board.battery,
+                                                          let source = inputs.today?.battery {
+            TodayBroadcastBattery(instrument: TodayBatteryInstrument(battery, source: source, now: inputs.now),
+                                  dailies: board.bulbs,
+                                  nextDailyReset: inputs.clock.nextDailyReset(after: inputs.now))
+        } else {
+            nil
+        }
+        VStack(alignment: .leading, spacing: 26) {
             if !board.slabs.isEmpty {
                 TodayStatusSlab(slabs: board.slabs)
             }
@@ -41,12 +50,17 @@ struct TodayBody: View {
             default:
                 EmptyView()
             }
-            if !channels.isEmpty || accountCard != nil {
+            if !channels.isEmpty || broadcastBattery != nil || accountCard != nil {
                 VStack(spacing: 0) {
-                    TodayBroadcastDeck(channels: channels).zIndex(1)
+                    TodayBroadcastDeck(channels: channels, battery: broadcastBattery) {
+                        navigation.setDetent(.medium, of: .today)
+                    }
+                    .zIndex(1)
                     switch accountCard {
-                    case .pass(let ticket): TodayInterKnotPass(ticket: ticket, tucked: !channels.isEmpty)
-                    case .checkIn(let window): TodayCheckInRitual(window: window).padding(.top, channels.isEmpty ? 0 : 12)
+                    case .pass(let ticket):
+                        TodayInterKnotPass(ticket: ticket, tucked: !channels.isEmpty || broadcastBattery != nil)
+                    case .checkIn(let window):
+                        TodayCheckInRitual(window: window).padding(.top, channels.isEmpty && broadcastBattery == nil ? 0 : 12)
                     case nil: EmptyView()
                     }
                 }
@@ -65,7 +79,7 @@ struct TodayBody: View {
             }
             TodayActiveNow(board: board)
         }
-        .padding(EdgeInsets(top: 26, leading: PublicMetric.gutter, bottom: 40, trailing: PublicMetric.gutter))
+        .padding(EdgeInsets(top: 18, leading: PublicMetric.gutter, bottom: 40, trailing: PublicMetric.gutter))
         .sensoryFeedback(trigger: station.checkInAction) { old, new in
             guard old == .signing else { return nil }
             return new == .idle ? PublicHaptics.success : PublicHaptics.failure

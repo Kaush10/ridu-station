@@ -92,4 +92,23 @@ struct KitMotionTests {
         model.flights = [PublicHeadFlight(settle: .reducedMotion, from: 28, to: 428, start: .now)]
         #expect(model.presented(at: .now) == 250)
     }
+
+    @Test func landingDelayTracksFirstCrossingAtMediumAndOnePointAtHardStops() {
+        let medium = PublicHeadSettle(from: 28, to: 428, velocity: 0, endStop: false, reduceMotion: false)
+        let mediumLanding = medium.landingDelay(from: 28, to: 428)
+        #expect(mediumLanding > 0.12 && mediumLanding < 0.45)
+        #expect(medium.depth(from: 28, to: 428, after: mediumLanding) >= 428)
+
+        let fastMedium = PublicHeadSettle(from: 28, to: 428, velocity: 1_600, endStop: false, reduceMotion: false)
+        #expect(fastMedium.landingDelay(from: 28, to: 428) < mediumLanding)
+
+        let hardStop = PublicHeadSettle(from: 428, to: 28, velocity: 0, endStop: true, reduceMotion: false)
+        let hardLanding = hardStop.landingDelay(from: 428, to: 28)
+        #expect(hardLanding > 0.1 && hardLanding < 0.9)
+        #expect(abs(hardStop.depth(from: 428, to: 28, after: hardLanding) - 28) <= 1.0)
+
+        let reduced = PublicHeadSettle(from: 28, to: 428, velocity: 0, endStop: false, reduceMotion: true)
+        #expect(reduced.landingDelay(from: 28, to: 428) == 0)
+        #expect(medium.landingDelay(from: 428, to: 428) == 0)
+    }
 }

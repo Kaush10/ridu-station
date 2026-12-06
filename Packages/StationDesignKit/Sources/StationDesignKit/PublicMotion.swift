@@ -21,6 +21,17 @@ nonisolated public enum PublicMotion {
     public static let headFade = Animation.easeInOut(duration: 0.2)
     public static let headDrum = Animation.spring(response: 0.42, dampingFraction: 0.72)
     public static let headDrumFade = Animation.easeOut(duration: 0.15)
+    public static let lipGlintFade = Animation.easeOut(duration: 0.24)
+    public static let passSnapSpring = Spring(response: 0.34, dampingRatio: 0.86)
+    public static let passSnap = Animation.spring(response: 0.34, dampingFraction: 0.86)
+    public static let passLatchSpring = Spring(response: 0.32, dampingRatio: 0.78)
+    public static let passLatch = Animation.spring(response: 0.32, dampingFraction: 0.78)
+    public static let channelSwitch = Animation.spring(response: 0.36, dampingFraction: 0.90)
+    public static let passReduced = Animation.easeInOut(duration: 0.2)
+
+    public static func passSnap(initialVelocity: Double, reduceMotion: Bool) -> Animation {
+        reduceMotion ? passReduced : .interpolatingSpring(passSnapSpring, initialVelocity: initialVelocity)
+    }
     /// Takes over whatever is in flight and lands at once, so a finger that catches a moving drawer holds it where it
     /// is drawn instead of having the rest of the settle added on top.
     public static let takeOver = Animation(PublicTakeOver())
@@ -48,6 +59,8 @@ nonisolated public enum PublicHaptics {
     public static let segment = SensoryFeedback.impact(flexibility: .rigid, intensity: 0.5)
     public static let detent = SensoryFeedback.impact(flexibility: .soft, intensity: 0.6)
     public static let drawerArmed = SensoryFeedback.impact(weight: .medium, intensity: 0.5)
+    public static let passOpen = SensoryFeedback.impact(flexibility: .rigid)
+    public static let passTuck = SensoryFeedback.impact(flexibility: .soft)
     public static let selection = SensoryFeedback.selection
     public static let success = SensoryFeedback.success
     public static let warning = SensoryFeedback.warning

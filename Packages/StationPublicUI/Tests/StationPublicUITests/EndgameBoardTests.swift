@@ -267,6 +267,23 @@ struct EndgameBoardTests {
         #expect(bosses.first { $0.name == "Unknown Corruption Complex" }?.showsAllResZero == true)
     }
 
+    @Test func assaultLeadsWhenItClosesFirstAndHeadStatusMatchesMode() async throws {
+        let root = EndgameBoard(try await openScene(.endgame).inputs)
+        #expect(root.assaultLeads)
+        #expect(root.headStatus == .init(mode: .assault(bossStars: [3, 2, 1]), timer: "19H", isUrgent: true,
+                                         accessibilitySummary: root.readout.lowercased()))
+
+        let tallying = EndgameBoard(try await openScene(.endgameTallying).inputs)
+        #expect(!tallying.assaultLeads)
+        #expect(tallying.headStatus?.mode == .shiyu(cleared: 7, total: 7, rating: "S"))
+        #expect(tallying.headStatus?.isUrgent == false)
+
+        let unlinked = EndgameBoard(try await openScene(.endgameColdStart).inputs)
+        #expect(unlinked.assaultLeads)
+        #expect(unlinked.headStatus == .init(mode: .assault(bossStars: [0, 0, 0]), timer: "19H", isUrgent: true,
+                                             accessibilitySummary: unlinked.readout.lowercased()))
+    }
+
     enum Unexpected: Error {
         case panel
     }

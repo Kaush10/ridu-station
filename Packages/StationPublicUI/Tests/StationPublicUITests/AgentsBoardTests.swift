@@ -55,4 +55,22 @@ struct AgentsBoardTests {
         #expect(AgentsPortrait.monogram("Ye Shunguang") == "YS")
         #expect(AgentsPortrait.monogram("Miyabi") == "Mi")
     }
+
+    @Test func headStatusBuildsRosterSpectrumOnlyForUnfilteredAgents() async throws {
+        let board = try await board(.agents)
+        let status = try #require(AgentsFormat.headStatus(board, query: AgentsQuery(), list: .agents, selected: nil,
+                                                          linked: true, reading: false))
+        #expect(status.count == 36)
+        #expect(status.tiers.count == 36)
+        #expect(status.tiers.filter { $0 == .high }.count == 17)
+        #expect(status.tiers.filter { $0 == .mid }.count == 4)
+        #expect(status.tiers.filter { $0 == .low }.count == 15)
+        #expect(status.averageGrade == "S")
+
+        var filtered = AgentsQuery()
+        filtered.text = "Miyabi"
+        #expect(AgentsFormat.headStatus(board, query: filtered, list: .agents, selected: nil, linked: true, reading: false) == nil)
+        #expect(AgentsFormat.headStatus(board, query: AgentsQuery(), list: .bangboos, selected: nil, linked: true, reading: false) == nil)
+        #expect(AgentsFormat.headStatus(board, query: AgentsQuery(), list: .agents, selected: 2, linked: true, reading: false) == nil)
+    }
 }

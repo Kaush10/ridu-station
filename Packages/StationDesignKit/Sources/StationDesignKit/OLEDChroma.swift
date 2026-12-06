@@ -1,4 +1,168 @@
+import Foundation
 import SwiftUI
+#if os(iOS) && canImport(CoreMotion)
+import CoreMotion
+#endif
+
+nonisolated public struct OLEDChromaTilt: Equatable, Sendable {
+    public static let maxAngle: Double = 15
+    public static let lowPassAlpha: Double = 0.15
+    public static let rest = OLEDChromaTilt(roll: 0, pitch: 0)
+
+    public let roll: Double
+    public let pitch: Double
+
+    public init(roll: Double, pitch: Double) {
+        self.roll = Self.clamp(roll)
+        self.pitch = Self.clamp(pitch)
+    }
+
+    public static func fromRadians(roll: Double, pitch: Double) -> OLEDChromaTilt {
+        OLEDChromaTilt(roll: roll * 180 / .pi, pitch: pitch * 180 / .pi)
+    }
+
+    public static func idleDrift(phase: Double) -> OLEDChromaTilt {
+        let radians = phase * 2 * .pi
+        return OLEDChromaTilt(roll: 9 * sin(radians), pitch: 5 * cos(radians))
+    }
+
+    public func smoothed(toward target: OLEDChromaTilt, alpha: Double = Self.lowPassAlpha) -> OLEDChromaTilt {
+        let factor = min(max(alpha, 0), 1)
+        return OLEDChromaTilt(
+            roll: roll + (target.roll - roll) * factor,
+            pitch: pitch + (target.pitch - pitch) * factor
+        )
+    }
+
+    public func rimAngleDegrees(sealed: Bool) -> Double {
+        sealed ? 110 : 110 + 2 * roll
+    }
+
+    public func rimGlintOffsetDegrees(sealed: Bool) -> Double {
+        sealed ? 0 : roll * 0.6
+    }
+
+    public func causticCenter(sealed: Bool) -> Double {
+        sealed ? 0.84 : 0.50 + (roll / Self.maxAngle) * 0.20
+    }
+
+    public func specularOffset(scale: CGFloat) -> CGSize {
+        CGSize(
+            width: CGFloat(roll / Self.maxAngle) * 1.5 * scale,
+            height: CGFloat(pitch / Self.maxAngle) * 2.0 * scale
+        )
+    }
+
+    private static func clamp(_ value: Double) -> Double {
+        guard value.isFinite else { return 0 }
+        return min(max(value, -maxAngle), maxAngle)
+    }
+}
+
+nonisolated struct OLEDChromaMotionLifecycle: Sendable {
+    private(set) var tokens: Set<UUID> = []
+    private(set) var isForeground = true
+    private(set) var isAllowed = true
+    private(set) var isRunning = false
+
+    var shouldRun: Bool { !tokens.isEmpty && isForeground && isAllowed }
+
+    @discardableResult
+    mutating func acquire(_ token: UUID) -> Bool {
+        tokens.insert(token)
+        return sync()
+    }
+
+    @discardableResult
+    mutating func release(_ token: UUID) -> Bool {
+        tokens.remove(token)
+        return sync()
+    }
+
+    @discardableResult
+    mutating func setForeground(_ active: Bool) -> Bool {
+        isForeground = active
+        return sync()
+    }
+
+    @discardableResult
+    mutating func setAllowed(_ allowed: Bool) -> Bool {
+        isAllowed = allowed
+        return sync()
+    }
+
+    private mutating func sync() -> Bool {
+        let next = shouldRun
+        guard next != isRunning else { return false }
+        isRunning = next
+        return true
+    }
+}
+
+@Observable final class OLEDChromaMotion {
+    static let shared = OLEDChromaMotion()
+
+    private(set) var tilt = OLEDChromaTilt.rest
+    private(set) var isHardwareRunning = false
+    @ObservationIgnored private var lifecycle = OLEDChromaMotionLifecycle()
+    #if os(iOS) && canImport(CoreMotion)
+    @ObservationIgnored private let manager = CMMotionManager()
+    #endif
+
+    private init() {}
+
+    func acquire(_ token: UUID) {
+        if lifecycle.acquire(token) { applyRunningState() }
+    }
+
+    func release(_ token: UUID) {
+        if lifecycle.release(token) { applyRunningState() }
+    }
+
+    func setForeground(_ active: Bool) {
+        if lifecycle.setForeground(active) { applyRunningState() }
+    }
+
+    func setAllowed(_ allowed: Bool) {
+        if lifecycle.setAllowed(allowed) { applyRunningState() }
+    }
+
+    private func applyRunningState() {
+        if lifecycle.isRunning {
+            startUpdates()
+        } else {
+            stopUpdates()
+        }
+    }
+
+    private func startUpdates() {
+        #if os(iOS) && canImport(CoreMotion)
+        guard manager.isDeviceMotionAvailable else {
+            isHardwareRunning = false
+            return
+        }
+        manager.deviceMotionUpdateInterval = 1.0 / 30.0
+        isHardwareRunning = true
+        manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
+            guard let self, let attitude = motion?.attitude else { return }
+            let target = OLEDChromaTilt.fromRadians(roll: attitude.roll, pitch: attitude.pitch)
+            self.tilt = self.tilt.smoothed(toward: target)
+        }
+        #else
+        isHardwareRunning = false
+        #endif
+    }
+
+    private func stopUpdates() {
+        #if os(iOS) && canImport(CoreMotion)
+        if manager.isDeviceMotionActive {
+            manager.stopDeviceMotionUpdates()
+        }
+        #endif
+        isHardwareRunning = false
+        tilt = .rest
+    }
+}
 
 public struct OLEDChromaSeal: View {
     nonisolated public enum PassSize: CGFloat, Sendable {
@@ -45,32 +209,74 @@ public struct OLEDChromaSeal: View {
     }
 
     private let variant: Variant
+    @State private var token = UUID()
+    @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     public init(_ variant: Variant) {
         self.variant = variant
     }
 
+    private var isStatic: Bool { reduceMotion || isLowPower }
+
     public var body: some View {
+        let motion = OLEDChromaMotion.shared
         Group {
-            if reduceMotion {
-                face(turn: 0)
+            if isStatic {
+                face(tilt: .rest, sparkTurn: 0)
+            } else if motion.isHardwareRunning {
+                if variant.isSealed {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                        let sparkPeriod: Double = 3.2
+                        let sparkTurn = context.date.timeIntervalSinceReferenceDate
+                            .truncatingRemainder(dividingBy: sparkPeriod) / sparkPeriod
+                        face(tilt: motion.tilt, sparkTurn: sparkTurn)
+                    }
+                } else {
+                    face(tilt: motion.tilt, sparkTurn: 0)
+                }
             } else {
                 TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-                    let period: Double = 12
-                    let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
-                    face(turn: turn)
+                    let now = context.date.timeIntervalSinceReferenceDate
+                    let driftPeriod: Double = 12
+                    let driftPhase = now.truncatingRemainder(dividingBy: driftPeriod) / driftPeriod
+                    let sparkPeriod: Double = 3.2
+                    let sparkTurn = now.truncatingRemainder(dividingBy: sparkPeriod) / sparkPeriod
+                    face(tilt: .idleDrift(phase: driftPhase), sparkTurn: sparkTurn)
                 }
             }
         }
         .frame(width: variant.diameter, height: variant.diameter)
+        .onAppear { syncMotion(visible: true) }
+        .onDisappear { OLEDChromaMotion.shared.release(token) }
+        .onChange(of: scenePhase) { _, phase in
+            OLEDChromaMotion.shared.setForeground(phase == .active)
+        }
+        .onChange(of: isStatic) { _, staticMode in
+            syncMotion(visible: !staticMode)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+            isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(variant.label)
     }
 
-    private func face(turn: Double) -> some View {
+    private func syncMotion(visible: Bool) {
+        let motion = OLEDChromaMotion.shared
+        motion.setForeground(scenePhase == .active)
+        motion.setAllowed(!isStatic)
+        if visible && !isStatic {
+            motion.acquire(token)
+        } else {
+            motion.release(token)
+        }
+    }
+
+    private func face(tilt: OLEDChromaTilt, sparkTurn: Double) -> some View {
         let sealed = variant.isSealed
-        let rimAngle = Angle.degrees(110 + (sealed ? 0 : turn * 360))
+        let rimAngle = Angle.degrees(tilt.rimAngleDegrees(sealed: sealed))
         let scale = variant.diameter / 64
         return ZStack {
             Circle()
@@ -79,7 +285,7 @@ public struct OLEDChromaSeal: View {
                     if sealed {
                         Circle().fill(PublicColor.chromaVeil)
                     }
-                    rimGlints(turn: turn)
+                    rimGlints(tilt: tilt, sparkTurn: sparkTurn)
                         .clipShape(Circle())
                 }
                 .background {
@@ -88,21 +294,22 @@ public struct OLEDChromaSeal: View {
                 .shadow(color: PublicColor.chromaVioletGlow.opacity(sealed ? 0.4 : 1), radius: 14 * scale)
                 .shadow(color: PublicColor.chromaMagentaGlow.opacity(sealed ? 0 : 1), radius: 30 * scale)
             ZStack {
-                plate(turn: turn)
+                plate(tilt: tilt)
                 inscription
             }
             .padding(variant.rim)
         }
     }
 
-    private func rimGlints(turn: Double) -> some View {
+    private func rimGlints(tilt: OLEDChromaTilt, sparkTurn: Double) -> some View {
         let sealed = variant.isSealed
+        let shift = tilt.rimGlintOffsetDegrees(sealed: sealed)
         return Canvas { context, size in
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             let radius = center.x - variant.rim / 2
             let glints: [(angle: Double, span: Double, alpha: Double)] = sealed
-                ? [(20 + turn * 360, 16, 0.95)]
-                : [(315, 27, 0.95), (135, 17, 0.5)]
+                ? [(20 + sparkTurn * 360, 16, 0.95)]
+                : [(315 + shift, 27, 0.95), (135 + shift, 17, 0.5)]
             for glint in glints {
                 let start = glint.angle - 90 - glint.span
                 let end = glint.angle - 90 + glint.span
@@ -122,9 +329,9 @@ public struct OLEDChromaSeal: View {
         }
     }
 
-    private func plate(turn: Double) -> some View {
+    private func plate(tilt: OLEDChromaTilt) -> some View {
         let sealed = variant.isSealed
-        let position = sealed ? 0.84 : 0.50 + 0.12 * sin(turn * 2 * .pi)
+        let position = tilt.causticCenter(sealed: sealed)
         let band = PublicColor.chromaBand.map {
             Gradient.Stop(color: $0.color.opacity(sealed ? 0.5 : 1), location: $0.location + position)
         }
@@ -132,7 +339,7 @@ public struct OLEDChromaSeal: View {
                              paints: [.linear(angle: 155, stops: Self.plateStops), .linear(angle: 120, stops: band)],
                              shadows: [.inset(0, 0, 0, 1, 0x000000D9), .inset(0, 1.5, 0, 0, 0xFFFFFF3D),
                                        .inset(0, -2, 4, 0, 0x000000CC)])
-            .overlay { specular }
+            .overlay { specular(tilt: tilt) }
     }
 
     private static let plateStops: [Gradient.Stop] = [
@@ -141,7 +348,7 @@ public struct OLEDChromaSeal: View {
         .init(color: Color(rgba: 0x111218FF), location: 1),
     ]
 
-    private var specular: some View {
+    private func specular(tilt: OLEDChromaTilt) -> some View {
         Canvas { context, size in
             if variant == .streakPip {
                 let point = CGRect(x: 2, y: 2, width: 2, height: 2)
@@ -161,8 +368,9 @@ public struct OLEDChromaSeal: View {
                            style: StrokeStyle(lineWidth: variant.diameter >= 44 ? 1.5 : 1, lineCap: .round))
             if variant.diameter >= 44 {
                 let scale = size.width / 60
+                let offset = tilt.specularOffset(scale: scale)
                 let spot = CGRect(x: -3.5 * scale, y: -1.25 * scale, width: 7 * scale, height: 2.5 * scale)
-                context.translateBy(x: size.width * 0.29, y: size.height * 0.24)
+                context.translateBy(x: size.width * 0.29 + offset.width, y: size.height * 0.24 + offset.height)
                 context.rotate(by: .degrees(-45))
                 context.fill(Path(ellipseIn: spot), with: .color(PublicColor.white.opacity(variant.isSealed ? 0.55 : 0.85)))
             }
@@ -182,9 +390,9 @@ public struct OLEDChromaSeal: View {
                 }
             }
         case .checkInReward(let amount):
-            VStack(spacing: 0) {
+            VStack(spacing: 1) {
                 Image(systemName: "diamond.fill")
-                    .fixedPublicFont(.symbol(17))
+                    .fixedPublicFont(.symbol(13, .semibold))
                     .foregroundStyle(silver)
                 figure("×\(amount)", size: 11)
             }

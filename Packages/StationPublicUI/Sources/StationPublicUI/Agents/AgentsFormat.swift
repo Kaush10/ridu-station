@@ -1,5 +1,6 @@
 import Foundation
 import StationCore
+import StationDesignKit
 
 enum AgentsList: String, Hashable, CaseIterable {
     case agents, bangboos
@@ -26,6 +27,28 @@ enum AgentsFormat {
     static func rankSummary(_ picked: Set<Rarity>) -> String {
         ranks.filter { picked.isEmpty || picked.contains($0) }.map(\.rawValue)
             .formatted(.list(type: .and).locale(EventsFormat.locale))
+    }
+
+    static func headStatus(_ board: AgentsBoard, query: AgentsQuery, list: AgentsList, selected: Int?, linked: Bool,
+                           reading: Bool) -> PublicHeadAgentsStatus? {
+        guard selected == nil, list == .agents, query.text.isEmpty, !query.isFiltered,
+              board.source != .none, !board.agents.isEmpty else { return nil }
+        let hasLevels = board.agents.contains { $0.level > 0 }
+        let tiers: [PublicHeadAgentsStatus.Tier] = board.agents.map { agent in
+            if hasLevels {
+                if agent.level >= 60 { return .high }
+                if agent.level >= 50 { return .mid }
+                return .low
+            }
+            switch agent.tier {
+            case .god, .sss, .ss, .s: return .high
+            case .a, .b: return .mid
+            case nil: return .low
+            }
+        }.sorted { $0.rawValue > $1.rawValue }
+        let summary = readout(board, query: query, list: list, selected: selected, linked: linked, reading: reading)
+        return PublicHeadAgentsStatus(count: board.count, tiers: tiers, averageGrade: board.averageTier?.rawValue,
+                                      accessibilitySummary: summary.lowercased())
     }
 
     static func readout(_ board: AgentsBoard, query: AgentsQuery, list: AgentsList, selected: Int?, linked: Bool,

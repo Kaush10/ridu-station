@@ -91,6 +91,19 @@ class GenerateProjectTests(unittest.TestCase):
             self.assertIn('Extensions/RiduStationWidgets/PrivacyInfo.xcprivacy', result.stderr)
             self.assertEqual(widget_privacy.read_bytes(), modified)
 
+    def test_targeted_device_family_is_iphone_only(self):
+        directory, root, _ = self.generate_in_temp()
+        with directory:
+            pbxproj = (root / 'RiduStation.xcodeproj/project.pbxproj').read_text()
+            families = re.findall(r'TARGETED_DEVICE_FAMILY = ([^;]+);', pbxproj)
+            self.assertEqual(len(families), 6)
+            self.assertTrue(all(value == '1' for value in families), families)
+            self.assertNotIn('TARGETED_DEVICE_FAMILY = "1,2";', pbxproj)
+
+            app_plist = plistlib.loads((root / 'Apps/RiduStation/Info.plist').read_bytes())
+            self.assertNotIn('UISupportedInterfaceOrientations~ipad', app_plist)
+            self.assertEqual(app_plist['UISupportedInterfaceOrientations'], ['UIInterfaceOrientationPortrait'])
+
 
 if __name__ == '__main__':
     unittest.main()

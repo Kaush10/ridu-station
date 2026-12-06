@@ -1,7 +1,15 @@
 import Foundation
 import StationCore
+import StationDesignKit
 
 extension EventsFormat {
+    func headStatus(_ board: EventsBoard, now: Date) -> PublicHeadEventsStatus? {
+        guard !board.toClaim.isEmpty || !board.claimed.isEmpty || board.version != nil else { return nil }
+        let versionTag = board.version.map { "v\($0.number) \($0.daysLeft)D" }
+        return PublicHeadEventsStatus(toClaim: board.toClaim.count, claimed: board.claimed.count,
+                                      versionTag: versionTag, accessibilitySummary: readout(board, now: now).lowercased())
+    }
+
     func readout(_ board: EventsBoard, now: Date) -> String {
         if let soonest = board.endingSoon.first {
             let left = Self.remaining(soonest.ends.timeIntervalSince(now))
