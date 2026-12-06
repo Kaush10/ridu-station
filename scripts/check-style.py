@@ -307,6 +307,12 @@ def promotion_plist_problems(repo_root):
 
 
 def ui_regression_problems(filename, source):
+    if filename.startswith(("Apps/", station_design, public_ui)):
+        allowed = 1 if filename in display_heading_sites else 0
+        for match in list(display_heading.finditer(source))[allowed:]:
+            line = source.count("\n", 0, match.start()) + 1
+            yield (f"{filename}:{line}: strict-3-font-law: Tektur is reserved for CRT poster headings. "
+                   "Use StationTypography for SF Pro or StationDrawerHeader in a drawer.")
     if "/Pulls/" in filename:
         return
     for prefixes, ruleset in ui_regression_rules.items():
@@ -315,11 +321,6 @@ def ui_regression_problems(filename, source):
                 for match in pattern.finditer(source):
                     line = source.count("\n", 0, match.start()) + 1
                     yield f"{filename}:{line}: {message}"
-    if filename.startswith(("Apps/", station_design, public_ui)):
-        allowed = 1 if filename in display_heading_sites else 0
-        for match in list(display_heading.finditer(source))[allowed:]:
-            line = source.count("\n", 0, match.start()) + 1
-            yield f"{filename}:{line}: Tektur is reserved for CRT poster headings"
     if filename == broadcast_deck:
         for match in surface_overlay.finditer(source):
             close = closing_delimiter(source, match.end() - 1, parentheses)

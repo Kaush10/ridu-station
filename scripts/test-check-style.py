@@ -71,6 +71,27 @@ class CheckStyleTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stderr.count("Tektur is reserved for CRT poster headings"), 3)
 
+    def test_pulls_plan_editor_rejects_display_fonts_in_regular_headers(self):
+        path = PUBLIC_UI + "Pulls/PullsPlanEditor.swift"
+        result = self.run_check({path: '''
+StationDrawer(.heroPeek) {
+    StationDisplayHeading(planID == nil ? "New Plan" : "Plan Avatar", size: 26)
+    Text("Default Plan").font(Tektur.font(size: 26))
+}
+'''})
+        self.assertEqual(result.returncode, 1)
+        for line in (3, 4):
+            self.assertIn(f"{path}:{line}: strict-3-font-law", result.stderr)
+        self.assertIn("StationTypography", result.stderr)
+
+        allowed = self.run_check({path: '''
+StationDrawer(.heroPeek) {
+    StationDrawerHeader(planID == nil ? "New Plan" : "Plan Avatar")
+    Text("Default Plan").publicText(PublicType.rowTitle)
+}
+'''})
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
+
     def test_law_1_rejects_retired_sheet_wrappers_without_bypass(self):
         cases = [
             ("PublicSheet", 'PublicSheet("Title") { EmptyView() } // style: allow'),
