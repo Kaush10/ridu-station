@@ -92,6 +92,62 @@ StationDrawer(.heroPeek) {
 '''})
         self.assertEqual(allowed.returncode, 0, allowed.stderr)
 
+    def test_top_drawer_rejects_the_plan_editor_save_action(self):
+        button = 'SwiftUI.Button(planID == nil ? "Start Plan" : "Save Avatar", action: save)'
+        path = PUBLIC_UI + "Pulls/PullsInstrument.swift"
+        result = self.run_check({path: f'''VStack {{
+    Button {{ open(row.destination) }} label: {{ Text(row.destination.title) }}
+    {button}
+}}'''})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{path}:3: top-drawer-overview-only", result.stderr)
+        self.assertEqual(result.stderr.count("top-drawer-overview-only"), 1)
+        allowed = self.run_check({PUBLIC_UI + "Pulls/PullsPlanEditor.swift": button})
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
+
+    def test_top_drawer_allows_overviews_and_navigation(self):
+        result = self.run_check({
+            PUBLIC_UI + "Agents/AgentsInstrument.swift": "Button(action: action) { Text(title) }",
+            PUBLIC_UI + "Today/TodayInstrument.swift": '''
+VStack {
+    Text("Battery")
+    Picker("Meter", selection: $face) { Text("Levels").tag(0) }
+    DisclosureGroup("Details", isExpanded: $expanded) { Text(status) }
+    NavigationLink("History", value: Route.history)
+    // style: allow-top-drawer-nav: Expands the drawer to show activity history.
+    Button("More history") { setDetent(.expanded) }
+    Button(action: openDay) { Text("Today") } // style: allow-top-drawer-nav: Opens the selected day.
+    Text("Button(action: save)")
+    // Button("Save") { save() }
+}
+''',
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_top_drawer_requires_a_reason_on_the_button(self):
+        path = PUBLIC_UI + "Today/TodayInstrument.swift"
+        for prefix in (
+            "// style: allow-top-drawer-nav:  \n",
+            "// style: allow: old bypass\n",
+            "// style: allow-top-drawer-nav: Opens another screen.\n\n",
+            "/*\n// style: allow-top-drawer-nav: Opens another screen.\n*/\n",
+        ):
+            with self.subTest(prefix=prefix):
+                result = self.run_check({path: prefix + '''Button<Text>\n(
+    "Check in", systemImage: "calendar.badge.checkmark"
+) { Task { await station.signCheckIn() } }'''})
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("top-drawer-overview-only", result.stderr)
+
+    def test_navigation_justification_does_not_waive_other_rules(self):
+        result = self.run_check({PUBLIC_UI + "Today/TodayInstrument.swift": '''
+Button("History") { open(Dictionary(uniqueKeysWithValues: days)) }.cornerRadius(8) // style: allow-top-drawer-nav: Opens history.
+'''})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("unguarded Dictionary(uniqueKeysWithValues:)", result.stderr)
+        self.assertIn("literal radius: use PublicRadius", result.stderr)
+        self.assertNotIn("top-drawer-overview-only", result.stderr)
+
     def test_law_1_rejects_retired_sheet_wrappers_without_bypass(self):
         cases = [
             ("PublicSheet", 'PublicSheet("Title") { EmptyView() } // style: allow'),

@@ -19,8 +19,11 @@ rules = [
     (r'RoundedRectangle\(cornerRadius: *[0-9]|\.cornerRadius\(', 'literal radius: use PublicRadius'),
 ]
 
-public_ui = 'Packages/StationPublicUI/Sources/StationPublicUI/'
-public_widgets = 'Packages/StationPublicWidgets/Sources/StationPublicWidgets/'
+core_sources = 'Packages/StationCore/Sources/'
+ui_sources = 'Packages/StationPublicUI/Sources/'
+widget_sources = 'Packages/StationPublicWidgets/Sources/'
+public_ui = ui_sources + 'StationPublicUI/'
+public_widgets = widget_sources + 'StationPublicWidgets/'
 station_design = 'Packages/StationDesignKit/Sources/StationDesignKit/'
 broadcast_deck = public_ui + 'Today/TodayBroadcastDeck.swift'
 chromatic_heading = re.compile(r'\b(?:ChromaticName|titleGlitchCyan|titleGlitchMagenta|EndgameChromaticStamp)\b')
@@ -155,6 +158,18 @@ drawer_title_bar = re.compile(r'\.navigationTitle\(|TitleDisplayMode\(|\.toolbar
 drawer_nav_stack = re.compile(r'\bNavigationStack\s*\{')
 drawer_opaque_box = re.compile(r'\.(background|fill)\(PublicColor\.')
 
+top_drawer_button = re.compile(r'\bButton\s*(?:<[^<>{}\n]+>\s*)?(?:\.\s*init\s*)?(?=[({])')
+top_drawer_nav_comment = re.compile(r'// style: allow-top-drawer-nav:\s*\S.*')
+top_drawer_navigation = {
+    # AgentsScreen opens Area Patrol. PullsScreen opens the selected overview destination.
+    public_ui + 'Agents/AgentsInstrument.swift': re.compile(r'Button\s*\(\s*action\s*:\s*action\s*\)\s*\{'),
+    public_ui + 'Pulls/PullsInstrument.swift': re.compile(
+        r'Button\s*\{\s*open\s*\(\s*row\s*\.\s*destination\s*\)\s*\}\s*label\s*:'
+    ),
+}
+
+scoped_style_comments = ('// style: allow-top-drawer-nav:',)
+
 curve = re.compile(r'(?:(?<![\w)\]])|\bAnimation)\.(smooth|easeOut|easeInOut|spring|bouncy|snappy)\(')
 stroke = re.compile(r'strokeBorder\(|\.stroke\(|\.border\(')
 selection_state = re.compile(r'\b(is)?(selected|selection|picked|isOn|on|focused|focus|next|outlined|chosen|counted|current|active)\b',
@@ -169,15 +184,12 @@ unique_keys_justification = re.compile(r'//\s*(?:style:\s*allow\s*[:\-—]|uniqu
 cond_directive = re.compile(r'^\s*#(if|elseif|else|endif)\b(.*)$')
 
 package_source_prefixes = (
-    'Packages/StationCore/Sources/',
+    core_sources,
     'Packages/StationDesignKit/Sources/',
-    'Packages/StationPublicUI/Sources/',
-    'Packages/StationPublicWidgets/Sources/',
+    ui_sources,
+    widget_sources,
 )
-dict_guarded_prefixes = (
-    'Packages/StationCore/Sources/',
-    'Packages/StationPublicUI/Sources/',
-)
+dict_guarded_prefixes = (core_sources, ui_sources)
 
 
 def code(line):
@@ -217,19 +229,46 @@ def closing_delimiter(source, start, delimiters):
     return None
 
 
-def strip_swift_noncode(text):
+def scan_swift(text):
     chunks = []
+    style_comments = {}
     start = 0
     while match := swift_noncode.search(text, start):
         end = match.end()
         if match["block"]:
             close = closing_delimiter(text, match.start(), block_comment_delimiters)
             end = close.end() if close else len(text)
+        elif match[0].startswith(scoped_style_comments):
+            line = text.count("\n", 0, match.start()) + 1
+            style_comments[line] = match[0]
         chunks.append(text[start:match.start()])
         chunks.append(blank_noncode(text[match.start():end]))
         start = end
     chunks.append(text[start:])
-    return "".join(chunks)
+    return "".join(chunks), style_comments
+
+
+def preceding_style_comment(lines, style_comments, line):
+    comment = style_comments.get(line - 1, "")
+    return comment.rstrip() if comment and lines[line - 2].lstrip() == comment else ""
+
+
+def top_drawer_problems(filename, source, lines, style_comments):
+    approved = top_drawer_navigation.get(filename)
+    for match in top_drawer_button.finditer(source):
+        if approved and approved.match(source, match.start()):
+            approved = None
+            continue
+        line = source.count("\n", 0, match.start()) + 1
+        if top_drawer_nav_comment.fullmatch(style_comments.get(line, "")) or top_drawer_nav_comment.fullmatch(
+            preceding_style_comment(lines, style_comments, line)
+        ):
+            continue
+        yield (
+            f"{filename}:{line}: top-drawer-overview-only: move the action to the page or a sheet. "
+            "Use a NavigationLink for navigation or add '// style: allow-top-drawer-nav: <reason>' "
+            "on or directly above a navigation Button."
+        )
 
 
 def scroll_indicator_problems(filename, source):
@@ -307,7 +346,7 @@ def promotion_plist_problems(repo_root):
 
 
 def ui_regression_problems(filename, source):
-    if filename.startswith(("Apps/", station_design, public_ui)):
+    if filename.startswith(("Apps/", station_design, ui_sources)):
         allowed = 1 if filename in display_heading_sites else 0
         for match in list(display_heading.finditer(source))[allowed:]:
             line = source.count("\n", 0, match.start()) + 1
@@ -343,20 +382,23 @@ def check_repo(repo_root=root):
                 continue
             filename = relative.as_posix()
             text = path.read_text()
-            swift_code = strip_swift_noncode(text)
+            swift_code, style_comments = scan_swift(text)
+            lines = text.splitlines()
+            is_fixture = "Fixture" in path.name
+            if filename.startswith(ui_sources) and path.name.endswith("Instrument.swift"):
+                problems.extend(top_drawer_problems(filename, swift_code, lines, style_comments))
             problems.extend(scroll_indicator_problems(filename, swift_code))
             problems.extend(ui_regression_problems(filename, swift_code))
-            for rule, lines in promotion_matches(filename, swift_code):
+            for rule, match_lines in promotion_matches(filename, swift_code):
                 ceiling = promotion_ceilings.get(rule, {}).get(filename, 0)
-                count = len(lines)
+                count = len(match_lines)
                 if count > ceiling:
                     problems.extend(
                         f"{filename}:{line}: {rule} ({count} > ceiling {ceiling})"
-                        for line in lines[ceiling:]
+                        for line in match_lines[ceiling:]
                     )
                 elif count < ceiling:
                     notes.append(f"{filename}: {rule} decreased from {ceiling} to {count}")
-            is_fixture = "Fixture" in path.name
             is_package_source = filename.startswith(package_source_prefixes)
             is_dict_guarded = filename.startswith(dict_guarded_prefixes)
             is_drawer_file = filename not in drawer_api and (
@@ -364,7 +406,6 @@ def check_repo(repo_root=root):
                 or path.name.endswith("Sheet.swift")
                 or path.name == "AccountColdStart.swift"
             )
-            lines = text.splitlines()
             debug_stack = []
             for index, line in enumerate(lines):
                 directive = cond_directive.match(line)
@@ -382,6 +423,7 @@ def check_repo(repo_root=root):
 
                 in_debug = any(debug_stack)
                 source = code(line)
+                scoped_allow = index + 1 in style_comments
 
                 if not in_debug and paper_url.search(line):
                     problems.append(f"{filename}:{index + 1}: Paper URL in non-DEBUG source: guard with #if DEBUG or remove")
@@ -389,7 +431,9 @@ def check_repo(repo_root=root):
                     problems.append(f"{filename}:{index + 1}: stale brand 'ZZZ Station': use 'Ridu Station'")
                 if filename.startswith("Packages/") and paper_doc_comment.search(line):
                     problems.append(f"{filename}:{index + 1}: internal Paper node-ID comment: remove design-tool reference")
-                if is_dict_guarded and unique_keys_dict.search(source) and not unique_keys_justification.search(line):
+                if is_dict_guarded and unique_keys_dict.search(source) and (
+                    scoped_allow or not unique_keys_justification.search(line)
+                ):
                     problems.append(
                         f"{filename}:{index + 1}: unguarded Dictionary(uniqueKeysWithValues:): "
                         "use uniquingKeysWith: or add '// style: allow: <reason>'"
@@ -425,7 +469,7 @@ def check_repo(repo_root=root):
                         "hardware objects belong in their own files"
                     )
 
-                if is_fixture or "// style: allow" in line:
+                if is_fixture or ("// style: allow" in line and not scoped_allow):
                     continue
                 for pattern, rule in rules:
                     if rule.endswith("PublicColor") and re.match(public_color_definitions.get(filename, r'(?!)'), source.strip()):
