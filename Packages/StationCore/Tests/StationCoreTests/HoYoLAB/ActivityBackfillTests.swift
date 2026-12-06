@@ -122,7 +122,40 @@ struct ActivityBackfillTests {
         activities.mergeBackfill(result, for: asia.uid)
         #expect(activities.state(of: asia.uid, on: day("2026-12-03")) == .active)
         #expect(activities.state(of: asia.uid, on: day("2026-12-04")) == .active)
+        #expect(activities.needsBackfill(for: asia.uid))
         #expect(server.requests.filter { $0.url.lastPathComponent == "month_detail" }.count == 30)
+    }
+
+    @Test(arguments: [true, false])
+    func checkInHistoryCompletesOnlyWhenTheLastAllowedPageIsExhausted(_ hasMore: Bool) async throws {
+        let server = StubServer { request in
+            switch request.url.lastPathComponent {
+            case "month_info":
+                return .json(#"{"retcode":0,"data":{"data_month":"202612"}}"#)
+            case "month_detail":
+                return .json(#"{"retcode":0,"data":null}"#)
+            default:
+                let more = request.query("current_page") != "12" || hasMore
+                return .json("""
+                {"retcode":0,"data":{"has_more":\(more),"list":[{"created_at":"2026-12-02T14:00:00Z"}]}}
+                """)
+            }
+        }
+        let result = try #require(await HoYoLABFixtures.client(server).activityBackfill(for: role))
+        var activities = PlayActivityMatrix()
+        activities.mergeBackfill(result, for: role.uid)
+        #expect(activities.state(of: role.uid, on: day("2026-12-02")) == .active)
+        #expect(activities.needsBackfill(for: role.uid) == hasMore)
+        #expect(server.requests.filter { $0.url.lastPathComponent == "award" }.count == 12)
+    }
+
+    @Test func aVersionOneCompletionRemainsVisibleAndCanBeRetried() throws {
+        var archive = StoreFixtures.archiveWithProfile()
+        archive.activity.mergeBackfill(PlayActivityBackfill(days: [day("2026-12-02"): .full], completedVersion: 1),
+                                       for: role.uid)
+        let restored = try JSONDecoder().decode(PublicArchive.self, from: JSONEncoder().encode(archive))
+        #expect(restored.activity.state(of: role.uid, on: day("2026-12-02")) == .dailiesComplete)
+        #expect(restored.activity.needsBackfill(for: role.uid))
     }
 
     @Test(arguments: [HoYoLABFixtures.retcode(-1), StubReply.json("{}", status: 400)])

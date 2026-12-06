@@ -20,26 +20,49 @@ struct BackupSyncAdapterTests {
         let delivery = try await local.deliver(try file(on: "2026-12-04"))
 
         #expect(delivery == .stored(BackupRecord(destination: .localFolder,
-                                                 fileName: "StationPublic-2026-12-04.stationpublic.json", at: now,
+                                                 fileName: "StationPublic-2026-12-04-144100.stationpublic.json", at: now,
                                                  place: .storeBackups)))
-        #expect(folder.names(in: "Backups") == ["StationPublic-2026-12-02.stationpublic.json",
-                                                "StationPublic-2026-12-03.stationpublic.json",
-                                                "StationPublic-2026-12-04.stationpublic.json"])
+        #expect(folder.names(in: "Backups") == ["StationPublic-2026-12-02-144100.stationpublic.json",
+                                                "StationPublic-2026-12-03-144100.stationpublic.json",
+                                                "StationPublic-2026-12-04-144100.stationpublic.json"])
         #expect(try await local.lastBackup()?.at == now)
-        let restored = try PublicBackupCodec.decode(try #require(folder.bytes("Backups/StationPublic-2026-12-04.stationpublic.json")))
+        let newest = try #require(local.backups().first)
+        let restored = try PublicBackupCodec.decode(Data(contentsOf: newest))
         #expect(restored.archive == StoreFixtures.archiveWithProfile())
         #expect(LocalFolderBackupAdapter(storeFolder: folder.url, keep: 0) == nil)
     }
 
-    @Test func aSecondBackupTheSameDayReplacesThatDaysFile() async throws {
+    @Test func sameDayAndSameSecondBackupsKeepDistinctRestorePoints() async throws {
         let folder = TemporaryFolder()
         let local = try #require(LocalFolderBackupAdapter(storeFolder: folder.url, keep: 3))
-        _ = try await local.deliver(try file(on: "2026-12-04", at: "08:00:00"))
-        _ = try await local.deliver(try file(on: "2026-12-04"))
+        let morning = try file(on: "2026-12-04", at: "08:00:00")
+        let later = try file(on: "2026-12-04")
+        let changed = try PublicBackupCodec.export(PublicArchive(), exportedAt: now, timeZone: eastern)
+        _ = try await local.deliver(morning)
+        _ = try await local.deliver(later)
+        _ = try await local.deliver(changed)
 
-        #expect(folder.names(in: "Backups") == ["StationPublic-2026-12-04.stationpublic.json"])
+        let backups = try local.backups().map { try PublicBackupCodec.decode(Data(contentsOf: $0)) }
+        #expect(backups.map(\.exportedAt) == [now, now, morning.exportedAt])
+        #expect(backups.map(\.archive) == [PublicArchive(), StoreFixtures.archiveWithProfile(), StoreFixtures.archiveWithProfile()])
         #expect(try await local.lastBackup()?.at == now)
         #expect(try await LocalFolderBackupAdapter(storeFolder: TemporaryFolder().url, keep: 3)?.lastBackup() == nil)
+    }
+
+    @Test func retentionUsesTheExportTimeEvenForLegacyNames() async throws {
+        let folder = TemporaryFolder()
+        let local = try #require(LocalFolderBackupAdapter(storeFolder: folder.url, keep: 2))
+        let newest = try file(on: "2026-12-04", at: "23:00:00")
+        let middle = try file(on: "2026-12-04")
+        let oldest = try file(on: "2026-12-04", at: "08:00:00")
+        try StoreFiles.createFolder(local.folder)
+        try StoreFiles.write(newest.data, to: local.folder.appending(path: newest.fileName))
+        _ = try await local.deliver(middle)
+        _ = try await local.deliver(oldest)
+
+        let kept = try local.backups().map { try PublicBackupCodec.decode(Data(contentsOf: $0)).exportedAt }
+        #expect(kept == [newest.exportedAt, middle.exportedAt])
+        #expect(try await local.lastBackup()?.fileName == "StationPublic-2026-12-04.stationpublic.json")
     }
 
     @Test func theDocumentExportHandsOffTheFileAndRemembersWhereItWent() async throws {

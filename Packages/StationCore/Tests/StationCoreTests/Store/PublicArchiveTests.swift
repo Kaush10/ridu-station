@@ -62,6 +62,20 @@ struct PublicArchiveTests {
         #expect(text.contains(#""1000000042" : {"#))
     }
 
+    @Test func schemaOneCanOmitActivityButRejectsAnInvalidActivityPayload() throws {
+        let current = try StoreFiles.encoder().encode(StoreFixtures.archiveWithProfile())
+        var archive = try #require(JSONSerialization.jsonObject(with: current) as? [String: Any])
+        archive.removeValue(forKey: "activity")
+        let data = try JSONSerialization.data(withJSONObject: archive)
+        let restored = try StoreFiles.decoder().decode(PublicArchive.self, from: data)
+        #expect(restored.profiles.selectedUID == uid)
+        #expect(restored.activity == PlayActivityMatrix())
+
+        archive["activity"] = "broken"
+        let damaged = try JSONSerialization.data(withJSONObject: archive)
+        #expect(throws: DecodingError.self) { try StoreFiles.decoder().decode(PublicArchive.self, from: damaged) }
+    }
+
     @Test func mergingIsIdempotentAndKeepsTheNewerToday() throws {
         let phone = try StoreFixtures.fullArchive()
         var backup = PublicArchive()

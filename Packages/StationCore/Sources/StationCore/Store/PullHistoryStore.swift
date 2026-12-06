@@ -61,20 +61,25 @@ public struct PullPlanStore: Hashable, Sendable {
         }
     }
 
-    /// Hands the local guest planner off to `uid` without overwriting existing non-empty UID data.
+    /// Adds guest plans to the UID's planner, keeping the UID's active selection.
     public mutating func absorbGuest(into uid: GameUID) {
         guard let guestPlan = guest else { return }
-        if guestPlan != PullPlanner(), plans[uid] == nil || plans[uid] == PullPlanner() {
-            plans[uid] = guestPlan
-        }
+        plans[uid] = planner(of: uid).merging(guestPlan)
         guest = nil
     }
 
     func merging(_ other: PullPlanStore) -> PullPlanStore {
         var merged = self
-        merged.plans.merge(other.plans) { local, _ in local }
-        merged.guest = guest ?? other.guest
+        merged.plans.merge(other.plans) { $0.merging($1) }
+        if let incoming = other.guest {
+            merged.guest = planner(of: nil).merging(incoming)
+        }
         return merged
+    }
+
+    func containsSavedPlans(from other: PullPlanStore) -> Bool {
+        other.plans.allSatisfy { uid, planner in self.planner(of: uid).containsSavedPlans(from: planner) }
+            && (other.guest.map { planner(of: nil).containsSavedPlans(from: $0) } ?? true)
     }
 }
 

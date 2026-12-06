@@ -301,6 +301,49 @@ struct SignalImportRunTests {
         #expect(run.cursor == PullID(rawValue: 881))
     }
 
+    @Test func repeatingAnIdenticalPageAdvancesToTheNextChannel() async throws {
+        let probe = ImportProbe(cancelOnSleep: 8) { request in
+            request.query("real_gacha_type") == "2" ? SignalFixtures.exclusive1 : SignalFixtures.history(request)
+        }
+        guard case .completed(let summary) = await probe.run() else {
+            Issue.record("Repeating the exclusive page prevented completion: \(probe.seen)")
+            return
+        }
+        #expect(summary.added[.exclusive] == 20)
+        #expect(summary.added[.wEngine] == 3)
+        #expect(summary.added[.stable] == 4)
+    }
+
+    @Test func aCursorCycleKeepsFreshRowsAndResetsForTheNextChannel() {
+        let run = fetching(.exclusive)
+            .applying(.pageArrived(Self.page(20, startingAt: 900)))
+            .applying(.pageArrived(Self.page(20, startingAt: 880)))
+        let fresh = Self.page(19, startingAt: 860)
+        let repeatCursor = Self.page(1, startingAt: 881)
+        let cycle = SignalLogPage(uid: fresh.uid, records: fresh.records + repeatCursor.records,
+                                  receivedAt: fresh.receivedAt)
+
+        let next = run.applying(.pageArrived(cycle))
+        #expect(next.state == .fetching(channel: .wEngine, page: 1, importedCount: 59))
+        #expect(next.cursor == nil)
+        let secondChannel = Self.page(20, startingAt: 919, on: .wEngine)
+        let repeatedID = Self.page(1, startingAt: 881, on: .wEngine)
+        let page = SignalLogPage(uid: secondChannel.uid, records: Array(secondChannel.records.prefix(19)) + repeatedID.records,
+                                 receivedAt: secondChannel.receivedAt)
+        let advanced = next.applying(.pageArrived(page))
+        #expect(advanced.state == .fetching(channel: .wEngine, page: 2, importedCount: 78))
+        #expect(advanced.cursor == PullID(rawValue: 881))
+    }
+
+    @Test func continuouslyChangingCursorsStillEndAtTheChannelPageLimit() {
+        var run = fetching(.exclusive)
+        for page in 0..<500 {
+            run = run.applying(.pageArrived(Self.page(20, startingAt: 10_000 - UInt64(page * 20))))
+        }
+        #expect(run.state == .fetching(channel: .wEngine, page: 1, importedCount: 10_000))
+        #expect(run.cursor == nil)
+    }
+
     @Test func shortPageEndsTheChannel() {
         let run = fetching(.exclusive).applying(.pageArrived(Self.page(7, startingAt: 900)))
         #expect(run.state == .fetching(channel: .wEngine, page: 1, importedCount: 7))

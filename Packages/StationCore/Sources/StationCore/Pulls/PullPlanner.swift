@@ -31,7 +31,7 @@ public struct SavedPullPlan: Hashable, Codable, Sendable, Identifiable {
         var landedPity: Int?
     }
 
-    public let id: UUID
+    public fileprivate(set) var id: UUID
     public var name: String
     public fileprivate(set) var goals: [PullGoal]
     public var horizonOverride: GameDay?
@@ -91,11 +91,21 @@ public struct SavedPullPlan: Hashable, Codable, Sendable, Identifiable {
     }
 
     fileprivate static func legacyGoalID(planID: UUID, index: Int) -> UUID {
-        let name = "PullGoal:\(planID.uuidString):\(index)"
+        stableID("PullGoal:\(planID.uuidString):\(index)")
+    }
+
+    fileprivate static func stableID(_ name: String) -> UUID {
         let digest = Array(SHA256.hash(data: Data(name.utf8)))
         return UUID(uuid: (digest[0], digest[1], digest[2], digest[3], digest[4], digest[5],
                            (digest[6] & 0x0F) | 0x80, digest[7], (digest[8] & 0x3F) | 0x80, digest[9],
                            digest[10], digest[11], digest[12], digest[13], digest[14], digest[15]))
+    }
+
+    fileprivate func hasSameContent(as other: Self) -> Bool {
+        var copy = self
+        copy.id = other.id
+        copy.updatedAt = other.updatedAt
+        return copy == other
     }
 }
 
@@ -175,6 +185,42 @@ public struct PullPlanner: Hashable, Sendable {
         plans.compactMap { plan in plan.archivedAt.map { (date: $0, plan: plan) } }
             .sorted { $0.date > $1.date }
             .map(\.plan)
+    }
+
+    func merging(_ other: Self) -> Self {
+        if self == PullPlanner() { return other }
+
+        var merged = self
+        var indexByID: [UUID: Int] = [:]
+        for (index, plan) in plans.enumerated() { indexByID[plan.id] = index }
+        let incomingIDs = Set(other.plans.map(\.id))
+        for incoming in other.plans {
+            var plan = incoming
+            var collision = 0
+            while let index = indexByID[plan.id], !merged.plans[index].hasSameContent(as: incoming) {
+                repeat {
+                    collision += 1
+                    plan.id = SavedPullPlan.stableID("SavedPullPlan:\(incoming.id.uuidString):\(collision)")
+                } while incomingIDs.contains(plan.id)
+            }
+            if indexByID[plan.id] == nil {
+                indexByID[plan.id] = merged.plans.count
+                merged.plans.append(plan)
+            }
+            if merged.activePlanID == nil, other.activePlanID == incoming.id {
+                merged.activePlanID = plan.id
+            }
+        }
+        return merged
+    }
+
+    func containsSavedPlans(from other: Self) -> Bool {
+        var unmatched = plans
+        for incoming in other.plans {
+            guard let index = unmatched.firstIndex(where: { $0.hasSameContent(as: incoming) }) else { return false }
+            unmatched.remove(at: index)
+        }
+        return true
     }
 
     public var activeGoals: [PullGoal] {

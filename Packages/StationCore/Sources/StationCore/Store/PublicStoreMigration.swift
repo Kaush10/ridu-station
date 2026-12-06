@@ -31,8 +31,14 @@ enum PublicStoreMigration {
             if existing != merged {
                 try publish(StoreFiles.encoder().encode(merged), to: target)
             }
-            guard try readArchive(target) == merged else {
+            guard let persisted = try readArchive(target), persisted == merged else {
                 throw StationPublicStoreError.unreadableMigrationFile(target)
+            }
+            for (_, legacyArchive) in sources {
+                guard persisted.plans.containsSavedPlans(from: legacyArchive.plans),
+                      persisted.merging(legacyArchive) == persisted else {
+                    throw StationPublicStoreError.unreadableMigrationFile(target)
+                }
             }
         }
         try StoreFiles.remove(stagingFile(for: target))

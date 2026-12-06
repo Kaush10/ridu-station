@@ -15,9 +15,12 @@ extension HoYoLABPublicClient {
         var income: [WireLedgerIncome] = []
         var awards: [WireClaimedAward] = []
         var failure: HoYoLABError?
+        var exhausted = true
         for month in months {
             do throws(HoYoLABError) {
-                income += try await ledgerIncome(for: role, month: month)
+                let history = try await ledgerIncome(for: role, month: month)
+                income += history.items
+                exhausted = exhausted && history.exhausted
             } catch {
                 failure = error
                 if error.isGlobalFailure || error == .cancelled { break }
@@ -25,11 +28,13 @@ extension HoYoLABPublicClient {
         }
         if includeCheckInHistory, failure != .cancelled, failure?.isGlobalFailure != true {
             do throws(HoYoLABError) {
-                awards = try await historyPages(pageSize: 10, pageLimit: 12) { (page) async throws(HoYoLABError) in
+                let history = try await historyPages(pageSize: 10, pageLimit: 12) { (page) async throws(HoYoLABError) in
                     let query = Self.checkInQuery + [URLQueryItem(name: "current_page", value: String(page))]
                     let envelope = try await transport.perform(.checkInHistory, query: query)
                     return try envelope.nullablePayload(WireHistoryPage<WireClaimedAward>.self)
                 }
+                awards = history.items
+                exhausted = exhausted && history.exhausted
             } catch {
                 failure = error
             }
@@ -39,11 +44,12 @@ extension HoYoLABPublicClient {
         let first = months.last.flatMap { GameDay(year: $0.year, month: $0.month, day: 1) }
             ?? clock.day(containing: readAt).adding(days: -90)
         let days = Self.activityDays(income: income, awards: awards, clock: clock, first: first, through: readAt)
-        return PlayActivityBackfill(days: days, completedVersion: failure == nil ? PlayActivityBackfill.version : nil)
+        let completedVersion = failure == nil && exhausted ? PlayActivityBackfill.version : nil
+        return PlayActivityBackfill(days: days, completedVersion: completedVersion)
     }
 
     private func ledgerIncome(for role: GameRole, month: PolychromeLedger.MonthID)
-        async throws(HoYoLABError) -> [WireLedgerIncome] {
+        async throws(HoYoLABError) -> (items: [WireLedgerIncome], exhausted: Bool) {
         let pageSize = 20
         let polychromes = "PolychromesData"
         var currencyType = "1"
@@ -78,18 +84,19 @@ extension HoYoLABPublicClient {
 
     private func historyPages<Item>(
         pageSize: Int, pageLimit: Int, load: (Int) async throws(HoYoLABError) -> WireHistoryPage<Item>?
-    ) async throws(HoYoLABError) -> [Item] {
+    ) async throws(HoYoLABError) -> (items: [Item], exhausted: Bool) {
         var items: [Item] = []
         var rowsRead = 0
         for page in 1...pageLimit {
-            guard let wire = try await load(page), let batch = wire.list, !batch.isEmpty else { break }
+            guard let wire = try await load(page) else { return (items, true) }
             guard wire.currentPage == nil || wire.currentPage == page else { throw .decodeError }
+            let batch = wire.list ?? []
             rowsRead += batch.count
             items += batch.compactMap { $0 }
             let hasMore = wire.hasMore ?? wire.total.map { rowsRead < $0 } ?? (batch.count >= pageSize)
-            if !hasMore { break }
+            if !hasMore { return (items, true) }
         }
-        return items
+        return (items, false)
     }
 
     private static func activityDays(
