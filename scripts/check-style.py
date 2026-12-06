@@ -3,6 +3,7 @@
 import plistlib
 import re
 import sys
+from datetime import date, datetime, timezone
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
@@ -168,7 +169,15 @@ top_drawer_navigation = {
     ),
 }
 
-scoped_style_comments = ('// style: allow-top-drawer-nav:',)
+# Feature entry points with their own UI integration. Core scoring and simulation helpers are composed into features.
+core_feature_name = r'\w*Client|DiscGradingEngine|EndgameTeamAllocator|GachaProbabilityEngine'
+core_feature_declaration = re.compile(
+    r'\bpublic\s+(?:(?:final|indirect|nonisolated)\s+)*(?:struct|class|actor|enum)\s+'
+    rf'(?P<name>{core_feature_name})\b'
+)
+core_feature_reference = re.compile(rf'\b(?:{core_feature_name})\b')
+unwired_waiver = re.compile(r'// style: allow-unwired\(GAR-[0-9]+, expires: (?P<expires>[0-9]{4}-[0-9]{2}-[0-9]{2})\)')
+scoped_style_comments = ('// style: allow-top-drawer-nav:', '// style: allow-unwired(')
 
 curve = re.compile(r'(?:(?<![\w)\]])|\bAnimation)\.(smooth|easeOut|easeInOut|spring|bouncy|snappy)\(')
 stroke = re.compile(r'strokeBorder\(|\.stroke\(|\.border\(')
@@ -268,6 +277,27 @@ def top_drawer_problems(filename, source, lines, style_comments):
             f"{filename}:{line}: top-drawer-overview-only: move the action to the page or a sheet. "
             "Use a NavigationLink for navigation or add '// style: allow-top-drawer-nav: <reason>' "
             "on or directly above a navigation Button."
+        )
+
+
+def unwired_client_problems(declarations, references):
+    today = datetime.now(timezone.utc).date()
+    for filename, line, name, comment in declarations:
+        if name in references:
+            continue
+        waiver = unwired_waiver.fullmatch(comment)
+        reason = ""
+        if waiver:
+            try:
+                if date.fromisoformat(waiver["expires"]) > today:
+                    continue
+                reason = f"The waiver expired on {waiver['expires']}. "
+            except ValueError:
+                reason = "The waiver date is invalid. "
+        yield (
+            f"{filename}:{line}: anti-void-unwired-client: {name} has no reference in "
+            f"StationPublicUI or StationPublicWidgets. {reason}Wire it there or add "
+            "'// style: allow-unwired(GAR-XX, expires: YYYY-MM-DD)' directly above the declaration."
         )
 
 
@@ -371,6 +401,8 @@ def ui_regression_problems(filename, source):
 def check_repo(repo_root=root):
     problems = list(promotion_plist_problems(repo_root))
     notes = []
+    core_declarations = []
+    ui_references = set()
     for directory in scan_roots:
         scan_dir = repo_root / directory
         if not scan_dir.exists():
@@ -385,6 +417,13 @@ def check_repo(repo_root=root):
             swift_code, style_comments = scan_swift(text)
             lines = text.splitlines()
             is_fixture = "Fixture" in path.name
+            if filename.startswith(core_sources):
+                for declaration in core_feature_declaration.finditer(swift_code):
+                    line = swift_code.count("\n", 0, declaration.start()) + 1
+                    comment = preceding_style_comment(lines, style_comments, line)
+                    core_declarations.append((filename, line, declaration["name"], comment))
+            elif filename.startswith((ui_sources, widget_sources)) and not (is_fixture or "Fixture" in parts):
+                ui_references.update(core_feature_reference.findall(swift_code))
             if filename.startswith(ui_sources) and path.name.endswith("Instrument.swift"):
                 problems.extend(top_drawer_problems(filename, swift_code, lines, style_comments))
             problems.extend(scroll_indicator_problems(filename, swift_code))
@@ -486,6 +525,7 @@ def check_repo(repo_root=root):
                     problems.append(f"{filename}:{index + 1}: inline animation curve: use PublicMotion")
                 if stroke.search(source) and tied_to_selection(lines, index):
                     problems.append(f"{filename}:{index + 1}: show selection with a fill")
+    problems.extend(unwired_client_problems(core_declarations, ui_references))
     return problems, notes
 
 

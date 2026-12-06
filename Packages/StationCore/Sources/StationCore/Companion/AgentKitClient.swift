@@ -40,6 +40,7 @@ public struct AgentKitCodexEntry: Hashable, Codable, Sendable {
     public internal(set) var savedAt: Date?
 }
 
+// style: allow-unwired(GAR-6, expires: 2027-01-05)
 public struct AgentKitClient: Sendable {
     private let wiki: MediaWikiClient
     private let catalog: PublicCatalog
