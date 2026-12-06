@@ -68,9 +68,37 @@ struct EndgameFormat {
         return "\(day(opens)) – \(sameMonth(opens, last) ? string(last, "d") : day(last))"
     }
 
-    /// The reset a closing marks, on the minute: a cycle that ends at 3:59:59 resets at 4:00 AM.
+    func shelfRange(_ opens: Date, _ closes: Date) -> String {
+        let last = closes.addingTimeInterval(-1)
+        return "\(day(opens))–\(sameMonth(opens, last) ? string(last, "d") : day(last))"
+    }
+
+    func trophyRange(_ opens: Date, _ closes: Date) -> String {
+        let last = closes.addingTimeInterval(-1)
+        return "\(day(opens)) – \(day(last)), \(string(last, "yyyy"))".uppercased()
+    }
+
     func reset(_ closes: Date) -> String {
         time(Date(timeIntervalSinceReferenceDate: (closes.timeIntervalSinceReferenceDate / 60).rounded(.up) * 60))
+    }
+
+    func resetCaption(_ closes: Date) -> String {
+        let rounded = Date(timeIntervalSinceReferenceDate: (closes.timeIntervalSinceReferenceDate / 60).rounded(.up) * 60)
+        return "TO \(string(rounded, "EEE").uppercased()) \(string(rounded, "h:mm"))"
+    }
+
+    static func clockDigits(_ interval: TimeInterval) -> String {
+        let seconds = max(0, Int(interval))
+        if seconds >= 86_400 {
+            let totalHours = seconds / 3600
+            let days = totalHours / 24
+            let hours = totalHours % 24
+            return "\(days)D \(hours)H"
+        }
+        let totalMinutes = max(1, Int((max(0, interval) / 60).rounded(.up)))
+        let hours = totalMinutes / 60
+        let minutes = totalMinutes % 60
+        return String(format: "%02d:%02d", hours, minutes)
     }
 
     func serverLine(_ region: ServerRegion, resetsAt closes: Date?) -> String {

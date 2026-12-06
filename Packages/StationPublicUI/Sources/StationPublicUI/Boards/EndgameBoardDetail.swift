@@ -93,14 +93,30 @@ public enum EndgameCycleDetail: Hashable, Sendable {
 public struct EndgameShareCard: Hashable, Sendable {
     public struct Boss: Hashable, Identifiable, Sendable {
         public let name: String
+        public let shortLabel: String
         public let art: URL?
         public let stars: Int
+        public let score: Int
+        public let weakness: Attribute?
+        public let isHighlight: Bool
 
         public var id: String { name }
+
+        public init(name: String, shortLabel: String? = nil, art: URL?, stars: Int, score: Int = 0,
+                    weakness: Attribute? = nil, isHighlight: Bool = false) {
+            self.name = name
+            self.shortLabel = shortLabel ?? EndgameBossCard.compactBossLabel(name: name, shortName: name)
+            self.art = art
+            self.stars = stars
+            self.score = score
+            self.weakness = weakness
+            self.isHighlight = isHighlight
+        }
     }
 
     public let ref: EndgameCycleRef
     public let nickname: String
+    public let level: Int
     public let uid: GameUID
     public let region: ServerRegion
     public let opens: Date
@@ -111,33 +127,107 @@ public struct EndgameShareCard: Hashable, Sendable {
     public let bosses: [Boss]
     public let hero: URL?
     public let heroName: String?
+    public let cycleChange: Int?
+    public let spotlightBossIndex: Int?
+    public let spotlightDelta: Int?
+    public let spotlightIsNewBest: Bool
+    public let stickerAgentIDs: [AgentID]
+
+    public var spotlightBoss: Boss? {
+        guard let index = spotlightBossIndex, bosses.indices.contains(index) else { return bosses.first }
+        return bosses[index]
+    }
 
     public init?(_ inputs: PublicInputs, ref: EndgameCycleRef) {
         let archive = EndgameArchiveRows(inputs)
+        let lineups = EndgameLineups(inputs)
         guard let role = inputs.account.role, let row = archive.row(ref) else { return nil }
         self.ref = ref
         nickname = role.nickname
+        level = role.level
         uid = role.uid
         region = role.region
         opens = row.opens
         closes = row.closes
         isOpen = row.isOpen
         let moment = min(inputs.now, row.closes.addingTimeInterval(-1))
+        let previousRow = archive.previous(sameModeAs: row)
+        let assaultCycle: AssaultCycle?
+        let shiyuCycle: ShiyuCycle?
         switch ref.mode {
         case .assault:
-            assault = archive.assaultCycle(ref.id)
-            shiyu = archive.shiyuCycles.first { $0.opens <= moment && moment < $0.closes }
+            assaultCycle = archive.assaultCycle(ref.id)
+            shiyuCycle = archive.shiyuCycles.first { $0.opens <= moment && moment < $0.closes }
+            cycleChange = previousRow?.score.flatMap { prev in assaultCycle.map { $0.score - prev } }
         case .shiyu:
-            shiyu = archive.shiyuCycle(ref.id)
-            assault = archive.assaultCycles.first { $0.opens <= moment && moment < $0.closes }
+            shiyuCycle = archive.shiyuCycle(ref.id)
+            assaultCycle = archive.assaultCycles.first { $0.opens <= moment && moment < $0.closes }
+            cycleChange = previousRow?.score.flatMap { prev in row.score.map { $0 - prev } }
         }
-        let runs = assault?.runs ?? []
-        bosses = runs.map { Boss(name: $0.boss, art: $0.bossArt ?? $0.bossIcon, stars: $0.stars) }
+        assault = assaultCycle
+        shiyu = shiyuCycle
+        let runs = assaultCycle?.runs ?? []
+        let bossCards = assaultCycle.map { lineups.bosses(of: $0, archive: archive) } ?? []
+        let afterglowPlan = assaultCycle.map { cycle in
+            EndgameAfterglowPlan.detect(
+                cycle: cycle,
+                bosses: bossCards,
+                last: ref.mode == .assault ? previousRow : nil,
+                archivedAssault: archive.assaultCycles,
+                record: inputs.uid.flatMap { inputs.archive.endgame.assaultAfterglow(for: $0, cycleID: cycle.id) }
+            )
+        }
+        let spotlightName = afterglowPlan?.spotlightBoss?.name
+        let spotlightKey = spotlightName.map(EndgameAfterglowRecord.bossKey)
+        var resolvedBosses: [Boss] = []
+        var highlightIndex: Int?
+        for (index, run) in runs.enumerated() {
+            let key = EndgameAfterglowRecord.bossKey(run.boss)
+            let card = bossCards.first { EndgameAfterglowRecord.bossKey($0.name) == key }
+            let isHighlight = spotlightKey != nil ? key == spotlightKey : false
+            if isHighlight { highlightIndex = index }
+            resolvedBosses.append(Boss(
+                name: run.boss,
+                shortLabel: card?.rackLabel ?? EndgameBossCard.compactBossLabel(name: run.boss, shortName: run.boss),
+                art: run.bossArt ?? run.bossIcon ?? card?.art,
+                stars: run.stars,
+                score: run.score,
+                weakness: card?.weaknesses.first,
+                isHighlight: isHighlight
+            ))
+        }
+        if highlightIndex == nil, !resolvedBosses.isEmpty {
+            highlightIndex = resolvedBosses.indices.max { resolvedBosses[$0].score < resolvedBosses[$1].score }
+            if let idx = highlightIndex {
+                let target = resolvedBosses[idx]
+                resolvedBosses[idx] = Boss(name: target.name, shortLabel: target.shortLabel, art: target.art,
+                                           stars: target.stars, score: target.score, weakness: target.weakness,
+                                           isHighlight: true)
+            }
+        }
+        bosses = resolvedBosses
+        spotlightBossIndex = highlightIndex
+        if let key = spotlightKey, let plan = afterglowPlan {
+            spotlightIsNewBest = plan.newBestKeys.contains(key)
+            if let beatDelta = plan.newBestDeltasByKey[key], beatDelta > 0 {
+                spotlightDelta = beatDelta
+            } else if let bossDelta = bossCards.first(where: { EndgameAfterglowRecord.bossKey($0.name) == key })?.run?.delta?.amount,
+                      bossDelta > 0 {
+                spotlightDelta = bossDelta
+            } else {
+                spotlightDelta = nil
+            }
+            stickerAgentIDs = plan.spotlightAgentIDs
+        } else {
+            spotlightIsNewBest = false
+            spotlightDelta = nil
+            stickerAgentIDs = []
+        }
         let teams: [EndgameTeam] = ref.mode == .assault
             ? runs.sorted { $0.score > $1.score }.compactMap(\.team)
             : (shiyu?.critical?.nodes ?? []).sorted { ($0.score ?? 0) > ($1.score ?? 0) }.map(\.team)
         let lead = teams.flatMap(\.agents).map(\.id).first
         hero = inputs.remoteArt ? lead.flatMap { inputs.catalog.agent($0)?.portrait } : nil
-        heroName = lead.map { EndgameLineups(inputs).name(of: $0) }
+        heroName = lead.map { lineups.name(of: $0) }
     }
 }

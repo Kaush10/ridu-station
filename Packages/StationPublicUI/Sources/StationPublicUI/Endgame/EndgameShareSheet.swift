@@ -3,6 +3,9 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 import UniformTypeIdentifiers
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct EndgameShareSheet: View {
     let ref: EndgameCycleRef?
@@ -10,41 +13,55 @@ struct EndgameShareSheet: View {
     @State private var showsServer = true
     @State private var art: [URL: CGImage] = [:]
     @State private var exporting = false
+    @State private var copied = false
     @State private var saved = 0
     @Environment(PublicStation.self) private var station
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let inputs = station.inputs
         let format = EndgameFormat(region: inputs.region)
         let card = ref.flatMap { EndgameShareCard(inputs, ref: $0) }
-        PublicSheet("Share card", size: .full) {
+        let stickerURL = card.flatMap {
+            inputs.remoteArt ? inputs.companion.stickerURL(for: $0.stickerAgentIDs, slot: .trophyCorner) : nil
+        }
+        ZStack(alignment: .bottom) {
+            RadialGradient(
+                stops: [
+                    .init(color: EndgameStyle.trophyBackdropCenter, location: 0),
+                    .init(color: PublicColor.ground, location: 0.70),
+                ],
+                center: UnitPoint(x: 0.5, y: 0.30),
+                startRadius: 0,
+                endRadius: 420
+            )
+            .ignoresSafeArea()
+
             if let card {
                 let previewArt = art.mapValues { Image(decorative: $0, scale: displayScale) }
-                let face = EndgameShareCardView(card: card, format: format, showsUID: showsUID, showsServer: showsServer,
-                                                art: previewArt)
-                let item = shareItem(card: card, region: inputs.region)
-                face
-                    .navigationSubtitle("\(card.isOpen ? "This cycle" : "Kept cycle") · \(format.range(card.opens, card.closes))")
-                    .task(id: card.artURLs) { await load(card) }
+                let stickerImage = stickerURL.flatMap { previewArt[$0] }
+                let item = shareItem(card: card, region: inputs.region, stickerURL: stickerURL)
+                let allArtURLs = card.artURLs + (stickerURL.map { [$0] } ?? [])
+
                 VStack(spacing: 0) {
-                    Toggle(isOn: $showsUID) { Text("Show UID").publicText(EndgameStyle.toggle) }
-                        .padding(.vertical, 10)
-                    EndgameHairline()
-                    Toggle(isOn: $showsServer) { Text("Show server").publicText(EndgameStyle.toggle) }
-                        .padding(.vertical, 10)
-                }
-                .tint(PublicColor.up)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 2)
-                .publicSurface(.slab())
-                HStack(spacing: 10) {
-                    Button("Save image") { exporting = true }
-                        .buttonStyle(.publicKey(.metal, fillsWidth: true))
-                    ShareLink(item: item, preview: SharePreview("Endgame · \(format.range(card.opens, card.closes))")) {
-                        Text("Share")
-                    }
-                    .buttonStyle(.publicKey(.lit, fillsWidth: true))
+                    EndgameShareCardView(
+                        card: card,
+                        format: format,
+                        showsUID: showsUID,
+                        showsServer: showsServer,
+                        art: previewArt,
+                        stickerURL: stickerURL,
+                        stickerImage: stickerImage
+                    )
+                    .shadow(color: PublicColor.black.opacity(0.95), radius: 28, y: 18)
+                    .shadow(color: EndgameStyle.electricHeroCore.opacity(0.20), radius: 20)
+                    .padding(.top, 16)
+                    .task(id: allArtURLs) { await load(card, stickerURL: stickerURL) }
+
+                    Spacer(minLength: 16)
+
+                    actionDrawer(card: card, format: format, previewArt: previewArt, item: item)
                 }
                 .fileExporter(isPresented: $exporting, item: item, contentTypes: [.png],
                               defaultFilename: filename(card)) { result in
@@ -52,37 +69,170 @@ struct EndgameShareSheet: View {
                 }
                 .sensoryFeedback(PublicHaptics.success, trigger: saved)
             } else {
-                Text("This cycle isn't on this phone.").publicText(EndgameStyle.detail)
+                PublicSheet("Share card", size: .full) {
+                    Text("This cycle isn't on this phone.").publicText(EndgameStyle.detail)
+                }
             }
+        }
+        .preferredColorScheme(.dark)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.hidden)
+    }
+
+    private func actionDrawer(card: EndgameShareCard, format: EndgameFormat,
+                              previewArt: [URL: Image], item: RenderedSharePNG) -> some View {
+        let palette = EndgameStagePalette.forAttribute(card.spotlightBoss?.weakness, hero: true)
+        return VStack(spacing: 14) {
+            HStack(spacing: 12) {
+                ZStack(alignment: .bottomLeading) {
+                    EndgameBossStage(url: card.spotlightBoss?.art, name: card.spotlightBoss?.shortLabel ?? "Assault",
+                                     weakness: card.spotlightBoss?.weakness,
+                                     mode: .thumbnail(radius: 6),
+                                     image: card.spotlightBoss?.art.flatMap { previewArt[$0] })
+                        .frame(width: 40, height: 28)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                    palette.slabMid
+                        .frame(height: 24)
+                    Text(card.miniMark)
+                        .publicText(PublicTextStyle(11, .black, italic: true, color: PublicColor.white, maxScale: 1))
+                        .padding(EdgeInsets(top: 0, leading: 4, bottom: 5, trailing: 4))
+                }
+                .frame(width: 40, height: 50)
+                .clipShape(.rect(cornerRadius: 6))
+                .shadow(color: PublicColor.white.opacity(0.10), radius: 0.5)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(card.shareHeadline).publicText(EndgameStyle.trophySheetTitle)
+                    Text("PNG Image · \(EndgameShareCardView.exportWidth) × \(EndgameShareCardView.exportHeight)")
+                        .publicText(EndgameStyle.trophySheetSub)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .fixedPublicFont(.symbol(11, .bold))
+                        .foregroundStyle(EndgameStyle.trophyCloseIcon)
+                        .frame(width: 30, height: 30)
+                        .background(EndgameStyle.trophyCloseButton, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+            }
+
+            EndgameStyle.trophyDivider.frame(height: 1)
+
+            VStack(spacing: 0) {
+                ShareLink(item: item, preview: SharePreview(card.shareHeadline)) {
+                    drawerActionRow(title: "Share", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(.plain)
+
+                EndgameStyle.trophyDivider.frame(height: 1).padding(.leading, 16)
+
+                Button { copyPNG(item) } label: {
+                    drawerActionRow(title: copied ? "Copied" : "Copy",
+                                    systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                .buttonStyle(.plain)
+
+                EndgameStyle.trophyDivider.frame(height: 1).padding(.leading, 16)
+
+                Button { exporting = true } label: {
+                    drawerActionRow(title: "Save to Files", systemImage: "folder")
+                }
+                .buttonStyle(.plain)
+            }
+            .background(EndgameStyle.trophyActionGroup, in: .rect(cornerRadius: EndgameStyle.trophyActionRadius))
+
+            HStack(spacing: 16) {
+                Toggle(isOn: $showsServer) {
+                    Text("Server").publicText(EndgameStyle.detail, color: PublicColor.text)
+                }
+                .tint(PublicColor.up)
+                Toggle(isOn: $showsUID) {
+                    Text("UID").publicText(EndgameStyle.detail, color: PublicColor.text)
+                }
+                .tint(PublicColor.up)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(EndgameStyle.trophyActionGroup, in: .rect(cornerRadius: EndgameStyle.trophyActionRadius))
+        }
+        .padding(EdgeInsets(top: 14, leading: 16, bottom: 20, trailing: 16))
+        .background {
+            UnevenRoundedRectangle(
+                topLeadingRadius: EndgameStyle.trophyDrawerRadius,
+                bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0,
+                topTrailingRadius: EndgameStyle.trophyDrawerRadius
+            )
+            .fill(EndgameStyle.trophyDrawerGround)
+            .ignoresSafeArea(edges: .bottom)
         }
     }
 
-    private func shareItem(card: EndgameShareCard, region: ServerRegion) -> RenderedSharePNG {
+    private func drawerActionRow(title: String, systemImage: String) -> some View {
+        HStack {
+            Text(title).publicText(EndgameStyle.trophyActionRow)
+            Spacer(minLength: 8)
+            Image(systemName: systemImage)
+                .fixedPublicFont(.symbol(17, .regular))
+                .foregroundStyle(PublicColor.white)
+        }
+        .frame(height: 46)
+        .padding(.horizontal, 16)
+        .contentShape(.rect)
+    }
+
+    private func copyPNG(_ item: RenderedSharePNG) {
+        Task {
+            guard let cgImage = await item.render() else { return }
+            let data = await Task.detached(priority: .userInitiated) {
+                PublicImageCache.pngData(from: cgImage)
+            }.value
+            guard let data else { return }
+            #if canImport(UIKit)
+            UIPasteboard.general.setData(data, forPasteboardType: UTType.png.identifier)
+            #endif
+            saved += 1
+            copied = true
+            try? await Task.sleep(for: .seconds(1.8))
+            copied = false
+        }
+    }
+
+    private func shareItem(card: EndgameShareCard, region: ServerRegion, stickerURL: URL?) -> RenderedSharePNG {
         let showUID = showsUID
         let showServer = showsServer
-        let scale = max(displayScale, 1)
-        let heroPixels = Self.heroMaxPixels(scale: scale)
-        let bossPixels = Self.bossMaxPixels(scale: scale)
+        let exportScale = EndgameShareCardView.exportScale
+        let bossPixels = Self.bossMaxPixels(scale: exportScale)
+        let stickerPixels = Self.stickerMaxPixels(scale: exportScale)
         let existingArt = art
         return RenderedSharePNG {
             var resolved = existingArt
-            if let heroURL = card.hero, resolved[heroURL] == nil,
-               let cgImage = await PublicImageCache.shared.image(for: heroURL, maxPixelSize: heroPixels) {
-                resolved[heroURL] = cgImage
-            }
             for url in card.bosses.compactMap(\.art) where resolved[url] == nil {
                 if let cgImage = await PublicImageCache.shared.image(for: url, maxPixelSize: bossPixels) {
                     resolved[url] = cgImage
                 }
             }
+            if let stickerURL, resolved[stickerURL] == nil,
+               let cgImage = await PublicImageCache.shared.image(for: stickerURL, maxPixelSize: stickerPixels) {
+                resolved[stickerURL] = cgImage
+            }
             let finalArt = resolved
             return await MainActor.run {
-                let images = finalArt.mapValues { Image(decorative: $0, scale: scale) }
-                let face = EndgameShareCardView(card: card, format: EndgameFormat(region: region),
-                                                showsUID: showUID, showsServer: showServer, art: images)
-                let renderer = ImageRenderer(content: face.frame(width: EndgameShareCardView.width)
-                    .environment(\.colorScheme, .dark))
-                renderer.scale = scale
+                let images = finalArt.mapValues { Image(decorative: $0, scale: exportScale) }
+                let face = EndgameShareCardView(
+                    card: card,
+                    format: EndgameFormat(region: region),
+                    showsUID: showUID,
+                    showsServer: showServer,
+                    art: images,
+                    stickerURL: stickerURL,
+                    stickerImage: stickerURL.flatMap { images[$0] }
+                )
+                let renderer = ImageRenderer(content: face.environment(\.colorScheme, .dark))
+                renderer.scale = exportScale
                 return renderer.cgImage
             }
         }
@@ -93,13 +243,8 @@ struct EndgameShareSheet: View {
         return "endgame-\(card.ref.mode.rawValue)-\(day)"
     }
 
-    private func load(_ card: EndgameShareCard) async {
+    private func load(_ card: EndgameShareCard, stickerURL: URL?) async {
         let scale = max(displayScale, 1)
-        if let heroURL = card.hero, art[heroURL] == nil,
-           let cgImage = await PublicImageCache.shared.image(for: heroURL, maxPixelSize: Self.heroMaxPixels(scale: scale)),
-           !Task.isCancelled {
-            art[heroURL] = cgImage
-        }
         let bossPixels = Self.bossMaxPixels(scale: scale)
         for url in card.bosses.compactMap(\.art) where art[url] == nil {
             guard !Task.isCancelled else { return }
@@ -107,130 +252,217 @@ struct EndgameShareSheet: View {
                 art[url] = cgImage
             }
         }
-    }
-
-    private static func heroMaxPixels(scale: CGFloat) -> Int {
-        PublicImageCache.bucketedPixelSize(CGSize(width: 230, height: 300), scale: scale)
+        if let stickerURL, art[stickerURL] == nil {
+            let pixels = Self.stickerMaxPixels(scale: scale)
+            if let cgImage = await PublicImageCache.shared.image(for: stickerURL, maxPixelSize: pixels), !Task.isCancelled {
+                art[stickerURL] = cgImage
+            }
+        }
     }
 
     private static func bossMaxPixels(scale: CGFloat) -> Int {
-        PublicImageCache.bucketedPixelSize(CGSize(width: 120, height: 64), scale: scale)
+        PublicImageCache.bucketedPixelSize(CGSize(width: EndgameShareCardView.width, height: 230), scale: scale)
+    }
+
+    private static func stickerMaxPixels(scale: CGFloat) -> Int {
+        PublicImageCache.bucketedPixelSize(CGSize(width: 60, height: 60), scale: scale)
     }
 }
 
 extension EndgameShareCard {
     var artURLs: [URL] { ([hero] + bosses.map(\.art)).compactMap(\.self) }
+
+    var miniMark: String {
+        if let assault, ref.mode == .assault {
+            return "\(assault.stars)/\(AssaultCycle.maxStars)"
+        }
+        if let rating = shiyu?.outcome.rating {
+            return rating.rawValue
+        }
+        return "\(shiyu?.outcome.frontier ?? 0)/\(ShiyuCycle.frontierCount)"
+    }
+
+    var shareHeadline: String {
+        if let assault, ref.mode == .assault {
+            return "Deadly Assault · \(assault.stars) of \(AssaultCycle.maxStars)"
+        }
+        if let rating = shiyu?.outcome.rating {
+            return "Shiyu Defense · Rating \(rating.rawValue)"
+        }
+        return ref.mode.title
+    }
 }
 
 struct EndgameShareCardView: View {
-    static let width: CGFloat = 370
+    static let width: CGFloat = 316
+    static let height: CGFloat = 395
+    static let exportWidth = 1080
+    static let exportHeight = 1350
+    static let exportScale: CGFloat = CGFloat(exportWidth) / width
 
     let card: EndgameShareCard
     let format: EndgameFormat
     let showsUID: Bool
     let showsServer: Bool
     let art: [URL: Image]
+    var stickerURL: URL?
+    var stickerImage: Image?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            BrushWordmark(.endgame).frame(height: 26).padding(.top, 2)
-            Spacer(minLength: 150)
-            ChromaticName(card.nickname)
-            if let line { Text(line).publicText(EndgameStyle.detail).padding(.top, 2) }
-            HStack(spacing: 8) {
-                EndgameShareWell(title: EndgameMode.assault.title) {
-                    if let assault = card.assault {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            EndgameStarShape().fill(PublicColor.text).frame(width: 16, height: 16)
-                            PublicFigure("\(assault.stars)", unit: " of \(AssaultCycle.maxStars)", style: EndgameStyle.figure,
-                                         unitStyle: EndgameStyle.unit)
-                        }
+        let spotlight = card.spotlightBoss
+        let palette = EndgameStagePalette.forAttribute(spotlight?.weakness, hero: true)
+        let showsSticker = stickerImage != nil || stickerURL != nil
+        ZStack(alignment: .top) {
+            ZStack(alignment: .top) {
+                EndgameBossStage(
+                    url: spotlight?.art,
+                    name: spotlight?.shortLabel ?? card.heroName ?? "Endgame",
+                    weakness: spotlight?.weakness,
+                    mode: .trophyHero,
+                    image: spotlight?.art.flatMap { art[$0] } ?? card.hero.flatMap { art[$0] }
+                )
+                .frame(width: Self.width, height: 230)
+
+                HStack(alignment: .top) {
+                    BrushWordmark(.endgame)
+                        .frame(height: 22)
+                    Spacer(minLength: 8)
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text(card.ref.mode == .assault ? "DEADLY ASSAULT" : "SHIYU DEFENSE")
+                            .publicText(EndgameStyle.trophyKicker)
+                        Text(format.trophyRange(card.opens, card.closes))
+                            .publicText(EndgameStyle.trophyDate)
                     }
-                } score: {
-                    card.assault.map { EndgameFormat.number($0.score) }
                 }
-                EndgameShareWell(title: EndgameMode.shiyu.title) {
-                    if let shiyu = card.shiyu {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            EndgameRatingGlyph(rating: shiyu.outcome.rating, style: EndgameStyle.shareGlyph)
-                            Text("\(shiyu.outcome.frontier) of \(ShiyuCycle.frontierCount)").publicText(EndgameStyle.unit)
-                        }
+                .padding(EdgeInsets(top: 14, leading: 16, bottom: 0, trailing: 16))
+
+                if let spotlight, let delta = card.spotlightDelta, delta > 0 {
+                    VStack(alignment: .trailing, spacing: 1) {
+                        EndgameChromaticStamp(text: EndgameFormat.signed(delta), size: 22, split: 2, tracking: 0.01)
+                            .shadow(color: PublicColor.black.opacity(0.8), radius: 3, y: 2)
+                        Text(card.spotlightIsNewBest
+                             ? "\(spotlight.shortLabel.uppercased()) · NEW BEST"
+                             : "\(spotlight.shortLabel.uppercased()) · \(spotlight.stars) STARS")
+                            .publicText(EndgameStyle.trophyCalloutSub)
+                            .shadow(color: PublicColor.black.opacity(0.8), radius: 2, y: 1)
                     }
-                } score: {
-                    card.shiyu.flatMap { shiyu in
-                        if case .cleared(_, _, let score) = shiyu.outcome { score.map(EndgameFormat.number) } else { nil }
-                    }
+                    .rotationEffect(.degrees(-4), anchor: .topLeading)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(EdgeInsets(top: 152, leading: 16, bottom: 0, trailing: 16))
                 }
             }
-            .padding(.top, 14)
-            if !card.bosses.isEmpty {
-                HStack(spacing: 8) {
-                    ForEach(card.bosses) { boss in
-                        VStack(spacing: 6) {
-                            EndgameArt(url: boss.art, name: boss.name, radius: 12, depth: .tile, initials: EndgameStyle.faceInitials,
-                                       image: boss.art.flatMap { art[$0] })
-                                .frame(height: 64)
-                            EndgameStars(lit: boss.stars, size: 11, spacing: 3)
+            .frame(width: Self.width, height: 230)
+            .clipped()
+
+            ZStack(alignment: .bottomTrailing) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .center) {
+                        EndgameChromaticStamp(text: card.miniMark, size: 58, split: 3, tracking: -0.01)
+                        Spacer(minLength: 8)
+                        VStack(alignment: .trailing, spacing: 1) {
+                            if let score = primaryScore {
+                                PublicFigure(EndgameFormat.number(score), style: EndgameStyle.trophyScore)
+                            }
+                            if let change = card.cycleChange {
+                                let deltaColor = change < 0 ? PublicColor.down : PublicColor.up
+                                Text("\(Text(EndgameFormat.signed(change)).foregroundStyle(deltaColor).fontWeight(.bold)) vs last cycle")
+                                    .publicText(EndgameStyle.trophyDeltaSub)
+                            }
                         }
-                        .frame(maxWidth: .infinity)
                     }
+
+                    if !card.bosses.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(Array(card.bosses.prefix(3))) { boss in
+                                bossPill(boss)
+                            }
+                        }
+                    }
+
+                    HStack(alignment: .center) {
+                        Text(footerLead)
+                            .publicText(EndgameStyle.trophyFooterLead)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Spacer(minLength: 6)
+                        if card.level > 0 {
+                            Text("INTER-KNOT LV \(card.level)")
+                                .publicText(EndgameStyle.trophyFooterTrail)
+                                .lineLimit(1)
+                        }
+                    }
+                    .padding(.trailing, showsSticker ? 62 : 0)
                 }
-                .padding(.top, 12)
+                .padding(EdgeInsets(top: 12, leading: 14, bottom: 14, trailing: 14))
+                .frame(width: Self.width, height: Self.height - 206, alignment: .top)
+                .background {
+                    LinearGradient(colors: [palette.slabTop, palette.slabMid, palette.slabBottom],
+                                   startPoint: .top, endPoint: .bottom)
+                        .shadow(color: palette.deep.opacity(0.60), radius: 12, y: -6)
+                }
+                .overlay(alignment: .top) {
+                    LinearGradient(stops: EndgameStyle.chromaDividerStops, startPoint: .leading, endPoint: .trailing)
+                        .frame(height: 2)
+                }
+
+                if showsSticker {
+                    EndgameRiduSticker(url: stickerURL, image: stickerImage, size: 60, shadowY: 6, shadowRadius: 5)
+                        .padding(EdgeInsets(top: 0, leading: 0, bottom: 2, trailing: 8))
+                }
             }
+            .offset(y: 206)
         }
-        .padding(20)
-        .frame(width: Self.width, alignment: .leading)
-        .background(alignment: .topTrailing) { hero }
-        .background {
-            LinearGradient(stops: EndgameStyle.shareStops, startPoint: .top, endPoint: .bottom)
+        .frame(width: Self.width, height: Self.height, alignment: .top)
+        .clipShape(.rect(cornerRadius: EndgameStyle.shareRadius))
+        .overlay {
+            RoundedRectangle(cornerRadius: EndgameStyle.trophyInnerRadius)
+                .strokeBorder(EndgameStyle.stageBorder, lineWidth: 1)
+                .padding(5)
         }
-        .clipShape(.rect(cornerRadius: 28))
-        .overlay { RoundedRectangle(cornerRadius: EndgameStyle.shareRadius).strokeBorder(Color(rgba: 0xFFFFFF14), lineWidth: 1) }
         .accessibilityElement(children: .combine)
     }
 
-    private var line: String? {
-        var parts: [String] = []
-        if showsUID { parts.append("UID \(card.uid.rawValue)") }
-        if showsServer { parts.append("\(EventsFormat.regionName(card.region)) server") }
-        parts.append(format.range(card.opens, card.closes))
-        return parts.joined(separator: " · ")
-    }
+    private func bossPill(_ boss: EndgameShareCard.Boss) -> some View {
+        HStack(spacing: 6) {
+            EndgameBossStage(
+                url: boss.art,
+                name: boss.shortLabel,
+                weakness: boss.weakness,
+                mode: .thumbnail(radius: EndgameStyle.trophyMiniThumbRadius),
+                image: boss.art.flatMap { art[$0] }
+            )
+            .frame(width: 28, height: 28)
+            .clipShape(.rect(cornerRadius: EndgameStyle.trophyMiniThumbRadius))
 
-    private var hero: some View {
-        EndgameArt(url: card.hero, name: card.heroName ?? "", tint: PublicColor.muted, focus: .top, radius: 0, depth: .hero,
-                   initials: EndgameStyle.bossInitials, image: card.hero.flatMap { art[$0] })
-            .frame(width: 230, height: 300)
-            .mask {
-                LinearGradient(stops: [.init(color: .black, location: 0.55), .init(color: .clear, location: 1)],
-                               startPoint: .top, endPoint: .bottom)
+            VStack(alignment: .leading, spacing: 2) {
+                EndgameStars(lit: boss.stars, size: 8, spacing: 2)
+                Text(EndgameFormat.number(boss.score))
+                    .publicText(EndgameStyle.trophyPillScore,
+                                color: boss.isHighlight ? PublicColor.white : PublicColor.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
-            .mask {
-                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.4)],
-                               startPoint: .leading, endPoint: .trailing)
-            }
-    }
-}
-
-private struct EndgameShareWell<Mark: View>: View {
-    let title: String
-    let mark: Mark
-    let score: String?
-
-    init(title: String, @ViewBuilder mark: () -> Mark, score: () -> String?) {
-        self.title = title
-        self.mark = mark()
-        self.score = score()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).publicText(EndgameStyle.muted)
-            mark
-            if let score { PublicFigure(score, style: EndgameStyle.sideFigure) }
         }
-        .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
-        .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
-        .publicSurface(.well(radius: 18))
+        .padding(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 6))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(boss.isHighlight ? EndgameStyle.trophyPillHighlight : EndgameStyle.trophyPillGround,
+                    in: .rect(cornerRadius: EndgameStyle.trophyPillRadius))
+    }
+
+    private var primaryScore: Int? {
+        if card.ref.mode == .assault { return card.assault?.score }
+        if case .cleared(_, _, let score) = card.shiyu?.outcome { return score }
+        return card.assault?.score
+    }
+
+    private var footerLead: String {
+        var parts = [card.nickname.uppercased()]
+        if showsServer {
+            parts.append(EventsFormat.regionName(card.region).uppercased())
+        }
+        if showsUID {
+            parts.append("UID \(card.uid.rawValue)")
+        }
+        return parts.joined(separator: " · ")
     }
 }

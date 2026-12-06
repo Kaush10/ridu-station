@@ -2,7 +2,48 @@
 import Foundation
 import StationCore
 
+extension PublicFixtureScene {
+    var endgameAfterglowLink: PublicLink {
+        switch self {
+        case .endgameAfterglowSealed:
+            PublicLink(root: .endgame)
+        case .endgameAfterglowStage2:
+            PublicLink(root: .endgame, extras: ["afterglow": EndgameAfterglowDebugStage.stage2.rawValue])
+        case .endgameAfterglowStage3:
+            PublicLink(root: .endgame, extras: ["afterglow": EndgameAfterglowDebugStage.stage3.rawValue])
+        case .endgameTrophyShare:
+            PublicLink(root: .endgame, sheet: .share(EndgameCycleRef(.assault, 1023)))
+        default:
+            PublicLink(root: .endgame)
+        }
+    }
+
+    func endgameAfterglowSetup(_ setup: inout PublicFixture.Setup) {
+        setup.endgame = .init()
+        setup.endgameHistory = .season
+        switch self {
+        case .endgameAfterglowSealed:
+            setup.endgameAfterglow = .sealed
+        case .endgameAfterglowStage2:
+            setup.endgameAfterglow = .stage2
+        case .endgameAfterglowStage3:
+            setup.endgameAfterglow = .stage3
+        case .endgameTrophyShare:
+            setup.endgameAfterglow = .trophyShare
+        default:
+            break
+        }
+    }
+}
+
 extension PublicFixture {
+    enum EndgameAfterglowFixture: Sendable {
+        case sealed
+        case stage2
+        case stage3
+        case trophyShare
+    }
+
     enum EndgameHistory {
         case none
         case season
@@ -147,6 +188,98 @@ extension PublicFixture {
                 .init(opens: day(11, 27), closes: day(12, 11).addingTimeInterval(-1)),
                 .init(opens: day(12, 11), closes: day(12, 25).addingTimeInterval(-1)),
             ])
+    }
+
+    static func seedEndgameAfterglow(_ mode: EndgameAfterglowFixture?, into archive: inout PublicArchive) {
+        guard let mode else { return }
+        let baseline = AssaultCycle(
+            id: 1023,
+            opens: at(day: 21, hour: 4, minute: 0, month: 11),
+            closes: at(day: 5, hour: 4, minute: 0),
+            stars: 6,
+            score: 14_920,
+            runs: [
+                run("Corrupted Overlord Pompey", 3, 7_240, pompeyTeam, paperboo),
+                run("Dead End Butcher", 2, 4_860, butcherTeam, penguinboo),
+                run("Typhon Destroyer", 1, 2_820, typhonTeam, 53002),
+            ],
+            topRankBasisPoints: 1_840
+        )
+        let firstRead = at(day: 29, hour: 20, minute: 30, month: 11)
+        archive.endgame.recordAssaultRead([baseline], for: role.uid, readAt: firstRead)
+        if mode == .trophyShare {
+            let upgraded = AssaultCycle(
+                id: 1023,
+                opens: baseline.opens,
+                closes: baseline.closes,
+                stars: 9,
+                score: 21_605,
+                runs: [
+                    run("Corrupted Overlord Pompey", 3, 7_240, pompeyTeam, paperboo),
+                    run("Dead End Butcher", 3, 6_140, butcherTeam, penguinboo),
+                    run("Typhon Destroyer", 3, 8_225, typhonTeam, 53002),
+                ],
+                topRankBasisPoints: 420
+            )
+            archive.endgame.recordAssaultRead([upgraded], for: role.uid, readAt: at(day: 4, hour: 9, minute: 30))
+            archive.endgame.acknowledgeAssaultBeat(boss: "Typhon Destroyer", stars: 3, score: 8_225,
+                                                   isNewBest: true, deltaScore: 5_405, cycleID: 1023, for: role.uid)
+            archive.endgame.acknowledgeAssaultBeat(boss: "Dead End Butcher", stars: 3, score: 6_140,
+                                                   isNewBest: false, deltaScore: 1_280, cycleID: 1023, for: role.uid)
+            archive.endgame.acknowledgeAssaultCycleComplete(cycleID: 1023, for: role.uid)
+        }
+    }
+
+    nonisolated static func assaultAfterglowData() -> Data? {
+        guard let data = FixtureFiles.data("endgame-assault.json"),
+              var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var payload = root["data"] as? [String: Any],
+              var list = payload["list"] as? [[String: Any]],
+              list.count >= 3
+        else { return nil }
+        list[1]["score"] = 6_140
+        list[1]["star"] = 3
+        list[2]["score"] = 8_225
+        list[2]["star"] = 3
+        payload["list"] = list
+        payload["total_score"] = 21_605
+        payload["total_star"] = 9
+        payload["rank_percent"] = 420
+        root["data"] = payload
+        return try? JSONSerialization.data(withJSONObject: root, options: [.withoutEscapingSlashes])
+    }
+
+    nonisolated static let officialBossArtURLs: [String: String] = [
+        "pompey": "https://static.wikia.nocookie.net/zenless-zone-zero/images/8/84/Enemy_Corrupted_Overlord_-_Pompey.png/revision/latest",
+        "butcher": "https://static.wikia.nocookie.net/zenless-zone-zero/images/3/35/Enemy_Notorious_-_Dead_End_Butcher.png/revision/latest",
+        "typhon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/c/c3/Enemy_Autonomous_Assault_Unit_-_Typhon_Destroyer.png/revision/latest",
+    ]
+
+    nonisolated static func resolvingRemoteEndgameArt(_ data: Data) -> Data {
+        guard var text = String(data: data, encoding: .utf8),
+              text.contains("art.stationpublic.invalid")
+        else { return data }
+        text = text.replacingOccurrences(of: "https:\\/\\/art.stationpublic.invalid\\/", with: "https://art.stationpublic.invalid/")
+        text = text.replacingOccurrences(of: "\\/", with: "/")
+        for (slug, realURL) in officialBossArtURLs {
+            text = text.replacingOccurrences(of: "https://art.stationpublic.invalid/boss/\(slug).png", with: realURL)
+            text = text.replacingOccurrences(of: "https://art.stationpublic.invalid/boss/\(slug)-icon.png", with: realURL)
+        }
+        let catalog = PublicCatalog.bundled
+        for agent in catalog.agents {
+            text = text.replacingOccurrences(
+                of: "https://art.stationpublic.invalid/role/\(agent.id.rawValue).png",
+                with: agent.circleIcon.absoluteString
+            )
+        }
+        for bangboo in catalog.bangboos {
+            guard let id = bangboo.id, let portrait = bangboo.portrait?.absoluteString else { continue }
+            text = text.replacingOccurrences(
+                of: "https://art.stationpublic.invalid/bangboo/\(id).png",
+                with: portrait
+            )
+        }
+        return Data(text.utf8)
     }
 }
 #endif
