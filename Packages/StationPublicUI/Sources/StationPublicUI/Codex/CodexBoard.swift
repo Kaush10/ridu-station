@@ -84,19 +84,54 @@ public struct CodexBoard: Hashable, Sendable {
     public let currentCycleBuffCount: Int
     public let isOffline: Bool
 
-    public init(_ inputs: PublicInputs) {
-        let catalog = inputs.catalog
-        let companion = inputs.companion
-        let roster = inputs.roster ?? AgentRoster()
-        let art = inputs.remoteArt
-        let assaultCycles = inputs.uid.map { inputs.archive.endgame.assaultCycles(of: $0).map(\.cycle) } ?? []
+    struct Input: Equatable {
+        let catalog: PublicCatalog
+        let roster: AgentRoster
+        let currentBrief: DeadlyAssaultCycleBrief?
+        let recentBriefs: [DeadlyAssaultCycleBrief]
+        let bossIntel: [String: BossIntel]
+        let engineIntel: [Int: WEngineCodexEntry]
+        let discIntel: [Int: DriveDiscCodexEntry]
+        let assaultCycles: [AssaultCycle]
+        let remoteArt: Bool
+        let isOffline: Bool
 
-        self.isOffline = inputs.isOffline || companion.isOffline
-        self.currentCycleBuffCount = companion.currentAssaultBrief?.selectableBuffs.count ?? 0
-        self.bosses = Self.buildBosses(catalog: catalog, companion: companion, assaultCycles: assaultCycles, remoteArt: art)
-        self.wEngines = Self.buildWEngines(catalog: catalog, companion: companion, roster: roster, remoteArt: art)
-        self.driveDiscs = Self.buildDriveDiscs(catalog: catalog, companion: companion, roster: roster, remoteArt: art)
-        self.bangboos = Self.buildBangboos(catalog: catalog, roster: roster, remoteArt: art)
+        init(_ inputs: PublicInputs) {
+            catalog = inputs.catalog
+            roster = inputs.roster ?? AgentRoster()
+            currentBrief = inputs.companion.currentAssaultBrief
+            recentBriefs = inputs.companion.recentAssaultBriefs
+            bossIntel = inputs.companion.bossesByKey
+            engineIntel = inputs.companion.wEnginesByID
+            discIntel = inputs.companion.driveDiscsByID
+            assaultCycles = inputs.uid.map { inputs.archive.endgame.assaultCycles(of: $0).map(\.cycle) } ?? []
+            remoteArt = inputs.remoteArt
+            isOffline = inputs.isOffline || inputs.companion.isOffline
+        }
+    }
+
+    public init(_ inputs: PublicInputs) {
+        self.init(Input(inputs))
+    }
+
+    init(_ input: Input) {
+        var equippedByEngineID: [Int: Int] = [:]
+        var equippedByDiscSetID: [Int: Int] = [:]
+        for build in input.roster.preferredBuilds {
+            if let engine = build.engine {
+                equippedByEngineID[engine.id, default: 0] += 1
+            }
+            for setID in Set(build.discs.map(\.setID)) {
+                equippedByDiscSetID[setID, default: 0] += 1
+            }
+        }
+
+        isOffline = input.isOffline
+        currentCycleBuffCount = input.currentBrief?.selectableBuffs.count ?? 0
+        bosses = Self.buildBosses(input)
+        wEngines = Self.buildWEngines(input, equipped: equippedByEngineID)
+        driveDiscs = Self.buildDriveDiscs(input, equipped: equippedByDiscSetID)
+        bangboos = Self.buildBangboos(catalog: input.catalog, roster: input.roster, remoteArt: input.remoteArt)
     }
 
     public func filteredBosses(_ query: CodexQuery) -> [BossRow] {
@@ -169,40 +204,81 @@ public struct CodexBoard: Hashable, Sendable {
         }
     }
 
-    private static func buildBosses(catalog: PublicCatalog, companion: PublicCompanionState,
-                                    assaultCycles: [AssaultCycle], remoteArt: Bool) -> [BossRow] {
+    private static func buildBosses(_ input: Input) -> [BossRow] {
         var orderedKeys: [String] = []
         var namesByKey: [String: String] = [:]
 
-        func register(_ name: String) {
+        @discardableResult
+        func register(_ name: String) -> String {
             let key = CodexKey.normalize(name)
-            guard !key.isEmpty else { return }
+            guard !key.isEmpty else { return "" }
             if namesByKey[key] == nil {
                 orderedKeys.append(key)
                 namesByKey[key] = name
             }
+            return key
         }
 
-        for stage in companion.currentAssaultBrief?.stages ?? [] { register(stage.bossName) }
-        for boss in catalog.endgame.bosses { register(boss.name) }
-        for cycle in companion.recentAssaultBriefs {
-            for stage in cycle.stages { register(stage.bossName) }
-        }
-        for intel in companion.bossesByKey.values.sorted(by: { $0.name < $1.name }) { register(intel.name) }
-        for cycle in assaultCycles {
-            for run in cycle.runs + cycle.hardChallenges { register(run.boss) }
+        let currentStages = input.currentBrief?.stages ?? []
+        var currentStageByKey: [String: DeadlyAssaultStageBrief] = [:]
+        for stage in currentStages {
+            let key = register(stage.bossName)
+            if !key.isEmpty, currentStageByKey[key] == nil {
+                currentStageByKey[key] = stage
+            }
         }
 
-        let currentStages = companion.currentAssaultBrief?.stages ?? []
+        var catalogBossByKey: [String: CatalogEndgame.Boss] = [:]
+        for boss in input.catalog.endgame.bosses {
+            let key = register(boss.name)
+            if !key.isEmpty, catalogBossByKey[key] == nil {
+                catalogBossByKey[key] = boss
+            }
+        }
+
+        var recentStageByKey: [String: DeadlyAssaultStageBrief] = [:]
+        for cycle in input.recentBriefs {
+            for stage in cycle.stages {
+                let key = register(stage.bossName)
+                if !key.isEmpty, recentStageByKey[key] == nil {
+                    recentStageByKey[key] = stage
+                }
+            }
+        }
+
+        var intelByKey = input.bossIntel
+        for intel in input.bossIntel.values.sorted(by: { $0.name < $1.name }) {
+            let nameKey = register(intel.name)
+            if !nameKey.isEmpty, intelByKey[nameKey] == nil {
+                intelByKey[nameKey] = intel
+            }
+            let wikiKey = CodexKey.normalize(intel.wikiTitle)
+            if !wikiKey.isEmpty, intelByKey[wikiKey] == nil {
+                intelByKey[wikiKey] = intel
+            }
+        }
+
+        var runCountsByKey: [String: Int] = [:]
+        var runArtByKey: [String: URL] = [:]
+        func recordRun(_ run: AssaultCycle.Run) {
+            let key = register(run.boss)
+            guard !key.isEmpty else { return }
+            runCountsByKey[key, default: 0] += 1
+            if runArtByKey[key] == nil, let art = run.bossArt ?? run.bossIcon {
+                runArtByKey[key] = art
+            }
+        }
+        for cycle in input.assaultCycles {
+            for run in cycle.runs { recordRun(run) }
+            for run in cycle.hardChallenges { recordRun(run) }
+        }
+
         return orderedKeys.compactMap { key -> BossRow? in
             guard let fallbackName = namesByKey[key] else { return nil }
-            let intel = companion.bossIntel(named: fallbackName)
-            let stage = currentStages.first { CodexKey.normalize($0.bossName) == key }
-            let recentStage = companion.recentAssaultBriefs.lazy
-                .flatMap(\.stages)
-                .first { CodexKey.normalize($0.bossName) == key }
-            let catalogBoss = catalog.endgame.bosses.first { CodexKey.normalize($0.name) == key }
-            let matchingRuns = assaultCycles.flatMap { ($0.runs + $0.hardChallenges).filter { CodexKey.normalize($0.boss) == key } }
+            let intel = intelByKey[key]
+            let stage = currentStageByKey[key]
+            let recentStage = recentStageByKey[key]
+            let catalogBoss = catalogBossByKey[key]
 
             let name = intel?.name ?? stage?.bossName ?? catalogBoss?.name ?? fallbackName
             let shortName = catalogBoss?.shortName ?? name
@@ -210,8 +286,8 @@ public struct CodexBoard: Hashable, Sendable {
             let resistances = firstNonEmpty(stage?.resistances, intel?.resistances, recentStage?.resistances, [])
             let phase = intel?.phases.first
             let hasZeroResData = intel != nil || stage != nil || recentStage != nil || catalogBoss != nil
-            let artURL: URL? = if remoteArt {
-                intel?.portraitURL ?? matchingRuns.lazy.compactMap { $0.bossArt ?? $0.bossIcon }.first
+            let artURL: URL? = if input.remoteArt {
+                intel?.portraitURL ?? runArtByKey[key]
             } else {
                 nil
             }
@@ -230,46 +306,42 @@ public struct CodexBoard: Hashable, Sendable {
                 isInCurrentCycle: stage != nil,
                 isAdversity: stage?.mode == .adversity,
                 hasZeroResData: hasZeroResData,
-                recordedRunsCount: matchingRuns.count
+                recordedRunsCount: runCountsByKey[key, default: 0]
             )
         }
     }
 
-    private static func buildWEngines(catalog: PublicCatalog, companion: PublicCompanionState,
-                                      roster: AgentRoster, remoteArt: Bool) -> [WEngineRow] {
-        let built = roster.builtAgents
-        return catalog.wEngines
+    private static func buildWEngines(_ input: Input, equipped: [Int: Int]) -> [WEngineRow] {
+        let agentNameByID = Dictionary(input.catalog.agents.map { ($0.id, $0.name) },
+                                       uniquingKeysWith: { first, _ in first })
+        return input.catalog.wEngines
             .sorted { ($0.rarity, $1.name) > ($1.rarity, $0.name) }
             .map { engine in
-                let detail = companion.wEnginesByID[engine.id]
-                let equippedCount = built.count { roster.build(of: $0)?.value.engine?.id == engine.id }
-                let signatureName = engine.signatureAgent.flatMap { catalog.agent($0)?.name }
+                let detail = input.engineIntel[engine.id]
+                let signatureName = engine.signatureAgent.flatMap { agentNameByID[$0] }
                 return WEngineRow(
                     id: engine.id,
                     name: detail?.name ?? engine.name,
                     rarity: detail?.rarity ?? engine.rarity,
                     specialty: detail?.specialty ?? engine.specialty,
-                    icon: remoteArt ? (detail?.iconURL ?? engine.icon) : nil,
+                    icon: input.remoteArt ? (detail?.iconURL ?? engine.icon) : nil,
                     signatureAgentName: signatureName,
-                    equippedCount: equippedCount,
+                    equippedCount: equipped[engine.id, default: 0],
                     baseATK: detail?.baseATK,
                     secondaryStat: detail?.secondaryStat
                 )
             }
     }
 
-    private static func buildDriveDiscs(catalog: PublicCatalog, companion: PublicCompanionState,
-                                        roster: AgentRoster, remoteArt: Bool) -> [DriveDiscRow] {
-        let built = roster.builtAgents
-        return catalog.discSets
+    private static func buildDriveDiscs(_ input: Input, equipped: [Int: Int]) -> [DriveDiscRow] {
+        let setsByDomain = Dictionary(grouping: input.catalog.discSets, by: \.routineCleanup)
+        return input.catalog.discSets
             .sorted { $0.name < $1.name }
             .map { set in
-                let detail = companion.driveDiscsByID[set.id]
+                let detail = input.discIntel[set.id]
                 let domain = detail?.domain ?? set.routineCleanup
-                let partner = catalog.discSets(in: domain).first { $0.id != set.id } ?? catalog.partner(of: set.id)
-                let equippedCount = built.count { agent in
-                    roster.build(of: agent)?.value.discs.contains { $0.setID == set.id } == true
-                }
+                let partner = (setsByDomain[domain] ?? []).first { $0.id != set.id }
+                    ?? (setsByDomain[set.routineCleanup] ?? []).first { $0.id != set.id }
                 let twoPiece = detail.flatMap { $0.twoPiece.text.isEmpty ? nil : $0.twoPiece.text } ?? set.twoPiece.text
                 return DriveDiscRow(
                     id: set.id,
@@ -277,8 +349,8 @@ public struct CodexBoard: Hashable, Sendable {
                     twoPieceText: twoPiece,
                     domainName: domain.rawValue,
                     partnerName: partner?.name,
-                    icon: remoteArt ? detail?.iconURL : nil,
-                    equippedCount: equippedCount
+                    icon: input.remoteArt ? detail?.iconURL : nil,
+                    equippedCount: equipped[set.id, default: 0]
                 )
             }
     }

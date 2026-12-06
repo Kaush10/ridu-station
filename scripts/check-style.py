@@ -51,14 +51,8 @@ promotion_rules = {
     "no-path-subtracting": re.compile(r'\.\s*subtracting\s*\('),
 }
 promotion_ceilings = {
-    "no-inline-formatter": {
-        public_ui + "Codex/CodexStyle.swift": 1,
-        public_ui + "Endgame/EndgameFormat.swift": 1,
-        public_ui + "Fixture/PublicFixture+Pulls.swift": 1,
-        public_ui + "Pulls/PullsFormat.swift": 1,
-    },
+    "no-inline-formatter": {},
     "no-live-blur-or-mask": {
-        station_design + "CRTGlass.swift": 1,
         station_design + "PublicHead.swift": 2,
         public_ui + "Endgame/EndgameParts.swift": 2,
         public_ui + "Events/EventsCodes.swift": 1,
@@ -73,7 +67,6 @@ promotion_ceilings = {
         public_ui + "Shell/SidebarPageEffects.swift": 2,
     },
     "no-view-layer-shadow": {
-        station_design + "OLEDChroma.swift": 2,
         station_design + "StationDrawer.swift": 1,
         public_ui + "Agents/AgentsRoster.swift": 1,
         public_ui + "Agents/AgentsStyle.swift": 1,

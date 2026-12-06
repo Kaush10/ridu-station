@@ -11,7 +11,7 @@ struct CodexScreen: View {
 
     var body: some View {
         let inputs = station.inputs
-        let board = CodexBoard(inputs)
+        let board = station.codexBoard
         PublicHead(detent: navigation.detentBinding(for: .codex),
                    lip: board.isOffline ? .amber : .unlit,
                    readout: board.readout(category: category, query: query),

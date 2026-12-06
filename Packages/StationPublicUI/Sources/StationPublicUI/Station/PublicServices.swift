@@ -86,7 +86,7 @@ nonisolated public struct PublicServices: Sendable {
                        now: { Date() },
                        eventsFeed: PublicEventsFeedClient.feedURL,
                        bannersAPI: PublicBannersFeedClient.apiURL,
-                       catalogURL: nil,
+                       catalogURL: PublicCatalog.defaultOTAURL,
                        fallbackRegion: SavedFallbackRegion.load(from: preferences()) ?? .nearest(to: .current),
                        loadGate: { SavedReadGate.load(from: preferences()) },
                        saveGate: { SavedReadGate.save($0, to: preferences()) },

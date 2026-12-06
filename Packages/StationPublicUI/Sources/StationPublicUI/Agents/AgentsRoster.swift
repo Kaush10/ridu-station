@@ -42,7 +42,6 @@ struct AgentsRoster: View {
             }
         }
         .padding(EdgeInsets(top: 14, leading: PublicMetric.gutter, bottom: 40, trailing: PublicMetric.gutter))
-        .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: query)
         .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: board.starred)
         .sensoryFeedback(PublicHaptics.segment, trigger: listTouches)
         .sensoryFeedback(PublicHaptics.selection, trigger: pickTouches)

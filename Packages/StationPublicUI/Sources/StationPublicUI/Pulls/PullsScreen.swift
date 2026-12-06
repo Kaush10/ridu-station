@@ -8,7 +8,7 @@ struct PullsScreen: View {
     @State private var sliderHorizon: GameDay?
 
     var body: some View {
-        let board = PullsBoard(inputs)
+        let board = station.pullsBoard(horizon: sliderHorizon)
         let wordmark = BrushWordmark.Name.pulls
         PublicHead(detent: navigation.detentBinding(for: .pulls), lip: board.lip, readout: board.readout, title: wordmark.title) {
             BrushWordmark(wordmark)
@@ -27,21 +27,8 @@ struct PullsScreen: View {
         .sheet(item: navigation.sheet(of: .pulls, where: { !$0.isAccount })) { route in
             if case .pulls(let sheet) = route { PullsSheetView(sheet: sheet, board: board) }
         }
-        .background {
-            TimelineView(.everyMinute) { context in
-                Color.clear.onChange(of: context.date) { station.tick() }
-            }
-        }
         .task { open(navigation.extras(of: .pulls)) }
         .onChange(of: navigation.extras(of: .pulls)) { _, extras in open(extras) }
-    }
-
-    private var inputs: PublicInputs {
-        var inputs = station.inputs
-        if let sliderHorizon {
-            inputs.archive.plans.update(for: inputs.uid) { $0.horizon = sliderHorizon }
-        }
-        return inputs
     }
 
     private func present(_ sheet: PullsSheet) {

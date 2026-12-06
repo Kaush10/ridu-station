@@ -91,15 +91,40 @@ public struct AgentsBoard: Hashable, Sendable {
     public let coreSkillF: Share?
     private let catalogSets: [DiscSet]
 
-    public init(_ inputs: PublicInputs, profiles: AgentBuildProfiles = .standard) {
-        let roster = inputs.roster ?? AgentRoster()
-        let catalog = inputs.catalog
-        let art = inputs.remoteArt
-        let changed = Dictionary(inputs.uid.map { uid in
-            inputs.archive.builds.agents(for: uid).compactMap { agent in
-                inputs.archive.builds.snapshots(of: agent, for: uid).last.map { (agent, $0.takenAt) }
+    struct Input: Equatable {
+        let roster: AgentRoster
+        let catalog: PublicCatalog
+        let remoteArt: Bool
+        let changed: [AgentID: Date]
+        let upcoming: [SignalBanner]
+        let region: ServerRegion
+
+        init(_ inputs: PublicInputs) {
+            roster = inputs.roster ?? AgentRoster()
+            catalog = inputs.catalog
+            remoteArt = inputs.remoteArt
+            let history = inputs.archive.builds
+            changed = Dictionary(inputs.uid.map { uid in
+                history.agents(for: uid).compactMap { agent in
+                    history.snapshots(of: agent, for: uid).last.map { (agent, $0.takenAt) }
+                }
+            } ?? [], uniquingKeysWith: { _, latest in latest })
+            let region = inputs.region
+            self.region = region
+            upcoming = (inputs.banners?.content ?? []).filter {
+                $0.channel == .exclusive && $0.window.status(at: inputs.now, on: region) == .upcoming
             }
-        } ?? [], uniquingKeysWith: { _, latest in latest })
+        }
+    }
+
+    public init(_ inputs: PublicInputs, profiles: AgentBuildProfiles = .standard) {
+        self.init(Input(inputs), profiles: profiles)
+    }
+
+    init(_ input: Input, profiles: AgentBuildProfiles = .standard) {
+        let roster = input.roster
+        let catalog = input.catalog
+        let art = input.remoteArt
 
         func entry(_ id: AgentID, name: String?, level: Int?, mindscape: Int?, rarity: Rarity?, attribute: Attribute?,
                    specialty: Specialty?) -> Agent {
@@ -113,7 +138,7 @@ public struct AgentsBoard: Hashable, Sendable {
                          specialty: specialty, level: level ?? build?.value.level ?? 0,
                          mindscape: mindscape ?? build?.value.mindscape ?? 0, art: art ? known?.portrait : nil,
                          build: build, grade: build.map { DiscGradingEngine.grade($0.value, profile: profile) },
-                         isStarred: roster.isStarred(id), changedAt: changed[id])
+                         isStarred: roster.isStarred(id), changedAt: input.changed[id])
         }
 
         if let summaries = roster.agents?.value {
@@ -131,10 +156,12 @@ public struct AgentsBoard: Hashable, Sendable {
             agents = []
             source = .none
         }
-        let upcoming = Self.coming(owned: [], catalog: catalog, banners: inputs.banners?.content ?? [], now: inputs.now,
-                                   region: inputs.region, art: false).map(\.name)
+        let owned = Set(agents.map(\.id))
+        let coming = Self.coming(owned: owned, input: input)
+        self.coming = coming
+        let comingNames = Set(coming.map(\.name))
         kits = source != .none ? [] : catalog.agents
-            .filter { !upcoming.contains($0.name) }
+            .filter { !comingNames.contains($0.name) }
             .sorted { ($0.rarity, $0.id) > ($1.rarity, $1.id) }
             .map { entry($0.id, name: $0.name, level: nil, mindscape: nil, rarity: $0.rarity, attribute: $0.attribute,
                          specialty: $0.specialty) }
@@ -143,9 +170,6 @@ public struct AgentsBoard: Hashable, Sendable {
             return Bangboo(id: bangboo.id, name: bangboo.name, rarity: bangboo.rarity ?? known?.rarity,
                            level: bangboo.level, rank: bangboo.rank, art: art ? known?.portrait : nil)
         }
-        coming = Self.coming(owned: Set(agents.map(\.id)), catalog: catalog, banners: inputs.banners?.content ?? [],
-                             now: inputs.now, region: inputs.region, art: art)
-        let owned = Set(agents.map(\.id))
         starred = roster.starred.filter(owned.contains)
         catalogSets = catalog.discSets
         signatureEngines = Self.signatureEngines(agents, catalog: catalog)
@@ -262,14 +286,15 @@ public struct AgentsBoard: Hashable, Sendable {
         return Share(count: wearing.count, of: sRank.count)
     }
 
-    private static func coming(owned: Set<AgentID>, catalog: PublicCatalog, banners: [SignalBanner], now: Date,
-                               region: ServerRegion, art: Bool) -> [Coming] {
+    private static func coming(owned: Set<AgentID>, input: Input) -> [Coming] {
+        let catalog = input.catalog
+        let region = input.region
         func known(_ name: String) -> CatalogAgent? {
             catalog.agents.first { $0.name == name || $0.fullName == name }
         }
         var seen = Set<String>()
         var coming: [(Coming, phase: Int, rarity: Int)] = []
-        let open = banners.filter { $0.channel == .exclusive && $0.window.status(at: now, on: region) == .upcoming }
+        let open = input.upcoming
             .map { ($0, $0.window.interval(on: region)) }
             .sorted { ($0.1.start, $0.0.phase) < ($1.1.start, $1.0.phase) }
         for (banner, window) in open {
@@ -280,7 +305,7 @@ public struct AgentsBoard: Hashable, Sendable {
                     let shown = agent?.name ?? name
                     guard seen.insert(shown).inserted else { continue }
                     coming.append((Coming(name: shown, rarity: agent?.rarity ?? rarity, attribute: agent?.attribute,
-                                          art: art ? agent?.portrait : nil, opens: window.start),
+                                          art: input.remoteArt ? agent?.portrait : nil, opens: window.start),
                                    0, rarity == .s ? 0 : 1))
                 }
             }
@@ -289,7 +314,7 @@ public struct AgentsBoard: Hashable, Sendable {
             guard let release = entry.expectedRelease, seen.insert(entry.name).inserted else { continue }
             let agent = entry.agentID.flatMap { catalog.agent($0) }
             coming.append((Coming(name: entry.name, rarity: entry.rarity, attribute: entry.attribute,
-                                  art: art ? agent?.portrait : nil, opens: region.clock.start(of: release)),
+                                  art: input.remoteArt ? agent?.portrait : nil, opens: region.clock.start(of: release)),
                            1, entry.rarity == .s ? 0 : 1))
         }
         return coming.enumerated()

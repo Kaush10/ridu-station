@@ -54,8 +54,8 @@ extension PullsBoard {
                 PullsBoard.featured(banner, context: context, targets: forecast.targets, odds: true)
             }
             pullsNow = context.walletNow
-            byHorizon = forecast.byHorizon
-            horizonLabel = context.format.day(forecast.horizon)
+            byHorizon = forecast.budget.byHorizon
+            horizonLabel = context.format.day(forecast.budget.horizon)
         }
 
         private static func ruler(_ context: PullsContext) -> Ruler? {

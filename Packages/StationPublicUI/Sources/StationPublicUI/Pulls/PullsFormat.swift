@@ -64,11 +64,7 @@ struct PullsFormat: Hashable, Sendable {
     }
 
     private func string(_ date: Date, _ format: String, zone: TimeZone? = nil) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Self.locale
-        formatter.timeZone = zone ?? timeZone
-        formatter.dateFormat = format
-        return formatter.string(from: date)
+        CachedFormatters.shared.date(date, format: format, locale: Self.locale, timeZone: zone ?? timeZone)
     }
 }
 

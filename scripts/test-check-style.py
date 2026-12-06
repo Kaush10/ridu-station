@@ -218,6 +218,21 @@ struct AccountSignInSheet {
                         self.assertEqual(result.returncode, 1)
                         self.assertIn(f"{path}:1: {rule}", result.stderr)
 
+    def test_rejects_calls_at_former_promotion_exceptions(self):
+        cases = [
+            (PUBLIC_UI + "Codex/CodexStyle.swift", "DateFormatter()", "no-inline-formatter"),
+            (PUBLIC_UI + "Endgame/EndgameFormat.swift", "DateFormatter()", "no-inline-formatter"),
+            (PUBLIC_UI + "Fixture/PublicFixture+Pulls.swift", "DateFormatter()", "no-inline-formatter"),
+            (PUBLIC_UI + "Pulls/PullsFormat.swift", "DateFormatter()", "no-inline-formatter"),
+            (DESIGN_KIT + "CRTGlass.swift", ".blur(radius: 1)", "no-live-blur-or-mask"),
+            (DESIGN_KIT + "OLEDChroma.swift", ".shadow(color: tint, radius: 4)", "no-view-layer-shadow"),
+        ]
+        for path, snippet, rule in cases:
+            with self.subTest(path=path):
+                result = self.run_check({path: snippet})
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"{path}:1: {rule}", result.stderr)
+
     def test_matches_multiline_calls_and_only_exempts_the_canvas_filter_argument(self):
         path = PUBLIC_UI + "Feature/Sample.swift"
         result = self.run_check({path: """

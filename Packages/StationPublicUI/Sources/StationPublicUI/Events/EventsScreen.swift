@@ -162,11 +162,6 @@ struct EventsScreen: View {
             }
         }
         .environment(redeemQueue)
-        .background {
-            TimelineView(.everyMinute) { context in
-                Color.clear.onChange(of: context.date) { station.tick() }
-            }
-        }
     }
 
     private func claimedUnfold(board: EventsBoard, now: Date, format: EventsFormat, catalog: PublicCatalog) -> some View {

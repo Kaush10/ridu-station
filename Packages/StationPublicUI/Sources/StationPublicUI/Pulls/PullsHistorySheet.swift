@@ -117,7 +117,7 @@ private struct PullsSRankList: View {
     let board: PullsHistoryBoard
 
     var body: some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(Array(board.rows.enumerated()), id: \.element.id) { index, row in
                 if row.firstBeyondHoYo {
                     HStack(alignment: .top, spacing: 10) {
