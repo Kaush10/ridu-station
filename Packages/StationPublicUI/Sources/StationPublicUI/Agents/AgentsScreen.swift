@@ -14,7 +14,7 @@ struct AgentsScreen: View {
 
     var body: some View {
         let inputs = station.inputs
-        let board = AgentsBoard(inputs)
+        let board = station.agentsBoard
         let wordmark = BrushWordmark.Name.agents
         PublicHead(detent: navigation.detentBinding(for: .agents), lip: .unlit,
                    readout: AgentsFormat.readout(board, query: query, list: list, selected: selection?.agents.count,

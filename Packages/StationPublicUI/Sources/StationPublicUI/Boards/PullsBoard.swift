@@ -26,10 +26,60 @@ struct PullsBoard: Hashable, Sendable {
 
     static let closingWindow: TimeInterval = 48 * 3600
 
+    struct Memo {
+        private var presentation = StationLiveMemo<PullsContext.Input, PullsBoard>()
+        private var analysis = StationLiveMemo<Analysis.Input, Analysis>()
+
+        var buildCount: Int { analysis.buildCount }
+
+        mutating func value(for inputs: PublicInputs, horizon: GameDay?) -> PullsBoard {
+            let input = PullsContext.Input(inputs, horizon: horizon)
+            return presentation.value(for: input) {
+                let context = PullsContext(input, engine: GachaProbabilityEngine())
+                let budget = PullsForecast.Budget(context)
+                let key = Analysis.Input(planner: context.planner, history: context.history,
+                                         standardPool: context.catalog.standardPool, byHorizon: budget.byHorizon)
+                let prepared = analysis.value(for: key) {
+                    StationPerf.boardBuild.withIntervalSignpost("PullsBoard") {
+                        Analysis(context, byHorizon: budget.byHorizon)
+                    }
+                }
+                return PullsBoard(context, budget: budget, analysis: prepared)
+            }
+        }
+    }
+
+    private struct Analysis {
+        struct Input: Equatable {
+            let planner: PullPlanner
+            let history: PullHistory
+            let standardPool: StandardPool
+            let byHorizon: Int
+        }
+
+        let oddsByHorizon: [PullTargetOdds]
+        let oddsNow: [PullTargetOdds]
+        let dials: [Dial]
+        let bangboo: Bangboo
+        let history: History?
+
+        init(_ context: PullsContext, byHorizon: Int) {
+            oddsByHorizon = context.odds(budget: byHorizon)
+            oddsNow = context.odds(budget: context.walletNow)
+            dials = [SignalChannel.exclusive, .wEngine].map { Dial(context, channel: $0) }
+            bangboo = Bangboo(context)
+            history = History(context)
+        }
+    }
+
     init(_ inputs: PublicInputs, engine: GachaProbabilityEngine = GachaProbabilityEngine()) {
         let context = PullsContext(inputs, engine: engine)
-        let forecast = PullsForecast(context)
-        let dials = [SignalChannel.exclusive, .wEngine].map { Dial(context, channel: $0) }
+        let budget = PullsForecast.Budget(context)
+        self.init(context, budget: budget, analysis: Analysis(context, byHorizon: budget.byHorizon))
+    }
+
+    private init(_ context: PullsContext, budget: PullsForecast.Budget, analysis: Analysis) {
+        let forecast = PullsForecast(context, budget: budget, oddsByHorizon: analysis.oddsByHorizon)
         let targets = forecast.targets
         let urgent = targets.first { $0.banner.closes(within: Self.closingWindow, at: context.now) }
 
@@ -39,9 +89,9 @@ struct PullsBoard: Hashable, Sendable {
         income = forecast.income
         wallet = forecast.wallet
         pitySource = Self.source(context)
-        self.dials = dials
-        bangboo = Bangboo(context)
-        alert = urgent.map { Alert($0, context: context, forecast: forecast) }
+        dials = analysis.dials
+        bangboo = analysis.bangboo
+        alert = urgent.map { Alert($0, context: context, oddsNow: analysis.oddsNow) }
         pityNote = PityNote(context, dials: dials, targets: targets)
         shortfall = forecast.shortfall
         self.targets = targets
@@ -50,7 +100,7 @@ struct PullsBoard: Hashable, Sendable {
         targetHint = targets.isEmpty && !featured.isEmpty ? featured.joined(separator: ", ") + " on now" : nil
         onNow = OnNow(context, targets: targets)
         next = NextPhase(context, targets: targets)
-        history = History(context)
+        history = analysis.history
         lip = urgent != nil || dials.contains { $0.verdict != .calm } || forecast.shortfall?.covered == false
             ? .amber : .unlit
     }
@@ -125,12 +175,12 @@ struct PullsBoard: Hashable, Sendable {
         let title: String
         let detail: String
 
-        init(_ target: Target, context: PullsContext, forecast: PullsForecast) {
+        init(_ target: Target, context: PullsContext, oddsNow: [PullTargetOdds]) {
             self.target = target
             let left = target.banner.end.map { $0.timeIntervalSince(context.now) } ?? 0
             title = "\(target.name)'s banner ends in \(PullsFormat.span(left))"
             let now = context.walletNow
-            let odds = forecast.oddsNow.first { $0.target == target.target }?.probability ?? 0
+            let odds = oddsNow.first { $0.target == target.target }?.probability ?? 0
             let cover = odds >= 1 - 1e-9 ? "\(now) pulls cover it" : "\(PullsFormat.percent(odds))% with \(now) pulls"
             let ends = target.banner.end.map { " · " + context.format.weekdayDay($0) } ?? ""
             detail = "Target \(target.number) · \(cover)\(ends)"
@@ -185,37 +235,85 @@ struct PullsBoard: Hashable, Sendable {
 }
 
 struct PullsContext {
-    let inputs: PublicInputs
+    struct Input: Equatable {
+        let now: Date
+        let region: ServerRegion
+        let catalog: PublicCatalog
+        let planner: PullPlanner
+        let history: PullHistory
+        let banners: [SignalBanner]
+        let remoteArt: Bool
+        let isLinked: Bool
+        let lastAssaultOpens: Date?
+        let claimed: Set<PatchIncomeCalculator.Source>
+
+        init(_ inputs: PublicInputs, horizon: GameDay? = nil) {
+            now = inputs.now
+            region = inputs.region
+            catalog = inputs.catalog
+            var planner = inputs.archive.plans.planner(of: inputs.uid)
+            if let horizon { planner.horizon = horizon }
+            self.planner = planner
+            history = inputs.uid.map { inputs.archive.pulls.history(of: $0) } ?? PullHistory()
+            banners = inputs.banners?.content ?? []
+            remoteArt = inputs.remoteArt
+            isLinked = inputs.account.isLinked
+            lastAssaultOpens = catalog.endgame.assaultLineups.lazy.map(\.opens).filter { $0 <= inputs.now }.max()
+                ?? inputs.activeAssaultBrief?.startsAt
+                ?? inputs.companion.recentAssaultBriefs.lazy.map(\.startsAt).filter { $0 <= inputs.now }.max()
+            claimed = Self.alreadyInWallet(inputs, planner: planner)
+        }
+
+        private static func alreadyInWallet(_ inputs: PublicInputs, planner: PullPlanner)
+            -> Set<PatchIncomeCalculator.Source> {
+            guard inputs.account.isLinked, let snapshot = inputs.today,
+                  inputs.clock.day(containing: snapshot.readAt) == inputs.clock.day(containing: inputs.now),
+                  let setAt = planner.walletSetAt, setAt >= snapshot.readAt
+            else { return [] }
+            var claimed: Set<PatchIncomeCalculator.Source> = []
+            if snapshot.engagement.current >= snapshot.engagement.max { claimed.insert(.dailies) }
+            if snapshot.scratchCard == .scratched { claimed.insert(.scratchCard) }
+            if inputs.checkIn?.signedToday == true { claimed.insert(.checkIn) }
+            return claimed
+        }
+    }
+
+    let input: Input
     let engine: GachaProbabilityEngine
     let format: PullsFormat
-    let now: Date
     let clock: GameClock
     let today: GameDay
-    let catalog: PublicCatalog
-    let planner: PullPlanner
-    let history: PullHistory
     let schedule: SignalBannerSchedule
     let walletNow: Int
 
+    var now: Date { input.now }
+    var catalog: PublicCatalog { input.catalog }
+    var planner: PullPlanner { input.planner }
+    var history: PullHistory { input.history }
+
     init(_ inputs: PublicInputs, engine: GachaProbabilityEngine) {
-        self.inputs = inputs
-        self.engine = engine
-        format = PullsFormat(region: inputs.region)
-        now = inputs.now
-        clock = inputs.clock
-        today = inputs.clock.day(containing: inputs.now)
-        catalog = inputs.catalog
-        planner = inputs.archive.plans.planner(of: inputs.uid)
-        history = inputs.uid.map { inputs.archive.pulls.history(of: $0) } ?? PullHistory()
-        schedule = SignalBannerSchedule(inputs.banners?.content ?? [], region: inputs.region, at: inputs.now)
-        walletNow = planner.wallet?.limitedPulls ?? 0
+        self.init(Input(inputs), engine: engine)
     }
 
-    func art(_ url: URL?) -> URL? { inputs.remoteArt ? url : nil }
+    init(_ input: Input, engine: GachaProbabilityEngine) {
+        self.input = input
+        self.engine = engine
+        format = PullsFormat(region: input.region)
+        clock = input.region.clock
+        today = input.region.clock.day(containing: input.now)
+        schedule = SignalBannerSchedule(input.banners, region: input.region, at: input.now)
+        walletNow = input.planner.wallet?.limitedPulls ?? 0
+    }
+
+    func art(_ url: URL?) -> URL? { input.remoteArt ? url : nil }
+
+    func odds(budget: Int) -> [PullTargetOdds] {
+        (try? planner.plan.solve(budget: budget, engine: engine)) ?? []
+    }
 
     func banner(for target: PullTarget) -> PullsBoard.BannerSlot {
         guard let banner = schedule.banner(for: target, in: catalog) else { return .unknown }
-        let interval = banner.window.interval(on: inputs.region)
+        let interval = banner.window.interval(on: input.region)
         return interval.start <= now ? .onNow(banner.phase, ends: interval.end)
             : .later(banner.phase, opens: interval.start, ends: interval.end)
     }

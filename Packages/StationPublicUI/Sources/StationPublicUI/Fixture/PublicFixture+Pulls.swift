@@ -225,18 +225,17 @@ extension PublicFixture {
     /// America server rows, in its wall-clock time.
     nonisolated static func gachaLog(_ rows: [PullRecord], uid: String, page: Int, size: Int) -> Data {
         let zone = ServerRegion.america
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = zone.timeZone
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let locale = Locale(identifier: "en_US_POSIX")
         let list: [[String: String]] = rows.map { record in
             let rank = switch record.rarity {
             case .s: "4"
             case .a: "3"
             case .b: "2"
             }
+            let time = CachedFormatters.shared.date(record.time, format: "yyyy-MM-dd HH:mm:ss", locale: locale,
+                                                    timeZone: zone.timeZone)
             return ["uid": uid, "gacha_id": "fixture", "gacha_type": String(record.channel.rawValue),
-                    "item_id": String(record.itemID), "count": "1", "time": formatter.string(from: record.time),
+                    "item_id": String(record.itemID), "count": "1", "time": time,
                     "name": record.name, "lang": "en-us", "item_type": record.kind == .agent ? "Agents" : "W-Engines",
                     "rank_type": rank, "id": record.id.description]
         }

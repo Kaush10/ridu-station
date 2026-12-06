@@ -36,6 +36,9 @@ public final class PublicStation {
     var authenticatedUIDs: [GameUID] = []
     @ObservationIgnored var pullImportTask: Task<Void, Never>?
     @ObservationIgnored var scheduledNotifications: [PublicNotification]?
+    @ObservationIgnored private(set) var codexBoardMemo = StationLiveMemo<CodexBoard.Input, CodexBoard>()
+    @ObservationIgnored private(set) var agentsBoardMemo = StationLiveMemo<AgentsBoard.Input, AgentsBoard>()
+    @ObservationIgnored private(set) var pullsBoardMemo = PullsBoard.Memo()
 
     static let resumeAfter: TimeInterval = 15 * 60
 
@@ -54,6 +57,24 @@ public final class PublicStation {
     }
 
     public func now() -> Date { services.now() }
+
+    var codexBoard: CodexBoard {
+        let input = CodexBoard.Input(inputs)
+        return codexBoardMemo.value(for: input) {
+            StationPerf.boardBuild.withIntervalSignpost("CodexBoard") { CodexBoard(input) }
+        }
+    }
+
+    var agentsBoard: AgentsBoard {
+        let input = AgentsBoard.Input(inputs)
+        return agentsBoardMemo.value(for: input) {
+            StationPerf.boardBuild.withIntervalSignpost("AgentsBoard") { AgentsBoard(input) }
+        }
+    }
+
+    func pullsBoard(horizon: GameDay? = nil) -> PullsBoard {
+        pullsBoardMemo.value(for: inputs, horizon: horizon)
+    }
 
     /// Runs once per launch: loads the archive, then reads the feeds and, with a linked account, HoYoLAB.
     public func start() async {

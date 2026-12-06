@@ -2,73 +2,66 @@ import Foundation
 import StationCore
 
 struct PullsForecast {
-    let horizon: GameDay
-    let byHorizon: Int
-    let byPlan: [PatchIncomeCalculator.Plan: Int]
-    let projection: PatchIncomeCalculator.Projection?
-    let oddsByHorizon: [PullTargetOdds]
-    let oddsNow: [PullTargetOdds]
+    let budget: Budget
     let income: PullsBoard.Income
     let wallet: PullsBoard.Wallet
     let shortfall: PullsBoard.Shortfall?
     let targets: [PullsBoard.Target]
 
-    init(_ context: PullsContext) {
-        let planner = context.planner
-        let clock = context.clock
-        let versionEndDay = context.schedule.versionEnds.map { clock.day(containing: $0) }
-        let fallback = context.today.adding(days: PatchIncomeCalculator.Rates().patchDays)
-        let horizon = max(context.today, planner.horizon ?? versionEndDay ?? fallback)
-        let until = clock.start(of: horizon.adding(days: 1)).addingTimeInterval(-1)
-        let endgame = context.catalog.endgame
-        let lastShiyuOpens = endgame.shiyuWindows.map(\.opens).filter { $0 <= context.now }.max()
-            ?? endgame.shiyuWindow(at: context.now, on: context.inputs.region).opens
-        let lastAssaultOpens = endgame.assaultLineups.map(\.opens).filter { $0 <= context.now }.max()
-            ?? context.inputs.activeAssaultBrief?.startsAt
-            ?? context.inputs.companion.recentAssaultBriefs.map(\.startsAt).filter { $0 <= context.now }.max()
-        let schedule = PatchIncomeCalculator.Schedule(
-            at: context.now, endgame: endgame,
-            lastShiyuOpens: lastShiyuOpens,
-            lastAssaultOpens: lastAssaultOpens,
-            banners: context.schedule)
-        let calculator = PatchIncomeCalculator(region: context.inputs.region)
-        let claimed = Self.alreadyInWallet(context)
-        let wallet = planner.wallet ?? .empty
-        var byPlan: [PatchIncomeCalculator.Plan: Int] = [:]
-        var projections: [PatchIncomeCalculator.Plan: PatchIncomeCalculator.Projection] = [:]
-        for plan in PatchIncomeCalculator.Plan.allCases {
-            guard let schedule else { byPlan[plan] = wallet.limitedPulls; continue }
-            let projection = calculator.project(plan, from: context.now, until: until, schedule: schedule,
-                                                alreadyClaimed: claimed)
-            projections[plan] = projection
-            byPlan[plan] = projection.limitedPulls(startingFrom: wallet)
+    struct Budget {
+        let horizon: GameDay
+        let until: Date
+        let lastDay: GameDay
+        let byHorizon: Int
+        let byPlan: [PatchIncomeCalculator.Plan: Int]
+        let projection: PatchIncomeCalculator.Projection?
+
+        init(_ context: PullsContext) {
+            let planner = context.planner
+            let clock = context.clock
+            let versionEndDay = context.schedule.versionEnds.map { clock.day(containing: $0) }
+            let fallback = context.today.adding(days: PatchIncomeCalculator.Rates().patchDays)
+            horizon = max(context.today, planner.horizon ?? versionEndDay ?? fallback)
+            until = clock.start(of: horizon.adding(days: 1)).addingTimeInterval(-1)
+            lastDay = max(horizon, versionEndDay ?? horizon)
+            let endgame = context.catalog.endgame
+            let lastShiyuOpens = endgame.shiyuWindows.map(\.opens).filter { $0 <= context.now }.max()
+                ?? endgame.shiyuWindow(at: context.now, on: context.input.region).opens
+            let schedule = PatchIncomeCalculator.Schedule(
+                at: context.now, endgame: endgame, lastShiyuOpens: lastShiyuOpens,
+                lastAssaultOpens: context.input.lastAssaultOpens, banners: context.schedule)
+            let calculator = PatchIncomeCalculator(region: context.input.region)
+            let wallet = planner.wallet ?? .empty
+            var byPlan: [PatchIncomeCalculator.Plan: Int] = [:]
+            var selectedProjection: PatchIncomeCalculator.Projection?
+            for plan in PatchIncomeCalculator.Plan.allCases {
+                guard let schedule else { byPlan[plan] = wallet.limitedPulls; continue }
+                let projection = calculator.project(plan, from: context.now, until: until, schedule: schedule,
+                                                    alreadyClaimed: context.input.claimed)
+                if plan == planner.income { selectedProjection = projection }
+                byPlan[plan] = projection.limitedPulls(startingFrom: wallet)
+            }
+            byHorizon = byPlan[planner.income] ?? wallet.limitedPulls
+            self.byPlan = byPlan
+            projection = selectedProjection
         }
-        let byHorizon = byPlan[planner.income] ?? wallet.limitedPulls
-        self.horizon = horizon
-        self.byHorizon = byHorizon
-        self.byPlan = byPlan
-        projection = projections[planner.income]
-        oddsByHorizon = (try? planner.plan.solve(budget: byHorizon, engine: context.engine)) ?? []
-        oddsNow = (try? planner.plan.solve(budget: wallet.limitedPulls, engine: context.engine)) ?? []
-        let targets = Self.targets(context, odds: oddsByHorizon)
-        self.targets = targets
-        income = PullsBoard.Income(context, horizon: horizon, projection: projection, byHorizon: byHorizon)
-        self.wallet = PullsBoard.Wallet(context, horizon: horizon, byHorizon: byHorizon,
-                                        lastDay: max(horizon, versionEndDay ?? horizon))
-        shortfall = PullsBoard.Shortfall(context, horizon: horizon, until: until, odds: oddsByHorizon, targets: targets,
-                                         byPlan: byPlan)
     }
 
-    static func alreadyInWallet(_ context: PullsContext) -> Set<PatchIncomeCalculator.Source> {
-        guard context.inputs.account.isLinked, let snapshot = context.inputs.today,
-              context.clock.day(containing: snapshot.readAt) == context.today,
-              let setAt = context.planner.walletSetAt, setAt >= snapshot.readAt
-        else { return [] }
-        var claimed: Set<PatchIncomeCalculator.Source> = []
-        if snapshot.engagement.current >= snapshot.engagement.max { claimed.insert(.dailies) }
-        if snapshot.scratchCard == .scratched { claimed.insert(.scratchCard) }
-        if context.inputs.checkIn?.signedToday == true { claimed.insert(.checkIn) }
-        return claimed
+    init(_ context: PullsContext) {
+        let budget = Budget(context)
+        self.init(context, budget: budget, oddsByHorizon: context.odds(budget: budget.byHorizon))
+    }
+
+    init(_ context: PullsContext, budget: Budget, oddsByHorizon: [PullTargetOdds]) {
+        self.budget = budget
+        let targets = Self.targets(context, odds: oddsByHorizon)
+        self.targets = targets
+        income = PullsBoard.Income(context, horizon: budget.horizon, projection: budget.projection,
+                                   byHorizon: budget.byHorizon)
+        wallet = PullsBoard.Wallet(context, horizon: budget.horizon, byHorizon: budget.byHorizon,
+                                   lastDay: budget.lastDay)
+        shortfall = PullsBoard.Shortfall(context, horizon: budget.horizon, until: budget.until, odds: oddsByHorizon,
+                                        targets: targets, byPlan: budget.byPlan)
     }
 
     private static func targets(_ context: PullsContext, odds: [PullTargetOdds]) -> [PullsBoard.Target] {
@@ -162,7 +155,7 @@ extension PullsBoard {
                 total = "No banner calendar yet"
                 lines = []
             }
-            asksToLink = !context.inputs.account.isLinked
+            asksToLink = !context.input.isLinked
         }
 
         private static func line(_ line: PatchIncomeCalculator.Line) -> Line? {
@@ -240,7 +233,7 @@ extension PullsBoard {
             }
             marks.append(Mark(text: horizonLabel, day: horizon, strong: true))
             self.marks = marks
-            ratesNote = "Game income rates · \(context.inputs.region.pullsTitle) server"
+            ratesNote = "Game income rates · \(context.input.region.pullsTitle) server"
         }
 
         var added: Int { byHorizon - now }

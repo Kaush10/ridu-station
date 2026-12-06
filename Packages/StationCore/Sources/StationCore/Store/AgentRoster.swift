@@ -77,6 +77,10 @@ public struct AgentRoster: Hashable, Codable, Sendable {
 
     public var builtAgents: [AgentID] { builds.keys.sorted() }
 
+    public var preferredBuilds: some Sequence<AgentBuild> {
+        builds.values.lazy.compactMap { $0.preferred?.value }
+    }
+
     public func isStarred(_ agent: AgentID) -> Bool { starred.contains(agent) }
 
     mutating func recordAgents(_ list: [HoYoLABAgentSummary], readAt: Date) {

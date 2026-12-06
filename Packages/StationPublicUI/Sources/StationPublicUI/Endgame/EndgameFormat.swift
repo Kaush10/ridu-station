@@ -121,11 +121,7 @@ struct EndgameFormat {
     }
 
     private func string(_ date: Date, _ format: String) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Self.locale
-        formatter.timeZone = timeZone
-        formatter.dateFormat = format
-        return formatter.string(from: date)
+        CachedFormatters.shared.date(date, format: format, locale: Self.locale, timeZone: timeZone)
     }
 }
 

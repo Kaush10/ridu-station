@@ -36,11 +36,8 @@ enum CodexFormat {
     static let locale = Locale(identifier: "en_US")
 
     static func savedTime(_ date: Date, timeZone: TimeZone = .current) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "HH:mm"
-        return formatter.string(from: date)
+        CachedFormatters.shared.date(date, format: "HH:mm", locale: Locale(identifier: "en_US_POSIX"),
+                                     timeZone: timeZone)
     }
 
     static func percent(_ value: Double) -> String {

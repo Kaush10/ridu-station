@@ -68,11 +68,6 @@ struct EndgameScreen: View {
         .onChange(of: inputs.archive.endgame) { _, _ in
             applyDebugAfterglowIfNeeded(board: EndgameBoard(station.inputs))
         }
-        .background {
-            TimelineView(.everyMinute) { context in
-                Color.clear.onChange(of: context.date) { station.tick() }
-            }
-        }
     }
 
     private var presentedSheet: Binding<EndgamePresentedSheet?> {
