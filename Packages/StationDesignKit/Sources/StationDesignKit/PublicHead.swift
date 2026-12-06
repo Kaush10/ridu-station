@@ -218,7 +218,6 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             .highPriorityGesture(drag)
         }
         .frame(maxWidth: .infinity, alignment: .top)
-        .coordinateSpace(.named(PublicHeadFrost.space))
     }
 
     /// Both instruments in one layer below the bar. The swap adds their light instead of stacking them, so whatever
@@ -236,7 +235,6 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         return medium
             .padding(.bottom, PublicHeadGeometry.openLipGap)
             .frame(maxWidth: .infinity)
-            .modifier(PublicHeadFrost())
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.mediumHeight = $0 }
             .modifier(PublicHeadTrack(model: model, part: .medium))
@@ -253,7 +251,6 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                 .padding(.bottom, PublicHeadGeometry.openLipGap)
                 .frame(maxWidth: .infinity)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.expandedHeight = $0 }
-                .modifier(PublicHeadFrost())
         }
         .scrollDisabled(fits)
         .scrollBounceBehavior(.basedOnSize)
@@ -407,11 +404,12 @@ struct PublicHeadSlide: ViewModifier, Animatable {
     private func window(_ content: Content, at depth: CGFloat, emerging: Bool) -> some View {
         let tallest = geometry.tallest, open = geometry.window(depth), slide = geometry.slide(depth)
         let length = emerging ? geometry.mediumHeight : geometry.expandedHeight
-        let foot = min(HeadTune.live.footFeather, max(0, slide + length - open))
+        let foot = min(HeadTune.live.footFeather, max(0, slide + length - open)), frost = geometry.frost(depth)
         return content
+            .blur(radius: HeadTune.live.frostBlur * frost)
             .offset(y: slide)
             .frame(height: tallest, alignment: .top)
-            .mask(alignment: .top) { HeadWindowMask(open: open, foot: foot) }
+            .mask(alignment: .top) { HeadWindowMask(open: open, foot: foot, frost: frost) }
             .contentShape(HeadOpening(height: open))
     }
 }
@@ -424,44 +422,22 @@ nonisolated private struct HeadOpening: Shape {
     }
 }
 
-/// What of the instrument shows: all of it down to the foot, fading over the last `foot` points while the foot is still
-/// uncovering more.
+/// What of the instrument shows: fading into the bar by `frost` over the frost band, and fading over the last `foot`
+/// points while the foot is still uncovering more.
 private struct HeadWindowMask: View {
     let open: CGFloat
     let foot: CGFloat
+    let frost: CGFloat
 
     var body: some View {
-        let open = max(0, open), foot = min(max(0, foot), open)
-        LinearGradient(stops: [.init(color: PublicColor.black, location: 0),
-                               .init(color: PublicColor.black, location: open > 0 ? (open - foot) / open : 0),
+        let open = max(0, open), foot = min(max(0, foot), open), span = max(1, open)
+        let band = min(PublicHeadGeometry.band, open - foot)
+        LinearGradient(stops: [.init(color: PublicColor.black.opacity(1 - frost), location: 0),
+                               .init(color: PublicColor.black, location: band / span),
+                               .init(color: PublicColor.black, location: (open - foot) / span),
                                .init(color: PublicColor.black.opacity(foot > 0 ? 0 : 1), location: 1)],
                        startPoint: .top, endPoint: .bottom)
             .frame(height: open)
-    }
-}
-
-struct PublicHeadFrost: ViewModifier {
-    /// The drawer's own coordinates, whose top is the bar's bottom.
-    nonisolated static let space = "PublicHead.drawer"
-    private static let pass = ShaderLibrary.bundle(.module).publicHeadFrost
-
-    /// A settled drawer can land a fraction of a point off its rest, and the effect must be fully off there: it can't
-    /// draw UIKit-backed content.
-    nonisolated static func strength(_ risen: CGFloat) -> CGFloat {
-        risen < 1 ? 0 : min(1, risen / PublicHeadGeometry.gap)
-    }
-
-    func body(content: Content) -> some View {
-        let band = PublicHeadGeometry.band, radius = HeadTune.live.frostBlur, pass = Self.pass, space = Self.space
-        return content.visualEffect { content, proxy in
-            let edge = -proxy.frame(in: .named(space)).minY, strength = Self.strength(edge)
-            let reach = radius * strength
-            return content
-                .layerEffect(pass(.float(edge), .float(band), .float(radius), .float(strength), .float2(1, 0), .float(0)),
-                             maxSampleOffset: CGSize(width: reach.rounded(.up), height: 0), isEnabled: strength > 0)
-                .layerEffect(pass(.float(edge), .float(band), .float(radius), .float(strength), .float2(0, 1), .float(1)),
-                             maxSampleOffset: CGSize(width: 0, height: reach.rounded(.up)), isEnabled: strength > 0)
-        }
     }
 }
 
