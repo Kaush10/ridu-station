@@ -41,6 +41,7 @@ public struct ShiyuCycleBrief: Hashable, Codable, Sendable {
     public let savedAt: Date?
 }
 
+// style: allow-unwired(GAR-6, expires: 2027-01-05)
 public struct ShiyuCycleClient: Sendable {
     private static let titlePrefix = "Shiyu Defense/Critical Node/"
     private let wiki: MediaWikiClient
