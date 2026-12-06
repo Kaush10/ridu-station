@@ -59,6 +59,35 @@ struct PublicBackupCodecTests {
         #expect(PublicBackupCodec.applying(backup, to: merged, mode: .merge) == merged)
     }
 
+    @Test func mergingABackupKeepsDistinctLegacyPlansAndArchivedReceipts() throws {
+        let uid = StoreFixtures.uid
+        let localTarget = try #require(PullTarget(agent: AgentID(1371), copy: .mindscape(0)))
+        let incomingTarget = try #require(PullTarget(agent: AgentID(1091), copy: .mindscape(0)))
+        var phone = PublicArchive()
+        phone.plans.update(for: uid) { $0 = PullPlanner(queue: [localTarget]) }
+        var other = PublicArchive()
+        let receipt = ArchivedPlanReceipt(completedAt: now, pullsSpent: 42, landedPity: 42,
+                                          completedGoalsSummary: "Finished", finalCashbackProbability: 1)
+        var incoming = PullPlanner(queue: [incomingTarget])
+        let archivedID = incoming.createPlan(name: "Finished", select: false, at: now).id
+        let didArchive = incoming.archivePlan(id: archivedID, at: now, receipt: receipt)
+        try #require(didArchive)
+        other.plans.update(for: uid) { $0 = incoming }
+        let file = try PublicBackupCodec.export(other, exportedAt: now, timeZone: .gmt)
+        let backup = try PublicBackupCodec.decode(file.data)
+
+        let merged = PublicBackupCodec.applying(backup, to: phone, mode: .merge)
+        let planner = merged.plans.planner(of: uid)
+        #expect(planner.activePlanID == PullPlanner.defaultPlanID)
+        #expect(planner.activePlans.map(\.namedTargets) == [[localTarget], [incomingTarget]])
+        #expect(Set(planner.plans.map(\.id)).count == 3)
+        #expect(planner.archivedPlans.first?.id == archivedID)
+        #expect(planner.archivedPlans.first?.archiveReceipt == receipt)
+        let restored = try JSONDecoder().decode(PublicArchive.self, from: JSONEncoder().encode(merged))
+        #expect(PublicBackupCodec.applying(backup, to: restored, mode: .merge) == restored)
+        #expect(PublicBackupCodec.applying(backup, to: phone, mode: .merge) == merged)
+    }
+
     @Test func aBackupNeverHoldsACookieEvenWithAFullVault() throws {
         let storage = MemorySecretStorage()
         let vault = PublicKeychainVault(storage: storage)

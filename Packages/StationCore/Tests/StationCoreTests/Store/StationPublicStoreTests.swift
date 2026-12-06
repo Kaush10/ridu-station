@@ -60,6 +60,25 @@ struct StationPublicStoreTests {
         #expect(folder.names() == ["archive.json"])
     }
 
+    @Test func anOutOfRangePlannerHorizonQuarantinesTheArchive() async throws {
+        let folder = TemporaryFolder()
+        let store = try StationPublicStore(folder: folder.url, now: now)
+        try await store.update { archive in
+            archive.plans.update(for: nil) {
+                $0.createPlan(name: "Trip", horizonOverride: GameDay("2026-12-31"), at: StoreFixtures.now)
+            }
+        }
+        let original = String(decoding: try #require(folder.bytes("archive.json")), as: UTF8.self)
+        let damaged = Data(original.replacingOccurrences(of: "2026-12-31", with: "99999999999999999-01-01").utf8)
+        try damaged.write(to: folder.file("archive.json"))
+
+        let recovered = try StationPublicStore(folder: folder.url, now: now)
+        let quarantined = folder.file("archive.corrupt-1796395260.json")
+        #expect(recovered.opening == .setAsideCorruptFile(quarantined))
+        #expect(try Data(contentsOf: quarantined) == damaged)
+        #expect(await recovered.archive == PublicArchive())
+    }
+
     @Test func aCorruptFileIsSetAsideNotDeleted() throws {
         let folder = TemporaryFolder()
         try FileManager.default.createDirectory(at: folder.url, withIntermediateDirectories: true)
@@ -205,5 +224,26 @@ struct StationPublicStoreTests {
         #expect(handoff.plans.planner(of: nil) == PullPlanner())
         #expect(handoff.claims.claimedEventIDs(of: StoreFixtures.uid) == [eventID])
         #expect(handoff.claims.claimedEventIDs(of: nil).isEmpty)
+    }
+
+    @Test func firstProfileSelectionPersistsBothGuestAndExistingUIDPlans() async throws {
+        let folder = TemporaryFolder()
+        let store = try StationPublicStore(folder: folder.url, now: now)
+        let guest = try #require(PullTarget(agent: AgentID(1091), copy: .mindscape(0)))
+        let saved = try #require(PullTarget(agent: AgentID(1371), copy: .mindscape(0)))
+        try await store.update { archive in
+            archive.plans.update(for: nil) { $0 = PullPlanner(queue: [guest]) }
+            archive.plans.update(for: StoreFixtures.uid) { $0 = PullPlanner(queue: [saved]) }
+        }
+
+        try await store.update { $0.profiles.upsert(StoreFixtures.role, linkedAccount: nil) }
+
+        let reopened = try StationPublicStore(folder: folder.url, now: now)
+        let archive = await reopened.archive
+        let planner = archive.plans.planner(of: StoreFixtures.uid)
+        #expect(planner.activePlanID == PullPlanner.defaultPlanID)
+        #expect(planner.activePlans.map(\.namedTargets) == [[saved], [guest]])
+        #expect(Set(planner.plans.map(\.id)).count == 2)
+        #expect(archive.plans.planner(of: nil) == PullPlanner())
     }
 }

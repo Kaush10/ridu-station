@@ -85,6 +85,22 @@ struct GameClockTests {
         #expect(String(decoding: json, as: UTF8.self) == #"{"2026-12-04":3}"#)
         #expect(try JSONDecoder().decode([GameDay: Int].self, from: json) == keyed)
     }
+
+    @Test func gameDayDecodingRejectsYearsOutsideTheCalendar() throws {
+        for raw in ["10000-01-01", "-99999999999999999-01-01", "-0001-01-01", "0000-01-01"] {
+            #expect(GameDay(raw) == nil)
+            #expect(throws: DecodingError.self) {
+                try JSONDecoder().decode(GameDay.self, from: JSONEncoder().encode(raw))
+            }
+        }
+        #expect(GameDay("0001-01-01")?.description == "0001-01-01")
+        #expect(GameDay("9999-12-31")?.description == "9999-12-31")
+    }
+
+    @Test func gameDayCivilConversionHandlesExtremeIndices() {
+        #expect(GameDay(index: Int.max).year == 25_252_734_927_768_524)
+        #expect(GameDay(index: Int.min).year == -25_252_734_927_764_585)
+    }
 }
 
 struct BuildModelTests {
