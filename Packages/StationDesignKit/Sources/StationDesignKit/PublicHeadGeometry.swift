@@ -15,6 +15,8 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
     static let lipRow: CGFloat = 28
     static let openLipGap: CGFloat = 2
     static let strip: CGFloat = 44
+    /// The frost band under the bar: instrument rests below it and dissolves through it on its way up.
+    static var band: CGFloat { HeadTune.live.band }
     static var threshold: CGFloat { HeadTune.live.threshold }
     static var flick: CGFloat { HeadTune.live.flick }
     static let deepestShare: CGFloat = 0.92

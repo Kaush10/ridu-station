@@ -1,3 +1,4 @@
+import OSLog
 import SwiftUI
 
 /// PROBE-REMOVE: throwaway frame-cost probe. `HEAD_AUTOPLAY=1` cycles the drawer by itself; `HEAD_SKIP=veil,frost`
@@ -6,7 +7,31 @@ nonisolated enum HeadProbe {
     nonisolated static let skip = Set((ProcessInfo.processInfo.environment["HEAD_SKIP"] ?? "").split(separator: ",").map(String.init))
     nonisolated static let meters = ProcessInfo.processInfo.environment["HEAD_METER"] != nil
 
+    /// `HEAD_REPRO=bounce` (env or `-HEAD_REPRO bounce`) opens the drawer the moment the page starts to coast, and
+    /// `bounceclose` closes it then, so two motions overlap on cue.
+    nonisolated static let repro = ProcessInfo.processInfo.environment["HEAD_REPRO"] ?? UserDefaults.standard.string(forKey: "HEAD_REPRO")
+    nonisolated static let log = Logger(subsystem: "station.head", category: "probe")
+
     static func skips(_ layer: String) -> Bool { skip.contains(layer) }
+
+    /// Logs each page scroll phase with where the page sits against its rest, and flags a page that comes to rest
+    /// off its top.
+    @MainActor static func page(_ old: ScrollPhase, _ new: ScrollPhase, _ geometry: ScrollGeometry, velocity: CGVector?,
+                                detent: HeadDetent, move: (HeadDetent) -> Void) {
+        let rest = -geometry.contentInsets.top, y = geometry.contentOffset.y
+        trace("page \(old) -> \(new) y \(y) rest \(rest) height \(geometry.contentSize.height) detent \(detent)")
+        if new == .idle, y < rest - 1 { trace("REST-OFF-TOP \(rest - y)") }
+        guard new == .decelerating, old == .interacting, (velocity?.dy ?? 0) < 0 else { return }
+        if repro == "bounce", detent == .compact { move(.medium) }
+    }
+
+    @MainActor static func inset(_ old: CGFloat, _ new: CGFloat) { trace("inset \(old) -> \(new)") }
+
+    /// To the unified log for the simulator and to stdout for a phone attached with `devicectl --console`.
+    static func trace(_ line: String) {
+        log.notice("HEADTRACE \(line, privacy: .public)")
+        print("HEADTRACE \(line)")
+    }
 
     @MainActor static func autoplay(_ move: (HeadDetent) -> Void) async {
         guard ProcessInfo.processInfo.environment["HEAD_AUTOPLAY"] != nil else { return }

@@ -191,6 +191,12 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         }
         .contentMargins(.top, PublicHeadGeometry.lipRow - model.barInset, for: .scrollContent)
         .scrollEdgeEffectHidden(true, for: .top)
+        .onScrollPhaseChange { old, new, context in // PROBE-REMOVE
+            HeadProbe.page(old, new, context.geometry, velocity: context.velocity, detent: model.detent) {
+                move(to: $0, velocity: 0, touched: false)
+            }
+        } // PROBE-REMOVE
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { HeadProbe.inset($0, $1) } // PROBE-REMOVE
         .background(PublicColor.ground)
         .modifier(PublicHeadTrack(model: model, part: .veil))
     }
@@ -207,9 +213,8 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             }
             windows
             if !HeadProbe.skips("frost") { // PROBE-REMOVE
-            PublicHeadBarFog(top: model.geometry.top)
+            PublicHeadFrost()
                 .modifier(PublicHeadTrack(model: model, part: .fog))
-                .offset(y: -model.geometry.top)
                 .allowsHitTesting(false)
             } // PROBE-REMOVE
             PublicHeadLip(model: model, tone: activeLip, name: title) { target in
@@ -221,22 +226,20 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         .frame(maxWidth: .infinity, alignment: .top)
     }
 
-    /// Both instruments in one layer that reaches up under the bar. The swap adds their light instead of stacking
-    /// them, so whatever the two share holds still at full strength while only what differs dissolves.
+    /// Both instruments in one layer below the bar. The swap adds their light instead of stacking them, so whatever
+    /// the two share holds still at full strength while only what differs dissolves.
     private var windows: some View {
-        let lift = model.geometry.top
-        return ZStack(alignment: .top) {
+        ZStack(alignment: .top) {
             mediumWindow
             if hasExpanded { expandedWindow.blendMode(HeadProbe.skips("swap") ? .normal : .plusLighter) } // PROBE-REMOVE
         }
-        .padding(.top, lift)
         .compositingGroup()
-        .offset(y: -lift)
     }
 
     private var mediumWindow: some View {
         let open = model.detent == .medium || (model.detent == .expanded && !hasExpanded)
         return medium
+            .padding(.top, PublicHeadGeometry.band)
             .padding(.bottom, PublicHeadGeometry.openLipGap)
             .frame(maxWidth: .infinity)
             .fixedSize(horizontal: false, vertical: true)
@@ -252,6 +255,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         let fits = model.expandedHeight <= geometry.expandedShown + 1
         return ScrollView {
             expanded
+                .padding(.top, PublicHeadGeometry.band)
                 .padding(.bottom, PublicHeadGeometry.openLipGap)
                 .frame(maxWidth: .infinity)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.expandedHeight = $0 }
@@ -407,30 +411,28 @@ struct PublicHeadSlide: ViewModifier, Animatable {
             }
         case .scrim: content.opacity(geometry.scrimOpacity(level))
         case .fog:
-            // Frost only while instrument is under the bar, and never at rest in compact.
+            // Frost only while instrument moves up through the band, and only as deep as the drawer has opened.
             let swap = geometry.swap(level)
             let under = max(0, -geometry.slide(depth)) * (1 - swap) + scrolled * swap
-            content.opacity(Self.gate(progress) * min(1, under / 16))
+            content
+                .frame(height: min(PublicHeadGeometry.band, geometry.window(place)), alignment: .top)
+                .clipped()
+                .opacity(min(1, under / 16))
         case .lampOpen: content.opacity(progress)
         }
     }
 
-    /// How much of the instrument may show under the bar: none in compact, all once the drawer is a fifth open.
-    static func gate(_ progress: Double) -> Double { min(1, progress / 0.2) }
-
-    /// The instrument shows from under the bar (where the frost takes it) down to the foot, softening the foot's edge
-    /// while it still uncovers instrument beyond it. Only the open part takes touches, so a tap below the foot reaches
-    /// the scrim.
+    /// The instrument shows below the bar down to the foot: it dissolves through the frost band as it rises toward
+    /// the bar, and softens at the foot while there is more of it than the drawer has opened. Only the open part takes
+    /// touches, so a tap below the foot reaches the scrim.
     private func window(_ content: Content, at depth: CGFloat, emerging: Bool) -> some View {
         let tallest = geometry.tallest, open = geometry.window(depth), slide = geometry.slide(depth)
-        let length = emerging ? geometry.mediumShown : geometry.expandedShown
+        let length = emerging ? geometry.mediumHeight : geometry.expandedHeight
         let foot = min(HeadTune.live.footFeather, max(0, slide + length - open))
         return content
             .offset(y: slide)
             .frame(height: tallest, alignment: .top)
-            .mask(alignment: .top) {
-                HeadWindowMask(lift: geometry.top, gate: Self.gate(geometry.progress(depth)), open: open, foot: foot)
-            }
+            .mask(alignment: .top) { HeadWindowMask(open: open, foot: foot) }
             .contentShape(HeadOpening(height: open))
     }
 }
@@ -444,61 +446,47 @@ nonisolated private struct HeadOpening: Shape {
     }
 }
 
-/// What of the instrument shows: under the bar (`lift`) only once the drawer opens, all of it down to the foot, and
-/// a soft last `foot` points while the foot is still uncovering it.
+/// What of the instrument shows: none at the bar, rising through the frost band to all of it, down to the foot, and
+/// fading over the last `foot` points while the foot is still uncovering more.
 private struct HeadWindowMask: View {
-    let lift: CGFloat
-    let gate: Double
     let open: CGFloat
     let foot: CGFloat
 
     var body: some View {
-        let open = max(0, open), foot = min(foot, open)
-        VStack(spacing: 0) {
-            // Squared so what is under the bar fades out ahead of the frost covering it, never showing through bare.
-            PublicColor.black.opacity(gate * gate).frame(height: lift)
-            PublicColor.black.frame(height: open - foot)
-            LinearGradient(colors: [PublicColor.black, PublicColor.black.opacity(0)], startPoint: .top, endPoint: .bottom)
-                .frame(height: foot)
+        let open = max(0, open), foot = min(max(0, foot), open), band = PublicHeadGeometry.band
+        let marks = [0, band / 4, band / 2, band * 3 / 4, band, open - foot, open].filter { $0 >= 0 && $0 <= open }.sorted()
+        let stops = marks.map { y in
+            Gradient.Stop(color: PublicColor.black.opacity(PublicHeadFrost.rise(y) * (foot > 0 ? min(1, (open - y) / foot) : 1)),
+                          location: open > 0 ? y / open : 0)
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .offset(y: -lift)
+        LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+            .frame(height: open)
     }
 }
 
-/// Frost behind the bar, like a sheet's soft scroll edge: whatever slides under the bar blurs and sinks into the slab
-/// behind the buttons, then eases back to sharp over `fogSpill` points below them, so no edge marks where it ends.
-struct PublicHeadBarFog: View {
-    let top: CGFloat
-
-    /// An ease-out tail: how much is left a quarter, half and three quarters of the way down the spill.
-    private static let tail: [Double] = [0.84, 0.5, 0.16, 0]
+/// Frost in the band under the bar, like a sheet's soft scroll edge: instrument rising toward the bar blurs as it
+/// fades, so it dissolves into the slab below the buttons instead of meeting them at a line. Clear at both ends of
+/// the band, so it never marks the slab where nothing passes under it.
+struct PublicHeadFrost: View {
+    /// How much of the instrument shows at `y` points below the bar: none at the bar, all of it past the band.
+    static func rise(_ y: CGFloat) -> Double {
+        let band = PublicHeadGeometry.band
+        guard band > 0 else { return 1 }
+        let t = Double(min(1, max(0, y / band)))
+        return t * t * (3 - 2 * t)
+    }
 
     var body: some View {
-        let tune = HeadTune.live, height = top + tune.fogSpill, edge = top / max(1, height)
-        func fade(_ color: Color, _ head: [(Double, CGFloat)], at edgeStrength: Double) -> LinearGradient {
-            let below = Self.tail.enumerated().map { index, left in
-                Gradient.Stop(color: color.opacity(edgeStrength * left), location: edge + (1 - edge) * CGFloat(index + 1) / 4)
-            }
-            let above = head.map { Gradient.Stop(color: color.opacity($0.0), location: $0.1) }
-            return LinearGradient(stops: above + [.init(color: color.opacity(edgeStrength), location: edge)] + below,
-                                  startPoint: .top, endPoint: .bottom)
-        }
-        // Two frosts stack where both cover, so the blur deepens toward the top instead of stopping at one radius.
-        return ZStack {
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .mask(fade(PublicColor.black, [(1, 0), (1, edge * 0.7)], at: tune.fogReach))
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .mask(LinearGradient(stops: [.init(color: PublicColor.black, location: 0),
-                                             .init(color: PublicColor.black, location: edge * 0.6),
-                                             .init(color: PublicColor.black.opacity(0), location: edge)],
-                                     startPoint: .top, endPoint: .bottom))
-            fade(PublicColor.slabTop, [(1, 0), (0.94, edge * 0.5)], at: tune.fogTint)
-        }
-        .frame(height: height)
-        .environment(\.colorScheme, .dark)
+        let reach = Double(HeadTune.live.fogReach)
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .mask(LinearGradient(stops: [.init(color: PublicColor.black.opacity(0), location: 0),
+                                         .init(color: PublicColor.black.opacity(reach), location: 0.3),
+                                         .init(color: PublicColor.black.opacity(reach * 0.5), location: 0.65),
+                                         .init(color: PublicColor.black.opacity(0), location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
+            .frame(height: PublicHeadGeometry.band)
+            .environment(\.colorScheme, .dark)
     }
 }
 

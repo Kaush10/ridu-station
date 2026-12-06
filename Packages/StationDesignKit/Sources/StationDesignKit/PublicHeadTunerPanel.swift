@@ -129,9 +129,8 @@ struct HeadTunerPanel: View {
             slider("Land power", \.landIntensity, 0.1...1, step: 0.05)
 
             section("FROST UNDER THE BAR")
-            slider("Frost reach", \.fogReach, 0...1, step: 0.05)
-            slider("Frost spill", \.fogSpill, 0...96, step: 1)
-            slider("Frost tint", \.fogTint, 0...1, step: 0.05)
+            slider("Frost band", \.band, 0...72, step: 1)
+            slider("Frost strength", \.fogReach, 0...1, step: 0.05)
             slider("Foot feather", \.footFeather, 0...60, step: 1)
 
             section("DEEPEN")

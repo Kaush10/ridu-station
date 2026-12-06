@@ -8,21 +8,22 @@ struct KitMotionTests {
         stride(from: 0.0, through: 1.5, by: 1.0 / 240).map { settle.depth(from: from, to: to, after: $0) }
     }
 
+    /// Elastic lets the end stops give a little, never as much as the lip row, however hard the flick.
     @Test(arguments: [0, 600, 3_000, 20_000] as [CGFloat])
-    func aReleaseIntoExpandedNeverPassesIt(velocity: CGFloat) {
+    func aReleaseIntoExpandedGivesALittleAndLandsOnIt(velocity: CGFloat) {
         for from in [428, 600, 627] as [CGFloat] {
             let settle = PublicHeadSettle(from: from, to: 628, velocity: velocity, endStop: true, reduceMotion: false)
             let depths = path(settle, from: from, to: 628)
-            #expect(depths.max()! <= 628.0001)
+            #expect(depths.max()! < 628 + 20)
             #expect(abs(depths.last! - 628) < 0.5)
         }
     }
 
     @Test(arguments: [0, -600, -3_000, -20_000] as [CGFloat])
-    func aReleaseIntoCompactNeverRisesPastIt(velocity: CGFloat) {
+    func aReleaseIntoCompactGivesALittleAndLandsOnIt(velocity: CGFloat) {
         let settle = PublicHeadSettle(from: 300, to: 28, velocity: velocity, endStop: true, reduceMotion: false)
         let depths = path(settle, from: 300, to: 28)
-        #expect(depths.min()! >= 27.9999)
+        #expect(depths.min()! > 28 - 20)
         #expect(abs(depths.last! - 28) < 0.5)
     }
 
@@ -33,7 +34,7 @@ struct KitMotionTests {
 
     @Test func theMiddleDetentKeepsTheSpringAndTheFingersSpeed() {
         let settle = PublicHeadSettle(from: 128, to: 428, velocity: 900, endStop: false, reduceMotion: false)
-        #expect(settle == .spring(Spring(response: 0.30, dampingRatio: 0.88), unitVelocity: 3))
+        #expect(settle == .spring(Spring(response: 0.46, dampingRatio: 0.70), unitVelocity: 3))
     }
 
     @Test func aFlickAwayFromTheTargetCarriesNoSpeed() {

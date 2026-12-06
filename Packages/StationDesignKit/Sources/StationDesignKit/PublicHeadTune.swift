@@ -1,46 +1,45 @@
 import SwiftUI
 
-/// Every number and switch that decides how the head feels. The defaults are Latch, the lead candidate; debug builds read
+/// Every number and switch that decides how the head feels. The defaults are Elastic, the chosen feel; debug builds read
 /// `live` from the on-device tuner, release builds read the defaults.
 nonisolated struct HeadTune: Codable, Equatable, Sendable {
     enum Slab: String, Codable, CaseIterable, Sendable { case rigid, stretch }
     enum Tap: String, Codable, CaseIterable, Sendable { case soft, solid, rigid, light, medium, heavy }
 
-    var preset = "Latch"
+    var preset = "Elastic"
 
-    var response = 0.30
-    var damping = 0.88
-    var endDamping = 1.0
+    var response = 0.46
+    var damping = 0.70
+    var endDamping = 0.78
 
-    var rubber: CGFloat = 0.45
-    var stretch: CGFloat = 40
-    var flick: CGFloat = 380
-    var threshold: CGFloat = 48
-    var catchStrength: CGFloat = 0.55
-    var catchRadius: CGFloat = 18
+    var rubber: CGFloat = 0.75
+    var stretch: CGFloat = 110
+    var flick: CGFloat = 300
+    var threshold: CGFloat = 44
+    var catchStrength: CGFloat = 0.2
+    var catchRadius: CGFloat = 30
 
     var crossClick = true
-    var crossTap = Tap.rigid
-    var crossIntensity = 0.8
-    var crossGlint = true
-    var landTap = Tap.rigid
-    var landIntensity = 0.5
+    var crossTap = Tap.soft
+    var crossIntensity = 0.5
+    var crossGlint = false
+    var landTap = Tap.soft
+    var landIntensity = 0.7
 
     var slab = Slab.stretch
-    var fogReach: CGFloat = 0.9
-    var fogSpill: CGFloat = 36
-    var fogTint: CGFloat = 0.5
-    var footFeather: CGFloat = 12
+    var band: CGFloat = PublicHeadGeometry.lipRow
+    var fogReach: CGFloat = 0.85
+    var footFeather: CGFloat = 24
 
-    var swapShare: CGFloat = 0.35
-    var flashLength = 0.28
+    var swapShare: CGFloat = 0.6
+    var flashLength = 0.36
     var flashPeak = 0.5
 
-    var dim = 0.35
-    var expandedDim = 0.45
-    var blur: CGFloat = 4
-    var expandedBlur: CGFloat = 6
-    var recede: CGFloat = 0
+    var dim = 0.30
+    var expandedDim = 0.40
+    var blur: CGFloat = 5
+    var expandedBlur: CGFloat = 8
+    var recede: CGFloat = 0.02
 
     var spring: Spring { Spring(response: response, dampingRatio: damping) }
     var endSpring: Spring { Spring(response: response, dampingRatio: endDamping) }
@@ -74,8 +73,16 @@ nonisolated struct HeadTune: Codable, Equatable, Sendable {
 
 #if DEBUG
 nonisolated extension HeadTune {
-    /// Latch (the defaults): quick and exact, a light slab that clicks past each stop and lands without a wobble.
-    static let presets: [HeadTune] = [HeadTune(), shutter, elastic, shipped]
+    /// Elastic (the defaults) first, then the candidates it was chosen over.
+    static let presets: [HeadTune] = [HeadTune(), latch, shutter, shipped]
+
+    /// Quick and exact: a light slab that clicks past each stop and lands without a wobble.
+    static let latch = HeadTune(
+        preset: "Latch", response: 0.30, damping: 0.88, endDamping: 1.0,
+        rubber: 0.45, stretch: 40, flick: 380, threshold: 48, catchStrength: 0.55, catchRadius: 18,
+        crossClick: true, crossTap: .rigid, crossIntensity: 0.8, crossGlint: true, landTap: .rigid, landIntensity: 0.5,
+        fogReach: 0.9, footFeather: 12, swapShare: 0.35, flashLength: 0.28,
+        dim: 0.35, expandedDim: 0.45, blur: 4, expandedBlur: 6, recede: 0)
 
     /// The spring and drag the head shipped with, under the same frost, swap and lamp.
     static let shipped = HeadTune(
@@ -89,18 +96,9 @@ nonisolated extension HeadTune {
         preset: "Shutter", response: 0.48, damping: 0.96, endDamping: 1.0,
         rubber: 0.32, stretch: 28, flick: 650, threshold: 64, catchStrength: 0.8, catchRadius: 28,
         crossClick: true, crossTap: .heavy, crossIntensity: 0.9, crossGlint: true, landTap: .heavy, landIntensity: 0.7,
-        slab: .rigid, fogReach: 1.0, fogSpill: 44, fogTint: 0.6, footFeather: 16,
+        slab: .rigid, fogReach: 1.0, footFeather: 16,
         swapShare: 0.5, flashLength: 0.45,
         dim: 0.45, expandedDim: 0.55, blur: 6, expandedBlur: 9, recede: 0.03)
-
-    /// Loose and alive: long stretch past the ends, overshoot on landing, soft ticks.
-    static let elastic = HeadTune(
-        preset: "Elastic", response: 0.46, damping: 0.70, endDamping: 0.78,
-        rubber: 0.75, stretch: 110, flick: 300, threshold: 44, catchStrength: 0.2, catchRadius: 30,
-        crossClick: true, crossTap: .soft, crossIntensity: 0.5, crossGlint: false, landTap: .soft, landIntensity: 0.7,
-        slab: .stretch, fogReach: 0.85, fogSpill: 40, fogTint: 0.45, footFeather: 24,
-        swapShare: 0.6, flashLength: 0.36,
-        dim: 0.30, expandedDim: 0.40, blur: 5, expandedBlur: 8, recede: 0.02)
 
     /// The values as text to paste back into the thread.
     var constants: String {
@@ -113,7 +111,7 @@ nonisolated extension HeadTune {
         catch     strength \(n(catchStrength))  radius \(n(catchRadius))
         clicks    cross \(crossClick ? "on" : "off") \(crossTap.rawValue) \(n(crossIntensity))  glint \(crossGlint ? "on" : "off")  land \(landTap.rawValue) \(n(landIntensity))
         slab      \(slab.rawValue)  flash \(n(flashLength))  flashPeak \(n(flashPeak))
-        frost     reach \(n(fogReach))  spill \(n(fogSpill))  tint \(n(fogTint))  footFeather \(n(footFeather))
+        frost     band \(n(band))  reach \(n(fogReach))  footFeather \(n(footFeather))
         deepen    swapShare \(n(swapShare))
         backdrop  dim \(n(dim))/\(n(expandedDim))  blur \(n(blur))/\(n(expandedBlur))  recede \(n(recede))
         """
@@ -125,7 +123,7 @@ nonisolated extension HeadTune {
     enum Panel { case closed, mini, open }
 
     static let shared = HeadTuner()
-    private static let key = "station.headTune.v4"
+    private static let key = "station.headTune.v5"
 
     var tune: HeadTune {
         didSet { save() }

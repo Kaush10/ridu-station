@@ -53,9 +53,9 @@ struct KitHeadGeometryTests {
         #expect(head.dragged(from: 428, by: 100) == 528)
         #expect(head.dragged(from: 428, by: -300) == 128)
         let over = head.dragged(from: 628, by: 10_000)
-        #expect(over > 628 && over < 628 + 64)
+        #expect(over > 628 && over < 628 + 110)
         let under = head.dragged(from: 28, by: -10_000)
-        #expect(under < 28 && under > 28 - 64)
+        #expect(under < 28 && under > 28 - 110)
     }
 
     @Test func barRollsAndPageDimsBetweenCompactAndMedium() {
@@ -67,9 +67,18 @@ struct KitHeadGeometryTests {
 
     @Test func instrumentsCrossFadeOverTheFirstPartOfTheWayToExpanded() {
         #expect(head.swap(428) == 0)
-        #expect(head.swap(463) == 0.5)
-        #expect(head.swap(498) == 1)
+        #expect(head.swap(488) == 0.5)
+        #expect(head.swap(548) == 1)
         #expect(head.swap(628) == 1)
+    }
+
+    @Test func instrumentIsHiddenAtTheBarAndWholeBelowTheFrostBand() {
+        #expect(PublicHeadGeometry.band == 28)
+        #expect(PublicHeadFrost.rise(-10) == 0)
+        #expect(PublicHeadFrost.rise(0) == 0)
+        #expect(PublicHeadFrost.rise(14) == 0.5)
+        #expect(PublicHeadFrost.rise(28) == 1)
+        #expect(PublicHeadFrost.rise(400) == 1)
     }
 
     @Test func instrumentRidesTheFootOutThenHoldsWhileTheFootRevealsTheRest() {
@@ -115,14 +124,14 @@ struct KitHeadGeometryTests {
 
     @Test func scrimVeilAndLampSpillScaleSmoothlyAcrossAllThreeDetents() {
         #expect(head.scrimOpacity(28) == 0)
-        #expect(abs(head.scrimOpacity(428) - 0.35) < 0.0001)
-        #expect(abs(head.scrimOpacity(628) - 0.45) < 0.0001)
-        #expect(abs(head.scrimOpacity(528) - 0.40) < 0.0001)
+        #expect(abs(head.scrimOpacity(428) - 0.30) < 0.0001)
+        #expect(abs(head.scrimOpacity(628) - 0.40) < 0.0001)
+        #expect(abs(head.scrimOpacity(528) - 0.35) < 0.0001)
 
         #expect(head.veilBlur(28) == 0)
-        #expect(abs(head.veilBlur(428) - 4) < 0.0001)
-        #expect(abs(head.veilBlur(628) - 6) < 0.0001)
-        #expect(abs(head.veilBlur(528) - 5) < 0.0001)
+        #expect(abs(head.veilBlur(428) - 5) < 0.0001)
+        #expect(abs(head.veilBlur(628) - 8) < 0.0001)
+        #expect(abs(head.veilBlur(528) - 6.5) < 0.0001)
 
         let compactSpill = head.lampSpill(28, armed: false, glinting: false, reduceMotion: false)
         #expect(compactSpill == PublicLampSpill(width: 220, height: 30, opacity: 0.14))
