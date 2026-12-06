@@ -17,20 +17,34 @@ struct KitHeadGeometryTests {
         #expect(head.depth(.expanded) == 628)
     }
 
-    @Test func theToolbarBottomSetsAllThreeDetentsEvenWhenThePageStartsLower() {
+    @Test(arguments: [88, 106, 110, 134, 150] as [CGFloat])
+    func theToolbarBottomSetsAllThreeDetentsRegardlessOfTheInheritedTop(safeTop: CGFloat) {
         let model = PublicHeadModel()
         model.mediumHeight = 140
         model.expandedHeight = 280
-        model.top = 150
-        model.pageMinY = 150
-        model.stripBottom = 106
-        model.screen = CGSize(width: 402, height: 874)
+        model.frame = PublicHeadFrame(viewport: CGRect(x: 0, y: 0, width: 402, height: 840), safeTop: safeTop,
+                                      bottomInset: 34, barBottom: 106)
 
         let geometry = model.geometry
+        #expect(model.frame.origin == 106)
+        #expect(model.frame.reachFloor == 178)
+        #expect(geometry.screen == 874)
         #expect(geometry.top == 106)
         #expect(geometry.top + geometry.depth(.compact) == 134)
         #expect(geometry.top + geometry.depth(.medium) == 274)
         #expect(geometry.top + geometry.depth(.expanded) == 414)
+    }
+
+    @Test func theToolbarAnchorConvertsFromWindowCoordinatesToTheViewport() {
+        let viewport = CGRect(x: 0, y: 48, width: 402, height: 792)
+        let frame = PublicHeadFrame(viewport: viewport, safeTop: 118, bottomInset: 34, barBottom: 106)
+        #expect(frame.top == 58)
+        #expect(frame.origin == 106)
+        #expect(frame.height == 826)
+
+        let initial = PublicHeadFrame(viewport: viewport, safeTop: 118, bottomInset: 34, barBottom: nil)
+        #expect(initial.top == 70)
+        #expect(initial.origin == 118)
     }
 
     @Test func slowReleaseSettlesOnTheNearestDetent() {
@@ -100,12 +114,21 @@ struct KitHeadGeometryTests {
     }
 
     @Test func frostComesInAsTheInstrumentLeavesItsRestUnderTheBar() {
-        #expect(PublicHeadGeometry.gap == 28)
-        #expect(PublicHeadFrostPass.strength(-10) == 0)
-        #expect(PublicHeadFrostPass.strength(0) == 0)
-        #expect(PublicHeadFrostPass.strength(14) == 0.5)
-        #expect(PublicHeadFrostPass.strength(28) == 1)
-        #expect(PublicHeadFrostPass.strength(400) == 1)
+        #expect(head.frost(at: 428) == PublicHeadFrostBand(depth: 72, height: 0, strength: 0))
+        #expect(head.frost(at: 414) == PublicHeadFrostBand(depth: 72, height: 72, strength: 0.5))
+        #expect(head.frost(at: 400) == PublicHeadFrostBand(depth: 72, height: 72, strength: 1))
+        #expect(head.frost(at: 36) == PublicHeadFrostBand(depth: 72, height: 8, strength: 1))
+    }
+
+    @Test func frostStaysWithinTheOpeningAndTheTunedBandDuringExpandedScroll() {
+        #expect(head.frost(at: 28, scrollRise: 200) == PublicHeadFrostBand(depth: 72, height: 0, strength: 0))
+        #expect(head.frost(at: 628, scrollRise: 0) == PublicHeadFrostBand(depth: 72, height: 0, strength: 0))
+        #expect(head.frost(at: 628, scrollRise: 14) == PublicHeadFrostBand(depth: 72, height: 72, strength: 0.5))
+        #expect(head.frost(at: 488, scrollRise: 14, scrollShare: head.swap(488))
+                == PublicHeadFrostBand(depth: 72, height: 72, strength: 0.25))
+        #expect(head.frost(at: 428, scrollRise: 14, scrollShare: head.swap(428))
+                == PublicHeadFrostBand(depth: 72, height: 0, strength: 0))
+        #expect(head.frost(at: 228, band: 0) == PublicHeadFrostBand(depth: 0, height: 0, strength: 0))
     }
 
     @Test func instrumentRidesTheFootOutThenHoldsWhileTheFootRevealsTheRest() {
@@ -122,8 +145,8 @@ struct KitHeadGeometryTests {
         let model = PublicHeadModel()
         model.mediumHeight = 400
         model.expandedHeight = 600
-        model.top = 106
-        model.screen = CGSize(width: 402, height: 874)
+        model.frame = PublicHeadFrame(viewport: CGRect(x: 0, y: 0, width: 402, height: 874), safeTop: 106,
+                                      bottomInset: 0, barBottom: 106)
         #expect(!model.showsTitle)
         model.held = 220
         #expect(!model.showsTitle)
