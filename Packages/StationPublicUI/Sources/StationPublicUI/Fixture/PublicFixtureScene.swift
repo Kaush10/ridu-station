@@ -13,10 +13,18 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
     case todayCalm = "today-calm"
     case todayDayOne = "today-day-one"
     case todayCheckIn = "today-check-in"
+    case todayCheckInStamping = "today-check-in-stamping"
+    case todayCheckInStamped = "today-check-in-stamped"
     case events
     case eventsAllClaimed = "events-all-claimed"
     case eventsUrgent = "events-urgent"
     case eventsCodes = "events-codes"
+    case eventsCodesSealed = "events-codes-sealed"
+    case eventsCodesStage2 = "events-codes-stage2"
+    case eventsCodesCooldown = "events-codes-cooldown"
+    case eventsCodesFinal = "events-codes-final"
+    case eventsCodesAlreadyUsed = "events-codes-already-used"
+    case eventsCodesAfterglow = "events-codes-afterglow"
     case eventsOffWeek = "events-off-week"
     case endgame
     case endgameNewReset = "endgame-new-reset"
@@ -70,6 +78,9 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
             PublicLink(root: .events)
         case .eventsCodes:
             PublicLink(root: .events, sheet: .codes)
+        case .eventsCodesSealed, .eventsCodesStage2, .eventsCodesCooldown, .eventsCodesFinal,
+             .eventsCodesAlreadyUsed, .eventsCodesAfterglow, .todayCheckInStamping, .todayCheckInStamped:
+            eventsCeremonyLink
         case .endgameFirstCycle:
             PublicLink(root: .endgame, detent: .expanded)
         case .endgame, .endgameNewReset, .endgameTallying, .endgamePartial, .endgameUnlinked, .endgameColdStart:
@@ -132,6 +143,10 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
             setup.history = false
         case .todayCheckIn:
             setup.passActive = false
+        case .todayCheckInStamping, .todayCheckInStamped,
+             .eventsCodesSealed, .eventsCodesStage2, .eventsCodesCooldown, .eventsCodesFinal,
+             .eventsCodesAlreadyUsed, .eventsCodesAfterglow:
+            eventsCeremonySetup(&setup)
         case .eventsAllClaimed:
             setup.assault = "hadal-mem-detail-closed.json"
             setup.claimed = PublicFixture.claimableEvents
@@ -215,11 +230,12 @@ public enum PublicFixture {
         var codexOffline = false
         var includeAdversity = false
         var passActive = true
+        var ceremonyCodes = false
     }
 
     /// A fixture scene's services. Pins the default time zone to the scene's server so times read consistently on
     /// any Mac, and writes the scene's archive into a fresh temporary store.
-    public static func services(for scene: PublicFixtureScene) throws -> PublicServices {
+    public static func services(for scene: PublicFixtureScene, remoteArt: Bool = false) throws -> PublicServices {
         NSTimeZone.default = region.timeZone
         let setup = scene.setup
         let now = scene.now
@@ -256,7 +272,7 @@ public enum PublicFixture {
                               fallbackRegion: region,
                               loadGate: { gate },
                               saveGate: { _ in },
-                              remoteArt: false,
+                              remoteArt: remoteArt,
                               notifier: notifier, loadNotify: notify.load, saveNotify: notify.save,
                               webPages: webPages, cloudKit: .noEntitlement,
                               prepareCompanionCache: prepareCache)
@@ -415,6 +431,7 @@ public enum PublicFixture {
         var codexOffline = false
         var includeAdversity = false
         var passActive = true
+        var ceremonyCodes = false
     }
 
     nonisolated static func router(_ files: Files) -> @Sendable (URLRequest) -> FixtureReply? {
@@ -463,10 +480,12 @@ public enum PublicFixture {
                 return path.hasSuffix("/getGachaLog") ? files.pulls?.reply(to: url) : nil
             case "starrailassistant.top":
                 return .file(files.events)
+            case "bbs-api-os.hoyolab.com":
+                return riduStrollReply()
             case "zenless-zone-zero.fandom.com":
                 return codexWikiReply(for: url) ?? .file("banners.json")
             case catalogURL.host():
-                return catalogData(generatedAt: files.catalogGeneratedAt).map(FixtureReply.data)
+                return catalogData(generatedAt: files.catalogGeneratedAt, ceremonyCodes: files.ceremonyCodes).map(FixtureReply.data)
             default:
                 return nil
             }
@@ -505,15 +524,22 @@ public enum PublicFixture {
         return try? JSONSerialization.data(withJSONObject: body)
     }
 
-    nonisolated static func catalogData(generatedAt: Date) -> Data? {
+    nonisolated static func catalogData(generatedAt: Date, ceremonyCodes: Bool = false) -> Data? {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let bundled = PublicCatalog.bundled
-        guard let wire = FixtureFiles.data("codes.json"),
-              let codes = try? decoder.decode([RedemptionCodeEntry].self, from: wire),
-              let catalog = try? PublicCatalog(generatedAt: generatedAt, agents: bundled.agents,
+        let codes: [RedemptionCodeEntry]
+        if ceremonyCodes {
+            codes = ceremonyCodeEntries()
+        } else if let wire = FixtureFiles.data("codes.json"),
+                  let decoded = try? decoder.decode([RedemptionCodeEntry].self, from: wire) {
+            codes = decoded
+        } else {
+            return nil
+        }
+        guard let catalog = try? PublicCatalog(generatedAt: generatedAt, agents: bundled.agents,
                                                wEngines: bundled.wEngines, bangboos: bundled.bangboos,
                                                discSets: bundled.discSets, coming: bundled.coming, codes: codes,
                                                endgame: endgameCatalog, standardPool: bundled.standardPool)
@@ -531,7 +557,8 @@ extension PublicFixture.Setup {
                             assault: endgame?.assault ?? assault, assaultPrevious: endgame?.assaultPrevious ?? assault,
                             events: events, catalogGeneratedAt: PublicCatalog.bundled.generatedAt.addingTimeInterval(1),
                             agents: agents, pulls: pulls,
-                            codexOffline: codexOffline, includeAdversity: includeAdversity, passActive: passActive)
+                            codexOffline: codexOffline, includeAdversity: includeAdversity, passActive: passActive,
+                            ceremonyCodes: ceremonyCodes)
     }
 }
 

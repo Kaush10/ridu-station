@@ -29,6 +29,16 @@ extension PublicStation {
         await updatePlanner { planner, now in planner.setWallet(wallet, at: now) }
     }
 
+    func addPolychromesToWallet(_ amount: Int) async {
+        guard amount > 0 else { return }
+        await updatePlanner { planner, now in
+            let current = planner.wallet ?? .empty
+            if let updated = current.adding(polychromes: amount, encryptedMasterTapes: 0) {
+                planner.setWallet(updated, at: now)
+            }
+        }
+    }
+
     func setIncome(_ plan: PatchIncomeCalculator.Plan) async {
         await updatePlanner { planner, _ in planner.income = plan }
     }

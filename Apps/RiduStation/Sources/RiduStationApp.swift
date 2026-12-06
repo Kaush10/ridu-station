@@ -14,8 +14,9 @@ struct RiduStationApp: App {
         let defaults = UserDefaults.standard
         if let name = defaults.string(forKey: "PublicFixture"),
            let scene = PublicFixtureScene(rawValue: name) {
+            let remoteArt = defaults.bool(forKey: "PublicFixtureRemoteArt")
             do {
-                _station = State(initialValue: PublicStation(services: try PublicFixture.services(for: scene)))
+                _station = State(initialValue: PublicStation(services: try PublicFixture.services(for: scene, remoteArt: remoteArt)))
             } catch {
                 preconditionFailure("Could not load preview data: \(error)")
             }

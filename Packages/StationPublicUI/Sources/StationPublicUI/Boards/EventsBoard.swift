@@ -89,15 +89,36 @@ public struct EventsBoard: Hashable, Sendable {
         public let events: [PublicEventRow]
     }
 
+    public struct NextUpItem: Hashable, Identifiable, Sendable {
+        public enum Kind: Hashable, Sendable {
+            case dailyReset(eventID: String)
+            case doubleDrop(DoubleDrop)
+            case event(PublicEventRow)
+            case banner(Banner)
+        }
+
+        public let id: String
+        public let title: String
+        public let at: Date
+        public let isTomorrowReset: Bool
+        public let kind: Kind
+    }
+
     public let version: Version?
+    public let versionCover: URL?
     public let lip: LipTone
+    public let leadEvent: PublicEventRow?
     public let toClaim: [PublicEventRow]
     public let claimed: [PublicEventRow]
+    public let runningNow: [PublicEventRow]
+    public let activeCount: Int
     public let endingSoon: [PublicEventRow]
     public let nextOpening: PublicEventRow?
     public let doubleDrops: [DoubleDrop]
+    public let activeBanners: [Banner]
     public let codes: Codes
     public let coming: Coming
+    public let nextUp: [NextUpItem]
     public let deadlines: [Deadline]
     public let timeline: Timeline?
 
@@ -112,12 +133,30 @@ public struct EventsBoard: Hashable, Sendable {
             return Version(number: snapshot.version, name: snapshot.versionName, window: window,
                            daysLeft: max(0, Int(window.end.timeIntervalSince(now)) / 86_400))
         }
+        versionCover = snapshot?.versionCover
 
         let active = inputs.activeClaimable.enumerated()
             .sorted { ($0.element.ends, $0.offset) < ($1.element.ends, $1.offset) }.map(\.element)
         toClaim = active.filter { !$0.isClaimed }
         claimed = active.filter(\.isClaimed)
         endingSoon = toClaim.filter(\.isUrgent)
+
+        let allRunning = inputs.activeRunning
+        activeCount = allRunning.count
+        let lead = active.filter { $0.cover != nil }
+            .max { $0.ends.timeIntervalSince($0.starts) < $1.ends.timeIntervalSince($1.starts) }
+            ?? active.first ?? allRunning.first
+        leadEvent = lead
+        let otherRunning = allRunning.filter { $0.id != lead?.id }
+        let pool = otherRunning.isEmpty ? allRunning : otherRunning
+        runningNow = pool.sorted { lhs, rhs in
+            let lhsHasArt = lhs.cover != nil ? 0 : 1
+            let rhsHasArt = rhs.cover != nil ? 0 : 1
+            if lhsHasArt != rhsHasArt { return lhsHasArt < rhsHasArt }
+            if lhs.ends != rhs.ends { return lhs.ends > rhs.ends }
+            return lhs.name < rhs.name
+        }
+
         let upcoming = inputs.feedEvents.filter { $0.window.status(at: now, on: region) == .upcoming }.map(inputs.row)
             .sorted { ($0.starts, $0.name) < ($1.starts, $1.name) }
         nextOpening = upcoming.first(where: \.isClaimable)
@@ -131,8 +170,15 @@ public struct EventsBoard: Hashable, Sendable {
         }.sorted { $0.window.start < $1.window.start }
         self.doubleDrops = doubleDrops
 
+        activeBanners = (inputs.banners?.content ?? [])
+            .filter { $0.channel == .exclusive && $0.window.status(at: now, on: region) == .active }
+            .map { Self.banner($0, inputs: inputs) }
+
         codes = Self.codes(inputs)
-        coming = Self.coming(inputs, upcoming: upcoming, versionEnd: version?.window.end, versionNumber: version?.number)
+        let builtComing = Self.coming(inputs, upcoming: upcoming, versionEnd: version?.window.end, versionNumber: version?.number)
+        coming = builtComing
+        nextUp = Self.nextUpItems(inputs: inputs, claimed: claimed, doubleDrops: doubleDrops,
+                                  upcoming: upcoming, comingBanners: builtComing.banners)
 
         let endgame = inputs.openEndgame
         var deadlines = endgame.map {
@@ -146,7 +192,13 @@ public struct EventsBoard: Hashable, Sendable {
         deadlines += toClaim.map { Deadline(kind: .eventEnds($0), at: $0.ends, isUrgent: $0.isUrgent) }
         self.deadlines = deadlines.sorted { $0.at < $1.at }
 
-        lip = !endingSoon.isEmpty || !inputs.endgameClosingSoon.isEmpty ? .amber : .unlit
+        if !endingSoon.isEmpty || !inputs.endgameClosingSoon.isEmpty {
+            lip = .amber
+        } else if toClaim.isEmpty && !claimed.isEmpty {
+            lip = .green
+        } else {
+            lip = .unlit
+        }
 
         timeline = version.map { version in
             Self.timeline(inputs, span: version.window, endgame: endgame, doubleDrops: doubleDrops,
@@ -239,5 +291,31 @@ public struct EventsBoard: Hashable, Sendable {
         let parts = version.split(separator: ".")
         guard parts.count == 2, let major = Int(parts[0]), let minor = Int(parts[1]) else { return version }
         return "\(major).\(minor + 1)"
+    }
+
+    static func nextUpItems(inputs: PublicInputs, claimed: [PublicEventRow], doubleDrops: [DoubleDrop],
+                            upcoming: [PublicEventRow], comingBanners: [Banner]) -> [NextUpItem] {
+        var items: [NextUpItem] = []
+        let nextReset = inputs.clock.nextDailyReset(after: inputs.now)
+        if let login = claimed.first(where: { $0.kind == .login && $0.ends > nextReset }) {
+            items.append(NextUpItem(id: "reset:\(login.id)", title: "\(login.name) · next day", at: nextReset,
+                                    isTomorrowReset: true, kind: .dailyReset(eventID: login.id)))
+        }
+        for drop in doubleDrops where !drop.isActive {
+            items.append(NextUpItem(id: "drop:\(drop.id)", title: "\(drop.name) 2×", at: drop.window.start,
+                                    isTomorrowReset: false, kind: .doubleDrop(drop)))
+        }
+        for event in upcoming {
+            if case .doubleDrop = event.kind { continue }
+            items.append(NextUpItem(id: "event:\(event.id)", title: event.name, at: event.starts,
+                                    isTomorrowReset: false, kind: .event(event)))
+        }
+        if items.count < 3 {
+            for banner in comingBanners {
+                items.append(NextUpItem(id: "banner:\(banner.id)", title: banner.name, at: banner.window.start,
+                                        isTomorrowReset: false, kind: .banner(banner)))
+            }
+        }
+        return Array(items.sorted { ($0.at, $0.title) < ($1.at, $1.title) }.prefix(3))
     }
 }

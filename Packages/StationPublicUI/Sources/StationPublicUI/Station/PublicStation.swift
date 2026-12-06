@@ -195,13 +195,24 @@ public final class PublicStation {
         async let bannersFeed = banners.banners(on: region)
         async let catalog: Void = refreshCatalog()
         async let companion: Void = loadAssaultBriefs()
+        async let stickers: Void = loadRiduStrollIfRemoteArt()
         let (eventResult, bannerResult) = await (eventsFeed, bannersFeed)
         if !Task.isCancelled, revision == feedRevision, region == inputs.region {
             inputs.events = eventResult
             inputs.banners = bannerResult
+            if inputs.remoteArt {
+                await loadEventArtwork(for: eventResult.content.current(at: inputs.now, on: region),
+                                       fallback: eventResult.content.versionCover)
+            }
         }
         await catalog
         await companion
+        await stickers
+    }
+
+    private func loadRiduStrollIfRemoteArt() async {
+        guard inputs.remoteArt else { return }
+        await loadRiduStroll()
     }
 
     private func refreshCatalog() async {

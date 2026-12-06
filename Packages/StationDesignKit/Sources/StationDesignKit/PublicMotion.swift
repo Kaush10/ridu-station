@@ -28,6 +28,15 @@ nonisolated public enum PublicMotion {
     public static let passLatch = Animation.spring(response: 0.32, dampingFraction: 0.78)
     public static let channelSwitch = Animation.spring(response: 0.36, dampingFraction: 0.90)
     public static let passReduced = Animation.easeInOut(duration: 0.2)
+    public static let ceremonySealBreak = Animation.spring(response: 0.42, dampingFraction: 0.86)
+    public static let ceremonyStamp = Animation.spring(response: 0.28, dampingFraction: 0.62)
+    public static let ceremonySticker = Animation.spring(response: 0.42, dampingFraction: 0.72)
+    public static let ceremonySnap = Animation.spring(response: 0.3, dampingFraction: 0.7)
+    public static let ceremonyTally = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.45)
+    public static let ceremonyHoldReset = Animation.easeOut(duration: 0.18)
+    public static let ceremonyReducedFade = Animation.easeInOut(duration: 0.15)
+    public static let ceremonySealReducedFade = Animation.easeInOut(duration: 0.2)
+    public static let checkInBreathe = Animation.easeInOut(duration: 1.6).repeatForever(autoreverses: true)
 
     public static func passSnap(initialVelocity: Double, reduceMotion: Bool) -> Animation {
         reduceMotion ? passReduced : .interpolatingSpring(passSnapSpring, initialVelocity: initialVelocity)
@@ -61,6 +70,10 @@ nonisolated public enum PublicHaptics {
     public static let drawerArmed = SensoryFeedback.impact(weight: .medium, intensity: 0.5)
     public static let passOpen = SensoryFeedback.impact(flexibility: .rigid)
     public static let passTuck = SensoryFeedback.impact(flexibility: .soft)
+    public static let ceremonySealBreak = SensoryFeedback.impact(weight: .medium)
+    public static let ceremonyStamp = SensoryFeedback.impact(flexibility: .rigid)
+    public static let ceremonySkipped = SensoryFeedback.impact(flexibility: .soft)
+    public static let checkInTap = SensoryFeedback.impact(weight: .light)
     public static let selection = SensoryFeedback.selection
     public static let success = SensoryFeedback.success
     public static let warning = SensoryFeedback.warning

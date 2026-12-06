@@ -12,7 +12,9 @@ struct EventDetailSheet: View {
         let format = EventsFormat(region: inputs.region)
         PublicSheet("Limited-time event", size: .full) {
             if let event = event(board: board, inputs: inputs) {
-                EventDetailBody(event: event, now: inputs.now, format: format, catalog: inputs.catalog)
+                EventDetailBody(event: event, now: inputs.now, format: format, catalog: inputs.catalog,
+                                companion: inputs.companion, fallbackCover: board.versionCover,
+                                remoteArt: inputs.remoteArt)
             } else {
                 Text("This event isn't running.").publicText(EventsStyle.summary)
             }
@@ -36,16 +38,20 @@ struct EventDetailBody: View {
     let now: Date
     let format: EventsFormat
     let catalog: PublicCatalog
+    var companion: PublicCompanionState = PublicCompanionState()
+    var fallbackCover: URL?
+    var remoteArt = true
     @Environment(PublicStation.self) private var station
 
     var body: some View {
-        EventsScreenArt(art: EventsArt(event, catalog: catalog), radius: 17, depth: .card)
+        EventsScreenArt(art: EventsArt(event, catalog: catalog, companion: companion, fallbackCover: fallbackCover),
+                        radius: 17, depth: .card, remoteArt: remoteArt)
             .frame(height: 193)
             .padding(3)
             .publicSurface(.well(radius: 20))
         Text(event.name).publicText(EventsStyle.sheetTitle).fixedSize(horizontal: false, vertical: true)
         timeWell
-        EventRewards(rewards: event.rewards, catalog: catalog)
+        EventRewards(rewards: event.rewards, catalog: catalog, remoteArt: remoteArt)
         if !event.summary.isEmpty {
             Text(event.summary).publicText(EventsStyle.summary).fixedSize(horizontal: false, vertical: true)
         }
@@ -126,13 +132,14 @@ struct EventsSpanBar: View {
 struct EventRewards: View {
     let rewards: [String]
     let catalog: PublicCatalog
+    var remoteArt = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Rewards").publicText(EventsStyle.groupTitle).accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], alignment: .leading, spacing: 8) {
                 ForEach(Array(rewards.enumerated()), id: \.offset) { _, reward in
-                    EventRewardTile(tile: EventRewardTile.Tile(reward, catalog: catalog))
+                    EventRewardTile(tile: EventRewardTile.Tile(reward, catalog: catalog), remoteArt: remoteArt)
                 }
             }
         }
@@ -176,10 +183,11 @@ struct EventRewardTile: View {
     }
 
     let tile: Tile
+    var remoteArt = true
 
     var body: some View {
         HStack(spacing: 10) {
-            EventsScreenArt(art: tile.art, radius: 10)
+            EventsScreenArt(art: tile.art, radius: 10, remoteArt: remoteArt)
                 .frame(width: 40, height: 40)
             VStack(alignment: .leading, spacing: 0) {
                 Text(tile.name).publicText(EventsStyle.rewardName).lineLimit(1).minimumScaleFactor(0.85)
