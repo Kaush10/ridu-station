@@ -10,13 +10,20 @@ struct EventDetailSheet: View {
         let inputs = station.inputs
         let board = EventsBoard(inputs)
         let format = EventsFormat(region: inputs.region)
-        PublicSheet("Limited-time event", size: .full) {
-            if let event = event(board: board, inputs: inputs) {
-                EventDetailBody(event: event, now: inputs.now, format: format, catalog: inputs.catalog,
+        let current = event(board: board, inputs: inputs)
+        StationDrawer(.heroPeek) {
+            if let current {
+                EventDetailBody(event: current, now: inputs.now, format: format, catalog: inputs.catalog,
                                 companion: inputs.companion, fallbackCover: board.versionCover,
                                 remoteArt: inputs.remoteArt)
             } else {
-                Text("This event isn't running.").publicText(EventsStyle.summary)
+                Text("This event isn't running.")
+                    .publicText(EventsStyle.summary)
+                    .stationHero()
+            }
+        } footer: {
+            if let current {
+                EventDetailClaimFooter(event: current)
             }
         }
     }
@@ -44,19 +51,22 @@ struct EventDetailBody: View {
     @Environment(PublicStation.self) private var station
 
     var body: some View {
-        EventsScreenArt(art: EventsArt(event, catalog: catalog, companion: companion, fallbackCover: fallbackCover),
-                        radius: 17, depth: .card, remoteArt: remoteArt)
-            .frame(height: 193)
-            .padding(3)
-            .publicSurface(.well(radius: 20))
-        Text(event.name).publicText(EventsStyle.sheetTitle).fixedSize(horizontal: false, vertical: true)
-        timeWell
-        EventRewards(rewards: event.rewards, catalog: catalog, remoteArt: remoteArt)
+        VStack(alignment: .leading, spacing: 16) {
+            EventsScreenArt(art: EventsArt(event, catalog: catalog, companion: companion, fallbackCover: fallbackCover),
+                            radius: 17, depth: .card, remoteArt: remoteArt)
+                .frame(height: 193)
+                .padding(3)
+                .publicSurface(.drawerTile(radius: 20))
+            Text(event.name).publicText(EventsStyle.sheetTitle).fixedSize(horizontal: false, vertical: true)
+            timeWell
+            EventRewards(rewards: event.rewards, catalog: catalog, remoteArt: remoteArt,
+                         claimControl: event.isClaimable ? EventClaimControl(claimed: event.isClaimed) {
+                             Task { await station.setClaimed(!event.isClaimed, eventID: event.id) }
+                         } : nil)
+        }
+        .stationHero()
         if !event.summary.isEmpty {
             Text(event.summary).publicText(EventsStyle.summary).fixedSize(horizontal: false, vertical: true)
-        }
-        if event.isClaimable {
-            claimKey
         }
     }
 
@@ -87,23 +97,39 @@ struct EventDetailBody: View {
         }
     }
 
-    private var claimKey: some View {
-        let claimed = event.isClaimed
-        return Button {
-            Task { await station.setClaimed(!claimed, eventID: event.id) }
-        } label: {
-            HStack(spacing: 8) {
-                EventsGlyph.claimCheck
-                    .stroke(claimed ? PublicColor.up : PublicColor.onLit, style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round))
-                    .frame(width: 20, height: 20)
-                Text(claimed ? "Claimed" : "Mark claimed").contentTransition(.opacity)
+}
+
+struct EventDetailClaimFooter: View {
+    let event: PublicEventRow
+    @Environment(PublicStation.self) private var station
+    @Environment(\.stationSheetSurface) private var sheetSurface
+
+    var body: some View {
+        if sheetSurface == .solid, event.isClaimable {
+            let claimed = event.isClaimed
+            Button {
+                Task { await station.setClaimed(!claimed, eventID: event.id) }
+            } label: {
+                HStack(spacing: 8) {
+                    EventsGlyph.claimCheck
+                        .stroke(claimed ? PublicColor.up : PublicColor.onLit,
+                                style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round))
+                        .frame(width: 20, height: 20)
+                    Text(claimed ? "Claimed" : "Mark claimed").contentTransition(.opacity)
+                }
             }
+            .buttonStyle(EventsKeyStyle(kind: claimed ? .metal : .lit, height: 56, label: EventsStyle.bigKey))
+            .animation(PublicMotion.light, value: claimed)
+            .sensoryFeedback(PublicHaptics.success, trigger: claimed) { _, now in now }
+            .accessibilityHint(claimed ? "Marks it not claimed" : "")
+            .padding(EdgeInsets(top: 10, leading: PublicMetric.gutter, bottom: 10, trailing: PublicMetric.gutter))
         }
-        .buttonStyle(EventsKeyStyle(kind: claimed ? .metal : .lit, height: 56, label: EventsStyle.bigKey))
-        .animation(PublicMotion.light, value: claimed)
-        .sensoryFeedback(PublicHaptics.success, trigger: claimed) { _, now in now }
-        .accessibilityHint(claimed ? "Marks it not claimed" : "")
     }
+}
+
+struct EventClaimControl {
+    let claimed: Bool
+    let toggle: () -> Void
 }
 
 struct EventsSpanBar: View {
@@ -133,13 +159,48 @@ struct EventRewards: View {
     let rewards: [String]
     let catalog: PublicCatalog
     var remoteArt = true
+    var claimControl: EventClaimControl? = nil
+    @Environment(\.stationSheetSurface) private var sheetSurface
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Rewards").publicText(EventsStyle.groupTitle).accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], alignment: .leading, spacing: 8) {
-                ForEach(Array(rewards.enumerated()), id: \.offset) { _, reward in
-                    EventRewardTile(tile: EventRewardTile.Tile(reward, catalog: catalog), remoteArt: remoteArt)
+        if !rewards.isEmpty || (sheetSurface == .glass && claimControl != nil) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text("Rewards").publicText(EventsStyle.groupTitle).accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    if sheetSurface == .glass, let claimControl {
+                        Button(action: claimControl.toggle) {
+                            HStack(spacing: 6) {
+                                if claimControl.claimed {
+                                    Image(systemName: "checkmark")
+                                        .fixedPublicFont(.symbol(11, .bold))
+                                        .foregroundStyle(PublicColor.up)
+                                } else {
+                                    Circle()
+                                        .strokeBorder(PublicColor.glassMuted, lineWidth: 1.4)
+                                        .frame(width: 11, height: 11)
+                                }
+                                Text(claimControl.claimed ? "Claimed" : "Not claimed")
+                                    .publicText(PublicTextStyle(12, .semibold,
+                                                                color: claimControl.claimed ? PublicColor.up : PublicColor.glassPillInk,
+                                                                maxScale: 1.2))
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(height: 28)
+                            .publicSurface(.drawerPill())
+                        }
+                        .buttonStyle(.plain)
+                        .sensoryFeedback(PublicHaptics.success, trigger: claimControl.claimed) { _, now in now }
+                        .accessibilityHint(claimControl.claimed ? "Marks it not claimed" : "Marks it claimed")
+                    }
+                }
+                if !rewards.isEmpty {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+                              alignment: .leading, spacing: 8) {
+                        ForEach(Array(rewards.enumerated()), id: \.offset) { _, reward in
+                            EventRewardTile(tile: EventRewardTile.Tile(reward, catalog: catalog), remoteArt: remoteArt)
+                        }
+                    }
                 }
             }
         }
@@ -196,7 +257,7 @@ struct EventRewardTile: View {
             Spacer(minLength: 0)
         }
         .padding(8)
-        .publicSurface(.well(radius: 14))
+        .publicSurface(.drawerTile(radius: 14))
         .accessibilityElement(children: .combine)
     }
 }

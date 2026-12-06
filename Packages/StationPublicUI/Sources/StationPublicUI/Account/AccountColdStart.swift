@@ -6,7 +6,6 @@ struct AccountColdStart: View {
     let board: AccountBoard
     @Binding var open: PublicAccountPage?
     @Environment(PublicStation.self) private var station
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var retrying = false
     @State private var exporting = false
@@ -14,55 +13,39 @@ struct AccountColdStart: View {
     @State private var regionTouches = 0
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    VStack(spacing: 20) {
-                        Text("Ridu Station")
-                            .publicText(PublicTextStyle(34, .bold, expanded: true, tracking: -0.02, maxScale: 1.3))
-                            .frame(maxWidth: .infinity)
-                            .accessibilityAddTraits(.isHeader)
-                        PublicSlab {
-                            VStack(alignment: .leading, spacing: 14) {
-                                kicker.padding(.horizontal, 4)
-                                Text(board.isOffline ? "Turn off Airplane Mode or join Wi-Fi to reach HoYoLAB."
-                                                     : "Battery, dailies and endgame come from HoYoLAB. Builds can come from an Enka showcase alone.")
-                                    .publicText(PublicTextStyle(14, color: PublicColor.detail))
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .padding(.horizontal, 4)
-                                keys
-                            }
-                        }
-                        .animation(PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion), value: board.isOffline)
-                        Text(board.isOffline ? "Once linked, the app opens offline on the last read and counts battery on the phone."
-                                             : "You sign in on HoYoLAB's own page. This app keeps the session, never the password.")
-                            .publicText(PublicTextStyle(12.5, color: PublicColor.muted))
-                            .multilineTextAlignment(.center)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(spacing: 20) {
+                Text("Ridu Station")
+                    .publicText(PublicTextStyle(34, .bold, expanded: true, tracking: -0.02, maxScale: 1.3))
+                    .frame(maxWidth: .infinity)
+                    .accessibilityAddTraits(.isHeader)
+                PublicSlab {
+                    VStack(alignment: .leading, spacing: 14) {
+                        kicker.padding(.horizontal, 4)
+                        Text(board.isOffline ? "Turn off Airplane Mode or join Wi-Fi to reach HoYoLAB."
+                                             : "Battery, dailies and endgame come from HoYoLAB. Builds can come from an Enka showcase alone.")
+                            .publicText(PublicTextStyle(14, color: PublicColor.detail))
                             .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 12)
+                            .padding(.horizontal, 4)
+                        keys
                     }
-                    .padding(.top, 12)
+                }
+                .animation(PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion), value: board.isOffline)
+                Text(board.isOffline ? "Once linked, the app opens offline on the last read and counts battery on the phone."
+                                     : "You sign in on HoYoLAB's own page. This app keeps the session, never the password.")
+                    .publicText(PublicTextStyle(12.5, color: PublicColor.muted))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+            }
+            .padding(.top, 8)
 
-                    serverRegion
-                    notify
-                    backup
-                    AccountAboutSection(compliance: board.compliance)
-                }
-                .padding(EdgeInsets(top: 0, leading: PublicMetric.gutter, bottom: 32, trailing: PublicMetric.gutter))
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .close) { dismiss() }
-                }
-            }
+            serverRegion
+            notify
+            backup
+            AccountAboutSection(compliance: board.compliance)
         }
         .accountBackupTransfer(exporting: $exporting, importing: $importing, isFrontmost: open == nil)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(PublicColor.ground)
-        .preferredColorScheme(.dark)
     }
 
     @ViewBuilder private var serverRegion: some View {

@@ -129,7 +129,7 @@ struct TodayHairline: View {
     var inset: CGFloat = 68
 
     var body: some View {
-        Rectangle().fill(PublicColor.hairline).frame(height: 1).padding(.leading, inset)
+        StationHairline(leading: inset)
     }
 }
 

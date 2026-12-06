@@ -247,10 +247,14 @@ struct EventsSectionHeader: View {
 
 struct EventsHairline: View {
     var leading: CGFloat = 0
-    var color: Color = PublicColor.hairline
+    var color: Color? = nil
 
     var body: some View {
-        color.frame(height: 1).padding(.leading, leading)
+        if let color {
+            color.frame(height: 1).padding(.leading, leading)
+        } else {
+            StationHairline(leading: leading)
+        }
     }
 }
 
@@ -311,6 +315,7 @@ struct EventsKeyStyle: ButtonStyle {
     var height: CGFloat = 50
     var label: PublicTextStyle = EventsStyle.sheetKey
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.stationSheetSurface) private var sheetSurface
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -321,7 +326,7 @@ struct EventsKeyStyle: ButtonStyle {
             .frame(height: height)
             .background {
                 switch kind {
-                case .metal: PublicSurface.metalKey().equatable()
+                case .metal: PublicSurface.metalKey().resolved(for: sheetSurface).equatable()
                 case .lit: PublicSurface.litKey().equatable()
                 }
             }

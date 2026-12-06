@@ -10,7 +10,11 @@ struct StageBuffsSheet: View {
         let inputs = station.inputs
         let board = StageBuffsBoard(inputs, cycleId: cycleId)
 
-        CompanionSheet("Stage Buffs", offlineSavedAt: board.offlineSavedAt, timeZone: inputs.region.timeZone) {
+        StationDrawer(.fitted) {
+            if let savedAt = board.offlineSavedAt {
+                StationOfflinePill(savedText: CodexFormat.savedTime(savedAt, timeZone: inputs.region.timeZone))
+            }
+            StationDrawerHeader("Stage Buffs")
             if board.buffs.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("NO BUFFS CACHED").publicText(CodexStyle.kicker)

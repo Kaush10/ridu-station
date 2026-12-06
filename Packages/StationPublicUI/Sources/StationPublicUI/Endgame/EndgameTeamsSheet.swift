@@ -10,7 +10,8 @@ struct EndgameTeamsSheet: View {
         let inputs = station.inputs
         let format = EndgameFormat(region: inputs.region)
         let usage = EndgameTeamUsage(inputs, mode: mode)
-        PublicSheet("Team usage", size: .full) {
+        StationDrawer(.workspace) {
+            StationDrawerHeader("Team usage", subtitle: usage.columns.count == 1 ? "Last cycle" : "Last \(usage.columns.count) cycles")
             Picker("Mode", selection: $mode) {
                 Text(EndgameMode.assault.title).tag(EndgameMode.assault)
                 Text(EndgameMode.shiyu.title).tag(EndgameMode.shiyu)
@@ -18,7 +19,6 @@ struct EndgameTeamsSheet: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .sensoryFeedback(PublicHaptics.segment, trigger: mode)
-            .navigationSubtitle(usage.columns.count == 1 ? "Last cycle" : "Last \(usage.columns.count) cycles")
             EndgameUsageGrid(usage: usage, format: format)
             if !usage.rematches.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {

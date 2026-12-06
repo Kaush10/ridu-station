@@ -114,12 +114,62 @@ struct KitInstrumentTests {
         #expect(calendar.height == 276)
     }
 
-    @Test func sheetsOpenAtTheirSizeAndFullHeightForAccessibilityText() {
-        #expect(PublicSheetSize.content.detents(accessibility: false, measured: 412) == [.height(412)])
-        #expect(PublicSheetSize.content.detents(accessibility: false) == [.medium])
-        #expect(PublicSheetSize.full.detents(accessibility: false) == [.large])
-        #expect(PublicSheetSize.fitted(.height(320)).detents(accessibility: false) == [.height(320)])
-        #expect(PublicSheetSize.content.detents(accessibility: true, measured: 412) == [.large])
+    @Test func drawersResolveDetentsSurfacesAndAccessibilityFallback() {
+        #expect(StationDrawerKind.heroPeek.detents(accessibility: false) == [.medium, .large])
+        #expect(StationDrawerKind.heroPeek.detents(accessibility: false, measured: 450) == [.height(468), .large])
+        #expect(StationDrawerKind.heroPeek.detents(accessibility: false, measured: 450, bottomSafeArea: 34) == [.height(434), .large])
+        #expect(StationDrawerKind.heroPeek.detents(accessibility: false, measured: 100) == [.height(220), .large])
+        #expect(StationDrawerKind.heroPeek.detents(accessibility: true, measured: 450) == [.large])
+
+        #expect(StationDrawerKind.fitted.detents(accessibility: false) == [.medium])
+        #expect(StationDrawerKind.fitted.detents(accessibility: false, measured: 312.2) == [.height(313)])
+        #expect(StationDrawerKind.fitted.detents(accessibility: false, measured: 312.2, bottomSafeArea: 34) == [.height(279)])
+        #expect(StationDrawerKind.fitted.detents(accessibility: false, measured: 80) == [.height(160)])
+        #expect(StationDrawerKind.fitted.detents(accessibility: true, measured: 312) == [.large])
+
+        #expect(StationDrawerKind.workspace.detents(accessibility: false, measured: 300) == [.large])
+        #expect(StationDrawerKind.workspace.detents(accessibility: true) == [.large])
+
+        #expect(StationDrawerKind.heroPeek.preferredDetent(accessibility: false, measured: 450) == .height(468))
+        #expect(StationDrawerKind.heroPeek.preferredDetent(accessibility: false, measured: 450, prefersFull: true) == .large)
+        #expect(StationDrawerKind.heroPeek.preferredDetent(accessibility: true, measured: 450) == .large)
+        #expect(StationDrawerKind.workspace.preferredDetent(accessibility: false) == .large)
+
+        #expect(StationDrawerKind.heroPeek.surface(for: .medium, accessibility: false) == .glass)
+        #expect(StationDrawerKind.heroPeek.surface(for: .height(466), accessibility: false) == .glass)
+        #expect(StationDrawerKind.heroPeek.surface(for: .large, accessibility: false) == .solid)
+        #expect(StationDrawerKind.heroPeek.surface(for: .medium, accessibility: true) == .solid)
+        #expect(StationDrawerKind.fitted.surface(for: .height(320), accessibility: false) == .glass)
+        #expect(StationDrawerKind.fitted.surface(for: .large, accessibility: true) == .solid)
+        #expect(StationDrawerKind.workspace.surface(for: .large, accessibility: false) == .solid)
+
+        #expect(StationDrawerKind.heroPeek.acceptsMeasurement(at: .medium, accessibility: false))
+        #expect(StationDrawerKind.heroPeek.acceptsMeasurement(at: .height(466), accessibility: false))
+        #expect(!StationDrawerKind.heroPeek.acceptsMeasurement(at: .large, accessibility: false))
+        #expect(!StationDrawerKind.heroPeek.acceptsMeasurement(at: .medium, accessibility: true))
+        #expect(StationDrawerKind.fitted.acceptsMeasurement(at: .height(320), accessibility: false))
+        #expect(!StationDrawerKind.workspace.acceptsMeasurement(at: .large, accessibility: false))
+    }
+
+    @Test func adaptiveSurfacesAndInkSwitchBetweenGlassAndSolidWhileObjectsStayFixed() {
+        #expect(PublicSurface.well(radius: 14).resolved(for: .solid) == PublicSurface.well(radius: 14))
+        #expect(PublicSurface.well(radius: 14).resolved(for: .glass) == PublicSurface.glassWell(shape: .rounded(14)))
+        #expect(PublicSurface.slab().resolved(for: .glass) == PublicSurface.glassTile(shape: .continuous(PublicRadius.slab)))
+        #expect(PublicSurface.drawerGroup().resolved(for: .glass) == PublicSurface.glassGroup(shape: .continuous(PublicRadius.drawerGroup)))
+        #expect(PublicSurface.drawerTile().resolved(for: .glass) == PublicSurface.glassTile(shape: .continuous(PublicRadius.drawerTile)))
+        #expect(PublicSurface.drawerPill().resolved(for: .glass) == PublicSurface.glassPill(shape: .capsule))
+        #expect(PublicSurface.metalKey(shape: .continuous(10)).resolved(for: .glass) == PublicSurface.glassKey(shape: .capsule))
+
+        #expect(PublicSurface.litKey().resolved(for: .glass) == PublicSurface.litKey())
+        #expect(PublicSurface.instrumentWell().resolved(for: .glass) == PublicSurface.instrumentWell())
+        #expect(PublicSurface.heroActionPill.resolved(for: .glass) == PublicSurface.heroActionPill)
+
+        #expect(PublicText.resolvedInk(PublicColor.detail, on: .solid) == PublicColor.detail)
+        #expect(PublicText.resolvedInk(PublicColor.detail, on: .glass) == PublicColor.glassDetail)
+        #expect(PublicText.resolvedInk(PublicColor.muted, on: .glass) == PublicColor.glassMuted)
+        #expect(PublicText.resolvedInk(PublicColor.faint, on: .glass) == PublicColor.glassFaint)
+        #expect(PublicText.resolvedInk(PublicColor.text, on: .glass) == PublicColor.text)
+        #expect(PublicText.resolvedInk(PublicColor.up, on: .glass) == PublicColor.up)
     }
 
     @Test func flowLayoutWrapsItemsOntoHorizontalRows() {

@@ -25,7 +25,6 @@ public_color_definitions = {
     public_ui + 'Kit/PolychromeGlyph.swift': r'private static let ',
     public_ui + 'Agents/AgentsStyle.swift': r'static let |case |default:|Color\(hue:',
     public_ui + 'Agents/BuildSheet.swift': r'static let ',
-    public_ui + 'Agents/ShareSheet.swift': r'static let group = ',
     public_ui + 'Endgame/EndgameParts.swift': r'case \.(physical|fire|ice|electric|ether|wind):',
     public_ui + 'Endgame/EndgameStyle.swift': r'static let |\.init\(color:',
     public_ui + 'Events/EventsStyle.swift': r'static let ',
@@ -36,6 +35,22 @@ public_color_definitions = {
 }
 public_type_definition = station_design + 'StationTypography.swift'
 public_motion_definition = station_design + 'PublicMotion.swift'
+
+drawer_api = {
+    station_design + 'StationDrawer.swift',
+    station_design + 'StationModal.swift',
+}
+modal_files = {
+    public_ui + 'Account/AccountSignInSheet.swift',
+    public_ui + 'Pulls/PullsEditSheets.swift',
+}
+builds_drawer = re.compile(r'\bStationDrawer\(|\bStationModal\(')
+retired_sheet = re.compile(r'\b(PublicSheet|CompanionSheet|OfflineNavStatusWindow)\b')
+raw_presentation = re.compile(r'\.presentation(Detents|Background|DragIndicator|CornerRadius)\(')
+drawer_close = re.compile(r'Button\(role:\s*\.close\)|placement:\s*\.cancellationAction|Image\(systemName:\s*"xmark"\)')
+drawer_title_bar = re.compile(r'\.navigationTitle\(|TitleDisplayMode\(|\.toolbar\(removing:\s*\.title\)|\.navigationSubtitle\(')
+drawer_nav_stack = re.compile(r'\bNavigationStack\s*\{')
+drawer_opaque_box = re.compile(r'\.(background|fill)\(PublicColor\.')
 
 curve = re.compile(r'(?:(?<![\w)\]])|\bAnimation)\.(smooth|easeOut|easeInOut|spring|bouncy|snappy)\(')
 stroke = re.compile(r'strokeBorder\(|\.stroke\(|\.border\(')
@@ -85,67 +100,120 @@ def tied_to_selection(lines, index):
                for above in range(max(0, index - 2), index))
 
 
-problems = []
-for directory in scan_roots:
-    for path in sorted((root / directory).rglob("*.swift")):
-        relative = path.relative_to(root)
-        parts = set(relative.parts)
-        if parts & {".build", "Tests", "TestSupport"}:
+def check_repo(repo_root=root):
+    problems = []
+    for directory in scan_roots:
+        scan_dir = repo_root / directory
+        if not scan_dir.exists():
             continue
-        filename = relative.as_posix()
-        is_fixture = "Fixture" in path.name
-        is_package_source = filename.startswith(package_source_prefixes)
-        is_dict_guarded = filename.startswith(dict_guarded_prefixes)
-        lines = path.read_text().splitlines()
-        debug_stack = []
-        for index, line in enumerate(lines):
-            directive = cond_directive.match(line)
-            if directive:
-                kind, rest = directive.group(1), directive.group(2)
-                if kind == "if":
-                    debug_stack.append(is_debug_only(rest))
-                elif kind == "elseif" and debug_stack:
-                    debug_stack[-1] = is_debug_only(rest)
-                elif kind == "else" and debug_stack:
-                    debug_stack[-1] = False
-                elif kind == "endif" and debug_stack:
-                    debug_stack.pop()
+        for path in sorted(scan_dir.rglob("*.swift")):
+            relative = path.relative_to(repo_root)
+            parts = set(relative.parts)
+            if parts & {".build", "Tests", "TestSupport"}:
                 continue
-
-            in_debug = any(debug_stack)
-            source = code(line)
-
-            # Hard codebase laws (apply across production Swift sources, including fixtures).
-            if not in_debug and paper_url.search(line):
-                problems.append(f"{filename}:{index + 1}: Paper URL in non-DEBUG source: guard with #if DEBUG or remove")
-            if is_package_source and stale_brand.search(line):
-                problems.append(f"{filename}:{index + 1}: stale brand 'ZZZ Station': use 'Ridu Station'")
-            if filename.startswith("Packages/") and paper_doc_comment.search(line):
-                problems.append(f"{filename}:{index + 1}: internal Paper node-ID comment: remove design-tool reference")
-            if is_dict_guarded and unique_keys_dict.search(source) and not unique_keys_justification.search(line):
-                problems.append(
-                    f"{filename}:{index + 1}: unguarded Dictionary(uniqueKeysWithValues:): "
-                    "use uniquingKeysWith: or add '// style: allow: <reason>'"
-                )
-
-            if is_fixture or "// style: allow" in line:
-                continue
-            for pattern, rule in rules:
-                if rule.endswith("PublicColor") and re.match(public_color_definitions.get(filename, r'(?!)'), source.strip()):
-                    continue
-                if rule.startswith("system font") and filename == public_type_definition:
-                    continue
-                if re.search(pattern, source):
-                    problems.append(f"{filename}:{index + 1}: {rule}")
-            curve_definition = (
-                filename == public_motion_definition and "static let " in source
-                or filename == station_design + "PublicHeadSettle.swift" and re.search(r'(self = |case )\.spring\(', source)
+            filename = relative.as_posix()
+            text = path.read_text()
+            is_fixture = "Fixture" in path.name
+            is_package_source = filename.startswith(package_source_prefixes)
+            is_dict_guarded = filename.startswith(dict_guarded_prefixes)
+            is_drawer_file = filename not in drawer_api and (
+                bool(builds_drawer.search(text))
+                or path.name.endswith("Sheet.swift")
+                or path.name == "AccountColdStart.swift"
             )
-            if curve.search(source) and not curve_definition:
-                problems.append(f"{filename}:{index + 1}: inline animation curve: use PublicMotion")
-            if stroke.search(source) and tied_to_selection(lines, index):
-                problems.append(f"{filename}:{index + 1}: show selection with a fill")
+            lines = text.splitlines()
+            debug_stack = []
+            for index, line in enumerate(lines):
+                directive = cond_directive.match(line)
+                if directive:
+                    kind, rest = directive.group(1), directive.group(2)
+                    if kind == "if":
+                        debug_stack.append(is_debug_only(rest))
+                    elif kind == "elseif" and debug_stack:
+                        debug_stack[-1] = is_debug_only(rest)
+                    elif kind == "else" and debug_stack:
+                        debug_stack[-1] = False
+                    elif kind == "endif" and debug_stack:
+                        debug_stack.pop()
+                    continue
 
-if problems:
-    sys.exit("\n".join(problems))
-print("Style check passed.")
+                in_debug = any(debug_stack)
+                source = code(line)
+
+                if not in_debug and paper_url.search(line):
+                    problems.append(f"{filename}:{index + 1}: Paper URL in non-DEBUG source: guard with #if DEBUG or remove")
+                if is_package_source and stale_brand.search(line):
+                    problems.append(f"{filename}:{index + 1}: stale brand 'ZZZ Station': use 'Ridu Station'")
+                if filename.startswith("Packages/") and paper_doc_comment.search(line):
+                    problems.append(f"{filename}:{index + 1}: internal Paper node-ID comment: remove design-tool reference")
+                if is_dict_guarded and unique_keys_dict.search(source) and not unique_keys_justification.search(line):
+                    problems.append(
+                        f"{filename}:{index + 1}: unguarded Dictionary(uniqueKeysWithValues:): "
+                        "use uniquingKeysWith: or add '// style: allow: <reason>'"
+                    )
+
+                if retired_sheet.search(source):
+                    problems.append(
+                        f"{filename}:{index + 1}: retired sheet wrapper: use StationDrawer(.heroPeek | .fitted | .workspace), "
+                        "StationModal (allowlisted), or StationOfflinePill"
+                    )
+                if filename not in drawer_api and raw_presentation.search(source):
+                    problems.append(
+                        f"{filename}:{index + 1}: raw presentation modifier: StationDrawer and StationModal own "
+                        "detents, drag indicator, corner radius, and surface"
+                    )
+                if filename not in (drawer_api | modal_files) and drawer_close.search(source):
+                    problems.append(
+                        f"{filename}:{index + 1}: drawer close chrome: rely on the native grabber, drag, and tap-outside "
+                        "dismiss (only allowlisted StationModal files may add close or cancel controls)"
+                    )
+                if is_drawer_file and filename not in modal_files and drawer_title_bar.search(source):
+                    problems.append(
+                        f"{filename}:{index + 1}: drawer title bar: regular drawers have no nav bar; "
+                        "use the hero or scrolling StationDrawerHeader"
+                    )
+                if is_drawer_file and filename not in modal_files and drawer_nav_stack.search(source):
+                    problems.append(
+                        f"{filename}:{index + 1}: drawer in a NavigationStack: push in content or use an allowlisted StationModal"
+                    )
+                if is_drawer_file and drawer_opaque_box.search(source):
+                    problems.append(
+                        f"{filename}:{index + 1}: opaque PublicColor box in a drawer: use adaptive .publicSurface(...); "
+                        "hardware objects belong in their own files"
+                    )
+
+                if is_fixture or "// style: allow" in line:
+                    continue
+                for pattern, rule in rules:
+                    if rule.endswith("PublicColor") and re.match(public_color_definitions.get(filename, r'(?!)'), source.strip()):
+                        continue
+                    if rule.startswith("system font") and filename == public_type_definition:
+                        continue
+                    if re.search(pattern, source):
+                        problems.append(f"{filename}:{index + 1}: {rule}")
+                curve_definition = (
+                    filename == public_motion_definition and "static let " in source
+                    or filename == station_design + "PublicHeadSettle.swift" and re.search(r'(self = |case )\.spring\(', source)
+                )
+                if curve.search(source) and not curve_definition:
+                    problems.append(f"{filename}:{index + 1}: inline animation curve: use PublicMotion")
+                if stroke.search(source) and tied_to_selection(lines, index):
+                    problems.append(f"{filename}:{index + 1}: show selection with a fill")
+    return problems
+
+
+def main(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    target = root
+    if len(args) == 2 and args[0] == "--root":
+        target = Path(args[1]).resolve()
+    elif args:
+        sys.exit("usage: check-style.py [--root <path>]")
+    problems = check_repo(target)
+    if problems:
+        sys.exit("\n".join(problems))
+    print("Style check passed.")
+
+
+if __name__ == "__main__":
+    main()

@@ -2,32 +2,6 @@ import CoreGraphics
 import StationCore
 import StationDesignKit
 import SwiftUI
-import UniformTypeIdentifiers
-
-nonisolated enum RenderedSharePNGError: Error {
-    case renderFailed
-    case encodeFailed
-}
-
-/// Renders a SwiftUI share card lazily on demand and encodes PNG bytes off `MainActor`.
-nonisolated struct RenderedSharePNG: Transferable, Sendable {
-    let render: @Sendable () async -> CGImage?
-
-    static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(exportedContentType: .png) { item in
-            guard let cgImage = await item.render() else {
-                throw RenderedSharePNGError.renderFailed
-            }
-            let data = await Task.detached(priority: .userInitiated) {
-                PublicImageCache.pngData(from: cgImage)
-            }.value
-            guard let data else {
-                throw RenderedSharePNGError.encodeFailed
-            }
-            return data
-        }
-    }
-}
 
 struct ShareSheet: View {
     let agent: AgentID
@@ -38,8 +12,10 @@ struct ShareSheet: View {
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        PublicSheet("Share build", size: .full) {
-            if let board = BuildBoard(station.inputs, agent: agent) {
+        let board = BuildBoard(station.inputs, agent: agent)
+        StationDrawer(.workspace) {
+            StationDrawerHeader("Share build", subtitle: board?.agent.name)
+            if let board {
                 let resolvedPortrait: Image? = portraitArt.flatMap { loaded in
                     loaded.url == board.agent.art ? Image(decorative: loaded.image, scale: displayScale) : nil
                 }
@@ -51,18 +27,25 @@ struct ShareSheet: View {
                     Toggle(isOn: $slots) { Text("Slot breakdown").publicText(ShareStyle.toggle) }
                         .disabled(board.report == nil)
                         .frame(minHeight: 48)
-                    ShareStyle.divider.frame(height: 1)
+                    StationHairline()
                     Toggle(isOn: $region) { Text("Server region").publicText(ShareStyle.toggle) }
                         .frame(minHeight: 48)
                 }
                 .tint(PublicColor.actionGreen)
                 .padding(.horizontal, 14)
-                .background(ShareStyle.group, in: .rect(cornerRadius: 22))
+                .publicSurface(.drawerGroup(radius: PublicRadius.slab))
+            }
+        } footer: {
+            if let board {
+                let cardFooter = footer(board)
                 ShareLink(item: shareItem(board: board, footer: cardFooter),
                           preview: SharePreview("\(board.agent.name) build")) {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
                 .buttonStyle(EventsKeyStyle(kind: .lit, height: 52, label: PublicTextStyle(17, .semibold)))
+                .padding(.horizontal, PublicMetric.gutter)
+                .padding(.top, 8)
+                .padding(.bottom, 12)
             }
         }
     }
@@ -101,10 +84,7 @@ struct ShareSheet: View {
             return await MainActor.run {
                 let image = portraitCGImage.map { Image(decorative: $0, scale: scale) }
                 let card = ShareCard(board: board, footer: (footerLeft, footerRight), slots: showSlots, portrait: image)
-                let renderer = ImageRenderer(content: card.frame(width: ShareStyle.width).padding(16)
-                    .background(PublicColor.ground).environment(\.colorScheme, .dark))
-                renderer.scale = scale
-                return renderer.cgImage
+                return RenderedSharePNG.renderCard(card.frame(width: ShareStyle.width), padding: 16, scale: scale)
             }
         }
     }
@@ -217,6 +197,4 @@ enum ShareStyle {
     static let slotValue = PublicTextStyle(14, .bold, expanded: true, tabular: true, maxScale: 1)
     static let footer = PublicTextStyle(12, color: PublicColor.muted, maxScale: 1)
     static let toggle = PublicTextStyle(16)
-    static let group = Color(hex: 0x1C1C1E)
-    static let divider = Color(rgba: 0xFFFFFF14)
 }

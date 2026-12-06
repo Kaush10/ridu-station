@@ -124,4 +124,15 @@ nonisolated enum PublicKitSamples {
         return [endgame, weekly, drops, banners, events]
     }
 }
+
+struct PublicKitSampleDrawer: View {
+    var body: some View {
+        StationDrawer(.fitted) {
+            StationDrawerHeader("Tuesday, Dec 1")
+            CellMeter(value: 182, capacity: 240)
+            Text("Seen from 9:12 AM. Nothing was watched before then, so those hours stay dark.")
+                .publicText(PublicType.detail)
+        }
+    }
+}
 #endif

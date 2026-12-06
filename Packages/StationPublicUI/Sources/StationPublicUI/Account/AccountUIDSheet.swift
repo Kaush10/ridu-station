@@ -12,7 +12,8 @@ struct AccountUIDSheet: View {
     var body: some View {
         let lookup = station.uidLookup
         let uid = PublicUIDLookup.uid(from: text)
-        PublicSheet("Showcase UID") {
+        StationDrawer(.fitted) {
+            StationDrawerHeader("Showcase UID")
             VStack(alignment: .leading, spacing: 14) {
                 TextField("UID", text: $text)
                     .publicText(PublicTextStyle(22, .bold, expanded: true, tracking: -0.02, tabular: true))

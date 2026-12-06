@@ -123,6 +123,14 @@ nonisolated public enum PublicColor {
     public static let artGround = Color(hex: 0x121315)
     public static let goldScreen = Color(hex: 0x5A4210)
     public static let hairline = Color.white.opacity(0.06)
+
+    public static let glassDetail = Color(rgba: 0xEBEBF59E)
+    public static let glassMuted = Color(rgba: 0xEBEBF599)
+    public static let glassFaint = Color(rgba: 0xEBEBF573)
+    public static let glassPillInk = Color(rgba: 0xEBEBF5BF)
+    public static let glassHairline = Color(rgba: 0xFFFFFF14)
+    public static let glassCellUnlit = Color(rgba: 0xFFFFFF29)
+    public static let heroActionDivider = Color(rgba: 0xFFFFFF2E)
 }
 
 nonisolated public enum PublicRadius {
@@ -139,6 +147,10 @@ nonisolated public enum PublicRadius {
     public static let tile: CGFloat = 18
     public static let banner: CGFloat = 20
     public static let bannerScreen: CGFloat = 14
+    public static let drawerGroup: CGFloat = 18
+    public static let drawerTile: CGFloat = 16
+    public static let heroSlab: CGFloat = 38
+    public static let heroArt: CGFloat = 26
 }
 
 nonisolated public enum PublicMetric {

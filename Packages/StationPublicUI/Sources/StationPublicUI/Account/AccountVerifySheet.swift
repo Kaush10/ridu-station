@@ -10,7 +10,7 @@ struct AccountVerifySheet: View {
 
     var body: some View {
         let isPrivate = chroniclePrivateCode != nil
-        PublicSheet(isPrivate ? "Battle Chronicle" : "Quick check") {
+        StationDrawer(.fitted) {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 8) {
                     AccountLamp(lamp: .amber, size: 8)
@@ -20,6 +20,7 @@ struct AccountVerifySheet: View {
                     Text(isPrivate ? "Battle Chronicle is private" : "HoYoLAB wants to check it's you")
                         .publicText(PublicTextStyle(22, .bold, tracking: -0.01))
                         .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
                     Text(isPrivate
                          ? "Open Battle Chronicle on HoYoLAB, enable public game records in Settings, then tap Done."
                          : "Solve one puzzle on HoYoLAB's page. Reads resume right after.")
@@ -77,81 +78,4 @@ struct AccountVerifySheet: View {
 
 extension PublicWebPage: Identifiable {
     public var id: Int { hashValue }
-}
-
-struct AccountVerifyPage: View {
-    let page: PublicWebPage
-    var title: String = "Quick check"
-    let onCookies: (String) -> Void
-    let done: () -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var attempt = UUID()
-    @State private var checks = 0
-    @State private var finishing = false
-    @State private var loadFailed = false
-
-    var body: some View {
-        NavigationStack {
-            ZStack(alignment: .bottom) {
-                PublicWebView(
-                    page: page,
-                    attempt: attempt,
-                    checks: checks,
-                    onLoaded: { _ in loadFailed = false },
-                    onFailed: { _, _ in loadFailed = true },
-                    onCookies: { _, header, _ in onCookies(header) },
-                    onChecked: { _, header in
-                        onCookies(header)
-                        if finishing {
-                            finishing = false
-                            dismiss()
-                            done()
-                        }
-                    }
-                )
-                .ignoresSafeArea(edges: .bottom)
-                if loadFailed {
-                    PublicSlab {
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack(spacing: 8) {
-                                AccountLamp(lamp: .amber, size: 8)
-                                Text("HoYoLAB's page didn't load").publicText(PublicTextStyle(15, .semibold))
-                            }
-                            Text("Reload to try again.").publicText(PublicTextStyle(14, color: PublicColor.detail))
-                            Button("Reload") {
-                                loadFailed = false
-                                attempt = UUID()
-                            }
-                            .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(48)))
-                        }
-                    }
-                    .padding(EdgeInsets(top: 0, leading: PublicMetric.gutter, bottom: 24, trailing: PublicMetric.gutter))
-                }
-            }
-            .navigationTitle(title)
-            .toolbarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .close) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", role: .confirm) {
-                        #if os(iOS)
-                        finishing = true
-                        checks += 1
-                        #else
-                        dismiss()
-                        done()
-                        #endif
-                    }
-                    .disabled(finishing)
-                }
-            }
-        }
-        .presentationDetents([.large])
-        .presentationBackground {
-            PublicSurface(shape: .rounded(0), paints: [PublicSurface.sheetGround], shadows: []).equatable()
-        }
-        .preferredColorScheme(.dark)
-    }
 }

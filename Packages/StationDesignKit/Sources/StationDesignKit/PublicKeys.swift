@@ -9,6 +9,7 @@ public struct PublicKeyStyle: ButtonStyle {
     private let compact: Bool
     private let fillsWidth: Bool
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.stationSheetSurface) private var sheetSurface
 
     public init(_ kind: PublicKeyKind = .metal, compact: Bool = false, fillsWidth: Bool = false) {
         self.kind = kind
@@ -25,7 +26,7 @@ public struct PublicKeyStyle: ButtonStyle {
             .frame(height: compact ? PublicMetric.keyCompact : PublicMetric.key)
             .background {
                 switch kind {
-                case .metal: PublicSurface.metalKey().equatable()
+                case .metal: PublicSurface.metalKey().resolved(for: sheetSurface).equatable()
                 case .lit: PublicSurface.litKey().equatable()
                 }
             }

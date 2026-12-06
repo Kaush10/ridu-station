@@ -15,9 +15,12 @@ struct AccountContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let header = board.header { AccountHeader(header: header) }
-            if !board.wells.isEmpty { AccountWells(wells: board.wells).padding(.top, 18) }
-            sources
+            VStack(alignment: .leading, spacing: 0) {
+                if let header = board.header { AccountHeader(header: header) }
+                if !board.wells.isEmpty { AccountWells(wells: board.wells).padding(.top, 16) }
+                sources
+            }
+            .stationHero()
             archive
             notify
             AccountAboutSection(compliance: board.compliance)
@@ -132,7 +135,7 @@ private struct AccountWells: View {
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .publicSurface(.well(radius: PublicRadius.instrument))
+                .publicSurface(.drawerTile(radius: PublicRadius.instrument))
                 .accessibilityElement(children: .combine)
             }
         }

@@ -14,9 +14,15 @@ struct WEngineInspectSheet: View {
         let board = WEngineInspectBoard(inputs, id: engineID, name: engineName)
         let activePassive = board.passive(for: refinement)
 
-        CompanionSheet(board.name, offlineSavedAt: board.offlineSavedAt, timeZone: inputs.region.timeZone) {
-            headerSlab(board)
-            statsPlate(board)
+        StationDrawer(.heroPeek) {
+            if let savedAt = board.offlineSavedAt {
+                StationOfflinePill(savedText: CodexFormat.savedTime(savedAt, timeZone: inputs.region.timeZone))
+            }
+            VStack(alignment: .leading, spacing: 14) {
+                headerSlab(board)
+                statsPlate(board)
+            }
+            .stationHero()
             refinementSection(board: board, passive: activePassive)
             equippedSection(board)
         }
@@ -77,7 +83,7 @@ struct WEngineInspectSheet: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background { CodexStyle.searchWell.equatable() }
+            .publicSurface(CodexStyle.searchWell)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text((board.secondaryStat?.name ?? "SECONDARY").uppercased())
@@ -88,7 +94,7 @@ struct WEngineInspectSheet: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background { CodexStyle.searchWell.equatable() }
+            .publicSurface(CodexStyle.searchWell)
         }
         .padding(12)
         .publicSurface(.slab())
@@ -162,7 +168,7 @@ struct WEngineInspectSheet: View {
                             Text("R\(wearer.refinement)").publicText(CodexStyle.muted)
                         }
                         .padding(EdgeInsets(top: 5, leading: 6, bottom: 5, trailing: 10))
-                        .background { CodexStyle.searchWell.equatable() }
+                        .publicSurface(CodexStyle.searchWell)
                     }
                 }
             }

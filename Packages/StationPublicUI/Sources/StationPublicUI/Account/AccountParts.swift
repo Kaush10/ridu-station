@@ -55,13 +55,13 @@ struct AccountList<Content: View>: View {
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
-        .publicSurface(.well(radius: PublicRadius.instrument))
+        .publicSurface(.drawerGroup(radius: PublicRadius.instrument))
     }
 }
 
 struct AccountHairline: View {
     var body: some View {
-        PublicColor.hairline.frame(height: 1)
+        StationHairline()
     }
 }
 
@@ -111,6 +111,7 @@ struct AccountKeyStyle: ButtonStyle {
     var size = Size.row
     var label: Color?
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.stationSheetSurface) private var sheetSurface
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -122,11 +123,11 @@ struct AccountKeyStyle: ButtonStyle {
             .frame(height: height)
             .background {
                 switch kind {
-                case .metal: PublicSurface.metalKey(shape: shape).equatable()
+                case .metal: PublicSurface.metalKey(shape: shape).resolved(for: sheetSurface).equatable()
                 case .lit: PublicSurface.litKey(shape: shape).equatable()
                 }
             }
-            .contentShape(Rectangle())
+            .contentShape(sheetSurface == .glass && kind == .metal ? AnyShape(Capsule()) : AnyShape(Rectangle()))
             .publicPressed(configuration.isPressed)
             .opacity(isEnabled ? 1 : 0.45)
             .sensoryFeedback(kind == .lit ? PublicHaptics.litKey : PublicHaptics.metalKey,

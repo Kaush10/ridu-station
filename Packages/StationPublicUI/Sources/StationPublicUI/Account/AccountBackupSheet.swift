@@ -11,7 +11,8 @@ struct AccountBackupSheet: View {
 
     var body: some View {
         let sheet = AccountBoard(station.inputs).backupSheet
-        PublicSheet("Backup", size: .full) {
+        StationDrawer(.workspace) {
+            StationDrawerHeader("Backup")
             VStack(alignment: .leading, spacing: 0) {
                 AccountSection(title: "Last backup")
                 AccountList {

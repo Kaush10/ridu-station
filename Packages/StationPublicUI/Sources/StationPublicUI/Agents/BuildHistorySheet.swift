@@ -12,14 +12,14 @@ struct BuildHistorySheet: View {
     var body: some View {
         let format = EventsFormat(region: station.inputs.region)
         let board = BuildHistoryBoard(station.inputs, agent: agent, comparedTo: comparedTo)
-        PublicSheet("Build history", size: .full) {
+        StationDrawer(.workspace) {
+            StationDrawerHeader("Build history", subtitle: board?.agent.name)
             if let board, !board.snapshots.isEmpty {
                 HStack(spacing: 8) {
                     baselineMenu(board, format: format)
                     Image(systemName: "arrow.right").publicText(HistoryStyle.arrow)
                     comparedMenu(board, format: format)
                 }
-                .padding(.top, 4)
                 HistorySummary(board: board, format: format)
                 if !board.isFirst {
                     BuildSectionHeader(title: "Slot changes")
@@ -130,7 +130,10 @@ struct HistorySummary: View {
                             .publicText(HistoryStyle.change.colored(delta >= 0 ? PublicColor.up : PublicColor.down))
                             .frame(height: HistoryStyle.gradeHeight, alignment: .bottom)
                     } else {
-                        Capsule().fill(PublicColor.faint).frame(width: 24, height: 3).frame(height: HistoryStyle.gradeHeight)
+                        PublicColor.faint
+                            .frame(width: 24, height: 3)
+                            .clipShape(Capsule())
+                            .frame(height: HistoryStyle.gradeHeight)
                             .accessibilityLabel("No change yet")
                     }
                 }

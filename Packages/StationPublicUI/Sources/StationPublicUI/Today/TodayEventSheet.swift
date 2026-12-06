@@ -9,46 +9,42 @@ struct TodayEventSheet: View {
     var body: some View {
         let inputs = station.inputs
         let event = query.flatMap { EventsBoard.event($0, in: inputs) } ?? TodayBoard(inputs).activeNow.rail.first
-        PublicSheet(event?.isClaimable == false ? "Double drops" : "Limited-time event", size: .full) {
+        StationDrawer(.heroPeek) {
             if let event {
                 content(event, now: inputs.now, catalog: inputs.catalog)
             } else {
-                Text("This event left the feed.").publicText(PublicType.detail)
+                Text("This event left the feed.")
+                    .publicText(PublicType.detail)
+                    .stationHero()
+            }
+        } footer: {
+            if let event {
+                EventDetailClaimFooter(event: event)
             }
         }
     }
 
     @ViewBuilder private func content(_ event: PublicEventRow, now: Date, catalog: PublicCatalog) -> some View {
-        CRTArt(event.cover, radius: 17, depth: .hero)
-            .padding(3)
-            .frame(height: 199)
-            .publicSurface(.well(radius: 20))
-        Text(event.name)
-            .publicText(PublicTextStyle(26, .bold, tracking: -0.02))
-            .fixedSize(horizontal: false, vertical: true)
-        TodayEventTime(event: event, now: now)
-        if !event.rewards.isEmpty {
-            EventRewards(rewards: event.rewards, catalog: catalog)
+        VStack(alignment: .leading, spacing: 16) {
+            CRTArt(event.cover, radius: 17, depth: .hero)
+                .padding(3)
+                .frame(height: 199)
+                .publicSurface(.drawerTile(radius: 20))
+            Text(event.name)
+                .publicText(PublicTextStyle(26, .bold, tracking: -0.02))
+                .fixedSize(horizontal: false, vertical: true)
+            TodayEventTime(event: event, now: now)
+            EventRewards(rewards: event.rewards, catalog: catalog,
+                         claimControl: event.isClaimable ? EventClaimControl(claimed: event.isClaimed) {
+                             Task { await station.setClaimed(!event.isClaimed, eventID: event.id) }
+                         } : nil)
         }
+        .stationHero()
         if !event.summary.isEmpty {
             Text(event.summary)
                 .publicText(PublicTextStyle(15, color: PublicColor.detail))
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
-        }
-        if event.isClaimable {
-            Button {
-                Task { await station.setClaimed(!event.isClaimed, eventID: event.id) }
-            } label: {
-                if event.isClaimed {
-                    Text("Unmark claimed")
-                } else {
-                    Label("Mark claimed", systemImage: "checkmark").labelStyle(TodayKeyLabelStyle())
-                }
-            }
-            .buttonStyle(EventsKeyStyle(kind: event.isClaimed ? .metal : .lit, height: 56, label: EventsStyle.bigKey))
-            .sensoryFeedback(PublicHaptics.success, trigger: event.isClaimed) { _, claimed in claimed }
-            .animation(PublicMotion.light, value: event.isClaimed)
         }
     }
 }
@@ -117,14 +113,5 @@ private struct TodayEventTrack: View {
         }
         .frame(height: 12)
         .accessibilityHidden(true)
-    }
-}
-
-private struct TodayKeyLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 10) {
-            configuration.icon.fixedPublicFont(.symbol(15, .bold))
-            configuration.title
-        }
     }
 }

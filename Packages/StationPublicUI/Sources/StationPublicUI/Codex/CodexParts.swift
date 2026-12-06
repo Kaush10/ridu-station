@@ -2,90 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-struct CompanionSheet<Content: View, Trailing: View>: View {
-    let title: String
-    let offlineSavedAt: Date?
-    let timeZone: TimeZone
-    @ViewBuilder let content: Content
-    @ViewBuilder let trailing: Trailing
-    @Environment(\.dismiss) private var dismiss
-
-    init(_ title: String, offlineSavedAt: Date?, timeZone: TimeZone = .current,
-         @ViewBuilder content: () -> Content, @ViewBuilder trailing: () -> Trailing) {
-        self.title = title
-        self.offlineSavedAt = offlineSavedAt
-        self.timeZone = timeZone
-        self.content = content()
-        self.trailing = trailing()
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    content
-                }
-                .padding(EdgeInsets(top: 6, leading: PublicMetric.gutter, bottom: 24, trailing: PublicMetric.gutter))
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .navigationTitle(offlineSavedAt == nil ? title : "")
-            .toolbarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .close) { dismiss() }
-                }
-                if let savedAt = offlineSavedAt {
-                    ToolbarItem(placement: .principal) {
-                        OfflineNavStatusWindow(savedAt: savedAt, timeZone: timeZone)
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                }
-                if Trailing.self != EmptyView.self {
-                    ToolbarItem(placement: .primaryAction) { trailing }
-                }
-            }
-        }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground {
-            PublicSurface(shape: .rounded(0), paints: [PublicSurface.sheetGround], shadows: []).equatable()
-        }
-        .preferredColorScheme(.dark)
-    }
-}
-
-extension CompanionSheet where Trailing == EmptyView {
-    init(_ title: String, offlineSavedAt: Date?, timeZone: TimeZone = .current, @ViewBuilder content: () -> Content) {
-        self.init(title, offlineSavedAt: offlineSavedAt, timeZone: timeZone, content: content, trailing: { EmptyView() })
-    }
-}
-
-struct OfflineNavStatusWindow: View {
-    let savedAt: Date
-    let timeZone: TimeZone
-
-    var body: some View {
-        let stamp = CodexFormat.savedTime(savedAt, timeZone: timeZone)
-        HStack(spacing: 6) {
-            Circle()
-                .fill(PublicColor.amber)
-                .frame(width: 6, height: 6)
-                .shadow(color: PublicColor.amber.opacity(0.6), radius: 3)
-            Text("Offline · showing codex saved \(stamp)")
-                .publicText(CodexStyle.offlineWindow)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .padding(.horizontal, 10)
-        .frame(height: 28)
-        .background { CodexStyle.lcdWell.equatable() }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Offline, showing codex saved \(stamp)")
-        .accessibilityIdentifier("companion.offline.status")
-    }
-}
-
 struct CodexAttributePill: View {
     enum Role {
         case weak, resist, neutral
@@ -210,7 +126,7 @@ struct StructuredMechanicCard: View {
                     StructuredMechanicVerbatim(mechanic: mechanic)
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background { CodexStyle.searchWell.equatable() }
+                        .publicSurface(CodexStyle.searchWell)
                         .transition(.opacity)
                 }
             }
@@ -245,13 +161,13 @@ struct StructuredMechanicCard: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background { CodexStyle.searchWell.equatable() }
+            .publicSurface(CodexStyle.searchWell)
         case .body(let text):
             if !text.isEmpty {
                 StructuredMechanicVerbatim(mechanic: mechanic, maxParagraphs: 1)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background { CodexStyle.searchWell.equatable() }
+                    .publicSurface(CodexStyle.searchWell)
             }
         }
     }
@@ -281,5 +197,132 @@ struct StructuredMechanicVerbatim: View {
             }
             return Text("\(combined)\(piece)")
         }
+    }
+}
+
+struct BossResistanceFaderRow: View {
+    let row: BossDossierBoard.ResistanceRow
+
+    var body: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 5) {
+                if row.attribute != .wind {
+                    EndgameAttributeGlyph(attribute: row.attribute, size: 12)
+                }
+                Text(row.attribute.rawValue)
+                    .publicText(row.attribute == .wind ? CodexStyle.windPill : CodexStyle.chip,
+                                color: row.attribute == .wind ? Attribute.wind.tint : PublicColor.figureDim)
+                    .lineLimit(1)
+            }
+            .frame(width: 78, alignment: .leading)
+
+            GeometryReader { box in
+                let half = box.size.width / 2
+                let extent = abs(row.clampedFraction) * half
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: PublicRadius.indicator)
+                        .fill(PublicColor.lampOff)
+                        .frame(height: 8)
+                    if row.percent < 0 {
+                        RoundedRectangle(cornerRadius: PublicRadius.indicator)
+                            .fill(PublicColor.up)
+                            .frame(width: max(4, extent), height: 8)
+                            .offset(x: half - max(4, extent))
+                    } else if row.percent > 0 {
+                        RoundedRectangle(cornerRadius: PublicRadius.indicator)
+                            .fill(PublicColor.down)
+                            .frame(width: max(4, extent), height: 8)
+                            .offset(x: half)
+                    }
+                    Rectangle()
+                        .fill(PublicColor.figureDim)
+                        .frame(width: 2, height: 14)
+                        .offset(x: half - 1)
+                }
+                .frame(maxHeight: .infinity)
+            }
+            .frame(height: 16)
+
+            Text(CodexFormat.percent(row.percent))
+                .publicText(CodexStyle.resistanceValue,
+                            color: row.percent < 0 ? PublicColor.up : row.percent > 0 ? PublicColor.down : PublicColor.muted)
+                .frame(width: 44, alignment: .trailing)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct BossStunWindowCard: View {
+    let duration: TimeInterval?
+    let multiplier: Double?
+
+    var body: some View {
+        let cells = 12
+        let lit = duration.map { min(cells, max(1, Int(($0 / 20.0 * Double(cells)).rounded()))) } ?? 0
+        let readout: String = switch (duration, multiplier) {
+        case (let seconds?, let mult?):
+            "STUN \(CodexFormat.stunDuration(seconds)) · \(CodexFormat.stunMultiplier(mult)) DMG"
+        case (let seconds?, nil):
+            "STUN \(CodexFormat.stunDuration(seconds))"
+        case (nil, let mult?):
+            "STUN DMG \(CodexFormat.stunMultiplier(mult))"
+        case (nil, nil):
+            "STUN WINDOW —"
+        }
+
+        VStack(alignment: .leading, spacing: 10) {
+            Text("STUN WINDOW").publicText(CodexStyle.kicker)
+
+            HStack {
+                Text(readout)
+                    .fixedPublicFont(.lcd(14, .semibold))
+                    .tracking(1.1)
+                    .foregroundStyle(duration != nil || multiplier != nil ? PublicColor.lcdInk : PublicColor.faint)
+                    .publicGlow(duration != nil ? PublicColor.lcdGlow : .clear, radius: 3)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .background { CodexStyle.lcdWell.equatable() }
+
+            HStack(spacing: 4) {
+                ForEach(0..<cells, id: \.self) { index in
+                    RoundedRectangle(cornerRadius: PublicRadius.indicator)
+                        .fill(index < lit ? PublicColor.lampGreen : PublicColor.lampOff)
+                        .frame(height: 7)
+                }
+            }
+            .padding(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
+            .publicSurface(CodexStyle.searchWell)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .publicSurface(.slab())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct BossEmptyRunsLCD: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("00,000")
+                .fixedPublicFont(.lcd(22, .semibold))
+                .tracking(1.4)
+                .foregroundStyle(PublicColor.faint)
+            Spacer(minLength: 8)
+            HStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { _ in
+                    EndgameStarShape()
+                        .fill(PublicColor.lampOff)
+                        .frame(width: 14, height: 14)
+                }
+            }
+        }
+        .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
+        .background { CodexStyle.lcdWell.equatable() }
+        .accessibilityElement()
+        .accessibilityLabel("00,000 points, 0 of 3 stars")
     }
 }

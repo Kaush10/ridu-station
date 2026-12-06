@@ -16,7 +16,6 @@ struct EndgameShareSheet: View {
     @State private var copied = false
     @State private var saved = 0
     @Environment(PublicStation.self) private var station
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
@@ -26,57 +25,60 @@ struct EndgameShareSheet: View {
         let stickerURL = card.flatMap {
             inputs.remoteArt ? inputs.companion.stickerURL(for: $0.stickerAgentIDs, slot: .trophyCorner) : nil
         }
-        ZStack(alignment: .bottom) {
-            RadialGradient(
-                stops: [
-                    .init(color: EndgameStyle.trophyBackdropCenter, location: 0),
-                    .init(color: PublicColor.ground, location: 0.70),
-                ],
-                center: UnitPoint(x: 0.5, y: 0.30),
-                startRadius: 0,
-                endRadius: 420
-            )
-            .ignoresSafeArea()
+        StationDrawer(.workspace, layout: .plain) {
+            ZStack(alignment: .bottom) {
+                RadialGradient(
+                    stops: [
+                        .init(color: EndgameStyle.trophyBackdropCenter, location: 0),
+                        .init(color: PublicColor.ground, location: 0.70),
+                    ],
+                    center: UnitPoint(x: 0.5, y: 0.30),
+                    startRadius: 0,
+                    endRadius: 420
+                )
+                .ignoresSafeArea()
 
-            if let card {
-                let previewArt = art.mapValues { Image(decorative: $0, scale: displayScale) }
-                let stickerImage = stickerURL.flatMap { previewArt[$0] }
-                let item = shareItem(card: card, region: inputs.region, stickerURL: stickerURL)
-                let allArtURLs = card.artURLs + (stickerURL.map { [$0] } ?? [])
+                if let card {
+                    let previewArt = art.mapValues { Image(decorative: $0, scale: displayScale) }
+                    let stickerImage = stickerURL.flatMap { previewArt[$0] }
+                    let item = shareItem(card: card, region: inputs.region, stickerURL: stickerURL)
+                    let allArtURLs = card.artURLs + (stickerURL.map { [$0] } ?? [])
 
-                VStack(spacing: 0) {
-                    EndgameShareCardView(
-                        card: card,
-                        format: format,
-                        showsUID: showsUID,
-                        showsServer: showsServer,
-                        art: previewArt,
-                        stickerURL: stickerURL,
-                        stickerImage: stickerImage
-                    )
-                    .shadow(color: PublicColor.black.opacity(0.95), radius: 28, y: 18)
-                    .shadow(color: EndgameStyle.electricHeroCore.opacity(0.20), radius: 20)
-                    .padding(.top, 16)
-                    .task(id: allArtURLs) { await load(card, stickerURL: stickerURL) }
+                    VStack(spacing: 0) {
+                        EndgameShareCardView(
+                            card: card,
+                            format: format,
+                            showsUID: showsUID,
+                            showsServer: showsServer,
+                            art: previewArt,
+                            stickerURL: stickerURL,
+                            stickerImage: stickerImage
+                        )
+                        .shadow(color: PublicColor.black.opacity(0.95), radius: 28, y: 18)
+                        .shadow(color: EndgameStyle.electricHeroCore.opacity(0.20), radius: 20)
+                        .padding(.top, 28)
+                        .task(id: allArtURLs) { await load(card, stickerURL: stickerURL) }
 
-                    Spacer(minLength: 16)
+                        Spacer(minLength: 16)
 
-                    actionDrawer(card: card, format: format, previewArt: previewArt, item: item)
-                }
-                .fileExporter(isPresented: $exporting, item: item, contentTypes: [.png],
-                              defaultFilename: filename(card)) { result in
-                    if case .success = result { saved += 1 }
-                }
-                .sensoryFeedback(PublicHaptics.success, trigger: saved)
-            } else {
-                PublicSheet("Share card", size: .full) {
-                    Text("This cycle isn't on this phone.").publicText(EndgameStyle.detail)
+                        actionDrawer(card: card, format: format, previewArt: previewArt, item: item)
+                    }
+                    .fileExporter(isPresented: $exporting, item: item, contentTypes: [.png],
+                                  defaultFilename: filename(card)) { result in
+                        if case .success = result { saved += 1 }
+                    }
+                    .sensoryFeedback(PublicHaptics.success, trigger: saved)
+                } else {
+                    VStack(alignment: .leading, spacing: 16) {
+                        StationDrawerHeader("Share card")
+                        Text("This cycle isn't on this phone.").publicText(EndgameStyle.detail)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(EdgeInsets(top: 22, leading: PublicMetric.gutter, bottom: 22, trailing: PublicMetric.gutter))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
         }
-        .preferredColorScheme(.dark)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.hidden)
     }
 
     private func actionDrawer(card: EndgameShareCard, format: EndgameFormat,
@@ -107,16 +109,6 @@ struct EndgameShareSheet: View {
                         .publicText(EndgameStyle.trophySheetSub)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .fixedPublicFont(.symbol(11, .bold))
-                        .foregroundStyle(EndgameStyle.trophyCloseIcon)
-                        .frame(width: 30, height: 30)
-                        .background(EndgameStyle.trophyCloseButton, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close")
             }
 
             EndgameStyle.trophyDivider.frame(height: 1)

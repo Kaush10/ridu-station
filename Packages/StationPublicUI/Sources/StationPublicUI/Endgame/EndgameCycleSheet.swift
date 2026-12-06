@@ -11,23 +11,42 @@ struct EndgameCycleSheet: View {
         let inputs = station.inputs
         let format = EndgameFormat(region: inputs.region)
         let detail = ref.flatMap { EndgameCycleDetail(inputs, ref: $0) }
-        PublicSheet(ref?.mode.title ?? "Endgame", size: .full) {
+        StationDrawer(.workspace) {
+            StationDrawerHeader(ref?.mode.title ?? "Endgame", subtitle: subtitle(for: detail, format: format)) {
+                if let ref, detail != nil, inputs.account.role != nil {
+                    Button {
+                        navigation.present(.share(ref), on: .endgame)
+                    } label: {
+                        Label("Share card", systemImage: "square.and.arrow.up")
+                            .labelStyle(.iconOnly)
+                            .fixedPublicFont(.symbol(15, .semibold))
+                            .foregroundStyle(PublicColor.text)
+                            .frame(width: 36, height: 36)
+                            .publicSurface(.metalKey(shape: .capsule))
+                    }
+                    .buttonStyle(EndgamePressStyle())
+                    .accessibilityLabel("Share card")
+                }
+            }
             switch detail {
             case .assault(let assault):
                 EndgameAssaultDetail(detail: assault, now: inputs.now, format: format)
-                    .navigationSubtitle(format.range(assault.row.opens, assault.row.closes))
             case .shiyu(let shiyu):
                 EndgameShiyuDetail(detail: shiyu, now: inputs.now, format: format)
-                    .navigationSubtitle(format.range(shiyu.row.opens, shiyu.row.closes))
             case nil:
                 Text("This cycle isn't on this phone.").publicText(EndgameStyle.detail)
             }
-        } action: {
-            if let ref, detail != nil, inputs.account.role != nil {
-                Button("Share card", systemImage: "square.and.arrow.up") {
-                    navigation.present(.share(ref), on: .endgame)
-                }
-            }
+        }
+    }
+
+    private func subtitle(for detail: EndgameCycleDetail?, format: EndgameFormat) -> String? {
+        switch detail {
+        case .assault(let assault):
+            format.range(assault.row.opens, assault.row.closes)
+        case .shiyu(let shiyu):
+            format.range(shiyu.row.opens, shiyu.row.closes)
+        case nil:
+            nil
         }
     }
 }

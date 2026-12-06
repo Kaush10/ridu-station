@@ -146,19 +146,39 @@ nonisolated public enum PublicDraw {
     }
 }
 
+nonisolated public enum StationSheetSurface: Hashable, Sendable {
+    case glass
+    case solid
+}
+
+extension EnvironmentValues {
+    @Entry public var stationSheetSurface: StationSheetSurface = .solid
+}
+
+nonisolated public enum PublicGlassRole: Hashable, Sendable {
+    case group
+    case tile
+    case well
+    case key
+    case pill
+}
+
 public struct PublicSurface: View, Equatable {
     public var shape: PublicShape
     public var paints: [PublicPaint]
     public var shadows: [PublicShadow]
+    public var glassRole: PublicGlassRole?
 
-    public init(shape: PublicShape, paints: [PublicPaint], shadows: [PublicShadow] = []) {
+    public init(shape: PublicShape, paints: [PublicPaint], shadows: [PublicShadow] = [],
+                glassRole: PublicGlassRole? = nil) {
         self.shape = shape
         self.paints = paints
         self.shadows = shadows
+        self.glassRole = glassRole
     }
 
     nonisolated public static func == (a: PublicSurface, b: PublicSurface) -> Bool {
-        a.shape == b.shape && a.paints == b.paints && a.shadows == b.shadows
+        a.shape == b.shape && a.paints == b.paints && a.shadows == b.shadows && a.glassRole == b.glassRole
     }
 
     var outset: CGFloat { (shadows.map(\.reach).max() ?? 0).rounded(.up) }
@@ -176,7 +196,7 @@ public struct PublicSurface: View, Equatable {
 
     /// The same surface with another background layer over its own.
     public func painted(_ paint: PublicPaint) -> PublicSurface {
-        PublicSurface(shape: shape, paints: paints + [paint], shadows: shadows)
+        PublicSurface(shape: shape, paints: paints + [paint], shadows: shadows, glassRole: glassRole)
     }
 }
 
@@ -184,13 +204,20 @@ public struct PublicSurface: View, Equatable {
 /// resized can keep showing its old picture on a busy phone.
 public struct PublicSurfaceGround: ViewModifier {
     let surface: PublicSurface
+    @Environment(\.stationSheetSurface) private var sheetSurface
 
     public func body(content: Content) -> some View {
+        let resolved = surface.resolved(for: sheetSurface)
         content.background {
             GeometryReader { box in
-                surface.equatable().id(box.size).transition(.identity)
+                resolved.equatable().id(SurfaceKey(size: box.size, sheetSurface: sheetSurface)).transition(.identity)
             }
         }
+    }
+
+    private struct SurfaceKey: Hashable {
+        let size: CGSize
+        let sheetSurface: StationSheetSurface
     }
 }
 

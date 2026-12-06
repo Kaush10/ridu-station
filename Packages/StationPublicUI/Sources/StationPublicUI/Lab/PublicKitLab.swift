@@ -33,13 +33,7 @@ public struct PublicKitLab: View {
             .toolbarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { _ in PublicHeadLab() }
             .sheet(isPresented: $showsSheet) {
-                PublicSheet("Tuesday, Dec 1") {
-                    CellMeter(value: 182, capacity: 240)
-                    Text("Seen from 9:12 AM. Nothing was watched before then, so those hours stay dark.")
-                        .publicText(PublicType.detail)
-                } action: {
-                    Button("Share", systemImage: "square.and.arrow.up") {}
-                }
+                PublicKitSampleDrawer()
             }
         }
         .preferredColorScheme(.dark)
