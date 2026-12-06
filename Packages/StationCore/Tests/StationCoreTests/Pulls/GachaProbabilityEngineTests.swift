@@ -95,4 +95,9 @@ struct GachaProbabilityEngineTests {
         let broken = #"{"baseRate":0.006,"softPityStart":74,"softPityStep":0.06,"hardPity":90,"featuredRate":0}"#
         #expect(throws: DecodingError.self) { try JSONDecoder().decode(PityModel.self, from: Data(broken.utf8)) }
     }
+    @Test func rejectsNonPositiveHardPityAndNonFiniteSoftPity() {
+        #expect(PityModel(baseRate: 0.01, softPityStart: 1, softPityStep: 0, hardPity: 0, featuredRate: 1) == nil)
+        #expect(PityModel(baseRate: 0.01, softPityStart: 1, softPityStep: .infinity, hardPity: 2, featuredRate: 1) == nil)
+        #expect(PityModel.exclusive.rate(atPull: Int.min) == 0.006)
+    }
 }

@@ -45,11 +45,16 @@ public struct GachaProbabilityEngine: Hashable, Codable, Sendable {
 
     func cumulativePulls(for queue: [PullTarget], from pity: [SignalChannel: GachaPity])
         throws(PullPlanError) -> [PullDistribution] {
+        try cumulativePulls(forChannels: queue.map(\.channel), from: pity)
+    }
+
+    func cumulativePulls(forChannels channels: [SignalChannel], from pity: [SignalChannel: GachaPity])
+        throws(PullPlanError) -> [PullDistribution] {
         var state = pity
         var total = PullDistribution.certainNow
         var cumulative: [PullDistribution] = []
-        for target in queue {
-            let channel = target.channel
+        cumulative.reserveCapacity(channels.count)
+        for channel in channels {
             let current = state[channel] ?? .fresh
             guard let pulls = pullsToFeatured(on: channel, from: current) else {
                 throw .pityOutOfRange(channel)

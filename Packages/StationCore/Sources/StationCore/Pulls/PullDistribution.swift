@@ -31,10 +31,28 @@ public struct PullDistribution: Hashable, Sendable {
     }
 
     func convolved(with other: PullDistribution) -> PullDistribution {
-        var result = [Double](repeating: 0, count: probabilities.count + other.probabilities.count - 1)
-        for (i, a) in probabilities.enumerated() where a != 0 {
-            for (j, b) in other.probabilities.enumerated() {
-                result[i + j] += a * b
+        let aCount = probabilities.count
+        let bCount = other.probabilities.count
+        var result = [Double](repeating: 0, count: aCount + bCount - 1)
+        probabilities.withUnsafeBufferPointer { aBuf in
+            other.probabilities.withUnsafeBufferPointer { bBuf in
+                result.withUnsafeMutableBufferPointer { rBuf in
+                    guard let aPtr = aBuf.baseAddress, let bPtr = bBuf.baseAddress, let rPtr = rBuf.baseAddress else {
+                        return
+                    }
+                    var i = 0
+                    while i < aCount {
+                        let a = aPtr[i]
+                        if a != 0 {
+                            var j = 0
+                            while j < bCount {
+                                rPtr[i &+ j] += a * bPtr[j]
+                                j &+= 1
+                            }
+                        }
+                        i &+= 1
+                    }
+                }
             }
         }
         return PullDistribution(probabilities: result)

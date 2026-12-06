@@ -19,6 +19,29 @@ struct PullPlannerTests {
         return planner
     }
 
+    @Test func savedGoalsAreAuthoritativeWhenLegacyQueueDisagrees() {
+        let plan = SavedPullPlan(name: "Saved", goals: [.named(sunbringer)])
+        let planner = PullPlanner(queue: [lighterM0], plans: [plan])
+        #expect(planner.queue == [sunbringer])
+        #expect(planner.plan.queue == [sunbringer])
+    }
+
+    @Test func emptyLegacyQueueMatchesFreshPlanner() throws {
+        for json in [#"{"pity":{},"queue":[]}"#, #"{"queue":[]}"#] {
+            #expect(try JSONDecoder().decode(PullPlanner.self, from: Data(json.utf8)) == PullPlanner())
+        }
+    }
+
+    @Test func rejectsAnAlreadySpentHardPityWithoutMutatingPlanner() {
+        var planner = paper
+        planner.setPity(GachaPity(pulls: 90, guaranteed: false), on: .exclusive, at: Self.setAt)
+        let before = planner
+        #expect(throws: PullPlanError.pityOutOfRange(.exclusive)) {
+            try planner.markPulled(lighterM0, pityAtPull: 90, at: Self.now)
+        }
+        #expect(planner == before)
+    }
+
     @Test func handsTheSolverItsPlan() {
         let plan = paper.plan
         #expect(plan.wallet.limitedPulls == 84)
@@ -53,7 +76,8 @@ struct PullPlannerTests {
     }
 
     @Test func markPulledRefusesWhatCannotHaveHappened() {
-        var planner = paper
+        let before = paper
+        var planner = before
         #expect(throws: PullPlanError.targetNotQueued(PullTarget(agent: AgentID(1091), copy: .mindscape(0))!)) {
             try planner.markPulled(PullTarget(agent: AgentID(1091), copy: .mindscape(0))!, pityAtPull: 70, at: Self.now)
         }
@@ -63,7 +87,7 @@ struct PullPlannerTests {
         #expect(throws: PullPlanError.pityOutOfRange(.wEngine)) {
             try planner.markPulled(blazingLaurel, pityAtPull: 81, at: Self.now)
         }
-        #expect(planner == paper)
+        #expect(planner == before)
         #expect(PullPlanner.markablePity(from: GachaPity(pulls: 62, guaranteed: true), on: .exclusive) == 63...90)
         #expect(PullPlanner.markablePity(from: GachaPity(pulls: 12, guaranteed: false), on: .wEngine) == 13...80)
     }
@@ -116,5 +140,155 @@ struct PullPlannerTests {
         let json = try JSONEncoder().encode(planner)
         #expect(try JSONDecoder().decode(PullPlanner.self, from: json) == planner)
         #expect(try JSONDecoder().decode(PullPlanner.self, from: JSONEncoder().encode(PullPlanner())) == PullPlanner())
+    }
+
+    @Test func migratesLegacyPlannerJSONIntoADefaultSavedPlan() throws {
+        let legacyJSON = Data("""
+        {
+          "pity": {
+            "2001": { "pity": { "pulls": 8, "guaranteed": false }, "source": "manual" },
+            "3001": { "pity": { "pulls": 32, "guaranteed": false }, "source": "manual" }
+          },
+          "queue": [
+            { "agent": 1161, "copy": { "mindscape": { "_0": 0 } } },
+            { "agent": 1161, "copy": { "wEngine": { "refinement": 1 } } }
+          ],
+          "income": "f2p"
+        }
+        """.utf8)
+        let planner = try JSONDecoder().decode(PullPlanner.self, from: legacyJSON)
+        #expect(planner.plans.count == 1)
+        #expect(planner.activePlanID == planner.plans.first?.id)
+        #expect(planner.activeGoals.compactMap(\.namedTarget) == [lighterM0, blazingLaurel])
+        #expect(planner.queue == [lighterM0, blazingLaurel])
+        #expect(planner.cashbackEnabled == true)
+        #expect(planner.cashbackProfile == .mixed)
+    }
+
+    @Test func managesMultipleNamedPlansAndStaysInSyncWithQueue() throws {
+        var planner = PullPlanner()
+        let first = planner.createPlan(
+            name: "Patch 2.5 Target",
+            goals: [.named(lighterM0), .named(blazingLaurel)],
+            horizonOverride: GameDay(year: 2026, month: 12, day: 31),
+            at: Self.setAt
+        )
+        let second = planner.createPlan(
+            name: "Generic M2W1",
+            goals: [
+                .generic(channel: .exclusive, label: "Agent 1"),
+                .generic(channel: .exclusive, label: "Agent 2"),
+                .generic(channel: .wEngine, label: "W-Engine"),
+            ],
+            select: false,
+            at: Self.now
+        )
+
+        #expect(planner.plans.count == 2)
+        #expect(planner.activePlanID == first.id)
+        #expect(planner.queue == [lighterM0, blazingLaurel])
+        #expect(planner.effectiveHorizon == GameDay(year: 2026, month: 12, day: 31))
+
+        let selected = planner.selectPlan(second.id)
+        #expect(selected)
+        #expect(planner.activePlanID == second.id)
+        #expect(planner.queue.isEmpty)
+        #expect(planner.activeGoals.count == 3)
+
+        let renamed = planner.renamePlan(second.id, to: "2 Agents + 1 W-Engine", at: Self.now)
+        #expect(renamed)
+        #expect(planner.activePlan?.name == "2 Agents + 1 W-Engine")
+
+        planner.updateGoals([.named(sunbringer), .generic(channel: .wEngine, label: nil)], at: Self.now)
+        #expect(planner.queue == [sunbringer])
+        #expect(planner.activeGoals.count == 2)
+
+        planner.setCashback(enabled: false, profile: .veteran)
+        #expect(!planner.cashbackEnabled)
+        #expect(planner.cashbackProfile == .veteran)
+
+        let roundTripped = try JSONDecoder().decode(PullPlanner.self, from: JSONEncoder().encode(planner))
+        #expect(roundTripped == planner)
+
+        let deleted = planner.deletePlan(second.id)
+        #expect(deleted)
+        #expect(planner.activePlanID == first.id)
+        #expect(planner.queue == [lighterM0, blazingLaurel])
+    }
+    @Test func preservesGoalIDsThroughReorderingAndMarksOnlyTheRequestedCopy() throws {
+        let first = PullGoal.generic(channel: .exclusive)
+        let second = PullGoal.generic(channel: .exclusive)
+        let lighter = PullGoal.named(lighterM0)
+        let engine = PullGoal.named(blazingLaurel)
+        var planner = paper
+        let originalPlanID = try #require(planner.activePlanID)
+        let alternate = planner.createPlan(name: "Two agents", goals: [first, lighter, second, engine])
+        planner.move(fromOffsets: [0, 100], toOffset: 2)
+        #expect(planner.activeGoals == [first, engine, second, lighter])
+        #expect(planner.queue == [blazingLaurel, lighterM0])
+
+        planner.updateGoals([lighter, second, first, engine], at: Self.now)
+        let payload = try JSONEncoder().encode(planner)
+        planner = try JSONDecoder().decode(PullPlanner.self, from: payload)
+        #expect(planner.activeGoals == [lighter, second, first, engine])
+
+        let selectedOriginal = planner.selectPlan(originalPlanID)
+        #expect(selectedOriginal)
+        #expect(throws: PullPlanError.goalNotQueued(second.id)) {
+            try planner.markPulled(goalID: second.id, pityAtPull: 70, at: Self.now)
+        }
+
+        let selectedAlternate = planner.selectPlan(alternate.id)
+        #expect(selectedAlternate)
+        try planner.markPulled(goalID: second.id, pityAtPull: 70, at: Self.now)
+        #expect(planner.activeGoals == [lighter, first, engine])
+        #expect(planner.wallet?.limitedPulls == 76)
+        #expect(planner.pity(on: .exclusive) == .fresh)
+        #expect(planner.activePlan?.updatedAt == Self.now)
+
+        try planner.markPulled(goalID: engine.id, pityAtPull: 15, at: Self.now)
+        #expect(planner.activeGoals == [lighter, first])
+        #expect(planner.queue == [lighterM0])
+        #expect(planner.wallet?.limitedPulls == 73)
+
+        let deletedAlternate = planner.deletePlan(alternate.id)
+        #expect(deletedAlternate)
+        #expect(planner.activePlanID == originalPlanID)
+        #expect(planner.queue == [lighterM0, blazingLaurel, sunbringer])
+    }
+
+    @Test func reusedGenericValuesGetIndependentPlanIDs() throws {
+        let sameGoal = PullGoal.generic(channel: .exclusive)
+        var planner = PullPlanner()
+        planner.updateGoals([sameGoal, sameGoal])
+        let goals = planner.activeGoals
+        #expect(goals.count == 2)
+        #expect(goals.first == sameGoal)
+        #expect(Set(goals.map(\.id)).count == 2)
+        #expect(goals.map(\.kind) == [sameGoal.kind, sameGoal.kind])
+        let payload = try JSONEncoder().encode(planner)
+        #expect(try JSONDecoder().decode(PullPlanner.self, from: payload).activeGoals == goals)
+    }
+
+    @Test func migratesIDLessSavedGoalsAndPrefersThemToTheLegacyQueue() throws {
+        let payload = Data("""
+        {
+          "pity": {},
+          "queue": [{ "agent": 1161, "copy": { "mindscape": { "_0": 0 } } }],
+          "plans": [{
+            "id": "00000000-0000-0000-0000-000000000002",
+            "name": "Two agents",
+            "goals": [{ "kind": "generic", "channel": 2001 }, { "kind": "generic", "channel": 2001 }],
+            "updatedAt": 0
+          }]
+        }
+        """.utf8)
+        let planner = try JSONDecoder().decode(PullPlanner.self, from: payload)
+        #expect(planner.queue.isEmpty)
+        #expect(planner.activeGoals.count == 2)
+        #expect(Set(planner.activeGoals.map(\.id)).count == 2)
+        #expect(try JSONDecoder().decode(PullPlanner.self, from: payload).activeGoals == planner.activeGoals)
+        #expect(planner.activeGoals.allSatisfy { $0.kind == .generic(channel: .exclusive, label: nil, isDuplicate: false) })
+        #expect(try JSONDecoder().decode(PullPlanner.self, from: JSONEncoder().encode(planner)) == planner)
     }
 }
