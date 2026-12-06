@@ -13,8 +13,8 @@ struct TodayDaySheet: View {
         StationDrawer(.fitted) {
             StationDrawerHeader(TodayFormat.title(of: shown))
             VStack(alignment: .leading, spacing: 12) {
-                if let record, record.state != .unobserved {
-                    summary(record, bulbs: record.isToday ? TodayBoard(inputs).bulbs : [])
+                if let record, record.state != .unobserved || !record.milestones.isEmpty {
+                    summary(record, bulbs: record.isToday && record.engagement != nil ? TodayBoard(inputs).bulbs : [])
                     if !record.milestones.isEmpty {
                         milestones(record.milestones, catalog: inputs.catalog)
                     }
@@ -30,7 +30,7 @@ struct TodayDaySheet: View {
             if bulbs.isEmpty {
                 HStack(spacing: 8) {
                     ActivityLamp(record.state == .full ? .done : record.state == .partial ? .coreDone : .off, size: 10)
-                    Text(Self.verdict(record.state)).publicText(PublicType.bulbName)
+                    Text(record.state == .unobserved ? "Milestone" : Self.verdict(record.state)).publicText(PublicType.bulbName)
                 }
                 .accessibilityElement(children: .combine)
             } else {
@@ -65,7 +65,16 @@ struct TodayDaySheet: View {
         return VStack(spacing: 0) {
             ForEach(Array(milestones.enumerated()), id: \.offset) { index, milestone in
                 if index > 0 { TodayHairline(inset: 64) }
-                let agent = catalog.agent(milestone.agent)
+                let agentID: AgentID? = switch milestone {
+                case .build(let agent, _, _): agent
+                case .pull(let record): record.kind == .agent ? AgentID(record.itemID) : nil
+                }
+                let agent = agentID.flatMap { catalog.agent($0) }
+                let title: String = switch milestone {
+                case .build: "\(milestone.name ?? agent?.name ?? "An agent")'s build changed"
+                case .pull(let record): record.name
+                }
+                let source = if case .pull = milestone { "Signal Search · S-Rank" } else { "Showcase" }
                 HStack(spacing: 12) {
                     ZStack(alignment: .bottom) {
                         TodayCRTSocket(art: agent?.portrait, symbol: "person.fill", size: 40, radius: 10)
@@ -73,10 +82,10 @@ struct TodayDaySheet: View {
                     }
                     .clipShape(.rect(cornerRadius: 10))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(milestone.name ?? agent?.name ?? "An agent")'s build changed")
+                        Text(title)
                             .publicText(PublicType.rowTitle)
                             .lineLimit(1)
-                        Text("Showcase · \(format.time(milestone.at))")
+                        Text("\(source) · \(format.time(milestone.at))")
                             .publicText(PublicTextStyle(13, tabular: true, color: PublicColor.muted))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

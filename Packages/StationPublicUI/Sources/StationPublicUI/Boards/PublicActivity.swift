@@ -9,10 +9,23 @@ public struct PublicActivity: Hashable, Sendable {
         case full
     }
 
-    public struct Milestone: Hashable, Sendable {
-        public let agent: AgentID
-        public let name: String?
-        public let at: Date
+    public enum Milestone: Hashable, Sendable {
+        case build(agent: AgentID, name: String?, at: Date)
+        case pull(PullRecord)
+
+        public var name: String? {
+            switch self {
+            case .build(_, let name, _): name
+            case .pull(let record): record.name
+            }
+        }
+
+        public var at: Date {
+            switch self {
+            case .build(_, _, let at): at
+            case .pull(let record): record.time
+            }
+        }
     }
 
     public struct Day: Hashable, Sendable {
@@ -40,26 +53,35 @@ public struct PublicActivity: Hashable, Sendable {
         self.today = today
         matrix = inputs.archive.activity
         self.uid = uid
-        archiveStart = matrix.firstObservedDay(of: uid)
+        let observedStart = matrix.firstObservedDay(of: uid)
         var byDay: [GameDay: [Milestone]] = [:]
         for agent in inputs.archive.builds.agents(for: uid) {
             for snapshot in inputs.archive.builds.snapshots(of: agent, for: uid).dropFirst() {
-                byDay[clock.day(containing: snapshot.takenAt), default: []]
-                    .append(Milestone(agent: agent, name: inputs.catalog.agent(agent)?.name, at: snapshot.takenAt))
+                let day = clock.day(containing: snapshot.takenAt)
+                guard let observedStart, day >= observedStart, day <= today else { continue }
+                byDay[day, default: []].append(.build(agent: agent, name: inputs.catalog.agent(agent)?.name, at: snapshot.takenAt))
             }
         }
-        milestonesByDay = byDay.mapValues { $0.sorted { ($0.at, $0.agent) < ($1.at, $1.agent) } }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = inputs.region.timeZone
+        if let earliest = calendar.date(byAdding: .month, value: -6, to: inputs.now) {
+            for pull in inputs.archive.pulls.history(of: uid).records
+                where pull.rarity == .s && pull.time >= earliest && pull.time <= inputs.now {
+                byDay[clock.day(containing: pull.time), default: []].append(.pull(pull))
+            }
+        }
+        milestonesByDay = byDay.mapValues { $0.sorted { $0.at < $1.at } }
+        archiveStart = [observedStart, byDay.keys.min()].compactMap { $0 }.min()
+        milestones = byDay.values.reduce(0) { $0 + $1.count }
         if let start = archiveStart, start <= today {
             let summary = matrix.summary(of: uid, from: start, through: today)
             streak = summary.currentStreak
             activeDays = summary.activeDays
             days = summary.days
-            milestones = byDay.filter { $0.key >= start && $0.key <= today }.values.map(\.count).reduce(0, +)
         } else {
             streak = 0
             activeDays = 0
             days = 0
-            milestones = 0
         }
     }
 

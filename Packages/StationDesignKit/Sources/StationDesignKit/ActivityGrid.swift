@@ -238,7 +238,7 @@ private struct ActivityGridCanvas: View {
                             }
                             PublicDraw.surface(&context, in: rect, shape: shape, paints: [paint],
                                                shadows: picked ? [.outer(0, 2, 6, 0, 0x000000B3), .outer(0, 0, 8, 0, 0xFFFFFF4D)] : [])
-                            if day.milestone, day.level != .unobserved {
+                            if day.milestone {
                                 let dot = style.dot
                                 context.fill(Path(ellipseIn: CGRect(x: rect.midX - dot / 2, y: rect.midY - dot / 2, width: dot, height: dot)),
                                              with: .color(.white))

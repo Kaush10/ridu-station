@@ -37,26 +37,29 @@ enum HoYoLABEndpoint {
     }
 
     enum Action {
-        case checkInStatus, checkInRewards, checkInSign, redeemCode, ledgerMonth
+        case checkInStatus, checkInRewards, checkInHistory, checkInSign, redeemCode, ledgerMonth, ledgerDetail
 
         var url: URL {
             switch self {
             case .checkInStatus: Self.checkIn.appending(path: "info")
             case .checkInRewards: Self.checkIn.appending(path: "home")
+            case .checkInHistory: Self.checkIn.appending(path: "award")
             case .checkInSign: Self.checkIn.appending(path: "sign")
             case .redeemCode:
                 URL(string: "https://public-operation-nap.hoyoverse.com/common/apicdkey/api/webExchangeCdkeyHyl")!
-            case .ledgerMonth: URL(string: "https://sg-public-api.hoyolab.com/event/nap_ledger/month_info")!
+            case .ledgerMonth: Self.ledger.appending(path: "month_info")
+            case .ledgerDetail: Self.ledger.appending(path: "month_detail")
             }
         }
 
         var headers: [String: String] {
             switch self {
-            case .checkInStatus, .checkInRewards, .checkInSign: ["x-rpc-signgame": "zzz"]
-            case .redeemCode, .ledgerMonth: [:]
+            case .checkInStatus, .checkInRewards, .checkInHistory, .checkInSign: ["x-rpc-signgame": "zzz"]
+            case .redeemCode, .ledgerMonth, .ledgerDetail: [:]
             }
         }
 
         private static let checkIn = URL(string: "https://sg-public-api.hoyolab.com/event/luna/zzz/os")!
+        private static let ledger = URL(string: "https://sg-public-api.hoyolab.com/event/nap_ledger")!
     }
 }
