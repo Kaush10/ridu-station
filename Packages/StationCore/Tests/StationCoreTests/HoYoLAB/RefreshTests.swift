@@ -126,6 +126,18 @@ struct RefreshTests {
         #expect(onSecondaryServer.requests.count == 2)
     }
 
+    @Test func expiredGateOpensAfterTodaySucceedsEvenWhenSecondaryIsCancelled() async {
+        let expiredGate = HoYoLABReadGate.retryLater(.offline, at: HoYoLABFixtures.fixtureNow.addingTimeInterval(-60))
+        let server = StubServer { request in
+            request.url.path().hasSuffix("/index") ? .failure(.cancelled) : Self.routed(request)
+        }
+        let refresh = await HoYoLABFixtures.client(server).refresh(HoYoLABFixtures.america, gate: expiredGate)
+        #expect(refresh.gate == .open)
+        #expect(refresh.today?.battery.current == 182)
+        #expect(refresh.reads.count == 1)
+        #expect(server.requests.count == 2)
+    }
+
     @Test func taskCancellationLeavesGateUnchanged() async {
         let server = StubServer(Self.routed)
         let client = HoYoLABFixtures.client(server)

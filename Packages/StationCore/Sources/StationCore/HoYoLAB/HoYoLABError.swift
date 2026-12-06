@@ -11,6 +11,13 @@ public enum HoYoLABError: Error, Hashable, Codable, Sendable {
     case decodeError
     case cancelled
 
+    public var isGlobalFailure: Bool {
+        switch self {
+        case .sessionExpired, .chroniclePrivate, .captchaRequired, .maintenance, .offline, .rateLimited: true
+        case .cancelled, .httpError, .decodeError: false
+        }
+    }
+
     // HoYoLAB retcodes (genshin.py errors.py and constants.GEETEST_RETCODES).
     static let retcodes: [Int: HoYoLABError] = [
         -100: .sessionExpired(retcode: -100),

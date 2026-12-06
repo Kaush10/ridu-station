@@ -372,6 +372,31 @@ struct StationReliabilityTests {
         #expect(station.inputs.checkIn == nil)
     }
 
+    @Test func buildDecodeErrorKeepsGateOpenWhileGlobalErrorUpdatesGate() async throws {
+        let scene = PublicFixtureScene.account
+        let base = try PublicFixture.services(for: scene)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let buildReply = Mutex(FixtureReply.data(Data(#"{"retcode":-1}"#.utf8)))
+        let session = PublicFixtureProtocol.session { request in
+            if request.url?.path().hasSuffix("/avatar/info") == true {
+                return buildReply.withLock { $0 }
+            }
+            return fixture(request)
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        await station.start()
+
+        await station.readAgents(force: true)
+        #expect(station.inputs.agentReads.buildsError == .decodeError)
+        #expect(station.inputs.gate == .open)
+
+        buildReply.withLock { $0 = .status(429) }
+        await station.readAgents(force: true)
+        #expect(station.inputs.agentReads.buildsError == .rateLimited)
+        #expect(station.inputs.gate == .retryLater(.rateLimited, at: america(12, 4, 9, 56)))
+    }
+
     private func replacingSession(in base: PublicServices, with session: URLSession) -> PublicServices {
         PublicServices(storeFolder: base.storeFolder, vault: base.vault, session: session, now: base.now,
                        eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI, catalogURL: nil,

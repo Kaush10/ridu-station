@@ -31,6 +31,7 @@ extension HoYoLABPublicClient {
         } catch {
             return HoYoLABRefresh(gate: gate.on(.readFailed(error, at: now())), reads: reads)
         }
+        let gate = gate.on(.readSucceeded)
         if let halt = await collect(role, into: &reads, wrap: HoYoLABRead.stats, read: accountStats) {
             return halt.finish(gate: gate, reads: reads, at: now())
         }
@@ -46,7 +47,7 @@ extension HoYoLABPublicClient {
         if let halt = await collectCycles(role, into: &reads, wrap: HoYoLABRead.assault, read: assaultCycle) {
             return halt.finish(gate: gate, reads: reads, at: now())
         }
-        return HoYoLABRefresh(gate: gate.on(.readSucceeded), reads: reads)
+        return HoYoLABRefresh(gate: gate, reads: reads)
     }
 
     private enum RefreshHalt {
@@ -72,10 +73,8 @@ extension HoYoLABPublicClient {
             return nil
         } catch .cancelled {
             return .cancelled
-        } catch .httpError, .decodeError {
-            return nil
         } catch {
-            return .failed(error)
+            return error.isGlobalFailure ? .failed(error) : nil
         }
     }
 
@@ -96,9 +95,8 @@ extension HoYoLABPublicClient {
             } catch .cancelled {
                 if !cycles.isEmpty { reads.append(wrap(cycles)) }
                 return .cancelled
-            } catch .httpError, .decodeError {
-                continue
             } catch {
+                guard error.isGlobalFailure else { continue }
                 if !cycles.isEmpty { reads.append(wrap(cycles)) }
                 return .failed(error)
             }

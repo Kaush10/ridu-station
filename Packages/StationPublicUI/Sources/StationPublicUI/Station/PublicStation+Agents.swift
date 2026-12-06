@@ -91,7 +91,9 @@ extension PublicStation {
         } catch {
             guard !Task.isCancelled, error != .cancelled, revision == accountRevision else { return }
             inputs.agentReads.buildsError = error
-            setGate(inputs.gate.on(.readFailed(error, at: services.now())))
+            if error.isGlobalFailure {
+                setGate(inputs.gate.on(.readFailed(error, at: services.now())))
+            }
         }
     }
 }
