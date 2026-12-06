@@ -43,7 +43,7 @@ public extension View {
     var armed = false
     /// While the drawer settles up into medium, what shows past medium holds at medium, so the spring's overshoot
     /// never starts the swap to the expanded instrument.
-    var ceiling: CGFloat?
+    var capped = false
     var landed = 0
     var crossed = 0
     var flashes = 0
@@ -292,7 +292,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     }
 
     private func hold(_ next: CGFloat, fromCompact: Bool) {
-        if model.ceiling != nil { model.ceiling = nil }
+        if model.capped { model.capped = false }
         if model.geometry.crosses(from: model.held ?? model.depth, to: next) {
             model.crossed += 1
             if HeadTune.live.crossGlint { glint() }
@@ -317,7 +317,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         model.landingTask?.cancel()
         model.landingTask = nil
         model.detent = target
-        model.ceiling = target == .medium && presentedFrom < to ? to : nil
+        model.capped = target == .medium && presentedFrom < to
         if detent != target { detent = target }
         let settle = PublicHeadSettle(from: presentedFrom, to: to, velocity: velocity,
                                       endStop: target == .compact || target == geometry.detents.last,
@@ -458,9 +458,9 @@ struct PublicHeadFrost: ViewModifier {
             let reach = radius * strength
             return content
                 .layerEffect(pass(.float(edge), .float(band), .float(radius), .float(strength), .float2(1, 0), .float(0)),
-                             maxSampleOffset: CGSize(width: reach, height: 0), isEnabled: strength > 0)
+                             maxSampleOffset: CGSize(width: reach.rounded(.up), height: 0), isEnabled: strength > 0)
                 .layerEffect(pass(.float(edge), .float(band), .float(radius), .float(strength), .float2(0, 1), .float(1)),
-                             maxSampleOffset: CGSize(width: 0, height: reach), isEnabled: strength > 0)
+                             maxSampleOffset: CGSize(width: 0, height: reach.rounded(.up)), isEnabled: strength > 0)
         }
     }
 }
@@ -472,7 +472,7 @@ struct PublicHeadTrack: ViewModifier {
 
     func body(content: Content) -> some View {
         content.modifier(PublicHeadSlide(depth: model.shown, stillDepth: reduceMotion ? model.shown : nil,
-                                         geometry: model.geometry, part: part, ceiling: model.ceiling ?? .infinity))
+                                         geometry: model.geometry, part: part, ceiling: model.capped ? model.geometry.depth(.medium) : .infinity))
     }
 }
 
