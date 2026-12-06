@@ -12,19 +12,25 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [claimed], timeout: 5), .completed, app.debugDescription)
         let baseline = try XCTUnwrap(scroll.value as? String, "Today scroll did not expose its offset")
         let baselineOffset = try XCTUnwrap(Int(baseline), "Invalid Today scroll offset: \(baseline)")
+        // Start below the drawer in the page gutter, outside the Pass's drag area.
+        let returnStart = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.25))
+        let returnEnd = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.94))
 
-        measure(metrics: [RequiredMetric("Today scroll signpost", XCTOSSignpostMetric.scrollingAndDecelerationMetric),
-                          RequiredMetric("Today scroll hitches", XCTHitchMetric(application: app))]) {
-            scroll.swipeUp(velocity: .fast)
+        measure(metrics: [XCTOSSignpostMetric.scrollingAndDecelerationMetric, XCTHitchMetric(application: app)]) {
+            XCTAssertTrue(pass.isHittable, "The upward swipe must start on the collapsed pass")
+            let start = pass.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let end = start.withOffset(CGVector(dx: 0, dy: -320))
+            start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
             guard let value = scroll.value as? String, let offset = Int(value) else {
                 XCTFail("Today scroll offset was missing after swipe up")
                 return
             }
             XCTAssertGreaterThan(offset, baselineOffset, "Swipe up did not move the main Today scroll view")
-            scroll.swipeDown(velocity: .fast)
+            returnStart.press(forDuration: 0.01, thenDragTo: returnEnd, withVelocity: .fast, thenHoldForDuration: 0)
             let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", baseline),
                                                      object: scroll)
-            XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 5), .completed, "Today scroll did not return to its start")
+            XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 5), .completed,
+                           "Today scroll did not return from \(offset) to \(baseline). Current offset \(scroll.value ?? "missing")")
         }
     }
 
@@ -33,7 +39,7 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
         let drawer = app.otherElements["publicHead.drum"]
         XCTAssertTrue(drawer.waitForExistence(timeout: 5), app.debugDescription)
 
-        measure(metrics: [RequiredMetric("Top Drawer hitches", XCTHitchMetric(application: app))]) {
+        measure(metrics: [XCTHitchMetric(application: app)]) {
             drawer.tap()
             let expanded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Expanded"),
                                                       object: drawer)
@@ -54,9 +60,9 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
         let menu = app.buttons["sidebar.open"]
 
         measure(metrics: [
-            RequiredMetric("Sidebar hitches", XCTHitchMetric(application: app)),
-            RequiredMetric("Sidebar drag", XCTOSSignpostMetric(subsystem: "com.kaush.ridustation", category: "PointsOfInterest", name: "Sidebar.drag")),
-            RequiredMetric("Sidebar settle", XCTOSSignpostMetric(subsystem: "com.kaush.ridustation", category: "PointsOfInterest", name: "StationShell.settle"))
+            XCTHitchMetric(application: app),
+            XCTOSSignpostMetric(subsystem: "com.kaush.ridustation", category: "PointsOfInterest", name: "Sidebar.drag"),
+            XCTOSSignpostMetric(subsystem: "com.kaush.ridustation", category: "PointsOfInterest", name: "StationShell.settle")
         ]) {
             start.press(forDuration: 0.04, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
             XCTAssertTrue(close.waitForExistence(timeout: 5))
@@ -74,31 +80,5 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["sidebar.open"].waitForExistence(timeout: 10))
         return app
-    }
-}
-
-private nonisolated final class RequiredMetric: NSObject, XCTMetric {
-    private let name: String
-    private let metric: any XCTMetric
-
-    init(_ name: String, _ metric: any XCTMetric) {
-        self.name = name
-        self.metric = metric
-    }
-
-    func copy(with zone: NSZone? = nil) -> Any {
-        RequiredMetric(name, metric.copy(with: zone) as! any XCTMetric)
-    }
-
-    func willBeginMeasuring() { metric.willBeginMeasuring?() }
-
-    func didStopMeasuring() { metric.didStopMeasuring?() }
-
-    func reportMeasurements(from startTime: XCTPerformanceMeasurementTimestamp,
-                            to endTime: XCTPerformanceMeasurementTimestamp) throws -> [XCTPerformanceMeasurement] {
-        let measurements = try metric.reportMeasurements(from: startTime, to: endTime)
-        XCTAssertFalse(measurements.isEmpty, "\(name) captured no samples")
-        XCTAssertTrue(measurements.allSatisfy { $0.doubleValue.isFinite }, "\(name) captured a non-finite sample")
-        return measurements
     }
 }

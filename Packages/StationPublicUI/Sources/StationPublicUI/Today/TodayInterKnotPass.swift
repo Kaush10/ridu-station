@@ -1,6 +1,9 @@
 import StationCore
 import StationDesignKit
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 nonisolated struct TodayPassSnapGeometry: Sendable {
     static let armDistance: CGFloat = 32
@@ -8,6 +11,10 @@ nonisolated struct TodayPassSnapGeometry: Sendable {
     static let rubberFactor: CGFloat = 0.55
     static let stretchLimit: CGFloat = 48
     static let travel: CGFloat = 280
+
+    static func acceptsPeekPull(_ translation: CGSize) -> Bool {
+        translation.height > abs(translation.width)
+    }
 
     static func rubber(_ overshoot: CGFloat) -> CGFloat {
         guard overshoot > 0 else { return 0 }
@@ -52,6 +59,58 @@ nonisolated struct TodayPassSnapGeometry: Sendable {
         return min(max(0, ratio), 20)
     }
 }
+
+#if os(iOS)
+private struct TodayPassPeekPull: UIGestureRecognizerRepresentable {
+    let changed: (CGFloat) -> Void
+    let ended: (CGFloat, CGFloat) -> Void
+    let cancelled: () -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Relay { Relay() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Relay.act(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        updateUIGestureRecognizer(pan, context: context)
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.changed = changed
+        context.coordinator.ended = ended
+        context.coordinator.cancelled = cancelled
+    }
+
+    final class Relay: NSObject, UIGestureRecognizerDelegate {
+        var changed: (CGFloat) -> Void = { _ in }
+        var ended: (CGFloat, CGFloat) -> Void = { _, _ in }
+        var cancelled: () -> Void = {}
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            let translation = pan.translation(in: nil)
+            let direction = translation == .zero ? pan.velocity(in: nil) : translation
+            return TodayPassSnapGeometry.acceptsPeekPull(CGSize(width: direction.x, height: direction.y))
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other === (other.view as? UIScrollView)?.panGestureRecognizer
+        }
+
+        @objc func act(_ pan: UIPanGestureRecognizer) {
+            let dy = pan.translation(in: nil).y
+            switch pan.state {
+            case .began, .changed: changed(dy)
+            case .ended: ended(dy, pan.velocity(in: nil).y)
+            case .cancelled: cancelled()
+            default: break
+            }
+        }
+    }
+}
+#endif
 
 nonisolated struct TodayPassFlight: Sendable {
     let from: CGFloat
@@ -186,43 +245,57 @@ struct TodayInterKnotPass: View {
         #endif
     }
 
+    #if os(iOS)
+    private var peekDrag: some UIGestureRecognizerRepresentable {
+        TodayPassPeekPull(changed: updatePeekPull, ended: finishPeekPull, cancelled: cancelPeekPull)
+    }
+    #else
     private var peekDrag: some Gesture {
         DragGesture(minimumDistance: 6, coordinateSpace: .local)
-            .onChanged { value in
-                let start = beginOrContinueCatch()
-                let dy = value.translation.height
-                if start <= 0.01 {
-                    let offset = TodayPassSnapGeometry.pullOffset(dy)
-                    withAnimation(PublicMotion.takeOver) {
-                        dragOffset = offset
-                        heldProgress = offset / TodayPassSnapGeometry.travel
-                    }
-                    if !armedThisDrag && TodayPassSnapGeometry.isArmed(pull: dy) {
-                        armedThisDrag = true
-                        armHapticCount += 1
-                    }
-                } else {
-                    let next = min(1.15, max(-0.15, start + dy / TodayPassSnapGeometry.travel))
-                    withAnimation(PublicMotion.takeOver) {
-                        heldProgress = next
-                        dragOffset = next * TodayPassSnapGeometry.travel
-                    }
-                }
+            .onChanged { updatePeekPull($0.translation.height) }
+            .onEnded { finishPeekPull($0.translation.height, $0.velocity.height) }
+    }
+    #endif
+
+    private func updatePeekPull(_ dy: CGFloat) {
+        let start = beginOrContinueCatch()
+        if start <= 0.01 {
+            let offset = TodayPassSnapGeometry.pullOffset(dy)
+            withAnimation(PublicMotion.takeOver) {
+                dragOffset = offset
+                heldProgress = offset / TodayPassSnapGeometry.travel
             }
-            .onEnded { value in
-                let start = dragStart ?? progress
-                let current = heldProgress ?? progress
-                dragStart = nil
-                armedThisDrag = false
-                let vy = value.velocity.height
-                if start <= 0.01 {
-                    let opens = TodayPassSnapGeometry.shouldOpen(pull: value.translation.height, velocity: vy)
-                    settle(to: opens ? .expanded : .peek, velocity: vy, emitHaptic: opens)
-                } else {
-                    let target = TodayPassSnapGeometry.settleMidFlight(progress: current, velocity: vy)
-                    settle(to: target, velocity: vy, emitHaptic: target != presentation)
-                }
+            if !armedThisDrag && TodayPassSnapGeometry.isArmed(pull: dy) {
+                armedThisDrag = true
+                armHapticCount += 1
             }
+        } else {
+            let next = min(1.15, max(-0.15, start + dy / TodayPassSnapGeometry.travel))
+            withAnimation(PublicMotion.takeOver) {
+                heldProgress = next
+                dragOffset = next * TodayPassSnapGeometry.travel
+            }
+        }
+    }
+
+    private func finishPeekPull(_ dy: CGFloat, _ vy: CGFloat) {
+        let start = dragStart ?? progress
+        let current = heldProgress ?? progress
+        dragStart = nil
+        armedThisDrag = false
+        if start <= 0.01 {
+            let opens = TodayPassSnapGeometry.shouldOpen(pull: dy, velocity: vy)
+            settle(to: opens ? .expanded : .peek, velocity: vy, emitHaptic: opens)
+        } else {
+            let target = TodayPassSnapGeometry.settleMidFlight(progress: current, velocity: vy)
+            settle(to: target, velocity: vy, emitHaptic: target != presentation)
+        }
+    }
+
+    private func cancelPeekPull() {
+        dragStart = nil
+        armedThisDrag = false
+        settle(to: .peek, velocity: 0, emitHaptic: false)
     }
 
     private var tuckDrag: some Gesture {

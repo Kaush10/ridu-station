@@ -236,6 +236,15 @@ struct TodayCheckInWindowTests {
         #expect(signed.days.map(\.isSigned) == [true, true, true, true, false, false, false])
     }
 
+    @Test func collapsedPassOnlyClaimsDownwardDominantDrags() {
+        #expect(!TodayPassSnapGeometry.acceptsPeekPull(CGSize(width: 0, height: -20)))
+        #expect(!TodayPassSnapGeometry.acceptsPeekPull(CGSize(width: 20, height: 0)))
+        #expect(!TodayPassSnapGeometry.acceptsPeekPull(CGSize(width: -20, height: 8)))
+        #expect(!TodayPassSnapGeometry.acceptsPeekPull(CGSize(width: 12, height: 12)))
+        #expect(TodayPassSnapGeometry.acceptsPeekPull(CGSize(width: 0, height: 20)))
+        #expect(TodayPassSnapGeometry.acceptsPeekPull(CGSize(width: -8, height: 20)))
+    }
+
     @Test func passSnapGrammarRubberBandsArmsAndCatchesMidFlight() {
         #expect(TodayPassSnapGeometry.pullOffset(0) == 0)
         #expect(TodayPassSnapGeometry.pullOffset(20) == 20)
