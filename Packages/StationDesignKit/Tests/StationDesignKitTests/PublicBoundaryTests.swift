@@ -6,7 +6,7 @@ struct PublicBoundaryTests {
     nonisolated static let packageRoot = URL(filePath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
 
-    private static let textExtensions: Set<String> = ["swift", "json", "md", "txt", "plist", "entitlements", "yml", "yaml"]
+    private static let textExtensions: Set<String> = ["swift", "metal", "json", "md", "txt", "plist", "entitlements", "yml", "yaml"]
     private static let ignoredDirectories: Set<String> = [".build", ".git", ".swiftpm"]
     private static let privateWordDigests = [
         bytes("52c279ad597187db0cdc6246fd652bfd0ad9b299bfae17faca29906fe3523a6a"),
@@ -16,7 +16,7 @@ struct PublicBoundaryTests {
 
     private static let allowedImports: Set<String> = ["CoreGraphics", "CoreMotion", "CoreText", "CryptoKit", "Foundation",
                                                       "ImageIO", "PackageDescription", "StationDesignKit", "SwiftUI",
-                                                      "Synchronization", "Testing"]
+                                                      "Synchronization", "Testing", "UIKit"]
 
     @Test func packageContainsOnlyPortableSourceAndData() throws {
         let entries = try #require(FileManager.default.enumerator(at: Self.packageRoot,

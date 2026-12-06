@@ -28,7 +28,18 @@ struct KitHeadGeometryTests {
         #expect(head.settle(depth: 100, velocity: 600) == .medium)
         #expect(head.settle(depth: 450, velocity: 600) == .expanded)
         #expect(head.settle(depth: 450, velocity: -600) == .medium)
-        #expect(head.settle(depth: 600, velocity: -2_000) == .medium)
+        #expect(head.settle(depth: 600, velocity: -1_200) == .medium)
+    }
+
+    @Test func aHardThrowFromCompactSkipsMediumForExpanded() {
+        #expect(head.settle(depth: 100, velocity: 1_200) == .medium)
+        #expect(head.settle(depth: 100, velocity: 2_800) == .expanded)
+        #expect(head.settle(depth: 40, velocity: 20_000) == .expanded)
+    }
+
+    @Test func aHardThrowFromExpandedSkipsMediumForCompact() {
+        #expect(head.settle(depth: 600, velocity: -2_800) == .compact)
+        #expect(head.settle(depth: 620, velocity: -20_000) == .compact)
     }
 
     @Test func flickPastTheEndStaysOnTheEndDetent() {
@@ -53,16 +64,9 @@ struct KitHeadGeometryTests {
         #expect(head.dragged(from: 428, by: 100) == 528)
         #expect(head.dragged(from: 428, by: -300) == 128)
         let over = head.dragged(from: 628, by: 10_000)
-        #expect(over > 628 && over < 628 + 64)
+        #expect(over > 628 && over < 628 + 110)
         let under = head.dragged(from: 28, by: -10_000)
-        #expect(under < 28 && under > 28 - 64)
-    }
-
-    @Test func pullOpensPastTheThresholdOrOnAFlick() {
-        #expect(PublicHeadGeometry.opens(pull: 57, velocity: 0))
-        #expect(!PublicHeadGeometry.opens(pull: 40, velocity: 0))
-        #expect(PublicHeadGeometry.opens(pull: 10, velocity: 600))
-        #expect(!PublicHeadGeometry.opens(pull: 0, velocity: 900))
+        #expect(under < 28 && under > 28 - 110)
     }
 
     @Test func barRollsAndPageDimsBetweenCompactAndMedium() {
@@ -77,6 +81,15 @@ struct KitHeadGeometryTests {
         #expect(head.swap(488) == 0.5)
         #expect(head.swap(548) == 1)
         #expect(head.swap(628) == 1)
+    }
+
+    @Test func frostComesInAsTheInstrumentLeavesItsRestUnderTheBar() {
+        #expect(PublicHeadGeometry.gap == 28)
+        #expect(PublicHeadFrostPass.strength(-10) == 0)
+        #expect(PublicHeadFrostPass.strength(0) == 0)
+        #expect(PublicHeadFrostPass.strength(14) == 0.5)
+        #expect(PublicHeadFrostPass.strength(28) == 1)
+        #expect(PublicHeadFrostPass.strength(400) == 1)
     }
 
     @Test func instrumentRidesTheFootOutThenHoldsWhileTheFootRevealsTheRest() {
@@ -104,11 +117,7 @@ struct KitHeadGeometryTests {
         model.detent = .medium
         #expect(model.showsTitle)
         model.detent = .compact
-        model.pulling = true
-        model.held = 300
         #expect(!model.showsTitle)
-        model.armed = true
-        #expect(model.showsTitle)
     }
 
     @Test func aDrumFaceAtRestDrawsAtItsOwnSizeAndRisesAsItTurnsAway() {
@@ -126,14 +135,14 @@ struct KitHeadGeometryTests {
 
     @Test func scrimVeilAndLampSpillScaleSmoothlyAcrossAllThreeDetents() {
         #expect(head.scrimOpacity(28) == 0)
-        #expect(abs(head.scrimOpacity(428) - 0.35) < 0.0001)
-        #expect(abs(head.scrimOpacity(628) - 0.45) < 0.0001)
-        #expect(abs(head.scrimOpacity(528) - 0.40) < 0.0001)
+        #expect(abs(head.scrimOpacity(428) - 0.30) < 0.0001)
+        #expect(abs(head.scrimOpacity(628) - 0.40) < 0.0001)
+        #expect(abs(head.scrimOpacity(528) - 0.35) < 0.0001)
 
         #expect(head.veilBlur(28) == 0)
-        #expect(abs(head.veilBlur(428) - 4) < 0.0001)
-        #expect(abs(head.veilBlur(628) - 6) < 0.0001)
-        #expect(abs(head.veilBlur(528) - 5) < 0.0001)
+        #expect(abs(head.veilBlur(428) - 5) < 0.0001)
+        #expect(abs(head.veilBlur(628) - 8) < 0.0001)
+        #expect(abs(head.veilBlur(528) - 6.5) < 0.0001)
 
         let compactSpill = head.lampSpill(28, armed: false, glinting: false, reduceMotion: false)
         #expect(compactSpill == PublicLampSpill(width: 220, height: 30, opacity: 0.14))

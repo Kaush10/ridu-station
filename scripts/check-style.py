@@ -53,7 +53,8 @@ promotion_rules = {
 promotion_ceilings = {
     "no-inline-formatter": {},
     "no-live-blur-or-mask": {
-        station_design + "PublicHead.swift": 2,
+        # Veil and drum blurs, the drawer window's foot fade, and the stretch slab's fixed-height bevel fade.
+        station_design + "PublicHead.swift": 4,
         public_ui + "Endgame/EndgameParts.swift": 2,
         public_ui + "Events/EventsCodes.swift": 1,
         public_ui + "Events/EventsStyle.swift": 1,

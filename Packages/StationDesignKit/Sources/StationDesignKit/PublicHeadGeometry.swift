@@ -15,15 +15,19 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
     static let lipRow: CGFloat = 28
     static let openLipGap: CGFloat = 2
     static let strip: CGFloat = 44
-    static let threshold: CGFloat = 56
-    static let flick: CGFloat = 500
+    /// How far an instrument rises off its rest before its frost is full.
+    static let gap: CGFloat = 28
+    /// How deep under the bar an instrument that has left its rest blurs and fades on its way up.
+    static var band: CGFloat { HeadTune.live.band }
+    static var threshold: CGFloat { HeadTune.live.threshold }
+    static var flick: CGFloat { HeadTune.live.flick }
     static let deepestShare: CGFloat = 0.92
-    static let stretchLimit: CGFloat = 64
-    static let dim: Double = 0.35
-    static let expandedDim: Double = 0.45
-    static let blur: CGFloat = 4
-    static let expandedBlur: CGFloat = 6
-    static let swapShare: CGFloat = 0.6
+    static var stretchLimit: CGFloat { HeadTune.live.stretch }
+    static var dim: Double { HeadTune.live.dim }
+    static var expandedDim: Double { HeadTune.live.expandedDim }
+    static var blur: CGFloat { HeadTune.live.blur }
+    static var expandedBlur: CGFloat { HeadTune.live.expandedBlur }
+    static var swapShare: CGFloat { HeadTune.live.swapShare }
 
     var mediumHeight: CGFloat
     var expandedHeight: CGFloat
@@ -55,25 +59,31 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
         let low = depth(.compact), high = deepest
         if raw > high { return high + Self.rubber(raw - high) }
         if raw < low { return low - Self.rubber(low - raw) }
-        return raw
+        return caught(raw)
     }
 
-    /// A pull on the page's top, read as the content's own (already rubber-banded) overscroll: the foot rides the
-    /// content's top edge, up to the deepest detent.
-    func pulled(_ pull: CGFloat) -> CGFloat {
-        let raw = depth(.compact) + max(0, pull)
-        return raw > deepest ? deepest + Self.rubber(raw - deepest) : raw
+    /// A detent holds the drawer back as it nears, then lets it go: inside `catchRadius` the drawer lags the finger,
+    /// most at the stop itself, and catches up by the edge.
+    func caught(_ raw: CGFloat) -> CGFloat {
+        let tune = HeadTune.live
+        guard tune.catchStrength > 0, tune.catchRadius > 0,
+              let offset = detents.map({ raw - depth($0) }).min(by: { abs($0) < abs($1) }),
+              abs(offset) < tune.catchRadius else { return raw }
+        return raw - tune.catchStrength * offset * (1 - abs(offset) / tune.catchRadius)
+    }
+
+    func crosses(from old: CGFloat, to new: CGFloat) -> Bool {
+        detents.contains { (old - depth($0)) * (new - depth($0)) < 0 }
     }
 
     func settle(depth: CGFloat, velocity: CGFloat) -> HeadDetent {
         let stops = detents.map { ($0, self.depth($0)) }
-        if velocity > Self.flick, let next = stops.first(where: { $0.1 > depth + 1 }) { return next.0 }
-        if velocity < -Self.flick, let next = stops.last(where: { $0.1 < depth - 1 }) { return next.0 }
+        if abs(velocity) > Self.flick {
+            let ahead = stops.filter { velocity > 0 ? $0.1 > depth + 1 : $0.1 < depth - 1 }
+            let thrown = depth + velocity * HeadTune.live.throwing
+            if let stop = ahead.min(by: { abs($0.1 - thrown) < abs($1.1 - thrown) }) { return stop.0 }
+        }
         return stops.min { abs($0.1 - depth) < abs($1.1 - depth) }?.0 ?? .compact
-    }
-
-    static func opens(pull: CGFloat, velocity: CGFloat) -> Bool {
-        pull > threshold || (pull > 0 && velocity > flick)
     }
 
     func progress(_ depth: CGFloat) -> Double {
@@ -119,9 +129,6 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
     /// UIKit's rubber band for an overshoot of `x`, limited to `stretchLimit`.
     static func rubber(_ x: CGFloat) -> CGFloat {
         guard x > 0 else { return 0 }
-        return (1 - 1 / (x * 0.55 / stretchLimit + 1)) * stretchLimit
+        return (1 - 1 / (x * HeadTune.live.rubber / stretchLimit + 1)) * stretchLimit
     }
-
-    /// A scroll view's velocity (points per millisecond, as `onScrollPhaseChange` reports it) in points per second.
-    static func speed(_ scrollVelocity: CGFloat) -> CGFloat { scrollVelocity * 1000 }
 }

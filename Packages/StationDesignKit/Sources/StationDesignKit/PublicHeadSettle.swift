@@ -22,8 +22,9 @@ nonisolated enum PublicHeadSettle: Hashable, Sendable {
 
     var animation: Animation {
         switch self {
-        case .spring(let spring, let unitVelocity): .interpolatingSpring(spring, initialVelocity: unitVelocity)
-        case .reducedMotion: PublicMotion.headFade
+        case .spring(let spring, let unitVelocity):
+            HeadTune.timed(.interpolatingSpring(spring, initialVelocity: unitVelocity))
+        case .reducedMotion: HeadTune.timed(PublicMotion.headFade)
         }
     }
 
@@ -33,6 +34,10 @@ nonisolated enum PublicHeadSettle: Hashable, Sendable {
     }
 
     func landingDelay(from: CGFloat, to: CGFloat) -> TimeInterval {
+        springLanding(from: from, to: to) / HeadTune.speed
+    }
+
+    private func springLanding(from: CGFloat, to: CGFloat) -> TimeInterval {
         guard case .spring(let spring, let unitVelocity) = self else { return 0 }
         let distance = abs(to - from)
         guard distance > 1 else { return 0 }
@@ -84,6 +89,6 @@ nonisolated struct PublicHeadFlight: Sendable {
 
     private func elapsed(at now: ContinuousClock.Instant) -> TimeInterval {
         let elapsed = (now - start).components
-        return Double(elapsed.seconds) + Double(elapsed.attoseconds) * 1e-18
+        return (Double(elapsed.seconds) + Double(elapsed.attoseconds) * 1e-18) * HeadTune.speed
     }
 }

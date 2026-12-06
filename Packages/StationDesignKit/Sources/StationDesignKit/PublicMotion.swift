@@ -16,8 +16,8 @@ nonisolated public enum PublicMotion {
     public static let sidebarSpring = Spring(response: 0.34, dampingRatio: 0.88)
     public static let sidebarSnap = Animation.spring(sidebarSpring)
     public static let sidebarReduced = Animation.easeOut(duration: 0.1)
-    public static let headSpring = Spring(response: 0.42, dampingRatio: 0.86)
-    public static let headStop = Spring(response: 0.42, dampingRatio: 1)
+    public static var headSpring: Spring { HeadTune.live.spring }
+    public static var headStop: Spring { HeadTune.live.endSpring }
     public static let headFade = Animation.easeInOut(duration: 0.2)
     public static let headDrum = Animation.spring(response: 0.42, dampingFraction: 0.72)
     public static let headDrumFade = Animation.easeOut(duration: 0.15)
@@ -73,7 +73,8 @@ nonisolated public enum PublicHaptics {
     public static let metalKey = SensoryFeedback.impact(weight: .medium, intensity: 0.7)
     public static let glassKey = SensoryFeedback.impact(weight: .light, intensity: 0.6)
     public static let segment = SensoryFeedback.impact(flexibility: .rigid, intensity: 0.5)
-    public static let detent = SensoryFeedback.impact(flexibility: .soft, intensity: 0.6)
+    public static var detent: SensoryFeedback { HeadTune.live.landFeedback }
+    static var detentCrossed: SensoryFeedback? { HeadTune.live.crossClick ? HeadTune.live.crossFeedback : nil }
     public static let drawerArmed = SensoryFeedback.impact(weight: .medium, intensity: 0.5)
     public static let passOpen = SensoryFeedback.impact(flexibility: .rigid)
     public static let passTuck = SensoryFeedback.impact(flexibility: .soft)
