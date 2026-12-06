@@ -2,6 +2,7 @@ import Foundation
 
 public struct PublicCatalog: Hashable, Sendable {
     public static let schemaVersion = 1
+    public static let defaultOTAURL = URL(string: "https://raw.githubusercontent.com/Kaush10/ridu-station/catalog-data/catalog.json")!
 
     public let generatedAt: Date
     public let agents: [CatalogAgent]

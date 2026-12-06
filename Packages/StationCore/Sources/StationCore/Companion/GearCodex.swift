@@ -3,13 +3,7 @@ import Foundation
 public enum GearCodexCategory: String, CaseIterable, Sendable {
     case wEngines = "W-Engines"
     case driveDiscs = "Drive_Discs"
-
-    var infobox: String {
-        switch self {
-        case .wEngines: "W-Engine Infobox"
-        case .driveDiscs: "Drive Disc Infobox"
-        }
-    }
+    case bangboos = "Bangboo"
 }
 
 public enum WEngineRefinement: Int, CaseIterable, Codable, Sendable {
@@ -60,5 +54,73 @@ public struct DriveDiscCodexEntry: Identifiable, Hashable, Codable, Sendable {
         roster.builtAgents.filter { agent in
             roster.build(of: agent)?.value.discs.contains { $0.setID == id } == true
         }
+    }
+}
+
+public struct BangbooCodexEntry: Identifiable, Hashable, Codable, Sendable {
+    public let id: Int?
+    public let name: String
+    public let rarity: Rarity?
+    public let iconURL: URL?
+    public let activeSkill: BangbooSkill?
+    public let additionalAbility: BangbooSkill?
+    public let chainAttack: BangbooSkill?
+    public let stats: BangbooBaseStats?
+    public internal(set) var savedAt: Date?
+}
+
+public struct BangbooSkill: Hashable, Codable, Sendable {
+    public let name: String
+    public let requirement: String?
+    public let description: StructuredMechanic
+    public let values: [Int: String]
+}
+
+public struct BangbooBaseStats: Hashable, Codable, Sendable {
+    public let hp: Double?
+    public let attack: Double?
+    public let defense: Double?
+    public let impact: Double?
+    public let anomalyMastery: Double?
+    public let critRate: Double?
+    public let critDamage: Double?
+}
+
+extension BangbooSkill {
+    init(_ skill: WikiSkillTable, hasRequirement: Bool = false) {
+        name = skill.name
+        description = skill.description
+        values = skill.levelValues
+        requirement = hasRequirement ? description.text.firstMatch(of: /^(?i:when|if)\b[^:\n]+(?=:)/)
+            .map { String($0.0) } : nil
+    }
+}
+
+extension BangbooBaseStats {
+    init?(expanded markup: String) {
+        let rows = WikiHTMLTable.rows(in: markup)
+        guard let header = rows.first,
+              let levelColumn = header.firstIndex(where: { EncounterWikiMarkup.text($0.markup) == "Level" }),
+              let maxLevel = rows.last(where: { $0.contains { EncounterWikiMarkup.text($0.markup) == "60/60" } }),
+              let levelCell = maxLevel.firstIndex(where: { EncounterWikiMarkup.text($0.markup) == "60/60" })
+        else { return nil }
+        let stats = zip(header.dropFirst(levelColumn + 1), maxLevel.dropFirst(levelCell + 1)).reduce(into: [String: Double]()) {
+            values, pair in
+            guard let label = EncounterWikiMarkup.text(pair.0.markup),
+                  let text = EncounterWikiMarkup.text(pair.1.markup) else { return }
+            let key = label.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                .replacingOccurrences(of: "base ", with: "")
+            if let number = Double(text.filter { $0 != "," && $0 != "%" }), number.isFinite, number >= 0 {
+                values[key] = number
+            }
+        }
+        guard !stats.isEmpty else { return nil }
+        hp = stats["hp"]
+        attack = stats["atk"] ?? stats["attack"]
+        defense = stats["def"] ?? stats["defense"]
+        impact = stats["impact"]
+        anomalyMastery = stats["anomaly mastery"]
+        critRate = stats["crit rate"]
+        critDamage = stats["crit dmg"] ?? stats["crit damage"]
     }
 }

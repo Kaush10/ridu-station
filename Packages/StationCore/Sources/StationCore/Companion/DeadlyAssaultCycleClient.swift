@@ -56,7 +56,7 @@ public struct DeadlyAssaultCycleClient: Sendable {
     }
 
     public func cycle(id: String, on region: ServerRegion = .asia) async throws -> DeadlyAssaultCycleBrief {
-        guard Self.cycleDay(id) != nil else { throw EncounterWikiError.invalidCycleID(id) }
+        guard EncounterWikiMarkup.cycleDay(id) != nil else { throw EncounterWikiError.invalidCycleID(id) }
         let cached = try await cycles.entry(for: "\(wiki.apiURL.absoluteString)|\(id)", staleWhileRevalidate: true) {
             try await loadCycle(id: id)
         }
@@ -67,7 +67,7 @@ public struct DeadlyAssaultCycleClient: Sendable {
         let instant = instant ?? now()
         for id in try await rotationIDs(limit: 8) {
             // UTC+14 is the earliest a Wiki calendar day can start.
-            if let day = Self.cycleDay(id), Double(day.index * 86_400 - 14 * 3_600) > instant.timeIntervalSince1970 {
+            if let day = EncounterWikiMarkup.cycleDay(id), Double(day.index * 86_400 - 14 * 3_600) > instant.timeIntervalSince1970 {
                 continue
             }
             guard let brief = try await availableCycle(id: id, on: region) else { continue }
@@ -105,17 +105,12 @@ public struct DeadlyAssaultCycleClient: Sendable {
             let ids = titles.compactMap { title -> String? in
                 guard title.hasPrefix(Self.titlePrefix) else { return nil }
                 let id = String(title.dropFirst(Self.titlePrefix.count))
-                return Self.cycleDay(id) == nil ? nil : id
+                return EncounterWikiMarkup.cycleDay(id) == nil ? nil : id
             }
             guard !ids.isEmpty else { throw CatalogError.malformed }
             return Set(ids).sorted(by: >)
         }
         return Array(ids.prefix(limit))
-    }
-
-    private static func cycleDay(_ id: String) -> GameDay? {
-        guard id.range(of: #"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"#, options: .regularExpression) != nil else { return nil }
-        return GameDay(id)
     }
 
     private func loadCycle(id: String) async throws -> CycleData {
@@ -130,10 +125,7 @@ public struct DeadlyAssaultCycleClient: Sendable {
             return WikiTemplateParser.templates(in: section.body, named: "Deadly Assault Stage")
                 .compactMap { Self.stage($0, mode: mode) }
         }
-        guard let infobox,
-              let starts = Self.eventTime(infobox["time_start"], offset: infobox["time_start_offset"]),
-              let ends = Self.eventTime(infobox["time_end"], offset: infobox["time_end_offset"]),
-              let window = EventWindow(start: starts, end: ends), !stages.isEmpty
+        guard let infobox, let window = EncounterWikiMarkup.window(in: infobox), !stages.isEmpty
         else { throw EncounterWikiError.malformedArticle(article.title) }
 
         let buffSection = sections.first { $0.heading.caseInsensitiveCompare("Buffs") == .orderedSame }?.body ?? ""
@@ -141,25 +133,6 @@ public struct DeadlyAssaultCycleClient: Sendable {
         let artworkURL = try? await wiki.imageURL(infobox["image"])
         try Task.checkCancellation()
         return CycleData(id: id, window: window, artworkURL: artworkURL, selectableBuffs: buffs, stages: stages)
-    }
-
-    private static func eventTime(_ rawTime: String?, offset: String?) -> EventTime? {
-        guard let rawTime,
-              rawTime.range(of: #"^[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}:[0-9]{2}$"#,
-                            options: .regularExpression) != nil,
-              let wall = EventTime.WallClock(rawTime)
-        else { return nil }
-        guard let offset, !offset.isEmpty else { return .serverLocal(wall) }
-        let zone = offset.uppercased()
-        if zone == "UTC" || zone == "GMT" { return .instant(wall.instant(atUTCOffset: 0)) }
-        guard zone.range(of: #"^(UTC|GMT)[+-][0-9]{1,2}(:[0-5][0-9])?$"#, options: .regularExpression) != nil
-        else { return nil }
-        let parts = zone.dropFirst(4).split(separator: ":")
-        guard let hour = parts.first.flatMap({ Int($0) }) else { return nil }
-        let minute = parts.dropFirst().first.flatMap { Int($0) } ?? 0
-        guard hour * 60 + minute <= 14 * 60 else { return nil }
-        let sign = zone.dropFirst(3).first == "-" ? -1 : 1
-        return .instant(wall.instant(atUTCOffset: sign * (hour * 60 + minute) * 60))
     }
 
     private static func stage(_ template: WikiTemplateParser.Template, mode: DeadlyAssaultStageBrief.Mode)
@@ -259,6 +232,37 @@ enum EncounterWikiMarkup {
     }
 
     static let baseAttributes: [Attribute] = [.physical, .fire, .ice, .electric, .ether]
+
+    static func cycleDay(_ id: String) -> GameDay? {
+        guard id.range(of: #"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"#, options: .regularExpression) != nil else { return nil }
+        return GameDay(id)
+    }
+
+    static func window(in infobox: WikiTemplateParser.Template) -> EventWindow? {
+        guard let start = eventTime(infobox["time_start"], offset: infobox["time_start_offset"]),
+              let end = eventTime(infobox["time_end"], offset: infobox["time_end_offset"])
+        else { return nil }
+        return EventWindow(start: start, end: end)
+    }
+
+    private static func eventTime(_ rawTime: String?, offset: String?) -> EventTime? {
+        guard let rawTime,
+              rawTime.range(of: #"^[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}:[0-9]{2}$"#,
+                            options: .regularExpression) != nil,
+              let wall = EventTime.WallClock(rawTime)
+        else { return nil }
+        guard let offset, !offset.isEmpty else { return .serverLocal(wall) }
+        let zone = offset.uppercased()
+        if zone == "UTC" || zone == "GMT" { return .instant(wall.instant(atUTCOffset: 0)) }
+        guard zone.range(of: #"^(UTC|GMT)[+-][0-9]{1,2}(:[0-5][0-9])?$"#, options: .regularExpression) != nil
+        else { return nil }
+        let parts = zone.dropFirst(4).split(separator: ":")
+        guard let hour = parts.first.flatMap({ Int($0) }) else { return nil }
+        let minute = parts.dropFirst().first.flatMap { Int($0) } ?? 0
+        guard hour * 60 + minute <= 14 * 60 else { return nil }
+        let sign = zone.dropFirst(3).first == "-" ? -1 : 1
+        return .instant(wall.instant(atUTCOffset: sign * (hour * 60 + minute) * 60))
+    }
 
     static func sections(in markup: String) -> [Section] {
         var sections = [Section(heading: "", level: 0, body: "")]

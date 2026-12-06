@@ -1,0 +1,67 @@
+name: Update OTA catalog
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: catalog-data
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build catalog
+        shell: bash
+        run: |
+          options=()
+          if git ls-remote --exit-code origin refs/heads/catalog-data >/dev/null; then
+            git fetch --no-tags origin refs/heads/catalog-data
+            git show FETCH_HEAD:catalog.json > /tmp/previous-catalog.json
+            options=(--previous /tmp/previous-catalog.json)
+          else
+            status=$?
+            if [ "$status" -ne 2 ]; then exit "$status"; fi
+          fi
+          python3 scripts/build-catalog.py --output /tmp/catalog.json "${options[@]}"
+      - name: Validate with StationCore
+        env:
+          RIDU_VALIDATE_CATALOG_PATH: /tmp/catalog.json
+        run: swift test --package-path Packages/StationCore -Xswiftc -warnings-as-errors --filter publishedCatalogDecodes
+      - name: Publish changed catalog
+        shell: bash
+        run: |
+          parent=()
+          if [ -f /tmp/previous-catalog.json ]; then
+            change=$(python3 - <<'PY'
+          import json
+
+          def payload(path):
+              with open(path, encoding="utf-8") as source:
+                  catalog = json.load(source)
+              catalog.pop("generatedAt", None)
+              return catalog
+
+          print("changed" if payload("/tmp/previous-catalog.json") != payload("/tmp/catalog.json") else "unchanged")
+          PY
+            )
+            if [ "$change" = unchanged ]; then
+              echo "Catalog data is unchanged."
+              exit 0
+            fi
+            parent=(-p "$(git rev-parse FETCH_HEAD)")
+          fi
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          blob=$(git hash-object -w /tmp/catalog.json)
+          tree=$(printf '100644 blob %s\tcatalog.json\n' "$blob" | git mktree)
+          commit=$(git commit-tree "$tree" "${parent[@]}" -m 'Update OTA catalog')
+          git push origin "$commit:refs/heads/catalog-data"

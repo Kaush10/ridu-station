@@ -1559,6 +1559,40 @@
    }
   }
  ],
+ "endgame": {
+  "assaultLineups": [],
+  "bosses": [
+   {
+    "name": "Infernal Revenant",
+    "weaknesses": [
+     "Wind",
+     "Ice"
+    ]
+   },
+   {
+    "name": "Integrated - Girtablullu",
+    "weaknesses": [
+     "Wind",
+     "Fire"
+    ]
+   },
+   {
+    "name": "Kusarikku",
+    "weaknesses": [
+     "Fire",
+     "Electric"
+    ]
+   },
+   {
+    "name": "Phaethon of the Scorched Horizon",
+    "weaknesses": [
+     "Wind",
+     "Ice"
+    ]
+   }
+  ],
+  "shiyuWindows": []
+ },
  "generatedAt": "2026-12-04T08:54:05Z",
  "schemaVersion": 1,
  "standardPool": {

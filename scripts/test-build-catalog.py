@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+BUILD = ROOT / "scripts/build-catalog.py"
+BASE = ROOT / "Packages/StationCore/Sources/StationCore/Bundled/Catalog/catalog.json"
+AT = "2026-11-28T11:00:00Z"
+CODE_PAGE = """
+==All Codes==
+{{Redemption Code Container|1=
+<!-- {{Redemption Code Row|COMMENT|A|{{Item List|Denny*1}}|2026-11-20|indef}} -->
+{{Redemption Code Row|gold123|ref=<ref>[https://example.test/ Source]</ref>|NA|{{Item List|Polychrome*60;Denny*6,666|mode=br}}|2026-11-27|2026-12-10 12:00:00}}
+{{Redemption Code Row|GOLD123|EU|{{Item List|Polychrome*60}}|2026-11-26|unknown}}
+{{Redemption Code Row|ASIA123|SEA|{{Item List|Denny*123}}|2026-11-25|indef}}
+{{Redemption Code Row|PAST123|A|{{Item List|Denny*1}}|2026-11-19|2026-11-20}}
+{{Redemption Code Row|CLOSED123|A|{{Item List|Denny*1}}|2026-11-19|exp}}
+{{Redemption Code Row|CHINA123|CN|{{Item List|Denny*1}}|2026-11-19|indef}}
+{{Redemption Code Row|NOTACODE|notacode=yes|A|{{Item List|Denny*1}}|2026-11-20|indef}}
+}}
+"""
+CYCLE_PAGE = """
+{{Event Infobox|time_start=2026-11-20 04:00:00|time_end=2026-12-02 03:59:59|time_end_offset=UTC+8}}
+==Challenges==
+{{Deadly Assault Stage|enemy=[[Kusarikku]]|enemylv=70|weakness=Fire, Electric}}
+{{Deadly Assault Stage|enemy=Kusarikku|enemylv=70|weakness=Fire}}
+{{Deadly Assault Stage|enemy=[[Fixture Boss|Fixture Automaton]]|enemylv=70|weakness={{Attribute|Wind, Ice}}}}
+"""
+
+
+class BuildCatalogTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.fixtures = self.root / "fixtures"
+        self.fixtures.mkdir()
+        self.output = self.root / "catalog.json"
+        self.base = json.loads(BASE.read_text())
+        self.write_fixture("redemption-code.wiki", CODE_PAGE)
+        self.write_fixture("deadly-assault-rotations.json", json.dumps({"query": {"categorymembers": [
+            {"title": "Deadly Assault"}, {"title": "Deadly Assault/2026-12-04"},
+            {"title": "Deadly Assault/2026-11-20"}, {"title": "Deadly Assault/2026-02-30"},
+        ]}}))
+        self.write_fixture("deadly-assault-2026-11-20.wiki", CYCLE_PAGE)
+
+    def write_fixture(self, name, text):
+        (self.fixtures / name).write_text(text, encoding="utf-8")
+
+    def build(self, *options, check=True):
+        result = subprocess.run(
+            [sys.executable, str(BUILD), "--offline-fixtures", str(self.fixtures), "--output", str(self.output),
+             "--at", AT, *map(str, options)],
+            capture_output=True, text=True,
+        )
+        if check:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        return result
+
+    def catalog(self):
+        return json.loads(self.output.read_text())
+
+    def test_merges_active_wiki_data_and_retains_the_bundled_inventory(self):
+        self.build()
+        catalog = self.catalog()
+        for key in ("agents", "wEngines", "bangboos", "discSets", "coming", "standardPool"):
+            self.assertEqual(catalog[key], self.base[key])
+        self.assertEqual(catalog["generatedAt"], self.base["generatedAt"])
+        self.assertEqual([entry["code"] for entry in catalog["codes"]], ["ASIA123", "GOLD123"])
+        self.assertEqual(catalog["codes"][1], {
+            "code": "GOLD123", "firstSeen": "2026-11-26T00:00:00Z", "expires": "2026-12-10T12:00:00Z",
+            "regions": ["prod_gf_eu", "prod_gf_us"], "rewards": ["Polychrome ×60", "Denny ×6,666"],
+            "source": "https://zenless-zone-zero.fandom.com/wiki/Redemption_Code",
+        })
+        self.assertEqual(catalog["codes"][0]["regions"], ["prod_gf_jp"])
+        self.assertEqual(catalog["endgame"]["bosses"], [
+            {"name": "Fixture Automaton", "weaknesses": ["Wind", "Ice"]},
+            {"name": "Kusarikku", "weaknesses": ["Fire", "Electric"]},
+        ])
+        self.assertEqual(self.output.read_text(), json.dumps(catalog, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+
+    def test_source_failure_preserves_the_last_published_codes_and_bosses(self):
+        self.build()
+        previous = self.root / "previous.json"
+        previous.write_bytes(self.output.read_bytes())
+        self.write_fixture("redemption-code.wiki", "An unrelated article")
+        self.write_fixture("deadly-assault-rotations.json", '{"query":{"unrelated":[]}}')
+        result = self.build("--previous", previous)
+        self.assertIn("Redemption Code", result.stderr)
+        self.assertIn("Deadly Assault", result.stderr)
+        self.assertEqual(self.output.read_bytes(), previous.read_bytes())
+
+    def test_malformed_row_preserves_valid_entries_and_known_expiry(self):
+        self.build()
+        previous = self.root / "previous.json"
+        previous.write_bytes(self.output.read_bytes())
+        self.write_fixture("redemption-code.wiki", """
+        {{Redemption Code Row|gold123|NA|{{Item List|Polychrome*60;Denny*6,666}}|2026-11-27|unknown}}
+        {{Redemption Code Row|ASIA123|SEA|{{Item List|Denny*123}}|invalid-date|indef}}
+        """)
+        result = self.build("--previous", previous)
+        self.assertIn("ASIA123", result.stderr)
+        self.assertEqual(self.output.read_bytes(), previous.read_bytes())
+
+    def test_retains_the_seed_between_rotations_and_expires_old_codes_on_failure(self):
+        self.write_fixture("redemption-code.wiki", "")
+        previous = self.root / "previous.json"
+        self.base["codes"][0]["expires"] = "2026-12-04T10:00:00Z"
+        previous.write_text(json.dumps(self.base))
+        self.build("--previous", previous, "--at", "2026-12-04T12:00:00Z")
+        catalog = self.catalog()
+        self.assertEqual(catalog["endgame"]["bosses"], self.base["endgame"]["bosses"])
+        self.assertEqual(catalog["generatedAt"], "2026-12-04T12:00:00Z")
+        codes = {entry["code"] for entry in catalog["codes"]}
+        self.assertIn("ZENLESSGIFT", codes)
+        self.assertNotIn("AGENTVRELEASE34", codes)
+        previous.write_bytes(self.output.read_bytes())
+        self.build("--previous", previous, "--at", "2026-12-04T18:00:00Z")
+        self.assertEqual(self.output.read_bytes(), previous.read_bytes())
+
+    def test_rejects_invalid_schema_invariants_without_overwriting_output(self):
+        def add_duplicate(catalog, key):
+            catalog[key].append(catalog[key][0])
+
+        invalid = {
+            "schema version": lambda catalog: catalog.update(schemaVersion=2),
+            "generatedAt": lambda catalog: catalog.update(generatedAt="2026-02-30T00:00:00Z"),
+            "agent id": lambda catalog: add_duplicate(catalog, "agents"),
+            "w-engine id": lambda catalog: add_duplicate(catalog, "wEngines"),
+            "bangboo name": lambda catalog: catalog["bangboos"][1].update(name=catalog["bangboos"][0]["name"].lower()),
+            "bangboo id": lambda catalog: catalog["bangboos"][1].update(id=catalog["bangboos"][0]["id"]),
+            "disc id": lambda catalog: add_duplicate(catalog, "discSets"),
+            "cleanup domain": lambda catalog: catalog["discSets"].pop(),
+            "coming agent": lambda catalog: catalog["coming"][0].update(agentID=-42),
+            "code": lambda catalog: catalog["codes"].append(dict(catalog["codes"][0], code=catalog["codes"][0]["code"].lower())),
+        }
+        path = self.root / "base.json"
+        self.output.write_text("keep this")
+        for name, corrupt in invalid.items():
+            with self.subTest(name=name):
+                catalog = json.loads(BASE.read_text())
+                corrupt(catalog)
+                path.write_text(json.dumps(catalog))
+                self.assertNotEqual(self.build("--base", path, check=False).returncode, 0)
+                self.assertEqual(self.output.read_text(), "keep this")
+
+    def test_workflow_publishes_only_changed_data_to_an_orphan_branch(self):
+        self.build()
+        workflow = (ROOT / ".github/workflows/update-catalog.yml").read_text()
+        publish = textwrap.dedent(workflow.split("      - name: Publish changed catalog\n", 1)[1].split("        run: |\n", 1)[1])
+        previous = self.root / "previous.json"
+        publish = publish.replace("/tmp/previous-catalog.json", str(previous)).replace("/tmp/catalog.json", str(self.output))
+        repository = self.root / "checkout"
+        remote = self.root / "remote.git"
+        subprocess.run(["git", "init", "--quiet", "--bare", str(remote)], check=True)
+        subprocess.run(["git", "init", "--quiet", str(repository)], check=True)
+
+        def git(*args, cwd=repository):
+            return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+        def publish_catalog():
+            result = subprocess.run(["bash", "-eo", "pipefail", "-c", publish], cwd=repository, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return git("rev-parse", "refs/heads/catalog-data", cwd=remote)
+
+        git("remote", "add", "origin", str(remote))
+        first = publish_catalog()
+        self.assertEqual(git("rev-list", "--parents", "-1", first, cwd=remote), first)
+        self.assertEqual(git("ls-tree", "--name-only", first, cwd=remote), "catalog.json")
+
+        git("fetch", "--no-tags", "origin", "refs/heads/catalog-data")
+        previous.write_text(git("show", "FETCH_HEAD:catalog.json"), encoding="utf-8")
+        catalog = self.catalog()
+        catalog["generatedAt"] = "2026-12-05T00:00:00Z"
+        self.output.write_text(json.dumps(catalog), encoding="utf-8")
+        self.assertEqual(publish_catalog(), first)
+
+        catalog["codes"].pop()
+        self.output.write_text(json.dumps(catalog), encoding="utf-8")
+        second = publish_catalog()
+        self.assertNotEqual(second, first)
+        self.assertEqual(git("rev-list", "--parents", "-1", second, cwd=remote), f"{second} {first}")
+        self.assertEqual(json.loads(git("show", f"{second}:catalog.json", cwd=remote)), catalog)
+
+    def test_swift_public_catalog_decodes_the_generated_file(self):
+        self.build()
+        result = subprocess.run(
+            ["swift", "test", "--package-path", "Packages/StationCore", "-Xswiftc", "-warnings-as-errors",
+             "--filter", "publishedCatalogDecodes"],
+            cwd=ROOT, env={**os.environ, "RIDU_VALIDATE_CATALOG_PATH": str(self.output)},
+            capture_output=True, text=True, timeout=180,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 test in 1 suite passed", result.stdout + result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
