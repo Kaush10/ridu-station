@@ -74,11 +74,11 @@ extension EndgameCycleRef {
 }
 
 public enum BuildTab: String, CaseIterable, Hashable, Sendable {
-    case overview, discs, stats
+    case overview, discs, stats, kit
 }
 
 nonisolated public enum CodexCategory: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case bosses, wEngines, driveDiscs, bangboos
+    case bosses, wEngines, driveDiscs, bangboos, agents
 
     public var id: String { rawValue }
 
@@ -88,6 +88,7 @@ nonisolated public enum CodexCategory: String, CaseIterable, Identifiable, Hasha
         case .wEngines: "W-Engines"
         case .driveDiscs: "Drive Discs"
         case .bangboos: "Bangboos"
+        case .agents: "Agents"
         }
     }
 }
@@ -111,6 +112,8 @@ nonisolated public enum CodexSheetRoute: Hashable, Identifiable, Sendable {
     case wEngine(id: Int? = nil, name: String)
     case driveDisc(id: Int? = nil, name: String)
     case bangboo(name: String)
+    case agentKit(name: String)
+    case shiyuFrontiers(cycleID: String? = nil)
     case stageBuffs(cycleId: String? = nil)
 
     public var id: String {
@@ -123,6 +126,10 @@ nonisolated public enum CodexSheetRoute: Hashable, Identifiable, Sendable {
             "driveDisc:\(id.map(String.init) ?? ""):\(name)"
         case .bangboo(let name):
             "codexBangboo:\(name)"
+        case .agentKit(let name):
+            "agentKit:\(name)"
+        case .shiyuFrontiers(let cycleID):
+            "shiyuFrontiers:\(cycleID ?? "")"
         case .stageBuffs(let cycleId):
             "stageBuffs:\(cycleId ?? "")"
         }
@@ -130,15 +137,14 @@ nonisolated public enum CodexSheetRoute: Hashable, Identifiable, Sendable {
 
     func belongs(to root: PublicRoot) -> Bool {
         switch self {
-        case .bossDossier: root == .codex || root == .endgame
-        case .wEngine, .driveDisc, .bangboo: root == .codex
-        case .stageBuffs: root == .codex || root == .endgame
+        case .bossDossier, .stageBuffs, .shiyuFrontiers: root == .codex || root == .endgame
+        case .wEngine, .driveDisc, .bangboo, .agentKit: root == .codex
         }
     }
 }
 
 /// A Public place: `<root>?detent=<compact|medium|expanded>&sheet=<…>`, with `day=yyyy-MM-dd`, `event=<id or name>`,
-/// `cycle=<shiyu|assault>-<id>`, `mode=<shiyu|assault>`, `agent=<id>` (and `tab=<overview|discs|stats>`),
+/// `cycle=<shiyu|assault>-<id>`, `mode=<shiyu|assault>`, `agent=<id>` (and `tab=<overview|discs|stats|kit>`),
 /// `agents=<id,id>`, `bangboo=<id>` or `page=<backup|signIn|uid|verify>` naming what the sheet shows.
 /// Pulls sheets read `channel`, `target`, `goal`, `entry`, and `plan`.
 /// Codex and Endgame companion sheets accept `boss`, `wEngine`, `driveDisc`, `buffs`, `id`,
@@ -223,6 +229,11 @@ public struct PublicLink: Hashable, Sendable {
                 codexSheet = .driveDisc(id: id, name: discName)
             case "buffs":
                 codexSheet = .stageBuffs(cycleId: query["cycleId"].flatMap { $0.isEmpty ? nil : $0 })
+            case "agentKit":
+                guard let name = query["name"], !name.isEmpty else { return nil }
+                codexSheet = .agentKit(name: name)
+            case "shiyuFrontiers":
+                codexSheet = .shiyuFrontiers(cycleID: query["cycleId"].flatMap { $0.isEmpty ? nil : $0 })
             case _ where root == .pulls:
                 guard let pulls = PullsSheet(name: name, query: query) else { return nil }
                 sheet = .pulls(pulls)
@@ -425,6 +436,12 @@ public struct PublicLink: Hashable, Sendable {
         case .stageBuffs(let cycleId):
             items.append(URLQueryItem(name: "sheet", value: "buffs"))
             if let cycleId, !cycleId.isEmpty { items.append(URLQueryItem(name: "cycleId", value: cycleId)) }
+        case .agentKit(let name):
+            items.append(URLQueryItem(name: "sheet", value: "agentKit"))
+            items.append(URLQueryItem(name: "name", value: name))
+        case .shiyuFrontiers(let cycleID):
+            items.append(URLQueryItem(name: "sheet", value: "shiyuFrontiers"))
+            if let cycleID, !cycleID.isEmpty { items.append(URLQueryItem(name: "cycleId", value: cycleID)) }
         }
     }
 }

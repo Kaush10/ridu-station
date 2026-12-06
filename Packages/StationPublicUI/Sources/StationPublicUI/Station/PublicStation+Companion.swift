@@ -243,18 +243,28 @@ nonisolated public struct PublicCompanionState: Equatable, Sendable {
     }
 }
 
+nonisolated enum CompanionDetail<Value: Hashable & Sendable>: Hashable, Sendable {
+    case loading
+    case ready(Value, cachedAt: Date?)
+    case unavailable(offline: Bool)
+}
+
 private final class StationCompanionClients {
     let assaultCycles: DeadlyAssaultCycleClient
+    let shiyuCycles: ShiyuCycleClient
     let bossIntel: BossIntelClient
     let riduStroll: RiduStrollClient
     let eventArtwork: EventArtworkClient
     private let services: PublicServices
     private var gearCodexEntry: (generatedAt: Date, client: GearCodexClient)?
+    private var agentKitEntry: (generatedAt: Date, client: AgentKitClient)?
 
     init(services: PublicServices) {
         self.services = services
         assaultCycles = DeadlyAssaultCycleClient(session: services.session, apiURL: services.wikiAPIURL,
                                                  cacheDirectory: services.companionCacheDirectory, now: services.now)
+        shiyuCycles = ShiyuCycleClient(session: services.session, apiURL: services.wikiAPIURL,
+                                      cacheDirectory: services.companionCacheDirectory, now: services.now)
         bossIntel = BossIntelClient(session: services.session, apiURL: services.wikiAPIURL,
                                     cacheDirectory: services.companionCacheDirectory, now: services.now)
         riduStroll = RiduStrollClient(cacheDirectory: services.companionCacheDirectory, session: services.session,
@@ -270,6 +280,16 @@ private final class StationCompanionClients {
         let client = GearCodexClient(cacheDirectory: services.companionCacheDirectory, session: services.session,
                                      apiURL: services.wikiAPIURL, catalog: catalog, now: services.now)
         gearCodexEntry = (catalog.generatedAt, client)
+        return client
+    }
+
+    func agentKit(for catalog: PublicCatalog) -> AgentKitClient {
+        if let existing = agentKitEntry, existing.generatedAt == catalog.generatedAt {
+            return existing.client
+        }
+        let client = AgentKitClient(session: services.session, apiURL: services.wikiAPIURL,
+                                    cacheDirectory: services.companionCacheDirectory, catalog: catalog, now: services.now)
+        agentKitEntry = (catalog.generatedAt, client)
         return client
     }
 }
@@ -402,6 +422,50 @@ extension PublicStation {
             if Self.isNetworkOffline(error) {
                 inputs.companion.isOffline = true
             }
+        }
+    }
+
+    func loadBangbooDepth(named name: String) async -> CompanionDetail<BangbooDepthBoard> {
+        let client = companionClients.gearCodex(for: inputs.catalog)
+        return await readCompanionDetail {
+            guard let entry = try await client.bangboo(named: name, allowCatalogFallback: false),
+                  let board = BangbooDepthBoard(entry) else { return nil }
+            return (board, entry.savedAt)
+        }
+    }
+
+    func loadAgentKit(named name: String) async -> CompanionDetail<AgentKitBoard> {
+        let client = companionClients.agentKit(for: inputs.catalog)
+        return await readCompanionDetail {
+            let entry = try await client.agent(named: name)
+            guard let board = AgentKitBoard(entry) else { return nil }
+            return (board, entry.savedAt)
+        }
+    }
+
+    func loadShiyuFrontiers(cycleID: String? = nil) async -> CompanionDetail<ShiyuFrontierBoard> {
+        let client = companionClients.shiyuCycles
+        let region = inputs.region
+        return await readCompanionDetail {
+            let brief = if let cycleID {
+                try await client.cycle(id: cycleID, on: region)
+            } else {
+                try await client.currentCycle(on: region)
+            }
+            guard let brief else { return nil }
+            return (ShiyuFrontierBoard(brief), brief.savedAt)
+        }
+    }
+
+    private func readCompanionDetail<Value>(
+        _ read: () async throws -> (Value, Date?)?
+    ) async -> CompanionDetail<Value> {
+        let startedAt = services.now()
+        do {
+            guard let (value, savedAt) = try await read() else { return .unavailable(offline: false) }
+            return .ready(value, cachedAt: savedAt.flatMap { $0 < startedAt ? $0 : nil })
+        } catch {
+            return .unavailable(offline: Self.isNetworkOffline(error))
         }
     }
 

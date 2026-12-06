@@ -162,6 +162,7 @@ struct CodexDepthTests {
                     "pages": [
                         ["title": "Airspace Patrolboo", "revisions": [["*": "{{Enemy Infobox|weakness=Fire; Wind}}"]]],
                         ["title": "Lahmu", "revisions": [["*": "{{Enemy Infobox|weakness=Ice; Electric|resistance=Physical}}"]]],
+                        ["title": "Faun", "revisions": [["*": "{{Enemy Infobox|weakness=Ether|resistance=Fire}}"]]],
                     ],
                 ]])
             }
@@ -184,6 +185,8 @@ struct CodexDepthTests {
                 * {{Icon|Objective Rank S}} - '''Get an S-rating in all rooms'''
                 ===Room 3===
                 {{Challenge Stage Table|node=Room 3|eLev=70|eWeak=Wind, Electric|eRes=Physical|tarS=Reach 25,000 points|w1=Miasmic - Thracian}}
+                ===Room 4===
+                {{Challenge Stage Table|node=Room 4|w1=Faun}}
                 """)
             case "Shiyu_Defense/Critical_Node/2026-12-11":
                 return Self.article("Shiyu Defense/Critical Node/2026-12-11", "{{Event Infobox|time_start=soon}}")
@@ -212,6 +215,8 @@ struct CodexDepthTests {
         #expect(cycle.stages[2].rooms.first?.number == 3)
         #expect(cycle.stages[2].rooms.first?.encounter.weaknesses == [.wind, .electric])
         #expect(cycle.stages[2].rooms.first?.targetSRankCondition?.text == "Reach 25,000 points")
+        #expect(cycle.stages[2].rooms.last?.encounter.weaknesses == [.ether])
+        #expect(cycle.stages[2].rooms.last?.encounter.resistances == [.fire])
         #expect(try await client.recentCycles().map(\.cycleId) == ["2026-11-27"])
 
         let offline = StubServer { _ in .failure(.notConnectedToInternet) }

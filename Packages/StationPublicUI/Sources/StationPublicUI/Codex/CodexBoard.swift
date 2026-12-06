@@ -77,10 +77,21 @@ public struct CodexBoard: Hashable, Sendable {
         public let ownedRank: Int?
     }
 
+    public struct AgentRow: Hashable, Identifiable, Sendable {
+        public let id: AgentID
+        public let name: String
+        public let referenceName: String
+        public let attribute: Attribute
+        public let specialty: Specialty
+        public let faction: String?
+        public let art: URL?
+    }
+
     public let bosses: [BossRow]
     public let wEngines: [WEngineRow]
     public let driveDiscs: [DriveDiscRow]
     public let bangboos: [BangbooRow]
+    public let agents: [AgentRow]
     public let currentCycleBuffCount: Int
     public let isOffline: Bool
 
@@ -132,6 +143,11 @@ public struct CodexBoard: Hashable, Sendable {
         wEngines = Self.buildWEngines(input, equipped: equippedByEngineID)
         driveDiscs = Self.buildDriveDiscs(input, equipped: equippedByDiscSetID)
         bangboos = Self.buildBangboos(catalog: input.catalog, roster: input.roster, remoteArt: input.remoteArt)
+        agents = input.catalog.agents.map {
+            AgentRow(id: $0.id, name: $0.name, referenceName: $0.fullName, attribute: $0.attribute,
+                     specialty: $0.specialty, faction: $0.faction, art: input.remoteArt ? $0.circleIcon : nil)
+        }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     public func filteredBosses(_ query: CodexQuery) -> [BossRow] {
@@ -179,6 +195,15 @@ public struct CodexBoard: Hashable, Sendable {
         }
     }
 
+    public func filteredAgents(_ query: CodexQuery) -> [AgentRow] {
+        agents.filter { row in
+            query.text.isEmpty
+                || row.name.localizedStandardContains(query.text)
+                || row.referenceName.localizedStandardContains(query.text)
+                || (row.faction?.localizedStandardContains(query.text) ?? false)
+        }
+    }
+
     public func readout(category: CodexCategory, query: CodexQuery) -> String {
         switch category {
         case .bosses:
@@ -201,6 +226,11 @@ public struct CodexBoard: Hashable, Sendable {
             return query.isFiltered || !query.text.isEmpty
                 ? "\(shown) OF \(bangboos.count) BANGBOOS"
                 : "CODEX · \(bangboos.count) BANGBOOS"
+        case .agents:
+            let shown = filteredAgents(query).count
+            return !query.text.isEmpty
+                ? "\(shown) OF \(agents.count) AGENTS"
+                : "CODEX · \(agents.count) AGENTS"
         }
     }
 

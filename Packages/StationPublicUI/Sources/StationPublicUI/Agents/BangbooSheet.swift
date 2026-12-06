@@ -2,7 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// Skills are left out: no source the app reads carries them.
 struct BangbooSheet: View {
     let bangboo: Int
     @Environment(PublicStation.self) private var station
@@ -13,6 +12,7 @@ struct BangbooSheet: View {
             if let board = BangbooBoard(station.inputs, bangboo: bangboo) {
                 BangbooHero(board: board)
                     .stationHero()
+                BangbooDepthDetails(name: station.inputs.catalog.bangboos.first { $0.id == bangboo }?.name ?? board.bangboo.name)
                 if let attribute = board.attribute, !board.partners.isEmpty {
                     BangbooPartners(attribute: attribute, partners: board.partners) {
                         navigation.open(PublicLink(root: .agents,

@@ -5,6 +5,23 @@ import Testing
 @testable import StationPublicUI
 
 struct PublicLinkTests {
+    @Test func companionReferenceLinksOpenTheRequestedDrawer() {
+        for (path, id) in [
+            ("codex?sheet=agentKit&name=Nicole+Demara", "agentKit:Nicole Demara"),
+            ("codex?sheet=shiyuFrontiers", "shiyuFrontiers:"),
+            ("endgame?sheet=shiyuFrontiers&cycleId=2026-11-27", "shiyuFrontiers:2026-11-27"),
+        ] {
+            let link = PublicLink(path: path)
+            #expect(link?.codexSheet?.id == id)
+            if let link {
+                #expect(PublicLink(url: link.url()) == link)
+            }
+        }
+        let agent = AgentID(1031)
+        let build = PublicLink(root: .agents, sheet: .build(agent, .kit))
+        #expect(PublicLink(url: build.url()) == build)
+    }
+
     @Test func pathsNameARootDetentAndSheet() {
         #expect(PublicLink(path: "today") == PublicLink(root: .today))
         #expect(PublicLink(path: "/pulls") == PublicLink(root: .pulls))
