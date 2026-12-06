@@ -1,0 +1,277 @@
+public struct EndgameTeamAllocator: Sendable {
+    public struct Encounter: Hashable, Sendable {
+        public let id: String
+        public let profile: BossMatchupProfile
+        public let pins: Set<AgentID>
+
+        public init(id: String, profile: BossMatchupProfile, pins: Set<AgentID> = []) {
+            self.id = id
+            self.profile = profile
+            self.pins = pins
+        }
+    }
+
+    public enum Mode: Sendable {
+        case ranked
+        case creative(scoreFloor: Int? = nil)
+    }
+
+    public enum InputError: Error, Equatable, Sendable {
+        case invalidEncounterCount(Int)
+        case duplicateEncounter(String)
+        case tooManyPins(encounterID: String)
+        case pinUnavailable(AgentID)
+        case reusedPin(AgentID)
+    }
+
+    public struct Team: Hashable, Sendable {
+        public let encounterID: String
+        public let agents: [AgentID]
+        public let breakdown: TeamScoreBreakdown
+    }
+
+    public struct Option: Hashable, Sendable {
+        public let rank: Int
+        public let teams: [Team]
+        public let score: Int
+    }
+
+    public struct Result: Hashable, Sendable {
+        public enum Source: String, Sendable {
+            case strict, greedyFallback
+        }
+
+        public let source: Source
+        public let options: [Option]
+        public let unknownRosterAgents: [AgentID]
+    }
+
+    private let scorer: TeamScoringEngine
+
+    public init(scorer: TeamScoringEngine = .init()) { self.scorer = scorer }
+
+    public func allocate(roster: AgentRoster, encounters: [Encounter], limit: Int = 10,
+                         mode: Mode = .ranked) throws(InputError) -> Result {
+        let owned = roster.agents.map { $0.value.map(\.id) } ?? roster.builtAgents
+        return try allocate(roster: Set(owned), encounters: encounters, limit: limit, mode: mode)
+    }
+
+    public func allocate(roster: Set<AgentID>, encounters: [Encounter], limit: Int = 10,
+                         mode: Mode = .ranked) throws(InputError) -> Result {
+        guard (1...3).contains(encounters.count) else { throw .invalidEncounterCount(encounters.count) }
+        var encounterIDs: Set<String> = []
+        var pinned: Set<AgentID> = []
+        for encounter in encounters {
+            guard encounterIDs.insert(encounter.id).inserted else { throw .duplicateEncounter(encounter.id) }
+            guard encounter.pins.count <= 3 else { throw .tooManyPins(encounterID: encounter.id) }
+            for pin in encounter.pins.sorted() {
+                guard roster.contains(pin), scorer.contains(pin) else { throw .pinUnavailable(pin) }
+                guard pinned.insert(pin).inserted else { throw .reusedPin(pin) }
+            }
+        }
+
+        let unknown = roster.filter { !scorer.contains($0) }.sorted()
+        guard limit > 0 else { return Result(source: .strict, options: [], unknownRosterAgents: unknown) }
+
+        let scoring = scorer.prepare(roster)
+        let indices = scoring.units.indices.dropFirst()
+        let unpinned = indices.filter { scoring.units[$0].id.map(pinned.contains) != true }
+        let pins = encounters.map { encounter in
+            indices.filter { scoring.units[$0].id.map(encounter.pins.contains) == true }
+        }
+        let stages = encounters.map { scoring.prepare($0.profile) }
+        let strictLists: [[Candidate]] = stages.indices.map { room in
+            var candidates: [Candidate] = []
+            if pins[room].count + unpinned.count >= 3 {
+                Self.forEachTeam(pins: pins[room], available: unpinned, size: 3) { slots in
+                    let evaluation = scoring.evaluate(slots, against: stages[room], strictOnly: true)
+                    if evaluation.violations == 0 {
+                        candidates.append(Candidate(slots: slots, score: evaluation.score,
+                                                    archetype: scoring.archetype(at: evaluation.primary)))
+                    }
+                }
+            }
+            return candidates.sorted(by: Candidate.precedes)
+        }
+
+        let searchOrder = stages.indices.sorted {
+            (strictLists[$0].count, -pins[$0].count, $0) < (strictLists[$1].count, -pins[$1].count, $1)
+        }
+        let lists = searchOrder.map { strictLists[$0] }
+        let strict: [Combination]
+        let strictExists: Bool
+        switch mode {
+        case .ranked:
+            strict = Self.bestCombinations(lists, limit: limit)
+            strictExists = !strict.isEmpty
+        case let .creative(scoreFloor):
+            if let best = Self.bestCombinations(lists, limit: 1).first {
+                strictExists = true
+                let floor = scoreFloor ?? best.score - 12 * encounters.count
+                strict = Self.creativeCombinations(lists, limit: limit, floor: floor)
+            } else {
+                strictExists = false
+                strict = []
+            }
+        }
+
+        if strictExists {
+            let options = strict.enumerated().map { offset, combination in
+                let teams = zip(searchOrder, combination.teams).map { room, candidate in
+                    (room, Self.team(candidate.slots, room: room, encounters: encounters,
+                                     scoring: scoring, stages: stages, mode: .strict))
+                }
+                return Option(rank: offset + 1, teams: teams.sorted { $0.0 < $1.0 }.map(\.1), score: combination.score)
+            }
+            return Result(source: .strict, options: options, unknownRosterAgents: unknown)
+        }
+
+        let order = stages.indices.sorted {
+            (-pins[$0].count, strictLists[$0].count, $0) < (-pins[$1].count, strictLists[$1].count, $1)
+        }
+        let fallback = Self.greedy(pins: pins, available: unpinned, order: order, scoring: scoring, stages: stages)
+        let teams = fallback.enumerated().map { room, slots in
+            Self.team(slots, room: room, encounters: encounters, scoring: scoring, stages: stages, mode: .lenient)
+        }
+        let option = Option(rank: 1, teams: teams, score: teams.reduce(0) { $0 + $1.breakdown.score })
+        return Result(source: .greedyFallback, options: [option], unknownRosterAgents: unknown)
+    }
+
+    private struct Candidate {
+        let slots: TeamSlots
+        let score: Int
+        let archetype: AgentCombatProfile.Archetype?
+
+        static func precedes(_ lhs: Self, _ rhs: Self) -> Bool {
+            lhs.score == rhs.score ? lhs.slots < rhs.slots : lhs.score > rhs.score
+        }
+    }
+
+    private struct Combination {
+        let teams: [Candidate]
+        let score: Int
+
+        static func precedes(_ lhs: Self, _ rhs: Self) -> Bool {
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.teams.lexicographicallyPrecedes(rhs.teams, by: Candidate.precedes)
+        }
+    }
+
+    private static func bestCombinations(_ lists: [[Candidate]], limit: Int, floor: Int = Int.min) -> [Combination] {
+        guard lists.allSatisfy({ !$0.isEmpty }) else { return [] }
+        var best: [Combination] = []
+        var chosen: [Candidate] = []
+        var remainingBest = Array(repeating: 0, count: lists.count + 1)
+        for depth in lists.indices.reversed() {
+            remainingBest[depth] = remainingBest[depth + 1] + lists[depth][0].score
+        }
+
+        func search(depth: Int, score: Int) {
+            if depth == lists.count {
+                let combination = Combination(teams: chosen, score: score)
+                let position = best.firstIndex { combination.score > $0.score } ?? best.endIndex
+                best.insert(combination, at: position)
+                if best.count > limit { best.removeLast() }
+                return
+            }
+            for candidate in lists[depth] {
+                let upperBound = score + candidate.score + remainingBest[depth + 1]
+                if upperBound < floor || (best.count == limit && upperBound <= best[best.count - 1].score) { break }
+                if chosen.contains(where: { candidate.slots.overlaps($0.slots) }) { continue }
+                chosen.append(candidate)
+                search(depth: depth + 1, score: score + candidate.score)
+                chosen.removeLast()
+            }
+        }
+
+        search(depth: 0, score: 0)
+        return best
+    }
+
+    private static func creativeCombinations(_ lists: [[Candidate]], limit: Int, floor: Int) -> [Combination] {
+        let buckets = lists.map { list in
+            Dictionary(grouping: list, by: \.archetype).values.sorted { Candidate.precedes($0[0], $1[0]) }
+        }
+        var chosen: [[Candidate]] = []
+        var best: [Combination] = []
+
+        func search(_ depth: Int, upperBound: Int) {
+            if depth == buckets.count {
+                let cutoff = best.count == limit ? max(floor, best[best.count - 1].score) : floor
+                if let match = bestCombinations(chosen, limit: 1, floor: cutoff).first {
+                    let position = best.firstIndex { Combination.precedes(match, $0) } ?? best.endIndex
+                    best.insert(match, at: position)
+                    if best.count > limit { best.removeLast() }
+                }
+                return
+            }
+            for bucket in buckets[depth] {
+                let bound = upperBound - lists[depth][0].score + bucket[0].score
+                let cutoff = best.count == limit ? max(floor, best[best.count - 1].score) : floor
+                if bound < cutoff { break }
+                chosen.append(bucket)
+                search(depth + 1, upperBound: bound)
+                chosen.removeLast()
+            }
+        }
+        search(0, upperBound: lists.reduce(0) { $0 + $1[0].score })
+        return best
+    }
+
+    private static func greedy(pins: [[Int]], available: [Int], order: [Int], scoring: ScoringRoster,
+                               stages: [ScoringRoster.Stage]) -> [TeamSlots] {
+        var slotsByRoom = pins.map(\.count)
+        var unclaimed = available.count
+        for fill in 1...3 {
+            for room in order where slotsByRoom[room] < fill && unclaimed > 0 {
+                slotsByRoom[room] += 1
+                unclaimed -= 1
+            }
+        }
+        var remaining = available
+        var teams = Array(repeating: TeamSlots(0, 0, 0), count: order.count)
+        for room in order {
+            var bestScore = Int.min
+            forEachTeam(pins: pins[room], available: remaining, size: slotsByRoom[room]) { slots in
+                let score = scoring.evaluate(slots, against: stages[room]).score
+                if score > bestScore || (score == bestScore && slots < teams[room]) {
+                    bestScore = score
+                    teams[room] = slots
+                }
+            }
+            let used = teams[room].members
+            remaining.removeAll(where: used.contains)
+        }
+        return teams
+    }
+
+    private static func forEachTeam(pins: [Int], available: [Int], size: Int, _ visit: (TeamSlots) -> Void) {
+        let first = pins.first ?? 0
+        let second = pins.count >= 2 ? pins[1] : 0
+        let third = pins.count == 3 ? pins[2] : 0
+        switch size - pins.count {
+        case 0:
+            visit(TeamSlots(first, second, third))
+        case 1:
+            for a in available { visit(TeamSlots(first, second, a)) }
+        case 2:
+            for (index, a) in available.enumerated() {
+                for b in available.dropFirst(index + 1) { visit(TeamSlots(first, a, b)) }
+            }
+        case 3:
+            for (index, a) in available.enumerated() {
+                for middle in (index + 1)..<available.count {
+                    for c in available.dropFirst(middle + 1) { visit(TeamSlots(a, available[middle], c)) }
+                }
+            }
+        default:
+            preconditionFailure("A team has at most three slots.")
+        }
+    }
+
+    private static func team(_ slots: TeamSlots, room: Int, encounters: [Encounter], scoring: ScoringRoster,
+                             stages: [ScoringRoster.Stage], mode: TeamScoringMode) -> Team {
+        Team(encounterID: encounters[room].id, agents: slots.members.compactMap { scoring.units[$0].id },
+             breakdown: scoring.breakdown(slots, against: stages[room], mode: mode))
+    }
+}

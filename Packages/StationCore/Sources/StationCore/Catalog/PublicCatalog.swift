@@ -14,10 +14,12 @@ public struct PublicCatalog: Hashable, Sendable {
     public let endgame: CatalogEndgame
     /// The S-ranks a limited channel gives when its 50/50 is lost.
     public let standardPool: StandardPool
+    public let teamCombat: TeamCombatCatalog
 
     public init(generatedAt: Date, agents: [CatalogAgent], wEngines: [CatalogWEngine], bangboos: [CatalogBangboo],
                 discSets: [DiscSet], coming: [ComingAgent], codes: [RedemptionCodeEntry],
-                endgame: CatalogEndgame = .none, standardPool: StandardPool = .none) throws(CatalogError) {
+                endgame: CatalogEndgame = .none, standardPool: StandardPool = .none,
+                teamCombat: TeamCombatCatalog = .init()) throws(CatalogError) {
         if let id = agents.map(\.id).firstDuplicate { throw .invalid(.duplicateAgent(id)) }
         if let id = wEngines.map(\.id).firstDuplicate { throw .invalid(.duplicateWEngine(id)) }
         if let name = bangboos.map(\.name).firstDuplicate { throw .invalid(.duplicateBangboo(name)) }
@@ -32,6 +34,18 @@ public struct PublicCatalog: Hashable, Sendable {
             throw .invalid(.unknownComingAgent(unknown))
         }
         if let code = codes.map(\.code).firstDuplicate { throw .invalid(.duplicateCode(code)) }
+        let combatIDs = teamCombat.agents.flatMap { owner, profile in
+            [owner] + profile.join.compactMap { condition in
+                if case let .agent(id) = condition { return id }
+                return nil
+            }
+        }
+        if let unknown = combatIDs.sorted().first(where: { !agentIDs.contains($0) }) {
+            throw .invalid(.unknownCombatAgent(unknown))
+        }
+        if let duplicate = teamCombat.bosses.keys.map(TeamCombatCatalog.bossKey).sorted().firstDuplicate {
+            throw .invalid(.duplicateCombatBoss(duplicate))
+        }
         self.generatedAt = generatedAt
         self.agents = agents
         self.wEngines = wEngines
@@ -41,6 +55,7 @@ public struct PublicCatalog: Hashable, Sendable {
         self.codes = codes
         self.endgame = endgame
         self.standardPool = standardPool
+        self.teamCombat = teamCombat
     }
 
     public static let bundled: PublicCatalog = {
@@ -98,7 +113,7 @@ public struct PublicCatalog: Hashable, Sendable {
 
 extension PublicCatalog: Codable {
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, generatedAt, agents, wEngines, bangboos, discSets, coming, codes, endgame, standardPool
+        case schemaVersion, generatedAt, agents, wEngines, bangboos, discSets, coming, codes, endgame, standardPool, teamCombat
     }
 
     public init(from decoder: Decoder) throws {
@@ -113,7 +128,8 @@ extension PublicCatalog: Codable {
                       coming: try c.decode([ComingAgent].self, forKey: .coming),
                       codes: try c.decode([RedemptionCodeEntry].self, forKey: .codes),
                       endgame: try c.decodeIfPresent(CatalogEndgame.self, forKey: .endgame) ?? .none,
-                      standardPool: try c.decodeIfPresent(StandardPool.self, forKey: .standardPool) ?? .none)
+                      standardPool: try c.decodeIfPresent(StandardPool.self, forKey: .standardPool) ?? .none,
+                      teamCombat: try c.decodeIfPresent(TeamCombatCatalog.self, forKey: .teamCombat) ?? .init())
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -128,6 +144,7 @@ extension PublicCatalog: Codable {
         try c.encode(codes, forKey: .codes)
         if endgame != .none { try c.encode(endgame, forKey: .endgame) }
         if standardPool != .none { try c.encode(standardPool, forKey: .standardPool) }
+        if teamCombat != .init() { try c.encode(teamCombat, forKey: .teamCombat) }
     }
 }
 
