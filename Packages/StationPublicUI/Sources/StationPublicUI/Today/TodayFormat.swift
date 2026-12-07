@@ -164,6 +164,16 @@ struct TodayFormat {
         return "Full \(minutes / 60)h \(minutes % 60)m"
     }
 
+    /// The drawer slab's lines under its live ticker: when the battery fills, or what the backup holds.
+    func batteryDetail(_ instrument: TodayBatteryInstrument) -> (line: String, note: String?)? {
+        switch instrument.battery.state {
+        case .charging(_, let fullAt):
+            instrument.reading.state == .amber ? (time(fullAt), "then 3× slower") : ("Full at \(time(fullAt))", nil)
+        case .capped:
+            instrument.reading.backup.map { ("Backup +\(Self.number($0.gainedSinceCap)) est.", nil) }
+        }
+    }
+
     static func nextCharge(next: Date, full: Date, now: Date) -> String {
         guard now < full else { return "Full" }
         let left = next.timeIntervalSince(now)

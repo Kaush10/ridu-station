@@ -62,6 +62,31 @@ struct TodayFormatTests {
         #expect(full.fact.count == 13)
     }
 
+    @Test func theDrawerNamesEachBatteryState() throws {
+        let now = america(12, 4, 9, 41)
+        func detail(_ inputs: PublicInputs) throws -> [String] {
+            let lines = format.batteryDetail(try instrument(in: inputs))
+            return [lines?.line, lines?.note].compactMap { $0 }
+        }
+        let healthy = try inputs(battery: 128, fullAt: america(12, 4, 20, 51), readAt: now, now: now)
+        #expect(try detail(healthy) == ["Full at 8:51 PM"])
+
+        let near = try inputs(battery: 218, fullAt: america(12, 4, 11, 53), readAt: now, now: now)
+        #expect(try detail(near) == ["11:53 AM", "then 3× slower"])
+
+        let cobalt = try cappedInputs(hoursSinceFull: 7.2, now: now)
+        #expect(try detail(cobalt) == ["Backup +24 est."])
+        #expect(TodayFormat.cappedDuration(try instrument(in: cobalt)) == "Full 7h 12m")
+
+        let crimson = try cappedInputs(hoursSinceFull: 52, now: now)
+        #expect(try detail(crimson) == ["Backup +173 est."])
+        #expect(TodayFormat.cappedDuration(try instrument(in: crimson)) == "Full 52h")
+
+        let unobserved = try inputs(battery: 240, fullAt: now.addingTimeInterval(-52 * 3600), readAt: now, now: now)
+        #expect(try detail(unobserved) == [])
+        #expect(TodayFormat.cappedDuration(try instrument(in: unobserved)) == "Full")
+    }
+
     @Test func headHistoryMapsTheLastTenGameDays() throws {
         let now = america(12, 14, 9, 41)
         // Dec 5 through Dec 13: nil leaves the day unobserved. Dec 8 pulls an S rank.
