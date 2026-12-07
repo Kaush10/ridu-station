@@ -6,6 +6,8 @@ Ridu Station is an unofficial iOS companion for Zenless Zone Zero. It has no Rid
 
 Ridu Station saves your selected Proxy, settings, and game records on your device. The associated widgets read a snapshot from the app's shared container. iOS schedules local notifications and Live Activities if you enable them.
 
+If you install Ridu Station on a paired Apple Watch, your iPhone sends it your selected Proxy's name, battery, tasks, and deadlines through Apple's WatchConnectivity. HoYoLAB session cookies stay on your iPhone.
+
 When you link HoYoLAB, you sign in on HoYoLAB's website. Ridu Station keeps the session cookies in the device Keychain. HoYoLAB handles your password and any verification prompts. Sign out in Account to remove the session from Ridu Station. Your saved game records remain available offline.
 
 ## Requests to other services

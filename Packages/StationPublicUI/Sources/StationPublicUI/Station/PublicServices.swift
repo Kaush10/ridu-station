@@ -29,6 +29,8 @@ nonisolated public struct PublicServices: Sendable {
     let signInCookieDebounce: Duration
     let webPages: PublicWebPages
     let cloudKit: CloudKitBackupAdapter.Capability
+    /// Nil where no watch can pair, and in fixtures.
+    let watchTransport: @MainActor @Sendable () -> (any WatchSessionTransport)?
 
     init(storeFolder: URL, vault: PublicKeychainVault, session: URLSession, now: @escaping @Sendable () -> Date,
          eventsFeed: URL, bannersAPI: URL, catalogURL: URL?, fallbackRegion: ServerRegion,
@@ -43,7 +45,8 @@ nonisolated public struct PublicServices: Sendable {
          prepareCompanionCache: (@Sendable (URL) async -> Void)? = nil,
          saveFallbackRegion: @escaping @Sendable (ServerRegion) -> Void = { _ in },
          liveActivitiesAllowed: @escaping @Sendable () -> Bool = { true },
-         signInCookieDebounce: Duration = .milliseconds(800)) {
+         signInCookieDebounce: Duration = .milliseconds(800),
+         watchTransport: @escaping @MainActor @Sendable () -> (any WatchSessionTransport)? = { nil }) {
         self.storeFolder = storeFolder
         self.legacyFolders = legacyFolders
         self.vault = vault
@@ -68,6 +71,7 @@ nonisolated public struct PublicServices: Sendable {
         self.signInCookieDebounce = signInCookieDebounce
         self.webPages = webPages
         self.cloudKit = cloudKit
+        self.watchTransport = watchTransport
     }
 
     public static func live() -> PublicServices {
@@ -96,7 +100,16 @@ nonisolated public struct PublicServices: Sendable {
                        companionCacheDirectory: URL.cachesDirectory.appending(path: "StationCore", directoryHint: .isDirectory),
                        wikiAPIURL: PublicBannersFeedClient.apiURL,
                        saveFallbackRegion: { SavedFallbackRegion.save($0, to: preferences()) },
-                       liveActivitiesAllowed: { Self.systemLiveActivitiesAllowed })
+                       liveActivitiesAllowed: { Self.systemLiveActivitiesAllowed },
+                       watchTransport: { Self.systemWatchTransport })
+    }
+
+    private static var systemWatchTransport: (any WatchSessionTransport)? {
+        #if os(iOS)
+        WCSessionTransport.ifSupported()
+        #else
+        nil
+        #endif
     }
 
     private static var systemLiveActivitiesAllowed: Bool {
