@@ -1,9 +1,12 @@
 import CoreGraphics
 
 nonisolated enum SidebarBlurPresentation {
+    static let maxFraction: CGFloat = 0.16
+    static let scrimMaxOpacity: Double = 0.18
+
     static func fraction(progress: CGFloat, presented: Bool, foreground: Bool) -> CGFloat? {
         guard presented, foreground, progress > 0 else { return nil }
-        return 0.34 * min(progress, 1)
+        return maxFraction * min(progress, 1)
     }
 }
 
@@ -11,6 +14,10 @@ nonisolated enum SidebarBlurPresentation {
 import StationDesignKit
 import SwiftUI
 import UIKit
+
+extension SidebarBlurPresentation {
+    static let style = UIBlurEffect.Style.systemUltraThinMaterialDark
+}
 
 struct SidebarPageMotion: ViewModifier {
     @Environment(\.displayScale) private var displayScale
@@ -33,7 +40,7 @@ struct SidebarPageMotion: ViewModifier {
                 ZStack {
                     SidebarPageBackdrop(progress: progress, presented: presentsSidebar, foreground: scenePhase == .active,
                                         radius: radius)
-                    PublicColor.black.opacity(0.32 * progress)
+                    PublicColor.black.opacity(SidebarBlurPresentation.scrimMaxOpacity * progress)
                         .overlay {
                             SidebarLeadingEdge(radius: radius, inset: 0.5 / displayScale)
                                 .stroke(PublicColor.white.opacity(0.09), lineWidth: 1 / displayScale)
@@ -155,13 +162,18 @@ private final class SidebarBackdropView: UIVisualEffectView {
         guard window != nil, fraction > 0 else { return }
         if animator?.state != .active {
             effect = nil
-            let blur = UIBlurEffect(style: .regular)
+            let blur = UIBlurEffect(style: SidebarBlurPresentation.style)
             let next = UIViewPropertyAnimator(duration: 1, curve: .linear) { [weak self] in
                 self?.effect = blur
             }
             next.pausesOnCompletion = true
+            // SwiftUI inserts this view with UIKit animations off. The animator would then capture
+            // nothing and show the effect at full strength, whatever `fractionComplete` says.
+            let animationsEnabled = UIView.areAnimationsEnabled
+            UIView.setAnimationsEnabled(true)
             next.startAnimation()
             next.pauseAnimation()
+            UIView.setAnimationsEnabled(animationsEnabled)
             animator = next
         }
         if animator?.fractionComplete != fraction {
