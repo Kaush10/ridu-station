@@ -507,7 +507,7 @@ struct EventsCodesSheet: View {
                         }
                     }
                     .buttonStyle(EventsKeyStyle(kind: .metal, height: 50, label: EventsStyle.sheetKey))
-                    .disabled(afterglow.addedToPlanner)
+                    .disabled(afterglow.addedToPlanner || queue.isSavingReward)
 
                     Text(plannerCaption(added: afterglow.addedToPlanner, walletPolychromes: walletPolychromes))
                         .publicText(EventsStyle.note)

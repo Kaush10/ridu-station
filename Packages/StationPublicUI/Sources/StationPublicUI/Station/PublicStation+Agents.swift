@@ -52,7 +52,9 @@ extension PublicStation {
         if !force, let tried = inputs.agentReads.showcaseTriedAt, inputs.agentReads.showcaseError != nil,
            now.timeIntervalSince(tried) < Self.showcaseRetryAfter { return }
         inputs.agentReads.showcaseTriedAt = now
-        let client = EnkaZZZClient(session: services.session, tables: .bundled, now: services.now)
+        let tables = await enkaTables.tables
+        guard !Task.isCancelled, revision == accountRevision else { return }
+        let client = EnkaZZZClient(session: services.session, tables: tables, now: services.now)
         do throws(EnkaError) {
             let showcase = try await client.showcase(uid: role.uid)
             guard !Task.isCancelled, revision == accountRevision else { return }

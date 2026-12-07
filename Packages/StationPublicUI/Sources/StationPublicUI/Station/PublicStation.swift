@@ -32,6 +32,7 @@ public final class PublicStation {
     public internal(set) var backupExportIssue: PublicBackupExportIssue?
     public let watchBridge: WatchCompanionBridge
 
+    @ObservationIgnored lazy var enkaTables = EnkaTableLoader(cacheDirectory: services.companionCacheDirectory)
     @ObservationIgnored let services: PublicServices
     @ObservationIgnored private(set) var store: StationPublicStore?
     @ObservationIgnored private var opening: Task<Result<OpenedArchive, StationPublicStoreError>, Never>?
@@ -56,23 +57,13 @@ public final class PublicStation {
     @ObservationIgnored private(set) var agentsBoardMemo = StationLiveMemo<AgentsBoard.Input, AgentsBoard>()
     @ObservationIgnored private(set) var eventsBoardMemo = StationLiveMemo<EventsBoard.Input, EventsBoard>()
     @ObservationIgnored private(set) var endgameBoardMemo = StationLiveMemo<EndgameBoard.Input, EndgameBoard>()
-    @ObservationIgnored private(set) var pullsBoardMemo = PullsBoard.Memo()
+    @ObservationIgnored let pullsBoardMemo = PullsBoard.Memo()
 
     static let resumeAfter: TimeInterval = 15 * 60
 
     public init(services: PublicServices) {
         self.services = services
-        opening = Task.detached(priority: .utility) {
-            do throws(StationPublicStoreError) {
-                let store = try StationPublicStore(folder: services.storeFolder, migratingFrom: services.legacyFolders,
-                                                   now: services.now)
-                let archive = await store.archive
-                let sessions = Self.linkedSessions(in: archive.profiles, vault: services.vault)
-                return .success(OpenedArchive(store: store, archive: archive, sessions: sessions))
-            } catch {
-                return .failure(error)
-            }
-        }
+        opening = Self.openArchive(services)
         catalogStore = PublicCatalogStore(now: services.now)
         inputs = PublicInputs(now: services.now(), gate: services.loadGate(), isReading: true,
                               fallbackRegion: services.fallbackRegion)
@@ -119,6 +110,10 @@ public final class PublicStation {
         pullsBoardMemo.value(for: inputs, horizon: horizon)
     }
 
+    func preparePullsOdds(_ simulation: PullsBoard.Simulation, horizon: GameDay? = nil) async {
+        await pullsBoardMemo.prepare(simulation) { self.pullsBoard(horizon: horizon).simulation == simulation }
+    }
+
     /// Runs once per launch: loads the archive, then reads the feeds and, with a linked account, HoYoLAB.
     public func start() async {
         guard !started else { return }
@@ -136,13 +131,37 @@ public final class PublicStation {
         _ = await (feeds, reads)
     }
 
+    nonisolated private static func openArchive(_ services: PublicServices)
+        -> Task<Result<OpenedArchive, StationPublicStoreError>, Never> {
+        Task.detached(priority: .utility) {
+            do throws(StationPublicStoreError) {
+                let store = try StationPublicStore(folder: services.storeFolder, migratingFrom: services.legacyFolders,
+                                                   now: services.now)
+                let archive = await store.archive
+                let sessions = Self.linkedSessions(in: archive.profiles, vault: services.vault)
+                return .success(OpenedArchive(store: store, archive: archive, sessions: sessions))
+            } catch {
+                return .failure(error)
+            }
+        }
+    }
+
     func openArchiveIfNeeded() async {
+        guard store == nil else { return }
+        if opening == nil {
+            switch writeError {
+            case .fileSystem, .unreadableArchive, .unreadableMigrationFile:
+                opening = Self.openArchive(services)
+            default: return
+            }
+        }
         guard let opening else { return }
         let result = await opening.value
-        guard self.opening != nil else { return }
+        guard self.opening == opening else { return }
         self.opening = nil
         switch result {
         case .success(let opened):
+            writeError = nil
             store = opened.store
             if case .setAsideCorruptFile(let url) = opened.store.opening {
                 inputs.quarantinedArchive = url

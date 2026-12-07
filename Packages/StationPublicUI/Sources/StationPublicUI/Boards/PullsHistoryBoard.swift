@@ -63,6 +63,16 @@ struct PullsHistoryBoard: Hashable, Sendable {
     let subtitle: String
     let channel: SignalChannel
     let stats: [Stat]
+    struct Percentile: Sendable {
+        let input: PullLuck.PercentileInput
+        let value: Int
+
+        @concurrent static func calculate(_ input: PullLuck.PercentileInput) async -> Self {
+            Self(input: input, value: Int(input.value.rounded()))
+        }
+    }
+
+    let percentileInput: PullLuck.PercentileInput?
     let percentile: Int?
     let narrative: String?
     let rowsTitle: String
@@ -71,7 +81,8 @@ struct PullsHistoryBoard: Hashable, Sendable {
     let keptSince: String
     let isEmpty: Bool
 
-    init(_ inputs: PublicInputs, channel: SignalChannel, receipt: PullSyncReceipt? = nil, engine: GachaProbabilityEngine = GachaProbabilityEngine()) {
+    init(_ inputs: PublicInputs, channel: SignalChannel, receipt: PullSyncReceipt? = nil, result: Percentile? = nil,
+         engine: GachaProbabilityEngine = GachaProbabilityEngine()) {
         sync = Sync(inputs, receipt: receipt, engine: engine)
         let format = PullsFormat(region: inputs.region)
         let catalog = inputs.catalog
@@ -106,7 +117,8 @@ struct PullsHistoryBoard: Hashable, Sendable {
                               tone: average > luck.expectedPity ? .amber : .green))
         }
         self.stats = stats
-        percentile = luck.percentile.map { Int($0.rounded()) }
+        percentileInput = luck.percentileInput
+        percentile = result?.input == percentileInput ? result?.value : nil
         narrative = Self.narrative(luck, odds: "\(odds)s")
 
         rowsTitle = "S-Rank Timeline"

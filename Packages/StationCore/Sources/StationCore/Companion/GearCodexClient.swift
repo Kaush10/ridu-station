@@ -7,16 +7,17 @@ public actor GearCodexClient {
     private let detailCache: CompanionCache<WikiGearDetail>
     private let bangbooCache: CompanionCache<BangbooCodexEntry>
     private let categoryCache: CompanionCache<[String]>
-    private var tables: EnkaTables
+    private var identity: EnkaTableLoader
     private var refresh: Task<Void, Never>?
 
     public init(cacheDirectory: URL, session: URLSession = .shared,
                 apiURL: URL = URL(string: "https://zenless-zone-zero.fandom.com/api.php")!,
-                catalog: PublicCatalog = .bundled, now: @escaping @Sendable () -> Date = { Date() }) {
+                catalog: PublicCatalog = .bundled, tables: EnkaTables? = nil,
+                now: @escaping @Sendable () -> Date = { Date() }) {
         self.cacheDirectory = cacheDirectory
         self.catalog = catalog
         wiki = MediaWikiClient(session: session, apiURL: apiURL)
-        tables = EnkaTables.cached(in: cacheDirectory)
+        identity = tables.map(EnkaTableLoader.init(loaded:)) ?? EnkaTableLoader(cacheDirectory: cacheDirectory)
         detailCache = CompanionCache(directory: cacheDirectory, namespace: "gear-details-v1",
                                      freshFor: 86_400, now: now)
         bangbooCache = CompanionCache(directory: cacheDirectory, namespace: "bangboo-details-v1",
@@ -34,7 +35,8 @@ public actor GearCodexClient {
         let session = wiki.session
         let directory = cacheDirectory
         let task = Task {
-            tables = await EnkaTables.refreshed(session: session, cacheDirectory: directory)
+            let tables = await EnkaTables.refreshed(session: session, cacheDirectory: directory)
+            identity = EnkaTableLoader(loaded: tables)
             refresh = nil
         }
         refresh = task
@@ -50,11 +52,13 @@ public actor GearCodexClient {
     }
 
     public func wEngine(id: Int) async throws -> WEngineCodexEntry? {
+        let tables = await identity.tables
         guard let name = tables.engineName(id: id) ?? catalog.wEngine(id)?.name else { return nil }
         return try await engine(id: id, name: name)
     }
 
     public func wEngine(named name: String) async throws -> WEngineCodexEntry? {
+        let tables = await identity.tables
         let enkaID = tables.engines.keys.sorted().first { id in
             tables.engineName(id: id).map { Self.namesMatch($0, name) } == true
         }
@@ -64,11 +68,13 @@ public actor GearCodexClient {
     }
 
     public func driveDiscSet(id: Int) async throws -> DriveDiscCodexEntry? {
+        let tables = await identity.tables
         guard let name = tables.discSetName(id: id) ?? catalog.discSet(id)?.name else { return nil }
         return try await discSet(id: id, name: name)
     }
 
     public func driveDiscSet(named name: String) async throws -> DriveDiscCodexEntry? {
+        let tables = await identity.tables
         let enkaID = tables.discSets.keys.sorted().first { id in
             tables.discSetName(id: id).map { Self.namesMatch($0, name) } == true
         }
@@ -143,7 +149,7 @@ public actor GearCodexClient {
     }
 
     private func engine(id: Int?, name: String) async throws -> WEngineCodexEntry? {
-        let tables = self.tables
+        let tables = await identity.tables
         let cached = try await detail(named: name, expectedID: id, category: .wEngines,
                                       needsIcon: id.flatMap(catalog.wEngine)?.icon == nil)
         let wiki = cached?.value
@@ -168,7 +174,7 @@ public actor GearCodexClient {
     }
 
     private func discSet(id: Int?, name: String) async throws -> DriveDiscCodexEntry? {
-        let tables = self.tables
+        let tables = await identity.tables
         let cached = try await detail(named: name, expectedID: id, category: .driveDiscs, needsIcon: true)
         let wiki = cached?.value
         guard let resolvedID = id ?? wiki?.id else { return nil }

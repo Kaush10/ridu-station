@@ -10,7 +10,8 @@ public struct PullLuck: Hashable, Sendable {
     public let expectedPity: Double
     /// Where the player's featured S-rank count sits among every outcome of the same number of pulls, 0 to 100:
     /// the share of outcomes with fewer, plus half the share with as many. Nil before the first pull.
-    public let percentile: Double?
+    public var percentile: Double? { percentileInput?.value }
+    public let percentileInput: PercentileInput?
 
     public init(history: PullHistory, channel: SignalChannel, standardPool: Set<Int>,
                 engine: GachaProbabilityEngine = GachaProbabilityEngine()) {
@@ -19,8 +20,8 @@ public struct PullLuck: Hashable, Sendable {
         self.summary = summary
         featuredRate = model.featuredRate
         expectedPity = model.pullsToNextS(pity: 0)?.expectedPulls ?? Double(model.hardPity)
-        percentile = summary.totalPulls > 0
-            ? Self.percentile(of: summary.sRanks.count(where: \.isFeatured), in: summary.totalPulls, model: model)
+        percentileInput = summary.totalPulls > 0
+            ? PercentileInput(observed: summary.sRanks.count(where: \.isFeatured), pulls: summary.totalPulls, model: model)
             : nil
     }
 
@@ -32,16 +33,18 @@ public struct PullLuck: Hashable, Sendable {
         return hasFiftyFifty && played > 0 ? Double(summary.fiftyFiftyWins) / Double(played) : nil
     }
 
-    private struct Outcome: Hashable {
+    public struct PercentileInput: Hashable, Sendable {
+        public var value: Double { PullLuck.percentile(of: observed, in: pulls, model: model) }
+
         let observed: Int
         let pulls: Int
         let model: PityModel
     }
 
-    private static let walked = Mutex<[Outcome: Double]>([:])
+    private static let walked = Mutex<[PercentileInput: Double]>([:])
 
     static func percentile(of observed: Int, in pulls: Int, model: PityModel) -> Double {
-        let outcome = Outcome(observed: observed, pulls: pulls, model: model)
+        let outcome = PercentileInput(observed: observed, pulls: pulls, model: model)
         if let known = walked.withLock({ $0[outcome] }) { return known }
         let value = walk(observed: observed, pulls: pulls, model: model)
         walked.withLock { $0[outcome] = value }

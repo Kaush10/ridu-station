@@ -123,7 +123,7 @@ private struct PullsScopePlot: View {
                     }
                     .contentShape(.rect)
                     .gesture(DragGesture(minimumDistance: 6).onChanged {
-                        scrubbed = min(odds.axisEnd, max(0, Int((($0.location.x - inset) / width * CGFloat(odds.axisEnd)).rounded())))
+                        scrubbed = odds.budget(at: ($0.location.x - inset) / width)
                     })
                 HStack {
                     Text("0").publicText(PullsStyle.caption)
@@ -155,7 +155,7 @@ private struct PullsScopePlot: View {
         .accessibilityAdjustableAction { direction in
             let current = scrubbed ?? odds.now.budget
             switch direction {
-            case .increment: scrubbed = min(odds.axisEnd, current + 1)
+            case .increment: scrubbed = min(odds.axisEnd - 1, current) + 1
             case .decrement: scrubbed = max(0, current - 1)
             @unknown default: break
             }

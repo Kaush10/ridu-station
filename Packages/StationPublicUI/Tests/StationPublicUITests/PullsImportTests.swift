@@ -76,7 +76,7 @@ struct PullsImportSheetTests {
         #expect(board.change.map { "\($0.title) · \($0.detail)" }
             == "64 new since your archive · 1 S-rank · Lycaon, Nov 14, lost the 50/50")
         #expect(board.key == .add("Add 64 to my archive"))
-        #expect(PullsBoard(station.inputs).overview.pity == "Pity 79 · 50/50")
+        #expect(await PullsBoard(station.inputs).overview.pity == "Pity 79 · 50/50")
         guard case .preview(let link, let summary) = station.pullImport else {
             Issue.record("No preview")
             return
@@ -93,7 +93,7 @@ struct PullsImportSheetTests {
 
         #expect(PullsImportBoard(station.pullImport, inputs: station.inputs).title == "Added 64 pulls")
         #expect(station.inputs.archive.pulls.history(of: fixtureRole.uid).records(on: .exclusive).count == 548)
-        let pulls = PullsBoard(station.inputs)
+        let pulls = await PullsBoard(station.inputs)
         #expect(pulls.overview.pity == "Pity 62 · Guaranteed")
         #expect(pulls.pitySource == "Synced · just now")
     }
@@ -193,7 +193,7 @@ struct PullsImportSheetTests {
         #expect(station.inputs.uid == fixtureRole.uid)
         #expect(station.inputs.archive.profiles.selectedUID == fixtureRole.uid)
         #expect(station.inputs.archive.pulls.history(of: fixtureRole.uid).records.count == 63)
-        let board = PullsBoard(station.inputs)
+        let board = await PullsBoard(station.inputs)
         #expect(board.overview.pity == "Pity 62 · Guaranteed")
         #expect(board.targets.map(\.target) == [lighter])
         #expect(board.pitySource == "Synced · just now")

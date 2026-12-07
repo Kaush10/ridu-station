@@ -6,7 +6,7 @@ import Testing
 @MainActor
 struct PullsBoardTests {
     private func board(_ scene: PublicFixtureScene) async throws -> PullsBoard {
-        PullsBoard(try await openScene(scene).inputs)
+        await PullsBoard(try await openScene(scene).inputs)
     }
 
     @Test func planEditorOpensTheAvatarTabForItsEntry() {
@@ -47,10 +47,24 @@ struct PullsBoardTests {
         #expect(board.pityNote == nil)
     }
 
+    @Test func largestSavedWalletCanBeProjectedAndScrubbedToTheEnd() async throws {
+        let station = try await openScene(.pulls)
+        let wallet = try #require(PullWallet(polychromes: .max, encryptedMasterTapes: .max, boopons: .max))
+        #expect(await station.setWallet(wallet))
+        await station.preparePullsOdds(station.pullsBoard().simulation)
+        let board = station.pullsBoard()
+        let odds = try #require(board.odds)
+        #expect(board.wallet.byHorizon == Int.max)
+        #expect(board.bangboo.caption == "\(Int.max) Boopons reach 80")
+        #expect(odds.budget(at: 1) == Int.max)
+        #expect(odds.budget(at: 1.1) == Int.max)
+        #expect(odds.budget(at: -0.1) == 0)
+    }
+
     @Test func eachTargetReadsItsOddsByTheHorizon() async throws {
         var inputs = try await openScene(.pulls).inputs
         inputs.archive.plans.update(for: inputs.uid) { $0.setCashback(enabled: false) }
-        let board = PullsBoard(inputs)
+        let board = await PullsBoard(inputs)
 
         #expect(board.targets.map { "\($0.number) \($0.name) \($0.percent)%" }
             == ["1 Lighter 100%", "2 Blazing Laurel 92%", "3 Sunbringer 28%"])
@@ -97,13 +111,13 @@ struct PullsBoardTests {
         let station = try await openScene(.pulls)
         var inputs = station.inputs
         let uid = try #require(inputs.uid)
-        #expect(PullsBoard(inputs).income.lines.first?.rule == "28 days × 60")
+        #expect(await PullsBoard(inputs).income.lines.first?.rule == "28 days × 60")
 
         inputs.archive.plans.update(for: uid) {
             $0.setWallet(PullWallet(polychromes: 12_480, encryptedMasterTapes: 6, masterTapes: 14, boopons: 28)!,
                          at: america(12, 4, 9, 41))
         }
-        let board = PullsBoard(inputs)
+        let board = await PullsBoard(inputs)
 
         #expect(board.income.lines.first?.rule == "27 days × 60")
         #expect(board.wallet.byHorizon == 133)
@@ -114,9 +128,9 @@ struct PullsBoardTests {
         let ends = america(12, 11, 23, 59, 59)
 
         inputs.now = ends.addingTimeInterval(-47 * 3600)
-        let near = PullsBoard(inputs)
+        let near = await PullsBoard(inputs)
         inputs.now = ends.addingTimeInterval(-49 * 3600)
-        let far = PullsBoard(inputs)
+        let far = await PullsBoard(inputs)
 
         #expect(near.lip == .amber)
         #expect(near.alert?.title == "Lighter's banner ends in 47 h")
@@ -199,7 +213,10 @@ struct PullsBoardTests {
 @MainActor
 struct PullsHistoryBoardTests {
     @Test func theExclusiveChannelReadsItsLuckAndEveryS() async throws {
-        let board = PullsHistoryBoard(try await openScene(.pulls).inputs, channel: .exclusive)
+        let inputs = try await openScene(.pulls).inputs
+        let initial = PullsHistoryBoard(inputs, channel: .exclusive)
+        let result = await PullsHistoryBoard.Percentile.calculate(try #require(initial.percentileInput))
+        let board = PullsHistoryBoard(inputs, channel: .exclusive, result: result)
 
         #expect(board.subtitle == "1,284 pulls · since Jun 2025")
         #expect(board.stats.map { "\($0.title) \($0.figure)\($0.unit ?? "") · \($0.detail)" }
@@ -251,7 +268,7 @@ struct PullsMarkPulledTests {
         let lighter = try #require(PullTarget(agent: AgentID(1161), copy: .mindscape(0)))
 
         await station.markPulled(lighter, pityAtPull: 76)
-        let board = PullsBoard(station.inputs)
+        let board = await PullsBoard(station.inputs)
 
         #expect(board.overview.pity == "Pity 0 · 50/50")
         #expect(board.targets.map(\.name) == ["Blazing Laurel", "Sunbringer"])
@@ -264,7 +281,7 @@ struct PullsMarkPulledTests {
         await station.stepPity(on: .exclusive, by: 1)
         await station.stepPity(on: .wEngine, by: -1)
         await station.toggleGuarantee(on: .exclusive)
-        let board = PullsBoard(station.inputs)
+        let board = await PullsBoard(station.inputs)
 
         #expect(board.overview.pity == "Pity 63 · 50/50")
         #expect(board.dials.map(\.pity) == [63, 11])
@@ -276,14 +293,14 @@ struct PullsMarkPulledTests {
 
         await station.stepPity(on: .exclusive, by: 1)
 
-        #expect(PullsBoard(station.inputs).dials[0].pity == 89)
+        #expect(await PullsBoard(station.inputs).dials[0].pity == 89)
     }
 }
 
 @MainActor
 struct PullsPhase4BTests {
     @Test func theDrawerHasOnlyHistoryArchiveAndBannerDestinations() async throws {
-        let board = PullsBoard(try await openScene(.pulls).inputs)
+        let board = await PullsBoard(try await openScene(.pulls).inputs)
 
         #expect(board.overview.rows(expanded: false).isEmpty)
         #expect(board.overview.rows(expanded: true).map(\.destination) == [.history, .archivedPlans, .liveBanners])
@@ -299,7 +316,7 @@ struct PullsPhase4BTests {
             planner.setWallet(PullWallet(polychromes: 0, encryptedMasterTapes: 1, residualSignal: 200)!, at: inputs.now)
             planner.createPlan(name: "New agent", goals: [.generic(channel: .exclusive)], at: inputs.now)
         }
-        let enabled = PullsBoard(inputs)
+        let enabled = await PullsBoard(inputs)
         let withCashback = try #require(enabled.odds)
         let futureWith = try #require(withCashback.horizon)
         #expect(withCashback.now.title == "NOW")
@@ -314,7 +331,7 @@ struct PullsPhase4BTests {
         #expect(abs(finished - withCashback.now.probability) < 1e-9)
 
         inputs.archive.plans.update(for: inputs.uid) { $0.setCashback(enabled: false) }
-        let disabled = PullsBoard(inputs)
+        let disabled = await PullsBoard(inputs)
         let without = try #require(disabled.odds)
         let futureWithout = try #require(without.horizon)
         #expect(without.now.bonus == 0)

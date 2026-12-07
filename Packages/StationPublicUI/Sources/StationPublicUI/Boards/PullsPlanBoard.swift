@@ -123,17 +123,19 @@ extension PullsBoard {
         var axisEnd: Int { max(raw.count - 1, horizon?.budget ?? now.budget, 1) }
         var selectedCurve: [Double] { includesCashback ? cashback : raw }
 
+        func budget(at fraction: Double) -> Int {
+            guard fraction > 0 else { return 0 }
+            guard fraction < 1 else { return axisEnd }
+            return Int(exactly: (fraction * Double(axisEnd)).rounded()) ?? axisEnd
+        }
+
         func probability(at budget: Int) -> Double {
             selectedCurve[min(max(budget, 0), selectedCurve.count - 1)]
         }
 
-        init?(context: PullsContext, budget: PullsForecast.Budget) {
+        init(context: PullsContext, budget: PullsForecast.Budget, current: PullSimulationReport,
+             future: PullSimulationReport?) {
             let planner = context.planner
-            guard !planner.activeGoals.isEmpty,
-                  let current = try? planner.simulate(budget: context.walletNow, engine: context.engine)
-            else { return nil }
-            let future = budget.byHorizon == context.walletNow ? current
-                : try? planner.simulate(budget: budget.byHorizon, engine: context.engine)
             includesCashback = planner.cashbackEnabled
             now = Marker(title: "NOW", report: current, includeCashback: includesCashback)
             horizon = budget.horizon > context.today ? future.map {
