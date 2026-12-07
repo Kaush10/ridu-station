@@ -72,7 +72,7 @@ class GenerateProjectTests(unittest.TestCase):
         directory, root, _ = self.generate_in_temp()
         with directory:
             project = (root / 'RiduStation.xcodeproj/project.pbxproj').read_text()
-            for target in ('RiduStation', 'RiduStationWidgets'):
+            for target in ('RiduStation', 'RiduStationWidgets', 'RiduStationWatch', 'RiduStationWatchWidgets'):
                 config = next(line for line in project.splitlines() if ident(target + 'Release') in line
                               and 'XCBuildConfiguration;' in line)
                 self.assertIn('MARKETING_VERSION = 1.0.0;', config)
@@ -111,6 +111,8 @@ class GenerateProjectTests(unittest.TestCase):
             manifests = (
                 ('RiduStation', 'Apps/RiduStation/PrivacyInfo.xcprivacy'),
                 ('RiduStationWidgets', 'Extensions/RiduStationWidgets/PrivacyInfo.xcprivacy'),
+                ('RiduStationWatch', 'Apps/RiduStationWatch/PrivacyInfo.xcprivacy'),
+                ('RiduStationWatchWidgets', 'Extensions/RiduStationWatchWidgets/PrivacyInfo.xcprivacy'),
             )
             pbxproj = (root / 'RiduStation.xcodeproj/project.pbxproj').read_text()
 
@@ -143,18 +145,60 @@ class GenerateProjectTests(unittest.TestCase):
             self.assertIn('Extensions/RiduStationWidgets/PrivacyInfo.xcprivacy', result.stderr)
             self.assertEqual(widget_privacy.read_bytes(), modified)
 
-    def test_targeted_device_family_is_iphone_only(self):
+    def test_ios_targets_are_iphone_only_and_watch_targets_are_watch_only(self):
         directory, root, _ = self.generate_in_temp()
         with directory:
             pbxproj = (root / 'RiduStation.xcodeproj/project.pbxproj').read_text()
-            families = re.findall(r'TARGETED_DEVICE_FAMILY = ([^;]+);', pbxproj)
-            self.assertEqual(len(families), 8)
-            self.assertTrue(all(value == '1' for value in families), families)
-            self.assertNotIn('TARGETED_DEVICE_FAMILY = "1,2";', pbxproj)
+            expected = {'RiduStation': '1', 'RiduStationWidgets': '1', 'RiduStationTests': '1',
+                        'RiduStationPerfUITests': '1', 'RiduStationWatch': '4', 'RiduStationWatchWidgets': '4'}
+            for target, family in expected.items():
+                for mode in ('Debug', 'Release'):
+                    config = self.object_line(pbxproj, target + mode)
+                    self.assertIn(f'TARGETED_DEVICE_FAMILY = {family};', config, target + mode)
+            self.assertEqual(pbxproj.count('TARGETED_DEVICE_FAMILY'), 2 * len(expected))
 
             app_plist = plistlib.loads((root / 'Apps/RiduStation/Info.plist').read_bytes())
             self.assertNotIn('UISupportedInterfaceOrientations~ipad', app_plist)
             self.assertEqual(app_plist['UISupportedInterfaceOrientations'], ['UIInterfaceOrientationPortrait'])
+
+    def object_line(self, pbxproj, key):
+        return next(line for line in pbxproj.splitlines() if line.strip().startswith(ident(key) + ' = '))
+
+    def test_watch_app_ships_inside_the_iphone_app_with_its_complications(self):
+        directory, root, _ = self.generate_in_temp()
+        with directory:
+            pbxproj = (root / 'RiduStation.xcodeproj/project.pbxproj').read_text()
+
+            def assert_embeds(host, phase, product, folder, path):
+                self.assertIn(ident(phase), self.object_line(pbxproj, host))
+                copy = self.object_line(pbxproj, phase)
+                self.assertIn(f'dstSubfolderSpec = {folder};', copy)
+                self.assertIn(f'dstPath = {path};', copy)
+                self.assertIn(ident(phase + '-file'), copy)
+                self.assertIn(f'fileRef = {ident(product)};', self.object_line(pbxproj, phase + '-file'))
+
+            assert_embeds('RiduStation', 'embed-watch', 'RiduStationWatch.app', 16, '"$(CONTENTS_FOLDER_PATH)/Watch"')
+            assert_embeds('RiduStationWatch', 'embed-watch-extensions', 'RiduStationWatchWidgets.appex', 13, '""')
+
+            bundles = {'RiduStationWatch': 'com.kaush.ridustation.watchkitapp',
+                       'RiduStationWatchWidgets': 'com.kaush.ridustation.watchkitapp.widgets'}
+            for target, bundle in bundles.items():
+                config = self.object_line(pbxproj, target + 'Release')
+                self.assertIn(f'PRODUCT_BUNDLE_IDENTIFIER = {bundle};', config)
+                self.assertIn('SDKROOT = watchos;', config)
+
+            icons = self.object_line(pbxproj, 'watch-assets-build')
+            self.assertIn(f'fileRef = {ident("Apps/RiduStation/Assets.xcassets")};', icons)
+            self.assertIn(ident('watch-assets-build'), self.object_line(pbxproj, 'RiduStationWatch-resources'))
+            app = plistlib.loads((root / 'Apps/RiduStationWatch/Info.plist').read_bytes())
+            self.assertIs(app['WKApplication'], True)
+            self.assertEqual(app['WKCompanionAppBundleIdentifier'], 'com.kaush.ridustation')
+            widgets = plistlib.loads((root / 'Extensions/RiduStationWatchWidgets/Info.plist').read_bytes())
+            self.assertEqual(widgets['NSExtension'], {'NSExtensionPointIdentifier': 'com.apple.widgetkit-extension'})
+            for entitlements in ('Apps/RiduStationWatch/RiduStationWatch.entitlements',
+                                 'Extensions/RiduStationWatchWidgets/RiduStationWatchWidgets.entitlements'):
+                self.assertEqual(plistlib.loads((root / entitlements).read_bytes()),
+                                 {'com.apple.security.application-groups': ['group.com.kaush.ridustation']})
 
 
 if __name__ == '__main__':

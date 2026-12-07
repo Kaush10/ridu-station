@@ -51,6 +51,22 @@ public struct PublicLiveActivityParts: Sendable {
         case .doubleDrop: nil
         }
     }
+
+    /// The one large figure the Watch Smart Stack shows.
+    var smallFigure: SmallFigure {
+        switch state.content {
+        case .battery(let battery):
+            isCapped ? .value("\(battery.max)") : .countdown(from: battery.valueAt, to: battery.fullAt)
+        case .endgame(let endgame): .countdown(from: nil, to: endgame.closes)
+        case .doubleDrop(let drop): .countdown(from: nil, to: drop.ends)
+        }
+    }
+
+    enum SmallFigure: Equatable {
+        case value(String)
+        /// A nil start counts from now.
+        case countdown(from: Date?, to: Date)
+    }
 }
 
 nonisolated enum LiveInk {
@@ -341,6 +357,48 @@ public struct PublicLiveActivityCompact: View {
                 .publicText(LiveType.compact, color: parts.tone).multilineTextAlignment(.trailing)
         case .doubleDrop(let drop):
             Text(PublicWidgetFormat.span(drop.ends.timeIntervalSince(frozen ?? Date()))).publicText(LiveType.compact)
+        }
+    }
+}
+
+/// The Watch Smart Stack's mirror of the Lock Screen card: status, one figure, one line, on black.
+public struct PublicLiveActivitySmall: View {
+    let parts: PublicLiveActivityParts
+    @Environment(\.publicFrozenClock) private var frozen
+
+    public init(parts: PublicLiveActivityParts) {
+        self.parts = parts
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 5) {
+                PublicLiveActivityCompact(parts: parts, side: .leading)
+                Text(parts.status).publicText(LiveType.status)
+            }
+            figure
+            Text(parts.title).publicText(LiveType.caption)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(PublicColor.black)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var figure: some View {
+        switch parts.smallFigure {
+        case .value(let value):
+            Text(value).publicText(LiveType.figure, color: parts.tone)
+        case .countdown(let start, let end):
+            let now = start ?? frozen ?? Date()
+            if end.timeIntervalSince(now) <= 24 * 3600 {
+                WidgetClock.text(from: now, to: end, frozen: frozen).publicText(LiveType.figure, color: parts.tone)
+            } else {
+                Text(PublicWidgetFormat.span(end.timeIntervalSince(now))).publicText(LiveType.figure, color: parts.tone)
+            }
         }
     }
 }

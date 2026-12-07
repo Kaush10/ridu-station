@@ -362,6 +362,7 @@ struct AccountSignInSheet {
             "Apps/First/Info.plist": plistlib.dumps({key: True}),
             "Apps/Second/Info.plist": plistlib.dumps({key: True}, fmt=plistlib.FMT_BINARY),
             "Extensions/Widget/Info.plist": plistlib.dumps({}),
+            "Apps/Watch/Info.plist": plistlib.dumps({"WKApplication": True}),
         })
         self.assertEqual(result.returncode, 0, result.stderr)
 

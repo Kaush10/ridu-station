@@ -1,0 +1,210 @@
+import Foundation
+
+public enum WatchThemeAccent: String, Codable, Hashable, Sendable {
+    case phosphorGreen
+
+    /// A newer iPhone may send a tint this Watch build doesn't know; it keeps the default.
+    public init(from decoder: any Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = WatchThemeAccent(rawValue: raw) ?? .phosphorGreen
+    }
+}
+
+/// Everything the Apple Watch shows, sent by the iPhone as one small payload. The Watch reads it offline, so
+/// anything that changes with time is a function of a date rather than a stored flag.
+public struct WatchStationSnapshot: Hashable, Codable, Sendable {
+    public static let schemaVersion = 1
+    public static let timerLimit = 5
+    public static let eventLimit = 3
+    /// Longest proxy name or row title sent, so the payload stays inside its byte budget.
+    public static let textLimit = 48
+
+    public struct Battery: Hashable, Codable, Sendable {
+        public static let bayCount = 4
+        public static let pointsPerBay = 60
+
+        public let current: Int
+        public let max: Int
+        /// Nil when the battery was already at cap when read.
+        public let fullAt: Date?
+        public let observedAt: Date
+
+        public init(current: Int, max: Int, fullAt: Date?, observedAt: Date) {
+            self.current = current
+            self.max = max
+            self.fullAt = fullAt
+            self.observedAt = observedAt
+        }
+
+        public init(_ reading: BatteryReading, observedAt: Date) {
+            self.init(current: reading.current, max: reading.max,
+                      fullAt: reading.current < reading.max ? reading.fullAt : nil, observedAt: observedAt)
+        }
+
+        public func projectedBattery(at date: Date) -> Int {
+            guard let fullAt else { return current }
+            return BatteryReading(current: current, max: max, fullAt: fullAt, provenance: .live(readAt: observedAt))
+                .estimated(at: date).current
+        }
+
+        /// Fill of each 60-point bay, 0...1, lowest bay first.
+        public func bayFillFractions(at date: Date) -> [Double] {
+            let value = projectedBattery(at: date)
+            return (0..<Self.bayCount).map { bay in
+                let points = Swift.min(Swift.max(value - bay * Self.pointsPerBay, 0), Self.pointsPerBay)
+                return Double(points) / Double(Self.pointsPerBay)
+            }
+        }
+
+        /// Up to `limit` charge moments after `date`, ascending and ending at cap. When more charges remain than
+        /// `limit`, they are thinned evenly.
+        public func nextMilestoneDates(from date: Date, limit: Int) -> [Date] {
+            guard let fullAt, limit > 0, fullAt > date else { return [] }
+            let charge = Double(BatteryReading.secondsPerCharge)
+            let remaining = Int((fullAt.timeIntervalSince(date) / charge).rounded(.up))
+            let every = (remaining - 1) / limit + 1
+            return stride(from: 0, to: remaining, by: every)
+                .map { fullAt.addingTimeInterval(-Double($0) * charge) }
+                .reversed()
+        }
+    }
+
+    public struct Dailies: Hashable, Codable, Sendable {
+        public let engagementCurrent: Int
+        public let engagementMax: Int
+        public let scratchCard: TodaySnapshot.ScratchCard
+        public let videoStore: TodaySnapshot.VideoStore?
+        public var checkInSignedToday: Bool?
+        public var canClaimCheckIn: Bool
+        public let interKnotDaysLeft: Int?
+        public let interKnotClaimedToday: Bool?
+        /// The daily reset that ends the game day these were read on.
+        public let resetsAt: Date
+
+        public init(engagementCurrent: Int, engagementMax: Int, scratchCard: TodaySnapshot.ScratchCard,
+                    videoStore: TodaySnapshot.VideoStore?, checkInSignedToday: Bool?, canClaimCheckIn: Bool,
+                    interKnotDaysLeft: Int?, interKnotClaimedToday: Bool?, resetsAt: Date) {
+            self.engagementCurrent = engagementCurrent
+            self.engagementMax = engagementMax
+            self.scratchCard = scratchCard
+            self.videoStore = videoStore
+            self.checkInSignedToday = checkInSignedToday
+            self.canClaimCheckIn = canClaimCheckIn
+            self.interKnotDaysLeft = interKnotDaysLeft
+            self.interKnotClaimedToday = interKnotClaimedToday
+            self.resetsAt = resetsAt
+        }
+
+        public func isCurrent(at date: Date) -> Bool { date < resetsAt }
+    }
+
+    public struct Weeklies: Hashable, Codable, Sendable {
+        public let riduWeekly: TodaySnapshot.Weekly?
+        public let lostVoidBounty: TodaySnapshot.Weekly?
+        public let notoriousHuntClears: Int?
+        public let notoriousHuntMax: Int
+        public let weeklyResetsAt: Date?
+
+        public init(riduWeekly: TodaySnapshot.Weekly?, lostVoidBounty: TodaySnapshot.Weekly?, notoriousHuntClears: Int?,
+                    notoriousHuntMax: Int = NotoriousHuntWeek.weeklyRewardedClears, weeklyResetsAt: Date?) {
+            self.riduWeekly = riduWeekly
+            self.lostVoidBounty = lostVoidBounty
+            self.notoriousHuntClears = notoriousHuntClears
+            self.notoriousHuntMax = notoriousHuntMax
+            self.weeklyResetsAt = weeklyResetsAt
+        }
+    }
+
+    public struct Deadline: Hashable, Codable, Sendable {
+        public enum Kind: Hashable, Codable, Sendable {
+            /// Nil when no linked account has read the cycle.
+            case shiyuDefense(ShiyuCycle.Outcome?)
+            case deadlyAssault(stars: Int?, maxStars: Int)
+            case doubleDrop
+            case event
+
+            var isEvent: Bool {
+                switch self {
+                case .doubleDrop, .event: true
+                case .shiyuDefense, .deadlyAssault: false
+                }
+            }
+        }
+
+        public static let urgentWindow: TimeInterval = 48 * 3600
+
+        public let kind: Kind
+        public let title: String
+        public let closesAt: Date
+
+        public init(kind: Kind, title: String, closesAt: Date) {
+            self.kind = kind
+            self.title = String(title.prefix(WatchStationSnapshot.textLimit))
+            self.closesAt = closesAt
+        }
+
+        /// Shiyu Defense not yet cleared with less than 48 hours left.
+        public func isUrgent(at date: Date) -> Bool {
+            guard case .shiyuDefense(let outcome?) = kind else { return false }
+            if case .cleared = outcome { return false }
+            let left = closesAt.timeIntervalSince(date)
+            return left > 0 && left < Self.urgentWindow
+        }
+    }
+
+    public let schemaVersion: Int
+    public var syncedAt: Date
+    public let proxyName: String?
+    public let region: ServerRegion
+    public let themeAccent: WatchThemeAccent
+    public let battery: Battery?
+    public var dailies: Dailies?
+    public let weeklies: Weeklies
+    /// Soonest first, at most `timerLimit`.
+    public private(set) var timers: [Deadline]
+
+    public init(syncedAt: Date, proxyName: String?, region: ServerRegion, themeAccent: WatchThemeAccent = .phosphorGreen,
+                battery: Battery?, dailies: Dailies?, weeklies: Weeklies, timers: [Deadline]) {
+        schemaVersion = Self.schemaVersion
+        self.syncedAt = syncedAt
+        self.proxyName = proxyName.map { String($0.prefix(Self.textLimit)) }
+        self.region = region
+        self.themeAccent = themeAccent
+        self.battery = battery
+        self.dailies = dailies
+        self.weeklies = weeklies
+        self.timers = Self.soonest(timers)
+    }
+
+    public func openTimers(at date: Date) -> [Deadline] {
+        timers.filter { $0.closesAt > date }
+    }
+
+    /// Whether the Watch would show anything different; `syncedAt` alone is no reason to send again.
+    public func hasSameContent(as other: WatchStationSnapshot) -> Bool {
+        var other = other
+        other.syncedAt = syncedAt
+        return self == other
+    }
+
+    /// Fills what this launch hasn't read yet from the snapshot sent before: event rows until the events feed
+    /// answers, and today's check-in until HoYoLAB does.
+    public func keepingUnread(from previous: WatchStationSnapshot?, eventsKnown: Bool) -> WatchStationSnapshot {
+        guard let previous, previous.proxyName == proxyName, previous.region == region else { return self }
+        var kept = self
+        if !eventsKnown {
+            let events = previous.openTimers(at: syncedAt).filter(\.kind.isEvent)
+            kept.timers = Self.soonest(timers.filter { !$0.kind.isEvent } + events)
+        }
+        if let today = dailies, today.checkInSignedToday == nil, today.canClaimCheckIn,
+           let before = previous.dailies, before.resetsAt == today.resetsAt, before.checkInSignedToday == true {
+            kept.dailies?.checkInSignedToday = true
+            kept.dailies?.canClaimCheckIn = false
+        }
+        return kept
+    }
+
+    private static func soonest(_ timers: [Deadline]) -> [Deadline] {
+        Array(timers.sorted { ($0.closesAt, $0.title) < ($1.closesAt, $1.title) }.prefix(timerLimit))
+    }
+}

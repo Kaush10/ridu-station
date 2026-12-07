@@ -30,6 +30,7 @@ public final class PublicStation {
     public internal(set) var uidLookup = PublicUIDLookup.editing
     public internal(set) var backupImport = PublicBackupImport.idle
     public internal(set) var backupExportIssue: PublicBackupExportIssue?
+    public let watchBridge: WatchCompanionBridge
 
     @ObservationIgnored let services: PublicServices
     @ObservationIgnored private(set) var store: StationPublicStore?
@@ -75,7 +76,9 @@ public final class PublicStation {
         catalogStore = PublicCatalogStore(now: services.now)
         inputs = PublicInputs(now: services.now(), gate: services.loadGate(), isReading: true,
                               fallbackRegion: services.fallbackRegion)
+        watchBridge = WatchCompanionBridge(transport: services.watchTransport())
         inputs.remoteArt = services.remoteArt
+        watchBridge.start(self)
     }
 
     public func now() -> Date { services.now() }
@@ -208,26 +211,35 @@ public final class PublicStation {
     }
 
     public func signCheckIn() async {
-        guard let client, checkInAction != .signing, inputs.gate.allowsBackgroundRead(at: services.now()) else { return }
+        await performCheckIn()
+    }
+
+    /// Nil when HoYoLAB took no sign-in for this account; `checkInAction` then says why when it refused.
+    @discardableResult
+    func performCheckIn() async -> CheckIn.SignOutcome? {
+        guard let client, checkInAction != .signing, inputs.gate.allowsBackgroundRead(at: services.now()) else { return nil }
         let revision = accountRevision
         let readGateRevision = gateRevision
         checkInAction = .signing
         defer {
             if accountRevision == revision, checkInAction == .signing { checkInAction = .idle }
         }
+        var outcome: CheckIn.SignOutcome?
+        func answered() -> CheckIn.SignOutcome? { accountRevision == revision ? outcome : nil }
         do throws(HoYoLABError) {
-            _ = try await client.signCheckIn()
-            guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return }
+            outcome = try await client.signCheckIn()
+            guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
             let checkIn = try await client.checkIn()
-            guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return }
+            guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
             inputs.checkIn = checkIn
         } catch {
-            guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return }
+            guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
             checkInAction = .failed(error)
             if error.isGlobalFailure {
                 setGate(inputs.gate.on(.readFailed(error, at: services.now())))
             }
         }
+        return answered()
     }
 
     public func redeem(_ code: CodeRedemption.Code) async {
