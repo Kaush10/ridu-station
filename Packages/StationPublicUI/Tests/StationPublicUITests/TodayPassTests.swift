@@ -141,6 +141,104 @@ struct TodayPassTests {
         #expect(!TodayPassTug.acceptsPull(CGSize(width: 20, height: 0)))
     }
 
+    /// A pass that expires while the deck opens leaves it showing battery: the latch's completion settles there
+    /// instead of holding the pass layout with no ticket or tab, with and without Reduce Motion.
+    @Test(arguments: [false, true]) func aPassExpiringMidOpenSettlesTheDeckOnBattery(reduceMotion: Bool) {
+        var deck = TodayDeckSwitch(at: .battery)
+        let began = deck.begin()
+        #expect(began)
+        if reduceMotion {
+            deck.place(at: .pass)
+            deck.fadeContent(to: .pass)
+        } else {
+            deck.shootTicket(fromTug: 0)
+            deck.morphBoxes(to: .pass)
+            deck.fadeContent(to: .pass)
+            deck.latchTab(for: .pass)
+        }
+        deck.finish(.pass, showing: .battery)
+
+        #expect(deck.boxes == .battery)
+        #expect(deck.content == .battery)
+        #expect(!deck.switching)
+        #expect(deck.stubOffset == 0)
+        #expect(deck.batteryTabOffset == -64)
+        #expect(deck.ticketY == 346)
+        #expect(deck.ticketScale == 1)
+        #expect(deck.ticketClips)
+    }
+
+    /// The tuck's latch can complete before its lift, as it did on a device's first switch out of pass mode. The late
+    /// drop must not shrink the parked ticket, or the next open shows it at 96%.
+    @Test func aLateTicketDropAfterTheTuckFinishedLeavesTheTicketFullSize() {
+        var deck = TodayDeckSwitch(at: .pass)
+        tuck(&deck)
+        deck.finish(.battery, showing: .battery)
+        deck.dropTicket(showing: .battery)
+        #expect(deck.ticketY == 346)
+        #expect(deck.ticketScale == 1)
+
+        open(&deck)
+        #expect(deck.ticketY == 0)
+        #expect(deck.ticketScale == 1)
+        #expect(!deck.ticketClips)
+        #expect(deck.stubOffset == -64)
+        #expect(deck.batteryTabOffset == 0)
+    }
+
+    /// A late drop that lands after the deck has started opening again leaves the rising ticket alone.
+    @Test func aLateTicketDropDuringTheNextOpenIsIgnored() {
+        var deck = TodayDeckSwitch(at: .pass)
+        tuck(&deck)
+        deck.finish(.battery, showing: .battery)
+        let began = deck.begin()
+        #expect(began)
+        deck.shootTicket(fromTug: 0)
+        deck.dropTicket(showing: .pass)
+        #expect(deck.ticketY == 0)
+        #expect(deck.ticketScale == 1)
+    }
+
+    /// In order, the tuck drops the ticket to 266 at 96%, then parks it full size under the stub.
+    @Test func aTuckDropsTheTicketThenParksItFullSize() {
+        var deck = TodayDeckSwitch(at: .pass)
+        tuck(&deck)
+        deck.dropTicket(showing: .battery)
+        #expect(deck.ticketY == 266)
+        #expect(deck.ticketScale == 0.96)
+
+        deck.finish(.battery, showing: .battery)
+        #expect(deck.ticketY == 346)
+        #expect(deck.ticketScale == 1)
+        #expect(deck.ticketClips)
+        #expect(deck.stubOffset == 0)
+        #expect(deck.batteryTabOffset == -64)
+        #expect(!deck.switching)
+    }
+
+    /// Pass to battery as the deck runs it, short of the lift's and latch's completions.
+    private func tuck(_ deck: inout TodayDeckSwitch) {
+        let began = deck.begin()
+        #expect(began)
+        deck.clipTicket()
+        deck.tuckBatteryTab()
+        deck.liftTicket()
+        deck.morphBoxes(to: .battery)
+        deck.fadeContent(to: .battery)
+        deck.latchTab(for: .battery)
+    }
+
+    /// Battery to pass as the deck runs it, through the latch's completion.
+    private func open(_ deck: inout TodayDeckSwitch) {
+        let began = deck.begin()
+        #expect(began)
+        deck.shootTicket(fromTug: 0)
+        deck.morphBoxes(to: .pass)
+        deck.fadeContent(to: .pass)
+        deck.latchTab(for: .pass)
+        deck.finish(.pass, showing: .pass)
+    }
+
     private func todayLook(_ pass: TodayPass) throws -> TodayPass.Look {
         pass.look(try #require(pass.projection.barStrip.first { $0.day == pass.projection.today }))
     }
