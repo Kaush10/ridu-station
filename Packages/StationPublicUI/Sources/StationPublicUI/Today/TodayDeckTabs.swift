@@ -271,11 +271,15 @@ struct TodayTabTug: UIGestureRecognizerRepresentable {
         var changed: (CGFloat) -> Void = { _ in }
         var ended: (CGFloat) -> Void = { _ in }
         var cancelled: () -> Void = {}
+        /// The spec arms at 36 pt of finger travel from touch-down. UIKit restarts the pan's translation at zero once
+        /// it recognizes, so the travel before that is carried here.
+        private var lead: CGFloat = 0
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
             let translation = pan.translation(in: nil)
             let direction = translation == .zero ? pan.velocity(in: nil) : translation
+            lead = translation.y
             return TodayPassTug.acceptsPull(CGSize(width: direction.x, height: direction.y))
         }
 
@@ -285,7 +289,7 @@ struct TodayTabTug: UIGestureRecognizerRepresentable {
         }
 
         @objc func act(_ pan: UIPanGestureRecognizer) {
-            let dy = pan.translation(in: nil).y
+            let dy = lead + pan.translation(in: nil).y
             switch pan.state {
             case .began, .changed: changed(dy)
             case .ended: ended(dy)
