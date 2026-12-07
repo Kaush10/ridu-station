@@ -87,11 +87,13 @@ private struct EndgameArchiveList: View {
         let shown = showsAll ? rows : Array(rows.prefix(Self.folded))
         let scale = EndgameBarScale(scores: rows.compactMap(\.score))
         let lastServed = rows.lastIndex { $0.availability == .onThisPhoneAndHoYoLAB }
-        VStack(spacing: 12) {
+        LazyVStack(spacing: 12) {
             ForEach(Array(shown.enumerated()), id: \.element.id) { index, row in
-                EndgameArchiveLine(row: row, scale: scale, now: now, format: format, canShare: canShare, present: present)
-                if index == lastServed, index < rows.count - 1 {
-                    EndgameHoYoLABDivider()
+                VStack(spacing: 12) {
+                    EndgameArchiveLine(row: row, scale: scale, now: now, format: format, canShare: canShare, present: present)
+                    if index == lastServed, index < rows.count - 1 {
+                        EndgameHoYoLABDivider()
+                    }
                 }
             }
             if rows.count > shown.count, let oldest = rows.last {

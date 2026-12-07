@@ -464,7 +464,7 @@ private struct BossDossierRunsTab: View {
     let scoutThisCycle: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        LazyVStack(alignment: .leading, spacing: 12) {
             if board.runs.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     BossEmptyRunsLCD()
