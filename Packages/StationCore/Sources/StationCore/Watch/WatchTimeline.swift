@@ -70,6 +70,15 @@ public enum WatchCountdown {
 }
 
 extension WatchStationSnapshot {
+    public func weeklies(at date: Date) -> Weeklies {
+        Weeklies(
+            riduWeekly: weeklies.riduWeekly.flatMap { date < $0.resetsAt ? $0 : nil },
+            lostVoidBounty: weeklies.lostVoidBounty.flatMap { date < $0.resetsAt ? $0 : nil },
+            notoriousHuntClears: weeklies.weeklyResetsAt.flatMap { date < $0 ? weeklies.notoriousHuntClears : nil },
+            notoriousHuntMax: weeklies.notoriousHuntMax,
+            weeklyResetsAt: weeklies.weeklyResetsAt.map { _ in region.clock.nextWeeklyReset(after: date) })
+    }
+
     /// What a glance leads with: an urgent Shiyu Defense, otherwise the soonest open deadline.
     public func leadTimer(at date: Date) -> Deadline? {
         let open = openTimers(at: date)

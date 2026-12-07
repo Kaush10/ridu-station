@@ -28,21 +28,29 @@ public struct WatchStationState: Hashable, Sendable {
 
     /// Today's check-in is open and unsigned. Yesterday's dailies say nothing about today.
     public func offersClaim(at date: Date) -> Bool {
-        guard let dailies = snapshot?.dailies, dailies.isCurrent(at: date) else { return false }
+        guard let snapshot, snapshot.uid != nil, let dailies = snapshot.dailies, dailies.isCurrent(at: date) else {
+            return false
+        }
         return dailies.canClaimCheckIn && dailies.checkInSignedToday != true
     }
 
-    /// Keeps whichever snapshot the iPhone read last, so a delayed context can't roll the Watch back.
+    /// Orders snapshots by phone revision, using sync time only before either side has sent a revision.
     public mutating func receive(_ next: WatchStationSnapshot) -> [Effect] {
-        if let snapshot, snapshot.syncedAt >= next.syncedAt { return [] }
+        if let snapshot {
+            switch (snapshot.revision, next.revision) {
+            case (let current?, let incoming?) where current >= incoming: return []
+            case (_?, nil): return []
+            case (nil, nil) where snapshot.syncedAt >= next.syncedAt: return []
+            default: break
+            }
+        }
         snapshot = next
         if claim != .sending { claim = .ready }
         return [.persist(next)]
     }
 
-    /// False when there's nothing to claim or a claim is already on its way.
-    public mutating func startClaim(at date: Date) -> Bool {
-        guard claim != .sending, offersClaim(at: date) else { return false }
+    public mutating func startClaim(for uid: GameUID, at date: Date) -> Bool {
+        guard snapshot?.uid == uid, claim != .sending, offersClaim(at: date) else { return false }
         claim = .sending
         return true
     }
@@ -52,9 +60,10 @@ public struct WatchStationState: Hashable, Sendable {
         guard claim == .sending else { return [] }
         switch result {
         case .claimed(let signed), .alreadyClaimed(let signed):
-            snapshot = signed
-            claim = .claimed
-            return [.persist(signed), .haptic(success: true)]
+            let effects = receive(signed)
+            claim = snapshot?.uid == signed.uid && snapshot?.dailies?.checkInSignedToday == true ? .claimed : .ready
+            return effects + [.haptic(success: true)]
+        case .accountMismatch: claim = .failed("Account changed. Sync with iPhone")
         case .requiresPhone(let reason): claim = .failed(reason)
         case .failed(let message): claim = .failed(message)
         case nil: claim = .failed(Self.unreachable)

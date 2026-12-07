@@ -15,22 +15,23 @@ nonisolated struct PublicWidgetProvider: AppIntentTimelineProvider {
     let kind: PublicWidgetKind
 
     func placeholder(in context: Context) -> PublicWidgetEntry {
-        entry(PublicWidgetSource.live(), uid: nil, at: Date())
+        entry(PublicWidgetSource.live(), uid: nil, family: context.family, at: Date())
     }
 
     func snapshot(for configuration: PublicProxyIntent, in context: Context) async -> PublicWidgetEntry {
-        entry(PublicWidgetSource.live(), uid: configuration.proxy?.uid, at: Date())
+        entry(PublicWidgetSource.live(), uid: configuration.proxy?.uid, family: context.family, at: Date())
     }
 
     func timeline(for configuration: PublicProxyIntent, in context: Context) async -> Timeline<PublicWidgetEntry> {
         let source = PublicWidgetSource.live()
         let uid = configuration.proxy?.uid
-        let entries = PublicWidgetTimeline.dates(kind, source, uid: uid, from: Date()).map { entry(source, uid: uid, at: $0) }
+        let entries = PublicWidgetTimeline.faces(kind, source, uid: uid, family: context.family, from: Date())
+            .map { PublicWidgetEntry(date: $0.date, face: $0) }
         return Timeline(entries: entries, policy: .atEnd)
     }
 
-    private func entry(_ source: PublicWidgetSource, uid: GameUID?, at date: Date) -> PublicWidgetEntry {
-        PublicWidgetEntry(date: date, face: PublicWidgetBoard.face(source, uid: uid, at: date))
+    private func entry(_ source: PublicWidgetSource, uid: GameUID?, family: WidgetFamily, at date: Date) -> PublicWidgetEntry {
+        PublicWidgetEntry(date: date, face: PublicWidgetBoard.face(source, uid: uid, at: date, kind: kind, family: family))
     }
 }
 

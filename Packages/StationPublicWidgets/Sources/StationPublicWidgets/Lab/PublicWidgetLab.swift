@@ -3,6 +3,7 @@ import StationCore
 import StationDesignKit
 import StationPublicUI
 import SwiftUI
+import WidgetKit
 
 public struct PublicWidgetLab: View {
     nonisolated public enum Page: String, CaseIterable, Sendable {
@@ -122,13 +123,11 @@ private struct LabPage: View {
         }
     }
 
-    private func face(_ snapshot: PublicWidgetSnapshot?, _ at: Date) -> PublicWidgetFace {
-        PublicWidgetBoard.face(PublicWidgetSource(snapshot: snapshot, fallbackRegion: .america), at: at)
-    }
-
     private func tile(_ kind: PublicWidgetKind, _ size: PublicWidgetSize, _ snapshot: PublicWidgetSnapshot?,
                       _ at: Date) -> some View {
-        PublicWidgetFaceView(kind: kind, face: face(snapshot, at), size: size)
+        let source = PublicWidgetSource(snapshot: snapshot, fallbackRegion: .america)
+        let face = PublicWidgetBoard.face(source, at: at, kind: kind, family: size == .large ? .systemLarge : nil)
+        return PublicWidgetFaceView(kind: kind, face: face, size: size)
             .frame(width: size.points.width, height: size.points.height)
             .background { PublicSurface.slab() }
             .clipShape(RoundedRectangle(cornerRadius: PublicRadius.slab, style: .continuous))
@@ -137,7 +136,8 @@ private struct LabPage: View {
 
     private func accessory(_ kind: PublicWidgetKind, _ size: PublicWidgetSize, _ snapshot: PublicWidgetSnapshot?,
                            _ at: Date) -> some View {
-        PublicWidgetFaceView(kind: kind, face: face(snapshot, at), size: size)
+        let source = PublicWidgetSource(snapshot: snapshot, fallbackRegion: .america)
+        return PublicWidgetFaceView(kind: kind, face: PublicWidgetBoard.face(source, at: at), size: size)
             .frame(width: size.points.width, height: size.points.height, alignment: .leading)
             .environment(\.publicFrozenClock, at)
     }

@@ -1,13 +1,15 @@
 import Foundation
 
 /// What the Watch can ask the iPhone to do.
-public enum WatchCommand: String, Codable, Hashable, Sendable {
-    case claimDailyCheckIn
+public enum WatchCommand: Hashable, Sendable {
+    case claimDailyCheckIn(uid: GameUID)
+    case legacyClaimDailyCheckIn
 }
 
 public enum WatchCommandResult: Hashable, Codable, Sendable {
     case claimed(WatchStationSnapshot)
     case alreadyClaimed(WatchStationSnapshot)
+    case accountMismatch
     /// The Watch shows "Open on iPhone".
     case requiresPhone(reason: String)
     case failed(message: String)
@@ -15,7 +17,7 @@ public enum WatchCommandResult: Hashable, Codable, Sendable {
     public var snapshot: WatchStationSnapshot? {
         switch self {
         case .claimed(let snapshot), .alreadyClaimed(let snapshot): snapshot
-        case .requiresPhone, .failed: nil
+        case .accountMismatch, .requiresPhone, .failed: nil
         }
     }
 }
@@ -32,6 +34,7 @@ public enum WatchWire {
     public static let snapshotByteLimit = 5 * 1024
     static let snapshotKey = "ridu.watch.snapshot"
     static let commandKey = "ridu.watch.command"
+    static let uidKey = "ridu.watch.uid"
     static let resultKey = "ridu.watch.result"
 
     private struct Header: Decodable {
@@ -64,11 +67,22 @@ public enum WatchWire {
     }
 
     public static func message(_ command: WatchCommand) -> [String: Any] {
-        [commandKey: command.rawValue]
+        switch command {
+        case .claimDailyCheckIn(let uid):
+            // A phone with the legacy command parser must reject the UID-bound request.
+            [commandKey: "claimDailyCheckInForUID", uidKey: uid.rawValue]
+        case .legacyClaimDailyCheckIn:
+            [commandKey: "claimDailyCheckIn"]
+        }
     }
 
     public static func command(in message: [String: Any]) -> WatchCommand? {
-        (message[commandKey] as? String).flatMap(WatchCommand.init(rawValue:))
+        switch message[commandKey] as? String {
+        case "claimDailyCheckInForUID":
+            (message[uidKey] as? String).flatMap(GameUID.init(rawValue:)).map(WatchCommand.claimDailyCheckIn)
+        case "claimDailyCheckIn": .legacyClaimDailyCheckIn
+        default: nil
+        }
     }
 
     public static func reply(_ result: WatchCommandResult) -> [String: Any] {

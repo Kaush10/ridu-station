@@ -9,6 +9,7 @@ nonisolated struct WatchOffer: Sendable {
 nonisolated enum WatchClaim: Hashable {
     case claimed
     case alreadyClaimed
+    case accountMismatch
     case requiresPhone(String)
     case failed(String)
 
@@ -32,10 +33,11 @@ extension PublicStation {
         return WatchOffer(snapshot: .build(from: inputs), eventsKnown: inputs.events != nil)
     }
 
-    func claimDailyCheckInForWatch() async -> WatchClaim {
+    func claimDailyCheckInForWatch(uid: GameUID) async -> WatchClaim {
         await openArchiveIfNeeded()
         tick()
         guard inputs.account.isLinked else { return .requiresPhone("Sign in on iPhone") }
+        guard inputs.uid == uid else { return .accountMismatch }
         if inputs.checkIn?.signedToday == true { return .alreadyClaimed }
         switch inputs.gate {
         case .paused(let error, _): return WatchClaim(error)
@@ -43,7 +45,9 @@ extension PublicStation {
         case .open, .retryLater: break
         }
         guard checkInAction != .signing else { return .failed("Check-in already running") }
-        switch await performCheckIn() {
+        let outcome = await performCheckIn()
+        guard inputs.uid == uid else { return .accountMismatch }
+        switch outcome {
         case .signed: return .claimed
         case .alreadySigned: return .alreadyClaimed
         case nil:
@@ -77,7 +81,8 @@ extension WatchStationSnapshot {
                 riduWeekly: today?.riduWeekly, lostVoidBounty: today?.lostVoidBounty,
                 notoriousHuntClears: inputs.uid.flatMap { try? inputs.archive.notoriousHunt(of: $0, at: now).clears },
                 weeklyResetsAt: inputs.uid.map { _ in clock.nextWeeklyReset(after: now) }),
-            timers: deadlines(from: inputs))
+            timers: deadlines(from: inputs),
+            uid: inputs.uid)
     }
 
     private static func deadlines(from inputs: PublicInputs) -> [Deadline] {

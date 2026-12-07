@@ -38,9 +38,9 @@ final class WatchStation {
         return WatchStation(store: store, link: WCPhoneLink())
     }
 
-    func claimDailyCheckIn() async {
-        guard state.startClaim(at: Date()) else { return }
-        let result = await link.send(.claimDailyCheckIn)
+    func claimDailyCheckIn(uid: GameUID) async {
+        guard state.startClaim(for: uid, at: Date()) else { return }
+        let result = await link.send(.claimDailyCheckIn(uid: uid))
         perform(state.finishClaim(result))
     }
 

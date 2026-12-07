@@ -15,6 +15,9 @@ public struct PublicWidgetHost: View {
             .task(id: station.widgetSnapshot) {
                 if station.widgetSnapshot != nil { PublicWidgetReloader.reload() }
             }
+            .onChange(of: station.inputs.fallbackRegion) {
+                if station.inputs.uid == nil { PublicWidgetReloader.reload() }
+            }
             .task(id: Moment(snapshot: station.widgetSnapshot, minute: station.inputs.now, isOn: station.inputs.notify.liveActivity,
                              isActive: scenePhase == .active, isReading: station.inputs.isReading)) {
                 guard scenePhase == .active, !station.inputs.isReading, let snapshot = station.widgetSnapshot else { return }

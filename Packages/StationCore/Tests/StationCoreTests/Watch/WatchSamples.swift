@@ -6,6 +6,7 @@ enum WatchSamples {
     typealias Snapshot = WatchStationSnapshot
 
     static let readAt = Date(timeIntervalSince1970: 1_800_000_000)
+    static let uid = GameUID(rawValue: "1000000001")!
 
     static func after(minutes: Double) -> Date { readAt.addingTimeInterval(minutes * 60) }
 
@@ -20,9 +21,9 @@ enum WatchSamples {
 
     static func snapshot(syncedAt: Date = readAt, battery: Snapshot.Battery? = nearlyFull,
                          dailies: Snapshot.Dailies? = dailies(signed: false, canClaim: true),
-                         timers: [Snapshot.Deadline] = []) -> Snapshot {
+                         timers: [Snapshot.Deadline] = [], revision: UInt64? = nil) -> Snapshot {
         .init(syncedAt: syncedAt, proxyName: "Proxy", region: .america, battery: battery, dailies: dailies,
               weeklies: .init(riduWeekly: nil, lostVoidBounty: nil, notoriousHuntClears: 1, weeklyResetsAt: nil),
-              timers: timers)
+              timers: timers, uid: uid, revision: revision)
     }
 }

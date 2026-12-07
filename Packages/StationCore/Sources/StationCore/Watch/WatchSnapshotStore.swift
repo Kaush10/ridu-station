@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Watch's copy of the station, which the Watch app writes and its complications read through the App Group.
+/// The last published snapshot on iPhone or the Watch's offline copy in its App Group.
 public struct WatchSnapshotStore: Hashable, Sendable {
     public static let folderName = "StationWatch"
     public static let fileName = "snapshot.json"

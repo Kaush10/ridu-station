@@ -29,19 +29,89 @@ final class FakeWatchTransport: WatchSessionTransport {
 
     /// The same two wire calls `WCSessionTransport` makes around the handler.
     func deliver(_ command: WatchCommand) async throws -> WatchCommandResult {
-        let received = try #require(WatchWire.command(in: WatchWire.message(command)))
+        try await deliver(WatchWire.message(command))
+    }
+
+    func deliver(_ message: [String: Any]) async throws -> WatchCommandResult {
+        let received = try #require(WatchWire.command(in: message))
         let handler = try #require(handler)
         return try WatchWire.result(in: WatchWire.reply(await handler.watchSessionReceived(received)))
     }
 }
 
 struct WatchCompanionBridgeTests {
+    @Test func aClaimFromAnotherUIDDoesNotSignTheActiveProxy() async throws {
+        let signs = Mutex(0)
+        let (station, watch) = try watchStation(.todayCheckIn) { request in
+            if request.url?.path().hasSuffix("/zzz/os/sign") == true { signs.withLock { $0 += 1 } }
+            return nil
+        }
+        await station.start()
+        watch.report()
+        let uid = try #require(GameUID(rawValue: "1000000099"))
+
+        #expect(try await watch.deliver(.claimDailyCheckIn(uid: uid)) == .accountMismatch)
+        #expect(try await watch.deliver(["ridu.watch.command": "claimDailyCheckIn"])
+            == .requiresPhone(reason: "Update Ridu Station on Watch"))
+        #expect(signs.withLock { $0 } == 0)
+        #expect(station.inputs.checkIn?.signedToday == false)
+    }
+
+    @Test func aSameTimestampChangeReachesTheWatchAndAnOldClaimReplyCannotUndoIt() async throws {
+        let (station, watch) = try watchStation(.todayCheckIn)
+        await station.start()
+        watch.report()
+        try await until { !watch.snapshots.isEmpty }
+        let initial = try #require(watch.snapshots.last)
+        var state = WatchStationState(snapshot: initial)
+        let started = state.startClaim(for: PublicFixture.role.uid, at: station.now())
+        try #require(started)
+        let reply = try await watch.deliver(.claimDailyCheckIn(uid: PublicFixture.role.uid))
+        let signed = try #require(reply.snapshot)
+        #expect(signed == watch.snapshots.last)
+
+        await station.setNotoriousHuntClears(2)
+        try await until { watch.snapshots.last?.weeklies.notoriousHuntClears == 2 }
+        let latest = try #require(watch.snapshots.last)
+        let revisions = try [initial, signed, latest].map { try #require($0.revision) }
+        #expect(revisions == [revisions[0], revisions[0] + 1, revisions[0] + 2])
+        #expect(latest.syncedAt == initial.syncedAt)
+        #expect(state.receive(latest) == [.persist(latest)])
+        #expect(state.finishClaim(reply) == [.haptic(success: true)])
+        #expect(state.snapshot?.weeklies.notoriousHuntClears == 2)
+    }
+
+    @Test func aClaimReplyKeepsItsRevisionAcrossRelaunchEvenWhenTheContextSendFailed() async throws {
+        let (station, watch) = try watchStation(.todayCheckIn)
+        await station.start()
+        watch.report()
+        let initial = try #require(watch.snapshots.last)
+        watch.failure = URLError(.timedOut)
+
+        let reply = try await watch.deliver(.claimDailyCheckIn(uid: PublicFixture.role.uid))
+        let signed = try #require(reply.snapshot)
+        let revision = try #require(signed.revision)
+        #expect(revision > (try #require(initial.revision)))
+        #expect(watch.snapshots.last == initial)
+
+        let restarted = PublicStation(services: station.services)
+        watch.failure = nil
+        watch.report()
+        #expect(watch.snapshots.last == signed)
+
+        await restarted.start()
+        await restarted.setNotoriousHuntClears(2)
+        try await until { watch.snapshots.last?.weeklies.notoriousHuntClears == 2 }
+        #expect(try #require(watch.snapshots.last?.revision) > revision)
+    }
+
     @Test func theSnapshotCarriesTheStationsTodayWeekAndDeadlines() async throws {
         let station = try await openScene(.todayCheckIn)
 
         let snapshot = WatchStationSnapshot.build(from: station.inputs)
 
         #expect(snapshot.proxyName == "Proxy")
+        #expect(snapshot.uid == PublicFixture.role.uid)
         #expect(snapshot.region == .america)
         #expect(snapshot.battery == .init(current: 182, max: 240, fullAt: america(12, 4, 15, 29),
                                           observedAt: america(12, 4, 9, 41)))
@@ -66,6 +136,7 @@ struct WatchCompanionBridgeTests {
         let snapshot = WatchStationSnapshot.build(from: station.inputs)
 
         #expect(snapshot.proxyName == nil)
+        #expect(snapshot.uid == nil)
         #expect(snapshot.battery == nil)
         #expect(snapshot.dailies == nil)
         #expect(snapshot.weeklies.notoriousHuntClears == nil)
@@ -108,12 +179,14 @@ struct WatchCompanionBridgeTests {
         try await until { !watch.sent.isEmpty }
         try await Task.sleep(for: .milliseconds(50))
         let count = watch.sent.count
+        let revision = try #require(watch.snapshots.last?.revision)
         station.inputs.now = station.inputs.now.addingTimeInterval(60)
 
         station.watchBridge.syncNow()
 
         #expect(watch.sent.count == count + 1)
         #expect(watch.snapshots.last?.syncedAt == station.inputs.now)
+        #expect(watch.snapshots.last?.revision == revision)
     }
 
     @Test func aWatchClaimSignsInOnceAndSendsTheSignedDayBack() async throws {
@@ -121,7 +194,7 @@ struct WatchCompanionBridgeTests {
         await station.start()
         watch.report()
 
-        let first = try await watch.deliver(.claimDailyCheckIn)
+        let first = try await watch.deliver(.claimDailyCheckIn(uid: PublicFixture.role.uid))
 
         guard case .claimed(let snapshot) = first else {
             Issue.record("Expected claimed, got \(first)")
@@ -132,7 +205,7 @@ struct WatchCompanionBridgeTests {
         #expect(station.inputs.checkIn?.signedToday == true)
         #expect(watch.snapshots.last?.dailies?.checkInSignedToday == true)
 
-        let second = try await watch.deliver(.claimDailyCheckIn)
+        let second = try await watch.deliver(.claimDailyCheckIn(uid: PublicFixture.role.uid))
         guard case .alreadyClaimed(let again) = second else {
             Issue.record("Expected alreadyClaimed, got \(second)")
             return
@@ -144,7 +217,7 @@ struct WatchCompanionBridgeTests {
         let (station, watch) = try watchStation(.todayCheckIn)
         watch.report()
 
-        let result = try await watch.deliver(.claimDailyCheckIn)
+        let result = try await watch.deliver(.claimDailyCheckIn(uid: PublicFixture.role.uid))
 
         #expect(result.snapshot?.dailies?.checkInSignedToday == true)
         #expect(station.inputs.checkIn?.signedToday == true)
@@ -156,7 +229,7 @@ struct WatchCompanionBridgeTests {
         }
         await station.start()
 
-        let result = try await watch.deliver(.claimDailyCheckIn)
+        let result = try await watch.deliver(.claimDailyCheckIn(uid: PublicFixture.role.uid))
 
         guard case .alreadyClaimed(let snapshot) = result else {
             Issue.record("Expected alreadyClaimed, got \(result)")
@@ -177,7 +250,7 @@ struct WatchCompanionBridgeTests {
         }
         await station.start()
 
-        let result = try await watch.deliver(.claimDailyCheckIn)
+        let result = try await watch.deliver(.claimDailyCheckIn(uid: PublicFixture.role.uid))
 
         guard case .claimed(let snapshot) = result else {
             Issue.record("Expected claimed, got \(result)")
@@ -196,8 +269,8 @@ struct WatchCompanionBridgeTests {
         }
         await station.start()
 
-        #expect(try await watch.deliver(.claimDailyCheckIn) == .requiresPhone(reason: reason))
-        #expect(try await watch.deliver(.claimDailyCheckIn) == .requiresPhone(reason: reason))
+        #expect(try await watch.deliver(.claimDailyCheckIn(uid: PublicFixture.role.uid)) == .requiresPhone(reason: reason))
+        #expect(try await watch.deliver(.claimDailyCheckIn(uid: PublicFixture.role.uid)) == .requiresPhone(reason: reason))
     }
 
     @Test func anOfflineClaimAndASignedOutOneBothAskForThePhone() async throws {
@@ -205,10 +278,10 @@ struct WatchCompanionBridgeTests {
             request.url?.path().hasSuffix("/zzz/os/sign") == true ? .failure(.notConnectedToInternet) : nil
         }
         await station.start()
-        #expect(try await watch.deliver(.claimDailyCheckIn) == .requiresPhone(reason: "HoYoLAB isn't reachable"))
+        #expect(try await watch.deliver(.claimDailyCheckIn(uid: PublicFixture.role.uid)) == .requiresPhone(reason: "HoYoLAB isn't reachable"))
 
         station.signOut()
-        #expect(try await watch.deliver(.claimDailyCheckIn) == .requiresPhone(reason: "Sign in on iPhone"))
+        #expect(try await watch.deliver(.claimDailyCheckIn(uid: PublicFixture.role.uid)) == .requiresPhone(reason: "Sign in on iPhone"))
     }
 
     @Test func aLaunchBeforeTheEventsFeedKeepsTheEventRowsAlreadyOnTheWatch() async throws {

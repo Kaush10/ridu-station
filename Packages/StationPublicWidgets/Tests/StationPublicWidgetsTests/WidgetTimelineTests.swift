@@ -2,9 +2,67 @@ import Foundation
 import StationCore
 import StationPublicUI
 import Testing
+import WidgetKit
 @testable import StationPublicWidgets
 
 struct WidgetTimelineTests {
+    @Test func guestTimelineUsesTheSettingsRegionThroughTheLiveSource() throws {
+        let suite = "ridu.widget-region.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let region: ServerRegion = NSTimeZone.default.secondsFromGMT() > 0 ? .america : .asia
+        defaults.set(region.rawValue, forKey: "StationPublic.fallbackRegion")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "\(suite).bundle")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let info = [StationPublicStore.appGroupInfoKey: suite, "CFBundleIdentifier": suite]
+        let plist = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+        try plist.write(to: folder.appending(path: "Info.plist"))
+        let bundle = try #require(Bundle(url: folder))
+        let now = america(12, 4, 9, 41)
+
+        let source = PublicWidgetSource.live(bundle: bundle)
+        let reset = region.clock.nextDailyReset(after: now)
+
+        #expect(source.snapshot == nil)
+        #expect(PublicWidgetBoard.face(source, at: now).dailies.resetsAt == reset)
+        #expect(PublicWidgetTimeline.dates(.battery, source, from: now) == [now, reset])
+
+        defaults.set(ServerRegion.europe.rawValue, forKey: "StationPublic.fallbackRegion")
+        let reloaded = PublicWidgetSource.live(bundle: bundle)
+        let europeanReset = ServerRegion.europe.clock.nextDailyReset(after: now)
+        #expect(PublicWidgetTimeline.dates(.battery, reloaded, from: now) == [now, europeanReset])
+    }
+
+    @Test(arguments: [WidgetFamily.systemSmall, .systemMedium])
+    func compactBatteryChargeEntriesDoNotBuildPlayHistory(family: WidgetFamily) async throws {
+        let source = source(try await fixtureSnapshot(.today))
+        let now = america(12, 4, 9, 41)
+        let faces = PublicWidgetTimeline.faces(.battery, source, family: family, from: now)
+
+        #expect(faces.prefix(3).map(\.battery.current) == [182, 183, 184])
+        #expect(faces.compactMap(\.activity).isEmpty)
+    }
+
+    @Test func largeBatteryEntriesShareOnePlayGridUntilTheGameDayChanges() async throws {
+        let source = source(try await fixtureSnapshot(.today))
+        let now = america(12, 4, 9, 41)
+        let reset = america(12, 5, 4, 0)
+        let faces = PublicWidgetTimeline.faces(.battery, source, family: .systemLarge, from: now)
+        let first = try #require(faces.first?.activity)
+        let afterReset = try #require(faces.first { $0.date == reset }?.activity)
+
+        #expect(first.columns.count == 26)
+        #expect(afterReset.days == first.days + 1)
+        first.columns.withUnsafeBufferPointer { initial in
+            for face in faces.prefix(while: { $0.date < reset }) {
+                let grid = face.activity?.columns
+                #expect(grid?.withUnsafeBufferPointer { $0.baseAddress == initial.baseAddress } == true)
+            }
+        }
+        #expect(PublicWidgetTimeline.faces(.dailyWeekly, source, family: .systemLarge, from: now)
+            .compactMap(\.activity).isEmpty)
+    }
+
     @Test func theBatteryTimelineStepsEveryChargeAndFlipsToCappedAtTheFullTime() async throws {
         let source = source(try await fixtureSnapshot(.today))
         let now = america(12, 4, 9, 41)

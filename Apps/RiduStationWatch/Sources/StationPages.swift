@@ -15,7 +15,7 @@ struct StationPages: View {
             if let snapshot = station.state.snapshot {
                 TabView(selection: $page) {
                     TodayPage(station: station, snapshot: snapshot).tag(WatchPage.today)
-                    WeekliesPage(weeklies: snapshot.weeklies).tag(WatchPage.weeklies)
+                    WeekliesPage(snapshot: snapshot).tag(WatchPage.weeklies)
                     TimersPage(snapshot: snapshot).tag(WatchPage.timers)
                 }
                 .tabViewStyle(.verticalPage)
