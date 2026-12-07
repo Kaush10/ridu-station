@@ -21,6 +21,12 @@ nonisolated public struct CodexQuery: Hashable, Sendable {
 }
 
 public struct CodexBoard: Hashable, Sendable {
+    /// One weakness (negative) or resistance (positive) percentage from the boss's first phase.
+    public struct ResChip: Hashable, Sendable {
+        public let attribute: Attribute
+        public let percent: Int
+    }
+
     public struct BossRow: Hashable, Identifiable, Sendable {
         public let id: String
         public let name: String
@@ -30,6 +36,7 @@ public struct CodexBoard: Hashable, Sendable {
         public let tier: String?
         public let weaknesses: [Attribute]
         public let resistances: [Attribute]
+        public let resChips: [ResChip]
         public let suggestedSpecialty: Specialty?
         public let stunDuration: TimeInterval?
         public let stunMultiplier: Double?
@@ -208,29 +215,29 @@ public struct CodexBoard: Hashable, Sendable {
         switch category {
         case .bosses:
             let shown = filteredBosses(query).count
-            return query.isFiltered || !query.text.isEmpty
-                ? "\(shown) OF \(bosses.count) BOSSES"
-                : "CODEX · \(bosses.count) BOSSES"
+            if query.isFiltered || !query.text.isEmpty { return "\(shown) OF \(bosses.count) BOSSES" }
+            let inCycle = bosses.count(where: \.isInCurrentCycle)
+            return inCycle > 0 ? "\(bosses.count) BOSSES · \(inCycle) THIS CYCLE" : "\(bosses.count) BOSSES"
         case .wEngines:
             let shown = filteredWEngines(query).count
             return query.isFiltered || !query.text.isEmpty
                 ? "\(shown) OF \(wEngines.count) W-ENGINES"
-                : "CODEX · \(wEngines.count) W-ENGINES"
+                : "\(wEngines.count) W-ENGINES"
         case .driveDiscs:
             let shown = filteredDriveDiscs(query).count
             return !query.text.isEmpty
-                ? "\(shown) OF \(driveDiscs.count) DISCS"
-                : "CODEX · \(driveDiscs.count) DISC SETS"
+                ? "\(shown) OF \(driveDiscs.count) DISC SETS"
+                : "\(driveDiscs.count) DISC SETS"
         case .bangboos:
             let shown = filteredBangboos(query).count
             return query.isFiltered || !query.text.isEmpty
                 ? "\(shown) OF \(bangboos.count) BANGBOOS"
-                : "CODEX · \(bangboos.count) BANGBOOS"
+                : "\(bangboos.count) BANGBOOS"
         case .agents:
             let shown = filteredAgents(query).count
             return !query.text.isEmpty
                 ? "\(shown) OF \(agents.count) AGENTS"
-                : "CODEX · \(agents.count) AGENTS"
+                : "\(agents.count) AGENTS"
         }
     }
 
@@ -315,6 +322,9 @@ public struct CodexBoard: Hashable, Sendable {
             let weaknesses = firstNonEmpty(stage?.weaknesses, intel?.weaknesses, recentStage?.weaknesses, catalogBoss?.weaknesses)
             let resistances = firstNonEmpty(stage?.resistances, intel?.resistances, recentStage?.resistances, [])
             let phase = intel?.phases.first
+            let percents = phase?.elementalResistances ?? [:]
+            let resChips = weaknesses.map { ResChip(attribute: $0, percent: Int((percents[$0] ?? -20).rounded())) }
+                + resistances.map { ResChip(attribute: $0, percent: Int((percents[$0] ?? 20).rounded())) }
             let hasZeroResData = intel != nil || stage != nil || recentStage != nil || catalogBoss != nil
             let artURL: URL? = if input.remoteArt {
                 input.catalog.bossPortrait(named: name, intel: intel, recordedArt: runArtByKey[key])
@@ -330,6 +340,7 @@ public struct CodexBoard: Hashable, Sendable {
                 tier: intel?.tier,
                 weaknesses: weaknesses,
                 resistances: resistances,
+                resChips: resChips,
                 suggestedSpecialty: stage?.suggestedSpecialty ?? recentStage?.suggestedSpecialty,
                 stunDuration: phase?.stunDuration,
                 stunMultiplier: phase?.stunMultiplier,
