@@ -43,7 +43,7 @@ struct TodayBody: View {
                 EmptyView()
             }
             if hasBroadcast || accountCards.pass != nil || accountCards.checkIn != nil {
-                LazyVStack(spacing: 0) {
+                VStack(spacing: 0) {
                     TodayBroadcastDeck(channels: channels, battery: broadcastBattery, pass: accountCards.pass,
                                        mode: $deckMode, wellPage: wellDebugPage) {
                         navigation.setDetent(.medium, of: .today)
