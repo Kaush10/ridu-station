@@ -33,10 +33,21 @@ jobs:
           lookup = f'        return URL(filePath: "{fixtures}", directoryHint: .isDirectory)'
           source.write_text(text[:start] + lookup + text[end:])
           PY
+      - name: Start an iOS 26.2 test simulator
+        id: simulator
+        run: |
+          xcrun simctl list runtimes
+          device=$(xcrun simctl create 'StationPublicUI CI' \
+            com.apple.CoreSimulator.SimDeviceType.iPhone-17 \
+            com.apple.CoreSimulator.SimRuntime.iOS-26-2)
+          xcrun simctl bootstatus "$device" -b
+          echo "device=$device" >> "$GITHUB_OUTPUT"
       - name: Test StationPublicUI on iOS
         working-directory: Packages/StationPublicUI
+        env:
+          SIMULATOR_ID: ${{ steps.simulator.outputs.device }}
         run: |
           xcodebuild test -scheme StationPublicUI-Package \
-            -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.2' \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
             -derivedDataPath /tmp/dd-gar28 \
             -parallel-testing-enabled NO
