@@ -83,6 +83,7 @@ private struct TodayBattery: View {
                 if instrument != nil {
                     Text("of \(BatteryChamberReading.capacity)")
                         .publicText(Self.line)
+                        .fixedSize()
                         .todayLine(16, Self.line)
                         .padding(.bottom, 6)
                 }
