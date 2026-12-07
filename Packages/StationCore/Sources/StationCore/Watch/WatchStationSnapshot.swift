@@ -47,6 +47,25 @@ public struct WatchStationSnapshot: Hashable, Codable, Sendable {
                 .estimated(at: date).current
         }
 
+        public enum Level: Hashable, Sendable {
+            case charging
+            /// Full within the hour.
+            case nearCap
+            case full
+            /// Points past cap. The battery doesn't charge again until they're spent.
+            case overflow(Int)
+        }
+
+        public static let nearCapWindow: TimeInterval = 3600
+
+        public func level(at date: Date) -> Level {
+            let value = projectedBattery(at: date)
+            if value > max { return .overflow(value - max) }
+            if value == max { return .full }
+            guard let fullAt, fullAt.timeIntervalSince(date) <= Self.nearCapWindow else { return .charging }
+            return .nearCap
+        }
+
         /// Fill of each 60-point bay, 0...1, lowest bay first.
         public func bayFillFractions(at date: Date) -> [Double] {
             let value = projectedBattery(at: date)
@@ -96,6 +115,33 @@ public struct WatchStationSnapshot: Hashable, Codable, Sendable {
         }
 
         public func isCurrent(at date: Date) -> Bool { date < resetsAt }
+
+        public enum Ritual: CaseIterable, Hashable, Sendable {
+            case engagement, scratchCard, videoStore, checkIn
+        }
+
+        public enum RitualState: Hashable, Sendable {
+            case done
+            case open
+            /// Waiting on the player now: the Video Store's revenue is ready to collect.
+            case ready
+            case unknown
+        }
+
+        public func state(of ritual: Ritual) -> RitualState {
+            switch ritual {
+            case .engagement: engagementCurrent >= engagementMax ? .done : .open
+            case .scratchCard: scratchCard == .scratched ? .done : .open
+            case .videoStore:
+                switch videoStore {
+                case .running: .done
+                case .revenueReady: .ready
+                case .closed: .open
+                case nil: .unknown
+                }
+            case .checkIn: checkInSignedToday.map { $0 ? .done : .open } ?? .unknown
+            }
+        }
     }
 
     public struct Weeklies: Hashable, Codable, Sendable {

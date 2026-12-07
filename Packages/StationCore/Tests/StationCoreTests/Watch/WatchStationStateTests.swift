@@ -1,0 +1,114 @@
+import Foundation
+import StationCore
+import Testing
+
+struct WatchStationStateTests {
+    typealias State = WatchStationState
+    private let now = WatchSamples.after(minutes: 1)
+
+    @Test func theFirstSnapshotIsShownSavedAndReloaded() {
+        var state = State(snapshot: nil)
+        let sent = WatchSamples.snapshot()
+
+        let effects = state.receive(sent)
+
+        #expect(effects == [.persist(sent)])
+        #expect(state.snapshot == sent)
+    }
+
+    @Test func anOlderOrRepeatedSnapshotChangesNothing() {
+        let current = WatchSamples.snapshot(syncedAt: WatchSamples.after(minutes: 10))
+        var state = State(snapshot: current)
+
+        let older = state.receive(WatchSamples.snapshot(syncedAt: WatchSamples.after(minutes: 3)))
+        let repeated = state.receive(current)
+
+        #expect(older == [])
+        #expect(repeated == [])
+        #expect(state.snapshot == current)
+    }
+
+    @Test func theCheckInIsOfferedOnlyWhileTodayIsUnsigned() {
+        let unsigned = State(snapshot: WatchSamples.snapshot(dailies: WatchSamples.dailies(signed: false, canClaim: true)))
+        let unknown = State(snapshot: WatchSamples.snapshot(dailies: WatchSamples.dailies(signed: nil, canClaim: true)))
+        let signed = State(snapshot: WatchSamples.snapshot(dailies: WatchSamples.dailies(signed: true, canClaim: true)))
+        let closed = State(snapshot: WatchSamples.snapshot(dailies: WatchSamples.dailies(signed: false, canClaim: false)))
+
+        #expect(unsigned.offersClaim(at: now))
+        #expect(unknown.offersClaim(at: now))
+        #expect(!signed.offersClaim(at: now))
+        #expect(!closed.offersClaim(at: now))
+        #expect(!unsigned.offersClaim(at: WatchSamples.after(minutes: 600)), "yesterday's dailies after the reset")
+        #expect(!State(snapshot: WatchSamples.snapshot(dailies: nil)).offersClaim(at: now))
+        #expect(!State(snapshot: nil).offersClaim(at: now))
+    }
+
+    @Test func onlyOneClaimIsInFlight() {
+        var state = State(snapshot: WatchSamples.snapshot())
+
+        let first = state.startClaim(at: now)
+        let second = state.startClaim(at: now)
+
+        #expect(first)
+        #expect(!second)
+        #expect(state.claim == .sending)
+    }
+
+    @Test(arguments: [true, false])
+    func aClaimTheIPhoneConfirmsSavesItsSnapshotAndTapsSuccess(alreadySigned: Bool) {
+        var state = State(snapshot: WatchSamples.snapshot())
+        let signed = WatchSamples.snapshot(syncedAt: WatchSamples.after(minutes: 2),
+                                           dailies: WatchSamples.dailies(signed: true, canClaim: false))
+        _ = state.startClaim(at: now)
+
+        let effects = state.finishClaim(alreadySigned ? .alreadyClaimed(signed) : .claimed(signed))
+
+        #expect(effects == [.persist(signed), .haptic(success: true)])
+        #expect(state.claim == .claimed)
+        #expect(state.snapshot == signed)
+        #expect(!state.offersClaim(at: now))
+    }
+
+    @Test(arguments: [
+        (WatchCommandResult?.none, "Open on iPhone"),
+        (.requiresPhone(reason: "Sign in again on iPhone"), "Sign in again on iPhone"),
+        (.failed(message: "Check-in didn't finish"), "Check-in didn't finish"),
+    ])
+    func aRefusedClaimKeepsTheSnapshotAndSaysWhy(result: WatchCommandResult?, message: String) {
+        let before = WatchSamples.snapshot()
+        var state = State(snapshot: before)
+        _ = state.startClaim(at: now)
+
+        let effects = state.finishClaim(result)
+
+        #expect(effects == [.haptic(success: false)])
+        #expect(state.claim == .failed(message))
+        #expect(state.snapshot == before)
+        let retried = state.startClaim(at: now)
+        #expect(retried, "the player can try again")
+    }
+
+    @Test func aLateReplyAfterTheClaimSettledIsIgnored() {
+        var state = State(snapshot: WatchSamples.snapshot())
+        _ = state.startClaim(at: now)
+        _ = state.finishClaim(nil)
+
+        let late = state.finishClaim(.claimed(WatchSamples.snapshot(syncedAt: now)))
+
+        #expect(late == [])
+        #expect(state.claim == .failed("Open on iPhone"))
+    }
+
+    @Test func aNewerSyncClearsTheLastOutcomeButNotAClaimInFlight() {
+        var state = State(snapshot: WatchSamples.snapshot())
+        _ = state.startClaim(at: now)
+        _ = state.finishClaim(nil)
+
+        _ = state.receive(WatchSamples.snapshot(syncedAt: WatchSamples.after(minutes: 2)))
+        #expect(state.claim == .ready)
+
+        _ = state.startClaim(at: now)
+        _ = state.receive(WatchSamples.snapshot(syncedAt: WatchSamples.after(minutes: 3)))
+        #expect(state.claim == .sending)
+    }
+}

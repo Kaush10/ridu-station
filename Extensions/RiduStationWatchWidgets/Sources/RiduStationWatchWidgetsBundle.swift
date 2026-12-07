@@ -1,3 +1,4 @@
+import StationCore
 import SwiftUI
 import WidgetKit
 
@@ -5,34 +6,91 @@ import WidgetKit
 struct RiduStationWatchWidgetsBundle: WidgetBundle {
     var body: some Widget {
         WatchBatteryComplication()
+        WatchSmartStackWidget()
     }
 }
 
 struct WatchBatteryComplication: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "StationPublic.WatchBattery", provider: WatchBatteryProvider()) { _ in
-            Image(systemName: "battery.75percent")
-                .containerBackground(.fill.tertiary, for: .widget)
+        StaticConfiguration(kind: "StationPublic.WatchBattery", provider: WatchFaceProvider(plan: WatchTimeline.battery)) {
+            WatchBatteryFace(entry: $0)
         }
         .configurationDisplayName("Battery")
-        .supportedFamilies([.accessoryCircular])
+        .description("Battery Charge, how full each bay is, and when it caps.")
+        .supportedFamilies([.accessoryCircular, .accessoryCorner, .accessoryRectangular, .accessoryInline])
     }
 }
 
-nonisolated struct WatchBatteryEntry: TimelineEntry {
+struct WatchSmartStackWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "StationPublic.WatchSmartStack",
+                            provider: WatchFaceProvider(plan: WatchTimeline.smartStack)) { entry in
+            SmartStackFace(snapshot: entry.snapshot, date: entry.date)
+                .containerBackground(WatchColor.ground, for: .widget)
+        }
+        .configurationDisplayName("Station")
+        .description("Battery, today's dailies and the next deadline.")
+        .supportedFamilies([.accessoryRectangular])
+    }
+}
+
+struct WatchBatteryFace: View {
+    let entry: WatchFaceEntry
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        Group {
+            switch family {
+            case .accessoryCorner: BatteryCornerFace(snapshot: entry.snapshot, date: entry.date)
+            case .accessoryRectangular: BatteryRectangularFace(snapshot: entry.snapshot, date: entry.date)
+            case .accessoryInline: BatteryInlineFace(snapshot: entry.snapshot, date: entry.date)
+            default: BatteryCircularFace(snapshot: entry.snapshot, date: entry.date)
+            }
+        }
+        .containerBackground(WatchColor.ground, for: .widget)
+    }
+}
+
+nonisolated struct WatchFaceEntry: TimelineEntry {
     let date: Date
+    let snapshot: WatchStationSnapshot?
 }
 
-nonisolated struct WatchBatteryProvider: TimelineProvider {
-    func placeholder(in context: Context) -> WatchBatteryEntry {
-        WatchBatteryEntry(date: Date())
+/// Reads the snapshot the Watch app saved and draws it ahead along a `WatchTimeline` plan.
+nonisolated struct WatchFaceProvider: TimelineProvider {
+    let plan: @Sendable (WatchStationSnapshot?, Date) -> WatchTimeline.Plan
+
+    private var saved: WatchStationSnapshot? {
+        WatchSnapshotStore(appGroupIdentifier: StationPublicStore.appGroupIdentifier(in: .main))?.load()
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (WatchBatteryEntry) -> Void) {
-        completion(WatchBatteryEntry(date: Date()))
+    func placeholder(in context: Context) -> WatchFaceEntry {
+        WatchFaceEntry(date: Date(), snapshot: nil)
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<WatchBatteryEntry>) -> Void) {
-        completion(Timeline(entries: [WatchBatteryEntry(date: Date())], policy: .never))
+    /// The face gallery shows a typical reading rather than an empty one.
+    func getSnapshot(in context: Context, completion: @escaping (WatchFaceEntry) -> Void) {
+        let now = Date()
+        completion(WatchFaceEntry(date: now, snapshot: saved ?? (context.isPreview ? .gallerySample(at: now) : nil)))
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<WatchFaceEntry>) -> Void) {
+        let snapshot = saved
+        let plan = plan(snapshot, Date())
+        completion(Timeline(entries: plan.dates.map { WatchFaceEntry(date: $0, snapshot: snapshot) },
+                            policy: plan.reloadAt.map(TimelineReloadPolicy.after) ?? .never))
+    }
+}
+
+extension WatchStationSnapshot {
+    nonisolated static func gallerySample(at now: Date) -> WatchStationSnapshot {
+        let charge = TimeInterval(BatteryReading.secondsPerCharge)
+        return WatchStationSnapshot(
+            syncedAt: now, proxyName: nil, region: .america,
+            battery: Battery(current: 184, max: 240, fullAt: now.addingTimeInterval(56 * charge), observedAt: now),
+            dailies: nil,
+            weeklies: Weeklies(riduWeekly: nil, lostVoidBounty: nil, notoriousHuntClears: nil, weeklyResetsAt: nil),
+            timers: [Deadline(kind: .shiyuDefense(.notAttempted), title: "Shiyu Defense",
+                              closesAt: now.addingTimeInterval(28 * 3600))])
     }
 }

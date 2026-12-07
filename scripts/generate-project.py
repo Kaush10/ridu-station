@@ -18,6 +18,8 @@ WATCH = f"{NAME}Watch"
 WATCH_WIDGET = f"{NAME}WatchWidgets"
 WATCH_APP = f"Apps/{WATCH}"
 WATCH_EXTENSION = f"Extensions/{WATCH_WIDGET}"
+# Design tokens and complication faces that the Watch app and its widget extension both compile.
+WATCH_SHARED = f"{WATCH_APP}/Shared"
 BUNDLE = "com.kaush.ridustation"
 WATCH_BUNDLE = f"{BUNDLE}.watchkitapp"
 GROUP = f"group.{BUNDLE}"
@@ -80,10 +82,14 @@ class Project:
                             proxyType=1, remoteGlobalIDString=ident(name), remoteInfo=name)
         return self.object(owner + "-dependency", "PBXTargetDependency", target=ident(name), targetProxy=proxy)
 
-    def target(self, name, source, product, product_kind, target_kind, settings, *, packages=(),
-               resources=(), extra_phases=(), dependencies=(), release=None):
-        group = self.object(source, "PBXFileSystemSynchronizedRootGroup", path=source, sourceTree='"<group>"')
+    def folder(self, path):
+        group = self.object(path, "PBXFileSystemSynchronizedRootGroup", path=path, sourceTree='"<group>"')
         self.groups.append(group)
+        return group
+
+    def target(self, name, source, product, product_kind, target_kind, settings, *, packages=(),
+               resources=(), extra_phases=(), dependencies=(), release=None, shared=()):
+        group = self.folder(source)
         reference = self.object(product, "PBXFileReference", explicitFileType=product_kind, path=product,
                                 sourceTree="BUILT_PRODUCTS_DIR")
         self.products.append(reference)
@@ -103,7 +109,7 @@ class Project:
         return self.object(name, "PBXNativeTarget",
                            buildConfigurationList=self.configs(name, settings, Release=release or {}),
                            buildPhases=array(phases), buildRules="()", dependencies=array(dependencies),
-                           fileSystemSynchronizedGroups=array([group]), name=name,
+                           fileSystemSynchronizedGroups=array([group, *shared]), name=name,
                            packageProductDependencies=array(products), productName=name, productReference=reference,
                            productType=f'"com.apple.product-type.{target_kind}"')
 
@@ -128,6 +134,7 @@ class Project:
             **signing, "SDKROOT": "watchos", "SUPPORTED_PLATFORMS": '"watchos watchsimulator"',
             "TARGETED_DEVICE_FAMILY": "4", "WATCHOS_DEPLOYMENT_TARGET": "27.0", "SKIP_INSTALL": "YES",
         }
+        watch_shared = self.folder(WATCH_SHARED)
         watch_widget_privacy = self.file(f"{WATCH_EXTENSION}/PrivacyInfo.xcprivacy", "text.xml")
         watch_widget = self.target(
             WATCH_WIDGET, f"{WATCH_EXTENSION}/Sources", f"{WATCH_WIDGET}.appex", '"wrapper.app-extension"',
@@ -136,7 +143,7 @@ class Project:
                 "INFOPLIST_FILE": f"{WATCH_EXTENSION}/Info.plist", "APPLICATION_EXTENSION_API_ONLY": "YES",
                 "CODE_SIGN_ENTITLEMENTS": f"{WATCH_EXTENSION}/{WATCH_WIDGET}.entitlements",
                 "LD_RUNPATH_SEARCH_PATHS": '"$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"',
-            }, packages=("StationCore",), resources=(watch_widget_privacy,))
+            }, packages=("StationCore",), resources=(watch_widget_privacy,), shared=(watch_shared,))
         # The iPhone catalog's AppIcon also lists the watchOS size.
         watch_assets = self.object("watch-assets-build", "PBXBuildFile", fileRef=ident(f"{APP}/Assets.xcassets"))
         watch_privacy = self.file(f"{WATCH_APP}/PrivacyInfo.xcprivacy", "text.xml")
@@ -148,7 +155,7 @@ class Project:
                 "LD_RUNPATH_SEARCH_PATHS": '"$(inherited) @executable_path/Frameworks"',
             }, packages=("StationCore",), resources=(watch_assets, watch_privacy),
             extra_phases=(self.embed("embed-watch-extensions", f"{WATCH_WIDGET}.appex", "Embed App Extensions", 13),),
-            dependencies=(self.dependency("watch-extension", WATCH_WIDGET),))
+            dependencies=(self.dependency("watch-extension", WATCH_WIDGET),), shared=(watch_shared,))
         watch_phase = self.embed("embed-watch", f"{WATCH}.app", "Embed Watch Content", 16,
                                  '"$(CONTENTS_FOLDER_PATH)/Watch"')
         assets = self.file(f"{APP}/Assets.xcassets", "folder.assetcatalog")

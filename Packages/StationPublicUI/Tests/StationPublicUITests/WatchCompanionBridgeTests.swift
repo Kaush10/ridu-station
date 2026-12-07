@@ -98,6 +98,24 @@ struct WatchCompanionBridgeTests {
         #expect(watch.snapshots.last?.weeklies.notoriousHuntClears == 2)
     }
 
+    @Test func syncNowResendsUnchangedContentButOnlyToAnInstalledWatch() async throws {
+        let (station, watch) = try watchStation(.todayCheckIn)
+        await station.start()
+        station.watchBridge.syncNow()
+        #expect(watch.sent.isEmpty)
+
+        watch.report()
+        try await until { !watch.sent.isEmpty }
+        try await Task.sleep(for: .milliseconds(50))
+        let count = watch.sent.count
+        station.inputs.now = station.inputs.now.addingTimeInterval(60)
+
+        station.watchBridge.syncNow()
+
+        #expect(watch.sent.count == count + 1)
+        #expect(watch.snapshots.last?.syncedAt == station.inputs.now)
+    }
+
     @Test func aWatchClaimSignsInOnceAndSendsTheSignedDayBack() async throws {
         let (station, watch) = try watchStation(.todayCheckIn)
         await station.start()

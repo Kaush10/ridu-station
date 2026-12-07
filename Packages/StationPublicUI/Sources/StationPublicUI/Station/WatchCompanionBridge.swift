@@ -47,6 +47,16 @@ public final class WatchCompanionBridge: WatchSessionHandler {
         }
     }
 
+    /// Rebuilds the snapshot and sends it even when the Watch already has the same content.
+    public func syncNow() {
+        sent = nil
+        if let offer = station?.watchOffer ?? latest {
+            send(offer)
+        } else {
+            Task { [weak station] in await station?.openArchiveIfNeeded() }
+        }
+    }
+
     public func watchSessionChanged(_ status: WatchSessionStatus, error: String?) {
         pairing.session = status
         pairing.lastError = error

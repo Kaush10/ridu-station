@@ -30,6 +30,22 @@ class CheckStyleTests(unittest.TestCase):
                 text=True,
             )
 
+    def test_watch_tokens_are_the_only_watch_file_defining_colors_fonts_and_curves(self):
+        tokens = "Apps/RiduStationWatch/Shared/WatchTokens.swift"
+        definitions = "\n".join([
+            "static let well = Color(.sRGB, red: 0.09, green: 0.09, blue: 0.1)",
+            "static let figure = Font.system(.title2, weight: .semibold)",
+            "static let settle = Animation.smooth(duration: 0.3)",
+        ])
+        result = self.run_check({tokens: definitions})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_check({"Apps/RiduStationWatch/Sources/TodayPage.swift": definitions})
+        self.assertEqual(result.returncode, 1)
+        for rule in ("literal color", "system font", "inline animation curve"):
+            self.assertIn(rule, result.stderr)
+        result = self.run_check({tokens: "row.background(Color(red: 1, green: 0, blue: 0))"})
+        self.assertIn("literal color", result.stderr)
+
     def test_broadcast_thumbnail_frame_sits_behind_the_artwork(self):
         path = PUBLIC_UI + "Today/TodayBroadcastDeck.swift"
         frame = "PublicSurface(shape: .rounded(10), paints: [], shadows: [.outer(0, 0, 0, 1, 0x000000FF)])"
