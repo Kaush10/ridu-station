@@ -8,7 +8,7 @@ import UIKit.UIGestureRecognizerSubclass
 /// start, so taps, sideways drags, upward drags and everything below `floor` stay the page's untouched.
 struct PublicHeadReach: UIGestureRecognizerRepresentable {
     let floor: CGFloat
-    let active: Bool
+    let isActive: () -> Bool
     let changed: (CGFloat) -> Void
     let ended: (CGFloat) -> Void
 
@@ -25,7 +25,7 @@ struct PublicHeadReach: UIGestureRecognizerRepresentable {
 
     func updateUIGestureRecognizer(_ pull: Pull, context: Context) {
         pull.floor = floor
-        pull.active = active
+        pull.isActive = isActive
         context.coordinator.changed = changed
         context.coordinator.ended = ended
     }
@@ -49,7 +49,7 @@ struct PublicHeadReach: UIGestureRecognizerRepresentable {
     /// wait those few points for it, so even a fast flick can't start the page first.
     final class Pull: UIPanGestureRecognizer, UIGestureRecognizerDelegate {
         var floor: CGFloat = 0
-        var active = false
+        var isActive: () -> Bool = { false }
         private(set) var pulled: CGFloat = 0
         private var finger: UITouch?
         private var start: CGPoint = .zero
@@ -75,7 +75,7 @@ struct PublicHeadReach: UIGestureRecognizerRepresentable {
                 touches.forEach { ignore($0, for: event) }
                 return
             }
-            guard active, touches.count == 1, let touch = touches.first, touch.location(in: nil).y < floor else {
+            guard touches.count == 1, let touch = touches.first, touch.location(in: nil).y < floor, isActive() else {
                 state = .failed
                 return
             }
@@ -88,7 +88,8 @@ struct PublicHeadReach: UIGestureRecognizerRepresentable {
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
             guard let finger, touches.contains(finger) else { return }
             let point = finger.location(in: nil), dx = point.x - start.x, dy = point.y - start.y
-            samples = samples.filter { finger.timestamp - $0.time <= 0.1 } + [(point.y, finger.timestamp)]
+            samples.removeAll { finger.timestamp - $0.time > 0.1 }
+            samples.append((point.y, finger.timestamp))
             pulled = dy
             switch state {
             case .possible:
@@ -103,7 +104,7 @@ struct PublicHeadReach: UIGestureRecognizerRepresentable {
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
             guard let finger, touches.contains(finger) else { return }
-            samples = samples.filter { finger.timestamp - $0.time <= 0.1 }
+            samples.removeAll { finger.timestamp - $0.time > 0.1 }
             if let first = samples.first, let last = samples.last, last.time > first.time {
                 speed = (last.y - first.y) / CGFloat(last.time - first.time)
             }

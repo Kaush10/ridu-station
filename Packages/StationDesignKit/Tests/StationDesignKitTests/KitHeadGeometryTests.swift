@@ -1,4 +1,5 @@
 import CoreGraphics
+import os
 import SwiftUI
 import Testing
 @testable import StationDesignKit
@@ -119,6 +120,27 @@ struct KitHeadGeometryTests {
         #expect(head.progress(628) == 1)
     }
 
+    @Test func compactRecedeLeavesThePageAloneWithoutReadingScrollGeometry() {
+        var reads = 0
+        func viewportBottom() -> CGFloat {
+            reads += 1
+            return 1.5
+        }
+
+        for depth: CGFloat in [0, 28] {
+            let scale = head.recedeScale(at: depth, amount: 0.02)
+            #expect(scale == 1)
+            #expect(PublicHeadSlide.recedeAnchor(scale: scale, viewportBottom: viewportBottom) == .center)
+        }
+        #expect(reads == 0)
+
+        let medium = head.recedeScale(at: 428, amount: 0.02)
+        #expect(medium == 0.98)
+        #expect(PublicHeadSlide.recedeAnchor(scale: medium, viewportBottom: viewportBottom) == UnitPoint(x: 0.5, y: 1.5))
+        #expect(reads == 1)
+        #expect(head.recedeScale(at: 628, amount: 0.02) == 0.97)
+    }
+
     @Test func instrumentsCrossFadeOverTheFirstPartOfTheWayToExpanded() {
         #expect(head.swap(428) == 0)
         #expect(head.swap(488) == 0.5)
@@ -139,6 +161,82 @@ struct KitHeadGeometryTests {
         #expect(head.frost(at: 628, scrollRise: 14) == PublicHeadFrostBand(depth: 72, strength: 0.5))
         #expect(head.frost(at: 488, scrollRise: 14) == PublicHeadFrostBand(depth: 72, strength: 0.5))
         #expect(head.frost(at: 228, band: 0) == PublicHeadFrostBand(depth: 0, strength: 0))
+    }
+
+    @Test func expandedScrollOnlyInvalidatesTheMaskDuringTheFrostRamp() {
+        let model = PublicHeadModel()
+        let maskChanges = OSAllocatedUnfairLock(initialState: 0)
+        let chromeChanges = OSAllocatedUnfairLock(initialState: 0)
+        withObservationTracking {
+            _ = (model.geometry, model.shown, model.showsTitle)
+        } onChange: {
+            chromeChanges.withLock { $0 += 1 }
+        }
+
+        func observeMask() {
+            withObservationTracking {
+                _ = model.scrollRise
+            } onChange: {
+                maskChanges.withLock { $0 += 1 }
+            }
+        }
+
+        func scroll(to offset: CGFloat) {
+            model.scrollRise = PublicHeadGeometry.frostScrollRise(offset: offset, topInset: 12)
+        }
+
+        observeMask()
+        for offset: CGFloat in [-20, -12, -11.5] { scroll(to: offset) }
+        #expect(model.scrollRise == 0)
+        #expect(maskChanges.withLock { $0 } == 0)
+
+        scroll(to: -11.25)
+        #expect(model.scrollRise == 0.75)
+        #expect(maskChanges.withLock { $0 } == 1)
+
+        observeMask()
+        scroll(to: 16)
+        #expect(model.scrollRise == 28)
+        #expect(maskChanges.withLock { $0 } == 2)
+        observeMask()
+        for offset: CGFloat in [17, 40, 100] { scroll(to: offset) }
+        #expect(maskChanges.withLock { $0 } == 2)
+
+        scroll(to: -12)
+        #expect(model.scrollRise == 0)
+        #expect(maskChanges.withLock { $0 } == 3)
+        #expect(chromeChanges.withLock { $0 } == 0)
+    }
+
+    @Test(arguments: [0, 0.75, 14, 28] as [CGFloat])
+    func nativeFrostTracksTheShaderAlphaWithAndWithoutAnOverlappingFoot(rise: CGFloat) {
+        for (open, foot) in [(600.0, 0.0), (400, 24), (95, 24), (80, 24), (48, 24), (24, 24),
+                             (8, 1), (72, 3), (72.5, 1)] as [(CGFloat, CGFloat)] {
+            let band = min(72, open)
+            let frost = PublicHeadFrostBand(depth: rise == 0 ? 0 : band, strength: rise / 28)
+            let stops = frost.maskStops(open: open, foot: foot).map {
+                (position: $0.location * open, alpha: CGFloat($0.color.resolve(in: EnvironmentValues()).opacity))
+            }
+            #expect(stops.first?.position == 0)
+            #expect(stops.last?.position == open)
+            var maxError: CGFloat = 0
+            for index in 0...1_000 {
+                let y = open * CGFloat(index) / 1_000
+                guard let end = stops.dropFirst().firstIndex(where: { $0.position >= y }) else {
+                    Issue.record("Mask has no stop at or after \(y)")
+                    break
+                }
+                let lower = stops[end - 1], upper = stops[end]
+                let blend = upper.position > lower.position ? (y - lower.position) / (upper.position - lower.position) : 0
+                let alpha = lower.alpha + blend * (upper.alpha - lower.alpha)
+                let t = min(1, y / band)
+                let smoothstep = t * t * (3 - 2 * t)
+                let footAlpha = foot > 0 ? min(1, (open - y) / foot) : 1
+                let shaderAlpha = footAlpha * (1 - (rise / 28) * (1 - smoothstep))
+                maxError = max(maxError, abs(alpha - shaderAlpha))
+            }
+            #expect(maxError < 1.0 / 255, "Alpha error at opening \(open), foot \(foot)")
+        }
     }
 
     @Test func frostFadeFinishesWithinTheVisibleOpening() {
@@ -200,19 +298,13 @@ struct KitHeadGeometryTests {
         #expect(abs(head.veilBlur(628) - 8) < 0.0001)
         #expect(abs(head.veilBlur(528) - 6.5) < 0.0001)
 
-        let compactSpill = head.lampSpill(28, armed: false, glinting: false, reduceMotion: false)
+        let compactSpill = head.lampSpill(28)
         #expect(compactSpill == PublicLampSpill(width: 220, height: 30, opacity: 0.14))
 
-        let openSpill = head.lampSpill(428, armed: false, glinting: false, reduceMotion: false)
+        let openSpill = head.lampSpill(428)
         #expect(openSpill == PublicLampSpill(width: 260, height: 40, opacity: 0.20))
 
-        let armedSpill = head.lampSpill(28, armed: true, glinting: false, reduceMotion: false)
-        #expect(armedSpill.opacity > compactSpill.opacity)
-
-        let glintSpill = head.lampSpill(428, armed: false, glinting: true, reduceMotion: false)
-        #expect(glintSpill.opacity > openSpill.opacity)
-
-        let reducedSpill = head.lampSpill(428, armed: true, glinting: true, reduceMotion: true)
-        #expect(reducedSpill == PublicLampSpill(width: 260, height: 40, opacity: 0.20))
+        #expect(head.lampSpill(228) == PublicLampSpill(width: 240, height: 35, opacity: 0.17))
+        #expect(head.lampSpill(628) == openSpill)
     }
 }
