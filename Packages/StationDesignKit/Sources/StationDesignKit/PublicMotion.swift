@@ -47,6 +47,19 @@ nonisolated public enum PublicMotion {
     public static let engageReduced = Animation.easeInOut(duration: 0.3)
     public static let engageReducedCrossfade = Animation.easeInOut(duration: 0.15)
     public static let channelSwitch = Animation.spring(response: 0.36, dampingFraction: 0.90)
+    /// Raised chrome under a finger: the face drops onto its wall in 50 ms and springs back on release, peaking about
+    /// 0.19 pt over at 113 ms and settled by 180 ms. Reduce Motion: no travel, a 0.08 s fade of the rim.
+    public static let chromePress = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.05)
+    public static let chromeRelease = Animation.spring(response: 0.18, dampingFraction: 0.6)
+    public static let chromePressReduced = Animation.easeInOut(duration: 0.08)
+    /// Today entries: rail tiles rise 8 pt into place; pass-well tiles and bars rise on a wave; the CRT powers on.
+    public static let railRise = Animation.spring(response: 0.36, dampingFraction: 0.62)
+    public static let wellRise = Animation.spring(response: 0.38, dampingFraction: 0.72)
+    public static let wellReduced = Animation.easeInOut(duration: 0.15)
+    public static let railStagger = 0.04
+    /// CRT art brightness at power-on, one value per 24 ms step.
+    public static let crtPowerOn: [Double] = [0, 0.55, 0.12, 0.85, 0.45, 1]
+    public static let crtPowerOnStep = 0.024
     public static let passReduced = Animation.easeInOut(duration: 0.2)
     public static let ceremonySealBreak = Animation.spring(response: 0.42, dampingFraction: 0.86)
     public static let ceremonyStamp = Animation.spring(response: 0.28, dampingFraction: 0.62)
@@ -124,6 +137,23 @@ public struct PublicPressEffect: ViewModifier {
             .scaleEffect(pressed && !reduceMotion ? PublicMotion.pressScale : 1)
             .offset(y: pressed && !reduceMotion ? PublicMotion.pressSink : 0)
             .animation(PublicMotion.press, value: pressed)
+    }
+}
+
+public extension EnvironmentValues {
+    /// Held raised chrome. Chrome text inside reads it and sinks onto its wall.
+    @Entry var publicChromePressed = false
+}
+
+/// A button whose label is raised chrome: held, the face sinks onto its wall with the metalKey haptic at press-down;
+/// released, it springs back and the action fires. Nothing scales.
+public struct PublicChromePressStyle: ButtonStyle {
+    public init() {}
+
+    public func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .environment(\.publicChromePressed, configuration.isPressed)
+            .sensoryFeedback(trigger: configuration.isPressed) { _, pressed in pressed ? PublicHaptics.metalKey : nil }
     }
 }
 

@@ -18,11 +18,11 @@ struct TodayPassTests {
         #expect(TodayAccountCards(in: inputs).mode(.pass) == .pass)
 
         inputs.now = expires.addingTimeInterval(-1)
-        let lastDay = try #require(TodayAccountCards(in: inputs).pass)
-        #expect(lastDay.daysLeft == 0)
+        let lastSecond = try #require(TodayAccountCards(in: inputs).pass)
+        #expect(lastSecond.daysLeft == 0)
         // The last day still pays out, so the pill reads LAST DAY rather than 0 DAYS LEFT.
-        #expect(lastDay.daysLeftLead + lastDay.daysLeftUnit == "LAST DAY")
-        #expect(lastDay.daysLeftSpoken == "last day")
+        #expect(lastSecond.daysLeftLead + lastSecond.daysLeftUnit == "LAST DAY")
+        #expect(lastSecond.daysLeftSpoken == "last day")
         inputs.now = expires
         #expect(TodayAccountCards(in: inputs).pass == nil)
         #expect(TodayAccountCards(in: inputs).mode(.pass) == .battery)
@@ -306,6 +306,19 @@ struct TodayPassTests {
         return !deck.switching && deck.boxes == rest.boxes && deck.content == rest.content
             && deck.stubOffset == rest.stubOffset && deck.batteryTabOffset == rest.batteryTabOffset
             && deck.ticketY == rest.ticketY && deck.ticketScale == rest.ticketScale && deck.ticketClips == rest.ticketClips
+    }
+
+    /// wellWave timing from the handoff's wave.py: tiles start 80–240 ms on an arc that speeds up as it travels; bars
+    /// sweep 0–160 ms left to right.
+    @Test func wellWaveMatchesTheHandoffTiming() {
+        #expect(TodayWellWave.tileDelay(row: 0, column: 0, rows: 5) == 0.08)
+        #expect(abs(TodayWellWave.tileDelay(row: 4, column: 6, rows: 5) - 0.24) < 1e-9)
+        let diagonal = (0..<5).map { TodayWellWave.tileDelay(row: $0, column: $0, rows: 5) }
+        #expect(diagonal == diagonal.sorted())
+        let steps = zip(diagonal.dropFirst(), diagonal).map { $0 - $1 }
+        #expect(steps.first! > steps.last!, "the front speeds up: later steps take less time")
+        #expect(TodayWellWave.barDelay(index: 0, of: 30) == 0)
+        #expect(abs(TodayWellWave.barDelay(index: 29, of: 30) - 0.16) < 1e-9)
     }
 
     private let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)

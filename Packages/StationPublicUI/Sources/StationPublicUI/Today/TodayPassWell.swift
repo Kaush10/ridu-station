@@ -11,7 +11,10 @@ struct TodayPassWell: View {
     @State private var page: Page
     @State private var showsSince = false
     @State private var sinceTaps = 0
+    /// wellWave: false while the page's tiles and bars wait pressed into the floor; true once they rise.
+    @State private var risen = false
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(pass: TodayPass, page: Page = .stats) {
         self.pass = pass
@@ -28,6 +31,16 @@ struct TodayPassWell: View {
         .padding(EdgeInsets(top: 16, leading: 14, bottom: 15, trailing: 14))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .sensoryFeedback(PublicHaptics.selection, trigger: sinceTaps)
+        .environment(\.todayWellWave, TodayWellWave.Phase(risen: risen, reduced: reduceMotion))
+        // Once each time the well appears or its page changes; never on scroll or a data refresh.
+        .task(id: page) { rise() }
+    }
+
+    private func rise() {
+        var flat = Transaction()
+        flat.disablesAnimations = true
+        withTransaction(flat) { risen = false }
+        Task { @MainActor in risen = true }
     }
 
     // MARK: Stats
@@ -67,7 +80,7 @@ struct TodayPassWell: View {
                             .fixedSize()
                             .frame(height: 48)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PublicChromePressStyle())
                     .accessibilityLabel(pass.heroLabel(showsSince: showsSince).capitalized)
                     .accessibilityValue(heroValue)
                     .accessibilityHint("Shows since when")
@@ -161,6 +174,7 @@ struct TodayPassWell: View {
                 TodayPassBar(look: pass.look(day),
                              labelEdge: index < 3 ? .leading : index >= strip.count - 3 ? .trailing : .center)
                     .frame(width: width)
+                    .todayWellRise(after: TodayWellWave.barDelay(index: index, of: strip.count), lift: 2)
             }
         }
         .frame(height: 26, alignment: .bottom)
@@ -192,10 +206,14 @@ struct TodayPassWell: View {
                     .frame(height: 11)
                     .accessibilityHidden(true)
                     VStack(spacing: sixWeeks ? 3 : 4) {
-                        ForEach(weeks, id: \.first?.day) { week in
+                        ForEach(Array(weeks.enumerated()), id: \.element.first?.day) { rowIndex, week in
                             HStack(spacing: 3) {
-                                ForEach(week, id: \.day) { day in
-                                    TodayPassTile(day: day, look: pass.look(day), height: row - 2)
+                                ForEach(Array(week.enumerated()), id: \.element.day) { column, day in
+                                    let look = pass.look(day)
+                                    TodayPassTile(day: day, look: look, height: row - 2)
+                                        .todayWellRise(after: TodayWellWave.tileDelay(row: rowIndex, column: column,
+                                                                                    rows: weeks.count),
+                                                       lift: look == .todayWaiting ? 2 : 1)
                                 }
                             }
                             .padding(.top, 1)
@@ -419,5 +437,62 @@ private struct TodayPassToggleIcon: View {
             context.fill(path, with: .color(ink))
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// wellWave: pass-well tiles and bars start pressed flat into the floor and rise to their lift on a wave from the
+/// top-left corner. The front is an arc that speeds up as it travels: first tile at 80 ms, last at 240 ms, settled
+/// by about 490 ms; the bar strip sweeps left to right over 0–160 ms. Reduce Motion fades the whole well instead.
+nonisolated enum TodayWellWave {
+    struct Phase: Equatable {
+        var risen = true
+        var reduced = false
+    }
+
+    static let riseAt = 0.08
+    static let spread = 0.16
+    /// Eases the first step so the corner tile doesn't rise alone.
+    static let soft = 0.3
+
+    /// The start delay at a normalised distance 0…1 from where the wave begins.
+    static func delay(distance: Double, riseAt: Double = riseAt) -> Double {
+        let d = min(max(distance, 0), 1)
+        return riseAt + spread * (sqrt(d + soft) - sqrt(soft)) / (sqrt(1 + soft) - sqrt(soft))
+    }
+
+    static func barDelay(index: Int, of count: Int) -> Double {
+        delay(distance: count > 1 ? Double(index) / Double(count - 1) : 0, riseAt: 0)
+    }
+
+    /// Distance between tile centres on the 318 pt grid: seven columns, 3 pt gaps, 29 pt rows.
+    static func tileDelay(row: Int, column: Int, rows: Int) -> Double {
+        let width = (318.0 - 6 * 3) / 7
+        func center(_ r: Int, _ c: Int) -> CGPoint { CGPoint(x: Double(c) * (width + 3), y: Double(r) * 29) }
+        let far = hypot(center(max(rows - 1, 0), 6).x, center(max(rows - 1, 0), 6).y)
+        let here = center(row, column)
+        return delay(distance: far > 0 ? hypot(here.x, here.y) / far : 0)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var todayWellWave = TodayWellWave.Phase()
+}
+
+private struct TodayWellRise: ViewModifier {
+    let delay: Double
+    let lift: CGFloat
+    @Environment(\.todayWellWave) private var wave
+
+    func body(content: Content) -> some View {
+        content
+            .offset(y: wave.risen || wave.reduced ? 0 : lift)
+            .opacity(wave.risen ? 1 : 0)
+            .animation(wave.reduced ? PublicMotion.wellReduced : PublicMotion.wellRise.delay(delay), value: wave)
+    }
+}
+
+private extension View {
+    func todayWellRise(after delay: Double, lift: CGFloat) -> some View {
+        modifier(TodayWellRise(delay: delay, lift: lift))
     }
 }

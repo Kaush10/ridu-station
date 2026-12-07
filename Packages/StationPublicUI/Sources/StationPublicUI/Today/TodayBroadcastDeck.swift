@@ -101,6 +101,9 @@ struct TodayBroadcastDeck: View {
     @State private var openCount = 0
     @State private var tuckCount = 0
     @State private var art: CGImage?
+    /// railRise: false while the rail's tiles wait 8 pt low; crtPower counts CRT power-ons.
+    @State private var railRisen = false
+    @State private var crtPower = 0
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.openURL) private var openURL
@@ -406,6 +409,7 @@ struct TodayBroadcastDeck: View {
     private func viewport(_ channel: TodayBroadcastChannel) -> some View {
         PublicColor.artGround
             .overlay { artwork(for: channel) }
+            .overlay { crtPowerOn }
             .overlay(alignment: .top) {
                 LinearGradient(colors: [PublicColor.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom)
                     .frame(height: 54)
@@ -497,12 +501,39 @@ struct TodayBroadcastDeck: View {
         }
     }
 
+    /// crtPowerOn: the art's brightness flickers 0, .55, .12, .85, .45, 1 over 120 ms when the screen comes on and on
+    /// each channel change. A black veil carries it, so the art itself is never re-rendered.
+    @ViewBuilder private var crtPowerOn: some View {
+        if !reduceMotion {
+            PublicColor.black
+                .allowsHitTesting(false)
+                .keyframeAnimator(initialValue: 0.0, trigger: crtPower) { veil, darkness in
+                    veil.opacity(darkness)
+                } keyframes: { _ in
+                    LinearKeyframe(1.0, duration: 0)
+                    LinearKeyframe(1 - PublicMotion.crtPowerOn[1], duration: PublicMotion.crtPowerOnStep)
+                    LinearKeyframe(1 - PublicMotion.crtPowerOn[2], duration: PublicMotion.crtPowerOnStep)
+                    LinearKeyframe(1 - PublicMotion.crtPowerOn[3], duration: PublicMotion.crtPowerOnStep)
+                    LinearKeyframe(1 - PublicMotion.crtPowerOn[4], duration: PublicMotion.crtPowerOnStep)
+                    LinearKeyframe(1 - PublicMotion.crtPowerOn[5], duration: PublicMotion.crtPowerOnStep)
+                }
+                .onAppear { crtPower += 1 }
+                .onChange(of: selected) { crtPower += 1 }
+        }
+    }
+
+    /// railRise: each tile rises 8 pt into place, 40 ms apart, when the rail appears. Offset and opacity only.
     private func rail(selected channel: TodayBroadcastChannel) -> some View {
         HStack(spacing: 8) {
-            ForEach(channels) { item in
+            ForEach(Array(channels.enumerated()), id: \.element.id) { index, item in
                 tile(item, isSelected: item.id == channel.id)
+                    .offset(y: railRisen || reduceMotion ? 0 : 8)
+                    .opacity(railRisen || reduceMotion ? 1 : 0)
+                    .animation(PublicMotion.railRise.delay(Double(index) * PublicMotion.railStagger), value: railRisen)
             }
         }
+        .onAppear { railRisen = true }
+        .onDisappear { still { railRisen = false } }
     }
 
     private func tile(_ channel: TodayBroadcastChannel, isSelected: Bool) -> some View {
