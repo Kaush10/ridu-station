@@ -7,7 +7,6 @@ public struct InterKnotTicket: Hashable, Codable, Sendable {
     public let imageURL: URL
 }
 
-// style: allow-unwired(GAR-20, expires: 2027-01-05)
 public struct InterKnotMediaClient: Sendable {
     private let wiki: MediaWikiClient
     private let cache: CompanionCache<InterKnotTicket>

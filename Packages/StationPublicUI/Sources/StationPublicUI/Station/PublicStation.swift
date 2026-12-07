@@ -81,6 +81,10 @@ public final class PublicStation {
         watchBridge.start(self)
     }
 
+    deinit {
+        activityBackfill?.cancel()
+    }
+
     public func now() -> Date { services.now() }
 
     var codexBoard: CodexBoard {
@@ -462,16 +466,21 @@ public final class PublicStation {
             }
         }
         guard includeHistory, refresh.today != nil else { return }
-        startActivityBackfill(client, for: role)
+        startActivityBackfill(for: role)
     }
 
-    private func startActivityBackfill(_ client: HoYoLABPublicClient, for role: GameRole) {
+    private func startActivityBackfill(for role: GameRole) {
         guard activityBackfill == nil, store != nil, inputs.archive.activity.needsBackfill(for: role.uid),
-              case .hoyolab(_, let account) = inputs.account else { return }
+              case .hoyolab(_, let account) = inputs.account, let jar else { return }
         let includeCheckInHistory = inputs.archive.profiles.all.count { $0.linkedAccount == account } == 1
         let revision = accountRevision
         let readGateRevision = gateRevision
-        activityBackfill = Task { [weak self] in
+        let configuration = services.session.configuration
+        activityBackfill = Task { [weak self, now = services.now] in
+            guard !Task.isCancelled else { return }
+            let session = URLSession(configuration: configuration)
+            defer { session.finishTasksAndInvalidate() }
+            let client = HoYoLABPublicClient(session: session, jar: jar, now: now)
             let result = await client.readActivityHistory(for: role, includeCheckInHistory: includeCheckInHistory)
             guard let self, accountRevision == revision else { return }
             defer { if accountRevision == revision { activityBackfill = nil } }
