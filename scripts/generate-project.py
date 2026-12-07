@@ -132,7 +132,7 @@ class Project:
         phase = self.embed("embed-extensions", f"{WIDGET}.appex", "Embed App Extensions", 13)
         watchos = {
             **signing, "SDKROOT": "watchos", "SUPPORTED_PLATFORMS": '"watchos watchsimulator"',
-            "TARGETED_DEVICE_FAMILY": "4", "WATCHOS_DEPLOYMENT_TARGET": "27.0", "SKIP_INSTALL": "YES",
+            "TARGETED_DEVICE_FAMILY": "4", "WATCHOS_DEPLOYMENT_TARGET": "11.0", "SKIP_INSTALL": "YES",
         }
         watch_shared = self.folder(WATCH_SHARED)
         watch_widget_privacy = self.file(f"{WATCH_EXTENSION}/PrivacyInfo.xcprivacy", "text.xml")
