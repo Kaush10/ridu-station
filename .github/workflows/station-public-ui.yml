@@ -19,6 +19,20 @@ jobs:
           xcodebuild -version
           sed -i '' 's/\.iOS("27\.0")/.iOS("26.2")/' \
             Packages/{StationPublicUI,StationCore,StationDesignKit}/Package.swift
+      - name: Use checkout fixtures with Xcode 26.3
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          package = Path("Packages/StationPublicUI").resolve()
+          source = package / "Sources/StationPublicUI/Fixture/PublicFixtureProtocol.swift"
+          fixtures = package / "TestSupport/StationPublicFixtureData/Fixture"
+          text = source.read_text()
+          start = text.index("        let testBundle = Bundle.module")
+          end = text.index("\n    }()", start)
+          lookup = f'        return URL(filePath: "{fixtures}", directoryHint: .isDirectory)'
+          source.write_text(text[:start] + lookup + text[end:])
+          PY
       - name: Test StationPublicUI on iOS
         working-directory: Packages/StationPublicUI
         run: |
