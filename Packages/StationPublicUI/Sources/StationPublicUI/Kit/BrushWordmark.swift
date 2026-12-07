@@ -2,7 +2,7 @@ import SwiftUI
 
 public struct BrushWordmark: View {
     nonisolated public enum Name: String, CaseIterable, Hashable, Sendable {
-        case today, events, endgame, agents, pulls
+        case today, events, endgame, agents, pulls, codex
 
         var title: String {
             switch self {
@@ -11,6 +11,7 @@ public struct BrushWordmark: View {
             case .endgame: "Endgame"
             case .agents: "Agents"
             case .pulls: "Pulls"
+            case .codex: "Codex"
             }
         }
     }
