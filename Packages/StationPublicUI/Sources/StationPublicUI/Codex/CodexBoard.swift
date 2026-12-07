@@ -94,6 +94,14 @@ public struct CodexBoard: Hashable, Sendable {
         public let art: URL?
     }
 
+    enum Rows {
+        case bosses([BossRow])
+        case wEngines([WEngineRow])
+        case driveDiscs([DriveDiscRow])
+        case bangboos([BangbooRow])
+        case agents([AgentRow])
+    }
+
     public let bosses: [BossRow]
     public let wEngines: [WEngineRow]
     public let driveDiscs: [DriveDiscRow]
@@ -158,7 +166,8 @@ public struct CodexBoard: Hashable, Sendable {
     }
 
     public func filteredBosses(_ query: CodexQuery) -> [BossRow] {
-        bosses.filter { row in
+        if query.text.isEmpty, query.weakness == nil, query.specialty == nil { return bosses }
+        return bosses.filter { row in
             let matchesText = query.text.isEmpty
                 || row.name.localizedStandardContains(query.text)
                 || (row.faction?.localizedStandardContains(query.text) ?? false)
@@ -170,7 +179,8 @@ public struct CodexBoard: Hashable, Sendable {
     }
 
     public func filteredWEngines(_ query: CodexQuery) -> [WEngineRow] {
-        wEngines.filter { row in
+        if query.text.isEmpty, query.specialty == nil, query.rarity == nil { return wEngines }
+        return wEngines.filter { row in
             let matchesText = query.text.isEmpty
                 || row.name.localizedStandardContains(query.text)
                 || row.specialty.rawValue.localizedStandardContains(query.text)
@@ -182,9 +192,9 @@ public struct CodexBoard: Hashable, Sendable {
     }
 
     public func filteredDriveDiscs(_ query: CodexQuery) -> [DriveDiscRow] {
-        driveDiscs.filter { row in
-            query.text.isEmpty
-                || row.name.localizedStandardContains(query.text)
+        if query.text.isEmpty { return driveDiscs }
+        return driveDiscs.filter { row in
+            row.name.localizedStandardContains(query.text)
                 || row.domainName.localizedStandardContains(query.text)
                 || row.twoPieceText.localizedStandardContains(query.text)
                 || (row.partnerName?.localizedStandardContains(query.text) ?? false)
@@ -192,7 +202,8 @@ public struct CodexBoard: Hashable, Sendable {
     }
 
     public func filteredBangboos(_ query: CodexQuery) -> [BangbooRow] {
-        bangboos.filter { row in
+        if query.text.isEmpty, query.weakness == nil, query.rarity == nil { return bangboos }
+        return bangboos.filter { row in
             let matchesText = query.text.isEmpty
                 || row.name.localizedStandardContains(query.text)
                 || (row.faction?.localizedStandardContains(query.text) ?? false)
@@ -203,41 +214,44 @@ public struct CodexBoard: Hashable, Sendable {
     }
 
     public func filteredAgents(_ query: CodexQuery) -> [AgentRow] {
-        agents.filter { row in
-            query.text.isEmpty
-                || row.name.localizedStandardContains(query.text)
+        if query.text.isEmpty { return agents }
+        return agents.filter { row in
+            row.name.localizedStandardContains(query.text)
                 || row.referenceName.localizedStandardContains(query.text)
                 || (row.faction?.localizedStandardContains(query.text) ?? false)
         }
     }
 
     public func readout(category: CodexCategory, query: CodexQuery) -> String {
+        selection(category: category, query: query).readout
+    }
+
+    func selection(category: CodexCategory, query: CodexQuery) -> (rows: Rows, readout: String) {
+        let hasText = !query.text.isEmpty
+        let isFiltered = hasText || query.isFiltered
         switch category {
         case .bosses:
-            let shown = filteredBosses(query).count
-            if query.isFiltered || !query.text.isEmpty { return "\(shown) OF \(bosses.count) BOSSES" }
+            let rows = filteredBosses(query)
+            if isFiltered { return (.bosses(rows), "\(rows.count) OF \(bosses.count) BOSSES") }
             let inCycle = bosses.count(where: \.isInCurrentCycle)
-            return inCycle > 0 ? "\(bosses.count) BOSSES · \(inCycle) THIS CYCLE" : "\(bosses.count) BOSSES"
+            let readout = inCycle > 0 ? "\(bosses.count) BOSSES · \(inCycle) THIS CYCLE" : "\(bosses.count) BOSSES"
+            return (.bosses(rows), readout)
         case .wEngines:
-            let shown = filteredWEngines(query).count
-            return query.isFiltered || !query.text.isEmpty
-                ? "\(shown) OF \(wEngines.count) W-ENGINES"
-                : "\(wEngines.count) W-ENGINES"
+            let rows = filteredWEngines(query)
+            let readout = isFiltered ? "\(rows.count) OF \(wEngines.count) W-ENGINES" : "\(wEngines.count) W-ENGINES"
+            return (.wEngines(rows), readout)
         case .driveDiscs:
-            let shown = filteredDriveDiscs(query).count
-            return !query.text.isEmpty
-                ? "\(shown) OF \(driveDiscs.count) DISC SETS"
-                : "\(driveDiscs.count) DISC SETS"
+            let rows = filteredDriveDiscs(query)
+            let readout = hasText ? "\(rows.count) OF \(driveDiscs.count) DISC SETS" : "\(driveDiscs.count) DISC SETS"
+            return (.driveDiscs(rows), readout)
         case .bangboos:
-            let shown = filteredBangboos(query).count
-            return query.isFiltered || !query.text.isEmpty
-                ? "\(shown) OF \(bangboos.count) BANGBOOS"
-                : "\(bangboos.count) BANGBOOS"
+            let rows = filteredBangboos(query)
+            let readout = isFiltered ? "\(rows.count) OF \(bangboos.count) BANGBOOS" : "\(bangboos.count) BANGBOOS"
+            return (.bangboos(rows), readout)
         case .agents:
-            let shown = filteredAgents(query).count
-            return !query.text.isEmpty
-                ? "\(shown) OF \(agents.count) AGENTS"
-                : "\(agents.count) AGENTS"
+            let rows = filteredAgents(query)
+            let readout = hasText ? "\(rows.count) OF \(agents.count) AGENTS" : "\(agents.count) AGENTS"
+            return (.agents(rows), readout)
         }
     }
 

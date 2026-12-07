@@ -106,46 +106,25 @@ private struct PullsScopePlot: View {
             let fraction = CGFloat(selected) / CGFloat(odds.axisEnd)
             let x = inset + fraction * width
             VStack(spacing: 0) {
-                Canvas { context, size in
-                    let floor = size.height - inset
-                    let height = floor - inset
-                    let nowX = inset + width * CGFloat(odds.now.budget) / CGFloat(odds.axisEnd)
-                    for level in 0...4 {
-                        let y = floor - height * CGFloat(level) / 4
-                        context.stroke(line(CGPoint(x: inset, y: y), CGPoint(x: inset + width, y: y)),
-                                       with: .color(PublicColor.faint.opacity(0.35)), lineWidth: 0.5)
-                        let gridX = inset + width * CGFloat(level) / 4
-                        context.stroke(line(CGPoint(x: gridX, y: inset), CGPoint(x: gridX, y: floor)),
-                                       with: .color(PublicColor.faint.opacity(0.35)), lineWidth: 0.5)
+                PullsScopeCurves(odds: odds, inset: inset, width: width)
+                    .equatable()
+                    .overlay {
+                        if scrubbed != nil {
+                            Canvas { context, size in
+                                let floor = size.height - inset
+                                context.stroke(plotLine(CGPoint(x: x, y: inset), CGPoint(x: x, y: floor + 2)),
+                                               with: .color(PublicColor.white), lineWidth: 1)
+                                let y = floor - (floor - inset) * odds.probability(at: selected)
+                                context.stroke(plotLine(CGPoint(x: x - 4, y: y), CGPoint(x: x + 4, y: y)),
+                                               with: .color(PublicColor.white), lineWidth: 2)
+                            }
+                            .allowsHitTesting(false)
+                        }
                     }
-                    if let horizon = odds.horizon {
-                        let futureX = inset + width * CGFloat(horizon.budget) / CGFloat(odds.axisEnd)
-                        context.stroke(line(CGPoint(x: nowX, y: floor), CGPoint(x: futureX, y: floor)),
-                                       with: .color(PublicColor.muted.opacity(0.6)), lineWidth: 3)
-                        context.stroke(line(CGPoint(x: futureX, y: inset), CGPoint(x: futureX, y: floor)),
-                                       with: .color(PublicColor.detail), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
-                    }
-                    context.stroke(line(CGPoint(x: nowX, y: inset), CGPoint(x: nowX, y: floor)),
-                                   with: .color(PublicColor.detail), lineWidth: 1)
-                    context.stroke(trace(odds.raw, floor: floor, height: height, inset: inset, width: width),
-                                   with: .color(PublicColor.detail.opacity(odds.includesCashback ? 0.55 : 1)),
-                                   lineWidth: 1.5)
-                    if odds.includesCashback {
-                        context.stroke(trace(odds.cashback, floor: floor, height: height, inset: inset, width: width),
-                                       with: .color(PullsStyle.cashback), lineWidth: 1.5)
-                    }
-                    if scrubbed != nil {
-                        context.stroke(line(CGPoint(x: x, y: inset), CGPoint(x: x, y: floor + 2)),
-                                       with: .color(PublicColor.white), lineWidth: 1)
-                        let y = floor - height * odds.probability(at: selected)
-                        context.stroke(line(CGPoint(x: x - 4, y: y), CGPoint(x: x + 4, y: y)),
-                                       with: .color(PublicColor.white), lineWidth: 2)
-                    }
-                }
-                .contentShape(.rect)
-                .gesture(DragGesture(minimumDistance: 6).onChanged {
-                    scrubbed = min(odds.axisEnd, max(0, Int((($0.location.x - inset) / width * CGFloat(odds.axisEnd)).rounded())))
-                })
+                    .contentShape(.rect)
+                    .gesture(DragGesture(minimumDistance: 6).onChanged {
+                        scrubbed = min(odds.axisEnd, max(0, Int((($0.location.x - inset) / width * CGFloat(odds.axisEnd)).rounded())))
+                    })
                 HStack {
                     Text("0").publicText(PullsStyle.caption)
                     Spacer()
@@ -182,8 +161,46 @@ private struct PullsScopePlot: View {
             }
         }
     }
+}
 
-    private func trace(_ values: [Double], floor: CGFloat, height: CGFloat, inset: CGFloat, width: CGFloat) -> Path {
+private struct PullsScopeCurves: View, Equatable {
+    let odds: PullsBoard.Odds
+    let inset: CGFloat
+    let width: CGFloat
+
+    var body: some View {
+        Canvas { context, size in
+            let floor = size.height - inset
+            let height = floor - inset
+            let nowX = inset + width * CGFloat(odds.now.budget) / CGFloat(odds.axisEnd)
+            for level in 0...4 {
+                let y = floor - height * CGFloat(level) / 4
+                context.stroke(plotLine(CGPoint(x: inset, y: y), CGPoint(x: inset + width, y: y)),
+                               with: .color(PublicColor.faint.opacity(0.35)), lineWidth: 0.5)
+                let gridX = inset + width * CGFloat(level) / 4
+                context.stroke(plotLine(CGPoint(x: gridX, y: inset), CGPoint(x: gridX, y: floor)),
+                               with: .color(PublicColor.faint.opacity(0.35)), lineWidth: 0.5)
+            }
+            if let horizon = odds.horizon {
+                let futureX = inset + width * CGFloat(horizon.budget) / CGFloat(odds.axisEnd)
+                context.stroke(plotLine(CGPoint(x: nowX, y: floor), CGPoint(x: futureX, y: floor)),
+                               with: .color(PublicColor.muted.opacity(0.6)), lineWidth: 3)
+                context.stroke(plotLine(CGPoint(x: futureX, y: inset), CGPoint(x: futureX, y: floor)),
+                               with: .color(PublicColor.detail), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+            }
+            context.stroke(plotLine(CGPoint(x: nowX, y: inset), CGPoint(x: nowX, y: floor)),
+                           with: .color(PublicColor.detail), lineWidth: 1)
+            context.stroke(trace(odds.raw, floor: floor, height: height),
+                           with: .color(PublicColor.detail.opacity(odds.includesCashback ? 0.55 : 1)),
+                           lineWidth: 1.5)
+            if odds.includesCashback {
+                context.stroke(trace(odds.cashback, floor: floor, height: height),
+                               with: .color(PullsStyle.cashback), lineWidth: 1.5)
+            }
+        }
+    }
+
+    private func trace(_ values: [Double], floor: CGFloat, height: CGFloat) -> Path {
         Path { path in
             for (index, value) in values.enumerated() {
                 let point = CGPoint(x: inset + width * CGFloat(index) / CGFloat(odds.axisEnd), y: floor - height * value)
@@ -194,11 +211,11 @@ private struct PullsScopePlot: View {
             }
         }
     }
+}
 
-    private func line(_ from: CGPoint, _ to: CGPoint) -> Path {
-        Path { path in
-            path.move(to: from)
-            path.addLine(to: to)
-        }
+private func plotLine(_ from: CGPoint, _ to: CGPoint) -> Path {
+    Path { path in
+        path.move(to: from)
+        path.addLine(to: to)
     }
 }

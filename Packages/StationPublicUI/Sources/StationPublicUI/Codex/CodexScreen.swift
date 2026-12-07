@@ -12,16 +12,17 @@ struct CodexScreen: View {
     var body: some View {
         let inputs = station.inputs
         let board = station.codexBoard
+        let selection = board.selection(category: category, query: query)
         let wordmark = BrushWordmark.Name.codex
         PublicHead(detent: navigation.detentBinding(for: .codex),
                    lip: board.isOffline ? .amber : .unlit,
-                   readout: board.readout(category: category, query: query),
+                   readout: selection.readout,
                    title: wordmark.title) {
             BrushWordmark(wordmark)
         } medium: {
             CodexInstrument(board: board, category: $category)
         } content: {
-            CodexBody(board: board, category: $category, query: $query, open: openSheet)
+            CodexBody(rows: selection.rows, category: $category, query: $query, open: openSheet)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             CodexSearchPill(text: $query.text)
@@ -174,7 +175,7 @@ private struct CodexFilters {
 }
 
 private struct CodexBody: View {
-    let board: CodexBoard
+    let rows: CodexBoard.Rows
     @Binding var category: CodexCategory
     @Binding var query: CodexQuery
     let open: (CodexSheetRoute) -> Void
@@ -359,9 +360,8 @@ private struct CodexBody: View {
     }
 
     @ViewBuilder private var contentGrid: some View {
-        switch category {
-        case .bosses:
-            let rows = board.filteredBosses(query)
+        switch rows {
+        case .bosses(let rows):
             if rows.isEmpty {
                 emptyState("No matching bosses")
             } else {
@@ -371,8 +371,7 @@ private struct CodexBody: View {
                     }
                 }
             }
-        case .wEngines:
-            let rows = board.filteredWEngines(query)
+        case .wEngines(let rows):
             if rows.isEmpty {
                 emptyState("No matching W-Engines")
             } else {
@@ -382,8 +381,7 @@ private struct CodexBody: View {
                     }
                 }
             }
-        case .driveDiscs:
-            let rows = board.filteredDriveDiscs(query)
+        case .driveDiscs(let rows):
             if rows.isEmpty {
                 emptyState("No matching Drive Disc sets")
             } else {
@@ -393,8 +391,7 @@ private struct CodexBody: View {
                     }
                 }
             }
-        case .bangboos:
-            let rows = board.filteredBangboos(query)
+        case .bangboos(let rows):
             if rows.isEmpty {
                 emptyState("No matching Bangboos")
             } else {
@@ -404,8 +401,7 @@ private struct CodexBody: View {
                     }
                 }
             }
-        case .agents:
-            let rows = board.filteredAgents(query)
+        case .agents(let rows):
             if rows.isEmpty {
                 emptyState("No matching agents")
             } else {
