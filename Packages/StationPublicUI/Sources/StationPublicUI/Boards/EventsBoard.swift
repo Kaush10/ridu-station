@@ -3,6 +3,38 @@ import StationCore
 import StationDesignKit
 
 public struct EventsBoard: Hashable, Sendable {
+    struct Input: Equatable {
+        let now: Date
+        let uid: GameUID?
+        let region: ServerRegion
+        let isLinked: Bool
+        let snapshot: PublicEventsFeedClient.Snapshot?
+        let banners: [SignalBanner]?
+        let catalog: PublicCatalog
+        let catalogCheckedAt: Date?
+        let claims: EventClaimStore
+        let redemptions: [CodeRedemption.Code: CodeRedemption]
+        let endgame: EndgameArchive
+        let currentAssault: DeadlyAssaultCycleBrief?
+        let recentAssault: [DeadlyAssaultCycleBrief]
+
+        init(_ inputs: PublicInputs) {
+            now = inputs.now
+            uid = inputs.uid
+            region = inputs.region
+            isLinked = inputs.account.isLinked
+            snapshot = inputs.events?.content
+            banners = inputs.banners?.content
+            catalog = inputs.catalog
+            catalogCheckedAt = inputs.catalogCheckedAt
+            claims = inputs.archive.claims
+            redemptions = inputs.redemptions
+            endgame = inputs.archive.endgame
+            currentAssault = inputs.companion.currentAssaultBrief
+            recentAssault = inputs.companion.recentAssaultBriefs
+        }
+    }
+
     public struct Version: Hashable, Sendable {
         public let number: String
         public let name: String

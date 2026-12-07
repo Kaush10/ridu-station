@@ -11,7 +11,7 @@ struct EndgameSeasonSheet: View {
     var body: some View {
         let inputs = station.inputs
         let format = EndgameFormat(region: inputs.region)
-        let season = EndgameBoard(inputs).season
+        let season = station.endgameBoard.season
         StationDrawer(.workspace) {
             StationDrawerHeader("Season archive", subtitle: subtitle(season, format: format))
             HStack(spacing: 8) {

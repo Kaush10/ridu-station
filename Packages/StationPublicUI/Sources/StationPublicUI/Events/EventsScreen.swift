@@ -11,7 +11,7 @@ struct EventsScreen: View {
 
     var body: some View {
         let inputs = station.inputs
-        let board = EventsBoard(inputs)
+        let board = station.eventsBoard
         let format = EventsFormat(region: inputs.region)
         let timeline = board.timeline.map {
             EventsTimeline($0, now: inputs.now, format: format) { banner in

@@ -8,7 +8,7 @@ struct EventDetailSheet: View {
 
     var body: some View {
         let inputs = station.inputs
-        let board = EventsBoard(inputs)
+        let board = station.eventsBoard
         let format = EventsFormat(region: inputs.region)
         let current = event(board: board, inputs: inputs)
         StationDrawer(.heroPeek) {

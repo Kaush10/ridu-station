@@ -301,7 +301,7 @@ extension PublicStation {
             StationDiagnostics.auth.error("Could not save the verified session")
             return
         }
-        resolveAccount(inputs.archive.profiles.selected)
+        resolveAccount()
     }
 
     public func signOut() {
@@ -326,7 +326,7 @@ extension PublicStation {
     }
 
     private func switchedAccount() {
-        resolveAccount(inputs.archive.profiles.selected)
+        resolveAccount()
         setGate(inputs.gate.on(.youRetried))
     }
 

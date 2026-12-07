@@ -142,10 +142,7 @@ public actor StationPublicStore {
         guard let data = try fileStep({ () throws(StoreFileError) in try StoreFiles.read(archiveURL) }) else {
             return (PublicArchive(), .fresh)
         }
-        if let version = StoreFiles.schemaVersion(of: data), version > PublicArchive.schemaVersion {
-            throw .newerSchema(found: version, supported: PublicArchive.schemaVersion)
-        }
-        if let archive = try? StoreFiles.decoder().decode(PublicArchive.self, from: data) {
+        if let archive = try StoreFiles.decodeArchive(data) {
             return (archive, .loaded)
         }
         let aside = try fileStep { () throws(StoreFileError) in try setAside(archiveURL, at: now) }

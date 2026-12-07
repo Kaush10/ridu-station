@@ -196,7 +196,7 @@ extension PublicStation {
         pullSyncReceipt = PullSyncReceipt(uid: uid, count: records.count)
         pullImport = pullImport.on(.youAdd)
         if creatingProfile {
-            resolveAccount(inputs.archive.profiles.selected)
+            resolveAccount()
             if inputs.region != previousRegion {
                 await refresh()
             }
