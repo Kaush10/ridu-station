@@ -84,6 +84,18 @@ struct LiveActivityTests {
         #expect(PublicLiveActivityParts(state: due[1], isStale: false).title == "6 of 9 stars")
     }
 
+    @Test func theWatchSmartStackShowsTheCountdownThenTheCap() async throws {
+        let due = PublicLiveActivityPlan.due(try await fixtureSnapshot(.today), at: america(12, 4, 12, 53))
+
+        #expect(PublicLiveActivityParts(state: due[0], isStale: false).smallFigure
+                == .countdown(from: america(12, 4, 12, 53), to: america(12, 4, 15, 29)))
+        #expect(PublicLiveActivityParts(state: due[0], isStale: true).smallFigure == .value("240"))
+        #expect(PublicLiveActivityParts(state: due[1], isStale: false).smallFigure
+                == .countdown(from: nil, to: america(12, 5, 4, 0)))
+        #expect(PublicLiveActivityParts(state: due[2], isStale: false).smallFigure
+                == .countdown(from: nil, to: america(12, 8, 3, 59, 59)))
+    }
+
     @Test func aLaterReadIsTheSameRunAndASpendIsANewOne() {
         let run = PublicLiveActivity.Episode(kind: .battery, subject: "1000000042", anchor: america(12, 4, 15, 29))
         #expect(run.isSameRun(as: .init(kind: .battery, subject: "1000000042", anchor: america(12, 4, 15, 59))))

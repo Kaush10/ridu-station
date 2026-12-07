@@ -120,14 +120,7 @@ public struct PublicLiveActivityWidget: Widget {
 
     public var body: some WidgetConfiguration {
         ActivityConfiguration(for: PublicLiveActivity.self) { context in
-            let parts = PublicLiveActivityParts(state: context.state, isStale: context.isStale)
-            PublicLiveActivityCard(parts: parts)
-                .overlay {
-                    ContainerRelativeShape()
-                        .strokeBorder(parts.isCapped ? LiveInk.red.opacity(0.2) : PublicColor.white.opacity(0x14 / 255))
-                }
-                .activityBackgroundTint(LiveInk.card)
-                .activitySystemActionForegroundColor(PublicColor.text)
+            PublicLiveActivityContent(parts: PublicLiveActivityParts(state: context.state, isStale: context.isStale))
         } dynamicIsland: { context in
             let parts = PublicLiveActivityParts(state: context.state, isStale: context.isStale)
             return DynamicIsland {
@@ -147,6 +140,29 @@ public struct PublicLiveActivityWidget: Widget {
             } minimal: {
                 PublicLiveActivityCompact(parts: parts, side: .minimal)
             }
+        }
+        .supplementalActivityFamilies([.small])
+    }
+}
+
+/// `.small` is the family Apple Watch asks for; everything else is the Lock Screen card.
+private struct PublicLiveActivityContent: View {
+    let parts: PublicLiveActivityParts
+    @Environment(\.activityFamily) private var family
+
+    var body: some View {
+        switch family {
+        case .small:
+            PublicLiveActivitySmall(parts: parts)
+                .activityBackgroundTint(PublicColor.black)
+        default:
+            PublicLiveActivityCard(parts: parts)
+                .overlay {
+                    ContainerRelativeShape()
+                        .strokeBorder(parts.isCapped ? LiveInk.red.opacity(0.2) : PublicColor.white.opacity(0x14 / 255))
+                }
+                .activityBackgroundTint(LiveInk.card)
+                .activitySystemActionForegroundColor(PublicColor.text)
         }
     }
 }
