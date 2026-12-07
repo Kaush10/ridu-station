@@ -20,12 +20,23 @@ public struct KeychainSecretStorage: SecretStorage {
     }
 
     public func write(_ secret: Data, account: String) throws(HoYoLABVaultError) {
-        try remove(account: account)
         var query = baseQuery
         query[kSecAttrAccount as String] = account
-        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        query[kSecValueData as String] = secret
-        try check(operations.add(query as CFDictionary))
+        let attributes: [String: Any] = [
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            kSecValueData as String: secret,
+        ]
+        let status = operations.update(query as CFDictionary, attributes as CFDictionary)
+        guard status == errSecItemNotFound else {
+            try check(status)
+            return
+        }
+        let add = operations.add(query.merging(attributes) { _, new in new } as CFDictionary)
+        if add == errSecDuplicateItem {
+            try check(operations.update(query as CFDictionary, attributes as CFDictionary))
+        } else {
+            try check(add)
+        }
     }
 
     public func read(account: String) throws(HoYoLABVaultError) -> Data? {

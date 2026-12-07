@@ -97,6 +97,11 @@ public struct StoreFileError: Error, Hashable, Sendable {
     public let path: String
     public let code: Int
 
+    init(posix code: Int32, at url: URL) {
+        path = url.path
+        self.code = Int(code)
+    }
+
     init(_ url: URL, _ error: any Error) {
         path = url.path
         code = (error as NSError).code

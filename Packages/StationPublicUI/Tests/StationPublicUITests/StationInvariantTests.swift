@@ -110,6 +110,21 @@ struct StationInvariantTests {
         #expect(delivery.completions == [true])
         #expect(scheduler.pending == nil)
     }
+
+    @Test func aForegroundPauseClearsAnAlreadyScheduledRequest() async throws {
+        let base = try PublicFixture.services(for: .account)
+        let session = PublicFixtureProtocol.session { _ in .data(Data(#"{"retcode":-100}"#.utf8)) }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: services(base, session))
+        let scheduler = AuditScheduler()
+        let coordinator = BackgroundRefreshCoordinator(scheduler: scheduler, station: station, refresh: {})
+        await coordinator.scheduleNextRefresh()
+        #expect(scheduler.pending == base.now().addingTimeInterval(1_800))
+
+        await station.refresh()
+        #expect(await station.nextBackgroundRefresh == nil)
+        #expect(scheduler.pending == nil)
+    }
 }
 
 private final class AuditScheduler: BackgroundRefreshScheduling {
@@ -201,10 +216,13 @@ extension StationInvariantTests {
         try #require(station.inputs.archive.activity.state(of: fixtureRole.uid, on: day) == .dailiesComplete)
         try #require(attempts.withLock { $0 } == 1)
         await station.refresh()
-        // History runs asynchronously after refresh returns. Wait for the observation.
-        for _ in 0..<100 where attempts.withLock({ $0 }) == 1 { try await Task.sleep(for: .milliseconds(5)) }
-        let repeatCount = attempts.withLock { $0 }
-        #expect(repeatCount == 1)
+        let expected: HoYoLABReadGate = limited
+            ? .retryLater(.rateLimited, at: base.now().addingTimeInterval(900))
+            : .paused(.sessionExpired(retcode: -100), since: base.now())
+        #expect(station.inputs.gate == expected)
+        // History runs asynchronously after refresh returns. Give a wrong retry time to show.
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(attempts.withLock { $0 } == 1)
     }
 }
 

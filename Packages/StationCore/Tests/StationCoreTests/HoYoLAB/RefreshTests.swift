@@ -41,7 +41,7 @@ struct RefreshTests {
             return
         }
         #expect(today.battery.current == 182)
-        guard case .shiyu(let shiyu) = refresh.reads[4], case .assault(let assault) = refresh.reads[5] else {
+        guard case .shiyu(let shiyu, true) = refresh.reads[4], case .assault(let assault, true) = refresh.reads[5] else {
             Issue.record("the last reads are not Shiyu Defense and Deadly Assault")
             return
         }
@@ -165,8 +165,8 @@ struct RefreshTests {
         #expect(refresh.gate == .open)
         #expect(refresh.today?.battery.current == 182)
         #expect(refresh.reads.count == 5)
-        let shiyu = refresh.reads.compactMap { if case .shiyu(let cycles) = $0 { cycles } else { nil } }.first
-        let assault = refresh.reads.compactMap { if case .assault(let cycles) = $0 { cycles } else { nil } }.first
+        let shiyu = refresh.reads.compactMap { if case .shiyu(let cycles, false) = $0 { cycles } else { nil } }.first
+        let assault = refresh.reads.compactMap { if case .assault(let cycles, false) = $0 { cycles } else { nil } }.first
         #expect(shiyu?.map(\.id) == [62031])
         #expect(assault?.map(\.id) == [1023])
     }

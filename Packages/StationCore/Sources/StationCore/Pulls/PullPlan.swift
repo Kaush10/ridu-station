@@ -24,10 +24,19 @@ public struct PullWallet: Hashable, Sendable {
 
     public static let empty = PullWallet(polychromes: 0, encryptedMasterTapes: 0)!
 
-    public var limitedPulls: Int { encryptedMasterTapes + polychromes / Self.polychromesPerPull }
+    public var limitedPulls: Int {
+        Self.saturatingSum(encryptedMasterTapes, polychromes / Self.polychromesPerPull)
+    }
     public var residualSignalTapes: Int { residualSignal / Self.residualSignalPerPull }
     public var residualSignalRemainder: Int { residualSignal % Self.residualSignalPerPull }
-    public var totalLimitedPullsWithResidualSignal: Int { limitedPulls + residualSignalTapes }
+    public var totalLimitedPullsWithResidualSignal: Int {
+        Self.saturatingSum(limitedPulls, residualSignalTapes)
+    }
+
+    private static func saturatingSum(_ first: Int, _ second: Int) -> Int {
+        let (sum, overflow) = first.addingReportingOverflow(second)
+        return overflow ? .max : sum
+    }
 
     public func adding(polychromes extraPolychromes: Int, encryptedMasterTapes extraTapes: Int) -> PullWallet? {
         PullWallet(polychromes: polychromes + extraPolychromes, encryptedMasterTapes: encryptedMasterTapes + extraTapes,

@@ -1,9 +1,18 @@
 import Foundation
 
+public struct HoYoLABActivityRead: Sendable {
+    public let backfill: PlayActivityBackfill?
+    public let globalFailure: HoYoLABError?
+}
+
 extension HoYoLABPublicClient {
     private static let historyUTCOffset = 8 * 3600
 
     public func activityBackfill(for role: GameRole, includeCheckInHistory: Bool = true) async -> PlayActivityBackfill? {
+        await readActivityHistory(for: role, includeCheckInHistory: includeCheckInHistory).backfill
+    }
+
+    public func readActivityHistory(for role: GameRole, includeCheckInHistory: Bool) async -> HoYoLABActivityRead {
         let readAt = now()
         var failure: HoYoLABError?
         let months: [PolychromeLedger.MonthID]
@@ -14,7 +23,8 @@ extension HoYoLABPublicClient {
                 return months
             }
         } catch {
-            if error.isGlobalFailure || error == .cancelled { return nil }
+            if error.isGlobalFailure { return HoYoLABActivityRead(backfill: nil, globalFailure: error) }
+            if error == .cancelled { return HoYoLABActivityRead(backfill: nil, globalFailure: nil) }
             months = []
             failure = error
         }
@@ -24,7 +34,7 @@ extension HoYoLABPublicClient {
         for month in months {
             do throws(HoYoLABError) {
                 let done = try await appendHistory(to: &income, from: .ledgerDetail, query: ledgerQuery(for: role, month: month),
-                                                   pageSize: 20, pageLimit: 30, currency: "PolychromesData")
+                                                   pageSize: 20, pageLimit: 30, currency: "PolychromesData", month: month)
                 if !done { exhausted = false }
             } catch {
                 failure = error
@@ -40,14 +50,18 @@ extension HoYoLABPublicClient {
                 failure = error
             }
         }
-        guard failure != .cancelled, !Task.isCancelled else { return nil }
+        guard failure != .cancelled, !Task.isCancelled else {
+            return HoYoLABActivityRead(backfill: nil, globalFailure: nil)
+        }
         let clock = role.region.clock
-        let first = months.last.flatMap { GameDay(year: $0.year, month: $0.month, day: 1) }
-            ?? clock.day(containing: readAt).adding(days: -90)
-        let days = Self.activityDays(income: income, awards: awards, clock: clock, first: first, through: readAt)
+        let start = months.last.flatMap { GameDay(year: $0.year, month: $0.month, day: 1) }.map { day in
+            Date(timeIntervalSince1970: Double(day.index * 86_400 - Self.historyUTCOffset))
+        } ?? clock.start(of: clock.day(containing: readAt).adding(days: -90))
+        let days = Self.activityDays(income: income, awards: awards, clock: clock, from: start, through: readAt)
         let completedVersion = failure == nil && exhausted ? PlayActivityBackfill.version : nil
         StationDiagnostics.network.info("Activity backfill months=\(months.count) income=\(income.count) awards=\(awards.count) backfilledDays=\(days.count) complete=\(completedVersion != nil)")
-        return PlayActivityBackfill(days: days, completedVersion: completedVersion)
+        let backfill = PlayActivityBackfill(days: days, completedVersion: completedVersion)
+        return HoYoLABActivityRead(backfill: backfill, globalFailure: failure.flatMap { $0.isGlobalFailure ? $0 : nil })
     }
 
     private func readHistory<Value>(
@@ -68,7 +82,7 @@ extension HoYoLABPublicClient {
 
     private func appendHistory<Item: Decodable>(
         to items: inout [Item], from endpoint: HoYoLABEndpoint.Action, query: [URLQueryItem],
-        pageSize: Int, pageLimit: Int, currency: String? = nil
+        pageSize: Int, pageLimit: Int, currency: String? = nil, month: PolychromeLedger.MonthID? = nil
     ) async throws(HoYoLABError) -> Bool {
         var query = query
         if let currency {
@@ -81,7 +95,8 @@ extension HoYoLABPublicClient {
             let wire = try await readHistory(endpoint, query: pageQuery) { envelope throws(HoYoLABError) in
                 let wire = try envelope.nullablePayload(WireHistoryPage<Item>.self)
                 guard wire?.currentPage == nil || wire?.currentPage == page,
-                      currency == nil || wire?.dataType == nil || wire?.dataType == currency else { throw .decodeError }
+                      currency == nil || wire?.dataType == nil || wire?.dataType == currency,
+                      month == nil || wire?.dataMonth == nil || wire?.dataMonth == month?.wireValue else { throw .decodeError }
                 return wire
             }
             guard let wire else { return true }
@@ -95,12 +110,11 @@ extension HoYoLABPublicClient {
     }
 
     private static func activityDays(
-        income: [WireLedgerIncome], awards: [WireClaimedAward], clock: GameClock, first: GameDay, through end: Date
+        income: [WireLedgerIncome], awards: [WireClaimedAward], clock: GameClock, from start: Date, through end: Date
     ) -> [GameDay: PlayActivityBackfill.Day] {
         func eligibleDay(_ text: String?) -> GameDay? {
-            guard let text, let instant = historyInstant(text), instant <= end else { return nil }
-            let day = clock.day(containing: instant)
-            return day >= first ? day : nil
+            guard let text, let instant = historyInstant(text), start <= instant, instant <= end else { return nil }
+            return clock.day(containing: instant)
         }
         var days: [GameDay: PlayActivityBackfill.Day] = [:]
         var dailyTotals: [GameDay: Int] = [:]
@@ -149,6 +163,7 @@ private struct WireHistoryPage<Item: Decodable>: Decodable {
     let total: Int?
     let hasMore: Bool?
     let dataType: String?
+    let dataMonth: String?
 }
 
 private struct WireLedgerIncome: Decodable {

@@ -11,9 +11,15 @@ extension HoYoLABPublicClient {
 
     public func checkIn() async throws(HoYoLABError) -> CheckIn {
         let info = try await transport.perform(.checkInStatus, query: Self.checkInQuery).payload(WireCheckIn.self)
-        let home = try? await transport.perform(.checkInRewards, query: Self.checkInQuery).payload(WireCheckInHome.self)
-        return CheckIn(signedToday: info.isSign, totalDays: info.totalSignDay,
-                       rewards: (home?.awards ?? []).map { CheckIn.Reward(name: $0.name, count: $0.cnt) })
+        let rewards: [CheckIn.Reward]
+        do throws(HoYoLABError) {
+            let home = try await transport.perform(.checkInRewards, query: Self.checkInQuery).payload(WireCheckInHome.self)
+            rewards = home.awards.map { CheckIn.Reward(name: $0.name, count: $0.cnt) }
+        } catch {
+            if error.isGlobalFailure || error == .cancelled { throw error }
+            rewards = []
+        }
+        return CheckIn(signedToday: info.isSign, totalDays: info.totalSignDay, rewards: rewards)
     }
 
     public func signCheckIn() async throws(HoYoLABError) -> CheckIn.SignOutcome {

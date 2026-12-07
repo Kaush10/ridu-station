@@ -5,8 +5,8 @@ import Testing
 struct CoreInvariantTests {
     @Test func acceptedBalancesHaveSaturatingTotals() async {
         await #expect(processExitsWith: .success) {
-            let wallet = PullWallet(polychromes: 160, encryptedMasterTapes: Int.max)!
-            if wallet.limitedPulls != Int.max { exit(1) }
+            let wallet = PullWallet(polychromes: 160, encryptedMasterTapes: Int.max, residualSignal: 20)!
+            if wallet.limitedPulls != Int.max || wallet.totalLimitedPullsWithResidualSignal != Int.max { exit(1) }
         }
     }
 
@@ -17,10 +17,12 @@ struct CoreInvariantTests {
             goals: [.generic(channel: .exclusive), .generic(channel: .wEngine)],
             pity: [.exclusive: .init(pulls: 88, guaranteed: true), .wEngine: .init(pulls: 78, guaranteed: true)],
             budget: 3, startingResidualSignal: 0, cashbackProfile: .early)
-        let exact = 1.0 - (1.0 - 0.966) * (1.0 - 0.938125)
+        let exact = 0.99789625
         #expect(abs(result.rawProbability(within: 3) - exact) < 1e-12)
         let cashback = result.cashbackProbability(within: 3)
         #expect(abs(cashback - exact) < 1e-12)
+        #expect(result.refundDistribution.expectedRefundedPulls == 0)
+        #expect(abs(result.cashbackOutcome.milestoneStopProbabilities[2] - exact) < 1e-12)
     }
 
     @Test func failedScheduleDoesNotRetireTheLastKnownCycle() async throws {
@@ -34,8 +36,9 @@ struct CoreInvariantTests {
                 return RefreshTests.routed(request)
             }
             let result = await HoYoLABFixtures.client(server).refresh(role, gate: .open)
-            for case .shiyu(let cycles) in result.reads {
-                archive.recordShiyuRead(cycles, for: role.uid, readAt: StoreFixtures.now.addingTimeInterval(failPrevious ? 1 : 0))
+            for case .shiyu(let cycles, let complete) in result.reads {
+                let readAt = StoreFixtures.now.addingTimeInterval(failPrevious ? 1 : 0)
+                archive.recordShiyuRead(cycles, for: role.uid, readAt: readAt, complete: complete)
             }
             let list = archive.shiyuCycles(of: role.uid)
             #expect(list.count == 2)
@@ -70,6 +73,12 @@ struct CoreInvariantTests {
         let reopened = try StationPublicStore(folder: folder.url)
         let records = await reopened.archive.pulls.history(of: uid).records
         #expect(records == [StoreFixtures.pull(1), StoreFixtures.pull(2)])
+
+        async let third: Void = first.update { _ = $0.pulls.merge([StoreFixtures.pull(3)], for: uid) }
+        async let fourth: Void = second.update { _ = $0.pulls.merge([StoreFixtures.pull(4)], for: uid) }
+        _ = try await (third, fourth)
+        let afterConcurrentWrites = try StationPublicStore(folder: folder.url)
+        #expect(await afterConcurrentWrites.archive.pulls.history(of: uid).records.map(\.id.rawValue) == [1, 2, 3, 4])
     }
 
     @Test func migrationWithTargetAliasPreservesHistory() async throws {

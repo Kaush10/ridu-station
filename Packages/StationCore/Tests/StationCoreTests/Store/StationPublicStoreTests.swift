@@ -142,13 +142,18 @@ struct StationPublicStoreTests {
         let today = StoreFixtures.today(engagement: 400)
         try await store.update { $0.profiles.upsert(StoreFixtures.role, linkedAccount: nil) }
         try await store.update { archive throws(PublicArchiveError) in try archive.recordToday(today) }
-        let sentinel = Data("untouched".utf8)
-        try sentinel.write(to: folder.file("archive.json"))
-        try sentinel.write(to: folder.file("widget-snapshot.json"))
+        let files = [folder.file("archive.json"), folder.file("widget-snapshot.json")]
+        let written = try files.map { try Data(contentsOf: $0) }
+        let sentinel = Date(timeIntervalSince1970: 1_700_000_000)
+        for file in files {
+            try FileManager.default.setAttributes([.modificationDate: sentinel], ofItemAtPath: file.path)
+        }
 
         try await store.update { archive throws(PublicArchiveError) in try archive.recordToday(today) }
-        #expect(folder.bytes("archive.json") == sentinel)
-        #expect(folder.bytes("widget-snapshot.json") == sentinel)
+        #expect(try files.map { try Data(contentsOf: $0) } == written)
+        for file in files {
+            #expect(try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == sentinel)
+        }
     }
 
     @Test func widgetFactsReachTheWidgetAndSurviveAWriteAndAReopen() async throws {

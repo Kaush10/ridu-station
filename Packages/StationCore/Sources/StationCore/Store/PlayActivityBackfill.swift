@@ -1,7 +1,7 @@
 import Foundation
 
 public struct PlayActivityBackfill: Hashable, Codable, Sendable {
-    static let version = 3
+    static let version = 4
 
     enum Day: String, Hashable, Codable, Sendable {
         case partial, full

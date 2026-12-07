@@ -2,6 +2,7 @@ import Foundation
 
 enum PublicStoreMigration {
     static func run(from legacyFolders: [URL], into folder: URL) throws(StationPublicStoreError) {
+        let legacyFolders = legacyFolders.filter { !sameLocation($0, folder) }
         guard !legacyFolders.isEmpty else { return }
         do {
             try migrate(from: legacyFolders, into: folder)
@@ -20,9 +21,9 @@ enum PublicStoreMigration {
 
         let name = StationPublicStore.archiveFileName
         let target = folder.appending(path: name)
-        let sources = try legacyFolders.map { $0.appending(path: name) }.compactMap { url in
-            try readArchive(url).map { (url, $0) }
-        }
+        let sources = try legacyFolders.map { $0.appending(path: name) }
+            .filter { !sameLocation($0, target) }
+            .compactMap { url in try readArchive(url).map { (url, $0) } }
         if let first = sources.first {
             let existing = try readArchive(target)
             let merged = sources.dropFirst().reduce(existing?.merging(first.1) ?? first.1) {
@@ -75,9 +76,9 @@ enum PublicStoreMigration {
     private static func copyFile(_ name: String, from legacy: URL, into folder: URL,
                                  validates: (Data) -> Bool) throws {
         let source = legacy.appending(path: name)
-        guard let data = try StoreFiles.read(source), validates(data) else { return }
-
         let target = folder.appending(path: name)
+        guard !sameLocation(source, target),
+              let data = try StoreFiles.read(source), validates(data) else { return }
         try StoreFiles.createFolder(folder)
         if try StoreFiles.read(target) == nil {
             try publish(data, to: target)
@@ -86,6 +87,15 @@ enum PublicStoreMigration {
         if try StoreFiles.read(target) == data {
             try StoreFiles.remove(source)
         }
+    }
+
+    private static func sameLocation(_ lhs: URL, _ rhs: URL) -> Bool {
+        if lhs.resolvingSymlinksInPath().standardizedFileURL.path
+            == rhs.resolvingSymlinksInPath().standardizedFileURL.path { return true }
+        var source = stat()
+        var destination = stat()
+        return stat(lhs.path, &source) == 0 && stat(rhs.path, &destination) == 0
+            && source.st_dev == destination.st_dev && source.st_ino == destination.st_ino
     }
 
     private static func stagingFile(for target: URL) -> URL {

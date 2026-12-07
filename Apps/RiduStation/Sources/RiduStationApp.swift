@@ -6,7 +6,7 @@ import SwiftUI
 struct RiduStationApp: App {
     private static let backgroundRefresh = BackgroundRefreshCoordinator(
         scheduler: SystemBackgroundRefreshScheduler(),
-        nextRefreshDate: { await launchStation.nextBackgroundRefresh },
+        station: launchStation,
         refresh: {
             let previous = launchStation.widgetSnapshot
             await launchStation.backgroundRefresh()

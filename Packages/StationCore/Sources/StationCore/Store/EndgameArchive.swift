@@ -124,12 +124,14 @@ public struct EndgameArchive: Hashable, Codable, Sendable {
         var entries: [Int: Entry] = [:]
         var latestRead: LatestRead?
 
-        mutating func record(_ cycles: [Cycle], readAt: Date) {
+        mutating func record(_ cycles: [Cycle], readAt: Date, complete: Bool) {
             for cycle in cycles {
                 keep(Entry(cycle: cycle, readAt: readAt, firstReadAt: readAt))
             }
             guard latestRead.map({ readAt >= $0.readAt }) ?? true else { return }
-            latestRead = LatestRead(cycleIDs: Set(cycles.map(\.id)), readAt: readAt)
+            let observed = Set(cycles.map(\.id))
+            let available = complete ? observed : observed.union(latestRead?.cycleIDs ?? [])
+            latestRead = LatestRead(cycleIDs: available, readAt: readAt)
         }
 
         var listed: [Listed<Cycle>] {
@@ -185,17 +187,17 @@ public struct EndgameArchive: Hashable, Codable, Sendable {
         afterglow = try container.decodeIfPresent([GameUID: [Int: EndgameAfterglowRecord]].self, forKey: .afterglow) ?? [:]
     }
 
-    public mutating func recordShiyuRead(_ cycles: [ShiyuCycle], for uid: GameUID, readAt: Date) {
-        shiyu[uid, default: Ledger()].record(cycles, readAt: readAt)
+    public mutating func recordShiyuRead(_ cycles: [ShiyuCycle], for uid: GameUID, readAt: Date, complete: Bool = true) {
+        shiyu[uid, default: Ledger()].record(cycles, readAt: readAt, complete: complete)
     }
 
-    public mutating func recordAssaultRead(_ cycles: [AssaultCycle], for uid: GameUID, readAt: Date) {
+    public mutating func recordAssaultRead(_ cycles: [AssaultCycle], for uid: GameUID, readAt: Date, complete: Bool = true) {
         for cycle in cycles {
             if afterglow[uid]?[cycle.id] == nil {
                 afterglow[uid, default: [:]][cycle.id] = .seeded(from: cycle)
             }
         }
-        assault[uid, default: Ledger()].record(cycles, readAt: readAt)
+        assault[uid, default: Ledger()].record(cycles, readAt: readAt, complete: complete)
     }
 
     public func assaultAfterglow(for uid: GameUID, cycleID: Int) -> EndgameAfterglowRecord? {

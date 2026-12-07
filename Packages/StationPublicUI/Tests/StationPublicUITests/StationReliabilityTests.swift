@@ -471,7 +471,7 @@ struct StationReliabilityTests {
                 attempts.withLock { $0 += 1 }
                 return .data(Data(#"{"retcode":0,"data":{"optional_month":["202612"]}}"#.utf8))
             case "month_detail":
-                return .data(Data(#"{"retcode":0,"data":{"total":1,"list":[{"time":"2026-12-03T16:00:00Z","num":60,"action":"daily_activity_rewards"}]}}"#.utf8))
+                return .data(Data(#"{"retcode":0,"data":{"data_month":"202612","total":1,"list":[{"time":"2026-12-03T16:00:00Z","num":60,"action":"daily_activity_rewards"}]}}"#.utf8))
             case "award":
                 return .data(Data(#"{"retcode":0,"data":{"list":[]}}"#.utf8))
             default:
@@ -521,7 +521,7 @@ struct StationReliabilityTests {
                     return count
                 }
                 if attempt == 1 { return failure }
-                return .data(Data(#"{"retcode":0,"data":{"list":[{"time":"2026-11-22T16:00:00Z","num":60,"action":"daily_activity_rewards"}]}}"#.utf8))
+                return .data(Data(#"{"retcode":0,"data":{"data_month":"202611","list":[{"time":"2026-11-22T16:00:00Z","num":60,"action":"daily_activity_rewards"}]}}"#.utf8))
             case "award":
                 return .data(Data(#"{"retcode":0,"data":{"list":[{"created_at":"2026-11-22T16:00:00Z"}]}}"#.utf8))
             default:
@@ -564,7 +564,7 @@ struct StationReliabilityTests {
                 return .hold
             case "month_detail":
                 reads.withLock { $0.asia += 1 }
-                return .data(Data(#"{"retcode":0,"data":{"list":[{"time":"2026-12-02T20:00:00Z","num":10}]}}"#.utf8))
+                return .data(Data(#"{"retcode":0,"data":{"data_month":"202612","list":[{"time":"2026-12-02T20:00:00Z","num":10}]}}"#.utf8))
             case "award":
                 reads.withLock { $0.awards += 1 }
                 return .status(429)
@@ -596,7 +596,7 @@ struct StationReliabilityTests {
         #expect(reads.withLock { $0.america == 1 && $0.asia == 1 && $0.awards == 0 })
     }
 
-    @Test func awardRateLimitKeepsLedgerDaysAndLeavesTheTodayGateOpen() async throws {
+    @Test func awardRateLimitKeepsLedgerDaysAndSetsTheRetryDeadline() async throws {
         let scene = PublicFixtureScene.account
         let base = try PublicFixture.services(for: scene)
         let fixture = PublicFixture.accountRouter(scene.setup)
@@ -605,7 +605,7 @@ struct StationReliabilityTests {
             case "month_info":
                 .data(Data(#"{"retcode":0,"data":{"optional_month":["202612"]}}"#.utf8))
             case "month_detail":
-                .data(Data(#"{"retcode":0,"data":{"list":[{"time":"2026-12-03T16:00:00Z","num":60,"action":"daily_activity_rewards"}]}}"#.utf8))
+                .data(Data(#"{"retcode":0,"data":{"data_month":"202612","list":[{"time":"2026-12-03T16:00:00Z","num":60,"action":"daily_activity_rewards"}]}}"#.utf8))
             case "award":
                 .status(429)
             default:
@@ -618,7 +618,7 @@ struct StationReliabilityTests {
         let yesterday = try #require(GameDay("2026-12-03"))
         try await until { TodayBoard.day(yesterday, in: station.inputs)?.state == .full }
         #expect(station.inputs.today?.readAt == america(12, 4, 9, 41))
-        #expect(station.inputs.gate == .open)
+        #expect(station.inputs.gate == .retryLater(.rateLimited, at: base.now().addingTimeInterval(900)))
         #expect(station.inputs.archive.activity.needsBackfill(for: fixtureRole.uid))
     }
 

@@ -29,6 +29,12 @@ public final class BackgroundRefreshCoordinator {
         self.refresh = refresh
     }
 
+    public convenience init(scheduler: any BackgroundRefreshScheduling, station: PublicStation,
+                            refresh: @escaping @MainActor () async -> Void) {
+        self.init(scheduler: scheduler, nextRefreshDate: { await station.nextBackgroundRefresh }, refresh: refresh)
+        station.cancelPendingBackgroundRefresh = { [weak self] in self?.cancelPendingRefresh() }
+    }
+
     public func register() {
         guard !attemptedRegistration else { return }
         attemptedRegistration = true
@@ -50,16 +56,21 @@ public final class BackgroundRefreshCoordinator {
         let earliest = await nextRefreshDate()
         guard !Task.isCancelled else { return }
         guard let earliest else {
-            scheduler.cancel(identifier: Self.identifier)
-            StationDiagnostics.background.debug("Cleared the pending background refresh")
+            cancelPendingRefresh()
             return
         }
         do {
             try await scheduler.submit(identifier: Self.identifier, earliest: earliest)
             StationDiagnostics.background.debug("Scheduled the next background refresh")
+            if await nextRefreshDate() == nil { cancelPendingRefresh() }
         } catch {
             StationDiagnostics.background.error("Could not schedule the next background refresh")
         }
+    }
+
+    private func cancelPendingRefresh() {
+        scheduler.cancel(identifier: Self.identifier)
+        StationDiagnostics.background.debug("Cleared the pending background refresh")
     }
 
     @discardableResult
@@ -68,7 +79,10 @@ public final class BackgroundRefreshCoordinator {
         let completed = Atomic(false)
         let work = Task {
             await scheduleNextRefresh()
-            if !Task.isCancelled { await refresh() }
+            if !Task.isCancelled {
+                await refresh()
+                if await nextRefreshDate() == nil { cancelPendingRefresh() }
+            }
             guard !completed.exchange(true, ordering: .relaxed) else { return }
             delivery.setTaskCompleted(success: !Task.isCancelled)
             StationDiagnostics.background.debug("Finished background refresh")
