@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Privacy policy | Ridu Station</title>
+  <style>
+    :root { color-scheme: light dark; font: 100%/1.6 system-ui, sans-serif; }
+    body { max-width: 66ch; margin: auto; padding: 2rem 1.25rem 4rem; }
+    h1, h2 { line-height: 1.2; }
+    h2 { margin-block-start: 2rem; font-size: 1.35rem; }
+    dt { margin-block-start: 1rem; font-weight: 650; }
+    dd { margin-inline-start: 0; }
+    code { overflow-wrap: anywhere; }
+    nav { margin-block-start: 3rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Ridu Station privacy policy</h1>
+    <p>Ridu Station has no account of its own. The developer does not collect personal data through the app. The iPhone app, Apple Watch app, widgets, and complications have no ads, analytics, or tracking.</p>
+
+    <h2>What stays on your devices?</h2>
+    <p>Your iPhone stores your settings, selected game profile (Proxy), pull plans, and saved game records. The app uses local preferences, including preferences shared with its widgets. It reads timestamps on its own files to manage cached content.</p>
+    <p>Widgets read a snapshot from the shared app container. If you install the Watch app, your iPhone sends a snapshot to your paired Watch through Apple's WatchConnectivity. It can include your Proxy name, game ID (UID), server region, Battery Charge, tasks, and deadlines.</p>
+    <p>If you export a JSON backup, you choose its destination in Files, including iCloud Drive. The app also tries to keep a copy on your iPhone. A backup can contain your UID and game history. It excludes passwords, session cookies, and Signal Search authorization links.</p>
+
+    <h2>What happens when I link HoYoLAB?</h2>
+    <p>You enter your credentials on HoYoLAB's sign-in page in a temporary browser window. HoYoLAB or the sign-in provider you choose handles your password and verification. Ridu Station saves the session cookies only in the iPhone's device-only Keychain. Widgets and the Watch never receive them.</p>
+    <p>Your iPhone sends the session directly to HoYoLAB and HoYoverse for linked features. iOS can refresh your records in the background. You can turn off Background App Refresh in iOS Settings. In Account, choose <strong>Sign out of HoYoLAB</strong> to remove the saved session. Your local game records remain available.</p>
+
+    <h2>Which services receive requests?</h2>
+    <p>Even in guest mode, public feeds and artwork load from their publishers. The host serving a request receives your IP address and the information needed for that request.</p>
+    <dl>
+      <dt>HoYoLAB sign-in and Battle Chronicle</dt>
+      <dd><code>account.hoyolab.com</code> serves sign-in. <code>act.hoyolab.com</code> serves Battle Chronicle and verification. These pages can load resources from other hosts or open a sign-in provider you select.</dd>
+
+      <dt>Linked game records and rewards</dt>
+      <dd><code>api-account-os.hoyolab.com</code> identifies the game profiles for your session. <code>sg-act-public-api.hoyolab.com</code> receives your UID and server region to retrieve your game records. <code>sg-public-api.hoyolab.com</code> serves daily check-in and the Polychrome ledger. When you redeem a code, <code>public-operation-nap.hoyoverse.com</code> receives your session, code, UID, and server region.</dd>
+
+      <dt>Signal Search history</dt>
+      <dd>If you import a history link, the app sends its authorization key and game parameters to <code>public-operation-nap-sg.hoyoverse.com</code> to retrieve the pulls.</dd>
+
+      <dt>Public showcases and catalogs</dt>
+      <dd><code>enka.network</code> receives the UID you look up or select to load a public showcase. It also serves game artwork. The app reads the public catalog, including redemption codes, from <code>raw.githubusercontent.com</code>.</dd>
+
+      <dt>Events, wiki entries, and artwork</dt>
+      <dd><code>starrailassistant.top</code> supplies the event schedule. <code>zenless-zone-zero.fandom.com</code> supplies wiki entries, banner history, and image locations. <code>static.wikia.nocookie.net</code> serves wiki artwork, including Inter-Knot membership tickets.</dd>
+      <dd><code>bbs-api-os.hoyolab.com</code> supplies the Ridu Stroll sticker list. Images can load from URLs in a feed, game record, or wiki response. These include <code>upload-os-bbs.hoyolab.com</code> for stickers and <code>fastcdn.hoyoverse.com</code> for event artwork.</dd>
+    </dl>
+
+    <h2>Who sees diagnostics?</h2>
+    <p>Ridu Station writes fixed event labels to the device's system log. These labels omit cookies, request URLs, and raw UIDs. On iPhone, Apple's MetricKit supplies counts and measurements for crashes, hangs, scrolling delays, and CPU use. The app keeps the latest 16 summaries in its local cache and never uploads them automatically.</p>
+
+    <h2>Who makes Ridu Station?</h2>
+    <p>Ridu Station is an unofficial fan companion for Zenless Zone Zero. It has no affiliation with HoYoverse. The app's source code is available under the GNU General Public License version 3 only. Game content and third-party materials have their own terms. <a href="https://github.com/Kaush10/ridu-station">Read the source code</a> and <a href="https://github.com/Kaush10/ridu-station/blob/main/THIRD_PARTY_NOTICES.md">third-party notices</a>.</p>
+    <p>For privacy questions, <a href="https://github.com/Kaush10/ridu-station/issues">contact the developer on GitHub Issues</a>. Issues are public. Omit your UID, account details, and authorization links.</p>
+  </main>
+  <nav aria-label="Related page"><a href="support.html">Ridu Station support</a></nav>
+</body>
+</html>
