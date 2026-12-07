@@ -66,10 +66,7 @@ enum PublicStoreMigration {
 
     private static func readArchive(_ url: URL) throws -> PublicArchive? {
         guard let data = try StoreFiles.read(url) else { return nil }
-        if let version = StoreFiles.schemaVersion(of: data), version > PublicArchive.schemaVersion {
-            throw StationPublicStoreError.newerSchema(found: version, supported: PublicArchive.schemaVersion)
-        }
-        guard let archive = try? StoreFiles.decoder().decode(PublicArchive.self, from: data) else {
+        guard let archive = try StoreFiles.decodeArchive(data) else {
             throw StationPublicStoreError.unreadableMigrationFile(url)
         }
         return archive

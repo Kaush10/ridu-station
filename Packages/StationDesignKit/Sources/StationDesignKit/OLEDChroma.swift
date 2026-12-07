@@ -220,6 +220,10 @@ public struct OLEDChromaSeal: View {
 
     private var isStatic: Bool { reduceMotion || isLowPower }
 
+    static func animationSchedule(for phase: ScenePhase) -> AnimationTimelineSchedule {
+        .animation(minimumInterval: 1.0 / 30, paused: phase != .active)
+    }
+
     public var body: some View {
         let motion = OLEDChromaMotion.shared
         Group {
@@ -227,7 +231,7 @@ public struct OLEDChromaSeal: View {
                 face(tilt: .rest, sparkTurn: 0)
             } else if motion.isHardwareRunning {
                 if variant.isSealed {
-                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                    TimelineView(Self.animationSchedule(for: scenePhase)) { context in
                         let sparkPeriod: Double = 3.2
                         let sparkTurn = context.date.timeIntervalSinceReferenceDate
                             .truncatingRemainder(dividingBy: sparkPeriod) / sparkPeriod
@@ -237,7 +241,7 @@ public struct OLEDChromaSeal: View {
                     face(tilt: motion.tilt, sparkTurn: 0)
                 }
             } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                TimelineView(Self.animationSchedule(for: scenePhase)) { context in
                     let now = context.date.timeIntervalSinceReferenceDate
                     let driftPeriod: Double = 12
                     let driftPhase = now.truncatingRemainder(dividingBy: driftPeriod) / driftPeriod

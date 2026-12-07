@@ -9,7 +9,7 @@ struct EndgameScreen: View {
 
     var body: some View {
         let inputs = station.inputs
-        let board = EndgameBoard(inputs)
+        let board = station.endgameBoard
         let format = EndgameFormat(region: inputs.region)
         let wordmark = BrushWordmark.Name.endgame
         PublicHead(detent: navigation.detentBinding(for: .endgame), lip: board.lip, readout: board.readout, title: wordmark.title) {
@@ -66,7 +66,7 @@ struct EndgameScreen: View {
         }
         .onAppear { applyDebugAfterglowIfNeeded(board: board) }
         .onChange(of: inputs.archive.endgame) { _, _ in
-            applyDebugAfterglowIfNeeded(board: EndgameBoard(station.inputs))
+            applyDebugAfterglowIfNeeded(board: station.endgameBoard)
         }
     }
 

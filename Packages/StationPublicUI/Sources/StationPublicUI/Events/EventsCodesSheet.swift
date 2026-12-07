@@ -23,8 +23,13 @@ struct EventsCodesSheet: View {
 
     private var inputs: PublicInputs { replay?.inputs ?? station.inputs }
 
+    private var board: EventsBoard {
+        if let replay { return EventsBoard(replay.inputs) }
+        return station.eventsBoard
+    }
+
     var body: some View {
-        let board = EventsBoard(inputs)
+        let board = self.board
         let codes = replay?.codes ?? board.codes
         let format = EventsFormat(region: inputs.region)
         let stampDate = format.dayCaps(inputs.now)
@@ -65,7 +70,7 @@ struct EventsCodesSheet: View {
         .sensoryFeedback(PublicHaptics.warning, trigger: queue.payoffWarningPulse)
         .onAppear { applyDebugCeremonyIfNeeded(board: board, now: inputs.now) }
         .onChange(of: inputs.catalog.generatedAt) { _, _ in
-            applyDebugCeremonyIfNeeded(board: EventsBoard(inputs), now: inputs.now)
+            applyDebugCeremonyIfNeeded(board: self.board, now: inputs.now)
         }
         .onDisappear {
             holdProgress = 0

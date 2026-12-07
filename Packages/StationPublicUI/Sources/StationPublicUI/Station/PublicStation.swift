@@ -10,6 +10,12 @@ nonisolated public enum CheckInAction: Hashable, Sendable {
 
 @Observable
 public final class PublicStation {
+    private struct OpenedArchive: Sendable {
+        let store: StationPublicStore
+        let archive: PublicArchive
+        let sessions: [HoYoLABAccountID: HoYoLABCookieJar]
+    }
+
     public internal(set) var inputs: PublicInputs
     public private(set) var checkInAction = CheckInAction.idle
     /// The last write that failed, or the archive that could not open: then nothing is read from or written to disk.
@@ -27,7 +33,7 @@ public final class PublicStation {
 
     @ObservationIgnored let services: PublicServices
     @ObservationIgnored private(set) var store: StationPublicStore?
-    @ObservationIgnored private var opening: Task<Result<StationPublicStore, StationPublicStoreError>, Never>?
+    @ObservationIgnored private var opening: Task<Result<OpenedArchive, StationPublicStoreError>, Never>?
     @ObservationIgnored private let catalogStore: PublicCatalogStore
     @ObservationIgnored private var jar: HoYoLABCookieJar?
     @ObservationIgnored private var started = false
@@ -45,6 +51,8 @@ public final class PublicStation {
     @ObservationIgnored var scheduledNotifications: [PublicNotification]?
     @ObservationIgnored private(set) var codexBoardMemo = StationLiveMemo<CodexBoard.Input, CodexBoard>()
     @ObservationIgnored private(set) var agentsBoardMemo = StationLiveMemo<AgentsBoard.Input, AgentsBoard>()
+    @ObservationIgnored private(set) var eventsBoardMemo = StationLiveMemo<EventsBoard.Input, EventsBoard>()
+    @ObservationIgnored private(set) var endgameBoardMemo = StationLiveMemo<EndgameBoard.Input, EndgameBoard>()
     @ObservationIgnored private(set) var pullsBoardMemo = PullsBoard.Memo()
 
     static let resumeAfter: TimeInterval = 15 * 60
@@ -52,8 +60,14 @@ public final class PublicStation {
     public init(services: PublicServices) {
         self.services = services
         opening = Task.detached(priority: .utility) {
-            Result { () throws(StationPublicStoreError) in
-                try StationPublicStore(folder: services.storeFolder, migratingFrom: services.legacyFolders, now: services.now)
+            do throws(StationPublicStoreError) {
+                let store = try StationPublicStore(folder: services.storeFolder, migratingFrom: services.legacyFolders,
+                                                   now: services.now)
+                let archive = await store.archive
+                let sessions = Self.linkedSessions(in: archive.profiles, vault: services.vault)
+                return .success(OpenedArchive(store: store, archive: archive, sessions: sessions))
+            } catch {
+                return .failure(error)
             }
         }
         catalogStore = PublicCatalogStore(now: services.now)
@@ -75,6 +89,20 @@ public final class PublicStation {
         let input = AgentsBoard.Input(inputs)
         return agentsBoardMemo.value(for: input) {
             StationPerf.boardBuild.withIntervalSignpost("AgentsBoard") { AgentsBoard(input) }
+        }
+    }
+
+    var eventsBoard: EventsBoard {
+        let inputs = inputs
+        return eventsBoardMemo.value(for: EventsBoard.Input(inputs)) {
+            StationPerf.boardBuild.withIntervalSignpost("EventsBoard") { EventsBoard(inputs) }
+        }
+    }
+
+    var endgameBoard: EndgameBoard {
+        let inputs = inputs
+        return endgameBoardMemo.value(for: EndgameBoard.Input(inputs)) {
+            StationPerf.boardBuild.withIntervalSignpost("EndgameBoard") { EndgameBoard(inputs) }
         }
     }
 
@@ -102,24 +130,22 @@ public final class PublicStation {
     func openArchiveIfNeeded() async {
         guard let opening else { return }
         let result = await opening.value
-        let archive: PublicArchive
+        guard self.opening != nil else { return }
+        self.opening = nil
         switch result {
         case .success(let opened):
-            archive = await opened.archive
-            guard self.opening != nil else { return }
-            store = opened
-            if case .setAsideCorruptFile(let url) = opened.opening {
+            store = opened.store
+            if case .setAsideCorruptFile(let url) = opened.store.opening {
                 inputs.quarantinedArchive = url
             }
+            inputs.archive = opened.archive
+            resolveAccount(sessions: opened.sessions)
         case .failure(let error):
-            guard self.opening != nil else { return }
-            archive = PublicArchive()
             writeError = error
             StationDiagnostics.store.error("Could not open the archive")
+            inputs.archive = PublicArchive()
+            resolveAccount(sessions: [:])
         }
-        self.opening = nil
-        inputs.archive = archive
-        resolveAccount(archive.profiles.selected)
     }
 
     public var nextBackgroundRefresh: Date? {
@@ -258,7 +284,18 @@ public final class PublicStation {
         return HoYoLABPublicClient(session: services.session, jar: jar, now: services.now)
     }
 
-    func resolveAccount(_ profile: PublicProfile?) {
+    func resolveAccount() {
+        resolveAccount(sessions: Self.linkedSessions(in: inputs.archive.profiles, vault: services.vault))
+    }
+
+    nonisolated private static func linkedSessions(in profiles: PublicProfiles, vault: PublicKeychainVault)
+        -> [HoYoLABAccountID: HoYoLABCookieJar] {
+        Set(profiles.all.compactMap(\.linkedAccount)).reduce(into: [:]) { sessions, account in
+            sessions[account] = try? vault.load(account)
+        }
+    }
+
+    private func resolveAccount(sessions: [HoYoLABAccountID: HoYoLABCookieJar]) {
         accountRevision = UUID()
         hoYoLABRefresh?.cancel()
         hoYoLABRefresh = nil
@@ -268,14 +305,11 @@ public final class PublicStation {
         inputs.checkIn = nil
         checkInAction = .idle
         inputs.agentReads = AgentReads()
-        let linkedAccounts = Set(inputs.archive.profiles.all.compactMap(\.linkedAccount))
-        let sessions = linkedAccounts.reduce(into: [HoYoLABAccountID: HoYoLABCookieJar]()) { sessions, account in
-            sessions[account] = try? services.vault.load(account)
-        }
         authenticatedUIDs = inputs.archive.profiles.all.compactMap { profile in
             profile.linkedAccount.flatMap { sessions[$0] }.map { _ in profile.uid }
         }
         let previousRegion = inputs.region
+        let profile = inputs.archive.profiles.selected
         jar = profile?.linkedAccount.flatMap { sessions[$0] }
         let account = PublicAccount(profile: profile, hasCookies: jar != nil)
         if inputs.account != account {

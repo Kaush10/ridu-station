@@ -17,6 +17,34 @@ public struct EndgameCycleRef: Hashable, Sendable {
 }
 
 public struct EndgameBoard: Hashable, Sendable {
+    struct Input: Equatable {
+        let now: Date
+        let uid: GameUID?
+        let region: ServerRegion
+        let isLinked: Bool
+        let endgame: EndgameArchive
+        let catalog: PublicCatalog
+        let agents: [HoYoLABAgentSummary]?
+        let currentAssault: DeadlyAssaultCycleBrief?
+        let recentAssault: [DeadlyAssaultCycleBrief]
+        let bosses: [String: BossIntel]
+        let remoteArt: Bool
+
+        init(_ inputs: PublicInputs) {
+            now = inputs.now
+            uid = inputs.uid
+            region = inputs.region
+            isLinked = inputs.account.isLinked
+            endgame = inputs.archive.endgame
+            catalog = inputs.catalog
+            agents = inputs.roster?.agents?.value
+            currentAssault = inputs.companion.currentAssaultBrief
+            recentAssault = inputs.companion.recentAssaultBriefs
+            bosses = inputs.companion.bossesByKey
+            remoteArt = inputs.remoteArt
+        }
+    }
+
     public enum ShiyuPanel: Hashable, Sendable {
         case live(ShiyuLive)
         case resets(opens: Date, closes: Date)

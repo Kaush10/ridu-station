@@ -80,8 +80,16 @@ enum StoreFiles {
         }
     }
 
-    static func schemaVersion(of data: Data) -> Int? {
-        try? decoder().decode(StoreVersionProbe.self, from: data).schemaVersion
+    static func decodeArchive(_ data: Data) throws(StationPublicStoreError) -> PublicArchive? {
+        let decoder = decoder()
+        if let archive = try? decoder.decode(PublicArchive.self, from: data) {
+            return archive
+        }
+        if let version = try? decoder.decode(StoreVersionProbe.self, from: data).schemaVersion,
+           version > PublicArchive.schemaVersion {
+            throw .newerSchema(found: version, supported: PublicArchive.schemaVersion)
+        }
+        return nil
     }
 }
 
