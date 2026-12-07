@@ -1,0 +1,86 @@
+import Foundation
+import StationCore
+import Testing
+
+struct WatchTimelineTests {
+    typealias Snapshot = WatchStationSnapshot
+    private let now = WatchSamples.readAt
+    private func after(_ minutes: Double) -> Date { WatchSamples.after(minutes: minutes) }
+
+    @Test func batteryStepsEveryChargeUntilCapThenAsksAgain() {
+        let plan = WatchTimeline.battery(WatchSamples.snapshot(battery: WatchSamples.nearlyFull), from: now)
+
+        #expect(plan.dates == [now, after(6), after(12), after(18)])
+        #expect(plan.reloadAt == after(18))
+    }
+
+    @Test func aFullRefillGetsOneEntryPerCharge() {
+        let empty = Snapshot.Battery(current: 0, max: 240, fullAt: after(1440), observedAt: now)
+        let plan = WatchTimeline.battery(WatchSamples.snapshot(battery: empty), from: now)
+
+        #expect(plan.dates.count == 241)
+        #expect(plan.dates[1] == after(6))
+        #expect(plan.dates.last == after(1440))
+    }
+
+    @Test func aCappedOrMissingBatteryDrawsOnceAndWaitsForTheApp() {
+        let capped = Snapshot.Battery(current: 244, max: 240, fullAt: nil, observedAt: now)
+
+        #expect(WatchTimeline.battery(WatchSamples.snapshot(battery: capped), from: now)
+            == .init(dates: [now], reloadAt: nil))
+        #expect(WatchTimeline.battery(WatchSamples.snapshot(battery: nil), from: now) == .init(dates: [now], reloadAt: nil))
+        #expect(WatchTimeline.battery(nil, from: now) == .init(dates: [now], reloadAt: nil))
+    }
+
+    @Test func smartStackRedrawsForChargesResetsAndEachDeadlineCountdown() {
+        let shiyu = Snapshot.Deadline(kind: .shiyuDefense(.notAttempted), title: "Shiyu Defense",
+                                      closesAt: after(50 * 60 + 30))
+        let snapshot = WatchSamples.snapshot(dailies: WatchSamples.dailies(signed: true, canClaim: false,
+                                                                           resetsAt: after(600)),
+                                             timers: [shiyu])
+
+        let plan = WatchTimeline.smartStack(snapshot, from: now)
+
+        #expect(plan.dates.first == now)
+        #expect(plan.dates == plan.dates.sorted())
+        #expect(Set(plan.dates).count == plan.dates.count)
+        for charge in [after(6), after(12), after(18)] { #expect(plan.dates.contains(charge)) }
+        #expect(plan.dates.contains(after(600)), "dailies go stale at the reset")
+        #expect(plan.dates.contains(after(2 * 60 + 30)), "Shiyu turns urgent 48 hours before it closes")
+        #expect(plan.dates.contains(after(30)) && plan.dates.contains(after(23 * 60 + 30)),
+                "the countdown steps every hour")
+        #expect(plan.dates.allSatisfy { $0 <= after(24 * 60) })
+        #expect(plan.reloadAt == after(24 * 60))
+    }
+
+    @Test func smartStackCountsTheLastHourInMinutes() {
+        let event = Snapshot.Deadline(kind: .event, title: "Event", closesAt: after(90))
+        let plan = WatchTimeline.smartStack(WatchSamples.snapshot(battery: nil, dailies: nil, timers: [event]), from: now)
+
+        #expect(plan.dates == [now, after(30)] + (31...90).map { after(Double($0)) })
+    }
+
+    @Test func smartStackWithoutASnapshotWaitsForTheApp() {
+        #expect(WatchTimeline.smartStack(nil, from: now) == .init(dates: [now], reloadAt: nil))
+    }
+
+    @Test func theSmartStackLeadsWithAnUrgentShiyuThenTheSoonestDeadline() {
+        let event = Snapshot.Deadline(kind: .event, title: "Event", closesAt: after(600))
+        let shiyu = Snapshot.Deadline(kind: .shiyuDefense(.notAttempted), title: "Shiyu Defense", closesAt: after(49 * 60))
+        let snapshot = WatchSamples.snapshot(timers: [event, shiyu])
+
+        #expect(snapshot.leadTimer(at: now)?.title == "Event")
+        #expect(snapshot.leadTimer(at: after(61))?.title == "Shiyu Defense", "urgent from 60 minutes in")
+        #expect(snapshot.leadTimer(at: after(49 * 60)) == nil)
+    }
+
+    @Test(arguments: [
+        (0, "0m", "0m"), (59, "1m", "1m"), (60 * 42.5, "43m", "43m"), (3600, "1h 0m", "1h"),
+        (3600 * 2 + 60 * 18, "2h 18m", "3h"), (3600 * 4 + 1, "4h 1m", "5h"), (3600 * 24, "1d 0h", "1d 0h"),
+        (3600 * 27 + 600, "1d 4h", "1d 4h"), (-30, "0m", "0m"),
+    ] as [(TimeInterval, String, String)])
+    func countdownsRoundUpSoADeadlineNeverLooksCloser(seconds: TimeInterval, precise: String, coarse: String) {
+        #expect(WatchCountdown.precise(seconds) == precise)
+        #expect(WatchCountdown.coarse(seconds) == coarse)
+    }
+}

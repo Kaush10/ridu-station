@@ -39,13 +39,22 @@ public enum WatchWire {
     }
 
     public static func applicationContext(_ snapshot: WatchStationSnapshot) throws(WatchPayloadError) -> [String: Any] {
-        guard let data = try? JSONEncoder().encode(snapshot) else { throw .malformed }
+        let data = try encode(snapshot)
         guard data.count < snapshotByteLimit else { throw .tooLarge(bytes: data.count) }
         return [snapshotKey: data]
     }
 
     public static func snapshot(in context: [String: Any]) throws(WatchPayloadError) -> WatchStationSnapshot {
         guard let data = context[snapshotKey] as? Data else { throw .missing }
+        return try decodeSnapshot(data)
+    }
+
+    static func encode(_ snapshot: WatchStationSnapshot) throws(WatchPayloadError) -> Data {
+        guard let data = try? JSONEncoder().encode(snapshot) else { throw .malformed }
+        return data
+    }
+
+    static func decodeSnapshot(_ data: Data) throws(WatchPayloadError) -> WatchStationSnapshot {
         guard let header = try? JSONDecoder().decode(Header.self, from: data) else { throw .malformed }
         guard header.schemaVersion == WatchStationSnapshot.schemaVersion else {
             throw .unsupportedVersion(header.schemaVersion)
