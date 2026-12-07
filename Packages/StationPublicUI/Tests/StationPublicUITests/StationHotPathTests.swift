@@ -5,6 +5,24 @@ import Testing
 @testable import StationPublicUI
 
 struct StationHotPathTests {
+    @Test func walletSaveRetriesArchiveOpenForThePersistedProfile() async throws {
+        let services = try PublicFixture.services(for: .pulls)
+        let folder = services.storeFolder
+        let backup = folder.deletingLastPathComponent().appending(path: UUID().uuidString)
+        try FileManager.default.moveItem(at: folder, to: backup)
+        try Data().write(to: URL(filePath: folder.path, directoryHint: .notDirectory))
+        let station = PublicStation(services: services)
+        await station.openArchiveIfNeeded()
+        #expect(station.store == nil && station.writeError != nil)
+        try FileManager.default.removeItem(at: folder)
+        try FileManager.default.moveItem(at: backup, to: folder)
+        let wallet = try #require(PullWallet(polychromes: 640, encryptedMasterTapes: 2))
+        await station.setWallet(wallet)
+        let persisted = try StationPublicStore(folder: folder)
+        #expect(await persisted.archive.plans.planner(of: fixtureRole.uid).wallet == wallet)
+        #expect(station.inputs.uid == fixtureRole.uid && station.writeError == nil)
+    }
+
     @Test func openingResolvesLinkedAccountsOffTheMainThread() async throws {
         let base = try PublicFixture.services(for: .account)
         let storage = ThreadRecordingVault()

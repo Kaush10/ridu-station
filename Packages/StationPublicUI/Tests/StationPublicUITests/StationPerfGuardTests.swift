@@ -57,6 +57,32 @@ struct StationPerfGuardTests {
         #expect(station.agentsBoardMemo.buildCount == 2)
     }
 
+    @Test func firstPullsReadDefersOdds() async throws {
+        let station = try await openScene(.pulls)
+        let initial = station.pullsBoard()
+        #expect(initial.wallet.now == 84)
+        #expect(initial.odds?.now.budget == nil)
+    }
+
+    @Test func firstHistoryReadDefersPercentile() async throws {
+        let station = try await openScene(.pulls)
+        let initial = PullsHistoryBoard(station.inputs, channel: .exclusive)
+        #expect(initial.rowsMeta == "7 in 548 pulls")
+        #expect(initial.percentile == nil)
+    }
+
+    @Test func mainActorEnkaClientsReceivePreparedTables() throws {
+        let sources = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Sources/StationPublicUI/Station")
+        for file in ["PublicStation+Agents.swift", "PublicStation+Account.swift", "PublicStation+Companion.swift"] {
+            let source = try String(contentsOf: sources.appending(path: file), encoding: .utf8)
+            for line in source.components(separatedBy: .newlines) where line.contains("EnkaZZZClient(") {
+                #expect(!line.contains("tables: .bundled"))
+            }
+        }
+    }
+
     @Test func pullsMemoReusesCalculationDuringClockTicks() async throws {
         let station = try await openScene(.pulls)
         station.inputs.now.addTimeInterval(-60)
