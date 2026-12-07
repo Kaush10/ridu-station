@@ -70,7 +70,7 @@ struct TodayPassTicket: View {
     }
 
     private var daysLeft: some View {
-        let count = Text("\(pass.daysLeft)")
+        let count = Text(pass.daysLeftLead)
             .font(typography.font(.text(14, .heavy, expanded: true, tabular: true)))
             .tracking(14 * 0.06)
             .foregroundStyle(PublicColor.passYellow)

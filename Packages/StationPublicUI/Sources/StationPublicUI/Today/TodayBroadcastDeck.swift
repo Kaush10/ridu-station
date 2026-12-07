@@ -101,6 +101,9 @@ struct TodayBroadcastDeck: View {
     @State private var openCount = 0
     @State private var tuckCount = 0
     @State private var art: CGImage?
+    /// railRise: false while the rail's tiles wait 8 pt low; crtPower counts CRT power-ons.
+    @State private var railRisen = false
+    @State private var crtPower = 0
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.openURL) private var openURL
@@ -143,8 +146,18 @@ struct TodayBroadcastDeck: View {
                 art = loaded
             }
             .onChange(of: shown) { _, shown in
-                guard !deck.switching, deck.boxes != shown || deck.content != shown else { return }
+                guard !deck.inFlight(at: .now), deck.boxes != shown || deck.content != shown else { return }
                 rest(at: shown)
+            }
+            .task(id: deck.flight?.id) {
+                // A switch whose completion never arrives settles at its deadline, so no tab stays tucked away.
+                guard let id = deck.flight?.id else { return }
+                try? await Task.sleep(for: .seconds(TodayDeckSwitch.maxFlight))
+                guard !Task.isCancelled, deck.flight?.id == id else { return }
+                rest(at: shown)
+            }
+            .onDisappear {
+                if deck.switching { rest(at: shown) }
             }
         }
     }
@@ -255,7 +268,7 @@ struct TodayBroadcastDeck: View {
             }
             .offset(y: deck.stubOffset)
             .accessibilityLabel("Inter-Knot Pass")
-            .accessibilityValue("\(pass.daysLeft)\(pass.daysLeftUnit.lowercased()), ends \(TodayFormat.monthDay(of: pass.endsOn))")
+            .accessibilityValue("\(pass.daysLeftSpoken), ends \(TodayFormat.monthDay(of: pass.endsOn))")
             .accessibilityHint("Shows the pass")
             .accessibilityIdentifier("today.interKnotPass")
 
@@ -297,7 +310,7 @@ struct TodayBroadcastDeck: View {
     #endif
 
     private func tugChanged(_ pull: CGFloat) {
-        guard pass != nil, !deck.switching else { return }
+        guard pass != nil, !deck.inFlight(at: .now) else { return }
         if !reduceMotion {
             let offset = TodayPassTug.offset(forPull: pull)
             withAnimation(PublicMotion.takeOver) { deck.pullTab(offset, showing: shown) }
@@ -311,7 +324,7 @@ struct TodayBroadcastDeck: View {
     }
 
     private func tugEnded(_ pull: CGFloat) {
-        guard pass != nil, !deck.switching else { return }
+        guard pass != nil, !deck.inFlight(at: .now) else { return }
         if TodayPassTug.isArmed(pull: pull) {
             toggle(tug: reduceMotion ? 0 : TodayPassTug.offset(forPull: pull))
         } else {
@@ -321,7 +334,7 @@ struct TodayBroadcastDeck: View {
 
     private func tugCancelled() {
         armed = false
-        guard !deck.switching else { return }
+        guard !deck.inFlight(at: .now) else { return }
         withAnimation(PublicMotion.tabSnap) { deck.pullTab(0, showing: shown) }
         still { deck.holdTicket(underTug: 0, showing: shown) }
     }
@@ -329,37 +342,37 @@ struct TodayBroadcastDeck: View {
     // MARK: Mode switch
 
     private func toggle(tug: CGFloat) {
-        guard pass != nil, deck.begin() else { return }
+        guard pass != nil, let flight = deck.begin(at: .now) else { return }
         armed = false
-        if shown == .battery { open(from: tug) } else { tuck() }
+        if shown == .battery { open(from: tug, flight: flight) } else { tuck(flight: flight) }
     }
 
     /// Battery to pass: the ticket shoots up out of the stub into the screen, the boxes follow, the battery tab latches.
-    private func open(from tug: CGFloat) {
+    private func open(from tug: CGFloat, flight: Int) {
         mode = .pass
         openCount += 1
-        if reduceMotion { return crossfade(to: .pass) }
+        if reduceMotion { return crossfade(to: .pass, flight: flight) }
         withAnimation(PublicMotion.passShoot) { deck.shootTicket(fromTug: tug) }
         withAnimation(PublicMotion.passSnap.delay(TodayDeckLayout.boxDelay(toward: .pass))) { deck.morphBoxes(to: .pass) }
         withAnimation(PublicMotion.headFade) { deck.fadeContent(to: .pass) }
         withAnimation(PublicMotion.passLatch.delay(TodayDeckLayout.latchDelay)) {
             deck.latchTab(for: .pass)
         } completion: {
-            still { deck.finish(.pass, showing: shown) }
+            still { deck.finish(.pass, showing: shown, flight: flight) }
         }
     }
 
     /// Pass to battery: the battery tab tucks, the ticket lifts and drops out of the screen, the stub latches back.
-    private func tuck() {
+    private func tuck(flight: Int) {
         mode = .battery
         tuckCount += 1
-        if reduceMotion { return crossfade(to: .battery) }
+        if reduceMotion { return crossfade(to: .battery, flight: flight) }
         deck.clipTicket()
         withAnimation(PublicMotion.tabSnap) { deck.tuckBatteryTab() }
         withAnimation(PublicMotion.ticketLift) {
             deck.liftTicket()
         } completion: {
-            withAnimation(PublicMotion.ticketDrop) { deck.dropTicket(showing: shown) }
+            withAnimation(PublicMotion.ticketDrop) { deck.dropTicket(showing: shown, flight: flight) }
         }
         withAnimation(PublicMotion.passSnap.delay(TodayDeckLayout.boxDelay(toward: .battery))) {
             deck.morphBoxes(to: .battery)
@@ -368,17 +381,17 @@ struct TodayBroadcastDeck: View {
         withAnimation(PublicMotion.passLatch.delay(TodayDeckLayout.latchDelay)) {
             deck.latchTab(for: .battery)
         } completion: {
-            still { deck.finish(.battery, showing: shown) }
+            still { deck.finish(.battery, showing: shown, flight: flight) }
         }
     }
 
     /// Reduce Motion: boxes and tabs snap, the faces cross-fade, the haptics stay.
-    private func crossfade(to target: Mode) {
+    private func crossfade(to target: Mode, flight: Int) {
         still { deck.place(at: target) }
         withAnimation(PublicMotion.passReduced) {
             deck.fadeContent(to: target)
         } completion: {
-            still { deck.finish(target, showing: shown) }
+            still { deck.finish(target, showing: shown, flight: flight) }
         }
     }
 
@@ -396,6 +409,7 @@ struct TodayBroadcastDeck: View {
     private func viewport(_ channel: TodayBroadcastChannel) -> some View {
         PublicColor.artGround
             .overlay { artwork(for: channel) }
+            .overlay { crtPowerOn }
             .overlay(alignment: .top) {
                 LinearGradient(colors: [PublicColor.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom)
                     .frame(height: 54)
@@ -487,12 +501,39 @@ struct TodayBroadcastDeck: View {
         }
     }
 
+    /// crtPowerOn: the art's brightness flickers 0, .55, .12, .85, .45, 1 over 120 ms when the screen comes on and on
+    /// each channel change. A black veil carries it, so the art itself is never re-rendered.
+    @ViewBuilder private var crtPowerOn: some View {
+        if !reduceMotion {
+            PublicColor.black
+                .allowsHitTesting(false)
+                .keyframeAnimator(initialValue: 0.0, trigger: crtPower) { veil, darkness in
+                    veil.opacity(darkness)
+                } keyframes: { _ in
+                    LinearKeyframe(1.0, duration: 0)
+                    LinearKeyframe(1 - PublicMotion.crtPowerOn[1], duration: PublicMotion.crtPowerOnStep)
+                    LinearKeyframe(1 - PublicMotion.crtPowerOn[2], duration: PublicMotion.crtPowerOnStep)
+                    LinearKeyframe(1 - PublicMotion.crtPowerOn[3], duration: PublicMotion.crtPowerOnStep)
+                    LinearKeyframe(1 - PublicMotion.crtPowerOn[4], duration: PublicMotion.crtPowerOnStep)
+                    LinearKeyframe(1 - PublicMotion.crtPowerOn[5], duration: PublicMotion.crtPowerOnStep)
+                }
+                .onAppear { crtPower += 1 }
+                .onChange(of: selected) { crtPower += 1 }
+        }
+    }
+
+    /// railRise: each tile rises 8 pt into place, 40 ms apart, when the rail appears. Offset and opacity only.
     private func rail(selected channel: TodayBroadcastChannel) -> some View {
         HStack(spacing: 8) {
-            ForEach(channels) { item in
+            ForEach(Array(channels.enumerated()), id: \.element.id) { index, item in
                 tile(item, isSelected: item.id == channel.id)
+                    .offset(y: railRisen || reduceMotion ? 0 : 8)
+                    .opacity(railRisen || reduceMotion ? 1 : 0)
+                    .animation(PublicMotion.railRise.delay(Double(index) * PublicMotion.railStagger), value: railRisen)
             }
         }
+        .onAppear { railRisen = true }
+        .onDisappear { still { railRisen = false } }
     }
 
     private func tile(_ channel: TodayBroadcastChannel, isSelected: Bool) -> some View {
@@ -616,7 +657,25 @@ nonisolated struct TodayDeckSwitch {
     private(set) var ticketY: CGFloat
     private(set) var ticketScale: CGFloat = 1
     private(set) var ticketClips: Bool
-    private(set) var switching = false
+    /// The switch under way, if any. Each switch gets a fresh id, so a completion from a superseded one is ignored.
+    private(set) var flight: Flight?
+    private var lastFlightID = 0
+
+    struct Flight: Equatable {
+        let id: Int
+        let startedAt: Date
+    }
+
+    /// Longer than any switch's springs take to settle (about 0.65 s). A flight older than this lost its completion:
+    /// SwiftUI drops `withAnimation` completions when the view leaves the hierarchy mid-switch.
+    static let maxFlight: TimeInterval = 1.0
+
+    var switching: Bool { flight != nil }
+
+    /// A switch that is still inside its deadline. Past it, taps and tugs are live again.
+    func inFlight(at now: Date) -> Bool {
+        flight.map { now.timeIntervalSince($0.startedAt) < Self.maxFlight } ?? false
+    }
 
     /// At rest in `mode`, every part where that mode keeps it.
     init(at mode: Mode) {
@@ -628,21 +687,29 @@ nonisolated struct TodayDeckSwitch {
         ticketClips = mode == .battery
     }
 
-    mutating func rest(at mode: Mode) { self = Self(at: mode) }
+    /// At rest in `mode`, ending any switch. Flight ids keep counting, so no earlier completion can match a later one.
+    mutating func rest(at mode: Mode) {
+        let lastFlightID = lastFlightID
+        self = Self(at: mode)
+        self.lastFlightID = lastFlightID
+    }
 
     /// Snaps the boxes, tabs and ticket to `mode`, leaving the faces and a switch in flight as they are.
     mutating func place(at mode: Mode) {
         var placed = Self(at: mode)
         placed.content = content
-        placed.switching = switching
+        placed.flight = flight
+        placed.lastFlightID = lastFlightID
         self = placed
     }
 
-    /// Starts a switch; false while one is still under way.
-    mutating func begin() -> Bool {
-        guard !switching else { return false }
-        switching = true
-        return true
+    /// Starts a switch and returns its id; nil while another is still inside its deadline. A flight past its deadline
+    /// is superseded, so a dropped completion can never lock the deck in one mode.
+    mutating func begin(at now: Date) -> Int? {
+        guard !inFlight(at: now) else { return nil }
+        lastFlightID += 1
+        flight = Flight(id: lastFlightID, startedAt: now)
+        return lastFlightID
     }
 
     // MARK: Tug
@@ -682,8 +749,8 @@ nonisolated struct TodayDeckSwitch {
 
     /// ticketDrop: the ticket falls out of the screen, shrinking. Only while its tuck is under way: once the tuck has
     /// finished and parked the ticket, or a new open is raising it, a late drop would leave it shrunk in pass mode.
-    mutating func dropTicket(showing shown: Mode) {
-        guard switching, shown == .battery else { return }
+    mutating func dropTicket(showing shown: Mode, flight id: Int) {
+        guard flight?.id == id, shown == .battery else { return }
         ticketY = CGFloat(TodayPassTug.spec.exitDropPt)
         ticketScale = CGFloat(TodayPassTug.spec.exitScaleFloor)
     }
@@ -699,8 +766,9 @@ nonisolated struct TodayDeckSwitch {
 
     /// Ends the switch toward `mode`. If the deck now shows another mode, say the pass expired mid-open, it rests there
     /// rather than holding a half-switched layout.
-    mutating func finish(_ mode: Mode, showing shown: Mode) {
-        switching = false
+    mutating func finish(_ mode: Mode, showing shown: Mode, flight id: Int) {
+        guard flight?.id == id else { return }
+        flight = nil
         guard mode == shown, boxes == shown, content == shown else { return rest(at: shown) }
         place(at: mode)
     }

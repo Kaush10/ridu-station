@@ -60,6 +60,16 @@ struct InterKnotTicketTests {
         #expect(pixel(x: image.width - 3, y: 18) == [160, 50, 50, 128])
     }
 
+    /// iOS ImageIO decodes PNGs premultiplied, which cannot tell straight 23 from 24 at alpha 64. The cutout reads the
+    /// PNG's own scanlines, so it sees the stored straight bytes on every platform.
+    @Test(arguments: InterKnotTicketCatalog.tickets)
+    func readsStoredStraightBytesWhateverImageIODecodesTo(_ ticket: InterKnotTicketCatalog.Ticket) throws {
+        let straight = try Self.originalImage(for: ticket)
+        let pixels = try #require(StraightPNG.decode(try Self.originalPNG(for: ticket)))
+        #expect(pixels.width == 680 && pixels.height == 472)
+        #expect(pixels.rgba == Array(try #require(straight.dataProvider?.data) as Data))
+    }
+
     @Test func rejectsOtherGeometryAndMalformedInput() throws {
         let ticket = InterKnotTicketCatalog.ticket(at: december, clock: clock)
         let january = try #require(InterKnotTicketCatalog.ticket(forMonth: 1))
@@ -155,6 +165,15 @@ struct InterKnotTicketTests {
     }
 
     private static func originalPNG(for ticket: InterKnotTicketCatalog.Ticket) throws -> Data {
+        let image = try originalImage(for: ticket)
+        let result = NSMutableData()
+        let output = try #require(CGImageDestinationCreateWithData(result, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(output, image, nil)
+        try #require(CGImageDestinationFinalize(output))
+        return result as Data
+    }
+
+    private static func originalImage(for ticket: InterKnotTicketCatalog.Ticket) throws -> CGImage {
         let width = 680
         let height = 472
         let bodyRow = Array(repeating: [80, 110, 150, 255] as [UInt8], count: 495).flatMap { $0 }
@@ -177,15 +196,10 @@ struct InterKnotTicketTests {
         paint([0, 0, 0, 64], x: 600, y: 420)
 
         let provider = try #require(CGDataProvider(data: Data(rgba) as CFData))
-        let image = try #require(CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-                                         bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                                         bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
-                                         provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
-        let result = NSMutableData()
-        let output = try #require(CGImageDestinationCreateWithData(result, UTType.png.identifier as CFString, 1, nil))
-        CGImageDestinationAddImage(output, image, nil)
-        try #require(CGImageDestinationFinalize(output))
-        return result as Data
+        return try #require(CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                                    bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+                                    provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
     }
 
     private static func decode(_ data: Data) throws -> CGImage {

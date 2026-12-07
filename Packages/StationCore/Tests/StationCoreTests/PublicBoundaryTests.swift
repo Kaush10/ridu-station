@@ -16,9 +16,10 @@ struct PublicBoundaryTests {
 
     private static let allowedImports: Set<String> = ["CryptoKit", "Foundation", "OSLog", "PackageDescription", "Security",
                                                       "StationCore", "Synchronization", "Testing"]
-    private static let ticketImageImports: Set<String> = ["CoreGraphics", "ImageIO", "UniformTypeIdentifiers"]
+    private static let ticketImageImports: Set<String> = ["Compression", "CoreGraphics", "ImageIO", "UniformTypeIdentifiers"]
     private static let ticketImageFiles: Set<String> = [
         "Sources/StationCore/Companion/InterKnotTicketCutoutProcessor.swift",
+        "Sources/StationCore/Companion/StraightPNG.swift",
         "Tests/StationCoreTests/Companion/InterKnotTicketTests.swift",
     ]
 

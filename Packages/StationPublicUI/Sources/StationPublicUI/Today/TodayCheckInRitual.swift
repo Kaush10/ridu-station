@@ -87,6 +87,7 @@ struct TodayCheckInRitual: View {
     @State private var tileFlipped: Bool
     @State private var yixuanPopped = false
     @State private var breathing = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var tapPulse = 0
     @State private var stampPulse = 0
     @State private var successPulse = 0
@@ -150,6 +151,11 @@ struct TodayCheckInRitual: View {
         .onDisappear {
             ritualTask?.cancel()
             ritualTask = nil
+            stopBreathing()
+        }
+        // The breathe repeats forever, so it only runs while the tile is on screen in an active scene.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { startBreathingIfNeeded() } else { stopBreathing() }
         }
         .onChange(of: window.signedToday) { old, new in
             if !old, new {
@@ -232,6 +238,12 @@ struct TodayCheckInRitual: View {
         withAnimation(PublicMotion.checkInBreathe) {
             breathing = true
         }
+    }
+
+    private func stopBreathing() {
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) { breathing = false }
     }
 
     private func runStampSequence() {

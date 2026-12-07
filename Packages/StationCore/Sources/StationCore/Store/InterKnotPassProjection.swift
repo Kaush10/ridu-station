@@ -72,8 +72,12 @@ public struct InterKnotPassProjection: Hashable, Sendable {
             lifetime.add(claim, isToday: false)
             if (first...last).contains(day) { block.add(claim, isToday: false) }
         }
-        let observed = lifetime.claimed + lifetime.missed + lifetime.unverified
-        claimedPercent = observed == 0 ? nil : Int((100 * Double(lifetime.claimed) / Double(observed)).rounded())
+        // A claimed today counts toward the rate; a waiting today is not a miss yet, so it stays out. Day one with
+        // today claimed reads 100%, not a dash above "claimed · 0 missed".
+        let claimedToday = claims[today] == .claimed ? 1 : 0
+        let observed = lifetime.claimed + lifetime.missed + lifetime.unverified + claimedToday
+        claimedPercent = observed == 0 ? nil
+            : Int((100 * Double(lifetime.claimed + claimedToday) / Double(observed)).rounded())
         lifetime.add(claims[today], isToday: true)
         block.add(claims[today], isToday: true)
         lifetimeCounts = lifetime

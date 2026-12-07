@@ -549,6 +549,8 @@ public enum PublicFixture {
                 return .file(files.events)
             case "bbs-api-os.hoyolab.com":
                 return riduStrollReply()
+            case "static.wikia.nocookie.net" where files.remoteArt && path.contains("Inter-Knot_Membership_Ticket"):
+                return .network
             case "zenless-zone-zero.fandom.com":
                 return codexWikiReply(for: url, remoteArt: files.remoteArt) ?? .file("banners.json")
             case catalogURL.host():

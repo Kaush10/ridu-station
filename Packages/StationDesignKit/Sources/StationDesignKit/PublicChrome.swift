@@ -149,6 +149,8 @@ private struct PublicChromeText: ViewModifier {
     let lift: CGFloat?
     @Environment(\.stationTypography) private var typography
     @Environment(\.fontResolutionContext) private var fontContext
+    @Environment(\.publicChromePressed) private var pressed
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         let font = typography.font(spec)
@@ -158,7 +160,11 @@ private struct PublicChromeText: ViewModifier {
             .textRenderer(PublicChromeTextRenderer(
                 finish: finish, unit: spec.size, capHeight: CTFontGetCapHeight(font.resolve(in: fontContext).ctFont),
                 keyline: keyline, lift: spec.size < 24 ? 1 : lift ?? finish.lift,
-                parkedGlyph: finish.shines ? PublicChromeFinish.parkedGlyph(in: figure) : nil))
+                parkedGlyph: finish.shines ? PublicChromeFinish.parkedGlyph(in: figure) : nil,
+                press: pressed ? 1 : 0, travels: !reduceMotion))
+            .animation(reduceMotion ? PublicMotion.chromePressReduced
+                                    : pressed ? PublicMotion.chromePress : PublicMotion.chromeRelease,
+                       value: pressed)
     }
 }
 
@@ -170,6 +176,16 @@ struct PublicChromeTextRenderer: TextRenderer {
     let keyline: CGFloat
     let lift: CGFloat
     let parkedGlyph: Int?
+    /// chromePress: 0 at rest, 1 held. The face sinks by its lift onto the wall and the rim's highlight goes out. The
+    /// horizon and glint belong to the room, so they hold still while the face moves under them. Without travel
+    /// (Reduce Motion) the face stays put, dims 5% and only the rim goes out.
+    var press: CGFloat = 0
+    var travels = true
+
+    var animatableData: CGFloat {
+        get { press }
+        set { press = newValue }
+    }
 
     var displayPadding: EdgeInsets {
         EdgeInsets(top: 1 + keyline, leading: keyline, bottom: lift + keyline, trailing: keyline)
@@ -200,13 +216,16 @@ struct PublicChromeTextRenderer: TextRenderer {
                    CGSize(width: -k, height: lift), CGSize(width: k, height: lift), CGSize(width: 0, height: lift + k)],
                   PublicColor.chromeKeyline)
         }
+        let sink = travels ? press * lift : 0
         plate([CGSize(width: 0, height: lift)], finish.wall)
-        plate([CGSize(width: 0, height: -1)], finish.rim)
+        plate([CGSize(width: 0, height: -1 + sink)], finish.rim.opacity(1 - press))
 
         var face = context
         face.clipToLayer { mask in
+            mask.translateBy(x: 0, y: sink)
             for line in lines { mask.draw(line) }
         }
+        if !travels { face.opacity = 1 - 0.05 * press }
         for line in lines {
             let box = line.typographicBounds.rect.insetBy(dx: -reach, dy: -reach)
             let step = line.typographicBounds.origin.y - (1 - PublicChromeFinish.step) * capHeight
