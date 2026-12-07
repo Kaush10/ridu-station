@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import Darwin
 import StationCore
 import StationDesignKit
 import SwiftUI
@@ -7,6 +8,7 @@ import UIKit
 @testable import StationPublicUI
 
 @MainActor
+@Suite(.serialized)
 struct AccessibilityTests {
     @Test func aCodeThatNeedsTheAccountIsOneButtonVoiceOverCanActivate() async throws {
         let redemption = CodeRedemption(accountLinked: true).on(.youTapRedeem).on(.serverAnswered(.sessionExpired))
@@ -80,6 +82,20 @@ struct AccessibilityTests {
 
     private func accessibilityElements(of view: some View,
                                        in root: KeyPath<Hosted, UIView> = \.view) async throws -> [NSObject] {
+        #if targetEnvironment(simulator)
+        let simulatorRoot = ProcessInfo.processInfo.environment["IPHONE_SIMULATOR_ROOT", default: ""]
+        let library = try #require(dlopen(simulatorRoot + "/usr/lib/libAccessibility.dylib", RTLD_LAZY | RTLD_LOCAL))
+        defer { dlclose(library) }
+
+        let automationEnabled = unsafeBitCast(try #require(dlsym(library, "_AXSAutomationEnabled")),
+                                              to: (@convention(c) () -> Int32).self)
+        let setAutomationEnabled = unsafeBitCast(try #require(dlsym(library, "_AXSSetAutomationEnabled")),
+                                                 to: (@convention(c) (Int32) -> Void).self)
+        let wasEnabled = automationEnabled()
+        setAutomationEnabled(1)
+        defer { setAutomationEnabled(wasEnabled) }
+        #endif
+
         let size = CGSize(width: 370, height: 600)
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import StationCore
 import SwiftUI
@@ -8,6 +9,26 @@ import Testing
 struct TodayBroadcastDeckTests {
     @Test func batteryFigureKeepsTheDotsAndGapsIn182() throws {
         let matrix = try #require(DotMatrixFigure.matrix(for: "182"))
+        try #require(abs(matrix.size.width - 75.2) < 0.001)
+        try #require(abs(matrix.size.height - 31.8) < 0.001)
+        let scale: CGFloat = 3
+        let width = Int(ceil(matrix.size.width * scale))
+        let height = Int(ceil(matrix.size.height * scale))
+        let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                             bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                             bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        context.setFillColor(gray: 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.scaleBy(x: scale, y: scale)
+        context.setFillColor(gray: 1, alpha: 1)
+        context.addPath(matrix.path.cgPath)
+        context.fillPath()
+        let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+        func lightsDot(at center: CGPoint) -> Bool {
+            let row = height - 1 - Int(center.y * scale)
+            return pixels[row * context.bytesPerRow + Int(center.x * scale)] > 127
+        }
+
         let digits = [
             ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."],
             [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
@@ -18,13 +39,11 @@ struct TodayBroadcastDeckTests {
                 for (column, mark) in pattern.enumerated() {
                     let center = CGPoint(x: 1.8 + 26.4 * CGFloat(digit) + 4.7 * CGFloat(column),
                                          y: 1.8 + 4.7 * CGFloat(row))
-                    #expect(matrix.path.contains(center) == (mark == "#"), "Digit \(digit), row \(row), column \(column)")
+                    #expect(lightsDot(at: center) == (mark == "#"), "Digit \(digit), row \(row), column \(column)")
                 }
             }
         }
-        #expect(abs(matrix.size.width - 75.2) < 0.001)
-        #expect(abs(matrix.size.height - 31.8) < 0.001)
-        #expect(!matrix.path.contains(CGPoint(x: 24, y: 1.8)))
+        #expect(!lightsDot(at: CGPoint(x: 24, y: 1.8)))
         #expect(DotMatrixFigure.matrix(for: "?") == nil)
     }
 
