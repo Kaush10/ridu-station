@@ -7,19 +7,15 @@ public enum InterKnotTicketCutoutProcessor {
     private static let originalSize = CGSize(width: 680, height: 472)
     private static let padding = 2
 
+    /// The shadow threshold is tuned on the PNG's straight bytes, so they are read from its scanlines rather than
+    /// from ImageIO: iOS decodes PNGs premultiplied, which rounds low-alpha colour across the threshold.
     public static func process(_ sourcePNG: Data, for ticket: InterKnotTicketCatalog.Ticket) -> Data? {
-        guard let source = pngSource(sourcePNG, expectedSize: originalSize),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-              image.bitsPerComponent == 8, image.bitsPerPixel == 32, image.alphaInfo == .last,
-              image.bitmapInfo.intersection(.byteOrderMask) != .byteOrder32Little,
-              let pixels = image.dataProvider?.data else { return nil }
-
-        let width = image.width
-        let height = image.height
-        let stride = image.bytesPerRow
-        // Use straight RGBA. Premultiplication rounds low-alpha channels across the shadow threshold.
-        var rgba = Array(pixels as Data)
-        guard stride >= width * 4, rgba.count >= stride * height else { return nil }
+        guard pngSource(sourcePNG, expectedSize: originalSize) != nil,
+              let pixels = StraightPNG.decode(sourcePNG) else { return nil }
+        var rgba = pixels.rgba
+        let width = pixels.width
+        let height = pixels.height
+        let stride = width * 4
         var artLeft = width
         var artTop = height
         var artRight = -1
