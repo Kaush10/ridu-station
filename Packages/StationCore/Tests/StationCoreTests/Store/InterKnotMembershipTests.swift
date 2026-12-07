@@ -46,6 +46,34 @@ struct InterKnotMembershipTests {
         #expect(archive.membership.firstObservedDay(for: uid, clock: region.clock) == GameDay("2026-11-30"))
     }
 
+    @Test(arguments: [
+        ("2026-03-08T17:59:59+09:00", "2026-03-08T05:00:00-04:00", "2026-03-07", "2026-03-08"),
+        ("2026-11-01T17:59:59+09:00", "2026-11-01T04:00:00-05:00", "2026-10-31", "2026-11-01"),
+    ])
+    func claimDaysSurviveDSTAndTimeZoneChanges(
+        beforeTime: String, resetTime: String, previousDay: String, newDay: String
+    ) async throws {
+        let before = StoreFixtures.time(beforeTime)
+        let reset = StoreFixtures.time(resetTime)
+        let expiry = reset.addingTimeInterval(86_400)
+        let claimed = snapshot(at: before, expiresAt: expiry, claimed: true)
+        let waiting = snapshot(at: reset, expiresAt: expiry, claimed: false)
+        let role = StoreFixtures.role
+        let folder = TemporaryFolder()
+        let store = try StationPublicStore(folder: folder.url)
+        try await store.update { archive throws(PublicArchiveError) in
+            archive.profiles.upsert(role, linkedAccount: nil)
+            try archive.recordToday(claimed)
+            try archive.recordToday(waiting)
+        }
+
+        let reopened = try StationPublicStore(folder: folder.url)
+        let archive = await reopened.archive
+        #expect(archive.membership.claim(for: uid, on: StoreFixtures.day(previousDay)) == .claimed)
+        #expect(archive.membership.claim(for: uid, on: StoreFixtures.day(newDay)) == .unclaimed)
+        #expect(archive.interKnotPassProjection(for: uid, at: reset)?.claimToday == .unclaimed)
+    }
+
     @Test func projectsTheCurrentBlockAndKeepsMissingEvidenceDistinct() throws {
         var archive = StoreFixtures.archiveWithProfile()
         let now = StoreFixtures.now

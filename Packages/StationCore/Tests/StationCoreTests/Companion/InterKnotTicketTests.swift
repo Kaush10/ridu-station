@@ -93,6 +93,25 @@ struct InterKnotTicketTests {
         #expect(await reopened.cutout(at: StoreFixtures.time("2027-01-04T12:00:00Z"), clock: clock) == nil)
     }
 
+    @Test func corruptDiskCutoutFallsBackOfflineAndIsReplacedOnline() async throws {
+        let folder = TemporaryFolder()
+        let ticket = InterKnotTicketCatalog.ticket(at: december, clock: clock)
+        let cache = folder.url.appending(path: "InterKnotTickets/v1", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        try Data("incomplete download".utf8).write(to: cache.appending(path: ticket.stem + ".png"))
+        let offline = StubServer { _ in .failure(.notConnectedToInternet) }
+        let offlineClient = InterKnotMediaClient(cacheDirectory: folder.url, session: offline.session)
+        #expect(await offlineClient.cutout(at: december, clock: clock) == nil)
+
+        let original = try Self.originalPNG(for: ticket)
+        let online = StubServer { _ in .json(200, original) }
+        let onlineClient = InterKnotMediaClient(cacheDirectory: folder.url, session: online.session)
+        let recovered = try #require(await onlineClient.cutout(at: december, clock: clock))
+        #expect(online.requests.map(\.url) == [ticket.sourceImage.appending(queryItems: [.init(name: "format", value: "original")])])
+        let reopened = InterKnotMediaClient(cacheDirectory: folder.url, session: offline.session)
+        #expect(await reopened.cutout(at: december, clock: clock) == recovered)
+    }
+
     @Test func fallsThroughInvalidOverrideAndDirectSourceToTheExactWikiFile() async throws {
         let folder = TemporaryFolder()
         let ticket = InterKnotTicketCatalog.ticket(at: december, clock: clock)
