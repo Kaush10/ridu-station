@@ -275,6 +275,15 @@ public final class PublicStation {
         }
     }
 
+    /// The Engagement value the bar is about to show, so today's rise to it plays once.
+    public func recordEngagementPresented(_ value: Int) async {
+        guard let uid = inputs.uid else { return }
+        let now = services.now()
+        await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
+            try archive.recordEngagementPresented(value, for: uid, at: now)
+        }
+    }
+
     public func acknowledgeAssaultBeat(boss: String, stars: Int, score: Int, isNewBest: Bool,
                                        deltaScore: Int = 0, cycleID: Int) async {
         guard let uid = inputs.uid else { return }

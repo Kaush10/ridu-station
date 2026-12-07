@@ -16,7 +16,7 @@ public struct BrushWordmark: View {
         }
     }
 
-    public static let height: CGFloat = 31
+    public static let height: CGFloat = 35.2
 
     private let name: Name
 

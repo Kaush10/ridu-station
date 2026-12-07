@@ -176,7 +176,10 @@ private struct PullsSRankList: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 4)
-        .publicSurface(.slab())
+        .background {
+            PublicSlabBacking(cornerRadius: PublicRadius.slab)
+                .transition(.identity)
+        }
     }
 }
 

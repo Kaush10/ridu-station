@@ -20,6 +20,7 @@ struct TodayAccountCards {
 
 struct TodayBody: View {
     let board: TodayBoard
+    @Binding var deckMode: PublicHeadTodayStatus.Mode
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
 

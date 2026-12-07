@@ -70,7 +70,13 @@ struct CodexBoardTests {
                                       .init(attribute: .physical, percent: 35)])
 
         #expect(board.readout(category: .bosses, query: CodexQuery()) == "11 BOSSES · 5 THIS CYCLE")
-        #expect(board.readout(category: .bosses, query: CodexQuery(weakness: .wind)) == "1 OF 11 BOSSES")
+        let selection = board.selection(category: .bosses, query: CodexQuery(weakness: .wind))
+        guard case .bosses(let rows) = selection.rows else {
+            Issue.record("Boss selection should return boss rows")
+            return
+        }
+        #expect(rows.map(\.name) == ["Clockwork Sentinel"])
+        #expect(selection.readout == "1 OF 11 BOSSES")
         #expect(board.readout(category: .wEngines, query: CodexQuery()) == "106 W-ENGINES")
     }
 

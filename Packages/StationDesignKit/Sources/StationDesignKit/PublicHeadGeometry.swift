@@ -1,4 +1,4 @@
-import CoreGraphics
+import SwiftUI
 
 nonisolated struct PublicLampSpill: Equatable, Sendable {
     var width: CGFloat
@@ -17,6 +17,7 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
     static let strip: CGFloat = 44
     /// How far an instrument rises off its rest before its frost is full.
     static let frostRamp: CGFloat = 28
+    private static let frostDeadband: CGFloat = 0.5
     /// How deep under the bar an instrument that has left its rest blurs and fades on its way up.
     static var band: CGFloat { HeadTune.live.band }
     static var threshold: CGFloat { HeadTune.live.threshold }
@@ -111,9 +112,11 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
         Self.blur * progress(depth) + (Self.expandedBlur - Self.blur) * expandProgress(depth)
     }
 
-    func lampSpill(_ depth: CGFloat, armed: Bool = false, glinting: Bool = false, reduceMotion: Bool = false) -> PublicLampSpill {
-        if glinting && !reduceMotion { return .glint }
-        if armed && !reduceMotion { return .armed }
+    func recedeScale(at depth: CGFloat, amount: CGFloat) -> CGFloat {
+        1 - amount * (progress(depth) + 0.5 * expandProgress(depth))
+    }
+
+    func lampSpill(_ depth: CGFloat) -> PublicLampSpill {
         let p = progress(depth)
         return PublicLampSpill(
             width: PublicLampSpill.compact.width + (PublicLampSpill.open.width - PublicLampSpill.compact.width) * p,
@@ -126,10 +129,15 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
 
     func slide(_ depth: CGFloat) -> CGFloat { min(0, window(depth) - mediumShown) }
 
+    static func frostScrollRise(offset: CGFloat, topInset: CGFloat) -> CGFloat {
+        let rise = offset + topInset
+        return rise > frostDeadband ? min(frostRamp, rise) : 0
+    }
+
     func frost(at depth: CGFloat, scrollRise: CGFloat = 0, band: CGFloat = Self.band) -> PublicHeadFrostBand {
         let visible = window(depth)
         let rise = scrollRise - slide(depth)
-        guard visible > 0, band > 0, rise > 0.5 else { return PublicHeadFrostBand(depth: 0, strength: 0) }
+        guard visible > 0, band > 0, rise > Self.frostDeadband else { return PublicHeadFrostBand(depth: 0, strength: 0) }
         return PublicHeadFrostBand(depth: min(visible, band), strength: min(1, rise / Self.frostRamp))
     }
 
@@ -143,4 +151,26 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
 nonisolated struct PublicHeadFrostBand: Equatable, Sendable {
     let depth: CGFloat
     let strength: CGFloat
+
+    private static let fractions = (0...24).map { CGFloat($0) / 24 }
+
+    func maskStops(open: CGFloat, foot: CGFloat) -> [Gradient.Stop] {
+        let foot = min(max(0, foot), open)
+        let footStart = open - foot
+        if strength == 0 {
+            return [.init(color: PublicColor.black, location: 0),
+                    .init(color: PublicColor.black, location: open > 0 ? footStart / open : 0),
+                    .init(color: PublicColor.black.opacity(foot > 0 ? 0 : 1), location: 1)]
+        }
+
+        // Include the foot's breakpoint so the gradient also matches when the two fades overlap.
+        var positions = Self.fractions.map { $0 * depth }
+        positions.append(contentsOf: [footStart, open])
+        return positions.sorted().map { y in
+            let t = min(1, y / depth)
+            let topAlpha = 1 - strength * (1 - t * t * (3 - 2 * t))
+            let footAlpha = foot > 0 ? min(1, (open - y) / foot) : 1
+            return Gradient.Stop(color: PublicColor.black.opacity(topAlpha * footAlpha), location: y / open)
+        }
+    }
 }

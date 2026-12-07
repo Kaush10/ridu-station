@@ -93,6 +93,11 @@ public struct PublicActivity: Hashable, Sendable {
         return matrix.cells(of: uid, from: first, through: today).map(day)
     }
 
+    /// The last `count` game days through today, oldest first.
+    public func recent(_ count: Int) -> [Day] {
+        matrix.cells(of: uid, from: today.adding(days: -max(0, count - 1)), through: today).map(day)
+    }
+
     public func day(_ day: GameDay) -> Day {
         matrix.cells(of: uid, from: day, through: day).first.map(self.day)
             ?? Day(day: day, state: .unobserved, engagement: nil, milestones: [], isToday: day == today)

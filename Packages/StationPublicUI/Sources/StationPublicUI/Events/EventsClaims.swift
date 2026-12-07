@@ -41,24 +41,27 @@ struct EventsClaimSection: View {
     }
 
     private var list: some View {
-        PublicSlab(padding: EdgeInsets()) {
-            VStack(spacing: 0) {
-                ForEach(Array(board.toClaim.enumerated()), id: \.element.id) { index, row in
-                    if index > 0 { EventsHairline(color: EventsStyle.separator) }
-                    EventsClaimRow(row: row, now: now, format: format,
-                                   art: EventsArt(row, catalog: catalog, companion: companion),
-                                   remoteArt: remoteArt,
-                                   claimed: landing[row.id] != nil, onOpen: { onOpen(row) }, onTick: { tick(row) })
-                        .transition(.opacity)
-                }
-                if !board.claimed.isEmpty {
-                    EventsClaimedFold(rows: board.claimed, now: now, format: format, catalog: catalog,
-                                      companion: companion, remoteArt: remoteArt, open: foldOpen,
-                                      onToggle: { unfold(!foldOpen) }, onOpen: onOpen,
-                                      onUntick: { row in Task { await station.setClaimed(false, eventID: row.id) } })
-                }
+        VStack(spacing: 0) {
+            ForEach(Array(board.toClaim.enumerated()), id: \.element.id) { index, row in
+                if index > 0 { EventsHairline(color: EventsStyle.separator) }
+                EventsClaimRow(row: row, now: now, format: format,
+                               art: EventsArt(row, catalog: catalog, companion: companion),
+                               remoteArt: remoteArt,
+                               claimed: landing[row.id] != nil, onOpen: { onOpen(row) }, onTick: { tick(row) })
+                    .transition(.opacity)
             }
-            .clipShape(.rect(cornerRadius: PublicRadius.slab, style: .continuous))
+            if !board.claimed.isEmpty {
+                EventsClaimedFold(rows: board.claimed, now: now, format: format, catalog: catalog,
+                                  companion: companion, remoteArt: remoteArt, open: foldOpen,
+                                  onToggle: { unfold(!foldOpen) }, onOpen: onOpen,
+                                  onUntick: { row in Task { await station.setClaimed(false, eventID: row.id) } })
+            }
+        }
+        .clipShape(.rect(cornerRadius: PublicRadius.slab, style: .continuous))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            PublicSlabBacking(cornerRadius: PublicRadius.slab)
+                .transition(.identity)
         }
     }
 
@@ -182,14 +185,16 @@ struct EventsClaimedFold: View {
             .accessibilityLabel("\(rows.count) claimed")
             .accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        if index > 0 { EventsHairline(leading: 66, color: EventsStyle.hairline) }
-                        EventsClaimRow(row: row, now: now, format: format,
-                                       art: EventsArt(row, catalog: catalog, companion: companion),
-                                       remoteArt: remoteArt,
-                                       claimed: true, onOpen: { onOpen(row) }, onTick: { onUntick(row) })
-                            .opacity(0.8)
+                        VStack(spacing: 0) {
+                            if index > 0 { EventsHairline(leading: 66, color: EventsStyle.hairline) }
+                            EventsClaimRow(row: row, now: now, format: format,
+                                           art: EventsArt(row, catalog: catalog, companion: companion),
+                                           remoteArt: remoteArt,
+                                           claimed: true, onOpen: { onOpen(row) }, onTick: { onUntick(row) })
+                                .opacity(0.8)
+                        }
                     }
                 }
                 .transition(.opacity)

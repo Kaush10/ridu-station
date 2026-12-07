@@ -52,6 +52,7 @@ public extension View {
     private(set) var showsTitle = false
     @ObservationIgnored var flights: [PublicHeadFlight] = []
     @ObservationIgnored var landingTask: Task<Void, Never>?
+    @ObservationIgnored var dragStart: CGFloat?
 
     var mediumHeight: CGFloat = 0
     var expandedHeight: CGFloat = 0
@@ -91,7 +92,6 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     private let expanded: Expanded
     private let content: Content
     @State private var model = PublicHeadModel()
-    @State private var dragStart: CGFloat?
     @State private var readoutStatus: PublicHeadReadout?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -192,7 +192,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         .modifier(PublicHeadTrack(model: model, part: .veil))
         #if os(iOS)
         scroll.gesture(PublicHeadReach(floor: reachFloor,
-                                       active: model.detent == .compact && model.held == nil,
+                                       isActive: { model.detent == .compact && model.held == nil },
                                        changed: dragChanged, ended: dragEnded))
         #else
         scroll
@@ -253,7 +253,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         }
         .scrollIndicators(.hidden)
         .onScrollGeometryChange(for: CGFloat.self) {
-            min(PublicHeadGeometry.frostRamp, max(0, $0.contentOffset.y + $0.contentInsets.top))
+            PublicHeadGeometry.frostScrollRise(offset: $0.contentOffset.y, topInset: $0.contentInsets.top)
         } action: { _, rise in
             model.scrollRise = rise
         }
@@ -275,9 +275,9 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     }
 
     private func dragChanged(_ translation: CGFloat) {
-        let start = dragStart ?? model.presented(at: .now)
-        if dragStart == nil {
-            dragStart = start
+        let start = model.dragStart ?? model.presented(at: .now)
+        if model.dragStart == nil {
+            model.dragStart = start
             model.flights = []
             model.landingTask?.cancel()
             model.landingTask = nil
@@ -286,7 +286,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     }
 
     private func dragEnded(_ velocity: CGFloat) {
-        dragStart = nil
+        model.dragStart = nil
         release(velocity: velocity)
     }
 
@@ -297,7 +297,9 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             if HeadTune.live.crossGlint { glint() }
         }
         model.armed = fromCompact && next - PublicHeadGeometry.lipRow > PublicHeadGeometry.threshold
-        withAnimation(PublicMotion.takeOver) { model.held = next }
+        if model.held != next {
+            withAnimation(PublicMotion.takeOver) { model.held = next }
+        }
     }
 
     private func release(velocity: CGFloat) {
@@ -419,7 +421,7 @@ struct PublicHeadSlide: ViewModifier, Animatable {
     let geometry: PublicHeadGeometry
     let part: Part
     var ceiling: CGFloat = .infinity
-    var scrollRise: CGFloat = 0
+    var scrollModel: PublicHeadModel?
 
     nonisolated var animatableData: CGFloat {
         get { depth }
@@ -444,15 +446,24 @@ struct PublicHeadSlide: ViewModifier, Animatable {
         case .veil:
             content.blur(radius: geometry.veilBlur(level))
         case .recede:
-            // Scaling the scroll view itself makes it re-read its safe area every frame and re-lay out the page.
-            let scale = 1 - HeadTune.live.recede * (geometry.progress(level) + 0.5 * geometry.expandProgress(level))
+            let scale = geometry.recedeScale(at: level, amount: HeadTune.live.recede)
+            // Keep the page's identity across detents. The identity effect registers no scroll geometry reads.
             content.visualEffect { content, proxy in
-                let bottom = proxy.bounds(of: .scrollView(axis: .vertical))?.maxY ?? proxy.size.height
-                return content.scaleEffect(scale, anchor: UnitPoint(x: 0.5, y: bottom / max(1, proxy.size.height)))
+                let anchor = Self.recedeAnchor(scale: scale) {
+                    let height = proxy.size.height
+                    let bottom = proxy.bounds(of: .scrollView(axis: .vertical))?.maxY ?? height
+                    return bottom / max(1, height)
+                }
+                return content.scaleEffect(scale, anchor: anchor)
             }
         case .scrim: content.opacity(geometry.scrimOpacity(level))
         case .lampOpen: content.opacity(progress)
         }
+    }
+
+    nonisolated static func recedeAnchor(scale: CGFloat, viewportBottom: () -> CGFloat) -> UnitPoint {
+        guard scale != 1 else { return .center }
+        return UnitPoint(x: 0.5, y: viewportBottom())
     }
 
     /// Only the open part takes touches, so a tap below the foot reaches the scrim.
@@ -460,11 +471,10 @@ struct PublicHeadSlide: ViewModifier, Animatable {
         let tallest = geometry.tallest, open = geometry.window(depth), slide = geometry.slide(depth)
         let length = emerging ? geometry.mediumHeight : geometry.expandedHeight
         let foot = min(HeadTune.live.footFeather, max(0, slide + length - open))
-        let frost = geometry.frost(at: depth, scrollRise: emerging ? 0 : scrollRise)
         return content
             .offset(y: slide)
             .frame(height: tallest, alignment: .top)
-            .modifier(HeadWindowMask(open: open, foot: foot, band: frost.depth, strength: frost.strength))
+            .modifier(HeadWindowMask(depth: depth, geometry: geometry, foot: foot, scrollModel: scrollModel))
             .contentShape(HeadOpening(height: open))
     }
 }
@@ -479,23 +489,17 @@ nonisolated private struct HeadOpening: Shape {
 
 /// Fade the instrument into the drawer's own anodized slab, including its gradient and lamp light.
 private struct HeadWindowMask: ViewModifier {
-    private static let fade = ShaderLibrary.bundle(.module).publicHeadFrostMask
-
-    let open: CGFloat
+    let depth: CGFloat
+    let geometry: PublicHeadGeometry
     let foot: CGFloat
-    let band: CGFloat
-    let strength: CGFloat
+    let scrollModel: PublicHeadModel?
 
     func body(content: Content) -> some View {
-        let open = max(0, open), foot = min(max(0, foot), open)
+        let open = geometry.window(depth)
         content.mask(alignment: .top) {
-            LinearGradient(stops: [.init(color: PublicColor.black, location: 0),
-                                   .init(color: PublicColor.black, location: open > 0 ? (open - foot) / open : 0),
-                                   .init(color: PublicColor.black.opacity(foot > 0 ? 0 : 1), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
+            let frost = geometry.frost(at: depth, scrollRise: scrollModel?.scrollRise ?? 0)
+            LinearGradient(stops: frost.maskStops(open: open, foot: foot), startPoint: .top, endPoint: .bottom)
                 .frame(height: open)
-                .colorEffect(Self.fade(.float(band), .float(strength)),
-                             isEnabled: open > 0 && strength > 0)
         }
     }
 }
@@ -506,11 +510,10 @@ struct PublicHeadTrack: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        let scrollRise = part == .expanded ? model.scrollRise : 0
         content.modifier(PublicHeadSlide(depth: model.shown, stillDepth: reduceMotion ? model.shown : nil,
                                          geometry: model.geometry, part: part,
                                          ceiling: model.capped ? model.geometry.depth(.medium) : .infinity,
-                                         scrollRise: scrollRise))
+                                         scrollModel: part == .expanded ? model : nil))
     }
 }
 
@@ -605,15 +608,12 @@ struct PublicHeadSpill: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            PublicHeadLampSpill(depth: model.shown, geometry: geometry, color: color,
-                                armed: false, glinting: false, reduceMotion: reduceMotion)
+            PublicHeadLampSpill(depth: model.shown, geometry: geometry, color: color)
             if !reduceMotion {
-                PublicHeadLampSpill(depth: model.shown, geometry: geometry, color: color,
-                                    armed: true, glinting: false, reduceMotion: false)
+                PublicHeadSpillGradient(spill: .armed, color: color).equatable()
                     .opacity(model.armed ? 1 : 0)
                     .animation(HeadTune.timed(PublicMotion.light), value: model.armed)
-                PublicHeadLampSpill(depth: model.shown, geometry: geometry, color: color,
-                                    armed: false, glinting: true, reduceMotion: false)
+                PublicHeadSpillGradient(spill: .glint, color: color).equatable()
                     .modifier(HeadFlash(trigger: model.flashes))
             }
         }
@@ -663,9 +663,6 @@ private struct PublicHeadLampSpill: View, Animatable {
     var depth: CGFloat
     let geometry: PublicHeadGeometry
     let color: Color
-    let armed: Bool
-    let glinting: Bool
-    let reduceMotion: Bool
 
     nonisolated var animatableData: CGFloat {
         get { depth }
@@ -673,7 +670,15 @@ private struct PublicHeadLampSpill: View, Animatable {
     }
 
     var body: some View {
-        let spill = geometry.lampSpill(depth, armed: armed, glinting: glinting, reduceMotion: reduceMotion)
+        PublicHeadSpillGradient(spill: geometry.lampSpill(depth), color: color).equatable()
+    }
+}
+
+private struct PublicHeadSpillGradient: View, Equatable {
+    let spill: PublicLampSpill
+    let color: Color
+
+    var body: some View {
         Canvas { context, size in
             let rect = CGRect(x: (size.width - spill.width) / 2, y: size.height - spill.height,
                               width: spill.width, height: spill.height)
