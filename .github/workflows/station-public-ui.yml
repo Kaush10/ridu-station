@@ -1,6 +1,13 @@
 name: StationPublicUI
 
-on: pull_request
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      prove-sidebar-blur:
+        description: Verify the Sidebar pixel test fails for both blur regressions
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -12,6 +19,7 @@ jobs:
     timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      DERIVED_DATA: /tmp/dd-gar28
     steps:
       - uses: actions/checkout@v6
       - name: Install Swift 6.4.3
@@ -63,6 +71,42 @@ jobs:
           export SWIFT_DRIVER_CLANG_EXEC="$(xcrun --find clang)"
           xcodebuild test -scheme StationPublicUI-Package \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
-            -derivedDataPath /tmp/dd-gar28 \
+            -derivedDataPath "$DERIVED_DATA" \
             -parallel-testing-enabled NO \
             "SWIFT_EXEC=$PUBLIC_UI_SWIFTC"
+      - name: Prove the Sidebar blur guard rejects both regressions
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.prove-sidebar-blur }}
+        working-directory: Packages/StationPublicUI
+        env:
+          SIMULATOR_ID: ${{ steps.simulator.outputs.device }}
+        run: |
+          export SWIFT_DRIVER_CLANG_EXEC="$(xcrun --find clang)"
+          source=Sources/StationPublicUI/Shell/SidebarPageEffects.swift
+          original="$RUNNER_TEMP/SidebarPageEffects.swift"
+          cp "$source" "$original"
+          trap 'cp "$original" "$source"' EXIT
+
+          expect_failure() {
+            local mutation="$1" message="$2" log="$RUNNER_TEMP/sidebar-$1.log"
+            if xcodebuild test -scheme StationPublicUI-Package \
+              -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+              -derivedDataPath "$DERIVED_DATA" \
+              -parallel-testing-enabled NO \
+              -only-testing:StationPublicUITests/SidebarTests \
+              "SWIFT_EXEC=$PUBLIC_UI_SWIFTC" > "$log" 2>&1; then
+              tail -60 "$log"
+              echo "$mutation unexpectedly passed" >&2
+              return 1
+            fi
+            if ! grep -q 'openSidebarSoftensThePageWithoutBuryingIt.*failed' "$log" ||
+              ! grep -Fq "$message" "$log"; then
+              tail -80 "$log"
+              return 1
+            fi
+            echo "$mutation rejected by the Sidebar pixel test"
+          }
+
+          sed 's/static let maxFraction: CGFloat = 0\.16/static let maxFraction: CGFloat = 0/' "$original" > "$source"
+          expect_failure zero-blur 'No blur: card edges are still sharp'
+          sed '/^[[:space:]]*UIView\.setAnimationsEnabled(true)$/d' "$original" > "$source"
+          expect_failure animations-disabled 'Blur too wide: 10pt bars have merged'
