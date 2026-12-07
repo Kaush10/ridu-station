@@ -2,6 +2,32 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
+/// A horizontal row of cards. Above the default text size cards differ in height, so it measures every one.
+private struct EventsRail<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize > .large {
+            HStack(alignment: .top, spacing: 12) { content }
+        } else {
+            LazyHStack(spacing: 12) { content }
+        }
+    }
+}
+
+/// A rail card's caption: words beside the figure, or above it once they no longer fit beside it.
+private struct EventsRailCaption<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.publicStacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                                           : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+        layout { content }
+    }
+}
+
 struct EventsRunningNowSection: View {
     let events: [PublicEventRow]
     let activeCount: Int
@@ -17,7 +43,7 @@ struct EventsRunningNowSection: View {
             EventsSectionHeader(title: "Running now", count: "\(activeCount) active")
                 .padding(.horizontal, PublicMetric.gutter)
             ScrollView(.horizontal) {
-                LazyHStack(spacing: 12) {
+                EventsRail {
                     ForEach(events) { event in
                         Button { onOpen(event) } label: {
                             card(event)
@@ -41,19 +67,19 @@ struct EventsRunningNowSection: View {
             EventsScreenArt(art: art, radius: 16, depth: .card, focus: UnitPoint(x: 0.45, y: 0.25), remoteArt: remoteArt)
                 .frame(width: 256, height: 150)
                 .padding([.top, .horizontal], 6)
-            HStack(alignment: .top, spacing: 10) {
+            EventsRailCaption {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(event.name)
                         .publicText(PublicType.rowTitle)
-                        .lineLimit(1)
+                        .publicLineLimit()
                     Text(subtitle(for: event))
                         .publicText(PublicType.detail)
-                        .lineLimit(1)
+                        .publicLineLimit()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 PublicFigure(left.value, unit: left.unit, style: EventsStyle.railFigure,
                              unitStyle: EventsStyle.rowUnit, color: event.isUrgent ? PublicColor.amber : nil)
-                    .frame(minWidth: 40, alignment: .trailing)
+                    .eventsFigureColumn(40)
             }
             .padding(EdgeInsets(top: 10, leading: 14, bottom: 13, trailing: 14))
         }
@@ -88,7 +114,7 @@ struct EventsBannersSection: View {
             EventsSectionHeader(title: "Banners", count: countLabel)
                 .padding(.horizontal, PublicMetric.gutter)
             ScrollView(.horizontal) {
-                LazyHStack(spacing: 12) {
+                EventsRail {
                     ForEach(allBanners, id: \.banner.id) { item in
                         bannerCard(item.banner, isActive: item.isActive)
                     }
@@ -117,14 +143,14 @@ struct EventsBannersSection: View {
                 .overlay(alignment: .bottom) { RarityLine(.s) }
                 .clipShape(.rect(cornerRadius: 14, style: .continuous))
                 .padding([.top, .horizontal], 6)
-            HStack(alignment: .top, spacing: 10) {
+            EventsRailCaption {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(banner.name)
                         .publicText(PublicType.rowTitle)
-                        .lineLimit(1)
+                        .publicLineLimit()
                     Text(detail)
                         .publicText(PublicType.detail)
-                        .lineLimit(1)
+                        .publicLineLimit()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
@@ -134,7 +160,7 @@ struct EventsBannersSection: View {
                     PublicFigure(span.value, unit: span.unit, style: EventsStyle.railFigure,
                                  unitStyle: EventsStyle.rowUnit)
                 }
-                .frame(minWidth: 40, alignment: .trailing)
+                .eventsFigureColumn(40)
             }
             .padding(EdgeInsets(top: 10, leading: 14, bottom: 12, trailing: 14))
         }
@@ -169,6 +195,7 @@ struct EventsComingCardsSection: View {
     let companion: PublicCompanionState
     let remoteArt: Bool
     var onOpen: (String) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var upcomingEvents: [PublicEventRow] {
         coming.days.flatMap(\.events).filter { row in
@@ -183,7 +210,9 @@ struct EventsComingCardsSection: View {
             VStack(alignment: .leading, spacing: 12) {
                 EventsSectionHeader(title: "Coming")
                 if !datedPair.isEmpty {
-                    HStack(alignment: .top, spacing: 12) {
+                    let layout = typeSize.publicStacks ? AnyLayout(VStackLayout(spacing: 12))
+                                                       : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+                    layout {
                         ForEach(datedPair) { event in
                             Button { onOpen(event.id) } label: {
                                 datedCard(event)
@@ -213,15 +242,15 @@ struct EventsComingCardsSection: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(format.weekday(event.starts).uppercased()) \(format.dayCaps(event.starts))")
                     .publicText(EventsStyle.comingDate)
-                    .lineLimit(1)
+                    .publicLineLimit()
                 Text(event.name)
                     .publicText(PublicType.rowTitle)
-                    .lineLimit(2)
+                    .publicLineLimit(2)
                     .multilineTextAlignment(.leading)
                 if let highlight {
                     Text(highlight)
                         .publicText(PublicType.detail)
-                        .lineLimit(1)
+                        .publicLineLimit()
                         .padding(.top, 1)
                 }
             }
@@ -241,42 +270,41 @@ struct EventsComingCardsSection: View {
         } else {
             "LATER THIS VERSION"
         }
-        return ZStack(alignment: .bottomLeading) {
-            CRTArt(remoteArt ? versionArt : nil, focus: UnitPoint(x: 0.85, y: 0.45), radius: 22, depth: .card)
-                .frame(maxWidth: .infinity)
-                .frame(height: 212)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(kicker)
+                .publicText(EventsStyle.programmeKicker)
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(events.prefix(4))) { event in
+                    Button { onOpen(event.id) } label: {
+                        Text(event.name)
+                            .publicText(PublicType.rowTitle)
+                            .publicLineLimit()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .publicHitOutset(vertical: 3)
+                    }
+                    .buttonStyle(.plain)
+                }
+                if let unannounced, events.count < 4 {
+                    Text("Version \(unannounced.version) banners · \(format.day(unannounced.at))")
+                        .publicText(PublicType.rowTitle, color: PublicColor.figureDim)
+                        .publicLineLimit()
+                }
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, minHeight: 212, alignment: .bottomLeading)
+        .background(alignment: .leading) {
             LinearGradient(stops: [
                 .init(color: PublicColor.ground.opacity(0.9), location: 0),
                 .init(color: PublicColor.ground.opacity(0.7), location: 0.55),
                 .init(color: PublicColor.ground.opacity(0), location: 1),
             ], startPoint: .leading, endPoint: .trailing)
                 .frame(width: 260)
-                .frame(maxHeight: .infinity)
                 .allowsHitTesting(false)
-            VStack(alignment: .leading, spacing: 10) {
-                Text(kicker)
-                    .publicText(EventsStyle.programmeKicker)
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(events.prefix(4))) { event in
-                        Button { onOpen(event.id) } label: {
-                            Text(event.name)
-                                .publicText(PublicType.rowTitle)
-                                .lineLimit(1)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    if let unannounced, events.count < 4 {
-                        Text("Version \(unannounced.version) banners · \(format.day(unannounced.at))")
-                            .publicText(PublicType.rowTitle, color: PublicColor.figureDim)
-                            .lineLimit(1)
-                    }
-                }
-            }
-            .padding(18)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 212)
+        .background {
+            CRTArt(remoteArt ? versionArt : nil, focus: UnitPoint(x: 0.85, y: 0.45), radius: 22, depth: .card)
+        }
         .clipShape(.rect(cornerRadius: 22, style: .continuous))
         .publicSurface(EventsStyle.railPosterCard)
     }

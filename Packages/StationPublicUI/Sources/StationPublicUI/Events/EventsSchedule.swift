@@ -7,6 +7,7 @@ struct EventsDoubleDropsSection: View {
     let version: EventsBoard.Version?
     let now: Date
     let format: EventsFormat
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let anyActive = drops.contains(where: \.isActive)
@@ -31,6 +32,9 @@ struct EventsDoubleDropsSection: View {
     private func booster(_ drop: EventsBoard.DoubleDrop) -> some View {
         let target = drop.isActive ? drop.window.end : drop.window.start
         let parts = EventsFormat.countdown(target.timeIntervalSince(now))
+        let countdown = EventsCountdownText(parts: parts, style: EventsStyle.boosterFigure, unitStyle: EventsStyle.rowUnit)
+        let footLayout = typeSize.publicStacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                                               : AnyLayout(HStackLayout())
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
                 ZStack {
@@ -48,34 +52,36 @@ struct EventsDoubleDropsSection: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(drop.name)
                         .publicText(EventsStyle.boosterTitle)
-                        .lineLimit(1)
+                        .publicLineLimit()
                     if drop.isActive {
                         HStack(spacing: 6) {
                             EventsLamp()
                             Text("\(Text("Active").foregroundStyle(PublicColor.up).fontWeight(.semibold)) · \(bountyLabel(for: drop.drop))")
                                 .publicText(PublicType.detail)
-                                .lineLimit(1)
+                                .publicLineLimit()
                         }
                     } else {
                         Text(bountyLabel(for: drop.drop))
                             .publicText(PublicType.detail)
-                            .lineLimit(1)
+                            .publicLineLimit()
                     }
+                    if typeSize.publicStacks { countdown }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                EventsCountdownText(parts: parts, style: EventsStyle.boosterFigure, unitStyle: EventsStyle.rowUnit)
+                if !typeSize.publicStacks { countdown }
             }
             VStack(spacing: 7) {
                 chargeBar(drop)
-                HStack {
+                footLayout {
                     Text(leadingFoot(drop))
                         .publicText(EventsStyle.note)
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
+                        .publicLineLimit()
+                    if !typeSize.publicStacks { Spacer(minLength: 8) }
                     Text("\(format.weekdayDay(target)) · \(format.time(target))")
                         .publicText(EventsStyle.note)
-                        .lineLimit(1)
+                        .publicLineLimit()
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 2)
             }
         }
@@ -118,6 +124,8 @@ struct EventsDoubleDropsSection: View {
 
     private func secondaryRow(_ drop: EventsBoard.DoubleDrop) -> some View {
         let wait = EventsFormat.remaining(drop.window.start.timeIntervalSince(now))
+        let figure = PublicFigure(wait.value, unit: wait.unit, style: EventsStyle.rowFigure.colored(PublicColor.detail),
+                                  unitStyle: EventsStyle.rowUnit)
         return HStack(spacing: 14) {
             Text("2×")
                 .publicText(EventsStyle.secondaryDrop, color: EventsStyle.secondaryDropInk)
@@ -126,19 +134,19 @@ struct EventsDoubleDropsSection: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(drop.name)
                     .publicText(PublicType.rowTitle, color: PublicColor.figureDim)
-                    .lineLimit(1)
+                    .publicLineLimit()
                 Text("\(bountyLabel(for: drop.drop)) · \(format.weekdayDay(drop.window.start))")
                     .publicText(PublicType.detail, color: PublicColor.muted)
-                    .lineLimit(1)
+                    .publicLineLimit()
+                if typeSize.publicStacks { figure }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            PublicFigure(wait.value, unit: wait.unit, style: EventsStyle.rowFigure.colored(PublicColor.detail),
-                         unitStyle: EventsStyle.rowUnit)
-                .frame(minWidth: 48, alignment: .trailing)
+            if !typeSize.publicStacks { figure.frame(minWidth: 48, alignment: .trailing) }
         }
         .padding(.leading, 28)
         .padding(.trailing, 16)
-        .frame(height: 62)
+        .padding(.vertical, 8)
+        .frame(minHeight: 62)
         .accessibilityElement(children: .combine)
     }
 

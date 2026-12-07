@@ -56,7 +56,7 @@ struct AccountContent: View {
             }
             .buttonStyle(.plain)
             .sensoryFeedback(PublicHaptics.selection, trigger: backupTouches)
-            HStack(spacing: 10) {
+            AccountKeyPair {
                 Button { exporting = true } label: { AccountKeyLabel(title: "Export backup", symbol: "square.and.arrow.up") }
                     .buttonStyle(AccountKeyStyle(kind: .metal, size: .capsule))
                 Button { importing = true } label: { AccountKeyLabel(title: "Import backup", symbol: "square.and.arrow.down") }
@@ -124,11 +124,27 @@ private struct AccountHeader: View {
     }
 }
 
+/// Figures in one row, or two to a row once the text is too large for four.
+private struct AccountFigureRow<Content: View>: View {
+    var alignment = VerticalAlignment.center
+    @ViewBuilder let content: Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.publicStacks {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8, alignment: .topLeading),
+                                GridItem(.flexible(), alignment: .topLeading)], spacing: 8) { content }
+        } else {
+            HStack(alignment: alignment, spacing: 8) { content }
+        }
+    }
+}
+
 private struct AccountWells: View {
     let wells: [AccountBoard.Figure]
 
     var body: some View {
-        HStack(spacing: 8) {
+        AccountFigureRow {
             ForEach(wells, id: \.label) { well in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(well.value).publicText(PublicType.figureLarge).publicRoll(well.value)
@@ -219,7 +235,7 @@ private struct AccountArchiveFacts: View {
                 Spacer(minLength: 8)
                 if let detail = archive.detail { Text(detail).publicText(AccountRow<EmptyView>.detail) }
             }
-            HStack(alignment: .top, spacing: 8) {
+            AccountFigureRow(alignment: .top) {
                 ForEach(archive.figures, id: \.label) { figure in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(figure.value).publicText(PublicType.figureLarge).contentTransition(.numericText())

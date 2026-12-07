@@ -61,7 +61,7 @@ private struct EndgameBay<Mark: View, Figure: View, Trailing: View>: View {
                 mark.frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 1) {
                     figure
-                    detail.publicText(EndgameStyle.muted).lineLimit(1)
+                    detail.publicText(EndgameStyle.muted).publicLineLimit()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if !bars.isEmpty { EndgameMiniBars(bars: bars) }

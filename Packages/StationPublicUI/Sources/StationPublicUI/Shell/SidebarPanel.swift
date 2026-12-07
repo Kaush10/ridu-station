@@ -70,10 +70,8 @@ public struct StationShellSectionHeader: View {
 
     public var body: some View {
         Text(title)
-            .fixedPublicFont(.text(11, .bold))
-            .tracking(1.1)
+            .publicText(PublicType.kicker, color: PublicColor.faint)
             .textCase(.uppercase)
-            .foregroundStyle(PublicColor.faint)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -112,19 +110,23 @@ public struct StationShellRow: View {
                     .fixedPublicFont(.symbol(19))
                     .frame(width: 20)
                     .accessibilityHidden(true)
-                Text(title)
-                    .fixedPublicFont(.text(17))
-                Spacer(minLength: 4)
-                if let fact {
-                    Text(fact.value)
-                        .fixedPublicFont(.text(15, tabular: true))
-                        .foregroundStyle(fact.tone == .urgent ? PublicColor.amber : PublicColor.muted)
-                        .lineLimit(1)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 13) {
+                        titleText
+                        Spacer(minLength: 4)
+                        factText
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        titleText
+                        factText
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .foregroundStyle(PublicColor.text)
             .padding(.horizontal, 18)
-            .frame(minHeight: 44)
+            .padding(.vertical, 3)
+            .frame(minHeight: PublicMetric.tap)
             .background(isSelected ? PublicColor.sidebarSelection : .clear,
                         in: RoundedRectangle(cornerRadius: PublicRadius.sidebarRow))
             .contentShape(Rectangle())
@@ -136,6 +138,19 @@ public struct StationShellRow: View {
             button.accessibilityIdentifier(accessibilityIdentifier)
         } else {
             button
+        }
+    }
+
+    private var titleText: some View {
+        Text(title).publicText(PublicTextStyle(17))
+    }
+
+    @ViewBuilder private var factText: some View {
+        if let fact {
+            Text(fact.value)
+                .publicText(PublicTextStyle(15, tabular: true),
+                            color: fact.tone == .urgent ? PublicColor.amber : PublicColor.muted)
+                .publicLineLimit()
         }
     }
 }
@@ -179,15 +194,13 @@ public struct StationShellAccountHeader: View {
                     avatar
                     VStack(alignment: .leading, spacing: 0) {
                         Text(inputs.account.role?.nickname ?? fallbackTitle)
-                            .fixedPublicFont(.text(26, .bold))
-                            .foregroundStyle(PublicColor.white)
-                            .lineLimit(1)
+                            .publicText(PublicTextStyle(26, .bold, color: PublicColor.white, maxScale: 1.3))
+                            .publicLineLimit()
                             .minimumScaleFactor(0.7)
                         if let role = inputs.account.role {
                             Text("Inter-Knot \(role.level) · \(role.region.sidebarName)")
-                                .fixedPublicFont(.text(13))
-                                .foregroundStyle(PublicColor.muted)
-                                .lineLimit(1)
+                                .publicText(PublicTextStyle(13, color: PublicColor.muted))
+                                .publicLineLimit()
                                 .minimumScaleFactor(0.75)
                         }
                     }

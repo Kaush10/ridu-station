@@ -11,6 +11,8 @@ struct EventsInstrument: View {
     let expanded: Bool
     var onPick: (PlayheadItem) -> Void = { _ in }
     @Environment(\.stationTypography) private var typography
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -26,7 +28,9 @@ struct EventsInstrument: View {
                     EventsPatchTrack(timeline: timeline, now: now, pip: board.deadlines.first)
                         .padding(EdgeInsets(top: 18, leading: PublicMetric.gutter, bottom: 0, trailing: PublicMetric.gutter))
                 }
-                let later = board.deadlines.dropFirst().prefix(3)
+                // The medium drawer does not scroll. Three rows of accessibility text overflow a small phone and take
+                // the expanded detent with them.
+                let later = board.deadlines.dropFirst().prefix(typeSize.isAccessibilitySize ? 1 : 3)
                 if !later.isEmpty { upNext(Array(later)) }
             }
         }
@@ -41,7 +45,7 @@ struct EventsInstrument: View {
                 .publicSurface(.well(radius: 13))
             VStack(alignment: .leading, spacing: 3) {
                 Text(EventsFormat.versionKicker(version)).publicText(EventsStyle.kicker).contentTransition(.numericText())
-                Text(version.name).publicText(EventsStyle.versionTitle).lineLimit(1)
+                Text(version.name).publicText(EventsStyle.versionTitle).publicLineLimit()
             }
         }
         .padding(EdgeInsets(top: 14, leading: PublicMetric.gutter, bottom: 0, trailing: PublicMetric.gutter))
@@ -49,13 +53,15 @@ struct EventsInstrument: View {
     }
 
     private func hero(_ deadline: EventsBoard.Deadline) -> some View {
-        HStack(spacing: 16) {
+        let layout = typeSize.publicStacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                                           : AnyLayout(HStackLayout(spacing: 16))
+        return layout {
             EventsCountdownText(parts: EventsFormat.countdown(deadline.at.timeIntervalSince(now)), style: EventsStyle.heroFigure,
                                 unitStyle: EventsStyle.heroUnit, color: deadline.isUrgent ? PublicColor.amber : PublicColor.text)
             VStack(alignment: .leading, spacing: 3) {
                 Text("NEXT DEADLINE").publicText(EventsStyle.kicker)
-                Text(EventsFormat.deadlineTitle(deadline)).publicText(EventsStyle.deadlineTitle).lineLimit(1)
-                Text(format.deadlineWhen(deadline.at)).publicText(PublicType.detail).lineLimit(1)
+                Text(EventsFormat.deadlineTitle(deadline)).publicText(EventsStyle.deadlineTitle).publicLineLimit()
+                Text(format.deadlineWhen(deadline.at)).publicText(PublicType.detail).publicLineLimit()
             }
         }
         .frame(minHeight: 58)
@@ -69,14 +75,15 @@ struct EventsInstrument: View {
                 ForEach(Array(deadlines.enumerated()), id: \.offset) { index, deadline in
                     if index > 0 { EventsHairline(color: EventsStyle.hairline) }
                     HStack(spacing: 12) {
-                        Text("\(Text(EventsFormat.deadlineTitle(deadline)))\(Text("  \(format.weekdayTime(deadline.at))").font(typography.font(.text(13))).foregroundStyle(PublicColor.muted))")
+                        Text("\(Text(EventsFormat.deadlineTitle(deadline)))\(Text("  \(format.weekdayTime(deadline.at))").font(typography.font(EventsStyle.upNextDetail, scale: scale)).foregroundStyle(PublicColor.muted))")
                             .publicText(PublicType.rowTitle)
-                            .lineLimit(1)
+                            .publicLineLimit()
                             .frame(maxWidth: .infinity, alignment: .leading)
                         EventsCountdownText(parts: EventsFormat.countdown(deadline.at.timeIntervalSince(now)),
                                             style: EventsStyle.upNextFigure, unitStyle: EventsStyle.rowUnit)
                     }
-                    .frame(height: 44)
+                    .padding(.vertical, 6)
+                    .frame(minHeight: PublicMetric.tap)
                     .accessibilityElement(children: .combine)
                 }
             }

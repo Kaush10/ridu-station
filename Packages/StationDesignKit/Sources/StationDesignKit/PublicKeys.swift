@@ -30,10 +30,33 @@ public struct PublicKeyStyle: ButtonStyle {
                 case .lit: PublicSurface.litKey().equatable()
                 }
             }
-            .contentShape(Capsule())
+            .contentShape([.interaction, .accessibility], compact
+                ? AnyShape(PublicHitArea(vertical: (PublicMetric.tap - PublicMetric.keyCompact) / 2))
+                : AnyShape(Capsule()))
             .publicPressed(configuration.isPressed)
             .opacity(isEnabled ? 1 : 0.5)
             .sensoryFeedback(kind == .lit ? PublicHaptics.litKey : PublicHaptics.metalKey, trigger: configuration.isPressed) { _, down in down }
+    }
+}
+
+/// A touch and VoiceOver area larger than what is drawn, so a small control keeps its look and still takes 44 pt.
+nonisolated public struct PublicHitArea: Shape {
+    let horizontal: CGFloat
+    let vertical: CGFloat
+
+    public init(horizontal: CGFloat = 0, vertical: CGFloat = 0) {
+        self.horizontal = horizontal
+        self.vertical = vertical
+    }
+
+    public func path(in rect: CGRect) -> Path {
+        Path(rect.insetBy(dx: -horizontal, dy: -vertical))
+    }
+}
+
+public extension View {
+    func publicHitOutset(horizontal: CGFloat = 0, vertical: CGFloat = 0) -> some View {
+        contentShape([.interaction, .accessibility], PublicHitArea(horizontal: horizontal, vertical: vertical))
     }
 }
 

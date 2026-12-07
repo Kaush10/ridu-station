@@ -11,6 +11,7 @@ struct EventsCodeRow: View {
     let line: EventsCodeLine
     let place: Place
     var showsTrailing = true
+    var signIn: () -> Void = {}
 
     var body: some View {
         HStack(spacing: place == .card ? 12 : 10) {
@@ -19,10 +20,11 @@ struct EventsCodeRow: View {
                     .publicText(EventsStyle.code, color: codeColor)
                     .strikethrough(line.codeTone == .struck, color: EventsStyle.faint)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 if !line.detail.isEmpty {
                     HStack(spacing: 6) {
                         if place == .sheet || !showsTrailing, line.mark == .new { EventsLamp() }
-                        Text(line.detail).publicText(PublicType.detail).lineLimit(1)
+                        Text(line.detail).publicText(PublicType.detail).publicLineLimit()
                     }
                 }
             }
@@ -30,12 +32,19 @@ struct EventsCodeRow: View {
             if showsTrailing {
                 if place == .sheet, line.isIdle {
                     EventsCopyKey(code: line.code)
+                } else if line.needsAccount {
+                    // A real button, so the combined row reads and activates as one.
+                    Button(action: signIn) {
+                        EventsCodeMark(mark: line.mark, place: place).publicHitOutset(horizontal: 8, vertical: 14)
+                    }
+                    .buttonStyle(.plain)
                 } else {
                     EventsCodeMark(mark: line.mark, place: place)
                 }
             }
         }
-        .frame(height: place == .card ? 64 : 62)
+        .padding(.vertical, 8)
+        .frame(minHeight: place == .card ? 64 : 62)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .sensoryFeedback(trigger: EventsCodeLine.phase(of: code)) { old, _ in
@@ -260,7 +269,8 @@ struct EventsRedeemBay: View {
                     }
                     .padding(.leading, 12)
                     .padding(.trailing, 14)
-                    .frame(height: 48)
+                    .padding(.vertical, 6)
+                    .frame(minHeight: 48)
                     .publicSurface(EventsStyle.linkRow)
                     .contentShape(.rect(cornerRadius: 14))
                 }
@@ -330,18 +340,20 @@ struct EventsHistoryRow: View {
                     .publicText(EventsStyle.codeSettled, color: EventsStyle.faint)
                     .strikethrough(color: EventsStyle.faint)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 Spacer(minLength: 8)
                 EventsCodeMark(mark: line.mark)
             } else {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(line.code).publicText(EventsStyle.codeSettled).lineLimit(1)
-                    Text(line.detail).publicText(PublicTextStyle(13, color: PublicColor.muted)).lineLimit(1)
+                    Text(line.code).publicText(EventsStyle.codeSettled).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(line.detail).publicText(PublicTextStyle(13, color: PublicColor.muted)).publicLineLimit()
                 }
                 Spacer(minLength: 8)
                 EventsCodeMark(mark: line.mark)
             }
         }
-        .frame(height: line.codeTone == .struck ? 46 : 56)
+        .padding(.vertical, 6)
+        .frame(minHeight: line.codeTone == .struck ? 46 : 56)
         .accessibilityElement(children: .combine)
     }
 }
@@ -372,7 +384,8 @@ struct EventsHistoryFold: View {
                 }
                 .padding(.leading, 16)
                 .padding(.trailing, 22)
-                .frame(height: alone ? 52 : 46)
+                .padding(.vertical, 8)
+                .frame(minHeight: alone ? 52 : 46)
                 .contentShape(Rectangle())
             }
             .buttonStyle(EventsRowStyle())
@@ -413,6 +426,7 @@ struct EventsCodesSection: View {
     var onOpen: () -> Void
     var onLink: () -> Void
     @Environment(EventsRedeemQueue.self) private var queue
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let waiting = codes.waiting
@@ -435,7 +449,8 @@ struct EventsCodesSection: View {
                             .publicText(PublicTextStyle(15, color: PublicColor.detail))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 16)
-                            .frame(height: 52)
+                            .padding(.vertical, 8)
+                            .frame(minHeight: 52)
                     }
                 }
                 .clipShape(.rect(cornerRadius: PublicRadius.slab, style: .continuous))
@@ -458,7 +473,10 @@ struct EventsCodesSection: View {
                     .publicText(PublicType.detail)
                     .padding(.bottom, 2)
                 if polychromes > 0 {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    let layout = typeSize.publicStacks
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                        : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
+                    layout {
                         Text(EventsFormat.number(polychromes))
                             .publicText(EventsStyle.bundleFigure)
                             .lineLimit(1)
@@ -466,6 +484,7 @@ struct EventsCodesSection: View {
                         Text("Polychromes")
                             .publicText(EventsStyle.bundleUnit)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                     .padding(.bottom, 14)
                 } else {

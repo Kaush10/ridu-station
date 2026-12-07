@@ -310,6 +310,22 @@ struct EventsRowStyle: ButtonStyle {
     }
 }
 
+/// A trailing figure column that lines up with the words once the row stacks the figure under them.
+private struct EventsFigureColumn: ViewModifier {
+    let width: CGFloat
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View {
+        content.frame(minWidth: width, alignment: typeSize.publicStacks ? .leading : .trailing)
+    }
+}
+
+extension View {
+    func eventsFigureColumn(_ width: CGFloat) -> some View {
+        modifier(EventsFigureColumn(width: width))
+    }
+}
+
 struct EventsKeyStyle: ButtonStyle {
     var kind: PublicKeyKind = .lit
     var height: CGFloat = 50
@@ -321,6 +337,7 @@ struct EventsKeyStyle: ButtonStyle {
         configuration.label
             .publicText(label, color: kind == .lit ? PublicColor.onLit : PublicColor.text)
             .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .padding(.horizontal, 22)
             .frame(maxWidth: .infinity)
             .frame(height: height)
@@ -330,7 +347,9 @@ struct EventsKeyStyle: ButtonStyle {
                 case .lit: PublicSurface.litKey().equatable()
                 }
             }
-            .contentShape(Capsule())
+            .contentShape([.interaction, .accessibility], height < PublicMetric.tap
+                ? AnyShape(PublicHitArea(vertical: (PublicMetric.tap - height) / 2))
+                : AnyShape(Capsule()))
             .publicPressed(configuration.isPressed)
             .opacity(isEnabled ? 1 : 0.5)
             .sensoryFeedback(kind == .lit ? PublicHaptics.litKey : PublicHaptics.metalKey, trigger: configuration.isPressed) { _, down in

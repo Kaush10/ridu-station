@@ -46,9 +46,25 @@ struct AgentsPortrait: View {
     }
 }
 
+/// One line at the default size. Above it, one line per word, shrinking rather than breaking a word.
+private struct AgentsTileName: View {
+    let name: String
+    var color: Color?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let isLarge = typeSize > .large
+        Text(name)
+            .publicText(PublicType.tileName, color: color)
+            .lineLimit(isLarge ? name.split(separator: " ").count : 1)
+            .minimumScaleFactor(isLarge ? 0.7 : 1)
+    }
+}
+
 struct AgentsTile: View {
     let agent: AgentsBoard.Agent
     var note: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var portrait: AgentsPortrait {
         AgentsPortrait(name: agent.name, art: agent.faceCard ?? agent.art, attribute: agent.attribute,
@@ -64,23 +80,43 @@ struct AgentsTile: View {
                 }
                 .clipShape(.rect(cornerRadius: PublicRadius.tile))
                 .aspectRatio(1, contentMode: .fit)
-            Text(agent.name).publicText(PublicType.tileName).lineLimit(1).padding(.top, 7)
-            HStack(spacing: 0) {
-                if let note {
-                    Text(note).publicText(AgentsStyle.tileNote).lineLimit(1)
-                } else {
-                    AgentsLevelDot()
-                    PublicFigure(agent.level > 0 ? "\(agent.level)" : "–", unit: " · M\(agent.mindscape)",
-                                 style: PublicType.figureMeta, unitStyle: PublicType.unitSmall)
-                    Spacer(minLength: 2)
-                    if let tier = agent.tier { PublicGrade(tier.rawValue, whisper: true).fixedSize().layoutPriority(1) }
-                }
-            }
-            .frame(height: 17)
-            .padding(.top, 1)
+            AgentsTileName(name: agent.name).padding(.top, 7)
+            footer
+                .frame(minHeight: 17)
+                .padding(.top, 1)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(AgentsFormat.accessibility(agent))
+    }
+
+    @ViewBuilder private var footer: some View {
+        if let note {
+            HStack(spacing: 0) { Text(note).publicText(AgentsStyle.tileNote).publicLineLimit() }
+        } else if typeSize.publicStacks {
+            VStack(alignment: .leading, spacing: 2) {
+                level
+                grade
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(spacing: 0) {
+                level
+                Spacer(minLength: 2)
+                grade
+            }
+        }
+    }
+
+    private var level: some View {
+        HStack(spacing: 0) {
+            AgentsLevelDot()
+            PublicFigure(agent.level > 0 ? "\(agent.level)" : "–", unit: " · M\(agent.mindscape)",
+                         style: PublicType.figureMeta, unitStyle: PublicType.unitSmall)
+        }
+    }
+
+    @ViewBuilder private var grade: some View {
+        if let tier = agent.tier { PublicGrade(tier.rawValue, whisper: true).fixedSize().layoutPriority(1) }
     }
 }
 
@@ -100,8 +136,8 @@ struct AgentsComingTile: View {
             AgentsPortrait(name: coming.name, art: coming.art, attribute: coming.attribute)
                 .aspectRatio(1, contentMode: .fit)
                 .opacity(AgentsStyle.comingDim)
-            Text(coming.name).publicText(PublicType.tileName, color: PublicColor.detail).lineLimit(1).padding(.top, 7)
-            Text(opens).publicText(AgentsStyle.comingNote).lineLimit(1).frame(height: 17, alignment: .leading)
+            AgentsTileName(name: coming.name, color: PublicColor.detail).padding(.top, 7)
+            Text(opens).publicText(AgentsStyle.comingNote).publicLineLimit().frame(minHeight: 17, alignment: .leading)
         }
         .accessibilityElement(children: .combine)
     }
@@ -118,13 +154,13 @@ struct AgentsBangbooTile: View {
                 }
                 .clipShape(.rect(cornerRadius: PublicRadius.tile))
                 .aspectRatio(1, contentMode: .fit)
-            Text(bangboo.name).publicText(PublicType.tileName).lineLimit(1).padding(.top, 7)
+            AgentsTileName(name: bangboo.name).padding(.top, 7)
             HStack(spacing: 0) {
                 AgentsLevelDot()
                 PublicFigure("\(bangboo.level)", unit: " · R\(bangboo.rank)", style: PublicType.figureMeta,
                              unitStyle: PublicType.unitSmall)
             }
-            .frame(height: 17, alignment: .leading)
+            .frame(minHeight: 17, alignment: .leading)
             .padding(.top, 1)
         }
         .accessibilityElement(children: .combine)

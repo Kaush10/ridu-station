@@ -29,7 +29,8 @@ struct EventsClaimSection: View {
                 PublicSlab(padding: EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)) {
                     Text(board.nextOpening.map { "Nothing to claim · next opens \(format.weekdayDay($0.starts))" } ?? "Nothing to claim")
                         .publicText(PublicTextStyle(15, color: PublicColor.detail))
-                        .frame(height: 52)
+                        .padding(.vertical, 8)
+                        .frame(minHeight: 52)
                 }
             } else {
                 list.transition(.opacity)
@@ -89,6 +90,7 @@ struct EventsClaimRow: View {
     var onOpen: () -> Void
     var onTick: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var settling = false
 
     var body: some View {
@@ -98,14 +100,16 @@ struct EventsClaimRow: View {
                     EventsScreenArt(art: art, radius: 11, remoteArt: remoteArt)
                         .frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(row.name).publicText(PublicType.rowTitle).lineLimit(1)
-                        detail.lineLimit(1)
+                        Text(row.name).publicText(PublicType.rowTitle).publicLineLimit()
+                        detail.publicLineLimit()
+                        if typeSize.publicStacks { figure }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    figure
+                    if !typeSize.publicStacks { figure }
                 }
                 .padding(.leading, 12)
-                .frame(height: 66)
+                .padding(.vertical, 8)
+                .frame(minHeight: 66)
             }
             .buttonStyle(EventsRowStyle())
             .accessibilityHint("Opens the event")
@@ -137,9 +141,9 @@ struct EventsClaimRow: View {
         let figure = PublicFigure(left.value, unit: left.unit, style: EventsStyle.rowFigure, unitStyle: EventsStyle.rowUnit,
                                   color: row.isUrgent ? PublicColor.amber : nil)
         if row.isUrgent {
-            figure.publicGlow(Color(rgba: 0xFFB40066), radius: 4).frame(width: 40, alignment: .trailing)
+            figure.publicGlow(Color(rgba: 0xFFB40066), radius: 4).eventsFigureColumn(40)
         } else {
-            figure.frame(width: 36, alignment: .trailing)
+            figure.eventsFigureColumn(36)
         }
     }
 }
@@ -170,7 +174,8 @@ struct EventsClaimedFold: View {
                 }
                 .padding(.leading, 16)
                 .padding(.trailing, 18)
-                .frame(height: 46)
+                .padding(.vertical, 8)
+                .frame(minHeight: 46)
                 .contentShape(Rectangle())
             }
             .buttonStyle(EventsRowStyle())
@@ -234,7 +239,7 @@ struct EventsCalmStack: View {
                     if let next = board.nextOpening {
                         Text(format.nextOpens(next))
                             .publicText(PublicType.detail)
-                            .lineLimit(1)
+                            .publicLineLimit()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -242,7 +247,8 @@ struct EventsCalmStack: View {
             }
             .padding(.leading, 14)
             .padding(.trailing, 18)
-            .frame(height: 76)
+            .padding(.vertical, 10)
+            .frame(minHeight: 76)
             .publicSurface(.slab())
             .contentShape(.rect(cornerRadius: PublicRadius.slab))
         }
