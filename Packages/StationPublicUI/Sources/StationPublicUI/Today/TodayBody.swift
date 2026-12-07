@@ -3,23 +3,19 @@ import StationDesignKit
 import SwiftUI
 
 struct TodayAccountCards {
-    let pass: TodayPassTicket?
+    /// Any active pass, its last day included. An expired or missing pass hides the tab.
+    let pass: TodayPass?
     let checkIn: TodayCheckInWindow?
 
     init(in inputs: PublicInputs) {
-        if inputs.account.isLinked, let snapshot = inputs.today,
-           let expiresAt = snapshot.memberCard.expiresAt, expiresAt > inputs.now,
-           let days = snapshot.interKnotPass.daysLeft(at: inputs.now), days > 0 {
-            pass = TodayPassTicket(snapshot: snapshot, expiresAt: expiresAt, daysLeft: days, in: inputs)
-        } else {
-            pass = nil
-        }
+        pass = TodayPass(in: inputs)
         checkIn = inputs.account.isLinked ? inputs.checkIn.map { TodayCheckInWindow($0, in: inputs) } : nil
     }
 }
 
 struct TodayBody: View {
     let board: TodayBoard
+    let accountCards: TodayAccountCards
     @Binding var deckMode: PublicHeadTodayStatus.Mode
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
@@ -27,7 +23,6 @@ struct TodayBody: View {
     var body: some View {
         let inputs = station.inputs
         let channels = TodayBroadcastChannel.channels(in: inputs, activeNow: board.activeNow)
-        let accountCards = TodayAccountCards(in: inputs)
         let broadcastBattery: TodayBroadcastBattery? = if inputs.account.isLinked, let battery = board.battery,
                                                           let source = inputs.today?.battery {
             TodayBroadcastBattery(instrument: TodayBatteryInstrument(battery, source: source, now: inputs.now),
@@ -49,15 +44,11 @@ struct TodayBody: View {
             }
             if hasBroadcast || accountCards.pass != nil || accountCards.checkIn != nil {
                 LazyVStack(spacing: 0) {
-                    VStack(spacing: 0) {
-                        TodayBroadcastDeck(channels: channels, battery: broadcastBattery) {
-                            navigation.setDetent(.medium, of: .today)
-                        }
-                        .zIndex(1)
-                        if let ticket = accountCards.pass {
-                            TodayInterKnotPass(ticket: ticket, tucked: hasBroadcast)
-                        }
+                    TodayBroadcastDeck(channels: channels, battery: broadcastBattery, pass: accountCards.pass,
+                                       mode: $deckMode, wellPage: wellDebugPage) {
+                        navigation.setDetent(.medium, of: .today)
                     }
+                    .zIndex(1)
                     if let window = accountCards.checkIn {
                         TodayCheckInRitual(window: window, inputs: inputs, action: station.checkInAction,
                                            debugStage: checkInDebugStage, onSign: station.signCheckIn)
@@ -95,6 +86,14 @@ struct TodayBody: View {
         navigation.extras(of: .today)["checkInStage"]
         #else
         nil
+        #endif
+    }
+
+    private var wellDebugPage: TodayPassWell.Page {
+        #if DEBUG
+        navigation.extras(of: .today)["well"] == "calendar" ? .calendar : .stats
+        #else
+        .stats
         #endif
     }
 }
