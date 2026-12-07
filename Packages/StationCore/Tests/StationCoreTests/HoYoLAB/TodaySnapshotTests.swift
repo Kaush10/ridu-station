@@ -5,6 +5,27 @@ import Testing
 struct TodaySnapshotTests {
     let now = HoYoLABFixtures.fixtureNow
 
+    @Test func lastDayRemainsActiveThroughTheInstantBeforeExpiry() {
+        let pass = TodaySnapshot.InterKnotPass.active(expiresAt: now)
+        #expect(pass.isActive(at: now.addingTimeInterval(-1)))
+        #expect(pass.isLastDay(at: now.addingTimeInterval(-1)))
+        #expect(pass.daysLeft(at: now.addingTimeInterval(-1)) == 0)
+        #expect(!pass.isActive(at: now))
+        #expect(!pass.isLastDay(at: now))
+        #expect(pass.daysLeft(at: now) == nil)
+        #expect(pass.daysLeft(at: now.addingTimeInterval(1)) == nil)
+    }
+
+    @Test(arguments: [true, false, nil] as [Bool?])
+    func toComeIncludesTodayUntilClaimed(_ claimed: Bool?) {
+        let pass = TodaySnapshot.InterKnotPass.active(expiresAt: now.addingTimeInterval(18 * 86_400))
+        let lastDay = TodaySnapshot.InterKnotPass.active(expiresAt: now.addingTimeInterval(1))
+        #expect(pass.polychromesToCome(at: now, claimedToday: claimed) == (claimed == true ? 1_620 : 1_710))
+        #expect(lastDay.polychromesToCome(at: now, claimedToday: claimed) == (claimed == true ? 0 : 90))
+        #expect(lastDay.polychromesToCome(at: now.addingTimeInterval(1), claimedToday: claimed) == 0)
+        #expect(TodaySnapshot.InterKnotPass.inactive.polychromesToCome(at: now, claimedToday: claimed) == 0)
+    }
+
     @Test func readsTheFixtureMorning() async throws {
         let server = StubServer { _ in HoYoLABFixtures.json("note") }
         let today = try await HoYoLABFixtures.client(server).today(for: HoYoLABFixtures.america)
