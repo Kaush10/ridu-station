@@ -182,14 +182,6 @@ struct TodayFormat {
         return "+1 in \(ticker(seconds))"
     }
 
-    static func memberCard(_ snapshot: TodaySnapshot, in inputs: PublicInputs) -> (days: String, claim: String?)? {
-        let card = snapshot.memberCard
-        guard let expiresAt = card.expiresAt, expiresAt > inputs.now,
-              let daysLeft = snapshot.interKnotPass.daysLeft(at: inputs.now) else { return nil }
-        let claim = memberCardClaim(snapshot, in: inputs).map { $0 ? "Claimed today" : "Unclaimed today" }
-        return ("\(daysLeft) \(daysLeft == 1 ? "day" : "days") left", claim)
-    }
-
     static func memberCardClaim(_ snapshot: TodaySnapshot, in inputs: PublicInputs) -> Bool? {
         let sameGameDay = inputs.clock.day(containing: snapshot.readAt) == inputs.clock.day(containing: inputs.now)
         return sameGameDay ? snapshot.memberCard.claimedToday : nil

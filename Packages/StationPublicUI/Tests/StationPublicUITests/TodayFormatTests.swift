@@ -150,25 +150,16 @@ struct TodayFormatTests {
         #expect(try head(at: closes.addingTimeInterval(-86_401)).lip == .unlit)
     }
 
-    @Test func passClaimsAreShownOnlyOnTheObservedGameDay() throws {
+    @Test func passClaimsAreKnownOnlyOnTheObservedGameDay() throws {
         let now = america(12, 4, 9, 41)
-        let expires = now.addingTimeInterval(18 * 86_400)
-        for (claimed, label) in [(true, "Claimed today"), (false, "Unclaimed today")] {
+        for claimed in [true, false] {
             var inputs = try inputs(battery: 182, fullAt: now.addingTimeInterval(20_880), readAt: now, now: now,
-                                    pass: .active(expiresAt: expires), claimed: claimed)
+                                    pass: .active(expiresAt: now.addingTimeInterval(18 * 86_400)), claimed: claimed)
             let snapshot = try #require(inputs.today)
-            let observed = try #require(TodayFormat.memberCard(snapshot, in: inputs))
-            #expect(observed.days == "18 days left")
-            #expect(observed.claim == label)
+            #expect(TodayFormat.memberCardClaim(snapshot, in: inputs) == claimed)
             inputs.now = now.addingTimeInterval(86_400)
-            let expiredClaim = try #require(TodayFormat.memberCard(snapshot, in: inputs))
-            #expect(expiredClaim.days == "17 days left")
-            #expect(expiredClaim.claim == nil)
-            inputs.now = expires
-            #expect(TodayFormat.memberCard(snapshot, in: inputs) == nil)
+            #expect(TodayFormat.memberCardClaim(snapshot, in: inputs) == nil)
         }
-        let inactive = try inputs(battery: 182, fullAt: now.addingTimeInterval(20_880), readAt: now, now: now)
-        #expect(TodayFormat.memberCard(try #require(inactive.today), in: inactive) == nil)
     }
 
     @Test func theReadoutLightsPipsOnlyOnAFreshRead() async throws {

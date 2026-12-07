@@ -2,65 +2,46 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
+/// Both detents stack the battery slab, a 402 × 59 slot and the history well, so the well's top holds still and only
+/// the slot and the well's contents change between them.
 struct TodayInstrument: View {
     let board: TodayBoard
     let history: Bool
     let openDay: String?
     let pick: (ActivityDay) -> Void
     @Environment(PublicStation.self) private var station
+    @Environment(PublicNavigation.self) private var navigation
 
     var body: some View {
-        let inputs = station.inputs
-        let snapshot = inputs.account.isLinked ? inputs.today : nil
-        let instrument = board.battery.flatMap { battery in
-            snapshot.map { TodayBatteryInstrument(battery, source: $0.battery, now: inputs.now) }
+        VStack(alignment: .leading, spacing: 0) {
+            TodayBattery(instrument: TodayBatteryInstrument(board, in: station.inputs))
+            slot
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: TodayEngagementRow.height, alignment: .top)
+                .padding(EdgeInsets(top: 16, leading: 16, bottom: 0, trailing: 16))
+            if let activity = board.activity {
+                well(activity)
+                    .padding(EdgeInsets(top: 18, leading: 16, bottom: 0, trailing: 16))
+            }
         }
-        drawer(instrument, pass: snapshot.flatMap { TodayFormat.memberCard($0, in: inputs) })
     }
 
-    private func drawer(_ instrument: TodayBatteryInstrument?, pass: (days: String, claim: String?)?) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let instrument {
-                TodayBattery(instrument: instrument)
-                PublicBulbs(board.bulbs.map { PublicBulb(TodayFormat.name(of: $0.daily), lit: $0.isDone) })
-                    .padding(EdgeInsets(top: 16, leading: 18, bottom: 0, trailing: 18))
-                if let pass {
-                    HStack(spacing: 6) {
-                        Image(systemName: "ticket")
-                            .fixedPublicFont(.symbol(11))
-                            .foregroundStyle(PublicColor.detail)
-                        Text("Inter-Knot Pass")
-                            .publicText(PublicTextStyle(12, .semibold, color: PublicColor.text, maxScale: 1.2))
-                        Text("· \(pass.days)")
-                            .publicText(PublicTextStyle(12, tabular: true, color: PublicColor.muted, maxScale: 1.2))
-                        if let claim = pass.claim {
-                            Spacer(minLength: 4)
-                            let claimed = claim == "Claimed today"
-                            HStack(spacing: 4) {
-                                Image(systemName: claimed ? "checkmark.circle.fill" : "circle.dashed")
-                                    .fixedPublicFont(.symbol(11, .semibold))
-                                    .foregroundStyle(claimed ? PublicColor.up : PublicColor.passAmber)
-                                Text(claim)
-                                    .publicText(PublicTextStyle(12, tabular: true, color: PublicColor.detail, maxScale: 1.2))
-                            }
-                        }
-                    }
-                    .padding(EdgeInsets(top: 10, leading: 18, bottom: 0, trailing: 20))
-                    .accessibilityElement(children: .combine)
-                }
-            } else {
-                TodayDarkInstrument(connection: board.connection)
-            }
-            if let activity = board.activity {
-                if history {
-                    TodayHistory(activity: activity, openDay: openDay, pick: pick)
-                        .padding(EdgeInsets(top: 18, leading: 16, bottom: 0, trailing: 16))
-                } else {
-                    ActivityGrid(months: TodayFormat.months(activity.weeks(18), style: .strip), style: .strip,
-                                 selection: openDay, onPick: pick)
-                        .padding(EdgeInsets(top: 14, leading: 16, bottom: 0, trailing: 16))
-                }
-            }
+    @ViewBuilder private var slot: some View {
+        if history {
+            if let activity = board.activity { TodayStats(activity: activity) }
+        } else if let engagement = board.engagement {
+            TodayEngagementRow(engagement: engagement, isShown: navigation.detent(of: .today) == .medium)
+        } else {
+            TodayDarkMessage(connection: board.connection)
+        }
+    }
+
+    @ViewBuilder private func well(_ activity: PublicActivity) -> some View {
+        if history {
+            TodayHistory(activity: activity, openDay: openDay, pick: pick)
+        } else {
+            ActivityGrid(months: TodayFormat.months(activity.weeks(18), style: .strip), style: .strip,
+                         selection: openDay, onPick: pick)
         }
     }
 }
@@ -282,18 +263,14 @@ private struct TodayNearCapTicker: View {
     }
 }
 
-private struct TodayDarkInstrument: View {
+private struct TodayDarkMessage: View {
     let connection: TodayBoard.Connection
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            TodayBattery(instrument: nil)
-            PublicBulbs(TodayBoard.Daily.allCases.map { PublicBulb(TodayFormat.name(of: $0), lit: false) })
-                .padding(EdgeInsets(top: 16, leading: 18, bottom: 0, trailing: 18))
-            Text(message)
-                .publicText(PublicTextStyle(12, color: PublicColor.muted))
-                .padding(EdgeInsets(top: 10, leading: 18, bottom: 0, trailing: 20))
-        }
+        Text(message)
+            .publicText(PublicTextStyle(12, color: PublicColor.muted))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(EdgeInsets(top: 0, leading: 2, bottom: 0, trailing: 4))
     }
 
     private var message: String {
@@ -306,6 +283,32 @@ private struct TodayDarkInstrument: View {
     }
 }
 
+private struct TodayStats: View {
+    let activity: PublicActivity
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            stat("\(activity.streak)", unit: activity.streak == 1 ? " day" : " days", label: "STREAK")
+            stat("\(activity.activeDays)", unit: " of \(activity.days)", label: "ACTIVE DAYS")
+            stat("\(activity.milestones)", unit: nil, label: "MILESTONES")
+        }
+    }
+
+    private func stat(_ value: String, unit: String?, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            PublicFigure(value, unit: unit, style: PublicType.figureLarge, unitStyle: PublicType.unitSmall)
+                .todayLine(26, PublicType.figureLarge)
+            Text(label)
+                .publicText(PublicType.kicker)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .todayLine(14, PublicType.kicker)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct TodayHistory: View {
     let activity: PublicActivity
     let openDay: String?
@@ -313,30 +316,14 @@ private struct TodayHistory: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                stat("\(activity.streak)", unit: activity.streak == 1 ? " day" : " days", label: "STREAK")
-                stat("\(activity.activeDays)", unit: " of \(activity.days)", label: "ACTIVE DAYS")
-                stat("\(activity.milestones)", unit: nil, label: "MILESTONES")
-            }
-            .padding(.horizontal, 4)
             ActivityGrid(months: TodayFormat.months(activity.weeks(27), style: .calendar), style: .calendar,
                          selection: openDay, onPick: pick)
-            ActivityLegend().padding(.horizontal, 4)
             if activity.isDayOne {
                 Text("History starts today. Days before \(TodayFormat.monthDay(of: activity.today)) stay unobserved.")
                     .publicText(PublicTextStyle(12, color: PublicColor.muted))
                     .padding(.horizontal, 4)
             }
         }
-    }
-
-    private func stat(_ value: String, unit: String?, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            PublicFigure(value, unit: unit, style: PublicType.figureLarge, unitStyle: PublicType.unitSmall)
-            Text(label).publicText(PublicType.kicker)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 }
 
