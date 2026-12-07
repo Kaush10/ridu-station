@@ -544,6 +544,47 @@ struct StationReliabilityTests {
         #expect(attempts.withLock { $0 } == 2)
     }
 
+    @Test func activityBackfillFinishesAfterTheForegroundSessionIsInvalidated() async throws {
+        let scene = PublicFixtureScene.account
+        let base = try PublicFixture.services(for: scene)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let checkInFinished = Mutex(false)
+        let session = PublicFixtureProtocol.session { request in
+            switch request.url?.lastPathComponent {
+            case "home":
+                checkInFinished.withLock { $0 = true }
+                return fixture(request)
+            case "month_info":
+                return .data(Data(#"{"retcode":0,"data":{"optional_month":["202611"]}}"#.utf8))
+            case "month_detail":
+                return .data(Data(#"{"retcode":0,"data":{"data_month":"202611","list":[{"time":"2026-11-22T16:00:00Z","num":60,"action":"daily_activity_rewards"}]}}"#.utf8))
+            case "award":
+                return .data(Data(#"{"retcode":0,"data":{"list":[]}}"#.utf8))
+            default:
+                return fixture(request)
+            }
+        }
+        let services = replacingSession(in: base, with: session, now: {
+            let shouldInvalidate = checkInFinished.withLock { finished in
+                defer { finished = false }
+                return finished
+            }
+            if shouldInvalidate { session.invalidateAndCancel() }
+            return base.now()
+        })
+        let station = PublicStation(services: services)
+        await station.retryReads()
+
+        #expect(!station.inputs.isReading)
+        #expect(station.inputs.today?.uid == fixtureRole.uid)
+
+        let missingDay = try #require(GameDay("2026-11-22"))
+        try await until { !station.inputs.archive.activity.needsBackfill(for: fixtureRole.uid) }
+        let reopened = try StationPublicStore(folder: base.storeFolder)
+        let archived = await reopened.archive
+        #expect(archived.activity.state(of: fixtureRole.uid, on: missingDay) == .dailiesComplete)
+    }
+
     @Test func switchingRolesCancelsPendingBackfillWithoutHoldingToday() async throws {
         let scene = PublicFixtureScene.account
         let base = try PublicFixture.services(for: scene)
@@ -674,8 +715,9 @@ struct StationReliabilityTests {
     }
 
     private func replacingSession(in base: PublicServices, with session: URLSession,
-                                  loadGate: (@Sendable () -> HoYoLABReadGate)? = nil) -> PublicServices {
-        PublicServices(storeFolder: base.storeFolder, vault: base.vault, session: session, now: base.now,
+                                  loadGate: (@Sendable () -> HoYoLABReadGate)? = nil,
+                                  now: (@Sendable () -> Date)? = nil) -> PublicServices {
+        PublicServices(storeFolder: base.storeFolder, vault: base.vault, session: session, now: now ?? base.now,
                        eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI, catalogURL: nil,
                        fallbackRegion: base.fallbackRegion, loadGate: loadGate ?? base.loadGate, saveGate: base.saveGate,
                        remoteArt: false, notifier: base.notifier, loadNotify: base.loadNotify, saveNotify: base.saveNotify,
