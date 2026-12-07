@@ -12,19 +12,17 @@ jobs:
     timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-    defaults:
-      run:
-        working-directory: Packages/StationPublicUI
     steps:
       - uses: actions/checkout@v6
-      - name: Inspect Xcode and simulator runtimes
+      - name: Set SwiftPM's iOS minimum in the CI checkout
         run: |
           xcodebuild -version
-          xcrun simctl list devices available
+          sed -i '' 's/\.iOS("27\.0")/.iOS("26.2")/' \
+            Packages/{StationPublicUI,StationCore,StationDesignKit}/Package.swift
       - name: Test StationPublicUI on iOS
+        working-directory: Packages/StationPublicUI
         run: |
-          xcodebuild test -scheme StationPublicUI \
+          xcodebuild test -scheme StationPublicUI-Package \
             -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.2' \
             -derivedDataPath /tmp/dd-gar28 \
-            -parallel-testing-enabled NO \
-            IPHONEOS_DEPLOYMENT_TARGET=26.2
+            -parallel-testing-enabled NO
