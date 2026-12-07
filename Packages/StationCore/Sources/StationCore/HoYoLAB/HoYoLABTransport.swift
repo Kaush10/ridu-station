@@ -15,16 +15,19 @@ struct HoYoLABTransport: Sendable {
 
     func read(_ endpoint: HoYoLABEndpoint.Read, role: GameRole, extra: [URLQueryItem] = [])
         async throws(HoYoLABError) -> HoYoLABEnvelope {
-        try await send(request(endpoint.url, query: endpoint.query(for: role) + extra, headers: [:], body: nil))
+        try await send(request(endpoint.url, query: endpoint.query(for: role) + extra, headers: [:], body: nil),
+                       operation: .read(endpoint))
     }
 
     func readRoles() async throws(HoYoLABError) -> HoYoLABEnvelope {
-        try await send(request(HoYoLABEndpoint.Read.gameRoles.url, query: [], headers: [:], body: nil))
+        try await send(request(HoYoLABEndpoint.Read.gameRoles.url, query: [], headers: [:], body: nil),
+                       operation: .read(.gameRoles))
     }
 
     func perform(_ endpoint: HoYoLABEndpoint.Action, query: [URLQueryItem], body: Data? = nil)
         async throws(HoYoLABError) -> HoYoLABEnvelope {
-        try await send(request(endpoint.url, query: query, headers: endpoint.headers, body: body))
+        try await send(request(endpoint.url, query: query, headers: endpoint.headers, body: body),
+                       operation: .action(endpoint))
     }
 
     private func request(_ url: URL, query: [URLQueryItem], headers: [String: String], body: Data?) -> URLRequest {
@@ -41,18 +44,22 @@ struct HoYoLABTransport: Sendable {
         return request
     }
 
-    private func send(_ request: URLRequest) async throws(HoYoLABError) -> HoYoLABEnvelope {
+    private func send(_ request: URLRequest, operation: HoYoLABEndpoint.Operation) async throws(HoYoLABError)
+        -> HoYoLABEnvelope {
         do {
-            return try await receive(request)
-        } catch {
-            if error != .cancelled {
-                StationDiagnostics.network.error("HoYoLAB \(StationDiagnostics.redactedRequest(request), privacy: .public) failed")
+            let envelope = try await receive(request, operation: operation)
+            if let error = HoYoLABError.retcodes[envelope.retcode] {
+                StationLog.recordHoYoLABFailure(error, during: operation)
             }
+            return envelope
+        } catch {
+            StationLog.recordHoYoLABFailure(error, during: operation)
             throw error
         }
     }
 
-    private func receive(_ request: URLRequest) async throws(HoYoLABError) -> HoYoLABEnvelope {
+    private func receive(_ request: URLRequest, operation: HoYoLABEndpoint.Operation) async throws(HoYoLABError)
+        -> HoYoLABEnvelope {
         let data: Data
         let response: HTTPURLResponse
         do {
@@ -67,27 +74,36 @@ struct HoYoLABTransport: Sendable {
         }
         guard (200..<300).contains(response.statusCode) else { throw HoYoLABError(httpStatus: response.statusCode) }
         guard let status = try? JSONDecoder().decode(WireStatus.self, from: data) else { throw .decodeError }
-        return HoYoLABEnvelope(retcode: status.retcode, body: data)
+        return HoYoLABEnvelope(retcode: status.retcode, body: data, operation: operation)
     }
 }
 
 struct HoYoLABEnvelope: Sendable {
     let retcode: Int
     let body: Data
+    let operation: HoYoLABEndpoint.Operation
 
     func payload<Payload: Decodable>(_ type: Payload.Type) throws(HoYoLABError) -> Payload {
-        guard let payload = try nullablePayload(type) else { throw .decodeError }
+        guard let payload = try nullablePayload(type) else { throw malformedPayload() }
         return payload
     }
 
     func nullablePayload<Payload: Decodable>(_ type: Payload.Type) throws(HoYoLABError) -> Payload? {
-        guard retcode == 0 else { throw HoYoLABError(retcode: retcode) }
-        guard let wire = decodedData(type) else { throw .decodeError }
+        if retcode != 0 {
+            guard let known = HoYoLABError.retcodes[retcode] else { throw malformedPayload() }
+            throw known
+        }
+        guard let wire = decodedData(type) else { throw malformedPayload() }
         return wire.data
     }
 
     func optionalPayload<Payload: Decodable>(_ type: Payload.Type) -> Payload? {
         decodedData(type)?.data
+    }
+
+    private func malformedPayload() -> HoYoLABError {
+        StationLog.recordHoYoLABFailure(.decodeError, during: operation)
+        return .decodeError
     }
 
     private func decodedData<Payload: Decodable>(_: Payload.Type) -> WireData<Payload>? {

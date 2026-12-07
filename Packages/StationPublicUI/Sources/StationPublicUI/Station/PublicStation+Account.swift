@@ -255,7 +255,7 @@ extension PublicStation {
             previous = try services.vault.load(account)
             try services.vault.save(jar)
         } catch {
-            StationDiagnostics.auth.error("Could not save the sign-in session")
+            StationLog.record(.auth(.sessionSaveFailed))
             advanceSignIn(.saveFailed(attempt, .keychain))
             return
         }
@@ -270,7 +270,7 @@ extension PublicStation {
                     else { try services.vault.remove(account) }
                 }
             } catch {
-                StationDiagnostics.auth.error("Could not restore the previous sign-in session")
+                StationLog.record(.auth(.sessionRestoreFailed))
             }
             advanceSignIn(.saveFailed(attempt, .archive))
             return
@@ -298,7 +298,7 @@ extension PublicStation {
         do throws(HoYoLABVaultError) {
             try services.vault.save(merged)
         } catch {
-            StationDiagnostics.auth.error("Could not save the verified session")
+            StationLog.record(.auth(.verifiedSessionSaveFailed))
             return
         }
         resolveAccount()
@@ -309,7 +309,7 @@ extension PublicStation {
         do throws(HoYoLABVaultError) {
             try services.vault.remove(account)
         } catch {
-            StationDiagnostics.auth.error("Could not remove the sign-in session")
+            StationLog.record(.auth(.sessionRemovalFailed))
             return
         }
         switchedAccount()
@@ -409,12 +409,12 @@ extension PublicStation {
                                                            at time: Date) async -> PublicBackupExportIssue? {
         let ledger = DocumentExportBackupAdapter(storeFolder: folder)
         let history = try? ledger.recordExport(of: file, to: url, at: time)
-        if history == nil { StationDiagnostics.store.error("Could not update the backup export history") }
+        if history == nil { StationLog.record(.store(.backupHistoryWriteFailed)) }
         if let phone = LocalFolderBackupAdapter(storeFolder: folder, keep: keptPhoneBackups) {
             do {
                 _ = try await phone.deliver(file)
             } catch {
-                StationDiagnostics.store.error("Could not retain a backup copy on the device")
+                StationLog.record(.store(.backupCopyWriteFailed))
                 return .phoneCopy
             }
         }

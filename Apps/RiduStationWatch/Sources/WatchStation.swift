@@ -51,7 +51,7 @@ final class WatchStation {
                 do {
                     try store?.save(snapshot)
                 } catch {
-                    StationDiagnostics.store.error("Could not save the Watch snapshot")
+                    StationLog.record(.store(.watchSnapshotWriteFailed))
                 }
                 WidgetCenter.shared.reloadAllTimelines()
             case .haptic(let success):

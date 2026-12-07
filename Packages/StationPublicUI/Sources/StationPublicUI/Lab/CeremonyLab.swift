@@ -1,22 +1,8 @@
+#if DEBUG
 import Foundation
 import StationCore
 import StationDesignKit
 import SwiftUI
-
-enum CeremonyLabAccess {
-    static var isAvailable: Bool {
-        #if DEBUG
-        let isDebug = true
-        #else
-        let isDebug = false
-        #endif
-        return isAvailable(isDebug: isDebug, receiptLastPathComponent: Bundle.main.appStoreReceiptURL?.lastPathComponent)
-    }
-
-    static func isAvailable(isDebug: Bool, receiptLastPathComponent: String?) -> Bool {
-        isDebug || receiptLastPathComponent == "sandboxReceipt"
-    }
-}
 
 struct CeremonyLab: View {
     @State private var replay: Replay?
@@ -146,3 +132,4 @@ enum CeremonyLabSamples {
         return EndgameAfterglowPlan.detect(cycle: cycle, bosses: bosses, last: nil, archivedAssault: [], record: record)
     }
 }
+#endif

@@ -21,7 +21,9 @@ struct PublicAccountSheet: View {
     @Environment(PublicStation.self) private var station
     @Environment(\.scenePhase) private var scenePhase
     @State private var open: PublicAccountPage?
+    #if DEBUG
     @State private var showsCeremonyLab = false
+    #endif
 
     var body: some View {
         let board = AccountBoard(station.inputs, liveActivitySystemAllowed: station.liveActivitySystemAllowed)
@@ -29,12 +31,16 @@ struct PublicAccountSheet: View {
             if board.coldStart {
                 StationDrawer(.workspace) {
                     AccountColdStart(board: board, open: $open)
+                    #if DEBUG
                     ceremonyLabEntry
+                    #endif
                 }
             } else {
                 StationDrawer(.heroPeek) {
                     AccountContent(board: board, open: $open)
+                    #if DEBUG
                     ceremonyLabEntry
+                    #endif
                 }
             }
         }
@@ -55,28 +61,26 @@ struct PublicAccountSheet: View {
             case .verify: AccountVerifySheet()
             }
         }
-        .sheet(isPresented: $showsCeremonyLab) {
-            if CeremonyLabAccess.isAvailable {
-                CeremonyLab()
-            }
-        }
+        #if DEBUG
+        .sheet(isPresented: $showsCeremonyLab) { CeremonyLab() }
+        #endif
         .accessibilityIdentifier("public.account")
     }
 
+    #if DEBUG
     @ViewBuilder private var ceremonyLabEntry: some View {
-        if CeremonyLabAccess.isAvailable {
-            AccountSection(title: "Dev")
-            AccountList {
-                Button {
-                    showsCeremonyLab = true
-                } label: {
-                    AccountRow(title: "Ceremony Lab", detail: "Replay ceremonies offline") {
-                        AccountChevron()
-                    }
-                    .contentShape(Rectangle())
+        AccountSection(title: "Dev")
+        AccountList {
+            Button {
+                showsCeremonyLab = true
+            } label: {
+                AccountRow(title: "Ceremony Lab", detail: "Replay ceremonies offline") {
+                    AccountChevron()
                 }
-                .buttonStyle(.plain)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
     }
+    #endif
 }

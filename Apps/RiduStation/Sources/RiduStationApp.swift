@@ -39,6 +39,7 @@ struct RiduStationApp: App {
     }()
 
     init() {
+        _ = StationMetricKitCollector.shared
         station = Self.launchStation
         Self.backgroundRefresh.register()
         #if DEBUG

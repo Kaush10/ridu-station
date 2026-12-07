@@ -54,7 +54,7 @@ public actor StationPublicStore {
                 do {
                     try Self.write(widget, in: folder)
                 } catch {
-                    StationDiagnostics.store.error("Could not publish the initial widget snapshot")
+                    StationLog.record(.store(.widgetSnapshotWriteFailed))
                     return (archive, data, opening, existing)
                 }
             }
@@ -130,7 +130,7 @@ public actor StationPublicStore {
             do {
                 try refreshWidget(facts: widget?.facts ?? .none)
             } catch {
-                StationDiagnostics.store.error("Could not publish the widget snapshot after saving the archive")
+                StationLog.record(.store(.widgetSnapshotWriteFailed))
             }
         }
     }
@@ -173,7 +173,7 @@ public actor StationPublicStore {
             return (archive, data, .loaded)
         }
         let aside = try fileStep { () throws(StoreFileError) in try setAside(archiveURL, at: now) }
-        StationDiagnostics.store.notice("Unreadable archive set aside")
+        StationLog.record(.store(.archiveSetAside))
         return (PublicArchive(), nil, .setAsideCorruptFile(aside))
     }
 

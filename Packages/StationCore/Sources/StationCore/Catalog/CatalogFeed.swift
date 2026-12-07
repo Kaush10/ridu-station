@@ -46,11 +46,16 @@ enum CatalogHTTP {
         do {
             (data, response) = try await session.httpData(for: request)
         } catch let error as URLError {
+            if error.code != .cancelled { StationLog.record(.network(.catalogRequestFailed)) }
             throw error.meansOffline ? .offline : .transport(error.code)
         } catch {
+            if !Task.isCancelled { StationLog.record(.network(.catalogRequestFailed)) }
             throw .transport(.unknown)
         }
-        guard (200..<300).contains(response.statusCode) else { throw .httpStatus(response.statusCode) }
+        guard (200..<300).contains(response.statusCode) else {
+            StationLog.record(.network(.catalogRequestFailed))
+            throw .httpStatus(response.statusCode)
+        }
         return data
     }
 }

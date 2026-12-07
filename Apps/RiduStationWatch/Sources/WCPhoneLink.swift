@@ -33,7 +33,7 @@ final class WCPhoneLink: NSObject, PhoneLink {
             let snapshot = try WatchWire.snapshot(in: context)
             Task { @MainActor in onSnapshot?(snapshot) }
         } catch {
-            StationDiagnostics.background.error("Ignored a Watch snapshot this build can't read")
+            StationLog.record(.refresh(.watchSnapshotRejected))
         }
     }
 }

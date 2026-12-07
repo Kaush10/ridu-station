@@ -18,6 +18,7 @@ enum StoreFiles {
         do {
             try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
+            StationLog.record(.store(.fileWriteFailed))
             throw StoreFileError(url, error)
         }
     }
@@ -28,6 +29,7 @@ enum StoreFiles {
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return nil
         } catch {
+            StationLog.record(.store(.fileReadFailed))
             throw StoreFileError(url, error)
         }
     }
@@ -87,8 +89,10 @@ enum StoreFiles {
         }
         if let version = try? decoder.decode(StoreVersionProbe.self, from: data).schemaVersion,
            version > PublicArchive.schemaVersion {
+            StationLog.record(.store(.incompatibleArchive))
             throw .newerSchema(found: version, supported: PublicArchive.schemaVersion)
         }
+        StationLog.record(.store(.archiveDecodeFailed))
         return nil
     }
 }

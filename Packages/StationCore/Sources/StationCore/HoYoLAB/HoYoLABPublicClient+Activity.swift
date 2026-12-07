@@ -59,7 +59,7 @@ extension HoYoLABPublicClient {
         } ?? clock.start(of: clock.day(containing: readAt).adding(days: -90))
         let days = Self.activityDays(income: income, awards: awards, clock: clock, from: start, through: readAt)
         let completedVersion = failure == nil && exhausted ? PlayActivityBackfill.version : nil
-        StationDiagnostics.network.info("Activity backfill months=\(months.count) income=\(income.count) awards=\(awards.count) backfilledDays=\(days.count) complete=\(completedVersion != nil)")
+        StationLog.record(.network(completedVersion == nil ? .activityBackfillPartial : .activityBackfillComplete))
         let backfill = PlayActivityBackfill(days: days, completedVersion: completedVersion)
         return HoYoLABActivityRead(backfill: backfill, globalFailure: failure.flatMap { $0.isGlobalFailure ? $0 : nil })
     }
@@ -68,16 +68,7 @@ extension HoYoLABPublicClient {
         _ endpoint: HoYoLABEndpoint.Action, query: [URLQueryItem],
         decode: (HoYoLABEnvelope) throws(HoYoLABError) -> Value
     ) async throws(HoYoLABError) -> Value {
-        var retcode: Int?
-        do {
-            let envelope = try await transport.perform(endpoint, query: query)
-            retcode = envelope.retcode
-            return try decode(envelope)
-        } catch {
-            let code = retcode.map(String.init) ?? "none"
-            StationDiagnostics.network.error("Activity backfill \(String(describing: endpoint), privacy: .public) retcode=\(code, privacy: .public) error=\(String(describing: error), privacy: .public)")
-            throw error
-        }
+        try await decode(transport.perform(endpoint, query: query))
     }
 
     private func appendHistory<Item: Decodable>(

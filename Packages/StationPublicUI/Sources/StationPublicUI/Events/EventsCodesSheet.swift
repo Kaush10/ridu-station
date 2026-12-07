@@ -4,16 +4,18 @@ import StationDesignKit
 import SwiftUI
 
 struct EventsCodesSheet: View {
+    #if DEBUG
     var replay: CeremonyLabRedeemReplay? = nil
-    @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
+    @State private var replayRequested = false
+    #endif
+    @Environment(PublicStation.self) private var station
     @Environment(EventsRedeemQueue.self) private var queue
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     @State private var adding = false
     @State private var entry = ""
-    @State private var replayRequested = false
     @State private var added: [CodeRedemption.Code] = []
     @State private var showsAccount = false
     @State private var holdProgress: Double = 0
@@ -21,16 +23,35 @@ struct EventsCodesSheet: View {
     @State private var stickerPopped = false
     @State private var afterglowSticker: (url: URL, image: CGImage)?
 
-    private var inputs: PublicInputs { replay?.inputs ?? station.inputs }
+    private var isReplaying: Bool {
+        #if DEBUG
+        replay != nil
+        #else
+        false
+        #endif
+    }
+
+    private var inputs: PublicInputs {
+        #if DEBUG
+        if let replay { return replay.inputs }
+        #endif
+        return station.inputs
+    }
 
     private var board: EventsBoard {
+        #if DEBUG
         if let replay { return EventsBoard(replay.inputs) }
+        #endif
         return station.eventsBoard
     }
 
     var body: some View {
         let board = self.board
+        #if DEBUG
         let codes = replay?.codes ?? board.codes
+        #else
+        let codes = board.codes
+        #endif
         let format = EventsFormat(region: inputs.region)
         let stampDate = format.dayCaps(inputs.now)
         let mine = addedCodes(inputs, catalog: codes)
@@ -68,10 +89,12 @@ struct EventsCodesSheet: View {
         .sensoryFeedback(PublicHaptics.selection, trigger: queue.cooldownWarnPulse)
         .sensoryFeedback(PublicHaptics.success, trigger: queue.payoffSuccessPulse)
         .sensoryFeedback(PublicHaptics.warning, trigger: queue.payoffWarningPulse)
+        #if DEBUG
         .onAppear { applyDebugCeremonyIfNeeded(board: board, now: inputs.now) }
         .onChange(of: inputs.catalog.generatedAt) { _, _ in
             applyDebugCeremonyIfNeeded(board: self.board, now: inputs.now)
         }
+        #endif
         .onDisappear {
             holdProgress = 0
             if !queue.isRunning, let stage = queue.ceremony?.stage {
@@ -81,11 +104,13 @@ struct EventsCodesSheet: View {
                 }
             }
         }
+        #if DEBUG
         .task(id: replayRequested) {
             if let replay, replayRequested {
                 await replay.run(on: queue, reduceMotion: reduceMotion)
             }
         }
+        #endif
         .task(id: inputs.companion.stickerURL(for: .codesAfterglow)) {
             await prefetchAfterglowSticker()
         }
@@ -134,17 +159,17 @@ struct EventsCodesSheet: View {
         let bonusCount = Set(model.tickets.flatMap(\.rewards).filter { $0.polychromes == 0 }.map(\.name)).count
         let count = model.tickets.count
         let versionArt = EventsArt.version(board)
-        let kicker = if replay != nil {
+        let kicker = if isReplaying {
             "CEREMONY LAB"
         } else {
             board.version.map { "FROM THE v\($0.number) SPECIAL PROGRAM" } ?? "FROM THE PUBLIC CODES LIST"
         }
-        let holdTitle = if replay != nil {
+        let holdTitle = if isReplaying {
             "Hold to replay"
         } else {
             count == 1 ? "Hold to redeem" : "Hold to redeem all \(count)"
         }
-        let destination = replay != nil ? "Offline replay" : EventsFormat.uidLine(codes.uid, region: codes.region)
+        let destination = isReplaying ? "Offline replay" : EventsFormat.uidLine(codes.uid, region: codes.region)
 
         VStack(spacing: 0) {
             ZStack(alignment: .bottomLeading) {
@@ -164,7 +189,7 @@ struct EventsCodesSheet: View {
                     .lineLimit(1)
             }
             .overlay(alignment: .topTrailing) {
-                if replay == nil, !breaking, codes.canRedeem {
+                if !isReplaying, !breaking, codes.canRedeem {
                     StationHeroAction {
                         Button { adding = true } label: {
                             HStack(spacing: 4) {
@@ -209,15 +234,17 @@ struct EventsCodesSheet: View {
                         progress: $holdProgress,
                         enabled: !breaking && !queue.isRunning
                     ) {
-                        if replay != nil {
+                        #if DEBUG
+                        if isReplaying {
                             replayRequested = true
-                        } else {
-                            let waiting = codes.waiting
-                            let version = board.version?.number
-                            Task {
-                                await queue.runCeremony(codes: waiting, version: version, with: station,
-                                                        reduceMotion: reduceMotion)
-                            }
+                            return
+                        }
+                        #endif
+                        let waiting = codes.waiting
+                        let version = board.version?.number
+                        Task {
+                            await queue.runCeremony(codes: waiting, version: version, with: station,
+                                                    reduceMotion: reduceMotion)
                         }
                     }
                     Text("\(destination) · about \(EventsCeremony.estimatedSeconds(for: count)) s")
@@ -374,7 +401,7 @@ struct EventsCodesSheet: View {
         let fanCenterOffset: CGFloat = 20
 
         VStack(spacing: 0) {
-            if replay == nil {
+            if !isReplaying {
                 HStack {
                     Spacer(minLength: 0)
                     StationHeroAction {
@@ -403,7 +430,7 @@ struct EventsCodesSheet: View {
                 .scaleEffect(afterglowShown || reduceMotion ? 1 : 0.92)
                 .animation(reduceMotion ? nil : PublicMotion.ceremonySealBreak, value: afterglowShown)
 
-                Text(replay != nil ? "Polychromes in this replay" : "Polychromes sent to your in-game Mail")
+                Text(isReplaying ? "Polychromes in this replay" : "Polychromes sent to your in-game Mail")
                     .publicText(PublicTextStyle(14, color: PublicColor.figureDim))
                     .multilineTextAlignment(.center)
 
@@ -448,7 +475,7 @@ struct EventsCodesSheet: View {
 
             if !afterglow.bonusItems.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(replay != nil ? "BONUS REWARDS IN THIS REPLAY" : "ALSO IN MAIL")
+                    Text(isReplaying ? "BONUS REWARDS IN THIS REPLAY" : "ALSO IN MAIL")
                         .publicText(EventsStyle.nextUpKicker)
                         .padding(.bottom, 2)
                     ForEach(afterglow.bonusItems) { item in
@@ -466,7 +493,7 @@ struct EventsCodesSheet: View {
                 .padding(.bottom, 22)
             }
 
-            if replay == nil, afterglow.totalPolychromes > 0 {
+            if !isReplaying, afterglow.totalPolychromes > 0 {
                 VStack(spacing: 8) {
                     Button {
                         Task { await queue.addAfterglowToPlanner(with: station) }
@@ -520,7 +547,7 @@ struct EventsCodesSheet: View {
                             now: Date, format: EventsFormat) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             StationDrawerHeader("Redemption codes") {
-                if replay == nil, codes.canRedeem {
+                if !isReplaying, codes.canRedeem {
                     MetalKey("+ Code", compact: true) { adding = true }
                         .accessibilityLabel("Add a code")
                 }
@@ -760,7 +787,7 @@ struct EventsCodesSheet: View {
 
     private func redeemSingle(_ text: String) {
         entry = ""
-        guard replay == nil, let code = CodeRedemption.Code(rawValue: text) else { return }
+        guard !isReplaying, let code = CodeRedemption.Code(rawValue: text) else { return }
         if !added.contains(code) { added.append(code) }
         Task { await queue.redeem([code], with: station) }
     }
@@ -804,13 +831,13 @@ struct EventsCodesSheet: View {
         }
     }
 
+    #if DEBUG
     private func applyDebugCeremonyIfNeeded(board: EventsBoard, now: Date) {
-        #if DEBUG
         guard replay == nil else { return }
         let raw = navigation.extras(of: .events)["ceremony"] ?? navigation.extras(of: .today)["ceremony"]
         guard let raw, let debugStage = EventsCeremonyDebugStage(rawValue: raw) else { return }
         let source = board.codes.waiting.isEmpty ? board.codes.new : board.codes.waiting
         queue.setDebugCeremony(debugStage.ceremony(codes: source, version: board.version?.number, now: now))
-        #endif
     }
+    #endif
 }

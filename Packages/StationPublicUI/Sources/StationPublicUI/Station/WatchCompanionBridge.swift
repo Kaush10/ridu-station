@@ -111,7 +111,7 @@ public final class WatchCompanionBridge: WatchSessionHandler {
             pairing.lastSyncedAt = snapshot.syncedAt
             pairing.lastError = nil
         } catch {
-            StationDiagnostics.background.error("Could not send the station to Apple Watch")
+            StationLog.record(.refresh(.watchSendFailed))
             pairing.lastError = error.localizedDescription
         }
     }

@@ -151,7 +151,7 @@ public final class PublicStation {
             resolveAccount(sessions: opened.sessions)
         case .failure(let error):
             writeError = error
-            StationDiagnostics.store.error("Could not open the archive")
+            StationLog.record(.store(.archiveOpenFailed))
             inputs.archive = PublicArchive()
             resolveAccount(sessions: [:])
         }
@@ -177,7 +177,7 @@ public final class PublicStation {
               inputs.gate.allowsBackgroundRead(at: now),
               lastHoYoLABReadAt.map({ now.timeIntervalSince($0) >= Self.resumeAfter }) ?? true else { return }
         tick()
-        StationDiagnostics.background.debug("Refreshing the linked account")
+        StationLog.record(.refresh(.accountRefreshStarted))
         await refreshHoYoLAB(inBackground: true)
         if !Task.isCancelled { await publishWidgetFacts() }
     }
@@ -201,6 +201,7 @@ public final class PublicStation {
     /// The player asked to read again after a pause (verify, sign in again, private chronicle).
     public func retryReads() async {
         await openArchiveIfNeeded()
+        StationLog.record(.refresh(.readsRetried))
         setGate(inputs.gate.on(.youRetried))
         await refreshHoYoLAB()
     }
@@ -517,7 +518,15 @@ public final class PublicStation {
         gateRevision &+= 1
         inputs.gate = gate
         services.saveGate(gate)
-        if case .paused = gate { cancelPendingBackgroundRefresh?() }
+        switch gate {
+        case .paused:
+            StationLog.record(.refresh(.readsPaused))
+            cancelPendingBackgroundRefresh?()
+        case .retryLater:
+            StationLog.record(.refresh(.readsDeferred))
+        case .open:
+            break
+        }
     }
 
     @discardableResult
@@ -530,7 +539,7 @@ public final class PublicStation {
             writeError = nil
             return true
         } catch {
-            StationDiagnostics.store.error("Could not save the archive")
+            StationLog.record(.store(.archiveSaveFailed))
             writeError = error
             return false
         }

@@ -46,9 +46,9 @@ public final class BackgroundRefreshCoordinator {
             run(delivery)
         }
         if registered {
-            StationDiagnostics.background.debug("Registered background refresh")
+            StationLog.record(.refresh(.registered))
         } else {
-            StationDiagnostics.background.error("Could not register background refresh")
+            StationLog.record(.refresh(.registrationFailed))
         }
     }
 
@@ -61,21 +61,21 @@ public final class BackgroundRefreshCoordinator {
         }
         do {
             try await scheduler.submit(identifier: Self.identifier, earliest: earliest)
-            StationDiagnostics.background.debug("Scheduled the next background refresh")
+            StationLog.record(.refresh(.scheduled))
             if await nextRefreshDate() == nil { cancelPendingRefresh() }
         } catch {
-            StationDiagnostics.background.error("Could not schedule the next background refresh")
+            StationLog.record(.refresh(.schedulingFailed))
         }
     }
 
     private func cancelPendingRefresh() {
         scheduler.cancel(identifier: Self.identifier)
-        StationDiagnostics.background.debug("Cleared the pending background refresh")
+        StationLog.record(.refresh(.pendingCleared))
     }
 
     @discardableResult
     public func run(_ delivery: any BackgroundRefreshTask) -> Task<Void, Never> {
-        StationDiagnostics.background.debug("Started background refresh")
+        StationLog.record(.refresh(.started))
         let completed = Atomic(false)
         let work = Task {
             await scheduleNextRefresh()
@@ -85,13 +85,13 @@ public final class BackgroundRefreshCoordinator {
             }
             guard !completed.exchange(true, ordering: .relaxed) else { return }
             delivery.setTaskCompleted(success: !Task.isCancelled)
-            StationDiagnostics.background.debug("Finished background refresh")
+            StationLog.record(.refresh(Task.isCancelled ? .cancelled : .completed))
         }
         delivery.setExpirationHandler {
             guard !completed.exchange(true, ordering: .relaxed) else { return }
             work.cancel()
             delivery.setTaskCompleted(success: false)
-            StationDiagnostics.background.debug("Background refresh expired")
+            StationLog.record(.refresh(.expired))
         }
         return work
     }

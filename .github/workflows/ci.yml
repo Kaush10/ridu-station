@@ -24,3 +24,5 @@ jobs:
           python3 scripts/test-check-style.py
           python3 scripts/test-generate-project.py
           python3 scripts/generate-project.py --check
+          python3 scripts/test-check-release-hygiene.py
+          python3 scripts/check-release-hygiene.py

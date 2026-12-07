@@ -17,10 +17,17 @@ public actor EnkaZZZClient {
 
     public func showcase(uid: GameUID) async throws(EnkaError) -> EnkaShowcase {
         if let cached = cache[uid], now() < cached.refreshesAt { return cached }
-        let data = try await fetch(uid)
-        let showcase = try EnkaShowcase(response: data, uid: uid, calculator: calculator, fetchedAt: now())
-        cache[uid] = showcase
-        return showcase
+        do throws(EnkaError) {
+            let data = try await fetch(uid)
+            let showcase = try EnkaShowcase(response: data, uid: uid, calculator: calculator, fetchedAt: now())
+            cache[uid] = showcase
+            return showcase
+        } catch {
+            if !Task.isCancelled, error != .network(.cancelled) {
+                StationLog.record(.network(.enkaRequestFailed))
+            }
+            throw error
+        }
     }
 
     private func fetch(_ uid: GameUID) async throws(EnkaError) -> Data {

@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""Check Release source and settings, and optionally inspect an .xcarchive or built .app."""
+import argparse
+import json
+import plistlib
+import re
+import runpy
+import subprocess
+from pathlib import Path
+from xml.etree import ElementTree
+
+ROOT = Path(__file__).resolve().parent.parent
+PROJECT = ROOT / "RiduStation.xcodeproj/project.pbxproj"
+SCHEME = ROOT / "RiduStation.xcworkspace/xcshareddata/xcschemes/RiduStation.xcscheme"
+VERSION = "1.0.0"
+NOTICE = "THIRD_PARTY_NOTICES.md"
+MANIFEST = "PrivacyInfo.xcprivacy"
+TARGETS = {
+    "RiduStation": ("Apps/RiduStation", "."),
+    "RiduStationWidgets": ("Extensions/RiduStationWidgets", "PlugIns/RiduStationWidgets.appex"),
+    "RiduStationWatch": ("Apps/RiduStationWatch", "Watch/RiduStationWatch.app"),
+    "RiduStationWatchWidgets": ("Extensions/RiduStationWatchWidgets",
+                               "Watch/RiduStationWatch.app/PlugIns/RiduStationWatchWidgets.appex"),
+}
+PACKAGES = ("StationCore", "StationDesignKit", "StationPublicUI", "StationPublicWidgets")
+SOURCE_ROOTS = (
+    *(Path(source) / "Sources" for source, _ in TARGETS.values()),
+    Path("Apps/RiduStationWatch/Shared"),
+    *(Path("Packages") / package / "Sources" for package in PACKAGES),
+    Path("Apps/RiduStation/Assets.xcassets"),
+)
+STATION_LOGGER = Path("Packages/StationCore/Sources/StationCore/StationLog.swift")
+STYLE = runpy.run_path(str(ROOT / "scripts/check-style.py"))
+DEBUG_NAMES = (
+    r"RIDU_WATCH_(?:FIXTURE|PAGE)|PublicFixture\w*|WatchFixture\w*|"
+    r"CeremonyLab\w*|Public(?:Kit|Head|Widget)Lab\w*|PublicKitSamples|Lab(?:Moment|Page|Section)|StationPerfHUD"
+)
+DEBUG_SYMBOL = re.compile(rf"\b(?:{DEBUG_NAMES})\b")
+DEBUG_SETTING = re.compile(r"(?<!\w)(?:-D\s*)?(?:DEBUG|RIDU_WATCH_FIXTURE|PublicFixture)(?!\w)")
+RAW_OUTPUT = re.compile(r"\b(?:print|debugPrint|dump|NSLog|NSLogv|os_log(?:_with_type)?|"
+                        r"fputs|fprintf|puts|standardOutput|standardError)\b")
+TICKET = re.compile(r"ticket|inter[-_ ]?knot[-_ ]?membership", re.IGNORECASE)
+
+
+def flag_text(value):
+    return " ".join(value) if isinstance(value, list) else value
+
+
+def load_project():
+    return plistlib.loads(subprocess.check_output(["plutil", "-convert", "xml1", "-o", "-", PROJECT]))
+
+
+def project_problems(project):
+    objects = project["objects"]
+    root = objects[project["rootObject"]]
+
+    def settings(owner):
+        configs = objects[owner["buildConfigurationList"]]["buildConfigurations"]
+        return next(objects[key]["buildSettings"] for key in configs if objects[key]["name"] == "Release")
+
+    targets = {objects[key]["name"]: objects[key] for key in root["targets"]}
+    project_settings = settings(root)
+    for name, (directory, _) in TARGETS.items():
+        if name not in targets:
+            yield f"{name}: missing Xcode target"
+            continue
+        target = targets[name]
+        release = settings(target)
+        if release.get("MARKETING_VERSION", project_settings.get("MARKETING_VERSION")) != VERSION:
+            yield f"{name}: Release MARKETING_VERSION must be {VERSION}"
+        for config in (project_settings, release):
+            for key, value in sorted(config.items()):
+                if key.startswith(("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "OTHER_SWIFT_FLAGS",
+                                   "GCC_PREPROCESSOR_DEFINITIONS")) and DEBUG_SETTING.search(flag_text(value)):
+                    yield f"{name}: {key} enables Debug or fixture code in Release"
+
+        resources = {
+            objects[objects[key]["fileRef"]].get("path", "")
+            for phase in map(objects.get, target["buildPhases"]) if phase["isa"] == "PBXResourcesBuildPhase"
+            for key in phase["files"]
+        }
+        for resource in sorted(resources):
+            if resource.lower().endswith(".png") and TICKET.search(resource):
+                yield f"{name}: {resource} is a bundled Inter-Knot ticket PNG (Q13)"
+        manifest = f"{directory}/{MANIFEST}"
+        if manifest not in resources or not (ROOT / manifest).is_file():
+            yield f"{name}: missing {manifest} in the target's resources"
+        if name == "RiduStation":
+            if NOTICE not in resources or not (ROOT / NOTICE).is_file():
+                yield f"{name}: missing {NOTICE} in the target's resources"
+            if (any(Path(path).name == "Fixture" for path in resources)
+                    and "Fixture" not in flag_text(release.get("EXCLUDED_SOURCE_FILE_NAMES", "")).split()):
+                yield f"{name}: Release must exclude the Debug Fixture resource"
+        for key in target.get("packageProductDependencies", []):
+            if DEBUG_SYMBOL.search(objects[key]["productName"]):
+                yield f"{name}: Debug fixture product linked to a shipping target"
+
+    archive_action = ElementTree.parse(SCHEME).getroot().find("ArchiveAction")
+    if archive_action is None or archive_action.get("buildConfiguration") != "Release":
+        yield "RiduStation.xcscheme: archiving must use Release"
+
+
+def package_problems():
+    for name in PACKAGES:
+        manifest = json.loads(subprocess.check_output(
+            ["swift", "package", "--package-path", ROOT / "Packages" / name, "dump-package"]
+        ))
+        for target in manifest["targets"]:
+            if target["type"] == "test" or target["name"] == "StationPublicFixtureData":
+                continue
+            for setting in target["settings"]:
+                if (setting.get("condition") or {}).get("config") == "debug":
+                    continue
+                for kind, value in setting["kind"].items():
+                    if kind in ("define", "unsafeFlags") and DEBUG_SETTING.search(flag_text(value["_0"])):
+                        yield f"{name}/{target['name']}: SwiftPM {kind} enables Debug or fixture code in Release"
+
+
+def swift_problems(path, source):
+    code, _ = STYLE["scan_swift"](source)
+    for match in RAW_OUTPUT.finditer(code):
+        line = code.count("\n", 0, match.start()) + 1
+        yield f"{path}:{line}: use a typed StationLog event for diagnostics"
+    if path != STATION_LOGGER:
+        for match in re.finditer(r"\bLogger\b", code):
+            line = code.count("\n", 0, match.start()) + 1
+            yield f"{path}:{line}: only StationLog may use Logger"
+
+    debug_stack = []
+    for line, (raw, cleaned) in enumerate(zip(source.splitlines(), code.splitlines()), 1):
+        directive = STYLE["cond_directive"].match(cleaned)
+        if directive:
+            kind, condition = directive.groups()
+            if kind == "if":
+                debug_stack.append(STYLE["is_debug_only"](condition))
+            elif kind == "endif":
+                debug_stack.pop()
+            elif kind == "elseif":
+                debug_stack[-1] = STYLE["is_debug_only"](condition)
+            else:
+                debug_stack[-1] = False
+        elif cleaned.strip() and not any(debug_stack):
+            marker = DEBUG_SYMBOL.search(cleaned) or re.search(rf'"(?:{DEBUG_NAMES})"', raw)
+            if marker or "Lab" in path.parts:
+                yield f"{path}:{line}: Debug fixture or Lab code is reachable in Release"
+                break
+
+
+def source_problems():
+    for folder in SOURCE_ROOTS:
+        for path in sorted((ROOT / folder).rglob("*")):
+            relative = path.relative_to(ROOT)
+            if path.suffix == ".swift":
+                yield from swift_problems(relative, path.read_text())
+            elif path.suffix.lower() == ".png" and TICKET.search(str(path.relative_to(ROOT / folder))):
+                yield f"{relative}: bundled Inter-Knot ticket PNG (Q13)"
+
+
+def has_debug_symbols(executable):
+    symbols_and_strings = subprocess.check_output(["strings", "-a", executable])
+    return re.search(DEBUG_NAMES.encode(), symbols_and_strings) is not None
+
+
+def archive_problems(path):
+    app = path / "Products/Applications/RiduStation.app" if path.suffix == ".xcarchive" else path
+    if app.suffix != ".app" or not app.is_dir():
+        yield f"{path}: expected a built RiduStation.app or RiduStation.xcarchive"
+        return
+    if not (app / NOTICE).is_file():
+        yield f"{app}: missing {NOTICE}"
+    for _, relative in TARGETS.values():
+        bundle = app / relative
+        info_path = bundle / "Info.plist"
+        if not info_path.is_file():
+            yield f"{bundle}: missing target bundle or Info.plist"
+            continue
+        info = plistlib.loads(info_path.read_bytes())
+        if info.get("CFBundleShortVersionString") != VERSION:
+            yield f"{bundle}: CFBundleShortVersionString must be {VERSION}"
+        if not (bundle / MANIFEST).is_file():
+            yield f"{bundle}: missing {MANIFEST}"
+        executable = bundle / info["CFBundleExecutable"]
+        if not executable.is_file():
+            yield f"{bundle}: missing target executable"
+            continue
+        if has_debug_symbols(executable):
+            yield f"{bundle}: Debug fixture or Lab symbol in the binary"
+
+    for resource in sorted(app.rglob("*")):
+        relative = resource.relative_to(app)
+        if resource.name in ("Fixture", "StationPublicFixtureData"):
+            yield f"{relative}: bundled Debug fixture data"
+        if resource.suffix.lower() == ".png" and TICKET.search(str(relative)):
+            yield f"{relative}: bundled Inter-Knot ticket PNG (Q13)"
+        if resource.suffix in (".dylib", ".framework"):
+            binary = resource / resource.stem if resource.suffix == ".framework" else resource
+            if binary.is_file() and has_debug_symbols(binary):
+                yield f"{relative}: Debug fixture or Lab symbol in the binary"
+        if resource.suffix == ".car":
+            assets = json.loads(subprocess.check_output(["xcrun", "assetutil", "--info", resource]))
+            if any(TICKET.search(asset.get(key, "")) for asset in assets for key in ("Name", "RenditionName")):
+                yield f"{relative}: compiled Inter-Knot ticket artwork (Q13)"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive", type=Path, help="also check the Release .xcarchive or built .app")
+    args = parser.parse_args()
+    problems = [*project_problems(load_project()), *package_problems(), *source_problems()]
+    if args.archive:
+        problems.extend(archive_problems(args.archive))
+    for problem in problems:
+        print(problem)
+    if problems:
+        return 1
+    print("Release hygiene passed (source, settings and bundle)." if args.archive
+          else "Release hygiene passed (source and settings).")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
