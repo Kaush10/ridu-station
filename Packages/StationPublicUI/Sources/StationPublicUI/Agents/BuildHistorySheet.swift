@@ -15,7 +15,7 @@ struct BuildHistorySheet: View {
         StationDrawer(.workspace) {
             StationDrawerHeader("Build history", subtitle: board?.agent.name)
             if let board, !board.snapshots.isEmpty {
-                HStack(spacing: 8) {
+                HStack(spacing: 14) {
                     baselineMenu(board, format: format)
                     Image(systemName: "arrow.right").publicText(HistoryStyle.arrow)
                     comparedMenu(board, format: format)
@@ -57,6 +57,7 @@ struct BuildHistorySheet: View {
             HistoryMenuLabel(title: "Baseline", value: board.baseline.map { format.day($0.takenAt) } ?? "–",
                              pinned: true)
         }
+        .menuIndicator(.hidden)
         .disabled(board.isFirst)
     }
 
@@ -73,6 +74,7 @@ struct BuildHistorySheet: View {
                              value: board.compared.map { Self.compared($0, in: board, format: format) } ?? "–",
                              pinned: false)
         }
+        .menuIndicator(.hidden)
         .disabled(board.isFirst)
     }
 
@@ -94,14 +96,11 @@ struct HistoryMenuLabel: View {
                 Text(title).publicText(HistoryStyle.menuTitle)
                 Text(value).publicText(HistoryStyle.menuValue).lineLimit(1).minimumScaleFactor(0.8)
             }
-            Spacer(minLength: 0)
             Image(systemName: "chevron.up.chevron.down").publicText(HistoryStyle.chevron)
         }
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, minHeight: 52)
+        .frame(minHeight: 52)
         .opacity(isEnabled ? 1 : 0.55)
-        .background { HistoryStyle.key.equatable() }
-        .contentShape(.rect(cornerRadius: 16))
+        .contentShape(.rect)
     }
 }
 
@@ -404,7 +403,6 @@ enum HistoryStyle {
     static let baselineTag = PublicTextStyle(13, .medium)
     static let snapshotGrade = PublicTextStyle(15, tabular: true, maxScale: 1.3)
 
-    static let key = PublicSurface.metalKey(shape: .rounded(16))
     static let well = PublicSurface.well(radius: 14)
     static let glyphWell = PublicSurface.well(radius: 16)
     static let lifted = PublicSurface.metalKey(shape: .rounded(14))
