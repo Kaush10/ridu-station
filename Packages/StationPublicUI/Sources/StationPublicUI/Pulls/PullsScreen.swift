@@ -38,6 +38,7 @@ struct PullsScreen: View {
             .padding(.horizontal, PublicMetric.gutter)
             .padding(.bottom, 32)
         }
+        .task(id: board.simulation) { await station.preparePullsOdds(board.simulation) }
         .sheet(item: navigation.sheet(of: .pulls, where: Self.presentsSheet)) { route in
             if case .pulls(let sheet) = route { PullsSheetView(sheet: sheet, board: station.pullsBoard()) }
         }

@@ -46,6 +46,14 @@ struct PullPlanTests {
                  queue: [m0, w1])
     }
 
+    @Test(arguments: [(Int.max, 1), (1, Int.max)])
+    func projectedWalletSaturatesEachCurrency(polychromes: Int, tapes: Int) throws {
+        let wallet = try #require(PullWallet(polychromes: polychromes, encryptedMasterTapes: tapes))
+        let projected = try #require(wallet.adding(polychromes: 160, encryptedMasterTapes: 2))
+        #expect(projected.polychromes == (polychromes == .max ? .max : 161))
+        #expect(projected.encryptedMasterTapes == (tapes == .max ? .max : 3))
+    }
+
     @Test func walletCountsLimitedPullsOnly() {
         #expect(paperPlan.wallet.limitedPulls == 84)
         #expect(PullWallet(polychromes: 159, encryptedMasterTapes: 0)?.limitedPulls == 0)

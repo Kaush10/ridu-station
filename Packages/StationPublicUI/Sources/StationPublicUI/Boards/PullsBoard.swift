@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import StationCore
 import StationDesignKit
 
@@ -27,56 +28,71 @@ struct PullsBoard: Hashable, Sendable {
 
     static let closingWindow: TimeInterval = 48 * 3600
 
-    struct Memo {
-        private var presentation = StationLiveMemo<PullsContext.Input, PullsBoard>()
-        private var analysis = StationLiveMemo<Analysis.Input, Analysis>()
+    nonisolated struct Simulation: Hashable, Sendable {
+        let planner: PullPlanner
+        let currentBudget: Int
+        let projectedBudget: Int
 
-        var buildCount: Int { analysis.buildCount }
+        struct Reports: Sendable {
+            let current: PullSimulationReport
+            let future: PullSimulationReport?
+        }
 
-        mutating func value(for inputs: PublicInputs, horizon: GameDay?) -> PullsBoard {
-            let input = PullsContext.Input(inputs, horizon: horizon)
-            return presentation.value(for: input) {
-                let context = PullsContext(input, engine: GachaProbabilityEngine())
-                let budget = PullsForecast.Budget(context)
-                let slots = context.planner.queue.map(context.banner(for:))
-                let key = Analysis.Input(planner: context.planner, catalog: context.catalog, budget: budget, slots: slots)
-                let prepared = analysis.value(for: key) {
-                    StationPerf.boardBuild.withIntervalSignpost("PullsBoard") {
-                        Analysis(context, budget: budget)
-                    }
-                }
-                return PullsBoard(context, budget: budget, analysis: prepared)
+        @concurrent func run(engine: GachaProbabilityEngine = .init()) async -> Reports? {
+            StationPerf.boardBuild.withIntervalSignpost("PullsBoard") {
+                guard !Task.isCancelled, !planner.activeGoals.isEmpty,
+                      let current = try? planner.simulate(budget: currentBudget, engine: engine),
+                      !Task.isCancelled else { return nil }
+                let future = projectedBudget == currentBudget ? current
+                    : try? planner.simulate(budget: projectedBudget, engine: engine)
+                return Reports(current: current, future: future)
             }
         }
     }
 
-    private struct Analysis {
-        struct Input: Equatable {
-            let planner: PullPlanner
-            let catalog: PublicCatalog
-            let budget: PullsForecast.Budget
-            let slots: [BannerSlot]
+    let simulation: Simulation
+
+    @Observable final class Memo {
+        @ObservationIgnored private var presentation = StationLiveMemo<PullsContext.Input, PullsBoard>()
+        private var completed: (input: Simulation, reports: Simulation.Reports?)?
+        private(set) var buildCount = 0
+
+        func value(for inputs: PublicInputs, horizon: GameDay?) -> PullsBoard {
+            let input = PullsContext.Input(inputs, horizon: horizon)
+            let completed = completed
+            return presentation.value(for: input) {
+                let context = PullsContext(input, engine: GachaProbabilityEngine())
+                let budget = PullsForecast.Budget(context)
+                let simulation = Simulation(planner: context.planner, currentBudget: context.walletNow,
+                                            projectedBudget: budget.byHorizon)
+                return PullsBoard(context, budget: budget, simulation: simulation,
+                                  reports: completed?.input == simulation ? completed?.reports : nil)
+            }
         }
 
-        let odds: Odds?
-        let dials: [Dial]
-        let bangboo: Bangboo
-
-        init(_ context: PullsContext, budget: PullsForecast.Budget) {
-            odds = Odds(context: context, budget: budget)
-            dials = [SignalChannel.exclusive, .wEngine].map { Dial(context, channel: $0) }
-            bangboo = Bangboo(context)
+        func prepare(_ input: Simulation, isCurrent: () -> Bool) async {
+            guard completed?.input != input, !input.planner.activeGoals.isEmpty else { return }
+            let reports = await input.run()
+            guard !Task.isCancelled, isCurrent(), completed?.input != input else { return }
+            presentation = StationLiveMemo()
+            completed = (input, reports)
+            buildCount += 1
         }
     }
 
-    init(_ inputs: PublicInputs, engine: GachaProbabilityEngine = GachaProbabilityEngine()) {
+    init(_ inputs: PublicInputs, engine: GachaProbabilityEngine = GachaProbabilityEngine()) async {
         let context = PullsContext(inputs, engine: engine)
         let budget = PullsForecast.Budget(context)
-        self.init(context, budget: budget, analysis: Analysis(context, budget: budget))
+        let simulation = Simulation(planner: context.planner, currentBudget: context.walletNow,
+                                    projectedBudget: budget.byHorizon)
+        self.init(context, budget: budget, simulation: simulation, reports: await simulation.run(engine: engine))
     }
 
-    private init(_ context: PullsContext, budget: PullsForecast.Budget, analysis: Analysis) {
-        let goals = analysis.odds?.goals ?? []
+    private init(_ context: PullsContext, budget: PullsForecast.Budget, simulation: Simulation,
+                 reports: Simulation.Reports?) {
+        self.simulation = simulation
+        odds = reports.map { Odds(context: context, budget: budget, current: $0.current, future: $0.future) }
+        let goals = odds?.goals ?? []
         var described: Set<SignalChannel> = []
         let targets = goals.enumerated().compactMap { index, goal -> Target? in
             guard let target = goal.target else { return nil }
@@ -86,7 +102,6 @@ struct PullsBoard: Hashable, Sendable {
         let urgent = targets.first { $0.banner.closes(within: Self.closingWindow, at: context.now) }
 
         plans = Plans(context.planner)
-        odds = analysis.odds
         farming = budget
         let pity = context.planner.pity(on: .exclusive)
         overview = Overview(now: odds?.now, horizon: odds?.horizon, budget: context.walletNow,
@@ -100,8 +115,8 @@ struct PullsBoard: Hashable, Sendable {
         income = Income(context, horizon: budget.horizon, projection: budget.projection, byHorizon: budget.byHorizon)
         wallet = Wallet(context, horizon: budget.horizon, byHorizon: budget.byHorizon)
         pitySource = Self.source(context)
-        dials = analysis.dials
-        bangboo = analysis.bangboo
+        dials = [SignalChannel.exclusive, .wEngine].map { Dial(context, channel: $0) }
+        bangboo = Bangboo(context)
         alert = urgent.map { Alert($0, context: context, goals: goals) }
         pityNote = PityNote(context, dials: dials, targets: targets)
         self.targets = targets
@@ -169,7 +184,7 @@ struct PullsBoard: Hashable, Sendable {
         }
 
         var caption: String {
-            boopons > 0 ? "\(boopons) Boopons reach \(min(hardPity, pity + boopons))" : "No Boopons yet"
+            boopons > 0 ? "\(boopons) Boopons reach \(pity + min(hardPity - pity, boopons))" : "No Boopons yet"
         }
 
         var tone: Tone { percent >= 100 ? .green : boopons == 0 ? .faint : .text }

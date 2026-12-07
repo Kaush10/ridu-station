@@ -103,6 +103,34 @@ struct EventsRedeemTests {
         #expect(after.sendable.isEmpty)
     }
 
+    @Test(arguments: [true, false])
+    func switchingProfileStopsTheBatch(ceremony: Bool) async throws {
+        let sent = SentCodes()
+        let station = try await Self.station { code in
+            sent.append(code)
+            return Self.retcode(0)
+        }
+        let other = GameRole(uid: GameUID(rawValue: "1000000043")!, region: .america, nickname: "Second", level: 60)
+        await station.write { [fixtureAccount] in $0.profiles.upsert(other, linkedAccount: fixtureAccount) }
+        let queue = EventsRedeemQueue(spacing: .milliseconds(300), sealPause: .zero, stepPause: .zero, payoffPause: .zero)
+        let codes = EventsBoard(station.inputs).codes
+        let batch = Task {
+            if ceremony {
+                await queue.runCeremony(codes: codes.waiting, version: nil, with: station)
+            } else {
+                await queue.redeem(codes.sendable, with: station)
+            }
+        }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while queue.waiting.count != 1, ContinuousClock.now < deadline { await Task.yield() }
+        try #require(queue.waiting.count == 1)
+        await station.selectProfile(other.uid)
+        await batch.value
+        #expect(station.inputs.uid == other.uid)
+        #expect(sent.codes == ["FINALITY34"])
+        #expect(queue.waiting.isEmpty && !queue.isRunning)
+    }
+
     @Test func aCooldownStopsTheRestOfTheBatch() async throws {
         let sent = SentCodes()
         let station = try await Self.station { code in

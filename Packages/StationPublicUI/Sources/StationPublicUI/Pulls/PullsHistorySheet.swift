@@ -5,11 +5,17 @@ import SwiftUI
 struct PullsHistoryPage: View {
     @Binding var channel: SignalChannel
     let sync: () -> Void
+    @State private var percentile: PullsHistoryBoard.Percentile?
     @Environment(PublicStation.self) private var station
 
     var body: some View {
-        let board = PullsHistoryBoard(station.inputs, channel: channel, receipt: station.pullSyncReceipt)
+        let board = PullsHistoryBoard(station.inputs, channel: channel, receipt: station.pullSyncReceipt, result: percentile)
         syncCard(board.sync)
+            .task(id: board.percentileInput) {
+                guard let input = board.percentileInput, percentile?.input != input else { return }
+                let result = await PullsHistoryBoard.Percentile.calculate(input)
+                if !Task.isCancelled { percentile = result }
+            }
         Picker("Channel", selection: $channel) {
             ForEach(SignalChannel.pullsOrder, id: \.self) { channel in
                 Text(channel.pullsTitle).tag(channel)

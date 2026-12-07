@@ -189,8 +189,7 @@ struct PullsWalletSheet: View {
                 guard let wallet = PullWallet(polychromes: polychromes, encryptedMasterTapes: encrypted,
                                               masterTapes: master, boopons: boopons) else { return }
                 Task {
-                    await station.setWallet(wallet)
-                    dismiss()
+                    if await station.setWallet(wallet) { dismiss() }
                 }
             }
             .disabled([polychromes, encrypted, master, boopons].contains { $0 < 0 })

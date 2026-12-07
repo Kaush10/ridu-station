@@ -25,7 +25,7 @@ struct GuestScratchpadTests {
         await station.addTarget(miyabi)
         await station.moveTargets(fromOffsets: IndexSet(integer: 1), toOffset: 0)
 
-        let board = PullsBoard(station.inputs)
+        let board = await PullsBoard(station.inputs)
         #expect(board.overview.pity == "Pity 12 · Guaranteed")
         #expect(board.dials[0].pity == 12)
         #expect(board.dials[0].guaranteed)
@@ -39,19 +39,19 @@ struct GuestScratchpadTests {
         #expect(mark.current == 12)
         await station.markPulled(miyabi, pityAtPull: 22)
 
-        let afterPull = PullsBoard(station.inputs)
+        let afterPull = await PullsBoard(station.inputs)
         #expect(afterPull.overview.pity == "Pity 0 · 50/50")
         #expect(afterPull.targets.map(\.target) == [lighter])
 
         await station.removeTargets([lighter])
-        #expect(PullsBoard(station.inputs).targets.isEmpty)
+        #expect(await PullsBoard(station.inputs).targets.isEmpty)
 
         await station.addTarget(lighter)
         await station.stepPity(on: .exclusive, by: 5)
 
         let reloaded = PublicStation(services: services)
         await reloaded.start()
-        let persisted = PullsBoard(reloaded.inputs)
+        let persisted = await PullsBoard(reloaded.inputs)
         #expect(reloaded.inputs.uid == nil)
         #expect(persisted.overview.pity == "Pity 5 · 50/50")
         #expect(persisted.wallet.plan == .interKnotPass)
@@ -103,7 +103,7 @@ struct GuestScratchpadTests {
         await station.addLookedUpProxy()
 
         #expect(station.inputs.uid == asiaUID)
-        let board = PullsBoard(station.inputs)
+        let board = await PullsBoard(station.inputs)
         #expect(board.dials[0].pity == 30)
         #expect(board.wallet.now == 60)
         #expect(board.targets.map(\.target) == [lighter])

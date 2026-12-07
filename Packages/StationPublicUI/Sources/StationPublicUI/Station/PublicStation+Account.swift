@@ -350,7 +350,9 @@ extension PublicStation {
     public func lookUpUID(_ uid: GameUID) async {
         uidLookup = uidLookup.on(.youLookUp(uid))
         guard uidLookup == .looking(uid) else { return }
-        let client = EnkaZZZClient(session: services.session, tables: .bundled, now: services.now)
+        let tables = await enkaTables.tables
+        guard !Task.isCancelled, uidLookup == .looking(uid) else { return }
+        let client = EnkaZZZClient(session: services.session, tables: tables, now: services.now)
         let result: Result<EnkaShowcase, EnkaError>
         do throws(EnkaError) {
             result = .success(try await client.showcase(uid: uid))

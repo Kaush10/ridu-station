@@ -57,9 +57,50 @@ struct StationPerfGuardTests {
         #expect(station.agentsBoardMemo.buildCount == 2)
     }
 
+    @Test func firstPullsReadDefersOdds() async throws {
+        let station = try await openScene(.pulls)
+        let initial = station.pullsBoard()
+        #expect(initial.wallet.now == 84)
+        #expect(initial.odds?.now.budget == nil)
+        await station.setWallet(try #require(PullWallet(polychromes: 320, encryptedMasterTapes: 1)))
+        await station.preparePullsOdds(initial.simulation)
+        #expect(station.pullsBoardMemo.buildCount == 0)
+        let updated = station.pullsBoard()
+        await station.preparePullsOdds(updated.simulation)
+        #expect(station.pullsBoard().odds?.now.budget == 3)
+    }
+
+    @Test func firstHistoryReadDefersPercentile() async throws {
+        let station = try await openScene(.pulls)
+        let initial = PullsHistoryBoard(station.inputs, channel: .exclusive)
+        #expect(initial.rowsMeta == "7 in 548 pulls")
+        #expect(initial.percentile == nil)
+        let input = try #require(initial.percentileInput)
+        let result = await PullsHistoryBoard.Percentile.calculate(input)
+        #expect(PullsHistoryBoard(station.inputs, channel: .stable, result: result).percentile == nil)
+        #expect(PullsHistoryBoard(station.inputs, channel: .exclusive, result: result).percentile == 37)
+    }
+
+    @Test func agentsAndCodexUseTheSameLoadedIdentityTables() async throws {
+        let services = try PublicFixture.services(for: .agentsEnkaOnly)
+        let files = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "StationCore/Tests/StationCoreTests/Fixtures/Enka/tables-update")
+        let cache = services.companionCacheDirectory.appending(path: "EnkaTables")
+        try FileManager.default.createDirectory(at: services.companionCacheDirectory, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: files, to: cache)
+        let station = PublicStation(services: services)
+        await station.openArchiveIfNeeded()
+        await station.readAgents(force: true)
+        try FileManager.default.moveItem(at: cache, to: cache.appendingPathExtension("previous"))
+        await station.loadWEngine(id: 19991, name: "Fixture Engine")
+        #expect(station.inputs.companion.wEnginesByID[19991]?.name == "Fixture Engine")
+    }
+
     @Test func pullsMemoReusesCalculationDuringClockTicks() async throws {
         let station = try await openScene(.pulls)
         station.inputs.now.addTimeInterval(-60)
+        await station.preparePullsOdds(station.pullsBoard().simulation)
         let initial = station.pullsBoard()
 
         station.inputs.isReading.toggle()
@@ -69,10 +110,12 @@ struct StationPerfGuardTests {
         station.tick()
         let current = station.pullsBoard()
         #expect(current.odds == initial.odds)
-        #expect(current == PullsBoard(station.inputs))
+        let expectedBoard = await PullsBoard(station.inputs)
+        #expect(current == expectedBoard)
         #expect(station.pullsBoardMemo.buildCount == 1)
 
         let horizon = day("2026-12-30")
+        await station.preparePullsOdds(station.pullsBoard(horizon: horizon).simulation, horizon: horizon)
         #expect(station.pullsBoard(horizon: horizon).wallet.horizon == horizon)
         #expect(station.pullsBoardMemo.buildCount == 2)
 
@@ -80,9 +123,11 @@ struct StationPerfGuardTests {
                                             region: station.inputs.region, at: station.inputs.now)
         let opening = try #require(schedule.next)
         station.inputs.now = opening.interval.start
+        await station.preparePullsOdds(station.pullsBoard().simulation)
         let next = station.pullsBoard()
         #expect(next.onNow?.detail.hasPrefix("Phase 2") == true)
-        #expect(next == PullsBoard(station.inputs))
+        let expectedNext = await PullsBoard(station.inputs)
+        #expect(next == expectedNext)
     }
 
     @Test func stationTickUpdatesEventsAndEndgameCountdowns() async throws {

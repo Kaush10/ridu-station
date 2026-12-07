@@ -188,6 +188,31 @@ struct EventsCeremonyTests {
         #expect(station.inputs.archive.plans.planner(of: uid).wallet?.polychromes == 12_680)
     }
 
+    @Test func failedRewardWriteKeepsCreditAvailableForOneRetry() async throws {
+        let station = try await openScene(.eventsCodesSealed)
+        let queue = EventsRedeemQueue(spacing: .zero, sealPause: .zero, stepPause: .zero, payoffPause: .zero)
+        await queue.runCeremony(codes: Self.sampleCodes, version: nil, now: station.now) { _ in .redeemed }
+        guard case .afterglow(let reward) = queue.ceremony?.stage else {
+            Issue.record("Missing reward")
+            return
+        }
+        let uid = station.inputs.uid
+        let before = try #require(station.inputs.archive.plans.planner(of: uid).wallet).polychromes
+        let file = station.services.storeFolder.appending(path: StationPublicStore.archiveFileName)
+        let backup = file.appendingPathExtension("bak")
+        try FileManager.default.moveItem(at: file, to: backup)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        await queue.addAfterglowToPlanner(with: station)
+        #expect(station.writeError != nil)
+        #expect(queue.ceremony?.stage == .afterglow(reward))
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.moveItem(at: backup, to: file)
+        async let first: Void = queue.addAfterglowToPlanner(with: station)
+        async let second: Void = queue.addAfterglowToPlanner(with: station)
+        _ = await (first, second)
+        #expect(station.inputs.archive.plans.planner(of: uid).wallet?.polychromes == before + reward.totalPolychromes)
+    }
+
     @Test func queueRunCeremonyStopsOnRateLimitWithNoAfterglow() async throws {
         let sent = SentCodes()
         let station = try await EventsRedeemTests.station { code in

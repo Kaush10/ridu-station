@@ -39,7 +39,8 @@ public struct PullWallet: Hashable, Sendable {
     }
 
     public func adding(polychromes extraPolychromes: Int, encryptedMasterTapes extraTapes: Int) -> PullWallet? {
-        PullWallet(polychromes: polychromes + extraPolychromes, encryptedMasterTapes: encryptedMasterTapes + extraTapes,
+        PullWallet(polychromes: Self.saturatingSum(polychromes, extraPolychromes),
+                   encryptedMasterTapes: Self.saturatingSum(encryptedMasterTapes, extraTapes),
                    masterTapes: masterTapes, boopons: boopons, residualSignal: residualSignal)
     }
 

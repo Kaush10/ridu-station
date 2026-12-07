@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import StationCore
 
@@ -21,6 +22,19 @@ struct EnkaTablesTests {
             guard let data = try? Fixture.data("Enka/tables-update/\(file)") else { return .json("{}", status: 404) }
             return .json(200, data)
         }
+    }
+
+    @MainActor @Test func concurrentReadersShareOneOffMainTableLoad() async {
+        let reads = Mutex<[Bool]>([])
+        let loader = EnkaTableLoader {
+            reads.withLock { $0.append(Thread.isMainThread) }
+            return EnkaTables.bundled
+        }
+        async let agents = loader.tables.agentName(AgentID(1091))
+        async let codex = loader.tables.engineName(id: 14109)
+        #expect(await agents == "Miyabi")
+        #expect(await codex == "Hailstorm Shrine")
+        #expect(reads.withLock { $0 } == [false])
     }
 
     @Test func bundledTablesNameAgentsEnginesSetsAndStatsInEnglish() {

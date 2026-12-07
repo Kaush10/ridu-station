@@ -1,5 +1,35 @@
 import Foundation
 
+public struct EnkaTableLoader: Sendable {
+    private enum Storage: Sendable {
+        case loaded(EnkaTables)
+        case loading(Task<EnkaTables, Never>)
+    }
+
+    private let storage: Storage
+
+    init(loaded tables: EnkaTables) {
+        storage = .loaded(tables)
+    }
+
+    public init(cacheDirectory: URL) {
+        self.init { EnkaTables.cached(in: cacheDirectory) }
+    }
+
+    init(load: @escaping @Sendable () -> EnkaTables) {
+        storage = .loading(Task.detached(priority: .userInitiated, operation: load))
+    }
+
+    public var tables: EnkaTables {
+        get async {
+            switch storage {
+            case .loaded(let tables): tables
+            case .loading(let task): await task.value
+            }
+        }
+    }
+}
+
 extension EnkaTables {
     public static let bundled: EnkaTables = {
         do throws(EnkaTablesUnreadable) {

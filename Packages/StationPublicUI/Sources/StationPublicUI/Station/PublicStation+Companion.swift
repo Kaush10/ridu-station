@@ -275,12 +275,12 @@ private final class StationCompanionClients {
                                           apiURL: services.wikiAPIURL, now: services.now)
     }
 
-    func gearCodex(for catalog: PublicCatalog) -> GearCodexClient {
+    func gearCodex(for catalog: PublicCatalog, tables: EnkaTables) -> GearCodexClient {
         if let existing = gearCodexEntry, existing.generatedAt == catalog.generatedAt {
             return existing.client
         }
         let client = GearCodexClient(cacheDirectory: services.companionCacheDirectory, session: services.session,
-                                     apiURL: services.wikiAPIURL, catalog: catalog, now: services.now)
+                                     apiURL: services.wikiAPIURL, catalog: catalog, tables: tables, now: services.now)
         gearCodexEntry = (catalog.generatedAt, client)
         return client
     }
@@ -396,7 +396,8 @@ extension PublicStation {
         guard !inputs.companion.loadingWEngineKeys.contains(key) else { return }
         inputs.companion.loadingWEngineKeys.insert(key)
         defer { inputs.companion.loadingWEngineKeys.remove(key) }
-        let client = companionClients.gearCodex(for: inputs.catalog)
+        let tables = await enkaTables.tables
+        let client = companionClients.gearCodex(for: inputs.catalog, tables: tables)
         let startedAt = services.now()
         do {
             let entry: WEngineCodexEntry? = if let id {
@@ -422,7 +423,8 @@ extension PublicStation {
         guard !inputs.companion.loadingDriveDiscKeys.contains(key) else { return }
         inputs.companion.loadingDriveDiscKeys.insert(key)
         defer { inputs.companion.loadingDriveDiscKeys.remove(key) }
-        let client = companionClients.gearCodex(for: inputs.catalog)
+        let tables = await enkaTables.tables
+        let client = companionClients.gearCodex(for: inputs.catalog, tables: tables)
         let startedAt = services.now()
         do {
             let entry: DriveDiscCodexEntry? = if let id {
@@ -444,7 +446,8 @@ extension PublicStation {
     }
 
     func loadBangbooDepth(named name: String) async -> CompanionDetail<BangbooDepthBoard> {
-        let client = companionClients.gearCodex(for: inputs.catalog)
+        let tables = await enkaTables.tables
+        let client = companionClients.gearCodex(for: inputs.catalog, tables: tables)
         return await readCompanionDetail {
             guard let entry = try await client.bangboo(named: name, allowCatalogFallback: false),
                   let board = BangbooDepthBoard(entry) else { return nil }

@@ -7,10 +7,15 @@ nonisolated struct PullSyncReceipt: Hashable, Sendable {
 }
 
 extension PublicStation {
-    func updatePlanner(_ change: @escaping @Sendable (inout PullPlanner, Date) -> Void) async {
+    @discardableResult
+    func updatePlanner(_ change: @escaping @Sendable (inout PullPlanner, Date) -> Void) async -> Bool {
+        if store == nil {
+            await openArchiveIfNeeded()
+            guard store != nil else { return false }
+        }
         let uid = inputs.uid
         let now = services.now()
-        await write { archive in archive.plans.update(for: uid) { change(&$0, now) } }
+        return await write { archive in archive.plans.update(for: uid) { change(&$0, now) } }
     }
 
     func stepPity(on channel: SignalChannel, by step: Int) async {
@@ -30,13 +35,14 @@ extension PublicStation {
         }
     }
 
-    func setWallet(_ wallet: PullWallet) async {
+    @discardableResult
+    func setWallet(_ wallet: PullWallet) async -> Bool {
         await updatePlanner { planner, now in planner.setWallet(wallet, at: now) }
     }
 
-    func addPolychromesToWallet(_ amount: Int) async {
-        guard amount > 0 else { return }
-        await updatePlanner { planner, now in
+    func addPolychromesToWallet(_ amount: Int) async -> Bool {
+        guard amount > 0 else { return false }
+        return await updatePlanner { planner, now in
             let current = planner.wallet ?? .empty
             if let updated = current.adding(polychromes: amount, encryptedMasterTapes: 0) {
                 planner.setWallet(updated, at: now)

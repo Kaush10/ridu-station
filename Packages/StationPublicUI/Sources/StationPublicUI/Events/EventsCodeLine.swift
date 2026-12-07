@@ -157,6 +157,8 @@ extension EventsBoard.Codes {
 final class EventsRedeemQueue {
     private(set) var waiting: [CodeRedemption.Code] = []
     private(set) var isRunning = false
+    private(set) var isSavingReward = false
+    @ObservationIgnored private var ceremonyAccount: UUID?
     private(set) var ceremony: EventsCeremony?
     private(set) var stampPulse = 0
     private(set) var skippedPulse = 0
@@ -184,8 +186,13 @@ final class EventsRedeemQueue {
     func redeem(_ codes: [CodeRedemption.Code], with station: PublicStation) async {
         guard !isRunning, !codes.isEmpty else { return }
         isRunning = true
+        let revision = station.accountRevision
+        defer {
+            waiting = []
+            isRunning = false
+        }
         waiting = codes
-        while let code = waiting.first {
+        while let code = waiting.first, !Task.isCancelled, station.accountRevision == revision {
             await station.redeem(code)
             waiting.removeFirst()
             switch station.inputs.redemption(of: code).phase {
@@ -194,23 +201,27 @@ final class EventsRedeemQueue {
             }
             if !waiting.isEmpty { try? await Task.sleep(for: spacing) }
         }
-        isRunning = false
     }
 
     func runCeremony(codes: [EventsBoard.Code], version: String?, with station: PublicStation,
                      reduceMotion: Bool = false) async {
-        await runCeremony(codes: codes, version: version, reduceMotion: reduceMotion, now: station.now) { code in
+        guard !isRunning, !codes.isEmpty, !Task.isCancelled else { return }
+        let revision = station.accountRevision
+        ceremonyAccount = revision
+        await runCeremony(codes: codes, version: version, reduceMotion: reduceMotion, now: station.now,
+                          isCurrent: { station.accountRevision == revision }) { code in
             await station.redeem(code)
             return station.inputs.redemption(of: code).phase
         }
     }
 
     func runCeremony(codes: [EventsBoard.Code], version: String?, reduceMotion: Bool = false,
-                     now: () -> Date, redeem: (CodeRedemption.Code) async -> CodeRedemption.Phase) async {
+                     now: () -> Date, isCurrent: () -> Bool = { true },
+                     redeem: (CodeRedemption.Code) async -> CodeRedemption.Phase) async {
         guard !isRunning, !codes.isEmpty, !Task.isCancelled else { return }
         isRunning = true
         defer {
-            if Task.isCancelled { ceremony = nil }
+            if Task.isCancelled || !isCurrent() { ceremony = nil }
             waiting = []
             isRunning = false
         }
@@ -223,12 +234,12 @@ final class EventsRedeemQueue {
 
         let totalSpacing = Self.seconds(spacing)
         for index in model.tickets.indices {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, isCurrent() else { return }
             guard let rawCode = CodeRedemption.Code(rawValue: model.tickets[index].code) else { continue }
             model.startSending(index: index)
             ceremony = model
             let phase = await redeem(rawCode)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, isCurrent() else { return }
             if !waiting.isEmpty { waiting.removeFirst() }
             model.recordAnswer(index: index, phase: phase, at: now())
             ceremony = model
@@ -250,7 +261,7 @@ final class EventsRedeemQueue {
             if index + 1 < model.tickets.count {
                 let pause = reduceMotion ? min(stepPause, .milliseconds(220)) : stepPause
                 if pause > .zero { try? await Task.sleep(for: pause) }
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, isCurrent() else { return }
                 if totalSpacing > 0 {
                     model.beginCooldown(nextIndex: index + 1, duration: totalSpacing)
                     ceremony = model
@@ -259,14 +270,14 @@ final class EventsRedeemQueue {
             }
         }
 
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, isCurrent() else { return }
         if model.tickets.contains(where: { $0.outcome.isAccepted }) {
             model.enterPayoff()
             ceremony = model
             payoffSuccessPulse += 1
             let finishWait = reduceMotion ? min(payoffPause, .milliseconds(250)) : payoffPause
             if finishWait > .zero { try? await Task.sleep(for: finishWait) }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, isCurrent() else { return }
             _ = model.finish(at: now())
             ceremony = model
         } else {
@@ -277,9 +288,13 @@ final class EventsRedeemQueue {
     }
 
     func addAfterglowToPlanner(with station: PublicStation) async {
-        guard var model = ceremony, let amount = model.markAddedToPlanner() else { return }
-        ceremony = model
-        await station.addPolychromesToWallet(amount)
+        guard !isSavingReward, ceremonyAccount == nil || ceremonyAccount == station.accountRevision,
+              var model = ceremony, let amount = model.markAddedToPlanner() else { return }
+        isSavingReward = true
+        defer { isSavingReward = false }
+        if await station.addPolychromesToWallet(amount), ceremony?.runID == model.runID {
+            ceremony = model
+        }
     }
 
     func clearCeremony() {
