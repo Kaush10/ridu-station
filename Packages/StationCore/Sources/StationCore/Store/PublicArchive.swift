@@ -19,6 +19,18 @@ public struct PublicArchive: Hashable, Sendable {
     public var claims = EventClaimStore()
     public var roster = RosterArchive()
     public private(set) var scanHistory: EndgameScanHistory?
+    public private(set) var membership = InterKnotMembershipHistory()
+
+    private struct EngagementCheckpoint: Codable, Hashable, Sendable {
+        let day: GameDay
+        let value: Int
+
+        static func latest(_ first: Self, _ second: Self) -> Self {
+            (first.day, first.value) >= (second.day, second.value) ? first : second
+        }
+    }
+
+    private var engagementCheckpoints: [GameUID: EngagementCheckpoint] = [:]
 
     public init() {}
 
@@ -32,6 +44,30 @@ public struct PublicArchive: Hashable, Sendable {
         let profile = try profile(snapshot.uid)
         today.record(snapshot)
         activity.record(snapshot, clock: profile.clock)
+        membership.record(snapshot, clock: profile.clock)
+    }
+
+    /// A nil projection leaves the Today deck in Battery mode.
+    public func interKnotPassProjection(for uid: GameUID, at now: Date) -> InterKnotPassProjection? {
+        guard let profile = profiles[uid], let snapshot = today[uid] else { return nil }
+        return membership.projection(for: snapshot, clock: profile.clock, at: now)
+    }
+
+    public func engagementLastPresented(for uid: GameUID, at now: Date) -> Int {
+        guard let profile = profiles[uid], let checkpoint = engagementCheckpoints[uid],
+              checkpoint.day == profile.clock.day(containing: now) else { return 0 }
+        return checkpoint.value
+    }
+
+    /// Call when playback starts. Later playback and archive imports cannot rewind the day's value.
+    public mutating func recordEngagementPresented(_ value: Int, for uid: GameUID,
+                                                   at now: Date) throws(PublicArchiveError) {
+        let day = try profile(uid).clock.day(containing: now)
+        guard value > 0 else { return }
+        let checkpoint = EngagementCheckpoint(day: day, value: value)
+        engagementCheckpoints[uid] = engagementCheckpoints[uid].map {
+            EngagementCheckpoint.latest($0, checkpoint)
+        } ?? checkpoint
     }
 
     public mutating func setNotoriousHuntClears(_ clears: Int, for uid: GameUID, at now: Date) throws(PublicArchiveError) {
@@ -90,6 +126,9 @@ public struct PublicArchive: Hashable, Sendable {
         merged.claims = claims.merging(other.claims)
         merged.roster = roster.merging(other.roster)
         merged.scanHistory = other.scanHistory.map { (scanHistory ?? EndgameScanHistory()).merging($0) } ?? scanHistory
+        merged.membership = membership.merging(other.membership)
+        merged.engagementCheckpoints = engagementCheckpoints.merging(other.engagementCheckpoints,
+                                                                     uniquingKeysWith: EngagementCheckpoint.latest)
         return merged
     }
 
@@ -102,6 +141,7 @@ public struct PublicArchive: Hashable, Sendable {
 extension PublicArchive: Codable {
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, profiles, today, activity, endgame, builds, pulls, plans, claims, roster, scanHistory
+        case membership, engagementCheckpoints
     }
 
     public init(from decoder: Decoder) throws {
@@ -121,6 +161,9 @@ extension PublicArchive: Codable {
         claims = try c.decode(EventClaimStore.self, forKey: .claims)
         roster = try c.decodeIfPresent(RosterArchive.self, forKey: .roster) ?? RosterArchive()
         scanHistory = try? c.decodeIfPresent(EndgameScanHistory.self, forKey: .scanHistory)
+        membership = try c.decodeIfPresent(InterKnotMembershipHistory.self, forKey: .membership) ?? .init()
+        engagementCheckpoints = try c.decodeIfPresent([GameUID: EngagementCheckpoint].self,
+                                                       forKey: .engagementCheckpoints) ?? [:]
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -136,5 +179,7 @@ extension PublicArchive: Codable {
         try c.encode(claims, forKey: .claims)
         try c.encode(roster, forKey: .roster)
         try c.encodeIfPresent(scanHistory, forKey: .scanHistory)
+        try c.encode(membership, forKey: .membership)
+        try c.encode(engagementCheckpoints, forKey: .engagementCheckpoints)
     }
 }

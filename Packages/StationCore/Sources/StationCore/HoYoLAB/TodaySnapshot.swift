@@ -33,9 +33,26 @@ public struct TodaySnapshot: Hashable, Codable, Sendable {
         case inactive
         case active(expiresAt: Date)
 
+        public static let dailyPolychromes = 90
+
+        public func isActive(at now: Date) -> Bool {
+            guard case .active(let expiresAt) = self else { return false }
+            return expiresAt > now
+        }
+
+        public func isLastDay(at now: Date) -> Bool {
+            daysLeft(at: now) == 0
+        }
+
         public func daysLeft(at now: Date) -> Int? {
-            guard case .active(let expiresAt) = self else { return nil }
-            return Swift.max(0, Int(expiresAt.timeIntervalSince(now)) / 86_400)
+            guard case .active(let expiresAt) = self, expiresAt > now else { return nil }
+            return Int(expiresAt.timeIntervalSince(now) / 86_400)
+        }
+
+        /// Pass a claim status for the game day containing `now`.
+        public func polychromesToCome(at now: Date, claimedToday: Bool?) -> Int {
+            guard let days = daysLeft(at: now) else { return 0 }
+            return (days + (claimedToday == true ? 0 : 1)) * Self.dailyPolychromes
         }
     }
 
@@ -45,7 +62,7 @@ public struct TodaySnapshot: Hashable, Codable, Sendable {
         public let expiresAt: Date?
         /// Claim status at the time of the snapshot.
         public let claimedToday: Bool?
-        public var polychromesRemaining: Int { (daysRemaining ?? 0) * 90 }
+        public var polychromesRemaining: Int { (daysRemaining ?? 0) * InterKnotPass.dailyPolychromes }
     }
 
     public let uid: GameUID
@@ -61,11 +78,16 @@ public struct TodaySnapshot: Hashable, Codable, Sendable {
 
     public var memberCard: MemberCard {
         let expiresAt: Date? = switch interKnotPass {
-        case .active(let date): date
-        case .inactive: nil
+        case .active(let date) where date > readAt: date
+        default: nil
         }
         return MemberCard(daysRemaining: interKnotPass.daysLeft(at: readAt), expiresAt: expiresAt,
                           claimedToday: memberCardClaimedToday)
+    }
+
+    public func polychromesToCome(at now: Date, clock: GameClock) -> Int {
+        let isSameGameDay = clock.day(containing: readAt) == clock.day(containing: now)
+        return interKnotPass.polychromesToCome(at: now, claimedToday: isSameGameDay ? memberCardClaimedToday : nil)
     }
 
     public init(uid: GameUID, readAt: Date, battery: BatteryReading, engagement: Meter, scratchCard: ScratchCard,
