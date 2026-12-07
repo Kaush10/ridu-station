@@ -10,6 +10,8 @@ nonisolated enum FixtureReply: Sendable {
     /// Never answers, as a page HoYo is still sending: the request waits until it is cancelled.
     case hold
     case failure(URLError.Code)
+    /// Fetched from the real network, for remote art a scene opts into.
+    case network
 }
 
 nonisolated final class PublicFixtureProtocol: URLProtocol, @unchecked Sendable {
@@ -30,10 +32,24 @@ nonisolated final class PublicFixtureProtocol: URLProtocol, @unchecked Sendable 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
+    private var passthrough: URLSessionDataTask?
+
     override func startLoading() {
         let id = request.value(forHTTPHeaderField: Self.header) ?? ""
         let routed = Self.routers.withLock({ $0[id] }).flatMap { $0(request) }
         if case .hold = routed { return }
+        if case .network = routed {
+            var live = request
+            live.setValue(nil, forHTTPHeaderField: Self.header)
+            passthrough = URLSession.shared.dataTask(with: live) { [weak self] data, response, error in
+                guard let self else { return }
+                if let response { client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed) }
+                if let data { client?.urlProtocol(self, didLoad: data) }
+                if let error { client?.urlProtocol(self, didFailWithError: error) } else { client?.urlProtocolDidFinishLoading(self) }
+            }
+            passthrough?.resume()
+            return
+        }
         guard let url = request.url, let reply = routed, let data = Self.data(for: reply) else {
             let code = if case .failure(let code) = routed { code } else { URLError.Code.unsupportedURL }
             client?.urlProtocol(self, didFailWithError: URLError(code))
@@ -47,14 +63,14 @@ nonisolated final class PublicFixtureProtocol: URLProtocol, @unchecked Sendable 
         client?.urlProtocolDidFinishLoading(self)
     }
 
-    override func stopLoading() {}
+    override func stopLoading() { passthrough?.cancel() }
 
     private static func data(for reply: FixtureReply) -> Data? {
         switch reply {
         case .data(let data): data
         case .file(let name): FixtureFiles.data(name)
         case .status: Data()
-        case .hold, .failure: nil
+        case .hold, .failure, .network: nil
         }
     }
 }

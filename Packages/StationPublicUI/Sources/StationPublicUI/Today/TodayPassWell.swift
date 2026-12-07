@@ -155,8 +155,11 @@ struct TodayPassWell: View {
     private var strip: some View {
         let width = (318 - 4 * CGFloat(InterKnotPassProjection.blockLength - 1)) / CGFloat(InterKnotPassProjection.blockLength)
         return HStack(alignment: .bottom, spacing: 4) {
-            ForEach(pass.projection.barStrip, id: \.day) { day in
-                TodayPassBar(look: pass.look(day))
+            let strip = pass.projection.barStrip
+            ForEach(Array(strip.enumerated()), id: \.element.day) { index, day in
+                // TODAY is wider than a bar: near either end it hugs that end instead of spilling out of the well.
+                TodayPassBar(look: pass.look(day),
+                             labelEdge: index < 3 ? .leading : index >= strip.count - 3 ? .trailing : .center)
                     .frame(width: width)
             }
         }
@@ -286,17 +289,20 @@ private struct TodayStoreLinkStyle: ButtonStyle {
 /// One strip bar in the day-state key: satin claimed, polished or graphite today, graphite to come, a slot otherwise.
 private struct TodayPassBar: View {
     let look: TodayPass.Look
+    var labelEdge: HorizontalAlignment = .center
 
     var body: some View {
         switch look {
         case .claimed: bar(Self.claimed, height: 26)
-        case .todayClaimed: bar(Self.todayClaimed, height: 30).overlay(alignment: .bottom) { today(PublicColor.passTodayLabel) }
-        case .todayWaiting: bar(Self.todayWaiting, height: 30).overlay(alignment: .bottom) { today(PublicColor.waitingAmber) }
+        case .todayClaimed: bar(Self.todayClaimed, height: 30).overlay(alignment: labelAnchor) { today(PublicColor.passTodayLabel) }
+        case .todayWaiting: bar(Self.todayWaiting, height: 30).overlay(alignment: labelAnchor) { today(PublicColor.waitingAmber) }
         case .toCome: bar(Self.toCome, height: 26)
         case .slot: bar(Self.slot, height: 26)
         case .outside: Color.clear.frame(height: 26)
         }
     }
+
+    private var labelAnchor: Alignment { Alignment(horizontal: labelEdge, vertical: .bottom) }
 
     private func bar(_ surface: PublicSurface, height: CGFloat) -> some View {
         Color.clear.frame(height: height).publicSurface(surface)
@@ -308,7 +314,7 @@ private struct TodayPassBar: View {
             .tracking(9 * 0.08)
             .foregroundStyle(ink)
             .fixedSize()
-            .frame(width: 40, height: 12)
+            .frame(width: 40, height: 12, alignment: labelAnchor)
             .offset(y: 14)
     }
 

@@ -34,7 +34,10 @@ struct TodayPass: Equatable {
     /// The last game day the pass pays out, queued passes included.
     var endsOn: GameDay { projection.lastBlockDay.adding(days: projection.queuedDays) }
 
-    var daysLeftUnit: String { daysLeft == 1 ? " DAY LEFT" : " DAYS LEFT" }
+    /// The pill's yellow lead and white tail. The last day reads LAST DAY, not 0 DAYS LEFT: it still pays out.
+    var daysLeftLead: String { daysLeft == 0 ? "LAST" : "\(daysLeft)" }
+    var daysLeftUnit: String { daysLeft == 0 ? " DAY" : daysLeft == 1 ? " DAY LEFT" : " DAYS LEFT" }
+    var daysLeftSpoken: String { daysLeft == 0 ? "last day" : "\(daysLeft)\(daysLeftUnit.lowercased())" }
     var endsStamp: String { TodayFormat.stamp(of: endsOn) }
 
     var hero: String { TodayFormat.number(projection.totalCollectedPolychromes) }

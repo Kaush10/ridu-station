@@ -18,7 +18,11 @@ struct TodayPassTests {
         #expect(TodayAccountCards(in: inputs).mode(.pass) == .pass)
 
         inputs.now = expires.addingTimeInterval(-1)
-        #expect(TodayAccountCards(in: inputs).pass?.daysLeft == 0)
+        let lastDay = try #require(TodayAccountCards(in: inputs).pass)
+        #expect(lastDay.daysLeft == 0)
+        // The last day still pays out, so the pill reads LAST DAY rather than 0 DAYS LEFT.
+        #expect(lastDay.daysLeftLead + lastDay.daysLeftUnit == "LAST DAY")
+        #expect(lastDay.daysLeftSpoken == "last day")
         inputs.now = expires
         #expect(TodayAccountCards(in: inputs).pass == nil)
         #expect(TodayAccountCards(in: inputs).mode(.pass) == .battery)

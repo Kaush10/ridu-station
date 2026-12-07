@@ -265,7 +265,7 @@ struct TodayBroadcastDeck: View {
             }
             .offset(y: deck.stubOffset)
             .accessibilityLabel("Inter-Knot Pass")
-            .accessibilityValue("\(pass.daysLeft)\(pass.daysLeftUnit.lowercased()), ends \(TodayFormat.monthDay(of: pass.endsOn))")
+            .accessibilityValue("\(pass.daysLeftSpoken), ends \(TodayFormat.monthDay(of: pass.endsOn))")
             .accessibilityHint("Shows the pass")
             .accessibilityIdentifier("today.interKnotPass")
 

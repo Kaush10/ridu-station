@@ -111,7 +111,8 @@ struct InterKnotMembershipTests {
         #expect(projection.worthPulls == 1)
         #expect(projection.blockCollectedPolychromes == 180)
         #expect(projection.polychromesToCome == 4_320)
-        #expect(projection.claimedPercent == 33)
+        // Past: 1 claimed, 1 missed, 1 unverified; today claimed counts too.
+        #expect(projection.claimedPercent == 50)
         #expect(projection.blockCounts.claimed == 2)
         #expect(projection.lifetimeCounts.missed == 1)
         #expect(projection.lifetimeCounts.unverified == 1)
@@ -252,5 +253,18 @@ struct InterKnotMembershipTests {
                       engagement: .init(current: 400, max: 400), scratchCard: .scratched, videoStore: nil,
                       interKnotPass: expiresAt.map { .active(expiresAt: $0) } ?? .inactive,
                       riduWeekly: nil, lostVoidBounty: nil, memberCardClaimedToday: claimed)
+    }
+
+    /// Day one: a claimed today reads 100%; a waiting today is not a miss yet, so the rate stays a dash.
+    @Test func dayOneReadsAFullRateOnceTodayIsClaimed() {
+        let today = StoreFixtures.day("2026-12-01")
+        func projection(_ claim: InterKnotMembershipHistory.Claim?) -> InterKnotPassProjection {
+            InterKnotPassProjection(today: today, firstObservedDay: today, finalClaimDay: today.adding(days: 29),
+                                    isLastDay: false, claims: claim.map { [today: $0] } ?? [:], polychromesToCome: 2_610)
+        }
+        #expect(projection(.claimed).claimedPercent == 100)
+        #expect(projection(.claimed).lifetimeCounts.missed == 0)
+        #expect(projection(.unclaimed).claimedPercent == nil)
+        #expect(projection(nil).claimedPercent == nil)
     }
 }
