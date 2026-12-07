@@ -69,6 +69,7 @@ struct AccountColdStart: View {
                     .frame(minHeight: PublicMetric.tap)
                     .contentShape(Rectangle())
                 }
+                .menuIndicator(.hidden)
                 .sensoryFeedback(PublicHaptics.selection, trigger: regionTouches)
             }
         }

@@ -88,16 +88,14 @@ struct PullsBody: View {
             } label: {
                 HStack(spacing: 5) {
                     Text("Plan")
-                    Image(systemName: "chevron.down").accessibilityHidden(true)
+                    Image(systemName: "chevron.up.chevron.down").accessibilityHidden(true)
                 }
                 .publicText(PullsStyle.keyLabel)
-                .padding(.horizontal, 13)
-                .padding(.vertical, 9)
+                .frame(minHeight: PublicMetric.tap)
+                .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            #if os(iOS)
-            .glassEffect(.regular.interactive(), in: .capsule)
-            #endif
+            .menuIndicator(.hidden)
         }
     }
 
