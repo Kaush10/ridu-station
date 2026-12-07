@@ -2,6 +2,7 @@ import Foundation
 import StationCore
 import StationDesignKit
 import StationPublicUI
+import WidgetKit
 
 nonisolated public struct PublicWidgetSource: Sendable {
     public let snapshot: PublicWidgetSnapshot?
@@ -19,7 +20,9 @@ nonisolated public struct PublicWidgetSource: Sendable {
 
     public static func live(bundle: Bundle = .main) -> PublicWidgetSource {
         let location = StationPublicStore.location(in: bundle)
-        return PublicWidgetSource(snapshot: location.widgetsCanRead ? PublicWidgetSnapshot.read(from: location.folder) : nil)
+        let snapshot = location.widgetsCanRead ? PublicWidgetSnapshot.read(from: location.folder) : nil
+        let region = snapshot?.selected == nil ? PublicServices.savedFallbackRegion(in: bundle) : nil
+        return PublicWidgetSource(snapshot: snapshot, fallbackRegion: region)
     }
 }
 
@@ -156,11 +159,24 @@ nonisolated public enum PublicWidgetBoard {
     static let urgentWindow: TimeInterval = 24 * 3600
     static let dailyNames = ["Engagement", "Scratch", "Video Store", "Check-in"]
 
-    public static func face(_ source: PublicWidgetSource, uid: GameUID? = nil, at date: Date) -> PublicWidgetFace {
+    public static func face(_ source: PublicWidgetSource, uid: GameUID? = nil, at date: Date,
+                            kind: PublicWidgetKind? = nil, family: WidgetFamily? = nil) -> PublicWidgetFace {
+        face(source, uid: uid, at: date, kind: kind, family: family, makeActivity: activity)
+    }
+
+    static func face(_ source: PublicWidgetSource, uid: GameUID?, at date: Date,
+                     kind: PublicWidgetKind?, family: WidgetFamily?,
+                     makeActivity: (PublicWidgetSnapshot.Activity, GameClock, Date) -> PublicWidgetFace.Activity)
+        -> PublicWidgetFace {
         let snapshot = source.snapshot
         let profile = snapshot?.profile(uid)
         let region = profile?.account.region ?? source.fallbackRegion
         let clock = region.clock
+        let history: PublicWidgetFace.Activity? = if kind == .battery, family == .systemLarge, let reading = profile?.activity {
+            makeActivity(reading, clock, date)
+        } else {
+            nil
+        }
         return PublicWidgetFace(
             date: date,
             proxy: profile.map { .init(uid: $0.id, nickname: $0.account.nickname, region: $0.account.region) },
@@ -170,7 +186,7 @@ nonisolated public enum PublicWidgetBoard {
             endgame: endgame(snapshot, profile, catalog: source.endgame, region: region, at: date),
             events: events(snapshot, profile, feed: source.feed, region: region, at: date),
             doubleDrop: doubleDrop(snapshot, feed: source.feed, region: region, at: date),
-            activity: profile?.activity.map { activity($0, clock: clock, at: date) })
+            activity: history)
     }
 
     static func battery(_ snapshot: PublicWidgetSnapshot?, _ profile: PublicWidgetSnapshot.Profile?,

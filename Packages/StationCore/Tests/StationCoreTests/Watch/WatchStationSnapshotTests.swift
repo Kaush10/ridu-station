@@ -103,21 +103,43 @@ struct WatchStationSnapshotTests {
     }
 
     @Test func commandsAndResultsCrossTheWire() throws {
-        #expect(WatchWire.command(in: WatchWire.message(.claimDailyCheckIn)) == .claimDailyCheckIn)
+        let claim = WatchCommand.claimDailyCheckIn(uid: WatchSamples.uid)
+        let message = WatchWire.message(claim)
+        #expect(WatchWire.command(in: message) == claim)
+        #expect(message["ridu.watch.command"] as? String != "claimDailyCheckIn")
+        #expect(WatchWire.command(in: ["ridu.watch.command": "claimDailyCheckInForUID"]) == nil)
+        #expect(WatchWire.command(in: ["ridu.watch.command": "claimDailyCheckIn"]) == .legacyClaimDailyCheckIn)
         #expect(WatchWire.command(in: ["ridu.watch.command": "formatPhone"]) == nil)
         let results: [WatchCommandResult] = [
             .claimed(largest()), .alreadyClaimed(largest()), .requiresPhone(reason: "Sign in on iPhone"),
-            .failed(message: "Try again"),
+            .accountMismatch, .failed(message: "Try again"),
         ]
         for result in results {
             #expect(try WatchWire.result(in: WatchWire.reply(result)) == result)
         }
     }
 
+    @Test func aLegacyCacheStillDecodesAndCannotOfferAnUnboundClaim() throws {
+        let data = Data("""
+            {"schemaVersion":1,"syncedAt":0,"proxyName":"Proxy","region":"prod_gf_us","themeAccent":"phosphorGreen",
+             "dailies":{"engagementCurrent":0,"engagementMax":400,"scratchCard":"available",
+                        "checkInSignedToday":false,"canClaimCheckIn":true,"resetsAt":3600},
+             "weeklies":{"notoriousHuntMax":3},"timers":[]}
+            """.utf8)
+        let snapshot = try WatchWire.snapshot(in: ["ridu.watch.snapshot": data])
+        let state = WatchStationState(snapshot: snapshot)
+
+        #expect(snapshot.proxyName == "Proxy")
+        #expect(snapshot.uid == nil)
+        #expect(snapshot.revision == nil)
+        #expect(!state.offersClaim(at: snapshot.syncedAt))
+    }
+
     @Test func aNewSyncTimeAloneIsNotNewContent() {
         let first = snapshot(timers: [])
         var later = first
         later.syncedAt = after(1)
+        later.revision = 2
 
         #expect(first != later)
         #expect(first.hasSameContent(as: later))
@@ -142,16 +164,9 @@ struct WatchStationSnapshotTests {
     }
 
     @Test func aSignedCheckInCannotCarryOverToAnotherUIDWithTheSameName() throws {
-        func withUID(_ snapshot: Snapshot, _ uid: String) throws -> Snapshot {
-            let context = try WatchWire.applicationContext(snapshot)
-            let (key, value) = try #require(context.first)
-            let data = try #require(value as? Data)
-            var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-            json["uid"] = uid
-            return try WatchWire.snapshot(in: [key: JSONSerialization.data(withJSONObject: json)])
-        }
-        let signed = try withUID(snapshot(dailies: dailies(signed: true, canClaim: false), timers: []), "1000000001")
-        let unsigned = try withUID(snapshot(dailies: dailies(signed: nil, canClaim: true), timers: []), "1000000002")
+        let signed = snapshot(dailies: dailies(signed: true, canClaim: false), timers: [])
+        let other = try #require(GameUID(rawValue: "1000000002"))
+        let unsigned = snapshot(dailies: dailies(signed: nil, canClaim: true), timers: [], uid: other)
 
         let next = unsigned.keepingUnread(from: signed, eventsKnown: true)
 
@@ -165,10 +180,11 @@ struct WatchStationSnapshotTests {
               interKnotClaimedToday: false, resetsAt: after(600))
     }
 
-    private func snapshot(dailies: Snapshot.Dailies? = nil, timers: [Snapshot.Deadline]) -> Snapshot {
+    private func snapshot(dailies: Snapshot.Dailies? = nil, timers: [Snapshot.Deadline],
+                          uid: GameUID = WatchSamples.uid) -> Snapshot {
         .init(syncedAt: readAt, proxyName: "Proxy", region: .america, battery: charging, dailies: dailies,
               weeklies: .init(riduWeekly: nil, lostVoidBounty: nil, notoriousHuntClears: nil, weeklyResetsAt: nil),
-              timers: timers)
+              timers: timers, uid: uid)
     }
 
     /// Every optional present, and the longest text, written in four-byte characters.
@@ -183,6 +199,6 @@ struct WatchStationSnapshotTests {
                      dailies: dailies(signed: false, canClaim: true),
                      weeklies: .init(riduWeekly: weekly, lostVoidBounty: weekly, notoriousHuntClears: 3,
                                      weeklyResetsAt: after(1)),
-                     timers: rows)
+                     timers: rows, uid: WatchSamples.uid, revision: UInt64.max)
     }
 }

@@ -81,8 +81,11 @@ nonisolated public struct PublicServices: Sendable {
             group.flatMap(UserDefaults.init(suiteName:)) ?? .standard
         }
         if let group, let shared = UserDefaults(suiteName: group) {
-            StationPublicStore.migratePreferences([SavedReadGate.key, PublicNotifySettings.key, SavedFallbackRegion.key],
+            StationPublicStore.migratePreferences([SavedReadGate.key, PublicNotifySettings.key],
                                                   from: .standard, to: shared)
+            if SavedFallbackRegion.load(from: shared) == nil, let region = SavedFallbackRegion.load(from: .standard) {
+                SavedFallbackRegion.save(region, to: shared)
+            }
         }
         return PublicServices(storeFolder: location.folder,
                        vault: PublicKeychainVault(storage: KeychainSecretStorage()),
@@ -102,6 +105,12 @@ nonisolated public struct PublicServices: Sendable {
                        saveFallbackRegion: { SavedFallbackRegion.save($0, to: preferences()) },
                        liveActivitiesAllowed: { Self.systemLiveActivitiesAllowed },
                        watchTransport: { Self.systemWatchTransport })
+    }
+
+    public static func savedFallbackRegion(in bundle: Bundle) -> ServerRegion? {
+        guard let group = StationPublicStore.appGroupIdentifier(in: bundle), !group.isEmpty,
+              let defaults = UserDefaults(suiteName: group) else { return nil }
+        return SavedFallbackRegion.load(from: defaults)
     }
 
     @MainActor private static var systemWatchTransport: (any WatchSessionTransport)? {

@@ -199,7 +199,9 @@ public struct WatchStationSnapshot: Hashable, Codable, Sendable {
     }
 
     public let schemaVersion: Int
+    public var revision: UInt64?
     public var syncedAt: Date
+    public let uid: GameUID?
     public let proxyName: String?
     public let region: ServerRegion
     public let themeAccent: WatchThemeAccent
@@ -210,9 +212,12 @@ public struct WatchStationSnapshot: Hashable, Codable, Sendable {
     public private(set) var timers: [Deadline]
 
     public init(syncedAt: Date, proxyName: String?, region: ServerRegion, themeAccent: WatchThemeAccent = .phosphorGreen,
-                battery: Battery?, dailies: Dailies?, weeklies: Weeklies, timers: [Deadline]) {
+                battery: Battery?, dailies: Dailies?, weeklies: Weeklies, timers: [Deadline],
+                uid: GameUID? = nil, revision: UInt64? = nil) {
         schemaVersion = Self.schemaVersion
+        self.revision = revision
         self.syncedAt = syncedAt
+        self.uid = uid
         self.proxyName = proxyName.map { String($0.prefix(Self.textLimit)) }
         self.region = region
         self.themeAccent = themeAccent
@@ -226,23 +231,25 @@ public struct WatchStationSnapshot: Hashable, Codable, Sendable {
         timers.filter { $0.closesAt > date }
     }
 
-    /// Whether the Watch would show anything different; `syncedAt` alone is no reason to send again.
+    /// Whether the Watch would show anything different, regardless of sync time or revision.
     public func hasSameContent(as other: WatchStationSnapshot) -> Bool {
         var other = other
+        other.revision = revision
         other.syncedAt = syncedAt
         return self == other
     }
 
     /// Fills what this launch hasn't read yet from the snapshot sent before: event rows until the events feed
-    /// answers, and today's check-in until HoYoLAB does.
+    /// answers, and a confirmed check-in for the same UID and game day.
     public func keepingUnread(from previous: WatchStationSnapshot?, eventsKnown: Bool) -> WatchStationSnapshot {
-        guard let previous, previous.proxyName == proxyName, previous.region == region else { return self }
+        guard let previous else { return self }
         var kept = self
-        if !eventsKnown {
+        let sameEventProfile = previous.uid.map { $0 == uid } ?? (previous.proxyName == proxyName)
+        if !eventsKnown, previous.region == region, sameEventProfile {
             let events = previous.openTimers(at: syncedAt).filter(\.kind.isEvent)
             kept.timers = Self.soonest(timers.filter { !$0.kind.isEvent } + events)
         }
-        if let today = dailies, today.checkInSignedToday == nil, today.canClaimCheckIn,
+        if let uid, uid == previous.uid, let today = dailies,
            let before = previous.dailies, before.resetsAt == today.resetsAt, before.checkInSignedToday == true {
             kept.dailies?.checkInSignedToday = true
             kept.dailies?.canClaimCheckIn = false

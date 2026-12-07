@@ -28,6 +28,19 @@ struct WatchStationStateTests {
         #expect(state.snapshot == current)
     }
 
+    @Test func revisionsTakePrecedenceOverAClockCorrectionAndLegacyMessages() {
+        let cached = WatchSamples.snapshot(syncedAt: WatchSamples.after(minutes: 10))
+        var state = State(snapshot: cached)
+        let first = WatchSamples.snapshot(syncedAt: WatchSamples.after(minutes: 5), revision: 1)
+        let corrected = WatchSamples.snapshot(battery: nil, revision: 2)
+
+        #expect(state.receive(first) == [.persist(first)])
+        #expect(state.receive(corrected) == [.persist(corrected)])
+        #expect(state.receive(first).isEmpty)
+        #expect(state.receive(cached).isEmpty)
+        #expect(state.snapshot == corrected)
+    }
+
     @Test func theCheckInIsOfferedOnlyWhileTodayIsUnsigned() {
         let unsigned = State(snapshot: WatchSamples.snapshot(dailies: WatchSamples.dailies(signed: false, canClaim: true)))
         let unknown = State(snapshot: WatchSamples.snapshot(dailies: WatchSamples.dailies(signed: nil, canClaim: true)))
@@ -46,12 +59,23 @@ struct WatchStationStateTests {
     @Test func onlyOneClaimIsInFlight() {
         var state = State(snapshot: WatchSamples.snapshot())
 
-        let first = state.startClaim(at: now)
-        let second = state.startClaim(at: now)
+        let first = state.startClaim(for: WatchSamples.uid, at: now)
+        let second = state.startClaim(for: WatchSamples.uid, at: now)
 
         #expect(first)
         #expect(!second)
         #expect(state.claim == .sending)
+    }
+
+    @Test func tappingTheOldAccountsButtonAfterASyncDoesNotStartAClaim() throws {
+        let previousUID = try #require(GameUID(rawValue: "1000000099"))
+        var state = State(snapshot: WatchSamples.snapshot())
+
+        let stale = state.startClaim(for: previousUID, at: now)
+        #expect(!stale)
+        #expect(state.claim == .ready)
+        let current = state.startClaim(for: WatchSamples.uid, at: now)
+        #expect(current)
     }
 
     @Test(arguments: [true, false])
@@ -59,7 +83,7 @@ struct WatchStationStateTests {
         var state = State(snapshot: WatchSamples.snapshot())
         let signed = WatchSamples.snapshot(syncedAt: WatchSamples.after(minutes: 2),
                                            dailies: WatchSamples.dailies(signed: true, canClaim: false))
-        _ = state.startClaim(at: now)
+        _ = state.startClaim(for: WatchSamples.uid, at: now)
 
         let effects = state.finishClaim(alreadySigned ? .alreadyClaimed(signed) : .claimed(signed))
 
@@ -71,26 +95,27 @@ struct WatchStationStateTests {
 
     @Test(arguments: [
         (WatchCommandResult?.none, "Open on iPhone"),
+        (.accountMismatch, "Account changed. Sync with iPhone"),
         (.requiresPhone(reason: "Sign in again on iPhone"), "Sign in again on iPhone"),
         (.failed(message: "Check-in didn't finish"), "Check-in didn't finish"),
     ])
     func aRefusedClaimKeepsTheSnapshotAndSaysWhy(result: WatchCommandResult?, message: String) {
         let before = WatchSamples.snapshot()
         var state = State(snapshot: before)
-        _ = state.startClaim(at: now)
+        _ = state.startClaim(for: WatchSamples.uid, at: now)
 
         let effects = state.finishClaim(result)
 
         #expect(effects == [.haptic(success: false)])
         #expect(state.claim == .failed(message))
         #expect(state.snapshot == before)
-        let retried = state.startClaim(at: now)
+        let retried = state.startClaim(for: WatchSamples.uid, at: now)
         #expect(retried, "the player can try again")
     }
 
     @Test func aLateReplyAfterTheClaimSettledIsIgnored() {
         var state = State(snapshot: WatchSamples.snapshot())
-        _ = state.startClaim(at: now)
+        _ = state.startClaim(for: WatchSamples.uid, at: now)
         _ = state.finishClaim(nil)
 
         let late = state.finishClaim(.claimed(WatchSamples.snapshot(syncedAt: now)))
@@ -101,13 +126,13 @@ struct WatchStationStateTests {
 
     @Test func aNewerSyncClearsTheLastOutcomeButNotAClaimInFlight() {
         var state = State(snapshot: WatchSamples.snapshot())
-        _ = state.startClaim(at: now)
+        _ = state.startClaim(for: WatchSamples.uid, at: now)
         _ = state.finishClaim(nil)
 
         _ = state.receive(WatchSamples.snapshot(syncedAt: WatchSamples.after(minutes: 2)))
         #expect(state.claim == .ready)
 
-        _ = state.startClaim(at: now)
+        _ = state.startClaim(for: WatchSamples.uid, at: now)
         _ = state.receive(WatchSamples.snapshot(syncedAt: WatchSamples.after(minutes: 3)))
         #expect(state.claim == .sending)
     }

@@ -12,6 +12,7 @@ enum WatchFixture: String {
     }
 
     typealias Snapshot = WatchStationSnapshot
+    private static let uid = GameUID(rawValue: "1000000001")!
 
     func snapshot(at now: Date, signed: Bool = false) -> Snapshot? {
         let readAt = now.addingTimeInterval(-4 * 60)
@@ -36,7 +37,7 @@ enum WatchFixture: String {
                           closesAt: now.addingTimeInterval(3 * day + 5 * 3600)),
                     .init(kind: .doubleDrop, title: "Rally Commission Drops", closesAt: now.addingTimeInterval(2 * day + 6 * 3600)),
                     .init(kind: .event, title: "Riverside Market Fair", closesAt: now.addingTimeInterval(6 * day)),
-                ])
+                ], uid: Self.uid, revision: signed ? 2 : 1)
         case .claimed:
             return Snapshot(
                 syncedAt: readAt, proxyName: "Proxy", region: .america,
@@ -50,7 +51,7 @@ enum WatchFixture: String {
                           closesAt: now.addingTimeInterval(17 * 3600 + 40 * 60)),
                     .init(kind: .deadlyAssault(stars: 9, maxStars: 9), title: "Deadly Assault",
                           closesAt: now.addingTimeInterval(day + 2 * 3600)),
-                ])
+                ], uid: Self.uid, revision: 1)
         case .capped:
             return Snapshot(
                 syncedAt: readAt.addingTimeInterval(-3 * 3600), proxyName: "Proxy", region: .america,
@@ -62,7 +63,7 @@ enum WatchFixture: String {
                 timers: [
                     .init(kind: .shiyuDefense(.cleared(rating: .sPlus, frontier: 7, score: 412)), title: "Shiyu Defense",
                           closesAt: now.addingTimeInterval(9 * day)),
-                ])
+                ], uid: Self.uid, revision: 1)
         }
     }
 

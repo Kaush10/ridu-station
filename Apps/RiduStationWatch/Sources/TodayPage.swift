@@ -32,7 +32,7 @@ struct TodayContent: View {
             BatteryHero(battery: snapshot.battery, date: date)
             if let dailies = snapshot.dailies, dailies.isCurrent(at: date) {
                 RitualsWell(dailies: dailies)
-                CheckInControl(station: station, offered: station.state.offersClaim(at: date))
+                CheckInControl(station: station, uid: snapshot.uid, offered: station.state.offersClaim(at: date))
                 PassPill(dailies: dailies)
             }
         }
@@ -186,6 +186,7 @@ struct RitualLamp: View {
 /// The Watch's one action. Shown only while today is unsigned; answers in place.
 struct CheckInControl: View {
     let station: WatchStation
+    let uid: GameUID?
     let offered: Bool
 
     var body: some View {
@@ -214,7 +215,8 @@ struct CheckInControl: View {
     private var claimButton: some View {
         let sending = station.state.claim == .sending
         return Button {
-            Task { await station.claimDailyCheckIn() }
+            guard let uid else { return }
+            Task { await station.claimDailyCheckIn(uid: uid) }
         } label: {
             HStack(spacing: 6) {
                 if sending {

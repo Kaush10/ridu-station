@@ -23,8 +23,9 @@ public final class WatchCompanionBridge: WatchSessionHandler {
 
     private let transport: (any WatchSessionTransport)?
     private weak var station: PublicStation?
-    private var latest: WatchOffer?
-    private var sent: WatchStationSnapshot?
+    private var snapshotStore: WatchSnapshotStore?
+    private var published: WatchStationSnapshot?
+    private var sentRevision: UInt64?
 
     init(transport: (any WatchSessionTransport)?) {
         self.transport = transport
@@ -34,39 +35,46 @@ public final class WatchCompanionBridge: WatchSessionHandler {
     func start(_ station: PublicStation) {
         guard let transport else { return }
         self.station = station
+        let folder = station.services.storeFolder.appending(path: WatchSnapshotStore.folderName, directoryHint: .isDirectory)
+        let store = WatchSnapshotStore(folder: folder)
+        snapshotStore = store
+        published = store.load()
         pairing.isSupported = true
         transport.activate(handler: self)
-        let offers = Observations<WatchOffer?, Never>.untilFinished { [weak station] in
+        let changes = Observations<Void, Never>.untilFinished { [weak station] in
             guard let station else { return .finish }
-            return .next(station.watchOffer)
+            _ = station.inputs
+            return .next(())
         }
         Task { [weak self] in
-            for await offer in offers {
-                if let offer { self?.send(offer) }
+            for await _ in changes {
+                if let offer = self?.station?.watchOffer { self?.send(offer) }
             }
         }
     }
 
     /// Rebuilds the snapshot and sends it even when the Watch already has the same content.
     public func syncNow() {
-        sent = nil
-        if let offer = station?.watchOffer ?? latest {
-            send(offer)
-        } else {
-            Task { [weak station] in await station?.openArchiveIfNeeded() }
-        }
+        sentRevision = nil
+        sendCurrent()
     }
 
     public func watchSessionChanged(_ status: WatchSessionStatus, error: String?) {
         pairing.session = status
         pairing.lastError = error
         guard status.canReceive else {
-            sent = nil
+            sentRevision = nil
             return
         }
-        if let latest {
-            send(latest)
+        sendCurrent()
+    }
+
+    private func sendCurrent() {
+        guard pairing.session.canReceive else { return }
+        if let offer = station?.watchOffer {
+            send(offer)
         } else {
+            if let published { sendContext(published) }
             // A launch the session caused itself: opening the archive is what produces the first snapshot.
             Task { [weak station] in await station?.openArchiveIfNeeded() }
         }
@@ -75,10 +83,16 @@ public final class WatchCompanionBridge: WatchSessionHandler {
     public func watchSessionReceived(_ command: WatchCommand) async -> WatchCommandResult {
         guard let station else { return .failed(message: "Open on iPhone") }
         switch command {
-        case .claimDailyCheckIn:
-            switch await station.claimDailyCheckInForWatch() {
-            case .claimed: return .claimed(sendSigned(station))
-            case .alreadyClaimed: return .alreadyClaimed(sendSigned(station))
+        case .legacyClaimDailyCheckIn:
+            return .requiresPhone(reason: "Update Ridu Station on Watch")
+        case .claimDailyCheckIn(let uid):
+            let claim = await station.claimDailyCheckInForWatch(uid: uid)
+            switch claim {
+            case .claimed, .alreadyClaimed:
+                guard station.inputs.uid == uid, station.inputs.account.isLinked else { return .accountMismatch }
+                guard let signed = sendSigned(station) else { return .failed(message: "Sync with iPhone") }
+                return claim == .claimed ? .claimed(signed) : .alreadyClaimed(signed)
+            case .accountMismatch: return .accountMismatch
             case .requiresPhone(let reason): return .requiresPhone(reason: reason)
             case .failed(let message): return .failed(message: message)
             }
@@ -86,28 +100,40 @@ public final class WatchCompanionBridge: WatchSessionHandler {
     }
 
     /// HoYoLAB answered that today is signed; say so even if the read after the sign-in failed.
-    private func sendSigned(_ station: PublicStation) -> WatchStationSnapshot {
+    private func sendSigned(_ station: PublicStation) -> WatchStationSnapshot? {
         var snapshot = WatchStationSnapshot.build(from: station.inputs)
         snapshot.dailies?.checkInSignedToday = true
         snapshot.dailies?.canClaimCheckIn = false
-        let offer = WatchOffer(snapshot: snapshot, eventsKnown: station.inputs.events != nil)
-        send(offer)
-        return completed(offer)
+        return send(WatchOffer(snapshot: snapshot, eventsKnown: station.inputs.events != nil), replying: true)
     }
 
-    private func completed(_ offer: WatchOffer) -> WatchStationSnapshot {
-        let previous = sent ?? transport.flatMap { try? WatchWire.snapshot(in: $0.applicationContext) }
-        return offer.snapshot.keepingUnread(from: previous, eventsKnown: offer.eventsKnown)
+    @discardableResult
+    private func send(_ offer: WatchOffer, replying: Bool = false) -> WatchStationSnapshot? {
+        guard let snapshotStore, replying || pairing.session.canReceive else { return nil }
+        let previous = published ?? transport.flatMap { try? WatchWire.snapshot(in: $0.applicationContext) }
+        var snapshot = offer.snapshot.keepingUnread(from: previous, eventsKnown: offer.eventsKnown)
+        if let previous, let revision = previous.revision, snapshot.hasSameContent(as: previous) {
+            snapshot.revision = revision
+        } else {
+            snapshot.revision = (previous?.revision ?? 0) + 1
+            do {
+                try snapshotStore.save(snapshot)
+                published = snapshot
+            } catch {
+                StationLog.record(.store(.watchSnapshotWriteFailed))
+                pairing.lastError = error.localizedDescription
+                return nil
+            }
+        }
+        sendContext(snapshot)
+        return snapshot
     }
 
-    private func send(_ offer: WatchOffer) {
-        latest = offer
-        guard let transport, pairing.session.canReceive else { return }
-        let snapshot = completed(offer)
-        if let sent, snapshot.hasSameContent(as: sent) { return }
+    private func sendContext(_ snapshot: WatchStationSnapshot) {
+        guard let transport, pairing.session.canReceive, snapshot.revision != sentRevision else { return }
         do {
             try transport.updateApplicationContext(WatchWire.applicationContext(snapshot))
-            sent = snapshot
+            sentRevision = snapshot.revision
             pairing.lastSyncedAt = snapshot.syncedAt
             pairing.lastError = nil
         } catch {

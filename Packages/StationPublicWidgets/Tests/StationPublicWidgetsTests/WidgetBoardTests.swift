@@ -3,11 +3,13 @@ import StationCore
 import StationDesignKit
 import StationPublicUI
 import Testing
+import WidgetKit
 @testable import StationPublicWidgets
 
 struct WidgetBoardTests {
     @Test func thePaperMorningReadsAsPaperDrawsIt() async throws {
-        let face = PublicWidgetBoard.face(source(try await fixtureSnapshot(.today)), at: america(12, 4, 9, 41))
+        let face = PublicWidgetBoard.face(source(try await fixtureSnapshot(.today)), at: america(12, 4, 9, 41),
+                                          kind: .battery, family: .systemLarge)
         let format = PublicWidgetFormat()
 
         #expect(face.proxy?.nickname == "Proxy")
@@ -82,7 +84,8 @@ struct WidgetBoardTests {
     }
 
     @Test func afterTheResetTodaysDailiesGoDarkUntilTheAppReadsAgain() async throws {
-        let face = PublicWidgetBoard.face(source(try await fixtureSnapshot(.today)), at: america(12, 5, 4, 0))
+        let face = PublicWidgetBoard.face(source(try await fixtureSnapshot(.today)), at: america(12, 5, 4, 0),
+                                          kind: .battery, family: .systemLarge)
 
         #expect(!face.dailies.isKnown)
         #expect(face.dailies.bulbs.allSatisfy { !$0.done })

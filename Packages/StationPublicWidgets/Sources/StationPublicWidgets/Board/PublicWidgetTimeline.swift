@@ -1,5 +1,6 @@
 import Foundation
 import StationCore
+import WidgetKit
 
 nonisolated public enum PublicWidgetKind: String, CaseIterable, Sendable {
     case battery = "StationPublic.Battery"
@@ -12,6 +13,20 @@ nonisolated public enum PublicWidgetTimeline {
     /// How far ahead a timeline reaches before WidgetKit asks again.
     public static let horizon: TimeInterval = 24 * 3600
     static let entryLimit = 400
+
+    static func faces(_ kind: PublicWidgetKind, _ source: PublicWidgetSource, uid: GameUID? = nil,
+                      family: WidgetFamily, from now: Date) -> [PublicWidgetFace] {
+        var activityByDay: [GameDay: PublicWidgetFace.Activity] = [:]
+        return dates(kind, source, uid: uid, from: now).map { date in
+            PublicWidgetBoard.face(source, uid: uid, at: date, kind: kind, family: family) { reading, clock, date in
+                let day = clock.day(containing: date)
+                if let activity = activityByDay[day] { return activity }
+                let activity = PublicWidgetBoard.activity(reading, clock: clock, at: date)
+                activityByDay[day] = activity
+                return activity
+            }
+        }
+    }
 
     /// The moments a kind's face changes, from `now`.
     public static func dates(_ kind: PublicWidgetKind, _ source: PublicWidgetSource, uid: GameUID? = nil,
