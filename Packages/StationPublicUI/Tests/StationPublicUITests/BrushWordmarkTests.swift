@@ -58,9 +58,10 @@ struct BrushWordmarkTests {
         }
     }
 
-    @Test func todayBakedPixelsMatchBlindAnodizedCNCOptics() throws {
-        let source = try #require(BrushWordmark.images[.today])
-        let baked = try #require(BrushWordmark.bakedImages[.today])
+    @Test(arguments: [BrushWordmark.Name.today, .codex])
+    func bakedPixelsMatchBlindAnodizedCNCOptics(_ name: BrushWordmark.Name) throws {
+        let source = try #require(BrushWordmark.images[name])
+        let baked = try #require(BrushWordmark.bakedImages[name])
         let sourcePixels = try PixelBuffer(source)
         let bakedPixels = try PixelBuffer(baked.image)
 

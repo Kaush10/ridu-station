@@ -4,16 +4,118 @@ import SwiftUI
 
 struct CodexMenuLabel: View {
     let title: String
+    var style = CodexStyle.bodyStrong
+    var chevron = CodexStyle.detail
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(title).publicText(CodexStyle.bodyStrong)
+            Text(title).publicText(style).lineLimit(1)
             Image(systemName: "chevron.up.chevron.down")
-                .publicText(CodexStyle.detail)
+                .publicText(chevron)
                 .accessibilityHidden(true)
         }
         .frame(minHeight: PublicMetric.tap)
         .contentShape(.rect)
+    }
+}
+
+/// A card in the Codex grid: full-bleed art under a CRT sheen with the name on it, then a footer of chips.
+struct CodexGridCard<Art: View, Footer: View>: View {
+    let name: String
+    let tint: Color
+    var isAdversity = false
+    let open: () -> Void
+    @ViewBuilder let art: Art
+    @ViewBuilder let footer: Footer
+
+    var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 0) {
+                ZStack(alignment: .bottomLeading) {
+                    EllipticalGradient(colors: [tint.opacity(0.5), tint.opacity(0.14), CodexStyle.artFloor],
+                                       center: UnitPoint(x: 0.26, y: 0.7), startRadiusFraction: 0, endRadiusFraction: 0.8)
+                    art
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
+                    LinearGradient(colors: [CodexStyle.scrim.opacity(0), CodexStyle.scrim], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 76)
+                    Color.clear.publicSurface(CodexStyle.artSheen)
+                    Text(name)
+                        .publicText(CodexStyle.gridName)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .publicGlow(CodexStyle.nameShade, radius: 1.5, y: 1)
+                        .padding(EdgeInsets(top: 0, leading: 12, bottom: 9, trailing: 10))
+                }
+                .frame(height: CodexStyle.artHeight)
+                .overlay(alignment: .topTrailing) {
+                    if isAdversity { CodexAdversityBadge().padding(8) }
+                }
+                .clipped()
+
+                footer
+                    .padding(EdgeInsets(top: 10, leading: 10, bottom: 11, trailing: 10))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .clipShape(.rect(cornerRadius: PublicRadius.tile, style: .continuous))
+            .publicSurface(CodexStyle.gridCard)
+            .contentShape(.rect(cornerRadius: PublicRadius.tile, style: .continuous))
+        }
+        .buttonStyle(EndgamePressStyle())
+    }
+}
+
+/// A boss's weakness (green), resistance (red), or `All RES 0%` (neutral) on a Codex card.
+struct CodexResChip: View {
+    let chip: CodexBoard.ResChip?
+
+    var body: some View {
+        let showsGlyph = chip.map { $0.attribute != .wind } ?? false
+        HStack(spacing: 4) {
+            if let chip, showsGlyph {
+                EndgameAttributeGlyph(attribute: chip.attribute, size: 14)
+            }
+            Text(label)
+                .publicText(CodexStyle.resChip, color: ink)
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .padding(EdgeInsets(top: 3, leading: showsGlyph ? 4 : 7, bottom: 3, trailing: 7))
+        .background(ground, in: .rect(cornerRadius: CodexStyle.chipRadius))
+        .overlay {
+            if let edge {
+                RoundedRectangle(cornerRadius: CodexStyle.chipRadius).strokeBorder(edge, lineWidth: 1)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var label: String {
+        guard let chip else { return "All RES 0%" }
+        let value = CodexFormat.percent(Double(chip.percent))
+        return chip.attribute == .wind ? "Wind \(value)" : value
+    }
+
+    private var ink: Color {
+        guard let chip else { return PublicColor.detail }
+        return chip.percent < 0 ? CodexStyle.weakInk : CodexStyle.resistInk
+    }
+
+    private var ground: Color {
+        guard let chip else { return CodexStyle.neutralGround }
+        return chip.percent < 0 ? CodexStyle.weakGround : CodexStyle.resistGround
+    }
+
+    private var edge: Color? {
+        chip.map { $0.percent < 0 ? CodexStyle.weakEdge : CodexStyle.resistEdge }
+    }
+
+    private var accessibilityText: String {
+        guard let chip else { return "All resistances 0%" }
+        let role = chip.percent < 0 ? "Weak to" : "Resists"
+        return "\(role) \(chip.attribute.rawValue), \(CodexFormat.percent(Double(chip.percent)))"
     }
 }
 

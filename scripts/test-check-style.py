@@ -411,6 +411,21 @@ struct AccountSignInSheet {
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(f"{path}:1: hidden-scroll-indicators", result.stderr)
 
+    def test_public_head_wordmark_slot_requires_brush_wordmark(self):
+        path = PUBLIC_UI + "Codex/CodexScreen.swift"
+        head = """PublicHead(detent: detent, title: "x") {
+    %s
+} medium: {
+    Text("body")
+}"""
+        result = self.run_check({path: head % 'Text("CODEX").publicText(.wordmark)'})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{path}:1: public-head-brush-wordmark", result.stderr)
+        result = self.run_check({path: head % "BrushWordmark(wordmark)"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_check({PUBLIC_UI + "Lab/PublicHeadLab.swift": head % 'Text("CODEX")'})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_scroll_views_with_hidden_indicators_pass(self):
         result = self.run_check({DESIGN_KIT + "Sample.swift": '''
 let help = #"ScrollView { EmptyView() }.scrollIndicators(.visible)"#

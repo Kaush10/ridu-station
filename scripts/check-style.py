@@ -110,6 +110,8 @@ scroll_view = re.compile(r"\bScrollView\b\s*")
 scroll_indicators = re.compile(r"\.\s*scrollIndicators\b")
 hidden_indicators = re.compile(r"\s*\.\s*scrollIndicators\s*\(\s*\.\s*hidden\s*\)")
 whitespace = re.compile(r"\s*")
+public_head_call = re.compile(r"\bPublicHead\s*\(")
+brush_wordmark_call = re.compile(r"\bBrushWordmark\s*\(")
 canvas_filter = re.compile(r'\.\s*addFilter\s*\(\s*\.\s*(?:shadow|blur)\s*\(')
 filtered_receiver = re.compile(r'(?P<receiver>\b\w+)' + canvas_filter.pattern)
 canvas_block = re.compile(r'\bCanvas\s*(?=\(|\{)')
@@ -309,6 +311,24 @@ def scroll_indicator_problems(filename, source):
         if not hidden_indicators.match(source, match.start()):
             line = source.count("\n", 0, match.start()) + 1
             yield f"{filename}:{line}: hidden-scroll-indicators: hide indicators on both axes"
+
+
+def public_head_wordmark_problems(filename, source):
+    """Each `PublicHead(...) { wordmark } medium: { ... }` must draw its wordmark slot with `BrushWordmark(`."""
+    for match in public_head_call.finditer(source):
+        close = closing_delimiter(source, match.end() - 1, parentheses)
+        slot = ""
+        if close:
+            start = whitespace.match(source, close.end()).end()
+            if source[start:start + 1] == "{":
+                end = closing_delimiter(source, start, braces)
+                slot = source[start:end.end()] if end else ""
+        if not brush_wordmark_call.search(slot):
+            line = source.count("\n", 0, match.start()) + 1
+            yield (
+                f"{filename}:{line}: public-head-brush-wordmark: draw the PublicHead wordmark slot "
+                "with BrushWordmark(...), not Text or another view"
+            )
 
 
 def formatter_cache_ranges(source):
@@ -511,6 +531,8 @@ def check_repo(repo_root=root):
             if filename.startswith(ui_sources) and path.name.endswith("Instrument.swift"):
                 problems.extend(top_drawer_problems(filename, swift_code, lines, style_comments))
             problems.extend(scroll_indicator_problems(filename, swift_code))
+            if filename.startswith(public_ui) and "Lab" not in parts:
+                problems.extend(public_head_wordmark_problems(filename, swift_code))
             problems.extend(ui_regression_problems(filename, swift_code))
             for rule, match_lines in promotion_matches(filename, swift_code):
                 ceiling = promotion_ceilings.get(rule, {}).get(filename, 0)
