@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "StationCore",
-    platforms: [.iOS("27.0"), .macOS("15.0")],
+    platforms: [.iOS("27.0"), .macOS("15.0"), .watchOS("27.0")],
     products: [.library(name: "StationCore", targets: ["StationCore"])],
     targets: [
         .target(name: "StationCore", resources: [.copy("Bundled")]),
