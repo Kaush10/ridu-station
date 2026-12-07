@@ -14,6 +14,18 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v6
+      - name: Install Swift 6.4.3
+        run: |
+          release=swift-6.4.3-RELEASE
+          package="$RUNNER_TEMP/$release.pkg"
+          curl --fail --location --retry 3 --silent --show-error \
+            "https://download.swift.org/swift-6.4.3-release/xcode/$release/$release-osx.pkg" \
+            --output "$package"
+          sudo installer -pkg "$package" -target /
+          toolchain=$(plutil -extract CFBundleIdentifier raw -o - \
+            "/Library/Developer/Toolchains/$release.xctoolchain/Info.plist")
+          xcrun --toolchain "$toolchain" swift --version
+          echo "TOOLCHAINS=$toolchain" >> "$GITHUB_ENV"
       - name: Set SwiftPM's iOS minimum in the CI checkout
         run: |
           xcodebuild -version
