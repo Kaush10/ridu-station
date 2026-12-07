@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public enum StationPublicStoreError: Error, Hashable, Sendable {
     case newerSchema(found: Int, supported: Int)
@@ -202,16 +203,28 @@ public actor StationPublicStore {
         }
     }
 
+    private struct FolderID: Hashable {
+        let device: dev_t
+        let inode: ino_t
+    }
+
+    /// One lock per folder, shared by every handle in this process. Only the app opens the store. A file lock in the
+    /// App Group container would get the app killed if iOS suspended it while holding one (0xdead10cc).
+    private static let folderLocks = Mutex<[FolderID: NSLock]>([:])
+
     private static func withArchiveLock<T>(in folder: URL, _ work: () throws(StationPublicStoreError) -> T)
         throws(StationPublicStoreError) -> T {
-        // The directory remains stable when an atomic save replaces the archive inode.
-        let descriptor = Darwin.open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-        guard descriptor >= 0 else { throw .fileSystem(StoreFileError(posix: errno, at: folder)) }
-        defer { _ = Darwin.close(descriptor) }
-        while flock(descriptor, LOCK_EX) != 0 {
-            let code = errno
-            guard code == EINTR else { throw .fileSystem(StoreFileError(posix: code, at: folder)) }
+        var info = stat()
+        guard stat(folder.path, &info) == 0 else { throw .fileSystem(StoreFileError(posix: errno, at: folder)) }
+        let id = FolderID(device: info.st_dev, inode: info.st_ino)
+        let lock = folderLocks.withLock { locks in
+            if let lock = locks[id] { return lock }
+            let lock = NSLock()
+            locks[id] = lock
+            return lock
         }
+        lock.lock()
+        defer { lock.unlock() }
         return try work()
     }
 

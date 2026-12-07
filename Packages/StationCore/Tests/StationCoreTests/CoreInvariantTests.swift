@@ -81,6 +81,28 @@ struct CoreInvariantTests {
         #expect(await afterConcurrentWrites.archive.pulls.history(of: uid).records.map(\.id.rawValue) == [1, 2, 3, 4])
     }
 
+    @Test func racingHandlesAndAliasesKeepEveryPull() async throws {
+        let folder = TemporaryFolder()
+        let alias = TemporaryFolder()
+        let first = try StationPublicStore(folder: folder.url)
+        try FileManager.default.createSymbolicLink(at: alias.url, withDestinationURL: folder.url)
+        let stores = [first, try StationPublicStore(folder: folder.url),
+                      try StationPublicStore(folder: alias.url), try StationPublicStore(folder: alias.url)]
+        let uid = StoreFixtures.uid
+        try await withThrowingTaskGroup { group in
+            for (index, store) in stores.enumerated() {
+                group.addTask {
+                    for step in 0..<25 {
+                        try await store.update { _ = $0.pulls.merge([StoreFixtures.pull(UInt64(index * 25 + step + 1))], for: uid) }
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+        let reopened = try StationPublicStore(folder: folder.url)
+        #expect(await reopened.archive.pulls.history(of: uid).records.map(\.id.rawValue) == Array(1...100))
+    }
+
     @Test func migrationWithTargetAliasPreservesHistory() async throws {
         let folder = TemporaryFolder()
         let store = try StationPublicStore(folder: folder.url)
