@@ -16,6 +16,11 @@ struct PublicBoundaryTests {
 
     private static let allowedImports: Set<String> = ["CryptoKit", "Foundation", "OSLog", "PackageDescription", "Security",
                                                       "StationCore", "Synchronization", "Testing"]
+    private static let ticketImageImports: Set<String> = ["CoreGraphics", "ImageIO", "UniformTypeIdentifiers"]
+    private static let ticketImageFiles: Set<String> = [
+        "Sources/StationCore/Companion/InterKnotTicketCutoutProcessor.swift",
+        "Tests/StationCoreTests/Companion/InterKnotTicketTests.swift",
+    ]
 
     @Test func packageContainsOnlyPortableSourceAndData() throws {
         let entries = try #require(FileManager.default.enumerator(at: Self.packageRoot,
@@ -66,9 +71,10 @@ struct PublicBoundaryTests {
         }
         if path == "Package.swift", source.contains(/\.package\s*\(/) { return "package dependency" }
         if ext == "swift" {
-            for match in source.matches(of: /(?m)^\h*(?:@\w+\h+)*(?:(?:public|package|internal|private|fileprivate)\h+)?import\h+(?:(?:struct|class|enum|func|protocol|typealias|var|let)\h+)?(\w+)/)
-            where !allowedImports.contains(String(match.1)) {
-                return "unexpected import of \(match.1)"
+            let imports = source.matches(of: /(?m)^\h*(?:@\w+\h+)*(?:(?:public|package|internal|private|fileprivate)\h+)?import\h+(?:(?:struct|class|enum|func|protocol|typealias|var|let)\h+)?(\w+)/)
+            let allowed = ticketImageFiles.contains(path) ? allowedImports.union(ticketImageImports) : allowedImports
+            for imported in imports where !allowed.contains(String(imported.1)) {
+                return "unexpected import of \(imported.1)"
             }
         }
         if path.hasPrefix("Sources/StationCore/Bundled/"), ext != "json" {
@@ -100,6 +106,15 @@ struct PublicBoundaryTests {
     @Test(arguments: ["face.OTF", "face.ttf", "face.ttc", "face.woff", "face.woff2", "art.png", "art.webp", "blob", "blob.txt"])
     func rejectsAssetsThroughoutThePackage(file: String) throws {
         #expect(try Self.violation(in: Data([0, 1]), at: "Tests/Fixtures/\(file)") == "expected a UTF-8 source or data file")
+    }
+
+    @Test func permitsImageIOOnlyAtTheTicketCutoutBoundary() throws {
+        let source = Data("import ImageIO".utf8)
+        #expect(try Self.violation(in: source, at: "Sources/StationCore/Companion/InterKnotTicketCutoutProcessor.swift") == nil)
+        #expect(try Self.violation(in: source, at: "Sources/Probe.swift") == "unexpected import of ImageIO")
+        #expect(try Self.violation(in: Data("import SwiftUI".utf8),
+                                   at: "Sources/StationCore/Companion/InterKnotTicketCutoutProcessor.swift")
+                == "unexpected import of SwiftUI")
     }
 
     private static func bytes(_ hex: String) -> [UInt8] {
