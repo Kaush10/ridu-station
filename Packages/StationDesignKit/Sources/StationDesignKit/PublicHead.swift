@@ -726,7 +726,7 @@ struct PublicHeadDrum<Title: View>: View {
                     .modifier(PublicHeadDrumFace(turn: turn, face: .readout, still: reduceMotion))
                 titleFace
                     .padding(.top, 2)
-                    .frame(height: 36)
+                    .frame(height: 38)
                     .modifier(PublicHeadDrumFace(turn: turn, face: .title, still: reduceMotion))
             }
             .frame(width: width, height: PublicHeadGeometry.strip)

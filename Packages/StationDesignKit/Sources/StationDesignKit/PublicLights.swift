@@ -314,10 +314,14 @@ nonisolated public enum PublicHeadReadout: Equatable, Sendable {
     case events(PublicHeadEventsStatus)
     case endgame(PublicHeadEndgameStatus)
     case agents(PublicHeadAgentsStatus)
+    case today(PublicHeadTodayStatus)
 
     var lip: LipTone? {
-        if case .battery(let status) = self { return status.lip }
-        return nil
+        switch self {
+        case .battery(let status): status.lip
+        case .today(let status): status.lip
+        case .events, .endgame, .agents: nil
+        }
     }
 
     var accessibilityValue: String {
@@ -326,6 +330,7 @@ nonisolated public enum PublicHeadReadout: Equatable, Sendable {
         case .events(let status): status.accessibilitySummary
         case .endgame(let status): status.accessibilitySummary
         case .agents(let status): status.accessibilitySummary
+        case .today(let status): status.accessibilityValue
         }
     }
 }
@@ -346,6 +351,9 @@ struct PublicLCD: View {
                 endgame(status)
             case .agents(let status):
                 agents(status)
+            case .today(let status):
+                PublicHeadTodayReadout(status: status)
+                    .padding(.horizontal, -10)
             case nil:
                 HStack(spacing: 12) {
                     Text(text)

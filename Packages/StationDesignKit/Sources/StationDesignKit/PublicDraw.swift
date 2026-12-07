@@ -35,6 +35,9 @@ nonisolated public enum PublicPaint: Hashable, Sendable {
     case linear(angle: CGFloat, stops: [Gradient.Stop])
     /// `repeating-linear-gradient(<angle>deg, …)` with one band from `from` to `to` in each `period`.
     case stripes(angle: CGFloat, color: Color, from: CGFloat, to: CGFloat, period: CGFloat)
+    /// `chrome.glint`, parked: ice, white, shade and white bands across a 115° line, the white band centred at .26 of
+    /// it. Band widths scale with u = min(height, 44).
+    case glint
 
     /// A top-to-bottom gradient from RGBA stops.
     public static func vertical(_ stops: [(UInt32, CGFloat)]) -> PublicPaint {
@@ -143,8 +146,32 @@ nonisolated public enum PublicDraw {
             var layer = context
             layer.clip(to: path)
             layer.fill(bands, with: .color(color))
+        case .glint:
+            let line = gradientLine(angle: glintAngle, in: rect)
+            let length = hypot(line.end.x - line.start.x, line.end.y - line.start.y)
+            let stops = glintStops(center: glintPark * length, unit: min(rect.height, 44), length: length)
+            guard !stops.isEmpty else { return }
+            context.fill(path, with: .linearGradient(Gradient(stops: stops), startPoint: line.start, endPoint: line.end))
         }
     }
+
+    /// The glint's hard stops along a gradient line of `length` points, its white band centred at `center` points and
+    /// its bands `unit` wide per 1.
+    static func glintStops(center: CGFloat, unit: CGFloat, length: CGFloat) -> [Gradient.Stop] {
+        guard length > 0 else { return [] }
+        let white = center - 0.085 * unit
+        let edges = [white - 0.07 * unit, white, center + 0.085 * unit, center + 0.145 * unit, center + 0.19 * unit]
+            .map { min(max($0 / length, 0), 1) }
+        let bands = [PublicColor.chromeGlint, PublicColor.white, PublicColor.chromePolishedShade, PublicColor.white]
+        var stops = [Gradient.Stop(color: .clear, location: 0), Gradient.Stop(color: .clear, location: edges[0])]
+        for (index, color) in bands.enumerated() {
+            stops += [Gradient.Stop(color: color, location: edges[index]), Gradient.Stop(color: color, location: edges[index + 1])]
+        }
+        return stops + [Gradient.Stop(color: .clear, location: edges[4]), Gradient.Stop(color: .clear, location: 1)]
+    }
+
+    static let glintAngle: CGFloat = 115
+    static let glintPark: CGFloat = 0.26
 
     static func gradientLine(angle: CGFloat, in rect: CGRect) -> (start: CGPoint, end: CGPoint) {
         let radians = angle * .pi / 180
