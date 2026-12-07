@@ -38,6 +38,10 @@ struct BrushWordmarkTests {
         }
     }
 
+    @Test func theHeadDrawsEveryWordmarkAt35Point2() {
+        #expect(BrushWordmark.height == 35.2)
+    }
+
     @Test func allWordmarksBakeWithUnclippedCanvasPadding() throws {
         for name in BrushWordmark.Name.allCases {
             let source = try #require(BrushWordmark.images[name])

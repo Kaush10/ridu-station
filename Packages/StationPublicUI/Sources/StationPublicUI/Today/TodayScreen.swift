@@ -6,6 +6,7 @@ struct TodayScreen: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @State private var redeemQueue = EventsRedeemQueue()
+    @State private var deckMode: PublicHeadTodayStatus.Mode = .battery
 
     var body: some View {
         let board = TodayBoard(station.inputs)
@@ -15,12 +16,13 @@ struct TodayScreen: View {
             BrushWordmark(wordmark)
         } medium: {
             TodayInstrument(board: board, history: false, openDay: openDay, pick: pick)
+                .publicHeadReadout(TodayFormat().headReadout(board, mode: deckMode, in: station.inputs))
         } expanded: {
             if board.activity != nil {
                 TodayInstrument(board: board, history: true, openDay: openDay, pick: pick)
             }
         } content: {
-            TodayBody(board: board)
+            TodayBody(board: board, deckMode: $deckMode)
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) { TodayActions(board: board) }
