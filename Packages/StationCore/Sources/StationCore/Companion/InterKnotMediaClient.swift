@@ -36,15 +36,18 @@ public struct InterKnotMediaClient: Sendable {
     public func cutout(at date: Date? = nil, clock: GameClock) async -> Data? {
         let ticket = InterKnotTicketCatalog.ticket(at: date ?? now(), clock: clock)
         return await cutouts.data(for: ticket) {
-            if let base = preprocessedCutoutBaseURL, let data = await download(base.appending(path: ticket.stem + ".png")),
-               InterKnotTicketCutoutProcessor.matchesCutout(data, for: ticket) {
-                return data
+            if let base = preprocessedCutoutBaseURL, let data = await download(base.appending(path: ticket.stem + ".png")) {
+                if InterKnotTicketCutoutProcessor.matchesCutout(data, for: ticket) { return data }
+                StationLog.record(.media(.ticketCutoutInvalid))
             }
             if let processed = await downloadOriginal(ticket.sourceImage, for: ticket) {
                 return processed
             }
             let file = "Inter-Knot_Membership_" + ticket.sourceFile
-            guard let fallback = try? await wiki.imageURL(file) else { return nil }
+            guard let fallback = try? await wiki.imageURL(file) else {
+                if !Task.isCancelled { StationLog.record(.media(.ticketLookupFailed)) }
+                return nil
+            }
             return await downloadOriginal(fallback, for: ticket)
         }
     }
@@ -74,7 +77,11 @@ public struct InterKnotMediaClient: Sendable {
     private func downloadOriginal(_ url: URL, for ticket: InterKnotTicketCatalog.Ticket) async -> Data? {
         let original = url.appending(queryItems: [.init(name: "format", value: "original")])
         guard let data = await download(original) else { return nil }
-        return InterKnotTicketCutoutProcessor.process(data, for: ticket)
+        guard let cutout = InterKnotTicketCutoutProcessor.process(data, for: ticket) else {
+            StationLog.record(.media(.ticketCutoutFailed))
+            return nil
+        }
+        return cutout
     }
 
     private func download(_ url: URL) async -> Data? {
@@ -82,7 +89,14 @@ public struct InterKnotMediaClient: Sendable {
         request.httpShouldHandleCookies = false
         request.setValue("image/png", forHTTPHeaderField: "Accept")
         request.setValue("StationCore/1.0 (Zenless Zone Zero public data client)", forHTTPHeaderField: "User-Agent")
-        return try? await CatalogHTTP.get(request, session: wiki.session)
+        do {
+            return try await CatalogHTTP.get(request, session: wiki.session)
+        } catch {
+            if !Task.isCancelled, error != .transport(.cancelled) {
+                StationLog.record(.media(.ticketDownloadFailed))
+            }
+            return nil
+        }
     }
 }
 

@@ -12,8 +12,16 @@ public struct PublicKeychainVault: Sendable {
     }
 
     public func load(_ account: HoYoLABAccountID) throws(HoYoLABVaultError) -> HoYoLABCookieJar? {
-        guard let stored = try storage.read(account: account.rawValue) else { return nil }
+        let data: Data?
+        do {
+            data = try storage.read(account: account.rawValue)
+        } catch {
+            StationLog.record(.auth(.vaultReadFailed))
+            throw error
+        }
+        guard let stored = data else { return nil }
         guard let jar = HoYoLABCookieJar(storedForm: stored), jar.accountID == account else {
+            StationLog.record(.auth(.vaultEntryUnreadable))
             throw .unreadable(account)
         }
         return jar

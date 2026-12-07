@@ -4,7 +4,19 @@ enum HoYoLABEndpoint {
     static let checkInActID = "e202406031448091"
     static let gameBiz = "nap_global"
 
-    enum Read {
+    enum Operation: Sendable {
+        case read(Read)
+        case action(Action)
+
+        var label: String {
+            switch self {
+            case .read(let endpoint): endpoint.rawValue
+            case .action(let endpoint): endpoint.rawValue
+            }
+        }
+    }
+
+    enum Read: String, Sendable {
         case gameRoles, note, index, agents, bangboos, agentDetail, shiyu, assault
 
         var url: URL {
@@ -36,7 +48,7 @@ enum HoYoLABEndpoint {
         private static let record = URL(string: "https://sg-act-public-api.hoyolab.com/event/game_record_zzz/api/zzz")!
     }
 
-    enum Action {
+    enum Action: String, Sendable {
         case checkInStatus, checkInRewards, checkInHistory, checkInSign, redeemCode, ledgerMonth, ledgerDetail
 
         var url: URL {

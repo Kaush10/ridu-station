@@ -8,7 +8,7 @@ struct SystemBackgroundRefreshScheduler: BackgroundRefreshScheduling {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
             guard let refresh = task as? BGAppRefreshTask else {
                 task.setTaskCompleted(success: false)
-                StationDiagnostics.background.error("Received an unexpected background task")
+                StationLog.record(.refresh(.unexpectedTask))
                 return
             }
             let delivery = SystemBackgroundRefreshTask(task: refresh)
