@@ -42,7 +42,7 @@ struct CodexGridCard<Art: View, Footer: View>: View {
                     Color.clear.publicSurface(CodexStyle.artSheen)
                     Text(name)
                         .publicText(CodexStyle.gridName)
-                        .lineLimit(2)
+                        .publicLineLimit(2)
                         .multilineTextAlignment(.leading)
                         .publicGlow(CodexStyle.nameShade, radius: 1.5, y: 1)
                         .padding(EdgeInsets(top: 0, leading: 12, bottom: 9, trailing: 10))

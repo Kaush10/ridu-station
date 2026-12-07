@@ -80,6 +80,7 @@ private struct EndgameShiyuCard: View {
     let now: Date
     let format: EndgameFormat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -92,9 +93,10 @@ private struct EndgameShiyuCard: View {
                         .publicLineLimit()
                         .minimumScaleFactor(0.85)
                         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    if typeSize.publicStacks { trailing }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                trailing
+                if !typeSize.publicStacks { trailing }
             }
             if case .notAttempted = live.cycle.outcome, let toBeat = live.toBeat, let score = toBeat.score {
                 EndgameToBeat(mark: toBeat.mark, score: score, best: live.best) {
@@ -127,7 +129,7 @@ private struct EndgameShiyuCard: View {
     @ViewBuilder private var trailing: some View {
         switch live.cycle.outcome {
         case .cleared(_, _, let score):
-            VStack(alignment: .trailing, spacing: 0) {
+            VStack(alignment: typeSize.publicStacks ? .leading : .trailing, spacing: 0) {
                 if let score { PublicFigure(EndgameFormat.number(score), style: EndgameStyle.figure) }
                 if let best = live.best?.score {
                     Text(live.best?.ref == EndgameCycleRef(.shiyu, live.cycle.id) ? "season best" : "best \(EndgameFormat.number(best))")
@@ -135,7 +137,7 @@ private struct EndgameShiyuCard: View {
                 }
             }
         case .reached(let frontier):
-            VStack(alignment: .trailing, spacing: 0) {
+            VStack(alignment: typeSize.publicStacks ? .leading : .trailing, spacing: 0) {
                 PublicFigure("\(frontier)/\(ShiyuCycle.frontierCount)", style: EndgameStyle.figure)
                 Text("frontiers").publicText(EndgameStyle.muted)
             }

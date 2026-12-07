@@ -198,6 +198,8 @@ private struct EndgameBayCountdown: View {
                              unitStyle: EndgameStyle.muted.colored(urgent ? PublicColor.amber : PublicColor.muted),
                              color: urgent ? PublicColor.amber : nil)
         }
+        // The bay's title wraps before "resets in" does, which would read as "resets 6d 18h in".
+        .fixedSize()
     }
 }
 
