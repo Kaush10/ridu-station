@@ -37,6 +37,36 @@ public struct TodayBoard: Hashable, Sendable {
         public let isDone: Bool
     }
 
+    /// The drawer's dailies row: Engagement progress with four checkpoints, then Scratch over Video Store.
+    public struct Engagement: Hashable, Sendable {
+        public enum Chore: Hashable, Sendable {
+            case todo, done, collect
+        }
+
+        public static let checkpointCount = 4
+
+        public let current: Int
+        public let max: Int
+        /// The value already shown this game day. The day's first rise plays from here to `current`.
+        public let lastSeen: Int
+        public let scratch: Chore
+        /// Nil drops the Video Store row.
+        public let video: Chore?
+
+        public init(current: Int, max: Int, lastSeen: Int, scratch: Chore, video: Chore?) {
+            self.max = Swift.max(1, max)
+            self.current = min(Swift.max(0, current), self.max)
+            self.lastSeen = min(Swift.max(0, lastSeen), self.current)
+            self.scratch = scratch
+            self.video = video
+        }
+
+        /// Checkpoint k of 1…4 is lit once `value` reaches k × max / 4.
+        public func checkpointsLit(at value: Int) -> Int {
+            min(Self.checkpointCount, Swift.max(0, value) * Self.checkpointCount / max)
+        }
+    }
+
     public enum Cell: Hashable, Sendable {
         case lit, unlit, capped
     }
@@ -120,6 +150,7 @@ public struct TodayBoard: Hashable, Sendable {
     public let slabs: [Slab]
     public let battery: Battery?
     public let bulbs: [Bulb]
+    public let engagement: Engagement?
     public let needsYou: NeedsYouSection
     public let thisWeek: ThisWeek?
     public let activeNow: ActiveNow
@@ -132,6 +163,7 @@ public struct TodayBoard: Hashable, Sendable {
         let isFresh = if case .fresh = connection { true } else { false }
         battery = snapshot.map { Self.battery($0, now: now, isEstimate: !isFresh) }
         bulbs = snapshot.map { Self.bulbs($0, checkIn: inputs.checkIn) } ?? []
+        engagement = snapshot.map { Self.engagement($0, inputs: inputs) }
         thisWeek = snapshot.flatMap { Self.thisWeek(inputs, snapshot: $0, isFresh: isFresh) }
         activeNow = Self.activeNow(inputs)
         activity = inputs.uid.map { PublicActivity(inputs, uid: $0) }
@@ -214,6 +246,19 @@ public struct TodayBoard: Hashable, Sendable {
             Bulb(daily: .videoStore, isDone: snapshot.videoStore.map { $0 == .running } ?? true),
             Bulb(daily: .checkIn, isDone: checkIn?.signedToday == true),
         ]
+    }
+
+    static func engagement(_ snapshot: TodaySnapshot, inputs: PublicInputs) -> Engagement {
+        let video: Engagement.Chore? = snapshot.videoStore.map {
+            switch $0 {
+            case .closed: .todo
+            case .running: .done
+            case .revenueReady: .collect
+            }
+        }
+        return Engagement(current: snapshot.engagement.current, max: snapshot.engagement.max,
+                          lastSeen: inputs.archive.engagementLastPresented(for: snapshot.uid, at: inputs.now),
+                          scratch: snapshot.scratchCard == .scratched ? .done : .todo, video: video)
     }
 
     static func thisWeek(_ inputs: PublicInputs, snapshot: TodaySnapshot, isFresh: Bool) -> ThisWeek? {
