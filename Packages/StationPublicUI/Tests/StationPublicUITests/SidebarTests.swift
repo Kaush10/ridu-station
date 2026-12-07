@@ -35,13 +35,24 @@ struct SidebarTests {
 
         #expect(fraction(1, presented: false) == nil)
         #expect(fraction(0) == nil)
-        #expect(fraction(0.5) == 0.17)
-        #expect(fraction(1) == 0.34)
-        #expect(fraction(1.2) == 0.34)
+        #expect(fraction(0.5) == 0.08)
+        #expect(fraction(1) == 0.16)
+        #expect(fraction(1.2) == 0.16)
         #expect(fraction(1, foreground: false) == nil)
-        #expect(fraction(1) == 0.34)
-        #expect(fraction(0.25) == 0.085)
+        #expect(fraction(1) == 0.16)
+        #expect(fraction(0.25) == 0.04)
         #expect(fraction(0, presented: false) == nil)
+    }
+
+    /// PR #38 shipped no blur. PR #40 shipped a heavy material that buried the page.
+    @Test func sidebarBlurStaysInTheLightWindow() {
+        #expect(SidebarBlurPresentation.maxFraction > 0.05)
+        #expect(SidebarBlurPresentation.maxFraction <= 0.18)
+        #expect(SidebarBlurPresentation.scrimMaxOpacity >= 0.12)
+        #expect(SidebarBlurPresentation.scrimMaxOpacity <= 0.22)
+        #if os(iOS)
+        #expect([.systemUltraThinMaterialDark, .dark].contains(SidebarBlurPresentation.style))
+        #endif
     }
 
     @Test func accountHeaderUsesTheLinkedProfilesHoYoLABAvatar() async throws {
