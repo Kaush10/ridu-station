@@ -225,26 +225,21 @@ public final class PublicStation {
             if accountRevision == revision, checkInAction == .signing { checkInAction = .idle }
         }
         var outcome: CheckIn.SignOutcome?
+        func answered() -> CheckIn.SignOutcome? { accountRevision == revision ? outcome : nil }
         do throws(HoYoLABError) {
             outcome = try await client.signCheckIn()
-            guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else {
-                return accountRevision == revision ? outcome : nil
-            }
+            guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
             let checkIn = try await client.checkIn()
-            guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else {
-                return accountRevision == revision ? outcome : nil
-            }
+            guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
             inputs.checkIn = checkIn
         } catch {
-            guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else {
-                return accountRevision == revision ? outcome : nil
-            }
+            guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
             checkInAction = .failed(error)
             if error.isGlobalFailure {
                 setGate(inputs.gate.on(.readFailed(error, at: services.now())))
             }
         }
-        return outcome
+        return answered()
     }
 
     public func redeem(_ code: CodeRedemption.Code) async {

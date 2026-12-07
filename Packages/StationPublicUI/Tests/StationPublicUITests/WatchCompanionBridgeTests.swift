@@ -132,6 +132,43 @@ struct WatchCompanionBridgeTests {
         #expect(station.inputs.checkIn?.signedToday == true)
     }
 
+    @Test func aDaySignedElsewhereComesBackAsAlreadyClaimed() async throws {
+        let (station, watch) = try watchStation(.todayCheckIn) { request in
+            request.url?.path().hasSuffix("/zzz/os/sign") == true ? .data(Data(#"{"retcode":-5003}"#.utf8)) : nil
+        }
+        await station.start()
+
+        let result = try await watch.deliver(.claimDailyCheckIn)
+
+        guard case .alreadyClaimed(let snapshot) = result else {
+            Issue.record("Expected alreadyClaimed, got \(result)")
+            return
+        }
+        #expect(snapshot.dailies?.checkInSignedToday == true)
+    }
+
+    @Test func aSignInThatLandsStaysClaimedWhenTheReadAfterItFails() async throws {
+        let signed = Mutex(false)
+        let (station, watch) = try watchStation(.todayCheckIn) { request in
+            if request.url?.path().hasSuffix("/zzz/os/sign") == true {
+                signed.withLock { $0 = true }
+                return nil
+            }
+            let rereads = request.url?.path().hasSuffix("/zzz/os/info") == true && signed.withLock { $0 }
+            return rereads ? .failure(.notConnectedToInternet) : nil
+        }
+        await station.start()
+
+        let result = try await watch.deliver(.claimDailyCheckIn)
+
+        guard case .claimed(let snapshot) = result else {
+            Issue.record("Expected claimed, got \(result)")
+            return
+        }
+        #expect(snapshot.dailies?.checkInSignedToday == true)
+        #expect(snapshot.dailies?.canClaimCheckIn == false)
+    }
+
     @Test(arguments: [
         (-100, "Sign in again on iPhone"), (1034, "Verify on iPhone"), (-110, "HoYoLAB isn't reachable"),
     ])
