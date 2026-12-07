@@ -26,6 +26,8 @@ widget_sources = 'Packages/StationPublicWidgets/Sources/'
 public_ui = ui_sources + 'StationPublicUI/'
 public_widgets = widget_sources + 'StationPublicWidgets/'
 station_design = 'Packages/StationDesignKit/Sources/StationDesignKit/'
+# StationDesignKit doesn't build for watchOS, so the Watch defines its own tokens in one file.
+watch_tokens = 'Apps/RiduStationWatch/Shared/WatchTokens.swift'
 broadcast_deck = public_ui + 'Today/TodayBroadcastDeck.swift'
 chromatic_heading = re.compile(r'\b(?:ChromaticName|titleGlitchCyan|titleGlitchMagenta|EndgameChromaticStamp)\b')
 display_heading = re.compile(r'\b(?:StationDisplayHeading|Tektur\s*\.\s*font)\s*\(')
@@ -67,6 +69,7 @@ public_color_definitions = {
     public_widgets + 'Views/WidgetParts.swift': r'Color\(\.sRGB, red: Double\(hex',
     public_ui + 'Account/AccountSignInSheet.swift': r'Color\.white\.ignoresSafeArea\(edges: \.bottom\)$',
     public_ui + 'Account/PublicWebView.swift': r'Color\.white$',
+    watch_tokens: r'static let ',
 }
 public_type_definition = station_design + 'StationTypography.swift'
 public_motion_definition = station_design + 'PublicMotion.swift'
@@ -621,12 +624,12 @@ def check_repo(repo_root=root):
                 for pattern, rule in rules:
                     if rule.endswith("PublicColor") and re.match(public_color_definitions.get(filename, r'(?!)'), source.strip()):
                         continue
-                    if rule.startswith("system font") and filename == public_type_definition:
+                    if rule.startswith("system font") and filename in (public_type_definition, watch_tokens):
                         continue
                     if re.search(pattern, source):
                         problems.append(f"{filename}:{index + 1}: {rule}")
                 curve_definition = (
-                    filename == public_motion_definition and "static let " in source
+                    filename in (public_motion_definition, watch_tokens) and "static let " in source
                     or filename == station_design + "PublicHeadSettle.swift" and re.search(r'(self = |case )\.spring\(', source)
                 )
                 if curve.search(source) and not curve_definition:

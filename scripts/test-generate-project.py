@@ -187,6 +187,12 @@ class GenerateProjectTests(unittest.TestCase):
                 self.assertIn(f'PRODUCT_BUNDLE_IDENTIFIER = {bundle};', config)
                 self.assertIn('SDKROOT = watchos;', config)
 
+            shared = ident('Apps/RiduStationWatch/Shared')
+            self.assertIn('path = Apps/RiduStationWatch/Shared;', self.object_line(pbxproj, 'Apps/RiduStationWatch/Shared'))
+            for target in bundles:
+                self.assertIn(shared, self.object_line(pbxproj, target))
+            self.assertNotIn(shared, self.object_line(pbxproj, 'RiduStation'))
+
             icons = self.object_line(pbxproj, 'watch-assets-build')
             self.assertIn(f'fileRef = {ident("Apps/RiduStation/Assets.xcassets")};', icons)
             self.assertIn(ident('watch-assets-build'), self.object_line(pbxproj, 'RiduStationWatch-resources'))
