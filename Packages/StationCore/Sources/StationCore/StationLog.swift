@@ -16,7 +16,7 @@ public enum StationLog {
     public enum Store: String, Sendable {
         case fileReadFailed, fileWriteFailed, incompatibleArchive, archiveDecodeFailed, archiveSetAside
         case archiveOpenFailed, archiveSaveFailed, widgetSnapshotWriteFailed, watchSnapshotWriteFailed
-        case backupHistoryWriteFailed, backupCopyWriteFailed, diagnosticsWriteFailed
+        case backupHistoryWriteFailed, backupCopyWriteFailed, diagnosticsDecodeFailed, diagnosticsWriteFailed
     }
 
     public enum Auth: String, Sendable {
