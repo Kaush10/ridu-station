@@ -1,0 +1,30 @@
+name: StationPublicUI
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: StationPublicUI tests
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    defaults:
+      run:
+        working-directory: Packages/StationPublicUI
+    steps:
+      - uses: actions/checkout@v6
+      - name: Inspect Xcode and simulator runtimes
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available
+      - name: Test StationPublicUI on iOS
+        run: |
+          xcodebuild test -scheme StationPublicUI \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.2' \
+            -derivedDataPath /tmp/dd-gar28 \
+            -parallel-testing-enabled NO \
+            IPHONEOS_DEPLOYMENT_TARGET=26.2
