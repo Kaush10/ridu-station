@@ -179,6 +179,7 @@ private struct CodexBody: View {
     @Binding var query: CodexQuery
     let open: (CodexSheetRoute) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private let columns = [GridItem(.flexible(), spacing: CodexStyle.gridSpacing),
                            GridItem(.flexible(), spacing: CodexStyle.gridSpacing)]
@@ -206,7 +207,7 @@ private struct CodexBody: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .contentShape(Capsule())
+                        .publicHitOutset(vertical: (PublicMetric.tap - CodexStyle.tabHeight) / 2 + 3)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])
@@ -241,21 +242,35 @@ private struct CodexBody: View {
     @ViewBuilder private var filterStrip: some View {
         let filters = CodexFilters(category)
         if !filters.isEmpty {
-            HStack(spacing: 6) {
-                allKey
-                if filters.specialty { specialtyMenu }
-                if filters.rank { rarityMenu }
-                Spacer(minLength: 0)
-                if filters.elements {
-                    if filters.specialty {
-                        CodexStyle.divider.frame(width: 1, height: 18)
+            if typeSize.publicStacks, filters.specialty, filters.elements {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 6) {
+                        allKey
+                        specialtyMenu
                     }
-                    ForEach(CodexStyle.filterElements, id: \.self) { attribute in
-                        elementKey(attribute)
+                    HStack(spacing: 6) { elementKeys }
+                }
+            } else {
+                HStack(spacing: 6) {
+                    allKey
+                    if filters.specialty { specialtyMenu }
+                    if filters.rank { rarityMenu }
+                    Spacer(minLength: 0)
+                    if filters.elements {
+                        if filters.specialty {
+                            CodexStyle.divider.frame(width: 1, height: 18)
+                        }
+                        elementKeys
                     }
                 }
+                .frame(height: CodexStyle.filterHeight)
             }
-            .frame(height: CodexStyle.filterHeight)
+        }
+    }
+
+    private var elementKeys: some View {
+        ForEach(CodexStyle.filterElements, id: \.self) { attribute in
+            elementKey(attribute)
         }
     }
 
@@ -271,7 +286,7 @@ private struct CodexBody: View {
                 .padding(.horizontal, 14)
                 .frame(height: CodexStyle.filterHeight)
                 .publicSurface(lit ? .litKey() : .metalKey())
-                .contentShape(Capsule())
+                .publicHitOutset(vertical: (PublicMetric.tap - CodexStyle.filterHeight) / 2)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(lit ? "All" : "Clear filters")
@@ -286,7 +301,8 @@ private struct CodexBody: View {
             EndgameAttributeGlyph(attribute: attribute, size: 18)
                 .frame(width: CodexStyle.filterHeight, height: CodexStyle.filterHeight)
                 .publicSurface(CodexStyle.elementKey(lit: lit ? attribute : nil))
-                .contentShape(Circle())
+                // 40 pt wide: the keys sit 6 pt apart, so a wider area would only overlap the next one.
+                .publicHitOutset(horizontal: 3, vertical: (PublicMetric.tap - CodexStyle.filterHeight) / 2)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(attribute.rawValue)
@@ -435,7 +451,7 @@ private struct CodexSearchPill: View {
                     Image(systemName: "xmark.circle.fill")
                         .publicText(CodexStyle.searchGlyph)
                         .frame(width: 28, height: 28)
-                        .contentShape(.rect)
+                        .publicHitOutset(horizontal: 8, vertical: 8)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
@@ -515,7 +531,7 @@ private struct CodexDriveDiscCard: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(disc.name).publicText(CodexStyle.gridName).lineLimit(1)
+                        Text(disc.name).publicText(CodexStyle.gridName).publicLineLimit()
                         Spacer(minLength: 4)
                         if disc.equippedCount > 0 {
                             CodexBadgeChip(label: "Equipped · \(disc.equippedCount)", color: PublicColor.up)
@@ -523,11 +539,11 @@ private struct CodexDriveDiscCard: View {
                     }
                     Text(disc.twoPieceText)
                         .publicText(CodexStyle.detail)
-                        .lineLimit(2)
+                        .publicLineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("\(disc.domainName) · Area Patrol · 60")
                         .publicText(CodexStyle.muted)
-                        .lineLimit(1)
+                        .publicLineLimit()
                 }
             }
             .padding(14)

@@ -65,7 +65,7 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
 
     @MainActor func testTopDrawerOpenAndClose() {
         let app = launchToday()
-        let drawer = app.otherElements["publicHead.drum"]
+        let drawer = app.descendants(matching: .any)["publicHead.drum"]
         XCTAssertTrue(drawer.waitForExistence(timeout: 5), app.debugDescription)
 
         measure(metrics: [XCTHitchMetric(application: app)]) {

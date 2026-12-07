@@ -91,6 +91,27 @@ public extension View {
     func publicText(_ style: PublicTextStyle, color: Color? = nil) -> some View {
         modifier(PublicText(style: style, color: color))
     }
+
+    /// Holds the line count at the default text size and below, and wraps the text in full above it.
+    func publicLineLimit(_ lines: Int = 1) -> some View {
+        modifier(PublicLineLimit(lines: lines))
+    }
+}
+
+public extension DynamicTypeSize {
+    /// Where side-by-side layouts stop fitting a phone and stack instead.
+    var publicStacks: Bool { self >= .xxLarge }
+}
+
+private struct PublicLineLimit: ViewModifier {
+    let lines: Int
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View {
+        content
+            .lineLimit(typeSize > .large ? nil : lines)
+            .fixedSize(horizontal: false, vertical: typeSize > .large)
+    }
 }
 
 /// A figure and its unit on one baseline: "182 of 240", "7d", "68%". The digits change with a numeric transition. A figure

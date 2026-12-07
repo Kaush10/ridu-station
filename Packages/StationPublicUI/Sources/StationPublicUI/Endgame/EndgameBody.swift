@@ -80,6 +80,7 @@ private struct EndgameShiyuCard: View {
     let now: Date
     let format: EndgameFormat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -89,12 +90,13 @@ private struct EndgameShiyuCard: View {
                     Text("Critical Node").publicText(EndgameStyle.rowTitle)
                     Text("\(state) · resets in \(EndgameFormat.spanText(live.cycle.closes.timeIntervalSince(now)))")
                         .publicText(EndgameStyle.detail)
-                        .lineLimit(1)
+                        .publicLineLimit()
                         .minimumScaleFactor(0.85)
                         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    if typeSize.publicStacks { trailing }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                trailing
+                if !typeSize.publicStacks { trailing }
             }
             if case .notAttempted = live.cycle.outcome, let toBeat = live.toBeat, let score = toBeat.score {
                 EndgameToBeat(mark: toBeat.mark, score: score, best: live.best) {
@@ -127,7 +129,7 @@ private struct EndgameShiyuCard: View {
     @ViewBuilder private var trailing: some View {
         switch live.cycle.outcome {
         case .cleared(_, _, let score):
-            VStack(alignment: .trailing, spacing: 0) {
+            VStack(alignment: typeSize.publicStacks ? .leading : .trailing, spacing: 0) {
                 if let score { PublicFigure(EndgameFormat.number(score), style: EndgameStyle.figure) }
                 if let best = live.best?.score {
                     Text(live.best?.ref == EndgameCycleRef(.shiyu, live.cycle.id) ? "season best" : "best \(EndgameFormat.number(best))")
@@ -135,7 +137,7 @@ private struct EndgameShiyuCard: View {
                 }
             }
         case .reached(let frontier):
-            VStack(alignment: .trailing, spacing: 0) {
+            VStack(alignment: typeSize.publicStacks ? .leading : .trailing, spacing: 0) {
                 PublicFigure("\(frontier)/\(ShiyuCycle.frontierCount)", style: EndgameStyle.figure)
                 Text("frontiers").publicText(EndgameStyle.muted)
             }
@@ -185,10 +187,14 @@ private struct EndgameFrontierWell: View {
 
 private struct EndgameSideRow: View {
     let side: EndgameBoard.ShiyuSide
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 12) {
-            Text("Side \(side.number)").publicText(EndgameStyle.sideLabel).frame(width: 46, alignment: .leading)
+        let layout = typeSize.publicStacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                                           : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            Text("Side \(side.number)").publicText(EndgameStyle.sideLabel).publicLineLimit()
+                .frame(minWidth: 46, alignment: .leading)
             EndgameLineupFaces(lineup: side.lineup)
             VStack(alignment: .trailing, spacing: 0) {
                 if let score = side.score {
@@ -365,7 +371,7 @@ private struct EndgameAssaultSection: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("\(format.range(opens, closes)) · \(format.weekday(closes)) \(format.reset(closes))")
                         .publicText(EndgameStyle.sectionMeta)
-                        .lineLimit(1)
+                        .publicLineLimit()
                         .minimumScaleFactor(0.85)
                     Spacer(minLength: 4)
                     if hasSelectableBuffs {
@@ -375,6 +381,7 @@ private struct EndgameAssaultSection: View {
                             Text("Cycle buffs ›")
                                 .publicText(EndgameStyle.sectionMeta, color: PublicColor.figureDim)
                                 .fixedSize()
+                                .publicHitOutset(horizontal: 8, vertical: 14)
                         }
                         .buttonStyle(.plain)
                     }
@@ -482,7 +489,7 @@ private struct EndgameAssaultHeroSlab: View {
                             let deltaColor = shownChange < 0 ? PublicColor.down : PublicColor.up
                             Text("\(Text(EndgameFormat.signed(shownChange)).foregroundStyle(deltaColor).fontWeight(.bold))  vs last cycle")
                                 .publicText(EndgameStyle.sectionMeta.colored(PublicColor.muted))
-                                .lineLimit(1)
+                                .publicLineLimit()
                                 .minimumScaleFactor(0.85)
                         } else if live.bossesTried == 0 {
                             Text("Not attempted").publicText(EndgameStyle.detail)
@@ -515,7 +522,7 @@ private struct EndgameAssaultHeroSlab: View {
                         Spacer(minLength: 8)
                         Text(holdsSummary(bosses: primaryBosses, plan: plan))
                             .publicText(EndgameStyle.sectionMeta)
-                            .lineLimit(1)
+                            .publicLineLimit()
                             .minimumScaleFactor(0.85)
                     }
                 }
@@ -731,6 +738,7 @@ struct EndgameBossCardView: View {
                     if isLinked, let fits = boss.fits, fits > 0 {
                         Button(action: openFits) {
                             Text("\(fits) \(fits == 1 ? "team fits" : "teams fit") \u{203A}").publicText(EndgameStyle.detail)
+                                .publicHitOutset(vertical: 14)
                         }
                         .buttonStyle(.plain)
                     }
@@ -802,6 +810,8 @@ private struct EndgameBossTags: View {
                     }
                     .padding(EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 7))
                     .background(EndgameStyle.stageChipGround, in: .rect(cornerRadius: 6))
+                    // Every tag opens the same sheet, so areas that overlap the next line of tags do no harm.
+                    .publicHitOutset(vertical: 13)
                 }
                 .buttonStyle(.plain)
             }
@@ -819,12 +829,14 @@ private struct EndgameBossTags: View {
 
 struct EndgameTeamRow: View {
     let lineup: EndgameLineup
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 12) {
             EndgameLineupFaces(lineup: lineup)
             VStack(alignment: .trailing, spacing: 1) {
-                Text(lineup.names).publicText(EndgameStyle.teamNames).lineLimit(1).minimumScaleFactor(0.8)
+                Text(lineup.names).publicText(EndgameStyle.teamNames).publicLineLimit().minimumScaleFactor(0.8)
+                    .multilineTextAlignment(typeSize > .large ? .trailing : .leading)
                 if let bangboo = lineup.bangboo {
                     Text("with \(bangboo.name)").publicText(EndgameStyle.muted)
                 }
@@ -941,12 +953,13 @@ private struct EndgameFooterMenuSlab: View {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Trophy shelf").publicText(EndgameStyle.rowTitle)
-                        Text(shelfSubtitle).publicText(EndgameStyle.sectionMeta).lineLimit(1).minimumScaleFactor(0.85)
+                        Text(shelfSubtitle).publicText(EndgameStyle.sectionMeta).publicLineLimit().minimumScaleFactor(0.85)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "chevron.right").publicText(EndgameStyle.chevron)
                 }
-                .frame(height: 60)
+                .padding(.vertical, 8)
+                .frame(minHeight: 60)
                 .contentShape(.rect)
             }
             .buttonStyle(EndgamePressStyle())
@@ -962,7 +975,8 @@ private struct EndgameFooterMenuSlab: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "chevron.right").publicText(EndgameStyle.chevron)
                 }
-                .frame(height: 60)
+                .padding(.vertical, 8)
+                .frame(minHeight: 60)
                 .contentShape(.rect)
             }
             .buttonStyle(EndgamePressStyle())

@@ -156,10 +156,11 @@ struct AgentsRoster: View {
 
 struct AgentsGrid<Content: View>: View {
     @ViewBuilder let content: Content
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: AgentsStyle.tileGap, alignment: .top),
-                                 count: AgentsStyle.columns),
+                                 count: typeSize.publicStacks ? AgentsStyle.largeTextColumns : AgentsStyle.columns),
                   alignment: .leading, spacing: AgentsStyle.tileRowGap) {
             content
         }

@@ -25,23 +25,34 @@ public struct SidebarBatteryView: View {
                 SidebarBatteryGlyph(backup: battery.state.usesBackupIcon, ink: battery.state.ink)
                     .frame(width: 16, height: 16)
                     .accessibilityHidden(true)
-                countText
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                if !timing.isEmpty {
-                    Text(timing)
-                        .foregroundStyle(battery.state.usesAccentTiming ? battery.state.ink : PublicColor.muted)
-                        .lineLimit(1)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        countText.publicLineLimit()
+                        Spacer(minLength: 4)
+                        timingText(timing)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        countText.publicLineLimit()
+                        timingText(timing)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .fixedPublicFont(.text(13, tabular: true))
-            .foregroundStyle(PublicColor.muted)
+            .publicText(PublicTextStyle(13, tabular: true, color: PublicColor.muted))
             .frame(minHeight: 16)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Battery Charge")
         .accessibilityValue(accessibilitySummary)
         .accessibilityIdentifier("sidebar.battery")
+    }
+
+    @ViewBuilder private func timingText(_ timing: String) -> some View {
+        if !timing.isEmpty {
+            Text(timing)
+                .foregroundStyle(battery.state.usesAccentTiming ? battery.state.ink : PublicColor.muted)
+                .publicLineLimit()
+        }
     }
 
     private var countText: Text {

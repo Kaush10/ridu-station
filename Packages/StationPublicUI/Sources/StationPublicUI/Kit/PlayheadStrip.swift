@@ -228,6 +228,7 @@ public struct PlayheadStrip: View {
                     .accessibilityLabel([placed.item.caption?.title, placed.item.kind.label, placed.item.caption?.detail]
                         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
                     .accessibilityAddTraits(onPick == nil ? [] : .isButton)
+                    .accessibilityAction { onPick?(placed.item) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)

@@ -61,7 +61,7 @@ private struct EndgameBay<Mark: View, Figure: View, Trailing: View>: View {
                 mark.frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 1) {
                     figure
-                    detail.publicText(EndgameStyle.muted).lineLimit(1)
+                    detail.publicText(EndgameStyle.muted).publicLineLimit()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if !bars.isEmpty { EndgameMiniBars(bars: bars) }
@@ -198,6 +198,8 @@ private struct EndgameBayCountdown: View {
                              unitStyle: EndgameStyle.muted.colored(urgent ? PublicColor.amber : PublicColor.muted),
                              color: urgent ? PublicColor.amber : nil)
         }
+        // The bay's title wraps before "resets in" does, which would read as "resets 6d 18h in".
+        .fixedSize()
     }
 }
 

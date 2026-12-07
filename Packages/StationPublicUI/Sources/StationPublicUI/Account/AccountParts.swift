@@ -87,6 +87,7 @@ struct AccountRow<Trailing: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             trailing
         }
+        .padding(.vertical, 7)
         .frame(minHeight: height)
         .accessibilityElement(children: .combine)
     }
@@ -127,11 +128,21 @@ struct AccountKeyStyle: ButtonStyle {
                 case .lit: PublicSurface.litKey(shape: shape).equatable()
                 }
             }
-            .contentShape(sheetSurface == .glass && kind == .metal ? AnyShape(Capsule()) : AnyShape(Rectangle()))
+            .contentShape([.interaction, .accessibility], hitShape)
             .publicPressed(configuration.isPressed)
             .opacity(isEnabled ? 1 : 0.45)
             .sensoryFeedback(kind == .lit ? PublicHaptics.litKey : PublicHaptics.metalKey,
                              trigger: configuration.isPressed) { _, down in down }
+    }
+
+    private var hitShape: AnyShape {
+        if case .row = size {
+            AnyShape(PublicHitArea(vertical: (PublicMetric.tap - PublicMetric.keyCompact) / 2))
+        } else if sheetSurface == .glass && kind == .metal {
+            AnyShape(Capsule())
+        } else {
+            AnyShape(Rectangle())
+        }
     }
 
     private var style: PublicTextStyle {
@@ -210,9 +221,11 @@ struct AccountSettingsNote: View {
                 .publicText(AccountRow<EmptyView>.detail)
                 .fixedSize(horizontal: false, vertical: true)
             if showsSettingsLink {
-                Button("Open iOS Settings") { openSystemSettings() }
-                    .buttonStyle(.plain)
-                    .publicText(PublicTextStyle(12.5, .medium, color: PublicColor.detail))
+                Button { openSystemSettings() } label: {
+                    Text("Open iOS Settings").publicHitOutset(vertical: 14)
+                }
+                .buttonStyle(.plain)
+                .publicText(PublicTextStyle(12.5, .medium, color: PublicColor.detail))
             }
         }
         .padding(EdgeInsets(top: 8, leading: 4, bottom: 0, trailing: 4))
@@ -227,6 +240,17 @@ struct AccountSettingsNote: View {
     }
 }
 
+/// Two capsule keys side by side, stacked once their labels no longer fit.
+struct AccountKeyPair<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.publicStacks ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        layout { content }
+    }
+}
+
 struct AccountChroniclePrivateHelp: View {
     @Binding var open: PublicAccountPage?
     @Environment(\.openURL) private var openURL
@@ -236,7 +260,7 @@ struct AccountChroniclePrivateHelp: View {
             Text("Open Battle Chronicle on HoYoLAB, enable public game records in Settings, then try again.")
                 .publicText(PublicTextStyle(12.5, color: PublicColor.detail))
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
+            AccountKeyPair {
                 Button { open = .verify } label: {
                     AccountKeyLabel(title: "Open Battle Chronicle", symbol: "safari")
                 }

@@ -11,6 +11,7 @@ struct EventsLeadPosterCard: View {
     let companion: PublicCompanionState
     let remoteArt: Bool
     var onOpen: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var claimTotal: Int { board.toClaim.count + board.claimed.count }
 
@@ -56,30 +57,34 @@ struct EventsLeadPosterCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(event.name)
                         .publicText(EventsStyle.posterTitle)
-                        .lineLimit(2)
+                        .publicLineLimit(2)
                         .multilineTextAlignment(.leading)
                     Text("Ends \(format.weekdayDay(event.ends)) · \(format.time(event.ends))")
                         .publicText(PublicType.detail)
-                        .lineLimit(1)
+                        .publicLineLimit()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 PublicFigure(left.value, unit: left.unit, style: EventsStyle.posterFigure,
                              unitStyle: EventsStyle.posterUnit, color: event.isUrgent ? PublicColor.amber : nil)
                     .frame(minWidth: 56, alignment: .trailing)
             }
-            HStack(spacing: 8) {
+            let footLayout = typeSize.publicStacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                                   : AnyLayout(HStackLayout(spacing: 8))
+            footLayout {
                 if let pill = rewardPillLabel {
                     Text(pill)
                         .publicText(EventsStyle.pillLabel)
-                        .lineLimit(1)
+                        .publicLineLimit()
                         .padding(.leading, 10)
                         .padding(.trailing, 11)
-                        .frame(height: 28)
+                        .padding(.vertical, 4)
+                        .frame(minHeight: 28)
                         .publicSurface(EventsStyle.rewardPill)
                 }
-                Spacer(minLength: 8)
+                if !typeSize.publicStacks { Spacer(minLength: 8) }
                 statusLamps
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(EdgeInsets(top: 14, leading: 16, bottom: 16, trailing: 16))
     }
@@ -132,6 +137,7 @@ struct EventsAllCaughtUpSlab: View {
     let remoteArt: Bool
     var onSelectNextUp: (EventsBoard.NextUpItem) -> Void
     var onShowClaimed: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var hasSticker: Bool {
         remoteArt && companion.stickerURL(for: .allCaughtUp) != nil
@@ -164,7 +170,7 @@ struct EventsAllCaughtUpSlab: View {
                             .publicText(EventsStyle.allClearTitle)
                         Text(subtitle)
                             .publicText(EventsStyle.allClearSubtitle)
-                            .lineLimit(2)
+                            .publicLineLimit(2)
                     }
                 }
                 .padding(.trailing, hasSticker ? 110 : 0)
@@ -181,17 +187,20 @@ struct EventsAllCaughtUpSlab: View {
                         .publicText(EventsStyle.nextUpKicker)
                     ForEach(board.nextUp) { item in
                         Button { onSelectNextUp(item) } label: {
-                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            let layout = typeSize.publicStacks
+                                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+                            layout {
                                 Text(item.title)
                                     .publicText(PublicType.rowTitle)
-                                    .lineLimit(1)
+                                    .publicLineLimit()
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 Text(whenLabel(for: item))
                                     .publicText(PublicType.detail)
-                                    .lineLimit(1)
-                                    .frame(minWidth: 96, alignment: .trailing)
+                                    .publicLineLimit()
+                                    .frame(minWidth: 96, alignment: typeSize.publicStacks ? .leading : .trailing)
                             }
-                            .contentShape(Rectangle())
+                            .publicHitOutset(vertical: 6)
                         }
                         .buttonStyle(.plain)
                     }

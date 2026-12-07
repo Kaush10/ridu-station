@@ -174,7 +174,7 @@ struct EventsCodesSheet: View {
                             .foregroundStyle(PublicColor.white)
                             .padding(.horizontal, 10)
                             .frame(height: 34)
-                            .contentShape(Capsule())
+                            .publicHitOutset(vertical: 5)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Add a code")
@@ -384,7 +384,7 @@ struct EventsCodesSheet: View {
                                 .fixedPublicFont(.symbol(14, .semibold))
                                 .foregroundStyle(PublicColor.white)
                                 .frame(width: 34, height: 34)
-                                .contentShape(Capsule())
+                                .publicHitOutset(horizontal: 5, vertical: 5)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Share keepsake")
@@ -562,7 +562,7 @@ struct EventsCodesSheet: View {
                 ForEach(Array(list.enumerated()), id: \.element.id) { index, code in
                     if index > 0 { EventsHairline() }
                     let line = EventsCodeLine(code, now: now, format: format, queued: queue.isQueued(code.code))
-                    EventsCodeRow(code: code, line: line, place: .sheet)
+                    EventsCodeRow(code: code, line: line, place: .sheet) { showsAccount = true }
                         .contentShape(Rectangle())
                         .onTapGesture { if line.needsAccount { showsAccount = true } }
                 }

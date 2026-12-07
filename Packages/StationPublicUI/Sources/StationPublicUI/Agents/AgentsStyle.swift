@@ -37,6 +37,7 @@ enum AgentsStyle {
     static let tileGap: CGFloat = 8
     static let tileRowGap: CGFloat = 14
     static let columns = 4
+    static let largeTextColumns = 3
     static let selectedDim = 0.42
     static let comingDim = 0.62
 
