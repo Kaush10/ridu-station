@@ -29,13 +29,50 @@ final class FakeWatchTransport: WatchSessionTransport {
 
     /// The same two wire calls `WCSessionTransport` makes around the handler.
     func deliver(_ command: WatchCommand) async throws -> WatchCommandResult {
-        let received = try #require(WatchWire.command(in: WatchWire.message(command)))
+        try await deliver(WatchWire.message(command))
+    }
+
+    func deliver(_ message: [String: Any]) async throws -> WatchCommandResult {
+        let received = try #require(WatchWire.command(in: message))
         let handler = try #require(handler)
         return try WatchWire.result(in: WatchWire.reply(await handler.watchSessionReceived(received)))
     }
 }
 
 struct WatchCompanionBridgeTests {
+    @Test func aClaimFromAnotherUIDDoesNotSignTheActiveProxy() async throws {
+        let (station, watch) = try watchStation(.todayCheckIn)
+        await station.start()
+        watch.report()
+
+        let result = try await watch.deliver([
+            "ridu.watch.command": "claimDailyCheckIn",
+            "ridu.watch.uid": "1000000099",
+        ])
+
+        #expect(result.snapshot == nil)
+        #expect(station.inputs.checkIn?.signedToday == false)
+    }
+
+    @Test func aSameTimestampChangeReachesTheWatchAndAnOldClaimReplyCannotUndoIt() async throws {
+        let (station, watch) = try watchStation(.todayCheckIn)
+        await station.start()
+        watch.report()
+        try await until { !watch.snapshots.isEmpty }
+        let initial = try #require(watch.snapshots.last)
+        var state = WatchStationState(snapshot: initial)
+        _ = state.startClaim(at: station.now())
+        let reply = try await watch.deliver(.claimDailyCheckIn)
+
+        await station.setNotoriousHuntClears(2)
+        try await until { watch.snapshots.last?.weeklies.notoriousHuntClears == 2 }
+        let latest = try #require(watch.snapshots.last)
+        #expect(latest.syncedAt == initial.syncedAt)
+        #expect(state.receive(latest) == [.persist(latest)])
+        #expect(state.finishClaim(reply) == [.haptic(success: true)])
+        #expect(state.snapshot?.weeklies.notoriousHuntClears == 2)
+    }
+
     @Test func theSnapshotCarriesTheStationsTodayWeekAndDeadlines() async throws {
         let station = try await openScene(.todayCheckIn)
 

@@ -141,6 +141,24 @@ struct WatchStationSnapshotTests {
         #expect(answered.timers.map(\.title) == ["Deadly Assault"])
     }
 
+    @Test func aSignedCheckInCannotCarryOverToAnotherUIDWithTheSameName() throws {
+        func withUID(_ snapshot: Snapshot, _ uid: String) throws -> Snapshot {
+            let context = try WatchWire.applicationContext(snapshot)
+            let (key, value) = try #require(context.first)
+            let data = try #require(value as? Data)
+            var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            json["uid"] = uid
+            return try WatchWire.snapshot(in: [key: JSONSerialization.data(withJSONObject: json)])
+        }
+        let signed = try withUID(snapshot(dailies: dailies(signed: true, canClaim: false), timers: []), "1000000001")
+        let unsigned = try withUID(snapshot(dailies: dailies(signed: nil, canClaim: true), timers: []), "1000000002")
+
+        let next = unsigned.keepingUnread(from: signed, eventsKnown: true)
+
+        #expect(next.dailies?.checkInSignedToday == nil)
+        #expect(next.dailies?.canClaimCheckIn == true)
+    }
+
     private func dailies(signed: Bool?, canClaim: Bool) -> Snapshot.Dailies {
         .init(engagementCurrent: 400, engagementMax: 400, scratchCard: .available, videoStore: .revenueReady,
               checkInSignedToday: signed, canClaimCheckIn: canClaim, interKnotDaysLeft: 29,

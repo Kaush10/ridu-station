@@ -3,12 +3,12 @@ import SwiftUI
 
 /// Read-only weekly checklist and the Monday reset.
 struct WeekliesPage: View {
-    let weeklies: WatchStationSnapshot.Weeklies
+    let snapshot: WatchStationSnapshot
 
     var body: some View {
         TimelineView(.everyMinute) { context in
             ScrollView {
-                WeekliesContent(weeklies: weeklies, date: context.date)
+                WeekliesContent(weeklies: snapshot.weeklies(at: context.date), date: context.date)
             }
             .scrollIndicators(.hidden)
         }

@@ -7,6 +7,31 @@ struct WatchTimelineTests {
     private let now = WatchSamples.readAt
     private func after(_ minutes: Double) -> Date { WatchSamples.after(minutes: minutes) }
 
+    @Test func offlineWeekliesExpireAtTheirOwnResetAndCountDownToNextMonday() throws {
+        let clock = ServerRegion.europe.clock
+        let monday = clock.start(of: try #require(GameDay(year: 2026, month: 12, day: 7)))
+        let now = monday.addingTimeInterval(-1_200)
+        let bountyReset = monday.addingTimeInterval(-600)
+        let snapshot = Snapshot(syncedAt: now, proxyName: "Proxy", region: .europe, battery: nil, dailies: nil,
+                                weeklies: .init(riduWeekly: .init(meter: .init(current: 1300, max: 1300), resetsAt: monday),
+                                               lostVoidBounty: .init(meter: .init(current: 4, max: 4), resetsAt: bountyReset),
+                                               notoriousHuntClears: 3, weeklyResetsAt: monday), timers: [])
+
+        let early = snapshot.weeklies(at: now)
+        #expect(early.lostVoidBounty?.meter.current == 4)
+        #expect(early.notoriousHuntClears == 3)
+        let bountyExpired = snapshot.weeklies(at: bountyReset)
+        #expect(bountyExpired.lostVoidBounty == nil)
+        #expect(bountyExpired.riduWeekly?.meter.current == 1300)
+        #expect(bountyExpired.notoriousHuntClears == 3)
+        let nextWeek = snapshot.weeklies(at: monday)
+        #expect(nextWeek.riduWeekly == nil)
+        #expect(nextWeek.notoriousHuntClears == nil)
+        let nextReset = try #require(nextWeek.weeklyResetsAt)
+        #expect(nextReset == monday.addingTimeInterval(7 * 86_400))
+        #expect(WatchCountdown.precise(nextReset.timeIntervalSince(monday)) == "7d 0h")
+    }
+
     @Test func batteryStepsEveryChargeUntilCapThenAsksAgain() {
         let plan = WatchTimeline.battery(WatchSamples.snapshot(battery: WatchSamples.nearlyFull), from: now)
 

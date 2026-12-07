@@ -5,6 +5,38 @@ import Testing
 @testable import StationPublicWidgets
 
 struct WidgetTimelineTests {
+    @Test func guestTimelineUsesTheSettingsRegionThroughTheLiveSource() throws {
+        let suite = "ridu.widget-region.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let region: ServerRegion = NSTimeZone.default.secondsFromGMT() > 0 ? .america : .asia
+        defaults.set(region.rawValue, forKey: "StationPublic.fallbackRegion")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "\(suite).bundle")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let info = [StationPublicStore.appGroupInfoKey: suite, "CFBundleIdentifier": suite]
+        let plist = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+        try plist.write(to: folder.appending(path: "Info.plist"))
+        let bundle = try #require(Bundle(url: folder))
+        let now = america(12, 4, 9, 41)
+
+        let source = PublicWidgetSource.live(bundle: bundle)
+        let reset = region.clock.nextDailyReset(after: now)
+
+        #expect(source.snapshot == nil)
+        #expect(PublicWidgetBoard.face(source, at: now).dailies.resetsAt == reset)
+        #expect(PublicWidgetTimeline.dates(.battery, source, from: now) == [now, reset])
+    }
+
+    @Test func compactBatteryChargeEntriesDoNotBuildPlayHistory() async throws {
+        let source = source(try await fixtureSnapshot(.today))
+        let now = america(12, 4, 9, 41)
+        let faces = PublicWidgetTimeline.dates(.battery, source, from: now).prefix(3)
+            .map { PublicWidgetBoard.face(source, at: $0) }
+
+        #expect(faces.map(\.battery.current) == [182, 183, 184])
+        #expect(faces.compactMap(\.activity).isEmpty)
+    }
+
     @Test func theBatteryTimelineStepsEveryChargeAndFlipsToCappedAtTheFullTime() async throws {
         let source = source(try await fixtureSnapshot(.today))
         let now = america(12, 4, 9, 41)

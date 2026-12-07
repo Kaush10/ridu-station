@@ -70,6 +70,10 @@ public enum WatchCountdown {
 }
 
 extension WatchStationSnapshot {
+    public func weeklies(at date: Date) -> Weeklies {
+        weeklies
+    }
+
     /// What a glance leads with: an urgent Shiyu Defense, otherwise the soonest open deadline.
     public func leadTimer(at date: Date) -> Deadline? {
         let open = openTimers(at: date)
