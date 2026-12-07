@@ -84,3 +84,38 @@ struct WatchTimelineTests {
         #expect(WatchCountdown.coarse(seconds) == coarse)
     }
 }
+
+struct WatchBatteryLevelTests {
+    private func after(_ minutes: Double) -> Date { WatchSamples.after(minutes: minutes) }
+
+    @Test func theBatteryWarnsInTheLastHourAndOnceItStopsCharging() {
+        let charging = WatchStationSnapshot.Battery(current: 182, max: 240, fullAt: after(348),
+                                                    observedAt: WatchSamples.readAt)
+        let overflowing = WatchStationSnapshot.Battery(current: 252, max: 240, fullAt: nil, observedAt: WatchSamples.readAt)
+
+        #expect(charging.level(at: after(0)) == .charging)
+        #expect(charging.level(at: after(287)) == .charging)
+        #expect(charging.level(at: after(288)) == .nearCap)
+        #expect(charging.level(at: after(348)) == .full)
+        #expect(charging.level(at: after(9_999)) == .full)
+        #expect(overflowing.level(at: after(0)) == .overflow(12))
+    }
+}
+
+struct WatchRitualTests {
+    @Test func eachDailyRitualSaysWhetherItIsDoneOrWaiting() {
+        let fresh = WatchSamples.dailies(signed: false, canClaim: true)
+        let done = WatchStationSnapshot.Dailies(
+            engagementCurrent: 400, engagementMax: 400, scratchCard: .scratched, videoStore: .revenueReady,
+            checkInSignedToday: true, canClaimCheckIn: false, interKnotDaysLeft: nil, interKnotClaimedToday: nil,
+            resetsAt: WatchSamples.after(minutes: 600))
+        let unread = WatchStationSnapshot.Dailies(
+            engagementCurrent: 0, engagementMax: 400, scratchCard: .available, videoStore: nil,
+            checkInSignedToday: nil, canClaimCheckIn: false, interKnotDaysLeft: nil, interKnotClaimedToday: nil,
+            resetsAt: WatchSamples.after(minutes: 600))
+
+        #expect(WatchStationSnapshot.Dailies.Ritual.allCases.map(fresh.state) == [.open, .open, .done, .open])
+        #expect(WatchStationSnapshot.Dailies.Ritual.allCases.map(done.state) == [.done, .done, .ready, .done])
+        #expect(WatchStationSnapshot.Dailies.Ritual.allCases.map(unread.state) == [.open, .open, .unknown, .unknown])
+    }
+}
