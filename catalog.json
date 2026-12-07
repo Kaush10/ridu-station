@@ -1095,6 +1095,17 @@
       "source": "https://zenless-zone-zero.fandom.com/wiki/Redemption_Code"
     },
     {
+      "code": "SUNBRINGERCOMBAT34",
+      "firstSeen": "2026-12-05T00:00:00Z",
+      "regions": [
+        "prod_gf_us"
+      ],
+      "rewards": [
+        "Polychrome ×50"
+      ],
+      "source": "https://zenless-zone-zero.fandom.com/wiki/Redemption_Code"
+    },
+    {
       "code": "ZENLESSGIFT",
       "firstSeen": "2024-07-04T00:00:00Z",
       "regions": [
@@ -1673,7 +1684,7 @@
     ],
     "shiyuWindows": []
   },
-  "generatedAt": "2026-12-06T14:27:35Z",
+  "generatedAt": "2026-12-07T00:10:29Z",
   "schemaVersion": 1,
   "standardPool": {
     "agents": [
