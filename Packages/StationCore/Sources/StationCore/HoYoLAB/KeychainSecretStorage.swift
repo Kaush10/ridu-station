@@ -4,7 +4,20 @@ import Security
 public struct KeychainSecretStorage: SecretStorage {
     public static let service = "StationPublic.hoyolab"
 
-    public init() {}
+    struct Operations: Sendable {
+        var add: @Sendable (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }
+        var update: @Sendable (CFDictionary, CFDictionary) -> OSStatus = { SecItemUpdate($0, $1) }
+        var copy: @Sendable (CFDictionary, UnsafeMutablePointer<CFTypeRef?>) -> OSStatus = { SecItemCopyMatching($0, $1) }
+        var delete: @Sendable (CFDictionary) -> OSStatus = { SecItemDelete($0) }
+    }
+
+    private let operations: Operations
+
+    public init() { self.init(operations: Operations()) }
+
+    init(operations: Operations) {
+        self.operations = operations
+    }
 
     public func write(_ secret: Data, account: String) throws(HoYoLABVaultError) {
         try remove(account: account)
@@ -12,7 +25,7 @@ public struct KeychainSecretStorage: SecretStorage {
         query[kSecAttrAccount as String] = account
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         query[kSecValueData as String] = secret
-        try check(SecItemAdd(query as CFDictionary, nil))
+        try check(operations.add(query as CFDictionary))
     }
 
     public func read(account: String) throws(HoYoLABVaultError) -> Data? {
@@ -21,7 +34,7 @@ public struct KeychainSecretStorage: SecretStorage {
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let status = operations.copy(query as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
         try check(status)
         return result as? Data
@@ -30,7 +43,7 @@ public struct KeychainSecretStorage: SecretStorage {
     public func remove(account: String) throws(HoYoLABVaultError) {
         var query = baseQuery
         query[kSecAttrAccount as String] = account
-        let status = SecItemDelete(query as CFDictionary)
+        let status = operations.delete(query as CFDictionary)
         if status == errSecItemNotFound { return }
         try check(status)
     }
@@ -40,7 +53,7 @@ public struct KeychainSecretStorage: SecretStorage {
         query[kSecReturnAttributes as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitAll
         var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let status = operations.copy(query as CFDictionary, &result)
         if status == errSecItemNotFound { return [] }
         try check(status)
         let items = result as? [[String: Any]] ?? []

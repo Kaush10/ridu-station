@@ -1,6 +1,7 @@
 import BackgroundTasks
 import Foundation
 import StationCore
+import StationPublicUI
 
 struct SystemBackgroundRefreshScheduler: BackgroundRefreshScheduling {
     func register(identifier: String, launch: @escaping @MainActor (any BackgroundRefreshTask) -> Void) -> Bool {
