@@ -20,7 +20,9 @@ When you link HoYoLAB, you sign in on HoYoLAB's website. Ridu Station keeps the 
 
 Exporting a backup writes a copy to the location you choose in Files. Ridu Station also tries to retain a copy on your device. Backups can contain your UID and game records. They exclude HoYoLAB sessions, passwords, and Signal Search authorization links.
 
-Ridu Station uses the system log for network, storage, sign-in, and background refresh failures. The diagnostic messages omit cookies, authorization links, and raw UIDs.
+Ridu Station uses the system log for network, storage, sign-in, media, and background refresh failures. The diagnostic messages omit cookies, authorization links, and raw UIDs.
+
+The iPhone app keeps up to 16 MetricKit summaries of crashes, hangs, scroll hitches, and CPU use. These summaries contain counts and measurements and stay in the app's local cache.
 
 ## Contact
 

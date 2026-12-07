@@ -1,24 +1,10 @@
+#if DEBUG
 import Foundation
 import StationCore
 import Testing
 @testable import StationPublicUI
 
 struct CeremonyLabTests {
-    @Test(arguments: [nil, "sandboxReceipt", "receipt", "unknown"] as [String?])
-    func debugAllowsEveryReceipt(receipt: String?) {
-        #expect(CeremonyLabAccess.isAvailable(isDebug: true, receiptLastPathComponent: receipt))
-    }
-
-    @Test(arguments: [
-        ("sandboxReceipt" as String?, true),
-        ("receipt", false),
-        (nil, false),
-        ("unknown", false),
-    ])
-    func releaseAllowsOnlyTestFlight(receipt: String?, expected: Bool) {
-        #expect(CeremonyLabAccess.isAvailable(isDebug: false, receiptLastPathComponent: receipt) == expected)
-    }
-
     @Test(arguments: zip([false, true], [200, 100]))
     func redemptionReplayReachesAfterglowWithOnlyAcceptedRewards(alreadyUsed: Bool, total: Int) async throws {
         let queue = EventsRedeemQueue(spacing: .milliseconds(5), sealPause: .zero, stepPause: .zero, payoffPause: .zero)
@@ -57,3 +43,4 @@ struct CeremonyLabTests {
         #expect(signed.summary == "4 of 4 signed in December")
     }
 }
+#endif

@@ -23,4 +23,7 @@ python3 scripts/generate-project.py --check
 
 Run `python3 scripts/generate-project.py` after editing project settings in the generator.
 
+Before distributing a TestFlight or App Store build, check the Release archive and source with
+`python3 scripts/check-release-hygiene.py --archive /path/to/RiduStation.xcarchive`.
+
 Ridu Station source code is licensed under the [GNU General Public License v3.0 only](LICENSE). Game names and trademarks belong to their respective owners. [Third-party notices](THIRD_PARTY_NOTICES.md)
