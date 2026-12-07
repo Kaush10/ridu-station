@@ -72,6 +72,11 @@ struct TodayFormat {
         "\(months[day.month - 1]) \(day.day)"
     }
 
+    /// "TUE DEC 22", as the pass prints its end date.
+    static func stamp(of day: GameDay) -> String {
+        "\(weekdays[day.weekdayFromMonday].prefix(3)) \(monthDay(of: day))".uppercased()
+    }
+
     private func clock(_ date: Date) -> (hour: Int, minute: Int) {
         let parts = calendar.dateComponents([.hour, .minute], from: date)
         return (parts.hour ?? 0, parts.minute ?? 0)
@@ -171,16 +176,15 @@ struct TodayFormat {
     }
 
     static func nextCharge(next: Date, full: Date, now: Date) -> String {
-        guard now < full else { return "Full" }
-        let left = next.timeIntervalSince(now)
-        let interval = Double(BatteryReading.secondsPerCharge)
-        let seconds = left >= 0 ? left : interval + left.truncatingRemainder(dividingBy: interval)
-        return "+1 in \(ticker(seconds))"
+        now < full ? "+1 in \(chargeTicker(next: next, full: full, now: now))" : "Full"
     }
 
-    static func memberCardClaim(_ snapshot: TodaySnapshot, in inputs: PublicInputs) -> Bool? {
-        let sameGameDay = inputs.clock.day(containing: snapshot.readAt) == inputs.clock.day(containing: inputs.now)
-        return sameGameDay ? snapshot.memberCard.claimedToday : nil
+    /// The time to the next +1, rolling past a missed charge to the one after.
+    static func chargeTicker(next: Date, full: Date, now: Date) -> String {
+        guard now < full else { return ticker(0) }
+        let left = next.timeIntervalSince(now)
+        let interval = Double(BatteryReading.secondsPerCharge)
+        return ticker(left >= 0 ? left : interval + left.truncatingRemainder(dividingBy: interval))
     }
 
     private static func lcdCountdown(_ interval: TimeInterval) -> String {

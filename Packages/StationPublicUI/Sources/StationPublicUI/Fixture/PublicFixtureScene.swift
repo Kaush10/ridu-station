@@ -15,6 +15,12 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
     case todayCheckIn = "today-check-in"
     case todayCheckInStamping = "today-check-in-stamping"
     case todayCheckInStamped = "today-check-in-stamped"
+    case todayPass = "today-pass"
+    case todayPassWaiting = "today-pass-waiting"
+    case todayPassUnverified = "today-pass-unverified"
+    case todayPassStacked = "today-pass-stacked"
+    case todayPassLastDay = "today-pass-last-day"
+    case todayPassCalendar = "today-pass-calendar"
     case events
     case eventsAllClaimed = "events-all-claimed"
     case eventsUrgent = "events-urgent"
@@ -78,6 +84,10 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
         case .today, .todayColdStart, .todaySignedOut, .todayVerify, .todayNearCap, .todayCapped, .todayCalm,
              .todayDayOne, .todayCheckIn:
             PublicLink(root: .today)
+        case .todayPass, .todayPassWaiting, .todayPassUnverified, .todayPassStacked, .todayPassLastDay:
+            PublicLink(root: .today, extras: ["deck": "pass"])
+        case .todayPassCalendar:
+            PublicLink(root: .today, extras: ["deck": "pass", "well": "calendar"])
         case .events, .eventsAllClaimed, .eventsUrgent, .eventsOffWeek:
             PublicLink(root: .events)
         case .eventsCodes:
@@ -149,6 +159,16 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
             setup.history = false
         case .todayCheckIn:
             setup.passActive = false
+        case .todayPass, .todayPassCalendar:
+            break
+        case .todayPassWaiting:
+            setup.passNote = .waiting
+        case .todayPassUnverified:
+            setup.passNote = .unverified
+        case .todayPassStacked:
+            setup.passNote = .stacked
+        case .todayPassLastDay:
+            setup.passNote = .lastDay
         case .todayCheckInStamping, .todayCheckInStamped,
              .eventsCodesSealed, .eventsCodesStage2, .eventsCodesCooldown, .eventsCodesFinal,
              .eventsCodesAlreadyUsed, .eventsCodesAfterglow:
@@ -239,8 +259,25 @@ public enum PublicFixture {
         var codexOffline = false
         var includeAdversity = false
         var passActive = true
+        var passNote = PassNote.asRead
         var ceremonyCodes = false
         var remoteArt = false
+    }
+
+    /// The Inter-Knot Pass a scene's note reports, as seconds left from 9:41 on Dec 4.
+    nonisolated enum PassNote: Sendable {
+        case asRead, inactive, waiting, unverified, stacked, lastDay
+
+        var memberCard: [String: Any]? {
+            switch self {
+            case .asRead: nil
+            case .inactive: ["is_open": false, "member_card_state": "MemberCardStateNo", "exp_time": "0"]
+            case .waiting: ["is_open": true, "member_card_state": "MemberCardStateNo", "exp_time": "1592340"]
+            case .unverified: ["is_open": true, "exp_time": "1592340"]
+            case .stacked: ["is_open": true, "member_card_state": "MemberCardStateACK", "exp_time": "4184340"]
+            case .lastDay: ["is_open": true, "member_card_state": "MemberCardStateACK", "exp_time": "37140"]
+            }
+        }
     }
 
     /// A fixture scene's services. Pins the default time zone to the scene's server so times read consistently on
@@ -354,7 +391,7 @@ public enum PublicFixture {
             }
             let readAt = region.clock.start(of: day).addingTimeInterval(8 * 3600)
             try archive.recordToday(snapshot(at: readAt, battery: 120, fullAt: readAt.addingTimeInterval(43_200),
-                                             engagement: engagement))
+                                             engagement: engagement, claimed: index % 9 != 4))
         }
         for (agent, days) in milestones ? Self.milestones : [] {
             for (step, day) in days.enumerated() {
@@ -376,7 +413,8 @@ public enum PublicFixture {
     }
 
     static func snapshot(at readAt: Date, battery: Int, fullAt: Date, engagement: Int,
-                         weekly: (ridu: Int, lostVoid: Int)? = nil, scratched: Bool = false) -> TodaySnapshot {
+                         weekly: (ridu: Int, lostVoid: Int)? = nil, scratched: Bool = false,
+                         claimed: Bool? = nil) -> TodaySnapshot {
         let reset = region.clock.nextWeeklyReset(after: readAt)
         return TodaySnapshot(uid: role.uid, readAt: readAt,
                              battery: BatteryReading(current: battery, max: 240, fullAt: fullAt,
@@ -385,7 +423,8 @@ public enum PublicFixture {
                              scratchCard: scratched ? .scratched : .available, videoStore: .running,
                              interKnotPass: .active(expiresAt: at(day: 22, hour: 20, minute: 0)),
                              riduWeekly: weekly.map { .init(meter: .init(current: $0.ridu, max: 1300), resetsAt: reset) },
-                             lostVoidBounty: weekly.map { .init(meter: .init(current: $0.lostVoid, max: 4), resetsAt: reset) })
+                             lostVoidBounty: weekly.map { .init(meter: .init(current: $0.lostVoid, max: 4), resetsAt: reset) },
+                             memberCardClaimedToday: claimed)
     }
 
     static let assault = AssaultCycle(
@@ -443,6 +482,7 @@ public enum PublicFixture {
         var codexOffline = false
         var includeAdversity = false
         var passActive = true
+        var passNote = PassNote.asRead
         var ceremonyCodes = false
         var endgameAfterglow: EndgameAfterglowFixture?
         var remoteArt = false
@@ -468,7 +508,8 @@ public enum PublicFixture {
                    let data = assaultWithAdversityData() {
                     return .data(files.remoteArt ? resolvingRemoteEndgameArt(data) : data)
                 }
-                if !files.passActive, path.hasSuffix("/note"), let data = noteWithoutPassData(from: files.note) {
+                if let card = files.passNote.memberCard, path.hasSuffix("/note"),
+                   let data = noteData(from: files.note, memberCard: card) {
                     return .data(data)
                 }
                 let records = [
@@ -523,12 +564,12 @@ public enum PublicFixture {
         "NOVEMBER23ZZ": "expired", "HOLLOWDAY": "expired", "LIVE34FINALE": "expired",
     ]
 
-    nonisolated static func noteWithoutPassData(from file: String) -> Data? {
+    nonisolated static func noteData(from file: String, memberCard: [String: Any]) -> Data? {
         guard let data = FixtureFiles.data(file),
               var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               var payload = root["data"] as? [String: Any]
         else { return nil }
-        payload["member_card"] = ["is_open": false, "member_card_state": "MemberCardStateNo", "exp_time": "0"]
+        payload["member_card"] = memberCard
         root["data"] = payload
         return try? JSONSerialization.data(withJSONObject: root)
     }
@@ -584,7 +625,7 @@ extension PublicFixture.Setup {
                             events: events, catalogGeneratedAt: PublicCatalog.bundled.generatedAt.addingTimeInterval(1),
                             agents: agents, pulls: pulls,
                             codexOffline: codexOffline, includeAdversity: includeAdversity, passActive: passActive,
-                            ceremonyCodes: ceremonyCodes, endgameAfterglow: endgameAfterglow, remoteArt: remoteArt)
+                            passNote: passActive ? passNote : .inactive, ceremonyCodes: ceremonyCodes, endgameAfterglow: endgameAfterglow, remoteArt: remoteArt)
     }
 }
 

@@ -1,5 +1,7 @@
+import CoreGraphics
 import Foundation
 import StationCore
+import StationDesignKit
 
 nonisolated public enum CodexKey {
     public static func normalize(_ name: String) -> String {
@@ -304,6 +306,22 @@ extension PublicStation {
         let created = StationCompanionClients(services: services)
         stationCompanionClients.setObject(created, forKey: self)
         return created
+    }
+
+    /// This month's Inter-Knot ticket cutout, streamed from the wiki and cached on disk. Nil offline or without
+    /// remote art.
+    func interKnotTicketArt(_ ticket: InterKnotTicketCatalog.Ticket) async -> CGImage? {
+        guard inputs.remoteArt else { return nil }
+        let client = InterKnotMediaClient(cacheDirectory: services.companionCacheDirectory, session: services.session,
+                                          apiURL: services.wikiAPIURL, now: { [now = inputs.now] in now })
+        return await Self.loadTicketArt(client, now: inputs.now, clock: inputs.clock,
+                                        maxPixelSize: Int(max(ticket.imageSize.width, ticket.imageSize.height)))
+    }
+
+    @concurrent nonisolated private static func loadTicketArt(_ client: InterKnotMediaClient, now: Date, clock: GameClock,
+                                                              maxPixelSize: Int) async -> CGImage? {
+        guard let data = await client.cutout(at: now, clock: clock) else { return nil }
+        return PublicImageCache.downsample(data, maxPixelSize: maxPixelSize)
     }
 
     public func loadAssaultBriefs() async {

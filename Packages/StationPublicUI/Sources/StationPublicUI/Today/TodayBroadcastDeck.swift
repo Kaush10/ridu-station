@@ -83,56 +83,358 @@ struct TodayBroadcastBattery {
     }
 }
 
+/// The Today deck: one 370 pt slab that holds the CRT, channel rail and battery bay in battery mode, and the ticket
+/// screen and pass well in pass mode. The boxes morph in place; the tab under the slab switches modes on a tap or tug.
 struct TodayBroadcastDeck: View {
+    typealias Mode = PublicHeadTodayStatus.Mode
+
     let channels: [TodayBroadcastChannel]
-    var battery: TodayBroadcastBattery?
-    var onOpenDrawer: (() -> Void)?
+    let battery: TodayBroadcastBattery?
+    let pass: TodayPass?
+    @Binding var mode: Mode
+    let wellPage: TodayPassWell.Page
+    let onOpenDrawer: () -> Void
     @State private var selected: TodayBroadcastChannel.ID?
+    @State private var boxes: Mode
+    @State private var content: Mode
+    @State private var stubOffset: CGFloat
+    @State private var batteryTabOffset: CGFloat
+    @State private var ticketY: CGFloat
+    @State private var ticketScale: CGFloat = 1
+    @State private var ticketClips: Bool
+    @State private var armed = false
+    @State private var switching = false
+    @State private var armCount = 0
+    @State private var openCount = 0
+    @State private var tuckCount = 0
+    @State private var art: CGImage?
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.openURL) private var openURL
     @Environment(\.publicLinkScheme) private var linkScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    init(channels: [TodayBroadcastChannel], battery: TodayBroadcastBattery?, pass: TodayPass?, mode: Binding<Mode>,
+         wellPage: TodayPassWell.Page = .stats, onOpenDrawer: @escaping () -> Void) {
+        self.channels = channels
+        self.battery = battery
+        self.pass = pass
+        _mode = mode
+        self.wellPage = wellPage
+        self.onOpenDrawer = onOpenDrawer
+        let shown: Mode = pass == nil ? .battery : mode.wrappedValue
+        _boxes = State(initialValue: shown)
+        _content = State(initialValue: shown)
+        _stubOffset = State(initialValue: TodayDeckLayout.stubOffset(at: shown))
+        _batteryTabOffset = State(initialValue: TodayDeckLayout.batteryTabOffset(at: shown))
+        _ticketY = State(initialValue: TodayDeckLayout.ticketY(at: shown))
+        _ticketClips = State(initialValue: shown == .battery)
+    }
+
     var body: some View {
         let channel = channels.first(where: { $0.id == selected }) ?? channels.first
-        if channel != nil || battery != nil {
-            VStack(spacing: 12) {
-                if let channel {
-                    Button {
-                        switch channel.destination {
-                        case .event(let id): navigation.present(.event(id), on: .today)
-                        case .events: openURL(PublicLink.url(to: .events, scheme: linkScheme))
-                        }
-                    } label: {
-                        viewport(channel)
-                            .padding(6)
-                            .publicSurface(Self.tvBezel)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(channel.kicker), \(channel.title)")
-                    .accessibilityValue("\(TodayFormat.span(channel.ends.timeIntervalSince(station.inputs.now))) left")
-                    .accessibilityHint(channel.destination == .events ? "Opens Events" : "Opens the event")
+        if channel != nil || battery != nil || pass != nil {
+            let boxes = TodayDeckLayout.Boxes(boxes, channel: channel != nil, battery: battery != nil)
+            ZStack(alignment: .top) {
+                if let pass {
+                    tabs(pass)
+                        .offset(y: boxes.slab - TodayDeckTab.tuck)
                 }
-
-                if let battery {
-                    batteryBay(battery)
-                }
-
-                if let channel, !channels.isEmpty {
-                    HStack(spacing: 8) {
-                        ForEach(channels) { item in
-                            tile(item, isSelected: item.id == channel.id)
-                        }
-                    }
-                }
+                slab(channel, boxes: boxes)
             }
-            .padding(12)
-            .background { Self.slabBacking }
+            .frame(maxWidth: .infinity)
+            .frame(height: boxes.slab + (pass == nil ? 0 : TodayDeckTab.band), alignment: .top)
+            .sensoryFeedback(PublicHaptics.selection, trigger: armCount)
+            .sensoryFeedback(PublicHaptics.passOpen, trigger: openCount)
+            .sensoryFeedback(PublicHaptics.passTuck, trigger: tuckCount)
+            .task(id: pass?.ticket.stem) {
+                art = nil
+                guard let ticket = pass?.ticket else { return }
+                art = await station.interKnotTicketArt(ticket)
+            }
+            .onChange(of: shown) { _, shown in
+                guard !switching, self.boxes != shown || content != shown else { return }
+                rest(at: shown)
+            }
         }
     }
 
     static let slabBacking = PublicSlabBacking(cornerRadius: 28)
+
+    /// Battery whenever no pass is active, whatever the binding holds.
+    private var shown: Mode { pass == nil ? .battery : mode }
+
+    // MARK: Slab
+
+    private func slab(_ channel: TodayBroadcastChannel?, boxes: TodayDeckLayout.Boxes) -> some View {
+        VStack(spacing: 0) {
+            bezel(channel, screen: boxes.screen)
+            ZStack(alignment: .top) {
+                if content == .battery, let channel {
+                    rail(selected: channel)
+                        .padding(.top, 12)
+                        .transition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: boxes.slot, alignment: .top)
+            lower
+                .frame(height: boxes.lower, alignment: .top)
+                .clipShape(.rect(cornerRadius: 16))
+                .publicSurface(Self.batteryBaySurface)
+                .opacity(boxes.lower > 0 ? 1 : 0)
+        }
+        .padding(12)
+        .background { Self.slabBacking }
+    }
+
+    private func bezel(_ channel: TodayBroadcastChannel?, screen: CGFloat) -> some View {
+        ZStack(alignment: .top) {
+            if content == .battery, let channel {
+                Button {
+                    switch channel.destination {
+                    case .event(let id): navigation.present(.event(id), on: .today)
+                    case .events: openURL(PublicLink.url(to: .events, scheme: linkScheme))
+                    }
+                } label: {
+                    viewport(channel)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(channel.kicker), \(channel.title)")
+                .accessibilityValue("\(TodayFormat.span(channel.ends.timeIntervalSince(station.inputs.now))) left")
+                .accessibilityHint(channel.destination == .events ? "Opens Events" : "Opens the event")
+                .transition(.opacity)
+            }
+            if content == .pass {
+                Color.clear
+                    .publicSurface(Self.passScreen)
+                    .transition(.opacity)
+            }
+            if let pass {
+                ticket(pass)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: screen)
+        .padding(screen > 0 ? 6 : 0)
+        .publicSurface(Self.tvBezel)
+        .opacity(screen > 0 ? 1 : 0)
+    }
+
+    /// The ticket rides above the screen. Parked below the screen in battery mode and clipped to its window while it
+    /// moves; at rest in pass mode its art overhangs the bezel freely.
+    private func ticket(_ pass: TodayPass) -> some View {
+        Color.clear
+            .overlay(alignment: .topLeading) {
+                TodayPassTicket(pass: pass, art: art)
+                    .scaleEffect(ticketScale)
+                    .offset(y: ticketY)
+            }
+            .clipShape(TodayTicketWindow(clips: ticketClips))
+            .opacity(reduceMotion && content != .pass ? 0 : 1)
+            .allowsHitTesting(false)
+    }
+
+    @ViewBuilder private var lower: some View {
+        ZStack(alignment: .top) {
+            if content == .battery, let battery {
+                Button(action: onOpenDrawer) {
+                    TodayBatteryBay(battery: battery)
+                        .contentShape(.rect(cornerRadius: 16))
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens battery drawer")
+                .frame(height: TodayDeckLayout.bayHeight, alignment: .top)
+                .transition(.opacity)
+            }
+            if content == .pass, let pass {
+                TodayPassWell(pass: pass, page: wellPage)
+                    .frame(height: TodayDeckLayout.wellHeight, alignment: .top)
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: Tabs
+
+    private func tabs(_ pass: TodayPass) -> some View {
+        ZStack(alignment: .top) {
+            tab(for: .battery) {
+                TodayPassStubTab(pass: pass, art: art)
+            }
+            .offset(y: stubOffset)
+            .accessibilityLabel("Inter-Knot Pass")
+            .accessibilityValue("\(pass.daysLeft)\(pass.daysLeftUnit.lowercased()), ends \(TodayFormat.monthDay(of: pass.endsOn))")
+            .accessibilityHint("Shows the pass")
+            .accessibilityIdentifier("today.interKnotPass")
+
+            tab(for: .pass) {
+                TodayBatteryTab(battery: battery)
+            }
+            .offset(y: batteryTabOffset)
+            .accessibilityLabel("Battery")
+            .accessibilityValue(battery.map { "\($0.instrument.quantity) of \(BatteryChamberReading.capacity)" } ?? "")
+            .accessibilityHint("Shows the battery")
+            .accessibilityIdentifier("today.batteryTab")
+        }
+    }
+
+    /// A tab takes taps and tugs only while it hangs under the deck in `home` mode.
+    private func tab(for home: Mode, @ViewBuilder _ face: () -> some View) -> some View {
+        let live = shown == home
+        return face()
+            .contentShape(TodayDeckTabBand())
+            .onTapGesture { toggle(tug: 0) }
+            .gesture(tug)
+            .allowsHitTesting(live)
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { toggle(tug: 0) }
+            .accessibilityHidden(!live)
+    }
+
+    #if os(iOS)
+    private var tug: some UIGestureRecognizerRepresentable {
+        TodayTabTug(changed: tugChanged, ended: tugEnded, cancelled: tugCancelled)
+    }
+    #else
+    private var tug: some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .local)
+            .onChanged { tugChanged($0.translation.height) }
+            .onEnded { tugEnded($0.translation.height) }
+    }
+    #endif
+
+    private func tugChanged(_ pull: CGFloat) {
+        guard pass != nil, !switching else { return }
+        if !reduceMotion {
+            let offset = TodayPassTug.offset(forPull: pull)
+            withAnimation(PublicMotion.takeOver) {
+                if shown == .battery { stubOffset = offset } else { batteryTabOffset = offset }
+            }
+            if shown == .battery {
+                still { ticketY = TodayPassTug.ticketRise(fromTug: offset) }
+            }
+        }
+        let reached = TodayPassTug.isArmed(pull: pull)
+        if reached != armed {
+            armed = reached
+            if reached { armCount += 1 }
+        }
+    }
+
+    private func tugEnded(_ pull: CGFloat) {
+        guard pass != nil, !switching else { return }
+        if TodayPassTug.isArmed(pull: pull) {
+            toggle(tug: reduceMotion ? 0 : TodayPassTug.offset(forPull: pull))
+        } else {
+            tugCancelled()
+        }
+    }
+
+    private func tugCancelled() {
+        armed = false
+        guard !switching else { return }
+        withAnimation(PublicMotion.tabSnap) {
+            if shown == .battery { stubOffset = 0 } else { batteryTabOffset = 0 }
+        }
+        if shown == .battery {
+            still { ticketY = TodayPassTug.ticketRise(fromTug: 0) }
+        }
+    }
+
+    // MARK: Mode switch
+
+    private func toggle(tug: CGFloat) {
+        guard pass != nil, !switching else { return }
+        switching = true
+        armed = false
+        if shown == .battery { open(from: tug) } else { tuck(from: tug) }
+    }
+
+    /// Battery to pass: the ticket shoots up out of the stub into the screen, the boxes follow, the battery tab latches.
+    private func open(from tug: CGFloat) {
+        mode = .pass
+        openCount += 1
+        if reduceMotion { return crossfade(to: .pass) }
+        withAnimation(PublicMotion.passShoot) {
+            ticketY = 0
+            stubOffset = tug - TodayPassTug.ticketRise(fromTug: tug)
+        }
+        withAnimation(PublicMotion.passSnap.delay(TodayDeckLayout.boxDelay(toward: .pass))) { boxes = .pass }
+        withAnimation(PublicMotion.headFade) { content = .pass }
+        withAnimation(PublicMotion.passLatch.delay(TodayDeckLayout.latchDelay)) {
+            batteryTabOffset = 0
+        } completion: {
+            still {
+                stubOffset = TodayDeckLayout.stubOffset(at: .pass)
+                ticketClips = false
+            }
+            switching = false
+        }
+    }
+
+    /// Pass to battery: the battery tab tucks, the ticket lifts and drops out of the screen, the stub latches back.
+    private func tuck(from tug: CGFloat) {
+        mode = .battery
+        tuckCount += 1
+        if reduceMotion { return crossfade(to: .battery) }
+        ticketClips = true
+        withAnimation(PublicMotion.tabSnap) { batteryTabOffset = TodayDeckLayout.batteryTabOffset(at: .battery) }
+        withAnimation(PublicMotion.ticketLift) {
+            ticketY = -CGFloat(TodayPassTug.spec.exitLiftPt)
+        } completion: {
+            withAnimation(PublicMotion.ticketDrop) {
+                ticketY = CGFloat(TodayPassTug.spec.exitDropPt)
+                ticketScale = CGFloat(TodayPassTug.spec.exitScaleFloor)
+            }
+        }
+        withAnimation(PublicMotion.passSnap.delay(TodayDeckLayout.boxDelay(toward: .battery))) { boxes = .battery }
+        withAnimation(PublicMotion.headFade) { content = .battery }
+        withAnimation(PublicMotion.passLatch.delay(TodayDeckLayout.latchDelay)) {
+            stubOffset = 0
+        } completion: {
+            still {
+                ticketY = TodayDeckLayout.ticketY(at: .battery)
+                ticketScale = 1
+            }
+            switching = false
+        }
+    }
+
+    /// Reduce Motion: boxes and tabs snap, the faces cross-fade, the haptics stay.
+    private func crossfade(to target: Mode) {
+        still { place(at: target) }
+        withAnimation(PublicMotion.passReduced) {
+            content = target
+        } completion: {
+            switching = false
+        }
+    }
+
+    private func rest(at target: Mode) {
+        still {
+            place(at: target)
+            content = target
+        }
+        armed = false
+    }
+
+    private func place(at target: Mode) {
+        boxes = target
+        stubOffset = TodayDeckLayout.stubOffset(at: target)
+        batteryTabOffset = TodayDeckLayout.batteryTabOffset(at: target)
+        ticketY = TodayDeckLayout.ticketY(at: target)
+        ticketScale = 1
+        ticketClips = target == .battery
+    }
+
+    private func still(_ change: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, change)
+    }
 
     private func viewport(_ channel: TodayBroadcastChannel) -> some View {
         PublicColor.artGround
@@ -188,167 +490,9 @@ struct TodayBroadcastDeck: View {
                     .padding(.bottom, 14)
                 }
             }
-            .frame(height: 222)
+            .frame(maxHeight: .infinity)
             .clipShape(.rect(cornerRadius: 10))
             .contentShape(.rect(cornerRadius: 10))
-    }
-
-    private func batteryBay(_ battery: TodayBroadcastBattery) -> some View {
-        let reading = battery.instrument.reading
-        let ink = reading.state.ink
-        let glow = ink.opacity(0.5)
-        return Button {
-            onOpenDrawer?()
-        } label: {
-            VStack(spacing: 10) {
-                HStack(alignment: .bottom, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 5) {
-                            BatteryChamberGlyph(reading.state, size: 16, ink: ink)
-                            Text("BATTERY")
-                                .fixedPublicFont(.lcd(10, .medium))
-                                .tracking(1.4)
-                                .foregroundStyle(ink.opacity(0.6))
-                        }
-                        HStack(alignment: .bottom, spacing: 8) {
-                            DotMatrixFigure(text: battery.instrument.quantity, ink: ink, glow: glow)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(reading.runsReady) \(reading.runsReady == 1 ? "RUN" : "RUNS") READY")
-                                    .fixedPublicFont(.lcd(11.5, .bold))
-                                    .tracking(0.5)
-                                    .foregroundStyle(ink)
-                                    .publicGlow(glow, radius: 4)
-                                    .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
-                                if !reading.state.isCapped {
-                                    Text("/\(BatteryChamberReading.capacity)")
-                                        .fixedPublicFont(.lcd(12.5, .medium))
-                                        .tracking(0.5)
-                                        .foregroundStyle(ink.opacity(0.7))
-                                        .lineLimit(1)
-                                        .fixedSize(horizontal: true, vertical: false)
-                                } else if let backup = reading.backup {
-                                    Text("BACKUP +\(TodayFormat.number(backup.gainedSinceCap)) EST")
-                                        .fixedPublicFont(.lcd(10.5, .medium))
-                                        .tracking(0.4)
-                                        .foregroundStyle(ink.opacity(0.7))
-                                        .lineLimit(1)
-                                        .fixedSize(horizontal: true, vertical: false)
-                                } else {
-                                    Text("AT CAP")
-                                        .fixedPublicFont(.lcd(10.5, .medium))
-                                        .tracking(0.5)
-                                        .foregroundStyle(ink.opacity(0.7))
-                                        .lineLimit(1)
-                                        .fixedSize(horizontal: true, vertical: false)
-                                }
-                            }
-                            .padding(.bottom, 2)
-                        }
-                    }
-                    Spacer(minLength: 4)
-                    batteryBayTrailing(battery, ink: ink, glow: glow)
-                        .padding(.bottom, 3)
-                }
-
-                VStack(spacing: 5) {
-                    BatteryChamberRunBar(reading)
-                    HStack(spacing: 6) {
-                        ForEach(BatteryChamberReading.ceilings, id: \.self) { ceiling in
-                            Text(ceiling, format: .number)
-                                .fixedPublicFont(.lcd(9, .medium))
-                                .tracking(0.5)
-                                .foregroundStyle(ink.opacity(0.7))
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                        }
-                    }
-                }
-
-                Rectangle()
-                    .fill(ink.opacity(0.1))
-                    .frame(height: 1)
-
-                HStack(spacing: 8) {
-                    HStack(spacing: 12) {
-                        ForEach(battery.inGameBulbs, id: \.label) { bulb in
-                            HStack(spacing: 5) {
-                                Circle()
-                                    .fill(bulb.isDone ? PublicColor.lampGreen : PublicColor.lampOff)
-                                    .frame(width: 6, height: 6)
-                                    .publicCastShadow(bulb.isDone ? PublicColor.up.opacity(0.7) : .clear, radius: 3, shape: .capsule)
-                                Text(bulb.label)
-                                    .fixedPublicFont(.lcd(10, .medium))
-                                    .tracking(0.8)
-                                    .foregroundStyle(ink.opacity(bulb.isDone ? 0.8 : 0.35))
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-                    Spacer(minLength: 4)
-                    TimelineView(.everyMinute) { _ in
-                        let span = TodayFormat.span(battery.nextDailyReset.timeIntervalSince(station.now())).uppercased()
-                        Text("RESET \(span)")
-                            .fixedPublicFont(.lcd(10, .medium))
-                            .tracking(0.8)
-                            .foregroundStyle(ink.opacity(0.8))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                    }
-                }
-            }
-            .padding(EdgeInsets(top: 12, leading: 14, bottom: 11, trailing: 14))
-            .publicSurface(Self.batteryBaySurface)
-            .contentShape(.rect(cornerRadius: 16))
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Battery \(battery.instrument.quantity) of \(BatteryChamberReading.capacity), \(reading.runsReady) runs ready")
-        .accessibilityHint("Opens battery drawer")
-    }
-
-    @ViewBuilder
-    private func batteryBayTrailing(_ battery: TodayBroadcastBattery, ink: Color, glow: Color) -> some View {
-        let reading = battery.instrument.reading
-        VStack(alignment: .trailing, spacing: 4) {
-            switch battery.instrument.battery.state {
-            case .charging(let next, let full):
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    Text(TodayFormat.nextCharge(next: next, full: full, now: station.now()).uppercased())
-                        .fixedPublicFont(.lcd(10.5, .medium))
-                        .tracking(0.7)
-                        .foregroundStyle(ink)
-                        .publicGlow(glow, radius: 4)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .contentTransition(.numericText(countsDown: true))
-                }
-                Text("FULL \(TodayFormat().time(full))")
-                    .fixedPublicFont(.lcd(10.5, .medium))
-                    .tracking(0.7)
-                    .foregroundStyle(ink.opacity(0.7))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            case .capped:
-                Text(TodayFormat.cappedDuration(battery.instrument).uppercased())
-                    .fixedPublicFont(.lcd(10.5, .medium))
-                    .tracking(0.7)
-                    .foregroundStyle(ink)
-                    .publicGlow(glow, radius: 4)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                let rate: String = if reading.backup?.gainedSinceCap == BatteryChamberReading.Backup.capacity {
-                    "MAX"
-                } else {
-                    reading.state == .crimson ? "3× SLOWER" : "1/18M"
-                }
-                Text(rate)
-                    .fixedPublicFont(.lcd(10.5, .medium))
-                    .tracking(0.7)
-                    .foregroundStyle(ink.opacity(0.7))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-        }
     }
 
     private func artwork(for channel: TodayBroadcastChannel) -> some View {
@@ -386,6 +530,14 @@ struct TodayBroadcastDeck: View {
         }
     }
 
+    private func rail(selected channel: TodayBroadcastChannel) -> some View {
+        HStack(spacing: 8) {
+            ForEach(channels) { item in
+                tile(item, isSelected: item.id == channel.id)
+            }
+        }
+    }
+
     private func tile(_ channel: TodayBroadcastChannel, isSelected: Bool) -> some View {
         Button {
             withAnimation(PublicMotion.unlessReduced(PublicMotion.channelSwitch, reduceMotion)) {
@@ -402,20 +554,12 @@ struct TodayBroadcastDeck: View {
                     .publicSurface(isSelected ? Self.selectedChannelFrame : Self.channelFrame)
                     .opacity(isSelected ? 1 : 0.62)
 
-                HStack(spacing: 5) {
-                    if isSelected {
-                        Circle()
-                            .fill(PublicColor.text)
-                            .frame(width: 5, height: 5)
-                            .publicCastShadow(PublicColor.white.opacity(0.7), radius: 3, shape: .capsule)
-                    }
-                    Text(channel.label)
-                        .publicText(PublicTextStyle(12, isSelected ? .semibold : .medium,
-                                                    color: isSelected ? PublicColor.text : PublicColor.muted, maxScale: 1.2))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                .frame(maxWidth: .infinity)
+                Text(channel.label)
+                    .publicText(PublicTextStyle(12, isSelected ? .semibold : .medium,
+                                                color: isSelected ? PublicColor.text : PublicColor.muted, maxScale: 1.2))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity)
             }
             .contentShape(Rectangle())
         }
@@ -437,6 +581,9 @@ struct TodayBroadcastDeck: View {
         shadows: [.inset(0, 0, 0, 1, 0x000000CC), .outer(0, 1, 0, 0, 0xFFFFFF12)]
     )
 
+    /// The pass screen behind the ticket, #050608.
+    private static let passScreen = PublicSurface(shape: .rounded(12), paints: [.vertical([(0x050608FF, 0), (0x050608FF, 1)])])
+
     static let batteryBaySurface = PublicSurface(
         shape: .rounded(16),
         paints: [.solid(PublicColor.lcdGlass)],
@@ -444,68 +591,57 @@ struct TodayBroadcastDeck: View {
     )
 }
 
-struct DotMatrixFigure: View {
-    let text: String
-    let ink: Color
-    let glow: Color
+/// The ticket's window while it moves: the screen, 80 pt taller above and 20 pt wider each side, ending at the screen's
+/// foot. At rest nothing clips, so the art overhangs the bezel.
+nonisolated private struct TodayTicketWindow: Shape {
+    let clips: Bool
 
-    private static let cell: CGFloat = 4.7
-    private static let dot: CGFloat = 3.6
-    private static let glyphGap: CGFloat = 4.0
-    private static let rows = 7
-    private static let cols = 5
-
-    var body: some View {
-        if let matrix = Self.matrix(for: text) {
-            Canvas { context, _ in
-                context.addFilter(.shadow(color: glow, radius: 5))
-                context.fill(matrix.path, with: .color(ink))
-            }
-            .frame(width: matrix.size.width, height: matrix.size.height)
-            .accessibilityLabel(text)
-        } else {
-            Text(text)
-                .fixedPublicFont(.lcd(38, .black))
-                .foregroundStyle(ink)
-                .publicGlow(glow, radius: 6)
-        }
+    func path(in rect: CGRect) -> Path {
+        guard clips else { return Path(rect.insetBy(dx: -1_000, dy: -1_000)) }
+        return Path(CGRect(x: rect.minX - 20, y: rect.minY - 80, width: rect.width + 40, height: rect.height + 80))
     }
+}
 
-    static func matrix(for text: String) -> (path: Path, size: CGSize)? {
-        let glyphs = text.compactMap(bitmap(for:))
-        guard glyphs.count == text.count, !glyphs.isEmpty else { return nil }
-        let glyphWidth = CGFloat(cols - 1) * cell + dot
-        let size = CGSize(width: CGFloat(glyphs.count) * glyphWidth + CGFloat(glyphs.count - 1) * glyphGap,
-                          height: CGFloat(rows - 1) * cell + dot)
-        var path = Path()
-        for (index, rows) in glyphs.enumerated() {
-            let originX = CGFloat(index) * (glyphWidth + glyphGap)
-            for (rowIndex, mask) in rows.enumerated() {
-                for colIndex in 0..<cols where mask & UInt8(1 << (cols - 1 - colIndex)) != 0 {
-                    let rect = CGRect(x: originX + CGFloat(colIndex) * cell, y: CGFloat(rowIndex) * cell,
-                                      width: dot, height: dot)
-                    path.addPath(PublicShape.rounded(1.1).path(in: rect))
-                }
+/// The deck's box heights. Both modes stand 496: battery 12 + 234 + 93 + 145 + 12, pass 12 + 213 + 12 + 247 + 12.
+nonisolated enum TodayDeckLayout {
+    typealias Mode = PublicHeadTodayStatus.Mode
+
+    struct Boxes: Equatable {
+        let screen: CGFloat
+        let slot: CGFloat
+        let lower: CGFloat
+
+        /// Battery mode drops the screen and rail without a channel, and the bay without a battery reading.
+        init(_ mode: Mode, channel: Bool, battery: Bool) {
+            switch mode {
+            case .pass:
+                screen = CGFloat(TodayPassTug.spec.aperturePassHeight)
+                slot = TodayDeckLayout.gap
+                lower = TodayDeckLayout.wellHeight
+            case .battery:
+                screen = channel ? CGFloat(TodayPassTug.spec.apertureBatteryHeight) : 0
+                slot = (channel ? TodayDeckLayout.gap + TodayDeckLayout.railHeight : 0)
+                    + (channel && battery ? TodayDeckLayout.gap : 0)
+                lower = battery ? TodayDeckLayout.bayHeight : 0
             }
         }
-        return (path, size)
+
+        var slab: CGFloat { 2 * TodayDeckLayout.gap + (screen > 0 ? screen + 12 : 0) + slot + lower }
     }
 
-    private static func bitmap(for character: Character) -> [UInt8]? {
-        switch character {
-        case "0": [0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110]
-        case "1": [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110]
-        case "2": [0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111]
-        case "3": [0b01110, 0b10001, 0b00001, 0b00110, 0b00001, 0b10001, 0b01110]
-        case "4": [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010]
-        case "5": [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110]
-        case "6": [0b01110, 0b10000, 0b11110, 0b10001, 0b10001, 0b10001, 0b01110]
-        case "7": [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000]
-        case "8": [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110]
-        case "9": [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00001, 0b01110]
-        case "≈": [0b00000, 0b01001, 0b10110, 0b00000, 0b01001, 0b10110, 0b00000]
-        case "–", "-": [0b00000, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000, 0b00000]
-        default: nil
-        }
+    static let gap: CGFloat = 12
+    static let railHeight: CGFloat = 69
+    static let bayHeight = CGFloat(TodayPassTug.spec.lowerBoxBatteryHeight)
+    static let wellHeight = CGFloat(TodayPassTug.spec.lowerBoxPassHeight)
+    /// The incoming tab waits for the boxes before it latches.
+    static let latchDelay = 0.30
+
+    static func boxDelay(toward mode: Mode) -> Double {
+        Double(mode == .pass ? TodayPassTug.spec.boxDelayTowardPassMs : TodayPassTug.spec.boxDelayTowardBatteryMs) / 1000
     }
+
+    static func stubOffset(at mode: Mode) -> CGFloat { mode == .battery ? 0 : -TodayDeckTab.band }
+    static func batteryTabOffset(at mode: Mode) -> CGFloat { mode == .pass ? 0 : -TodayDeckTab.band }
+    /// Parked below the screen in battery mode, home in pass mode.
+    static func ticketY(at mode: Mode) -> CGFloat { mode == .pass ? 0 : TodayPassTug.ticketRise(fromTug: 0) }
 }

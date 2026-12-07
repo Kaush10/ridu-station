@@ -1,0 +1,107 @@
+import Foundation
+import StationCore
+import StationDesignKit
+
+/// The active Inter-Knot Pass as the deck draws it. Nil without an active pass, which keeps the deck in battery mode.
+struct TodayPass: Equatable {
+    /// How a strip bar or calendar tile looks. Missed and unobserved days share the slot.
+    enum Look: Equatable {
+        case claimed, todayClaimed, todayWaiting, toCome, slot, outside
+    }
+
+    static let storeURL = URL(string: "https://sdk.hoyoverse.com/payment/zenless/index.html#/")!
+
+    let projection: InterKnotPassProjection
+    let ticket: InterKnotTicketCatalog.Ticket
+    let daysLeft: Int
+    let nextReset: Date
+
+    init?(in inputs: PublicInputs) {
+        guard inputs.account.isLinked, let uid = inputs.uid, let snapshot = inputs.today,
+              let projection = inputs.archive.interKnotPassProjection(for: uid, at: inputs.now),
+              let daysLeft = snapshot.interKnotPass.daysLeft(at: inputs.now) else { return nil }
+        self.init(projection: projection, ticket: InterKnotTicketCatalog.ticket(at: inputs.now, clock: inputs.clock),
+                  daysLeft: daysLeft, nextReset: inputs.clock.nextDailyReset(after: inputs.now))
+    }
+
+    init(projection: InterKnotPassProjection, ticket: InterKnotTicketCatalog.Ticket, daysLeft: Int, nextReset: Date) {
+        self.projection = projection
+        self.ticket = ticket
+        self.daysLeft = daysLeft
+        self.nextReset = nextReset
+    }
+
+    /// The last game day the pass pays out, queued passes included.
+    var endsOn: GameDay { projection.lastBlockDay.adding(days: projection.queuedDays) }
+
+    var daysLeftUnit: String { daysLeft == 1 ? " DAY LEFT" : " DAYS LEFT" }
+    var endsStamp: String { TodayFormat.stamp(of: endsOn) }
+
+    var hero: String { TodayFormat.number(projection.totalCollectedPolychromes) }
+
+    /// TOTAL COLLECTED at rest. A tap on the figure or label swaps in the first day the app saw this account.
+    func heroLabel(showsSince: Bool) -> String {
+        guard showsSince, let first = projection.firstObservedDay else { return "TOTAL COLLECTED" }
+        return "SINCE \(TodayFormat.monthDay(of: first).uppercased())"
+    }
+    var worth: String { "\(projection.worthPulls) \(projection.worthPulls == 1 ? "pull" : "pulls")" }
+    var claimedPercent: String { projection.claimedPercent.map { "\($0)%" } ?? "—" }
+    var claimedCaption: String { "claimed · \(projection.lifetimeCounts.missed) missed" }
+
+    var blockSum: String { TodayFormat.number(projection.blockCollectedPolychromes) }
+    var blockTotal: String { "\(InterKnotPassProjection.polychromesPerBlock)" }
+    var blockTrailing: String {
+        if projection.queuedDays > 0 { return "+\(projection.queuedDays) DAYS QUEUED" }
+        let first = TodayFormat.monthDay(of: projection.firstBlockDay).uppercased()
+        return "\(first) – \(TodayFormat.monthDay(of: projection.lastBlockDay).uppercased())"
+    }
+
+    var toCome: String { TodayFormat.number(projection.polychromesToCome) }
+    var toComeCaption: String {
+        "to come · \(projection.polychromesToCome / TodaySnapshot.InterKnotPass.dailyPolychromes) × "
+            + "\(TodaySnapshot.InterKnotPass.dailyPolychromes)"
+    }
+
+    /// Q2: today's +90 still unclaimed. An unverified claim shows today waiting without the clock.
+    var showsWaitingClock: Bool { projection.showsWaitingClock }
+
+    func look(_ day: InterKnotPassProjection.Day) -> Look {
+        switch day.state {
+        case .claimed: day.day == projection.today ? .todayClaimed : .claimed
+        case .waiting: .todayWaiting
+        case .toCome: .toCome
+        case .missed, .unobserved: .slot
+        case .outside: .outside
+        }
+    }
+}
+
+extension TodayAccountCards {
+    /// The deck's mode: battery whenever no pass is active, whatever was last chosen.
+    func mode(_ chosen: PublicHeadTodayStatus.Mode) -> PublicHeadTodayStatus.Mode {
+        pass == nil ? .battery : chosen
+    }
+}
+
+/// The tab tug: a rubber band capped at `stretchLimit` that arms the switch at `armDistance` of finger travel.
+nonisolated enum TodayPassTug {
+    static let spec = TodayPassSnapSpec()
+
+    static func offset(forPull pull: CGFloat) -> CGFloat {
+        CGFloat(spec.tabOffset(forPull: Double(pull)))
+    }
+
+    static func isArmed(pull: CGFloat) -> Bool {
+        pull >= CGFloat(spec.armDistance)
+    }
+
+    /// Only a downward pull starts the tug, so upward swipes keep scrolling the page.
+    static func acceptsPull(_ translation: CGSize) -> Bool {
+        translation.height > abs(translation.width)
+    }
+
+    /// How far below its rest the ticket starts when it shoots up out of the stub tab.
+    static func ticketRise(fromTug tug: CGFloat) -> CGFloat {
+        CGFloat(spec.ticketTravelBase) + tug
+    }
+}

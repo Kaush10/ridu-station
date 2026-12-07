@@ -149,18 +149,6 @@ struct TodayFormatTests {
         #expect(try head(at: closes.addingTimeInterval(-86_401)).lip == .unlit)
     }
 
-    @Test func passClaimsAreKnownOnlyOnTheObservedGameDay() throws {
-        let now = america(12, 4, 9, 41)
-        for claimed in [true, false] {
-            var inputs = try inputs(battery: 182, fullAt: now.addingTimeInterval(20_880), readAt: now, now: now,
-                                    pass: .active(expiresAt: now.addingTimeInterval(18 * 86_400)), claimed: claimed)
-            let snapshot = try #require(inputs.today)
-            #expect(TodayFormat.memberCardClaim(snapshot, in: inputs) == claimed)
-            inputs.now = now.addingTimeInterval(86_400)
-            #expect(TodayFormat.memberCardClaim(snapshot, in: inputs) == nil)
-        }
-    }
-
     @Test func theReadoutLightsPipsOnlyOnAFreshRead() async throws {
         let fresh = TodayBoard(try await openScene(.today).inputs)
         #expect(TodayFormat.readout(fresh.readout) == "BAT 182/240")

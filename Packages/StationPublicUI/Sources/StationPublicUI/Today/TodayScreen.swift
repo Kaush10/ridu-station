@@ -10,19 +10,26 @@ struct TodayScreen: View {
 
     var body: some View {
         let board = TodayBoard(station.inputs)
+        let cards = TodayAccountCards(in: station.inputs)
         let wordmark = BrushWordmark.Name.today
         PublicHead(detent: navigation.detentBinding(for: .today), lip: board.lip, readout: TodayFormat.readout(board.readout),
                    pips: TodayFormat.pips(board.readout), title: wordmark.title, pageScrollIdentifier: "today.scroll") {
             BrushWordmark(wordmark)
         } medium: {
             TodayInstrument(board: board, history: false, openDay: openDay, pick: pick)
-                .publicHeadReadout(TodayFormat().headReadout(board, mode: deckMode, in: station.inputs))
+                .publicHeadReadout(TodayFormat().headReadout(board, mode: cards.mode(deckMode), in: station.inputs))
         } expanded: {
             if board.activity != nil {
                 TodayInstrument(board: board, history: true, openDay: openDay, pick: pick)
             }
         } content: {
-            TodayBody(board: board, deckMode: $deckMode)
+            TodayBody(board: board, accountCards: cards, deckMode: $deckMode)
+        }
+        .onChange(of: cards.pass == nil) { _, gone in
+            if gone { deckMode = .battery }
+        }
+        .onChange(of: navigation.extras(of: .today), initial: true) { _, extras in
+            openDeckRoute(extras)
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) { TodayActions(board: board) }
@@ -38,6 +45,12 @@ struct TodayScreen: View {
             }
         }
         .environment(redeemQueue)
+    }
+
+    private func openDeckRoute(_ extras: [String: String]) {
+        #if DEBUG
+        if extras["deck"] == "pass" { deckMode = .pass }
+        #endif
     }
 
     private var openDay: String? {
