@@ -14,7 +14,12 @@ APP = f"Apps/{NAME}"
 WIDGET = f"{NAME}Widgets"
 PERF_TESTS = f"{NAME}PerfUITests"
 EXTENSION = f"Extensions/{WIDGET}"
+WATCH = f"{NAME}Watch"
+WATCH_WIDGET = f"{NAME}WatchWidgets"
+WATCH_APP = f"Apps/{WATCH}"
+WATCH_EXTENSION = f"Extensions/{WATCH_WIDGET}"
 BUNDLE = "com.kaush.ridustation"
+WATCH_BUNDLE = f"{BUNDLE}.watchkitapp"
 GROUP = f"group.{BUNDLE}"
 TEAM = "AAL2CHQQFH"
 PACKAGES = ("StationCore", "StationDesignKit", "StationPublicUI", "StationPublicWidgets")
@@ -57,6 +62,12 @@ class Project:
     def phase(self, key, kind, files=(), **settings):
         return self.object(key, kind, buildActionMask=2147483647, files=array(files),
                            runOnlyForDeploymentPostprocessing=0, **settings)
+
+    def embed(self, key, product, label, folder, path='""'):
+        copy = self.object(key + "-file", "PBXBuildFile", fileRef=ident(product),
+                           settings="{ ATTRIBUTES = (RemoveHeadersOnCopy); }")
+        return self.phase(key, "PBXCopyFilesBuildPhase", (copy,), dstPath=path, dstSubfolderSpec=folder,
+                          name=f'"{label}"')
 
     def file(self, path, kind):
         reference = self.object(path, "PBXFileReference", lastKnownFileType=kind, path=path,
@@ -112,10 +123,34 @@ class Project:
                                  "CODE_SIGN_ENTITLEMENTS": f"{EXTENSION}/{WIDGET}.entitlements",
                                  "LD_RUNPATH_SEARCH_PATHS": '"$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"',
                              }, packages=("StationPublicWidgets",), resources=(widget_privacy,))
-        embed = self.object("embed-widget", "PBXBuildFile", fileRef=ident(f"{WIDGET}.appex"),
-                            settings="{ ATTRIBUTES = (RemoveHeadersOnCopy); }")
-        phase = self.phase("embed-extensions", "PBXCopyFilesBuildPhase", (embed,),
-                           dstPath='""', dstSubfolderSpec=13, name='"Embed App Extensions"')
+        phase = self.embed("embed-extensions", f"{WIDGET}.appex", "Embed App Extensions", 13)
+        watchos = {
+            **signing, "SDKROOT": "watchos", "SUPPORTED_PLATFORMS": '"watchos watchsimulator"',
+            "TARGETED_DEVICE_FAMILY": "4", "WATCHOS_DEPLOYMENT_TARGET": "27.0", "SKIP_INSTALL": "YES",
+        }
+        watch_widget_privacy = self.file(f"{WATCH_EXTENSION}/PrivacyInfo.xcprivacy", "text.xml")
+        watch_widget = self.target(
+            WATCH_WIDGET, f"{WATCH_EXTENSION}/Sources", f"{WATCH_WIDGET}.appex", '"wrapper.app-extension"',
+            "app-extension", {
+                **watchos, "PRODUCT_BUNDLE_IDENTIFIER": f"{WATCH_BUNDLE}.widgets",
+                "INFOPLIST_FILE": f"{WATCH_EXTENSION}/Info.plist", "APPLICATION_EXTENSION_API_ONLY": "YES",
+                "CODE_SIGN_ENTITLEMENTS": f"{WATCH_EXTENSION}/{WATCH_WIDGET}.entitlements",
+                "LD_RUNPATH_SEARCH_PATHS": '"$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"',
+            }, packages=("StationCore",), resources=(watch_widget_privacy,))
+        # The iPhone catalog's AppIcon also lists the watchOS size.
+        watch_assets = self.object("watch-assets-build", "PBXBuildFile", fileRef=ident(f"{APP}/Assets.xcassets"))
+        watch_privacy = self.file(f"{WATCH_APP}/PrivacyInfo.xcprivacy", "text.xml")
+        watch = self.target(
+            WATCH, f"{WATCH_APP}/Sources", f"{WATCH}.app", "wrapper.application", "application", {
+                **watchos, "PRODUCT_BUNDLE_IDENTIFIER": WATCH_BUNDLE, "INFOPLIST_FILE": f"{WATCH_APP}/Info.plist",
+                "CODE_SIGN_ENTITLEMENTS": f"{WATCH_APP}/{WATCH}.entitlements",
+                "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
+                "LD_RUNPATH_SEARCH_PATHS": '"$(inherited) @executable_path/Frameworks"',
+            }, packages=("StationCore",), resources=(watch_assets, watch_privacy),
+            extra_phases=(self.embed("embed-watch-extensions", f"{WATCH_WIDGET}.appex", "Embed App Extensions", 13),),
+            dependencies=(self.dependency("watch-extension", WATCH_WIDGET),))
+        watch_phase = self.embed("embed-watch", f"{WATCH}.app", "Embed Watch Content", 16,
+                                 '"$(CONTENTS_FOLDER_PATH)/Watch"')
         assets = self.file(f"{APP}/Assets.xcassets", "folder.assetcatalog")
         fixtures = self.file("Packages/StationPublicUI/TestSupport/StationPublicFixtureData/Fixture", "folder")
         app_privacy = self.file(f"{APP}/PrivacyInfo.xcprivacy", "text.xml")
@@ -126,8 +161,8 @@ class Project:
             "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
             "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
         }, packages=PACKAGES,
-            resources=(assets, fixtures, app_privacy, notices), extra_phases=(phase,),
-            dependencies=(self.dependency("extension", WIDGET),),
+            resources=(assets, fixtures, app_privacy, notices), extra_phases=(phase, watch_phase),
+            dependencies=(self.dependency("extension", WIDGET), self.dependency("watch", WATCH)),
             release={"EXCLUDED_SOURCE_FILE_NAMES": "Fixture"})
         tests = self.target(f"{NAME}Tests", f"{APP}/Tests", f"{NAME}Tests.xctest", "wrapper.cfbundle",
                             "bundle.unit-test", {
@@ -155,7 +190,7 @@ class Project:
         project = self.object("project", "PBXProject", mainGroup=root, productRefGroup=products,
                               buildConfigurationList=configs, compatibilityVersion='"Xcode 16.0"',
                               packageReferences=array(self.packages.values()), projectDirPath='""', projectRoot='""',
-                              targets=array((app, widget, tests, perf_tests)))
+                              targets=array((app, widget, watch, watch_widget, tests, perf_tests)))
         objects = "".join(self.objects)
         return (f"// !$*UTF8*$!\n{{\n\tarchiveVersion = 1;\n\tclasses = {{}};\n\tobjectVersion = 77;\n"
                 f"\tobjects = {{\n{objects}\t}};\n\trootObject = {project};\n}}\n").encode()
@@ -195,6 +230,24 @@ def scheme():
   </ProfileAction>
   <AnalyzeAction buildConfiguration="Debug"/>
   <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
+</Scheme>
+'''.encode()
+
+
+def watch_scheme():
+    app = buildable_ref(WATCH, f"{WATCH}.app")
+    return f'''<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="2720" version="1.7">
+  <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
+    <BuildActionEntries>
+      <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
+        {app}
+      </BuildActionEntry>
+    </BuildActionEntries>
+  </BuildAction>
+  <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB">
+    <BuildableProductRunnable runnableDebuggingMode="0">{app}</BuildableProductRunnable>
+  </LaunchAction>
 </Scheme>
 '''.encode()
 
@@ -265,10 +318,13 @@ def outputs():
         ],
     })
     entitlements = plistlib.dumps({"com.apple.security.application-groups": [GROUP]})
+    watch = {**common, "CFBundleDisplayName": "Ridu Station", "WKApplication": True,
+             "WKCompanionAppBundleIdentifier": BUNDLE}
     return {
         f"{PROJECT}/project.pbxproj": Project().render(),
         f"{PROJECT}/xcshareddata/xcschemes/{PERF_TESTS}.xcscheme": perf_scheme(),
         f"{WORKSPACE}/xcshareddata/xcschemes/{NAME}.xcscheme": scheme(),
+        f"{WORKSPACE}/xcshareddata/xcschemes/{WATCH}.xcscheme": watch_scheme(),
         f"{WORKSPACE}/contents.xcworkspacedata": workspace(),
         f"{APP}/Info.plist": plistlib.dumps(app),
         f"{APP}/PrivacyInfo.xcprivacy": privacy,
@@ -276,6 +332,12 @@ def outputs():
         f"{EXTENSION}/Info.plist": plistlib.dumps(widget),
         f"{EXTENSION}/PrivacyInfo.xcprivacy": privacy,
         f"{EXTENSION}/{WIDGET}.entitlements": entitlements,
+        f"{WATCH_APP}/Info.plist": plistlib.dumps(watch),
+        f"{WATCH_APP}/PrivacyInfo.xcprivacy": privacy,
+        f"{WATCH_APP}/{WATCH}.entitlements": entitlements,
+        f"{WATCH_EXTENSION}/Info.plist": plistlib.dumps(widget),
+        f"{WATCH_EXTENSION}/PrivacyInfo.xcprivacy": privacy,
+        f"{WATCH_EXTENSION}/{WATCH_WIDGET}.entitlements": entitlements,
     }
 
 

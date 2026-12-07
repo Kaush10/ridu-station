@@ -475,6 +475,8 @@ def promotion_plist_problems(repo_root):
         except (OSError, ValueError, ExpatError, plistlib.InvalidFileException) as error:
             yield f"{filename}: promotion-120hz-plist: could not read plist ({error})"
             continue
+        if isinstance(plist, dict) and plist.get("WKApplication") is True:
+            continue
         if not isinstance(plist, dict) or plist.get(promotion_plist_key) is not True:
             yield f"{filename}: promotion-120hz-plist: set {promotion_plist_key} to true"
 

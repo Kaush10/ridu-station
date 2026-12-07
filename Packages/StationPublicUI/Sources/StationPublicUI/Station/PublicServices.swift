@@ -104,7 +104,7 @@ nonisolated public struct PublicServices: Sendable {
                        watchTransport: { Self.systemWatchTransport })
     }
 
-    private static var systemWatchTransport: (any WatchSessionTransport)? {
+    @MainActor private static var systemWatchTransport: (any WatchSessionTransport)? {
         #if os(iOS)
         WCSessionTransport.ifSupported()
         #else
