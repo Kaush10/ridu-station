@@ -150,6 +150,8 @@ private struct TodaySlabGauge: View {
                 .frame(height: TodaySlabChambers.height)
                 .publicSurface(.instrumentWell(radius: PublicRadius.lcd))
                 .animation(PublicMotion.unlessReduced(PublicMotion.chamberFill, reduceMotion), value: reading?.value)
+                // The first read lands filled; only later changes animate.
+                .id(reading == nil)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Battery")
                 .accessibilityValue(reading.map { "\($0.value) of \(BatteryChamberReading.capacity)" } ?? "Unavailable")
