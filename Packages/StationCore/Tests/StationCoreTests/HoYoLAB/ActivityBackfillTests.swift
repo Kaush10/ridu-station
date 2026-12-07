@@ -12,7 +12,7 @@ struct ActivityBackfillTests {
                 .json(#"{"retcode":0,"data":{"optional_month":["202612","202611","202612","invalid"]}}"#)
             case ("month_detail", "202612", "1"):
                 .json(#"""
-                {"retcode":0,"data":{"current_page":1,"total":7,"list":[
+                {"retcode":0,"data":{"data_month":"202612","current_page":1,"total":7,"list":[
                     {"id":"1","time":"2026-12-03T08:58:00Z","num":30,"action":"daily_activity_rewards"},
                     {"id":"2","time":"2026-12-03 16:59:59","num":"30","action":"daily_activity_rewards"},
                     {"id":"3","time":"2026-12-03T09:00:00Z","num":59,"action":"daily_activity_rewards"},
@@ -22,7 +22,7 @@ struct ActivityBackfillTests {
                 ]}}
                 """#)
             case ("month_detail", "202612", "2"):
-                .json(#"{"retcode":0,"data":{"current_page":2,"total":7,"list":[{"num":100}]}}"#)
+                .json(#"{"retcode":0,"data":{"data_month":"202612","current_page":2,"total":7,"list":[{"num":100}]}}"#)
             case ("month_detail", "202611", "1"):
                 .json(#"{"retcode":0,"data":null}"#)
             case ("award", _, "1"):
@@ -68,7 +68,7 @@ struct ActivityBackfillTests {
                 .json(#"{"retcode":0,"data":{"data_month":"202612"}}"#)
             case "month_detail":
                 .json(#"""
-                {"retcode":0,"data":{"list":[
+                {"retcode":0,"data":{"data_month":"202612","list":[
                     {"time":"2026-12-03T16:00:00Z","num":60,"action":"daily_activity_rewards"},
                     {"time":"2026-12-04T13:00:00Z","num":60,"action":"daily_activity_rewards"}
                 ]}}
@@ -111,7 +111,7 @@ struct ActivityBackfillTests {
                 return .json(#"{"retcode":0,"data":{"optional_month":["202612"]}}"#)
             }
             return .json(#"""
-            {"retcode":0,"data":{"total":10000,"list":[
+            {"retcode":0,"data":{"data_month":"202612","total":10000,"list":[
                 {"id":"1","time":"2026-12-03T19:59:59Z","num":30,"action":"daily_activity_rewards"},
                 {"id":"2","time":"2026-12-03T20:00:00Z","num":30,"action":"daily_activity_rewards"}
             ]}}
@@ -162,8 +162,9 @@ struct ActivityBackfillTests {
         let server = StubServer { request in
             if request.url.lastPathComponent == "month_info" { return HoYoLABFixtures.json("ledger-month-info") }
             if request.query("type") != "PolychromesData" { return HoYoLABFixtures.retcode(-1) }
+            let month = request.query("month") ?? ""
             return .json(#"""
-            {"retcode":0,"data":{"data_type":"PolychromesData","list":[
+            {"retcode":0,"data":{"data_month":"\#(month)","data_type":"PolychromesData","list":[
                 {"id":"1","time":"2026-11-29T18:00:00Z","num":20,"action":"shiyu_rewards"},
                 {"id":"2","time":"2026-11-28T18:00:00Z","num":0,"action":"shiyu_rewards"}
             ]}}
@@ -218,7 +219,7 @@ struct ActivityBackfillTests {
         let server = StubServer { request in
             switch (request.url.lastPathComponent, request.query("current_page")) {
             case ("month_info", _): .json(#"{"retcode":0,"data":{"data_month":"202612"}}"#)
-            case ("month_detail", _): .json(#"{"retcode":0,"data":{"list":[]}}"#)
+            case ("month_detail", _): .json(#"{"retcode":0,"data":{"data_month":"202612","list":[]}}"#)
             case ("award", "1"):
                 .json(#"{"retcode":0,"data":{"total":2,"list":[{"created_at":"2026-12-02 17:00:00"}]}}"#)
             case ("award", "2"): .json("{}", status: 502)
@@ -233,7 +234,8 @@ struct ActivityBackfillTests {
     @Test func ledgerUnixSecondsStraddleTheAmericaReset() async throws {
         let server = StubServer { request in
             if request.url.lastPathComponent == "month_info" { return HoYoLABFixtures.json("ledger-month-info") }
-            if request.query("month") != "202612" { return .json(#"{"retcode":0,"data":{"list":[]}}"#) }
+            let month = request.query("month") ?? ""
+            if month != "202612" { return .json(#"{"retcode":0,"data":{"data_month":"\#(month)","list":[]}}"#) }
             return .json(#"""
             {"retcode":0,"data":{"data_month":"202612","current_page":1,"total":2,"data_type":"PolychromesData","list":[
                 {"id":"1","time":"1796288399","num":60,"action":"daily_activity_rewards"},
@@ -243,20 +245,20 @@ struct ActivityBackfillTests {
         }
         let result = try #require(await HoYoLABFixtures.client(server).activityBackfill(for: role, includeCheckInHistory: false))
         #expect(result.days == [day("2026-12-02"): .full, day("2026-12-03"): .partial])
-        #expect(result.completedVersion == 3)
+        #expect(result.completedVersion == 4)
     }
 
-    @Test func versionTwoArchiveRetriesUntilVersionThreeCompletes() async throws {
+    @Test func versionThreeArchiveRetriesUntilVersionFourCompletes() async throws {
         var archive = StoreFixtures.archiveWithProfile()
         let oldDay = day("2026-11-28")
-        archive.activity.mergeBackfill(.init(days: [oldDay: .full], completedVersion: 2), for: role.uid)
+        archive.activity.mergeBackfill(.init(days: [oldDay: .full], completedVersion: 3), for: role.uid)
         var restored = try JSONDecoder().decode(PublicArchive.self, from: JSONEncoder().encode(archive))
         #expect(restored.activity.needsBackfill(for: role.uid))
 
         let server = StubServer { request in
             switch request.url.lastPathComponent {
             case "month_info": .json(#"{"retcode":0,"data":{"data_month":"202612"}}"#)
-            case "month_detail": .json(#"{"retcode":0,"data":{"list":[]}}"#)
+            case "month_detail": .json(#"{"retcode":0,"data":{"data_month":"202612","list":[]}}"#)
             default: .json(#"{"retcode":0,"data":{"list":[{"created_at":"2026-12-02 17:00:00"}]}}"#)
             }
         }

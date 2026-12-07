@@ -1,9 +1,11 @@
 import Foundation
+import Synchronization
 
 public enum StationPublicStoreError: Error, Hashable, Sendable {
     case newerSchema(found: Int, supported: Int)
     case fileSystem(StoreFileError)
     case unreadableMigrationFile(URL)
+    case unreadableArchive(URL)
     case unencodable
     case rejected(PublicArchiveError)
 }
@@ -36,28 +38,33 @@ public actor StationPublicStore {
     public nonisolated let folder: URL
     public nonisolated let opening: Opening
     public private(set) var archive: PublicArchive
+    private var archiveData: Data?
     /// The widget snapshot as last written to the folder.
     public private(set) var widget: PublicWidgetSnapshot?
 
     public init(folder: URL, migratingFrom legacyFolders: [URL] = [],
                 now: @Sendable () -> Date = { Date() }) throws(StationPublicStoreError) {
         try Self.fileStep { () throws(StoreFileError) in try StoreFiles.createFolder(folder) }
-        try PublicStoreMigration.run(from: legacyFolders, into: folder)
-        let (archive, opening) = try Self.load(from: folder, now: now())
-        let existing = PublicWidgetSnapshot.read(from: folder)
-        let widget = PublicWidgetSnapshot(archive: archive, facts: existing?.facts ?? .none)
+        let (archive, data, opening, widget) = try Self.withArchiveLock(in: folder) { () throws(StationPublicStoreError) in
+            try PublicStoreMigration.run(from: legacyFolders, into: folder)
+            let (archive, data, opening) = try Self.load(from: folder, now: now())
+            let existing = PublicWidgetSnapshot.read(from: folder)
+            let widget = PublicWidgetSnapshot(archive: archive, facts: existing?.facts ?? .none)
+            if widget != existing {
+                do {
+                    try Self.write(widget, in: folder)
+                } catch {
+                    StationDiagnostics.store.error("Could not publish the initial widget snapshot")
+                    return (archive, data, opening, existing)
+                }
+            }
+            return (archive, data, opening, widget)
+        }
         self.folder = folder
         self.opening = opening
         self.archive = archive
-        self.widget = existing
-        if widget != existing {
-            do {
-                try Self.write(widget, in: folder)
-                self.widget = widget
-            } catch {
-                StationDiagnostics.store.error("Could not publish the initial widget snapshot")
-            }
-        }
+        self.archiveData = data
+        self.widget = widget
     }
 
     public static let appGroupInfoKey = "StationPublicAppGroup"
@@ -97,36 +104,56 @@ public actor StationPublicStore {
 
     public func update(_ change: @Sendable (inout PublicArchive) throws(PublicArchiveError) -> Void)
         throws(StationPublicStoreError) {
-        var next = archive
-        do {
-            try change(&next)
-        } catch {
-            throw .rejected(error)
-        }
-        if archive.profiles.selectedUID == nil, let firstUID = next.profiles.selectedUID {
-            next.absorbGuestScratchpad(into: firstUID)
-        }
-        guard next != archive else { return }
-        let data: Data
-        do {
-            data = try StoreFiles.encoder().encode(next)
-        } catch {
-            throw .unencodable
-        }
-        try Self.fileStep { () throws(StoreFileError) in
-            try StoreFiles.write(data, to: folder.appending(path: Self.archiveFileName))
-        }
-        archive = next
-        do {
-            try refreshWidget(facts: widget?.facts ?? .none)
-        } catch {
-            StationDiagnostics.store.error("Could not publish the widget snapshot after saving the archive")
+        try Self.withArchiveLock(in: folder) { () throws(StationPublicStoreError) in
+            let archiveURL = folder.appending(path: Self.archiveFileName)
+            try reloadArchive(from: archiveURL)
+            widget = PublicWidgetSnapshot.read(from: folder) ?? widget
+            var next = archive
+            do throws(PublicArchiveError) {
+                try change(&next)
+            } catch {
+                throw .rejected(error)
+            }
+            if archive.profiles.selectedUID == nil, let firstUID = next.profiles.selectedUID {
+                next.absorbGuestScratchpad(into: firstUID)
+            }
+            guard next != archive else { return }
+            let data: Data
+            do {
+                data = try StoreFiles.encoder().encode(next)
+            } catch {
+                throw .unencodable
+            }
+            try Self.fileStep { () throws(StoreFileError) in try StoreFiles.write(data, to: archiveURL) }
+            archive = next
+            archiveData = data
+            do {
+                try refreshWidget(facts: widget?.facts ?? .none)
+            } catch {
+                StationDiagnostics.store.error("Could not publish the widget snapshot after saving the archive")
+            }
         }
     }
 
     /// Facts without a feed keep the last feed's events.
     public func setWidgetFacts(_ facts: PublicWidgetFacts) throws(StationPublicStoreError) {
-        try refreshWidget(facts: facts.keepingFeed(of: widget?.facts ?? .none))
+        try Self.withArchiveLock(in: folder) { () throws(StationPublicStoreError) in
+            try reloadArchive(from: folder.appending(path: Self.archiveFileName))
+            widget = PublicWidgetSnapshot.read(from: folder) ?? widget
+            try refreshWidget(facts: facts.keepingFeed(of: widget?.facts ?? .none))
+        }
+    }
+
+    private func reloadArchive(from url: URL) throws(StationPublicStoreError) {
+        let data = try Self.fileStep { () throws(StoreFileError) in try StoreFiles.read(url) }
+        guard data != archiveData else { return }
+        if let data {
+            guard let current = try StoreFiles.decodeArchive(data) else { throw .unreadableArchive(url) }
+            archive = current
+        } else {
+            archive = PublicArchive()
+        }
+        archiveData = data
     }
 
     private func refreshWidget(facts: PublicWidgetFacts) throws(StationPublicStoreError) {
@@ -137,17 +164,17 @@ public actor StationPublicStore {
     }
 
     private static func load(from folder: URL, now: Date) throws(StationPublicStoreError)
-        -> (PublicArchive, Opening) {
+        -> (PublicArchive, Data?, Opening) {
         let archiveURL = folder.appending(path: archiveFileName)
         guard let data = try fileStep({ () throws(StoreFileError) in try StoreFiles.read(archiveURL) }) else {
-            return (PublicArchive(), .fresh)
+            return (PublicArchive(), nil, .fresh)
         }
         if let archive = try StoreFiles.decodeArchive(data) {
-            return (archive, .loaded)
+            return (archive, data, .loaded)
         }
         let aside = try fileStep { () throws(StoreFileError) in try setAside(archiveURL, at: now) }
         StationDiagnostics.store.notice("Unreadable archive set aside")
-        return (PublicArchive(), .setAsideCorruptFile(aside))
+        return (PublicArchive(), nil, .setAsideCorruptFile(aside))
     }
 
     private static func setAside(_ url: URL, at now: Date) throws(StoreFileError) -> URL {
@@ -174,6 +201,31 @@ public actor StationPublicStore {
         try fileStep { () throws(StoreFileError) in
             try StoreFiles.write(data, to: folder.appending(path: PublicWidgetSnapshot.fileName))
         }
+    }
+
+    private struct FolderID: Hashable {
+        let device: dev_t
+        let inode: ino_t
+    }
+
+    /// One lock per folder, shared by every handle in this process. Only the app opens the store. A file lock in the
+    /// App Group container would get the app killed if iOS suspended it while holding one (0xdead10cc).
+    private static let folderLocks = Mutex<[FolderID: NSLock]>([:])
+
+    private static func withArchiveLock<T>(in folder: URL, _ work: () throws(StationPublicStoreError) -> T)
+        throws(StationPublicStoreError) -> T {
+        var info = stat()
+        guard stat(folder.path, &info) == 0 else { throw .fileSystem(StoreFileError(posix: errno, at: folder)) }
+        let id = FolderID(device: info.st_dev, inode: info.st_ino)
+        let lock = folderLocks.withLock { locks in
+            if let lock = locks[id] { return lock }
+            let lock = NSLock()
+            locks[id] = lock
+            return lock
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        return try work()
     }
 
     private static func fileStep<T>(_ step: () throws(StoreFileError) -> T) throws(StationPublicStoreError) -> T {

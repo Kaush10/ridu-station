@@ -40,7 +40,9 @@ public final class PublicStation {
     @ObservationIgnored private var refreshedAt: Date?
     @ObservationIgnored private var lastHoYoLABReadAt: Date?
     @ObservationIgnored var accountRevision = UUID()
-    @ObservationIgnored private var hoYoLABRefresh: Task<Void, Never>?
+    @ObservationIgnored private var gateRevision: UInt64 = 0
+    @ObservationIgnored private var hoYoLABRefresh: (task: Task<Void, Never>, inBackground: Bool)?
+    @ObservationIgnored var cancelPendingBackgroundRefresh: (() -> Void)?
     @ObservationIgnored private var activityBackfill: Task<Void, Never>?
     @ObservationIgnored var backupReadRevision = UUID()
     @ObservationIgnored private var feedRevision = UUID()
@@ -208,24 +210,22 @@ public final class PublicStation {
     public func signCheckIn() async {
         guard let client, checkInAction != .signing, inputs.gate.allowsBackgroundRead(at: services.now()) else { return }
         let revision = accountRevision
+        let readGateRevision = gateRevision
         checkInAction = .signing
         defer {
             if accountRevision == revision, checkInAction == .signing { checkInAction = .idle }
         }
         do throws(HoYoLABError) {
             _ = try await client.signCheckIn()
-            guard !Task.isCancelled, accountRevision == revision else { return }
+            guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return }
             let checkIn = try await client.checkIn()
-            guard !Task.isCancelled, accountRevision == revision else { return }
+            guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return }
             inputs.checkIn = checkIn
         } catch {
-            guard !Task.isCancelled, accountRevision == revision else { return }
+            guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return }
             checkInAction = .failed(error)
-            switch error {
-            case .captchaRequired, .sessionExpired:
+            if error.isGlobalFailure {
                 setGate(inputs.gate.on(.readFailed(error, at: services.now())))
-            default:
-                break
             }
         }
     }
@@ -297,8 +297,9 @@ public final class PublicStation {
 
     private func resolveAccount(sessions: [HoYoLABAccountID: HoYoLABCookieJar]) {
         accountRevision = UUID()
-        hoYoLABRefresh?.cancel()
+        hoYoLABRefresh?.task.cancel()
         hoYoLABRefresh = nil
+        lastHoYoLABReadAt = nil
         activityBackfill?.cancel()
         activityBackfill = nil
         inputs.isReading = false
@@ -317,7 +318,9 @@ public final class PublicStation {
         } else {
             inputs.redemptions = inputs.redemptions.filter { $0.value.phase != .redeeming }
         }
+        let wasLinked = inputs.account.isLinked
         inputs.account = account
+        if wasLinked, !account.isLinked { cancelPendingBackgroundRefresh?() }
         if inputs.region != previousRegion {
             regionRevision = UUID()
             assaultBriefsTask?.cancel()
@@ -368,23 +371,24 @@ public final class PublicStation {
     }
 
     private func refreshHoYoLAB(inBackground: Bool = false) async {
-        if let hoYoLABRefresh {
-            await hoYoLABRefresh.value
-            return
-        }
-        guard !Task.isCancelled, let client, let role = inputs.account.role else { return }
         let revision = accountRevision
+        while let work = hoYoLABRefresh {
+            await work.task.value
+            guard !inBackground, work.inBackground, work.task.isCancelled,
+                  !Task.isCancelled, accountRevision == revision else { return }
+        }
+        guard !Task.isCancelled, inputs.gate.allowsBackgroundRead(at: services.now()),
+              let client, let role = inputs.account.role else { return }
         inputs.isReading = true
-        if inputs.gate.allowsBackgroundRead(at: services.now()) { lastHoYoLABReadAt = services.now() }
         let task = Task { [weak self] in
             guard let self else { return }
-            await readHoYoLAB(client, for: role, includeHistory: !inBackground)
+            await readHoYoLAB(client, for: role, includeHistory: !inBackground, account: revision)
             if accountRevision == revision {
                 hoYoLABRefresh = nil
                 inputs.isReading = false
             }
         }
-        hoYoLABRefresh = task
+        hoYoLABRefresh = (task, inBackground)
         await withTaskCancellationHandler {
             await task.value
         } onCancel: {
@@ -392,11 +396,15 @@ public final class PublicStation {
         }
     }
 
-    private func readHoYoLAB(_ client: HoYoLABPublicClient, for role: GameRole, includeHistory: Bool) async {
+    private func readHoYoLAB(_ client: HoYoLABPublicClient, for role: GameRole, includeHistory: Bool,
+                             account revision: UUID) async {
         let previous = inputs.today
+        let startingGateRevision = gateRevision
         let refresh = await client.refresh(role, gate: inputs.gate)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, accountRevision == revision, gateRevision == startingGateRevision else { return }
         setGate(refresh.gate)
+        let readGateRevision = gateRevision
+        if let today = refresh.today { lastHoYoLABReadAt = today.readAt }
         guard !refresh.reads.isEmpty else { return }
         let readAt = services.now()
         let reads = refresh.reads
@@ -406,10 +414,10 @@ public final class PublicStation {
                 switch read {
                 case .today(let snapshot):
                     try archive.recordToday(Self.keepingCapTime(snapshot, previous: previous))
-                case .shiyu(let cycles):
-                    archive.endgame.recordShiyuRead(cycles, for: role.uid, readAt: readAt)
-                case .assault(let cycles):
-                    archive.endgame.recordAssaultRead(cycles, for: role.uid, readAt: readAt)
+                case .shiyu(let cycles, let complete):
+                    archive.endgame.recordShiyuRead(cycles, for: role.uid, readAt: readAt, complete: complete)
+                case .assault(let cycles, let complete):
+                    archive.endgame.recordAssaultRead(cycles, for: role.uid, readAt: readAt, complete: complete)
                 case .agents(let agents):
                     archive.roster.recordAgents(agents, for: role.uid, readAt: readAt)
                 case .bangboos(let bangboos):
@@ -419,18 +427,20 @@ public final class PublicStation {
                 }
             }
         }
-        guard !Task.isCancelled, refresh.gate == .open else { return }
+        guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision,
+              refresh.gate == .open else { return }
         do throws(HoYoLABError) {
             let checkIn = try await client.checkIn()
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return }
             inputs.checkIn = checkIn
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return }
             if error.isGlobalFailure {
                 setGate(inputs.gate.on(.readFailed(error, at: services.now())))
+                return
             }
         }
-        guard includeHistory, !Task.isCancelled, refresh.today != nil, inputs.gate == .open else { return }
+        guard includeHistory, refresh.today != nil else { return }
         startActivityBackfill(client, for: role)
     }
 
@@ -439,11 +449,16 @@ public final class PublicStation {
               case .hoyolab(_, let account) = inputs.account else { return }
         let includeCheckInHistory = inputs.archive.profiles.all.count { $0.linkedAccount == account } == 1
         let revision = accountRevision
+        let readGateRevision = gateRevision
         activityBackfill = Task { [weak self] in
-            let history = await client.activityBackfill(for: role, includeCheckInHistory: includeCheckInHistory)
+            let result = await client.readActivityHistory(for: role, includeCheckInHistory: includeCheckInHistory)
             guard let self, accountRevision == revision else { return }
             defer { if accountRevision == revision { activityBackfill = nil } }
-            guard !Task.isCancelled, let history else { return }
+            guard !Task.isCancelled else { return }
+            if gateRevision == readGateRevision, let error = result.globalFailure {
+                setGate(inputs.gate.on(.readFailed(error, at: services.now())))
+            }
+            guard let history = result.backfill else { return }
             await write { archive in
                 guard !Task.isCancelled, archive.profiles[role.uid]?.linkedAccount == account else { return }
                 archive.activity.mergeBackfill(history, for: role.uid)
@@ -463,13 +478,16 @@ public final class PublicStation {
                                                      fullAt: previous.battery.fullAt, provenance: battery.provenance),
                              engagement: snapshot.engagement, scratchCard: snapshot.scratchCard,
                              videoStore: snapshot.videoStore, interKnotPass: snapshot.interKnotPass,
-                             riduWeekly: snapshot.riduWeekly, lostVoidBounty: snapshot.lostVoidBounty)
+                             riduWeekly: snapshot.riduWeekly, lostVoidBounty: snapshot.lostVoidBounty,
+                             memberCardClaimedToday: snapshot.memberCard.claimedToday)
     }
 
     func setGate(_ gate: HoYoLABReadGate) {
         guard gate != inputs.gate else { return }
+        gateRevision &+= 1
         inputs.gate = gate
         services.saveGate(gate)
+        if case .paused = gate { cancelPendingBackgroundRefresh?() }
     }
 
     @discardableResult

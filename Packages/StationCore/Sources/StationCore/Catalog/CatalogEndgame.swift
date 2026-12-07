@@ -108,11 +108,6 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
         let startDay = day.adding(days: -offset)
         let opens = clock.start(of: startDay)
         let closes = clock.start(of: startDay.adding(days: span)).addingTimeInterval(-1)
-        if now >= closes {
-            let nextStart = startDay.adding(days: span)
-            return Window(opens: clock.start(of: nextStart),
-                          closes: clock.start(of: nextStart.adding(days: span)).addingTimeInterval(-1))
-        }
         return Window(opens: opens, closes: closes)
     }
 }

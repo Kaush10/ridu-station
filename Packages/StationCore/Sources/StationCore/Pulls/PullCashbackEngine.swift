@@ -142,20 +142,56 @@ struct PullCashbackSolver {
     private struct CycleKey: Hashable {
         let channel: SignalChannel
         let startPity: Int
-        let initialRemainder: Int?
     }
 
     private struct MomentEntry {
         let netPulls: Int
+        let remainder: Int
         let probability: Double
         let mean: Double
         let variance: Double
     }
 
+    private struct CycleMoments {
+        var mass = 0.0
+        var first = 0.0
+        var second = 0.0
+
+        mutating func add(mass: Double, refund: Double) {
+            self.mass += mass
+            first += mass * refund
+            second += mass * refund * refund
+        }
+
+        mutating func add(_ other: Self, extraRefund: Int) {
+            let extra = Double(extraRefund)
+            mass += other.mass
+            first += other.first + other.mass * extra
+            second += other.second + 2 * extra * other.first + other.mass * extra * extra
+        }
+
+        func entry(netPulls: Int, remainder: Int) -> MomentEntry? {
+            guard mass > 1e-14 else { return nil }
+            let mean = first / mass
+            return MomentEntry(netPulls: netPulls, remainder: remainder, probability: mass,
+                               mean: mean, variance: max(0, second / mass - mean * mean))
+        }
+    }
+
+    private struct CycleOutcomes {
+        var hit = CycleMoments()
+        var bRank = CycleMoments()
+        var aRankWithoutM6 = CycleMoments()
+    }
+
     private struct CycleTable {
+        struct FromRemainder {
+            let hits: [MomentEntry]
+            let bustByRemaining: [MomentEntry?]
+        }
+
         let maxPulls: Int
-        let hits: [MomentEntry]
-        let bustByRemaining: [MomentEntry?]
+        let starts: [FromRemainder]
     }
 
     private struct GoalCycles {
@@ -205,68 +241,60 @@ struct PullCashbackSolver {
             return ([], .pointMass(at: startTapes, budget: budget), outcome)
         }
 
-        let uniformRemDist = [Double](repeating: 1.0 / Double(Self.remStates), count: Self.remStates)
         var cycleCache: [CycleKey: CycleTable] = [:]
-        func table(for channel: SignalChannel, startPity: Int, initialRemainder: Int?) -> CycleTable {
-            let key = CycleKey(channel: channel, startPity: startPity, initialRemainder: initialRemainder)
+        func table(for channel: SignalChannel, startPity: Int) -> CycleTable {
+            let key = CycleKey(channel: channel, startPity: startPity)
             if let cached = cycleCache[key] { return cached }
-            var remDist = uniformRemDist
-            if let initialRemainder {
-                remDist = [Double](repeating: 0, count: Self.remStates)
-                remDist[initialRemainder] = 1
-            }
-            let computed = computeCycleTable(channel: channel, startPity: startPity, initialRemDist: remDist)
+            let computed = computeCycleTable(channel: channel, startPity: startPity)
             cycleCache[key] = computed
             return computed
         }
 
         var currentPity = pity
-        var knownRemainder: Int? = startRem
         let cycles = goals.enumerated().map { index, goal in
             let channel = goal.channel
             let channelPity = currentPity[channel] ?? .fresh
             let model = probabilityEngine.model(for: channel)
             let winRate = channelPity.guaranteed ? 1 : model.featuredRate
             let winTapes = index == goals.count - 1 ? 0 : goal.featuredResidualSignal / ResidualSignalPayout.perTape
-            let first = table(for: channel, startPity: channelPity.pulls, initialRemainder: knownRemainder)
-            if model.rate(atPull: channelPity.pulls + 1) < 1 { knownRemainder = nil }
-            let afterLoss = winRate < 1 ? table(for: channel, startPity: 0, initialRemainder: knownRemainder) : nil
-            if afterLoss != nil, model.rate(atPull: 1) < 1 { knownRemainder = nil }
+            let first = table(for: channel, startPity: channelPity.pulls)
+            let afterLoss = winRate < 1 ? table(for: channel, startPity: 0) : nil
             currentPity[channel] = .fresh
             return GoalCycles(first: first, afterLoss: afterLoss, winRate: winRate, winTapes: winTapes)
         }
 
-        let cashbackCDFs = solveCashbackCDFs(cycles: cycles, startTapes: startTapes, rawHardCaps: rawHardCaps)
-        let (refundDistribution, outcome) = solveBudget(cycles: cycles, budget: budget, startTapes: startTapes)
+        let cashbackCDFs = solveCashbackCDFs(cycles: cycles, startTapes: startTapes, startRem: startRem, rawHardCaps: rawHardCaps)
+        let (refundDistribution, outcome) = solveBudget(cycles: cycles, budget: budget, startTapes: startTapes, startRem: startRem)
         return (cashbackCDFs, refundDistribution, outcome)
     }
 
-    private func solveCashbackCDFs(cycles: [GoalCycles], startTapes: Int, rawHardCaps: [Int]) -> [[Double]] {
+    private func solveCashbackCDFs(cycles: [GoalCycles], startTapes: Int, startRem: Int, rawHardCaps: [Int]) -> [[Double]] {
         let creditStates = 2 + cycles.reduce(0) { count, cycle in
             count + max(0, cycle.winTapes - 1) + (cycle.afterLoss == nil ? 0 : max(0, Self.lossTapes - 1))
         }
-        var initialValues = [Double](repeating: 0, count: creditStates)
-        initialValues[0] = 1
+        let rowStride = creditStates * Self.remStates
+        var initialValues = [Double](repeating: 0, count: rowStride)
+        initialValues[startRem] = 1
         var state = CashbackState(maxB: 0, maxCredit: 0, values: initialValues)
         var cdfs: [[Double]] = []
         cdfs.reserveCapacity(cycles.count)
 
         for (index, cycle) in cycles.enumerated() {
-            let win = convolve(state: state, with: cycle.first, awardedTapes: cycle.winTapes, creditStates: creditStates)
+            let win = convolve(state: state, with: cycle.first, awardedTapes: cycle.winTapes, rowStride: rowStride)
             if let afterLoss = cycle.afterLoss {
-                let lost = convolve(state: state, with: cycle.first, awardedTapes: Self.lossTapes, creditStates: creditStates)
-                let guaranteed = convolve(state: lost, with: afterLoss, awardedTapes: cycle.winTapes, creditStates: creditStates)
-                state = blend(weight: cycle.winRate, primary: win, secondary: guaranteed, creditStates: creditStates)
+                let lost = convolve(state: state, with: cycle.first, awardedTapes: Self.lossTapes, rowStride: rowStride)
+                let guaranteed = convolve(state: lost, with: afterLoss, awardedTapes: cycle.winTapes, rowStride: rowStride)
+                state = blend(weight: cycle.winRate, primary: win, secondary: guaranteed, rowStride: rowStride)
             } else {
                 state = win
             }
             cdfs.append(collapseToCDF(state: state, startTapes: startTapes, targetMaxPulls: rawHardCaps[index],
-                                      creditStates: creditStates))
+                                      rowStride: rowStride))
         }
         return cdfs
     }
 
-    private func solveBudget(cycles: [GoalCycles], budget: Int, startTapes: Int) -> (RefundDistribution, PullOutcomeStats) {
+    private func solveBudget(cycles: [GoalCycles], budget: Int, startTapes: Int, startRem: Int) -> (RefundDistribution, PullOutcomeStats) {
         guard budget > 0 || startTapes > 0 else {
             let stops = [1.0] + [Double](repeating: 0, count: cycles.count)
             let outcome = PullOutcomeStats(mean: 0, secondMoment: 0, remainingOnSuccess: nil, maximumPulls: 0,
@@ -283,8 +311,9 @@ struct PullCashbackSolver {
         let cap = remainingCaps[0]
         let initialCap = min(budget, cap) + min(startTapes, max(0, cap - budget))
         let initialRefund = Double(startTapes)
-        var alive = [BudgetMoments](repeating: BudgetMoments(), count: initialCap + 1)
-        alive[initialCap] = BudgetMoments(mass: 1, refundFirst: initialRefund, refundSecond: initialRefund * initialRefund)
+        var alive = [BudgetMoments](repeating: BudgetMoments(), count: (initialCap + 1) * Self.remStates)
+        alive[initialCap * Self.remStates + startRem] = BudgetMoments(
+            mass: 1, refundFirst: initialRefund, refundSecond: initialRefund * initialRefund)
 
         var stops: [BudgetMoments] = []
         var pmf: [Double] = []
@@ -310,7 +339,8 @@ struct PullCashbackSolver {
             stops.append(stopped)
         }
 
-        let success = alive[0]
+        var success = BudgetMoments()
+        for outcome in alive { success.add(outcome, weight: 1) }
         stops.append(success)
         addRefundComponent(success, to: &pmf, minK: startTapes)
         var terminal = BudgetMoments()
@@ -369,7 +399,7 @@ struct PullCashbackSolver {
         return (refunds, outcome)
     }
 
-    private func computeCycleTable(channel: SignalChannel, startPity: Int, initialRemDist: [Double]) -> CycleTable {
+    private func computeCycleTable(channel: SignalChannel, startPity: Int) -> CycleTable {
         let pityModel = probabilityEngine.model(for: channel)
         let cashbackModel = ChannelCashbackModel.model(for: channel)
         let maxPulls = pityModel.hardPity - startPity
@@ -383,25 +413,13 @@ struct PullCashbackSolver {
         let dpCount = (maxPulls + 1) * nbStride
         var dp = [Double](repeating: 0, count: dpCount)
         var nextDP = [Double](repeating: 0, count: dpCount)
-        var remInit = 0
-        while remInit < Self.remStates {
-            dp[remInit &* aHardPity] = initialRemDist[remInit]
-            remInit &+= 1
-        }
-
-        var hitP = [Double](repeating: 0, count: maxPulls + 1)
-        var hitM1 = [Double](repeating: 0, count: maxPulls + 1)
-        var hitM2 = [Double](repeating: 0, count: maxPulls + 1)
-        var bustP = [Double](repeating: 0, count: maxPulls + 1)
-        var bustM1 = [Double](repeating: 0, count: maxPulls + 1)
-        var bustM2 = [Double](repeating: 0, count: maxPulls + 1)
-
+        dp[0] = 1
+        var outcomes = [CycleOutcomes](repeating: CycleOutcomes(), count: (maxPulls + 1) * Self.remStates)
         var minNB = 0
         var maxNB = 0
         let threshold = Self.cyclePruneThreshold
 
-        var step = 1
-        while step <= maxPulls {
+        for step in 1...maxPulls {
             let ps = pityModel.rate(atPull: startPity + step)
             let notS = 1 - ps
             let paBase = min(notS, aBaseRate)
@@ -412,111 +430,69 @@ struct PullCashbackSolver {
             var nextMinNB = maxPulls
             var nextMaxNB = 0
 
-            dp.withUnsafeBufferPointer { curBuf in
-                nextDP.withUnsafeMutableBufferPointer { nxtBuf in
-                    hitP.withUnsafeMutableBufferPointer { hitPBuf in
-                        hitM1.withUnsafeMutableBufferPointer { hitM1Buf in
-                            hitM2.withUnsafeMutableBufferPointer { hitM2Buf in
-                                bustP.withUnsafeMutableBufferPointer { bustPBuf in
-                                    bustM1.withUnsafeMutableBufferPointer { bustM1Buf in
-                                        bustM2.withUnsafeMutableBufferPointer { bustM2Buf in
-                                            guard let cur = curBuf.baseAddress, let nxt = nxtBuf.baseAddress,
-                                                  let hp = hitPBuf.baseAddress, let hm1 = hitM1Buf.baseAddress,
-                                                  let hm2 = hitM2Buf.baseAddress, let bp = bustPBuf.baseAddress,
-                                                  let bm1 = bustM1Buf.baseAddress, let bm2 = bustM2Buf.baseAddress
-                                            else { return }
+            dp.withUnsafeBufferPointer { cur in
+                nextDP.withUnsafeMutableBufferPointer { nxt in
+                    outcomes.withUnsafeMutableBufferPointer { outcomes in
+                        for index in clearStart..<clearEnd { nxt[index] = 0 }
 
-                                            var ci = clearStart
-                                            while ci < clearEnd {
-                                                nxt[ci] = 0
-                                                ci &+= 1
-                                            }
+                        for nb in minNB...maxNB {
+                            let refund = Double((step &- 1) &- nb)
+                            let baseNB = nb &* nbStride
+                            let nextBaseNB = baseNB &+ nbStride
+                            var touchedStay = false
+                            var touchedAdvance = false
 
-                                            var nb = minNB
-                                            while nb <= maxNB {
-                                                let k = Double((step &- 1) &- nb)
-                                                let k2 = k * k
-                                                let baseNB = nb &* nbStride
-                                                let nextBaseNB = baseNB &+ nbStride
-                                                var sTotal = 0.0
-                                                var bustMass = 0.0
-                                                var touchedStay = false
-                                                var touchedAdvance = false
+                            let apLimit = min(step, aLast)
+                            for rem in 0..<Self.remStates {
+                                let baseR = baseNB &+ rem &* aHardPity
+                                let nextBaseR = nextBaseNB &+ rem &* aHardPity
+                                var sum0toLast = 0.0
+                                for ap in 0..<apLimit {
+                                    let p = cur[baseR &+ ap]
+                                    if p > threshold {
+                                        sum0toLast += p
+                                        if pbBase > 0 { nxt[nextBaseR &+ ap &+ 1] += p * pbBase }
+                                    }
+                                }
+                                let pLast = step >= aHardPity ? cur[baseR &+ aLast] : 0
+                                let activeLast = pLast > threshold ? pLast : 0
+                                let totalRem = sum0toLast + activeLast
+                                guard totalRem > 0 else { continue }
 
-                                                var rem = 0
-                                                let apLimit = step < aLast ? step : aLast
-                                                while rem < Self.remStates {
-                                                    let baseR = baseNB &+ rem &* aHardPity
-                                                    let nextBaseR = nextBaseNB &+ rem &* aHardPity
-
-                                                    var sum0toLast = 0.0
-                                                    var ap = 0
-                                                    while ap < apLimit {
-                                                        let p = cur[baseR &+ ap]
-                                                        if p > threshold {
-                                                            sum0toLast += p
-                                                            if pbBase > 0 {
-                                                                nxt[nextBaseR &+ ap &+ 1] += p * pbBase
-                                                            }
-                                                        }
-                                                        ap &+= 1
-                                                    }
-                                                    let pLast = step >= aHardPity ? cur[baseR &+ aLast] : 0
-                                                    let activeLast = pLast > threshold ? pLast : 0
-                                                    let totalRem = sum0toLast + activeLast
-                                                    if totalRem > 0 {
-                                                        sTotal += totalRem * ps
-                                                        if notS > 0 {
-                                                            if sum0toLast > 0 && pbBase > 0 {
-                                                                bustMass += sum0toLast * pbBase
-                                                                touchedAdvance = true
-                                                            }
-                                                            let aMass = sum0toLast * paBase + activeLast * notS
-                                                            if aMass > 0 {
-                                                                let nonM6Mass = aMass * pNonM6GivenA
-                                                                let newRem = rem &+ 2
-                                                                if newRem >= Self.remStates {
-                                                                    nxt[baseNB &+ (newRem &- Self.remStates) &* aHardPity] += nonM6Mass
-                                                                    touchedStay = true
-                                                                } else {
-                                                                    nxt[nextBaseNB &+ newRem &* aHardPity] += nonM6Mass
-                                                                    bustMass += nonM6Mass
-                                                                    touchedAdvance = true
-                                                                }
-                                                                if pM6GivenA > 0 {
-                                                                    nxt[baseNB &+ rem &* aHardPity] += aMass * pM6GivenA
-                                                                    touchedStay = true
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                    rem &+= 1
-                                                }
-
-                                                let targetNB = nb &+ 1
-                                                if sTotal > 0 {
-                                                    hp[targetNB] += sTotal
-                                                    hm1[targetNB] += sTotal * k
-                                                    hm2[targetNB] += sTotal * k2
-                                                }
-                                                if bustMass > 0 {
-                                                    bp[targetNB] += bustMass
-                                                    bm1[targetNB] += bustMass * k
-                                                    bm2[targetNB] += bustMass * k2
-                                                }
-                                                if touchedStay {
-                                                    if nb < nextMinNB { nextMinNB = nb }
-                                                    if nb > nextMaxNB { nextMaxNB = nb }
-                                                }
-                                                if touchedAdvance {
-                                                    if targetNB < nextMinNB { nextMinNB = targetNB }
-                                                    if targetNB > nextMaxNB { nextMaxNB = targetNB }
-                                                }
-                                                nb &+= 1
-                                            }
+                                let index = (nb &+ 1) &* Self.remStates &+ rem
+                                outcomes[index].hit.add(mass: totalRem * ps, refund: refund)
+                                if notS > 0 {
+                                    if sum0toLast > 0 && pbBase > 0 {
+                                        outcomes[index].bRank.add(mass: sum0toLast * pbBase, refund: refund)
+                                        touchedAdvance = true
+                                    }
+                                    let aMass = sum0toLast * paBase + activeLast * notS
+                                    if aMass > 0 {
+                                        let nonM6Mass = aMass * pNonM6GivenA
+                                        outcomes[index].aRankWithoutM6.add(mass: nonM6Mass, refund: refund)
+                                        let newRem = rem &+ 2
+                                        if newRem >= Self.remStates {
+                                            nxt[baseNB &+ (newRem &- Self.remStates) &* aHardPity] += nonM6Mass
+                                            touchedStay = true
+                                        } else {
+                                            nxt[nextBaseNB &+ newRem &* aHardPity] += nonM6Mass
+                                            touchedAdvance = true
+                                        }
+                                        if pM6GivenA > 0 {
+                                            nxt[baseR] += aMass * pM6GivenA
+                                            touchedStay = true
                                         }
                                     }
                                 }
+                            }
+
+                            if touchedStay {
+                                nextMinNB = min(nextMinNB, nb)
+                                nextMaxNB = max(nextMaxNB, nb)
+                            }
+                            if touchedAdvance {
+                                nextMinNB = min(nextMinNB, nb &+ 1)
+                                nextMaxNB = max(nextMaxNB, nb &+ 1)
                             }
                         }
                     }
@@ -524,70 +500,72 @@ struct PullCashbackSolver {
             }
 
             swap(&dp, &nextDP)
-            if nextMinNB <= nextMaxNB {
-                minNB = nextMinNB
-                maxNB = nextMaxNB
-            } else {
-                break
-            }
-            step &+= 1
+            if nextMinNB > nextMaxNB { break }
+            minNB = nextMinNB
+            maxNB = nextMaxNB
         }
 
-        var hits: [MomentEntry] = []
-        hits.reserveCapacity(maxPulls)
-        var bustByRemaining = [MomentEntry?](repeating: nil, count: maxPulls + 1)
-        var nb = 1
-        while nb <= maxPulls {
-            if hitP[nb] > 1e-14 {
-                let mu = hitM1[nb] / hitP[nb]
-                let variance = max(0, hitM2[nb] / hitP[nb] - mu * mu)
-                hits.append(MomentEntry(netPulls: nb, probability: hitP[nb], mean: mu, variance: variance))
+        // Starting with residual signal can shift a path by one tape. Reuse the zero-start
+        // outcomes and shift both the net cost and refund moments by that carry.
+        let starts = (0..<Self.remStates).map { start in
+            var hits: [MomentEntry] = []
+            var busts = [CycleMoments](repeating: CycleMoments(), count: maxPulls + 1)
+            for net in 1...maxPulls {
+                for rem in 0..<Self.remStates {
+                    let outcomes = outcomes[net * Self.remStates + rem]
+                    let (carry, end) = (start + rem).quotientAndRemainder(dividingBy: Self.remStates)
+                    let cost = net - carry
+                    var hit = CycleMoments()
+                    hit.add(outcomes.hit, extraRefund: carry)
+                    if let entry = hit.entry(netPulls: cost, remainder: end) { hits.append(entry) }
+                    busts[cost].add(outcomes.bRank, extraRefund: carry)
+                    if end + 2 < Self.remStates {
+                        busts[cost].add(outcomes.aRankWithoutM6, extraRefund: carry)
+                    }
+                }
             }
-            if bustP[nb] > 1e-14 {
-                let mu = bustM1[nb] / bustP[nb]
-                let variance = max(0, bustM2[nb] / bustP[nb] - mu * mu)
-                bustByRemaining[nb] = MomentEntry(netPulls: nb, probability: bustP[nb], mean: mu, variance: variance)
-            }
-            nb &+= 1
+            hits.sort { $0.netPulls < $1.netPulls }
+            let bustByRemaining = busts.enumerated().map { $0.element.entry(netPulls: $0.offset, remainder: 0) }
+            return CycleTable.FromRemainder(hits: hits, bustByRemaining: bustByRemaining)
         }
-        return CycleTable(maxPulls: maxPulls, hits: hits, bustByRemaining: bustByRemaining)
+        return CycleTable(maxPulls: maxPulls, starts: starts)
     }
 
     private func convolve(state: CashbackState, with cycle: CycleTable, awardedTapes: Int,
-                          creditStates: Int) -> CashbackState {
+                          rowStride: Int) -> CashbackState {
         let newMaxB = state.maxB + cycle.maxPulls
         let newMaxCredit = awardedTapes + max(0, state.maxCredit - 1)
-        var out = [Double](repeating: 0, count: (newMaxB + 1) * creditStates)
+        var out = [Double](repeating: 0, count: (newMaxB + 1) * rowStride)
         var highestB = 0
         let threshold = Self.pruneThreshold
 
         state.values.withUnsafeBufferPointer { source in
             out.withUnsafeMutableBufferPointer { destination in
-                cycle.hits.withUnsafeBufferPointer { cycleHits in
-                    guard let src = source.baseAddress, let dst = destination.baseAddress,
-                          let hits = cycleHits.baseAddress else { return }
-
-                    let hitCount = cycleHits.count
-                    let lastNetPulls = cycleHits.last?.netPulls ?? 0
-                    for b in 0...state.maxB {
-                        let base = b &* creditStates
-                        for credit in 0...state.maxCredit {
-                            let mass = src[base &+ credit]
-                            if mass <= threshold { continue }
-                            var i = 0
-                            while i < hitCount {
-                                let hit = hits[i]
-                                if hit.netPulls > credit { break }
-                                let newCredit = credit &- hit.netPulls &+ awardedTapes
-                                dst[base &+ newCredit] += mass * hit.probability
-                                i &+= 1
-                            }
-                            highestB = max(highestB, b &+ max(0, lastNetPulls &- credit))
-                            let shift = (b &- credit) &* creditStates &+ awardedTapes
-                            while i < hitCount {
-                                let hit = hits[i]
-                                dst[shift &+ hit.netPulls &* creditStates] += mass * hit.probability
-                                i &+= 1
+                guard let src = source.baseAddress, let dst = destination.baseAddress else { return }
+                for remainder in 0..<Self.remStates {
+                    cycle.starts[remainder].hits.withUnsafeBufferPointer { cycleHits in
+                        guard let hits = cycleHits.baseAddress, let last = cycleHits.last else { return }
+                        let hitCount = cycleHits.count
+                        for b in 0...state.maxB {
+                            let base = b &* rowStride
+                            for credit in 0...state.maxCredit {
+                                let mass = src[base &+ credit &* Self.remStates &+ remainder]
+                                if mass <= threshold { continue }
+                                var i = 0
+                                while i < hitCount {
+                                    let hit = hits[i]
+                                    if hit.netPulls > credit { break }
+                                    let newCredit = credit &- hit.netPulls &+ awardedTapes
+                                    dst[base &+ newCredit &* Self.remStates &+ hit.remainder] += mass * hit.probability
+                                    i &+= 1
+                                }
+                                highestB = max(highestB, b &+ max(0, last.netPulls &- credit))
+                                let shift = (b &- credit) &* rowStride &+ awardedTapes &* Self.remStates
+                                while i < hitCount {
+                                    let hit = hits[i]
+                                    dst[shift &+ hit.netPulls &* rowStride &+ hit.remainder] += mass * hit.probability
+                                    i &+= 1
+                                }
                             }
                         }
                     }
@@ -596,15 +574,15 @@ struct PullCashbackSolver {
         }
 
         if highestB < newMaxB {
-            out.removeLast((newMaxB - highestB) * creditStates)
+            out.removeLast((newMaxB - highestB) * rowStride)
         }
         return CashbackState(maxB: highestB, maxCredit: newMaxCredit, values: out)
     }
 
     private func blend(weight: Double, primary: CashbackState, secondary: CashbackState,
-                       creditStates: Int) -> CashbackState {
+                       rowStride: Int) -> CashbackState {
         let maxB = max(primary.maxB, secondary.maxB)
-        let count = (maxB + 1) * creditStates
+        let count = (maxB + 1) * rowStride
         var values = [Double](repeating: 0, count: count)
         let secondaryWeight = 1 - weight
         values.withUnsafeMutableBufferPointer { dstBuf in
@@ -632,16 +610,16 @@ struct PullCashbackSolver {
     }
 
     private func collapseToCDF(state: CashbackState, startTapes: Int, targetMaxPulls: Int,
-                               creditStates: Int) -> [Double] {
+                               rowStride: Int) -> [Double] {
         let length = max(targetMaxPulls, max(0, state.maxB - startTapes)) + 1
         var pmf = [Double](repeating: 0, count: length)
         var total = 0.0
         var b = 0
         while b <= state.maxB {
-            let baseB = b &* creditStates
+            let baseB = b &* rowStride
             var sum = 0.0
-            for credit in 0...state.maxCredit {
-                sum += state.values[baseB &+ credit]
+            for index in 0..<((state.maxCredit &+ 1) &* Self.remStates) {
+                sum += state.values[baseB &+ index]
             }
             if sum > 0 {
                 let effectiveB = b > startTapes ? (b &- startTapes) : 0
@@ -668,28 +646,32 @@ struct PullCashbackSolver {
     private func stepBudget(_ alive: [BudgetMoments], cycle: CycleTable, awardedTapes: Int, nextCap: Int,
                             weight: Double, minK: Int, stopped: inout BudgetMoments, pmf: inout [Double])
         -> [BudgetMoments] {
-        var next = [BudgetMoments](repeating: BudgetMoments(), count: nextCap + 1)
+        var next = [BudgetMoments](repeating: BudgetMoments(), count: (nextCap + 1) * Self.remStates)
         var exhausted = BudgetMoments()
-        exhausted.add(alive[0], weight: weight)
+        for remainder in 0..<Self.remStates { exhausted.add(alive[remainder], weight: weight) }
         stopped.add(exhausted, weight: 1)
         addRefundComponent(exhausted, to: &pmf, minK: minK)
 
-        for remaining in 1..<alive.count {
-            let source = alive[remaining]
-            guard source.mass > 0 else { continue }
-            if remaining <= cycle.maxPulls, let bust = cycle.bustByRemaining[remaining] {
-                var miss = BudgetMoments()
-                miss.add(source, weight: weight * bust.probability, refund: bust.mean,
-                         spent: Double(remaining) + bust.mean, variance: bust.variance)
-                stopped.add(miss, weight: 1)
-                addRefundComponent(miss, to: &pmf, minK: minK)
-            }
-            for hit in cycle.hits {
-                if hit.netPulls > remaining { break }
-                let newRemaining = min(nextCap, remaining - hit.netPulls + awardedTapes)
-                next[newRemaining].add(source, weight: weight * hit.probability,
-                                       refund: hit.mean + Double(awardedTapes),
-                                       spent: Double(hit.netPulls) + hit.mean, variance: hit.variance)
+        for remainder in 0..<Self.remStates {
+            let table = cycle.starts[remainder]
+            for remaining in 1..<(alive.count / Self.remStates) {
+                let source = alive[remaining * Self.remStates + remainder]
+                guard source.mass > 0 else { continue }
+                if remaining <= cycle.maxPulls, let bust = table.bustByRemaining[remaining] {
+                    var miss = BudgetMoments()
+                    miss.add(source, weight: weight * bust.probability, refund: bust.mean,
+                             spent: Double(remaining) + bust.mean, variance: bust.variance)
+                    stopped.add(miss, weight: 1)
+                    addRefundComponent(miss, to: &pmf, minK: minK)
+                }
+                for hit in table.hits {
+                    if hit.netPulls > remaining { break }
+                    let newRemaining = min(nextCap, remaining - hit.netPulls + awardedTapes)
+                    let index = newRemaining * Self.remStates + hit.remainder
+                    next[index].add(source, weight: weight * hit.probability,
+                                    refund: hit.mean + Double(awardedTapes),
+                                    spent: Double(hit.netPulls) + hit.mean, variance: hit.variance)
+                }
             }
         }
         return next

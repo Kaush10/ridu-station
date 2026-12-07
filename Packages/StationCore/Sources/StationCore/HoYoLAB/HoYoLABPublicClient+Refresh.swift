@@ -5,8 +5,8 @@ public enum HoYoLABRead: Hashable, Sendable {
     case stats(HoYoLABAccountStats)
     case agents([HoYoLABAgentSummary])
     case bangboos([HoYoLABBangboo])
-    case shiyu([ShiyuCycle])
-    case assault([AssaultCycle])
+    case shiyu([ShiyuCycle], complete: Bool = true)
+    case assault([AssaultCycle], complete: Bool = true)
 }
 
 public struct HoYoLABRefresh: Hashable, Sendable {
@@ -81,28 +81,28 @@ extension HoYoLABPublicClient {
     private func collectCycles<Cycle>(
         _ role: GameRole,
         into reads: inout [HoYoLABRead],
-        wrap: ([Cycle]) -> HoYoLABRead,
+        wrap: ([Cycle], Bool) -> HoYoLABRead,
         read: (GameRole, Schedule) async throws(HoYoLABError) -> Cycle?
     ) async -> RefreshHalt? {
         var cycles: [Cycle] = []
-        var succeeded = false
+        var complete = true
         for schedule in [Schedule.current, .previous] {
             do throws(HoYoLABError) {
                 if let cycle = try await read(role, schedule) {
                     cycles.append(cycle)
                 }
-                succeeded = true
             } catch .cancelled {
-                if !cycles.isEmpty { reads.append(wrap(cycles)) }
+                if !cycles.isEmpty { reads.append(wrap(cycles, false)) }
                 return .cancelled
             } catch {
+                complete = false
                 guard error.isGlobalFailure else { continue }
-                if !cycles.isEmpty { reads.append(wrap(cycles)) }
+                if !cycles.isEmpty { reads.append(wrap(cycles, false)) }
                 return .failed(error)
             }
         }
-        if succeeded {
-            reads.append(wrap(cycles))
+        if complete || !cycles.isEmpty {
+            reads.append(wrap(cycles, complete))
         }
         return nil
     }
