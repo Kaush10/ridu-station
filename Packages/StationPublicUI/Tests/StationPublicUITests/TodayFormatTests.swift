@@ -8,56 +8,98 @@ struct TodayFormatTests {
     private let format = TodayFormat(zone: TimeZone(secondsFromGMT: -5 * 3600)!)
 
     @Test func headReadsBatteryWhileTheLipReportsAssault() async throws {
-        let inputs = try await openScene(.today).inputs
-        let instrument = try instrument(in: inputs)
-        let head = format.batteryHead(instrument, in: inputs)
-        #expect(head.quantity == "182")
-        #expect(head.detail == "FULL 3:29 PM")
-        #expect(head.reading?.state == .green)
+        let station = try await openScene(.today)
+        let head = try status(station.inputs)
+        #expect(head.mode == .battery)
+        #expect(head.fact == "FULL 3:29 PM")
+        #expect(head.reading.value == 182)
+        #expect(head.reading.state == .green)
+        #expect(head.dailiesDone == 3)
         #expect(head.lip == .amber)
+        #expect(try status(station.inputs, mode: .pass).mode == .pass)
 
-        let signedOut = try await openScene(.todaySignedOut).inputs
-        let estimated = try self.instrument(in: signedOut)
-        let estimatedHead = format.batteryHead(estimated, in: signedOut)
-        #expect(estimatedHead.quantity == "≈214")
-        #expect(estimatedHead.reading?.state == .amber)
+        let estimated = try status(try await openScene(.todaySignedOut).inputs)
+        #expect(estimated.reading.value == 214)
+        #expect(estimated.reading.state == .amber)
     }
 
-    @Test func headUsesCappedForecastOnlyWhenObserved() throws {
+    @Test func headFactNamesEachBatteryState() throws {
         let now = america(12, 4, 9, 41)
-        let healthy = try inputs(battery: 182, fullAt: america(12, 4, 15, 27), readAt: now, now: now)
-        let healthyHead = format.batteryHead(try instrument(in: healthy), in: healthy)
-        #expect(healthyHead.quantity == "182")
-        #expect(healthyHead.detail == "FULL 3:27 PM")
-        #expect(healthyHead.lip == .green)
+        let healthy = try status(try inputs(battery: 128, fullAt: america(12, 4, 20, 51), readAt: now, now: now))
+        #expect(healthy.fact == "FULL 8:51 PM")
+        #expect(healthy.reading.state == .green)
+        #expect(healthy.lip == .green)
 
-        let near = try inputs(battery: 218, fullAt: now.addingTimeInterval(132 * 60), readAt: now, now: now)
-        let nearHead = format.batteryHead(try instrument(in: near), in: near)
-        #expect(nearHead.quantity == "218")
-        #expect(nearHead.detail == "FULL IN 2H12")
-        #expect(nearHead.lip == .amber)
+        let near = try status(try inputs(battery: 218, fullAt: now.addingTimeInterval(132 * 60), readAt: now, now: now))
+        #expect(near.fact == "FULL IN 2H12")
+        #expect(near.lip == .amber)
 
-        let fullAt = now.addingTimeInterval(-432 * 60)
-        let cobalt = try inputs(battery: 239, fullAt: fullAt, readAt: fullAt.addingTimeInterval(-360), now: now)
-        let cobaltHead = format.batteryHead(try instrument(in: cobalt), in: cobalt)
-        #expect(cobaltHead.quantity == nil)
-        #expect(cobaltHead.detail == "BACKUP +24 EST")
-        #expect(cobaltHead.lip == .cobalt)
+        let cobalt = try status(try cappedInputs(hoursSinceFull: 7.2, now: now))
+        #expect(cobalt.fact == "BACKUP +24 EST")
+        #expect(cobalt.reading.state == .cobalt)
+        #expect(cobalt.lip == .cobalt)
 
-        let longFullAt = now.addingTimeInterval(-52 * 3600)
-        let crimson = try inputs(battery: 239, fullAt: longFullAt, readAt: longFullAt.addingTimeInterval(-360), now: now)
-        let overdue = try instrument(in: crimson)
-        let crimsonHead = format.batteryHead(overdue, in: crimson)
-        #expect(crimsonHead.detail == "FULL 52H · +173 EST")
-        #expect(crimsonHead.lip == .crimson)
-        #expect(TodayFormat.cappedDuration(overdue) == "Full 52h")
+        let crimson = try status(try cappedInputs(hoursSinceFull: 52, now: now))
+        #expect(crimson.fact == "BACKUP +173 EST")
+        #expect(crimson.reading.state == .crimson)
+        #expect(crimson.lip == .crimson)
 
-        let firstReadAtCap = try inputs(battery: 240, fullAt: longFullAt, readAt: now, now: now)
-        let unobserved = try instrument(in: firstReadAtCap)
-        let unobservedHead = format.batteryHead(unobserved, in: firstReadAtCap)
-        #expect(unobservedHead.detail == "FULL")
-        #expect(unobservedHead.lip == .cobalt)
-        #expect(TodayFormat.cappedDuration(unobserved) == "Full")
+        let unobserved = try status(try inputs(battery: 240, fullAt: now.addingTimeInterval(-52 * 3600), readAt: now, now: now))
+        #expect(unobserved.fact == "FULL")
+        #expect(unobserved.lip == .cobalt)
+    }
+
+    @Test func headFactDropsEstimateToHoldFifteenCharacters() throws {
+        let now = america(12, 4, 9, 41)
+        // Backup gains one every 18 minutes, up to 2,400.
+        let threeDigits = try status(try cappedInputs(hoursSinceFull: 999 * 0.3 + 0.1, now: now))
+        #expect(threeDigits.fact == "BACKUP +999 EST")
+        #expect(threeDigits.fact.count == 15)
+        let fourDigits = try status(try cappedInputs(hoursSinceFull: 1_000 * 0.3 + 0.1, now: now))
+        #expect(fourDigits.fact == "BACKUP +1,000")
+        let full = try status(try cappedInputs(hoursSinceFull: 3_000, now: now))
+        #expect(full.fact == "BACKUP +2,400")
+        #expect(full.fact.count == 13)
+    }
+
+    @Test func headHistoryMapsTheLastTenGameDays() throws {
+        let now = america(12, 14, 9, 41)
+        // Dec 5 through Dec 13: nil leaves the day unobserved. Dec 8 pulls an S rank.
+        let past: [Int?] = [400, 260, 0, 400, 260, nil, 400, 400, 400]
+        var archive = try archive(past: past, today: 120, now: now)
+        _ = archive.pulls.merge([pull(1, at: america(12, 8, 12, 0)), pull(2, at: america(12, 10, 12, 0))], for: fixtureRole.uid)
+        let open = try status(PublicInputs(now: now, account: .hoyolab(fixtureRole, fixtureAccount), archive: archive))
+        #expect(open.history == [.full, .partial, .unobserved, .milestone, .partial, .milestone, .full, .full, .full,
+                                 .inProgress])
+
+        archive = try self.archive(past: past, today: 400, now: now)
+        let done = try status(PublicInputs(now: now, account: .hoyolab(fixtureRole, fixtureAccount), archive: archive))
+        #expect(done.history.last == .full)
+
+        _ = archive.pulls.merge([pull(3, at: america(12, 14, 8, 0))], for: fixtureRole.uid)
+        let pulled = try status(PublicInputs(now: now, account: .hoyolab(fixtureRole, fixtureAccount), archive: archive))
+        #expect(pulled.history.last == .milestone)
+
+        archive = try self.archive(past: past, today: 120, now: now)
+        _ = archive.pulls.merge([pull(3, at: america(12, 14, 8, 0))], for: fixtureRole.uid)
+        let openPull = try status(PublicInputs(now: now, account: .hoyolab(fixtureRole, fixtureAccount), archive: archive))
+        #expect(openPull.history.last == .inProgress)
+    }
+
+    @Test func headCountsTheDailiesDone() throws {
+        let now = america(12, 4, 9, 41)
+        for (engagement, scratched, done) in [(400, true, 3), (120, true, 2), (120, false, 1)] {
+            var archive = PublicArchive()
+            archive.profiles.upsert(fixtureRole, linkedAccount: fixtureAccount)
+            try archive.recordToday(TodaySnapshot(
+                uid: fixtureRole.uid, readAt: now,
+                battery: BatteryReading(current: 128, max: 240, fullAt: now.addingTimeInterval(40_320),
+                                        provenance: .live(readAt: now)),
+                engagement: .init(current: engagement, max: 400), scratchCard: scratched ? .scratched : .available,
+                videoStore: .running, interKnotPass: .inactive, riduWeekly: nil, lostVoidBounty: nil))
+            let head = try status(PublicInputs(now: now, account: .hoyolab(fixtureRole, fixtureAccount), archive: archive))
+            #expect(head.dailiesDone == done)
+        }
     }
 
     @Test func unlinkedHeadCanStillWarnAboutThePublicAssaultDeadline() throws {
@@ -67,13 +109,20 @@ struct TodayFormatTests {
         let endgame = CatalogEndgame(bosses: [], assaultLineups: [.init(opens: opens, closes: closes, bosses: [])], shiyuWindows: [])
         let catalog = try PublicCatalog(generatedAt: opens, agents: [], wEngines: [], bangboos: [], discSets: [], coming: [],
                                         codes: [], endgame: endgame)
-        let cold = PublicInputs(now: now, catalog: catalog)
-        let head = format.batteryHead(nil, in: cold)
-        #expect(head.detail == "BATTERY UNAVAILABLE")
-        #expect(head.lip == .amber)
-        #expect(format.batteryHead(nil, in: PublicInputs(now: closes, catalog: catalog)).lip == .unlit)
-        #expect(format.batteryHead(nil, in: PublicInputs(now: closes.addingTimeInterval(-86_400), catalog: catalog)).lip == .amber)
-        #expect(format.batteryHead(nil, in: PublicInputs(now: closes.addingTimeInterval(-86_401), catalog: catalog)).lip == .unlit)
+        func head(at date: Date) throws -> PublicHeadBatteryStatus {
+            let inputs = PublicInputs(now: date, catalog: catalog)
+            let readout = format.headReadout(TodayBoard(inputs), mode: .battery, in: inputs)
+            guard case .battery(let status) = readout else { throw HeadMismatch(readout: readout) }
+            return status
+        }
+        let cold = try head(at: now)
+        #expect(cold.reading == nil)
+        #expect(cold.quantity == nil)
+        #expect(cold.detail == "BATTERY UNAVAILABLE")
+        #expect(cold.lip == .amber)
+        #expect(try head(at: closes).lip == .unlit)
+        #expect(try head(at: closes.addingTimeInterval(-86_400)).lip == .amber)
+        #expect(try head(at: closes.addingTimeInterval(-86_401)).lip == .unlit)
     }
 
     @Test func passClaimsAreShownOnlyOnTheObservedGameDay() throws {
@@ -176,10 +225,45 @@ struct TodayFormatTests {
                                                         "2026-07-05"])
     }
 
+    private struct HeadMismatch: Error {
+        let readout: PublicHeadReadout
+    }
+
+    private func status(_ inputs: PublicInputs, mode: PublicHeadTodayStatus.Mode = .battery) throws -> PublicHeadTodayStatus {
+        let readout = format.headReadout(TodayBoard(inputs), mode: mode, in: inputs)
+        guard case .today(let status) = readout else { throw HeadMismatch(readout: readout) }
+        return status
+    }
+
     private func instrument(in inputs: PublicInputs) throws -> TodayBatteryInstrument {
-        let source = try #require(inputs.today?.battery)
-        let battery = try #require(TodayBoard(inputs).battery)
-        return TodayBatteryInstrument(battery, source: source, now: inputs.now)
+        try #require(TodayBatteryInstrument(TodayBoard(inputs), in: inputs))
+    }
+
+    private func pull(_ id: UInt64, at time: Date) -> PullRecord {
+        PullRecord(id: PullID(rawValue: id), channel: .exclusive, itemID: 1091, name: "Ellen", kind: .agent, rarity: .s,
+                   time: time)
+    }
+
+    /// A read taken just before the battery filled, `hoursSinceFull` ago.
+    private func cappedInputs(hoursSinceFull: Double, now: Date) throws -> PublicInputs {
+        let fullAt = now.addingTimeInterval(-hoursSinceFull * 3600)
+        return try inputs(battery: 239, fullAt: fullAt, readAt: fullAt.addingTimeInterval(-360), now: now)
+    }
+
+    private func archive(past: [Int?], today: Int, now: Date) throws -> PublicArchive {
+        var archive = PublicArchive()
+        archive.profiles.upsert(fixtureRole, linkedAccount: fixtureAccount)
+        for (index, engagement) in (past + [today]).enumerated() {
+            guard let engagement else { continue }
+            let readAt = now.addingTimeInterval(Double(index - past.count) * 86_400)
+            try archive.recordToday(TodaySnapshot(
+                uid: fixtureRole.uid, readAt: readAt,
+                battery: BatteryReading(current: 128, max: 240, fullAt: readAt.addingTimeInterval(40_320),
+                                        provenance: .live(readAt: readAt)),
+                engagement: .init(current: engagement, max: 400), scratchCard: .scratched, videoStore: .running,
+                interKnotPass: .inactive, riduWeekly: nil, lostVoidBounty: nil))
+        }
+        return archive
     }
 
     private func inputs(battery: Int, fullAt: Date, readAt: Date, now: Date, pass: TodaySnapshot.InterKnotPass = .inactive,

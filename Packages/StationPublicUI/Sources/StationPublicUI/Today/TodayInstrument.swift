@@ -15,13 +15,7 @@ struct TodayInstrument: View {
         let instrument = board.battery.flatMap { battery in
             snapshot.map { TodayBatteryInstrument(battery, source: $0.battery, now: inputs.now) }
         }
-        let format = TodayFormat()
-        let drawer = drawer(instrument, pass: snapshot.flatMap { TodayFormat.memberCard($0, in: inputs) })
-        if history {
-            drawer
-        } else {
-            drawer.publicHeadBatteryStatus(format.batteryHead(instrument, in: inputs))
-        }
+        drawer(instrument, pass: snapshot.flatMap { TodayFormat.memberCard($0, in: inputs) })
     }
 
     private func drawer(_ instrument: TodayBatteryInstrument?, pass: (days: String, claim: String?)?) -> some View {

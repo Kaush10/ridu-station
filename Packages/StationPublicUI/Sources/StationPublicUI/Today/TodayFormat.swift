@@ -21,6 +21,12 @@ struct TodayBatteryInstrument {
         }
     }
 
+    /// Nil without a signed-in account that has a battery read.
+    init?(_ board: TodayBoard, in inputs: PublicInputs) {
+        guard inputs.account.isLinked, let battery = board.battery, let source = inputs.today?.battery else { return nil }
+        self.init(battery, source: source, now: inputs.now)
+    }
+
     var quantity: String { "\(battery.isEstimate ? "≈" : "")\(reading.value)" }
 }
 
@@ -112,29 +118,42 @@ struct TodayFormat {
         return ("\(minutes / 60)", "\(minutes % 60)")
     }
 
-    func batteryHead(_ instrument: TodayBatteryInstrument?, in inputs: PublicInputs) -> PublicHeadBatteryStatus {
-        let now = inputs.now
+    func headReadout(_ board: TodayBoard, mode: PublicHeadTodayStatus.Mode, in inputs: PublicInputs) -> PublicHeadReadout {
+        let instrument = TodayBatteryInstrument(board, in: inputs)
         let lip = LipVerdict.resolve(battery: instrument?.reading.state, closingSoon: Self.closingSoon(in: inputs))
         guard let instrument else {
-            return PublicHeadBatteryStatus(reading: nil, quantity: nil, detail: "BATTERY UNAVAILABLE", lip: lip)
+            return .battery(PublicHeadBatteryStatus(reading: nil, quantity: nil, detail: "BATTERY UNAVAILABLE", lip: lip))
         }
+        return .today(PublicHeadTodayStatus(mode: mode, reading: instrument.reading,
+                                            fact: headFact(instrument, now: inputs.now),
+                                            history: Self.headHistory(board.activity),
+                                            dailiesDone: board.bulbs.count(where: \.isDone), lip: lip))
+    }
 
-        let reading = instrument.reading
-        let detail: String
+    /// The head's fact line holds 15 characters, so a four-digit gain drops "EST".
+    private func headFact(_ instrument: TodayBatteryInstrument, now: Date) -> String {
         switch instrument.battery.state {
         case .charging(_, let fullAt):
-            detail = reading.state == .amber
+            return instrument.reading.state == .amber
                 ? "FULL IN \(Self.lcdCountdown(fullAt.timeIntervalSince(now)))" : "FULL \(time(fullAt))"
         case .capped:
-            if let backup = reading.backup {
-                let gain = "+\(Self.number(backup.gainedSinceCap)) EST"
-                detail = reading.state == .crimson ? "FULL \(Int(backup.secondsSinceFull / 3600))H · \(gain)" : "BACKUP \(gain)"
-            } else {
-                detail = "FULL"
-            }
+            guard let backup = instrument.reading.backup else { return "FULL" }
+            let gain = "BACKUP +\(Self.number(backup.gainedSinceCap))"
+            return backup.gainedSinceCap < 1000 ? "\(gain) EST" : gain
         }
-        return PublicHeadBatteryStatus(reading: reading, quantity: reading.state.isCapped ? nil : instrument.quantity,
-                                       detail: detail, lip: lip)
+    }
+
+    /// The last ten game days. Today stays open until the ledger records a full day.
+    private static func headHistory(_ activity: PublicActivity?) -> [PublicHeadTodayStatus.Day] {
+        activity?.recent(PublicHeadTodayStatus.historyLength).map { day in
+            if day.isToday, day.state != .full { return .inProgress }
+            if !day.milestones.isEmpty { return .milestone }
+            return switch day.state {
+            case .full: .full
+            case .partial: .partial
+            case .unobserved, .noEngagement: .unobserved
+            }
+        } ?? []
     }
 
     static func cappedDuration(_ instrument: TodayBatteryInstrument) -> String {
