@@ -7,6 +7,8 @@ import SwiftUI
 import Synchronization
 import Testing
 #if os(iOS)
+import Metal
+import QuartzCore
 import UIKit
 #endif
 @testable import StationPublicUI
@@ -421,6 +423,20 @@ struct SidebarTests {
         #expect(squarePixels.alpha(atX: margin - 2, y: 150) > 20)
     }
 
+    @Test func openSidebarSoftensThePageWithoutBuryingIt() async throws {
+        let closed = try await renderedSidebarPage(isOpen: false)
+        let open = try await renderedSidebarPage(isOpen: true)
+
+        // The closed page proves the renderer drew the pattern, so the open measurements mean something.
+        #expect(closed.edgeStep > 0.9)
+        #expect(closed.cardContrast > 180)
+        #expect(closed.stripeDepth > 0.9)
+
+        #expect(open.edgeStep < 0.25, "No blur: card edges are still sharp")
+        #expect(open.stripeDepth > 0.35, "Blur too wide: 10pt bars have merged")
+        #expect(open.cardContrast > 0.65 * closed.cardContrast, "Page too dark or tinted: cards sink into the ground")
+    }
+
     @Test func openStationShellShadowDoesNotInterceptRightHalfSidebarTouches() async throws {
         let headerProbe = HitProbeBox()
         let rowProbe = HitProbeBox()
@@ -580,6 +596,99 @@ struct SidebarTests {
         func alpha(atX x: Int, y: Int) -> UInt8 {
             bytes[(y * width + x) * 4 + 3]
         }
+
+        func luminance(atX x: Int, y: Int) -> Double {
+            let index = (y * width + x) * 4
+            return 0.2126 * Double(bytes[index]) + 0.7152 * Double(bytes[index + 1]) + 0.0722 * Double(bytes[index + 2])
+        }
+    }
+
+    /// A bright card over 10pt bars on charcoal, the two scales of detail a real page has.
+    private struct SidebarBlurPattern: View {
+        var body: some View {
+            ZStack(alignment: .topLeading) {
+                Color(white: 0.09)
+                Color(white: 0.86).frame(width: 90, height: 70).offset(x: 40, y: 20)
+                ForEach(0..<7, id: \.self) { index in
+                    Color(white: 0.86).frame(width: 10, height: 70).offset(x: 40 + CGFloat(index) * 20, y: 120)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+
+    private struct SidebarPageSample {
+        /// Luminance difference between the middle of the card and bare ground.
+        let cardContrast: Double
+        /// Largest one-pixel jump across the card's edge, as a share of `cardContrast`. 1 is razor sharp.
+        let edgeStep: Double
+        /// Peak-to-trough depth of the bars, as a share of `cardContrast`. 0 is a flat smear.
+        let stripeDepth: Double
+    }
+
+    private func renderedSidebarPage(isOpen: Bool) async throws -> SidebarPageSample {
+        let travel = 20
+        let size = CGSize(width: 260, height: 220)
+        let page = SidebarBlurPattern()
+            .modifier(SidebarPageMotion(motion: SidebarMotionModel(isOpen: isOpen), width: CGFloat(travel),
+                                        height: size.height, radius: 0, top: 0, bottom: 0, presentsSidebar: isOpen))
+            .ignoresSafeArea()
+            // Package tests have no window scene, so the phase would otherwise read as backgrounded.
+            .environment(\.scenePhase, .active)
+
+        let window = makeHostedWindow(rootView: page, size: size)
+        defer { window.isHidden = true }
+        window.overrideUserInterfaceStyle = .dark
+        try await settleHosting(window)
+
+        let pixels = try rgbaPixels(of: renderedFrame(of: window))
+        let shift = isOpen ? travel : 0
+        func luminance(_ x: Int, _ y: Int) -> Double { pixels.luminance(atX: x + shift, y: y) }
+
+        let contrast = luminance(85, 55) - luminance(170, 55)
+        let step = (20..<62).map { abs(luminance($0 + 1, 55) - luminance($0, 55)) }.max() ?? 0
+        let bars = (80..<120).map { luminance($0, 155) }
+        let depth = (bars.max() ?? 0) - (bars.min() ?? 0)
+        return SidebarPageSample(cardContrast: contrast, edgeStep: step / max(contrast, 1),
+                                 stripeDepth: depth / max(contrast, 1))
+    }
+
+    /// Package tests run without a window scene, where `drawHierarchy` returns false.
+    /// `CARenderer` composites the layer tree on the GPU in-process, backdrop blur included.
+    private func renderedFrame(of window: UIWindow) throws -> CGImage {
+        let width = Int(window.bounds.width), height = Int(window.bounds.height)
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let queue = try #require(device.makeCommandQueue())
+        let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width,
+                                                                   height: height, mipmapped: false)
+        description.usage = [.renderTarget, .shaderRead]
+        description.storageMode = .shared
+        let texture = try #require(device.makeTexture(descriptor: description))
+
+        let renderer = CARenderer(mtlTexture: texture, options: [kCARendererMetalCommandQueue: queue])
+        renderer.layer = window.layer
+        renderer.bounds = window.bounds
+        CATransaction.flush()
+        renderer.beginFrame(atTime: CACurrentMediaTime(), timeStamp: nil)
+        renderer.addUpdate(renderer.bounds)
+        renderer.render()
+        renderer.endFrame()
+        let fence = try #require(queue.makeCommandBuffer())
+        fence.commit()
+        fence.waitUntilCompleted()
+
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        texture.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        let context = try #require(CGContext(
+            data: &bytes,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ))
+        return try #require(context.makeImage())
     }
 
     private func rgbaPixels(of image: CGImage) throws -> RGBAPixels {
