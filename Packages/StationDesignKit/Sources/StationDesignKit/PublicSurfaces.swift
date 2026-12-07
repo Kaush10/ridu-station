@@ -281,6 +281,8 @@ final class PublicSurfaceRasterCache {
                 })
             case .stripes(let angle, let color, let from, let to, let period):
                 .stripes(angle: angle, color: Color(color.resolve(in: environment)), from: from, to: to, period: period)
+            case .glint:
+                .glint
             }
         }
         let shadows = surface.shadows.map { shadow in

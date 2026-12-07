@@ -22,10 +22,30 @@ nonisolated public enum PublicMotion {
     public static let headDrum = Animation.spring(response: 0.42, dampingFraction: 0.72)
     public static let headDrumFade = Animation.easeOut(duration: 0.15)
     public static let lipGlintFade = Animation.easeOut(duration: 0.24)
-    public static let passSnapSpring = Spring(response: 0.34, dampingRatio: 0.86)
-    public static let passSnap = Animation.spring(response: 0.34, dampingFraction: 0.86)
-    public static let passLatchSpring = Spring(response: 0.32, dampingRatio: 0.78)
-    public static let passLatch = Animation.spring(response: 0.32, dampingFraction: 0.78)
+    public static let passSnapSpring = Spring(response: 0.38, dampingRatio: 0.72)
+    public static let passSnap = Animation.spring(response: 0.38, dampingFraction: 0.72)
+    public static let passLatchSpring = Spring(response: 0.34, dampingRatio: 0.66)
+    public static let passLatch = Animation.spring(response: 0.34, dampingFraction: 0.66)
+    /// Today mode switch: the pass deck shooting in, and the battery tab snapping to its tuck.
+    public static let passShootSpring = Spring(response: 0.30, dampingRatio: 0.80)
+    public static let passShoot = Animation.spring(response: 0.30, dampingFraction: 0.80)
+    public static let tabSnapSpring = Spring(response: 0.24, dampingRatio: 0.80)
+    public static let tabSnap = Animation.spring(response: 0.24, dampingFraction: 0.80)
+    /// The ticket's exit: a 4 pt lift, then the drop out of the deck.
+    public static let ticketLift = Animation.easeInOut(duration: 0.06)
+    public static let ticketDrop = Animation.timingCurve(0.5, 0, 0.75, 0.55, duration: 0.11)
+    /// Engagement first fill: arc to the first checkpoint, step between checkpoints, land on the last.
+    public static let engageArc = Animation.spring(response: 0.45, dampingFraction: 0.72)
+    public static let engageStep = Animation.spring(response: 0.40, dampingFraction: 0.68)
+    public static let engageLand = Animation.spring(response: 0.52, dampingFraction: 0.60)
+    public static let checkMorph = Animation.spring(response: 0.34, dampingFraction: 0.55)
+    public static let medalBloom = Animation.spring(response: 0.30, dampingFraction: 0.50)
+    public static let flameSquash = Animation.spring(response: 0.22, dampingFraction: 0.50)
+    public static let ringSpread = Animation.easeOut(duration: 0.38)
+    public static let glossSweep = Animation.easeInOut(duration: 0.55)
+    /// Reduce Motion: the fill eases in place and the flame and check crossfade. Haptics stay.
+    public static let engageReduced = Animation.easeInOut(duration: 0.3)
+    public static let engageReducedCrossfade = Animation.easeInOut(duration: 0.15)
     public static let channelSwitch = Animation.spring(response: 0.36, dampingFraction: 0.90)
     public static let passReduced = Animation.easeInOut(duration: 0.2)
     public static let ceremonySealBreak = Animation.spring(response: 0.42, dampingFraction: 0.86)
@@ -77,6 +97,8 @@ nonisolated public enum PublicHaptics {
     static var detentCrossed: SensoryFeedback? { HeadTune.live.crossClick ? HeadTune.live.crossFeedback : nil }
     public static let drawerArmed = SensoryFeedback.impact(weight: .medium, intensity: 0.5)
     public static let passOpen = SensoryFeedback.impact(flexibility: .rigid)
+    /// Engagement: the fill reaching a checkpoint. The full bar lands on `success`.
+    public static let engageCheckpoint = SensoryFeedback.impact(flexibility: .rigid, intensity: 0.6)
     public static let passTuck = SensoryFeedback.impact(flexibility: .soft)
     public static let ceremonySealBreak = SensoryFeedback.impact(weight: .medium)
     public static let ceremonyStamp = SensoryFeedback.impact(flexibility: .rigid)
@@ -134,4 +156,59 @@ private struct PublicRoll<Value: Equatable>: ViewModifier {
 
 extension EnvironmentValues {
     @Entry var publicFigureRoll: ContentTransition = .numericText()
+}
+
+/// A one-shot kick that springs back to rest: a single `SpringKeyframe` to 0 launched with the velocity that peaks at
+/// `peak`. Scales take `peak` as a fraction (0.12 is 112%), offsets as points.
+nonisolated public struct PublicImpulse: Hashable, Sendable {
+    public let spring: Spring
+    public let peak: Double
+
+    public init(response: Double, dampingRatio: Double, peak: Double) {
+        spring = Spring(response: response, dampingRatio: dampingRatio)
+        self.peak = peak
+    }
+
+    public static let medalPop = PublicImpulse(response: 0.32, dampingRatio: 0.42, peak: 0.12)
+    public static let labelHop = PublicImpulse(response: 0.30, dampingRatio: 0.50, peak: 1.6)
+    public static let chipPop = PublicImpulse(response: 0.36, dampingRatio: 0.45, peak: 0.05)
+
+    /// The launch velocity whose first excursion tops out at `peak`.
+    public var startVelocity: Double {
+        let natural = 2 * Double.pi / spring.response
+        let decay = spring.dampingRatio * natural
+        let damped = natural * (1 - spring.dampingRatio * spring.dampingRatio).squareRoot()
+        let crest = atan(damped / decay) / damped
+        return peak * damped / (exp(-decay * crest) * sin(damped * crest))
+    }
+}
+
+public extension View {
+    /// Scales up by `impulse` and springs back each time `trigger` changes. Still under Reduce Motion.
+    func publicPop(_ impulse: PublicImpulse, trigger: some Equatable & Sendable) -> some View {
+        modifier(PublicImpulseEffect(impulse: impulse, trigger: trigger, hop: false))
+    }
+
+    /// Hops up by `impulse` points and springs back each time `trigger` changes. Still under Reduce Motion.
+    func publicHop(_ impulse: PublicImpulse, trigger: some Equatable & Sendable) -> some View {
+        modifier(PublicImpulseEffect(impulse: impulse, trigger: trigger, hop: true))
+    }
+}
+
+private struct PublicImpulseEffect<Trigger: Equatable & Sendable>: ViewModifier {
+    let impulse: PublicImpulse
+    let trigger: Trigger
+    let hop: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let velocity = reduceMotion ? 0 : impulse.startVelocity
+        content.keyframeAnimator(initialValue: 0.0, trigger: trigger) { view, kick in
+            view
+                .scaleEffect(hop ? 1 : 1 + kick)
+                .offset(y: hop ? -kick : 0)
+        } keyframes: { _ in
+            SpringKeyframe(0, spring: impulse.spring, startVelocity: velocity)
+        }
+    }
 }

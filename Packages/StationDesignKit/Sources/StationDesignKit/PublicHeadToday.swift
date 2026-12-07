@@ -1,0 +1,318 @@
+import SwiftUI
+
+/// The Today head LCD. It follows the deck: battery mode shows state 1 (a fact line and the last ten days), pass mode
+/// shows state 2 (the count, a 24-bar meter and the four dailies). The Battery inks are A1; the history and the
+/// dailies keep their own greens in every state.
+nonisolated public struct PublicHeadTodayStatus: Equatable, Sendable {
+    public enum Mode: Hashable, Sendable {
+        case battery
+        case pass
+    }
+
+    /// One game day of the ledger.
+    public enum Day: Hashable, Sendable {
+        case full
+        case partial
+        case unobserved
+        case milestone
+        /// Today, until the ledger records a level.
+        case inProgress
+    }
+
+    public static let historyLength = 10
+    public static let dailyCount = 4
+
+    public let mode: Mode
+    public let reading: BatteryChamberReading
+    /// State 1's fact line, 15 characters at most: "FULL 8:51 PM", "BACKUP +24 EST".
+    public let fact: String
+    /// State 1: the last ten game days, oldest first.
+    public let history: [Day]
+    /// State 2: dailies done today, filled left to right.
+    public let dailiesDone: Int
+    public let lip: LipTone
+
+    public init(mode: Mode, reading: BatteryChamberReading, fact: String, history: [Day], dailiesDone: Int, lip: LipTone) {
+        self.mode = mode
+        self.reading = reading
+        self.fact = fact
+        self.history = Array(history.suffix(Self.historyLength))
+        self.dailiesDone = min(max(0, dailiesDone), Self.dailyCount)
+        self.lip = lip
+    }
+
+    /// State 2's trailing backup gain, shown only at cap.
+    public var backupGain: Int? {
+        reading.state.isCapped ? reading.backup?.gainedSinceCap : nil
+    }
+
+    var historySummary: String {
+        let full = history.count { $0 == .full }, partial = history.count { $0 == .partial }
+        let milestone = history.count { $0 == .milestone }
+        var parts = ["\(full) full", "\(partial) partial"]
+        if milestone > 0 { parts.append("\(milestone) milestone") }
+        let today = history.last == .inProgress ? " Today in progress." : ""
+        return "Last \(history.count) days: \(parts.joined(separator: ", ")).\(today)"
+    }
+
+    var accessibilityValue: String {
+        switch mode {
+        case .battery:
+            return "\(fact.lowercased()). \(historySummary)"
+        case .pass:
+            let gain = backupGain.map { ", backup +\($0)" } ?? ""
+            return "\(reading.value) of \(BatteryChamberReading.capacity)\(gain). "
+                + "\(dailiesDone) of \(Self.dailyCount) dailies done."
+        }
+    }
+}
+
+/// State 2's meter: 24 bars, 10 points a bar and six bars a chamber.
+nonisolated public struct PublicHeadMeter: Equatable, Sendable {
+    public static let barCount = 24
+    public static let barsPerChamber = 6
+    public static let pointsPerBar = 10
+    public static let barWidth: CGFloat = 2
+    public static let barHeight: CGFloat = 12
+    public static let barGap: CGFloat = 1.5
+    public static let chamberGap: CGFloat = 4
+    public static let width: CGFloat = 90
+
+    public let lit: Int
+    /// The next bar's height, bottom-aligned, or nil when the value sits on a bar's edge.
+    public let partialHeight: CGFloat?
+    public let showsGhost: Bool
+
+    public init(value: Int, capped: Bool) {
+        let value = min(max(0, value), Self.barCount * Self.pointsPerBar)
+        if capped || value >= Self.barCount * Self.pointsPerBar {
+            lit = Self.barCount
+            partialHeight = nil
+            showsGhost = false
+            return
+        }
+        lit = value / Self.pointsPerBar
+        let remainder = value % Self.pointsPerBar
+        partialHeight = remainder == 0 ? nil
+            : max(2, (Self.barHeight * CGFloat(remainder) / CGFloat(Self.pointsPerBar)).rounded())
+        showsGhost = true
+    }
+
+    public static func barX(_ index: Int) -> CGFloat {
+        let chamber = index / barsPerChamber, slot = index % barsPerChamber
+        let chamberWidth = CGFloat(barsPerChamber) * barWidth + CGFloat(barsPerChamber - 1) * barGap
+        return CGFloat(chamber) * (chamberWidth + chamberGap) + CGFloat(slot) * (barWidth + barGap)
+    }
+}
+
+struct PublicHeadTodayReadout: View {
+    let status: PublicHeadTodayStatus
+
+    private var ink: Color { status.reading.state.lampTone.ink }
+    private var capped: Bool { status.reading.state.isCapped }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            leading
+            Spacer(minLength: 6)
+            trailing
+        }
+        .padding(.leading, status.mode == .battery ? 11 : 12)
+        .padding(.trailing, status.mode == .battery ? 9 : 12)
+        .animation(PublicMotion.headFade, value: status.mode)
+    }
+
+    private var leading: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: status.mode == .battery ? 6 : 5) {
+                PublicHeadTodayGlyph(capped: capped, cells: status.mode == .battery, ink: ink)
+                    .id(status.mode)
+                    .transition(.opacity)
+                Text(status.mode == .battery ? status.fact : "\(status.reading.value)")
+                    .fixedPublicFont(.lcd(12, status.mode == .battery ? .medium : .bold))
+                    .tracking(status.mode == .battery ? 1.2 : 0.48)
+                    .foregroundStyle(ink)
+                    .publicGlow(ink.opacity(PublicInkLevel.glow), radius: 3)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .publicRoll(status.mode == .battery ? status.fact : "\(status.reading.value)")
+            }
+            .layoutPriority(1)
+            if status.mode == .pass {
+                PublicHeadMeterCanvas(meter: PublicHeadMeter(value: status.reading.value, capped: capped), ink: ink)
+                    .equatable()
+                    .frame(width: PublicHeadMeter.width, height: PublicHeadMeter.barHeight)
+                    .transition(.opacity)
+                if let gain = status.backupGain {
+                    Text("+\(gain)")
+                        .fixedPublicFont(.lcd(12, .medium))
+                        .tracking(0.48)
+                        .foregroundStyle(ink.opacity(PublicInkLevel.trailing))
+                        .publicGlow(ink.opacity(PublicInkLevel.glow), radius: 3)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .publicRoll(gain)
+                        .transition(.opacity)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var trailing: some View {
+        switch status.mode {
+        case .battery:
+            PublicHeadHistoryCanvas(days: status.history)
+                .equatable()
+                .frame(width: PublicHeadTodayPills.width(PublicHeadTodayStatus.historyLength),
+                       height: PublicHeadTodayPills.height)
+                .transition(.opacity)
+        case .pass:
+            PublicHeadDailies(done: status.dailiesDone)
+                .transition(.opacity)
+        }
+    }
+}
+
+enum PublicHeadTodayPills {
+    static let width: CGFloat = 6
+    static let height: CGFloat = 12
+    static let gap: CGFloat = 3
+    static let shape = PublicShape.rounded(2)
+
+    static func width(_ count: Int) -> CGFloat {
+        CGFloat(count) * width + CGFloat(max(0, count - 1)) * gap
+    }
+
+    static func rect(_ index: Int) -> CGRect {
+        CGRect(x: CGFloat(index) * (width + gap), y: 0, width: width, height: height)
+    }
+}
+
+private struct PublicHeadMeterCanvas: View, Equatable {
+    let meter: PublicHeadMeter
+    let ink: Color
+
+    var body: some View {
+        Canvas { context, _ in
+            func bar(_ index: Int, height: CGFloat = PublicHeadMeter.barHeight) -> CGRect {
+                CGRect(x: PublicHeadMeter.barX(index), y: PublicHeadMeter.barHeight - height,
+                       width: PublicHeadMeter.barWidth, height: height)
+            }
+            if meter.showsGhost {
+                let ghost = Path { path in (0..<PublicHeadMeter.barCount).forEach { path.addRect(bar($0)) } }
+                context.fill(ghost, with: .color(ink.opacity(PublicInkLevel.ghost)))
+            }
+            let lit = Path { path in (0..<meter.lit).forEach { path.addRect(bar($0)) } }
+            context.fill(lit, with: .color(ink.opacity(PublicInkLevel.lit)))
+            if let height = meter.partialHeight, meter.lit < PublicHeadMeter.barCount {
+                context.fill(Path(bar(meter.lit, height: height)), with: .color(ink))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct PublicHeadHistoryCanvas: View, Equatable {
+    let days: [PublicHeadTodayStatus.Day]
+
+    var body: some View {
+        Canvas { context, _ in
+            let pad = PublicHeadTodayStatus.historyLength - days.count
+            for index in 0..<PublicHeadTodayStatus.historyLength {
+                let rect = PublicHeadTodayPills.rect(index)
+                let pill = PublicHeadTodayPills.shape.path(in: rect)
+                let day = index < pad ? PublicHeadTodayStatus.Day.unobserved : days[index - pad]
+                switch day {
+                case .full:
+                    context.fill(pill, with: .color(PublicColor.lampGreen))
+                case .partial:
+                    context.fill(pill, with: .color(PublicColor.lampGreenDim))
+                case .unobserved:
+                    context.fill(pill, with: .color(PublicColor.lampOff))
+                case .milestone:
+                    context.fill(pill, with: .color(PublicColor.lampGreen))
+                    let pip = CGRect(x: rect.midX - 1.5, y: rect.midY - 3.5, width: 3, height: 7)
+                    context.fill(PublicShape.rounded(1.5).path(in: pip), with: .color(PublicColor.white))
+                case .inProgress:
+                    context.stroke(PublicHeadTodayPills.shape.path(in: rect, grow: -0.5),
+                                   with: .color(PublicColor.liveGreen), lineWidth: 1)
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct PublicHeadDailies: View {
+    let done: Int
+
+    private static let lit = PublicSurface(shape: PublicHeadTodayPills.shape, paints: [.solid(PublicColor.headDailyLit)],
+                                           shadows: [.outer(0, 0, 5, 0, PublicColor.headDailyBloom)])
+    private static let unlit = PublicSurface(shape: PublicHeadTodayPills.shape, paints: [.solid(PublicColor.headDailyUnlit)])
+
+    var body: some View {
+        HStack(spacing: PublicHeadTodayPills.gap) {
+            ForEach(0..<PublicHeadTodayStatus.dailyCount, id: \.self) { index in
+                (index < done ? Self.lit : Self.unlit)
+                    .equatable()
+                    .frame(width: PublicHeadTodayPills.width, height: PublicHeadTodayPills.height)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The head's Battery glyph at cap height 9: the battery 6 × 9, or at cap the backup 10 × 9, with its three cells in
+/// state 1 and without them in state 2.
+private struct PublicHeadTodayGlyph: View {
+    let capped: Bool
+    let cells: Bool
+    let ink: Color
+
+    var body: some View {
+        Canvas { context, size in
+            let ink = GraphicsContext.Shading.color(ink)
+            func fit(_ box: CGRect) {
+                let scale = min(size.width / box.width, size.height / box.height)
+                context.translateBy(x: (size.width - box.width * scale) / 2, y: (size.height - box.height * scale) / 2)
+                context.scaleBy(x: scale, y: scale)
+                context.translateBy(x: -box.minX, y: -box.minY)
+            }
+            func bolt(_ points: [(CGFloat, CGFloat)]) -> Path {
+                Path { path in
+                    path.addLines(points.map { CGPoint(x: $0.0, y: $0.1) })
+                    path.closeSubpath()
+                }
+            }
+            switch (capped, cells) {
+            case (false, _):
+                fit(CGRect(x: 5, y: 1, width: 14, height: 22))
+                context.fill(PublicShape.rounded(1).path(in: CGRect(x: 9.5, y: 1, width: 5, height: 3.2)), with: ink)
+                context.stroke(PublicShape.rounded(3).path(in: CGRect(x: 6.3, y: 5.3, width: 11.4, height: 16.4)),
+                               with: ink, lineWidth: 2.6)
+                context.fill(bolt([(13.6, 7.5), (8.9, 14.2), (11.8, 14.2), (10.4, 19.5), (15.1, 12.6), (12.2, 12.6)]), with: ink)
+            case (true, true):
+                fit(CGRect(x: 1.5, y: 2, width: 21, height: 20))
+                for x in [5.75, 14.25] as [CGFloat] {
+                    context.fill(PublicShape.rounded(1).path(in: CGRect(x: x, y: 2, width: 4, height: 3)), with: ink)
+                }
+                context.stroke(PublicShape.rounded(3.5).path(in: CGRect(x: 2.5, y: 5, width: 19, height: 16)),
+                               with: ink, lineWidth: 2)
+                for x in [5.25, 7.75, 10.25] as [CGFloat] {
+                    context.fill(PublicShape.rounded(0.6).path(in: CGRect(x: x, y: 9, width: 1.5, height: 8)), with: ink)
+                }
+                context.fill(bolt([(17.8, 8), (13.6, 13.4), (16.1, 13.4), (15, 18), (19, 12.4), (16.5, 12.4)]), with: ink)
+            case (true, false):
+                fit(CGRect(x: 0, y: 0, width: 20, height: 18))
+                for x in [3.5, 12.5] as [CGFloat] {
+                    context.fill(PublicShape.rounded(1).path(in: CGRect(x: x, y: 0, width: 4, height: 2.6)), with: ink)
+                }
+                context.stroke(PublicShape.rounded(3).path(in: CGRect(x: 1.3, y: 3.6, width: 17.4, height: 13.1)),
+                               with: ink, lineWidth: 2.6)
+                context.fill(bolt([(11.4, 5.6), (7.2, 11), (10.1, 11), (9, 15.1), (13.2, 9.6), (10.3, 9.6)]), with: ink)
+            }
+        }
+        .frame(width: capped ? 10 : 6, height: 9)
+        .accessibilityHidden(true)
+    }
+}

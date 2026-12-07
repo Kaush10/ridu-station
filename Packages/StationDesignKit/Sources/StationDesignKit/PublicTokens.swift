@@ -129,6 +129,145 @@ nonisolated public enum PublicColor {
     public static let glassPillInk = Color(rgba: 0xEBEBF5BF)
     public static let glassHairline = Color(rgba: 0xFFFFFF14)
     public static let glassCellUnlit = Color(rgba: 0xFFFFFF29)
+
+    // Today: A1 flat inks for the deck bay, the tab and the head LCD. Each edge is its ink 70% of the way to white.
+    public static let a1Green = Color(hex: 0x96F6A6)
+    public static let a1GreenEdge = Color(hex: 0xE0FCE4)
+    public static let a1Amber = Color(hex: 0xFFC966)
+    public static let a1AmberEdge = Color(hex: 0xFFEFD1)
+    public static let a1Cobalt = Color(hex: 0x8AB2FF)
+    public static let a1CobaltEdge = Color(hex: 0xDCE8FF)
+    public static let a1Crimson = Color(hex: 0xFF8C96)
+    public static let a1CrimsonEdge = Color(hex: 0xFFDCE0)
+
+    // Today: lamp-toned drawer slab inks. Cobalt is hand-set for the drawer only.
+    public static let drawerGreen = Color(hex: 0x4DC55C)
+    public static let drawerGreenTop = Color(hex: 0x6DD776)
+    public static let drawerGreenEdge = Color(hex: 0xCAEECE)
+    public static let drawerAmber = Color(hex: 0xECAE3A)
+    public static let drawerAmberTop = Color(hex: 0xFDC260)
+    public static let drawerAmberEdge = Color(hex: 0xF9E7C4)
+    public static let drawerCobalt = Color(hex: 0x1C2ED2)
+    public static let drawerCobaltTop = Color(hex: 0x396FF0)
+    public static let drawerCobaltEdge = Color(hex: 0xBBC0F2)
+    public static let drawerCobaltRing = Color(hex: 0x252F72)
+    public static let drawerCrimson = Color(hex: 0xE75A66)
+    public static let drawerCrimsonTop = Color(hex: 0xF7737B)
+    public static let drawerCrimsonEdge = Color(hex: 0xF8CED1)
+    public static let drawerSlab = Color(hex: 0x24262A)
+    public static let drawerWellBottom = Color(hex: 0x101113)
+
+    // Today: head LCD state 2 dailies.
+    public static let headDailyLit = Color(hex: 0xA6FF9E)
+    public static let headDailyBloom = Color(rgba: 0xA6FF9E73)
+    public static let headDailyUnlit = Color(hex: 0x1E3A22)
+
+    // Today: Engagement bar.
+    public static let engageGroundBottom = Color(hex: 0x111215)
+    public static let engageChip = Color(hex: 0x212226)
+    public static let engageTrack = Color(hex: 0x050607)
+    public static let engageMedallion = Color(hex: 0x202125)
+    public static let engageMedallionRing = Color(rgba: 0xFFFFFF24)
+    public static let engageRim = Color(hex: 0xE4FFE9)
+
+    // Today: the dark battery tab and the Stats / Calendar toggle.
+    public static let tabFrameTop = Color(hex: 0x212225)
+    public static let tabFrameMid = Color(hex: 0x1E1F22)
+    public static let tabFrameBottom = Color(hex: 0x1B1C1F)
+    public static let tabFaceTop = Color(hex: 0x1D1E21)
+    public static let tabFaceMid = Color(hex: 0x16171A)
+    public static let tabGrip = Color(hex: 0x8E9199)
+    public static let toggleTrackEdge = Color(hex: 0x232326)
+
+    // Today: pass-mode labels, day states and the ticket stub.
+    public static let passLabelBright = Color(hex: 0xD1D1D6)
+    public static let passNumeralMissed = Color(hex: 0x636366)
+    public static let passNumeralOutside = Color(hex: 0x48484A)
+    public static let passTodayLabel = Color(hex: 0xD5DAE3)
+    public static let passSum = Color(hex: 0xAEAEB2)
+    public static let waitingAmber = Color(hex: 0xFFB21A)
+    public static let slotFill = Color(hex: 0x0F0F11)
+    public static let slotEdge = Color(hex: 0x3A3A3E)
+    public static let ticketStubPaper = Color(hex: 0xDBDAD7)
+
+    // chrome.*: raised chrome, one finish per meaning.
+    public static let chromePolishedRim = Color(hex: 0xFFFFFF)
+    public static let chromePolishedLit = Color(hex: 0xE6EAF1)
+    public static let chromePolishedShade = Color(hex: 0xBEC1D6)
+    public static let chromePolishedWall = Color(hex: 0x4B5364)
+    public static let chromePolishedInk = Color(hex: 0x1B1E25)
+    public static let chromeSatinRim = Color(hex: 0xECEEF2)
+    public static let chromeSatinLit = Color(hex: 0xD2D6DE)
+    public static let chromeSatinShade = Color(hex: 0xC2C6D4)
+    public static let chromeSatinWall = Color(hex: 0x4B5364)
+    public static let chromeSatinInk = Color(hex: 0x2A2D35)
+    public static let chromeGraphiteRim = Color(hex: 0x5B616E)
+    public static let chromeGraphiteLit = Color(hex: 0x2B2D34)
+    public static let chromeGraphiteShade = Color(hex: 0x212329)
+    public static let chromeGraphiteWall = Color(hex: 0x121316)
+    public static let chromeGraphiteInk = Color(hex: 0x8E8E93)
+    public static let chromeGlint = Color(hex: 0xCFE2F7)
+    public static let chromeKeyline = Color(hex: 0x050507)
+}
+
+/// The A1 ink levels, as the alphas Today ships (`#RRGGBB` + this byte).
+nonisolated public enum PublicInkLevel {
+    public static let drawerDot: Double = 0xD9 / 255
+    public static let lit: Double = 0xD1 / 255
+    public static let trailing: Double = 0xB8 / 255
+    public static let label: Double = 0x8F / 255
+    public static let glow: Double = 0x80 / 255
+    public static let ring: Double = 0x29 / 255
+    public static let rule: Double = 0x1F / 255
+    public static let collar: Double = 0x1A / 255
+    public static let ghost: Double = 0x12 / 255
+    public static let wash: Double = 0x0F / 255
+    public static let glassWash: Double = 0x07 / 255
+    public static let drawerRing: Double = 0x2E / 255
+}
+
+/// One Battery state's Today inks: the A1 flat ink for the deck, tab and head, and the lamp-toned drawer slab.
+nonisolated public struct PublicLampTone: Hashable, Sendable {
+    /// A1 flat ink: deck bay, tab and head LCD.
+    public let ink: Color
+    /// The ink 70% of the way to white, for a partial chamber's leading edge.
+    public let edge: Color
+    /// Drawer slab chamber fill runs top to base.
+    public let drawerTop: Color
+    public let drawerBase: Color
+    public let drawerEdge: Color
+    /// Drawer track (7%), collar (10%) and well wash (6%) take this ink. Cobalt uses its top, the rest their base.
+    public let drawerAccent: Color
+    public let drawerDot: Color
+    public let drawerRing: Color
+}
+
+nonisolated public extension BatteryChamberReading.State {
+    var lampTone: PublicLampTone {
+        switch self {
+        case .green:
+            .lamp(PublicColor.a1Green, PublicColor.a1GreenEdge,
+                  top: PublicColor.drawerGreenTop, base: PublicColor.drawerGreen, edge: PublicColor.drawerGreenEdge)
+        case .amber:
+            .lamp(PublicColor.a1Amber, PublicColor.a1AmberEdge,
+                  top: PublicColor.drawerAmberTop, base: PublicColor.drawerAmber, edge: PublicColor.drawerAmberEdge)
+        case .cobalt:
+            PublicLampTone(ink: PublicColor.a1Cobalt, edge: PublicColor.a1CobaltEdge,
+                           drawerTop: PublicColor.drawerCobaltTop, drawerBase: PublicColor.drawerCobalt,
+                           drawerEdge: PublicColor.drawerCobaltEdge, drawerAccent: PublicColor.drawerCobaltTop,
+                           drawerDot: PublicColor.drawerCobaltTop, drawerRing: PublicColor.drawerCobaltRing)
+        case .crimson:
+            .lamp(PublicColor.a1Crimson, PublicColor.a1CrimsonEdge,
+                  top: PublicColor.drawerCrimsonTop, base: PublicColor.drawerCrimson, edge: PublicColor.drawerCrimsonEdge)
+        }
+    }
+}
+
+nonisolated private extension PublicLampTone {
+    static func lamp(_ ink: Color, _ edge: Color, top: Color, base: Color, edge drawerEdge: Color) -> PublicLampTone {
+        PublicLampTone(ink: ink, edge: edge, drawerTop: top, drawerBase: base, drawerEdge: drawerEdge, drawerAccent: base,
+                       drawerDot: base.opacity(PublicInkLevel.drawerDot), drawerRing: base.opacity(PublicInkLevel.drawerRing))
+    }
 }
 
 nonisolated public enum PublicRadius {
