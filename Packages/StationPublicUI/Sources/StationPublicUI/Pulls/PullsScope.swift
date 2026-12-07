@@ -188,6 +188,8 @@ private struct PullsScopeCurves: View, Equatable {
                 context.stroke(plotLine(CGPoint(x: futureX, y: inset), CGPoint(x: futureX, y: floor)),
                                with: .color(PublicColor.detail), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
             }
+            context.stroke(plotLine(CGPoint(x: nowX, y: inset), CGPoint(x: nowX, y: floor)),
+                           with: .color(PublicColor.detail), lineWidth: 1)
             context.stroke(trace(odds.raw, floor: floor, height: height),
                            with: .color(PublicColor.detail.opacity(odds.includesCashback ? 0.55 : 1)),
                            lineWidth: 1.5)
