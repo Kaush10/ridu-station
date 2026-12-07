@@ -89,7 +89,6 @@ struct TodayFormatTests {
 
     @Test func headHistoryMapsTheLastTenGameDays() throws {
         let now = america(12, 14, 9, 41)
-        // Dec 5 through Dec 13: nil leaves the day unobserved. Dec 8 pulls an S rank.
         let past: [Int?] = [400, 260, 0, 400, 260, nil, 400, 400, 400]
         var archive = try archive(past: past, today: 120, now: now)
         _ = archive.pulls.merge([pull(1, at: america(12, 8, 12, 0)), pull(2, at: america(12, 10, 12, 0))], for: fixtureRole.uid)
@@ -260,7 +259,6 @@ struct TodayFormatTests {
                    time: time)
     }
 
-    /// A read taken just before the battery filled, `hoursSinceFull` ago.
     private func cappedInputs(hoursSinceFull: Double, now: Date) throws -> PublicInputs {
         let fullAt = now.addingTimeInterval(-hoursSinceFull * 3600)
         return try inputs(battery: 239, fullAt: fullAt, readAt: fullAt.addingTimeInterval(-360), now: now)

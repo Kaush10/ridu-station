@@ -1,18 +1,15 @@
 import StationDesignKit
 import SwiftUI
 
-/// The drawer's 370 × 43 dailies row: the Engagement bar, then Scratch over Video Store.
 struct TodayEngagementRow: View {
     static let height: CGFloat = 43
 
     let engagement: TodayBoard.Engagement
-    /// True while the medium drawer shows the row. The day's first rise plays only then.
     let isShown: Bool
 
     @Environment(PublicStation.self) private var station: PublicStation?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    /// Nil until the bar first rises or settles here; until then it rests where the store left it.
     @State private var display: TodayEngagementDisplay?
     /// The value of the last rise. The store catches up to it as the rise starts, so the bar keeps its own.
     @State private var target: Int?
@@ -45,7 +42,6 @@ struct TodayEngagementRow: View {
 
     private func rise(isLive: Bool) async {
         guard isLive else {
-            // Off screen mid-rise: finish at once. A rise never replays.
             if let target { rest(on: target) }
             return
         }
@@ -101,7 +97,6 @@ struct TodayEngagementRow: View {
     }
 }
 
-/// Scratch over Video Store: done reads muted, anything still waiting reads white.
 private struct TodayEngagementChores: View {
     let rows: [TodayEngagementChore]
 

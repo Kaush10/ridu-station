@@ -118,12 +118,9 @@ struct TodayEngagementTests {
     @Test func aRiseStartsFromWhatIsOnScreen() {
         let start = TodayEngagementPlan.start
 
-        // First rise of this bar: where the store left it.
         #expect(start(0, nil, engagement(140, lastSeen: 60)) == 60)
-        // More lands after a rise to 140, or partway through it.
         #expect(start(140, 140, engagement(220, lastSeen: 140)) == 140)
         #expect(start(117, 140, engagement(220, lastSeen: 140)) == 117)
-        // A new game day, read below or above the last rise.
         #expect(start(400, 400, engagement(60, lastSeen: 0)) == 0)
         #expect(start(60, 60, engagement(140, lastSeen: 0)) == 0)
     }

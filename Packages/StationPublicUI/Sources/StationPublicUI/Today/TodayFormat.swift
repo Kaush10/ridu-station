@@ -21,7 +21,6 @@ struct TodayBatteryInstrument {
         }
     }
 
-    /// Nil without a signed-in account that has a battery read.
     init?(_ board: TodayBoard, in inputs: PublicInputs) {
         guard inputs.account.isLinked, let battery = board.battery, let source = inputs.today?.battery else { return nil }
         self.init(battery, source: source, now: inputs.now)
@@ -130,7 +129,6 @@ struct TodayFormat {
                                             dailiesDone: board.bulbs.count(where: \.isDone), lip: lip))
     }
 
-    /// The head's fact line holds 15 characters, so a four-digit gain drops "EST".
     private func headFact(_ instrument: TodayBatteryInstrument, now: Date) -> String {
         switch instrument.battery.state {
         case .charging(_, let fullAt):
@@ -143,7 +141,6 @@ struct TodayFormat {
         }
     }
 
-    /// The last ten game days. Today stays open until the ledger records a full day.
     private static func headHistory(_ activity: PublicActivity?) -> [PublicHeadTodayStatus.Day] {
         activity?.recent(PublicHeadTodayStatus.historyLength).map { day in
             if day.isToday, day.state != .full { return .inProgress }
@@ -164,7 +161,6 @@ struct TodayFormat {
         return "Full \(minutes / 60)h \(minutes % 60)m"
     }
 
-    /// The drawer slab's lines under its live ticker: when the battery fills, or what the backup holds.
     func batteryDetail(_ instrument: TodayBatteryInstrument) -> (line: String, note: String?)? {
         switch instrument.battery.state {
         case .charging(_, let fullAt):

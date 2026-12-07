@@ -1,7 +1,6 @@
 import StationDesignKit
 import SwiftUI
 
-/// The bar's geometry in points. The chip is fixed at the left end, so only the track stretches with the bar.
 struct TodayEngagementGeometry {
     static let trackStart: CGFloat = 113
     static let trackEndInset: CGFloat = 24
@@ -9,12 +8,10 @@ struct TodayEngagementGeometry {
     let barWidth: CGFloat
     var trackLength: CGFloat { max(0, barWidth - Self.trackStart - Self.trackEndInset) }
 
-    /// The medallion centre of checkpoint 1…4. The first opens the track and the last closes it.
     func x(ofCheckpoint checkpoint: Int) -> CGFloat {
         Self.trackStart + trackLength * CGFloat(checkpoint - 1) / 3
     }
 
-    /// The fill runs from the first checkpoint to `max`. Before the first checkpoint the track stays empty.
     func fillWidth(_ value: Double, max: Int) -> CGFloat {
         let first = Double(max) / Double(TodayBoard.Engagement.checkpointCount)
         return trackLength * CGFloat(min(1, Swift.max(0, (value - first) / (Double(max) - first))))
@@ -26,7 +23,6 @@ struct TodayEngagementGeometry {
         return (checkpoint * max + count - 1) / count
     }
 
-    /// The end-cap rim shows only while the fill ends between checkpoints; on one, the medallion covers it.
     func showsRim(_ value: Double, max: Int) -> Bool {
         fillWidth(value, max: max) > 4 && !(1...TodayBoard.Engagement.checkpointCount).contains {
             abs(value - Double(Self.value(ofCheckpoint: $0, max: max))) < 0.5
@@ -34,12 +30,10 @@ struct TodayEngagementGeometry {
     }
 }
 
-/// What the bar shows: at rest on one value, or partway through a rise.
 struct TodayEngagementDisplay: Equatable {
     /// Where the fill and the first arc are headed. Each leg retargets it.
     var value: Double
     var count: Int
-    /// Checkpoints reached.
     var lit: Int
     /// The checkpoint the fill is about to reach.
     var squashed: Int?
@@ -53,8 +47,6 @@ struct TodayEngagementDisplay: Equatable {
     }
 }
 
-/// One rise of the Engagement bar: the legs the fill runs, and every cue on the way, timed from the moment the bar is
-/// fully on screen.
 struct TodayEngagementPlan {
     enum Curve: Equatable {
         case arc, step, land, reduced
@@ -97,11 +89,9 @@ struct TodayEngagementPlan {
 
     enum Cue: Equatable {
         case leg(Leg)
-        /// The flame gives way just before the fill reaches its checkpoint.
         case squash(Int)
         case reach(Int)
         case count(Int)
-        /// The full bar's flourish.
         case finish
     }
 
@@ -121,10 +111,8 @@ struct TodayEngagementPlan {
     private static let limit: TimeInterval = 12
 
     let legs: [Leg]
-    /// In time order.
     let moments: [Moment]
 
-    /// Nil when there is nothing to rise to.
     init?(from: Int, to: Int, max: Int, reduceMotion: Bool) {
         guard to > from else { return nil }
         let checkpoints = (1...TodayBoard.Engagement.checkpointCount).map {
@@ -159,7 +147,6 @@ struct TodayEngagementPlan {
             }
         }
 
-        // The count follows the highest the fill has been, so an overshoot never counts it back down.
         var time = legs[0].start
         var peak = Double(from)
         var count = from
@@ -183,7 +170,6 @@ struct TodayEngagementPlan {
         return min(onScreen, engagement.lastSeen)
     }
 
-    /// The fill's value: every leg's spring added to the last, as SwiftUI retargets them.
     private static func value(at time: TimeInterval, from: Int, legs: [Leg]) -> Double {
         legs.reduce(Double(from)) { $0 + Double($1.to - $1.from) * $1.progress(after: time - $1.start) }
     }
@@ -197,12 +183,10 @@ struct TodayEngagementPlan {
     }
 }
 
-/// One row of the stack beside the bar.
 struct TodayEngagementChore: Equatable, Identifiable {
     let name: String
     let spokenName: String
     let state: TodayBoard.Engagement.Chore
-    /// The row's top edge in the 43 pt stack.
     let top: CGFloat
 
     var id: String { name }

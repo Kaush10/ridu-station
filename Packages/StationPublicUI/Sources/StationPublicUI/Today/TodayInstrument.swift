@@ -46,7 +46,6 @@ struct TodayInstrument: View {
     }
 }
 
-/// The drawer's 402 × 135 battery slab, the same block in both detents. Nil is the dark instrument.
 private struct TodayBattery: View {
     let instrument: TodayBatteryInstrument?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -137,7 +136,6 @@ private struct TodayBattery: View {
     }
 }
 
-/// Four chambers in the slab well, then their ceilings.
 private struct TodaySlabGauge: View {
     let reading: BatteryChamberReading?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -150,7 +148,6 @@ private struct TodaySlabGauge: View {
                 .frame(height: TodaySlabChambers.height)
                 .publicSurface(.instrumentWell(radius: PublicRadius.lcd))
                 .animation(PublicMotion.unlessReduced(PublicMotion.chamberFill, reduceMotion), value: reading?.value)
-                // The first read lands filled; only later changes animate.
                 .id(reading == nil)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Battery")
@@ -169,7 +166,6 @@ private struct TodaySlabGauge: View {
     }
 }
 
-/// Solid lamp-toned fills with a half-point skin and no glow. The chamber being charged ends in a one-point edge.
 private struct TodaySlabChambers: View, Animatable {
     var value: Double
     let tone: PublicLampTone?
@@ -329,7 +325,6 @@ private struct TodayHistory: View {
     }
 }
 
-/// A text line at the design's line height. Above the default text size it grows with the style, up to the style's cap.
 private struct TodayLine: ViewModifier {
     let height: CGFloat
     let maxScale: CGFloat

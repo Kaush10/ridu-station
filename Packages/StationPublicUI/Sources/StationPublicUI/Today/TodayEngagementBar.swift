@@ -1,7 +1,6 @@
 import StationDesignKit
 import SwiftUI
 
-/// The Engagement capsule: the count chip, the track and four checkpoint medallions.
 struct TodayEngagementBar: View {
     let display: TodayEngagementDisplay
     let max: Int
@@ -87,7 +86,6 @@ private struct TodayEngagementChip: View {
     }
 }
 
-/// The flame beside the count, drawn on an 8 × 10 grid.
 private struct TodayEngagementFlame: Shape {
     nonisolated func path(in rect: CGRect) -> Path {
         var path = Path()
@@ -106,7 +104,6 @@ private struct TodayEngagementFlame: Shape {
     }
 }
 
-/// The chevron fill and its end-cap rim, in the track's own space.
 private struct TodayEngagementFill: View, Animatable {
     var value: Double
     let max: Int
@@ -142,8 +139,6 @@ private struct TodayEngagementFill: View, Animatable {
         return path
     }
 
-    /// A crescent inside the fill's round end, 1.2 pt at the tip: the cap's half circle, less the same arc narrowed to
-    /// 2.8 pt about the cap's centre.
     private static let rim: Path = {
         var path = Path()
         let center = CGPoint(x: 0, y: 4)
@@ -155,7 +150,6 @@ private struct TodayEngagementFill: View, Animatable {
     }()
 }
 
-/// One slanted band of light crossing the full fill.
 private struct TodayEngagementGloss: View, Animatable {
     var progress: Double
 

@@ -19,12 +19,10 @@ struct TodayEngagementMedallion: View {
     var body: some View {
         let lit: Double = isLit ? 1 : 0
         let still = reduceMotion
-        // `publicPop` and `publicHop` would move the knockout with the disc, so the canvas takes the same impulses.
         KeyframeAnimator(initialValue: Kick(), trigger: reached) { kick in
             TodayEngagementFace(label: label, arc: arc, pop: kick.pop, hop: kick.hop, reduceMotion: still)
         } keyframes: { _ in
             KeyframeTrack(\.pop) {
-                // The disc pops 20 ms after contact, once the check has started.
                 LinearKeyframe(0, duration: 0.02)
                 SpringKeyframe(0, spring: PublicImpulse.medalPop.spring,
                                startVelocity: still ? 0 : PublicImpulse.medalPop.startVelocity)
@@ -43,7 +41,6 @@ struct TodayEngagementMedallion: View {
     }
 }
 
-/// Where each part of a medallion is on its way from open (0) to reached (1). Each moves on its own curve.
 private nonisolated struct TodayEngagementPose: Equatable {
     var morph = 0.0
     var bloom = 0.0
@@ -105,7 +102,6 @@ private struct TodayEngagementFace: View, Animatable {
                 medal.scaleBy(x: 1 + pop, y: 1 + pop)
                 Self.drawMedal(&medal, pose: pose, arc: arc, reduceMotion: still)
 
-                // Erase 2 pt around the value, so the capsule shows between it and the disc.
                 var knockout = layer
                 knockout.blendMode = .destinationOut
                 let hole = knockout.resolve(text.foregroundStyle(PublicColor.black))
@@ -119,7 +115,6 @@ private struct TodayEngagementFace: View, Animatable {
         }
     }
 
-    /// Draws about the origin.
     private static func drawMedal(_ context: inout GraphicsContext, pose: TodayEngagementPose, arc: Double,
                                   reduceMotion: Bool) {
         func circle(_ radius: CGFloat) -> Path {
@@ -154,7 +149,6 @@ private struct TodayEngagementFace: View, Animatable {
             rim.stroke(circle(7.4), with: .color(PublicColor.checkInCheckInk.opacity(0.3)), lineWidth: 1)
         }
 
-        // The first flame turns green as soon as its arc starts.
         let flame = PublicColor.faint.mix(with: PublicColor.liveGreen, by: min(1, arc / 0.06))
         if reduceMotion {
             var before = context
@@ -167,17 +161,15 @@ private struct TodayEngagementFace: View, Animatable {
         }
         let morph = min(1.15, pose.morph)
         let ink = flame.mix(with: PublicColor.checkInCheckInk, by: min(1, max(0, (morph - 0.15) / 0.45)))
-        // Squashed from its base, with a 12° twist that unwinds as it turns into the check.
-        let squash = CGAffineTransform(translationX: 0, y: -4.4)
+        let base = TodayEngagementGlyph.flameBase
+        let squash = CGAffineTransform(translationX: 0, y: -base)
             .concatenating(CGAffineTransform(scaleX: 1 + 0.1 * pose.squash, y: 1 - 0.2 * pose.squash))
-            .concatenating(CGAffineTransform(translationX: 0, y: 4.4))
+            .concatenating(CGAffineTransform(translationX: 0, y: base))
         let twist = CGAffineTransform(rotationAngle: morph > 0.001 ? -12 * (1 - morph) * .pi / 180 : 0)
         context.fill(TodayEngagementGlyph.path(morph).applying(squash.concatenating(twist)), with: .color(ink))
     }
 }
 
-/// The flame (0) morphing into the check (1), both outlines resampled to the same 96 points. Drawn on the medallion's
-/// 22 pt grid, about its centre.
 private nonisolated enum TodayEngagementGlyph {
     static func path(_ progress: Double) -> Path {
         var path = Path()
@@ -188,6 +180,8 @@ private nonisolated enum TodayEngagementGlyph {
         path.closeSubpath()
         return path
     }
+
+    static let flameBase = flame.boundingRect.maxY
 
     private static func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x - 11, y: y - 11) }
 
@@ -223,7 +217,6 @@ private nonisolated enum TodayEngagementGlyph {
         return resampled(outline)
     }()
 
-    /// The 2.3 pt round-capped check as an outline, wound and started to travel the least from the flame.
     private static let checkPoints: [CGPoint] = {
         var stroke = Path()
         stroke.addLines([point(7.1, 11.2), point(9.9, 13.9), point(15.1, 8.3)])
@@ -247,7 +240,6 @@ private nonisolated enum TodayEngagementGlyph {
         return points.indices.map { points[($0 + best) % points.count] }
     }()
 
-    /// `count` points spaced evenly around a closed outline, starting at its first.
     private static func resampled(_ outline: [CGPoint], count: Int = 96) -> [CGPoint] {
         let edges = outline.indices.map { (outline[$0], outline[($0 + 1) % outline.count]) }
         let lengths = edges.map { hypot($0.1.x - $0.0.x, $0.1.y - $0.0.y) }

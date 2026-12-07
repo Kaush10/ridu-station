@@ -37,7 +37,6 @@ public struct TodayBoard: Hashable, Sendable {
         public let isDone: Bool
     }
 
-    /// The drawer's dailies row: Engagement progress with four checkpoints, then Scratch over Video Store.
     public struct Engagement: Hashable, Sendable {
         public enum Chore: Hashable, Sendable {
             case todo, done, collect
@@ -50,7 +49,6 @@ public struct TodayBoard: Hashable, Sendable {
         /// The value already shown this game day. The day's first rise plays from here to `current`.
         public let lastSeen: Int
         public let scratch: Chore
-        /// Nil drops the Video Store row.
         public let video: Chore?
 
         public init(current: Int, max: Int, lastSeen: Int, scratch: Chore, video: Chore?) {
@@ -61,7 +59,6 @@ public struct TodayBoard: Hashable, Sendable {
             self.video = video
         }
 
-        /// Checkpoint k of 1…4 is lit once `value` reaches k × max / 4.
         public func checkpointsLit(at value: Int) -> Int {
             min(Self.checkpointCount, Swift.max(0, value) * Self.checkpointCount / max)
         }
