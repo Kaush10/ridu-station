@@ -2,9 +2,11 @@ import SwiftUI
 
 @main
 struct RiduStationWatchApp: App {
+    @State private var station = WatchStation.launch()
+
     var body: some Scene {
         WindowGroup {
-            Text("Open Ridu Station on iPhone")
+            StationPages(station: station)
         }
     }
 }
