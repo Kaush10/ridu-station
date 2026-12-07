@@ -62,7 +62,8 @@ struct IsolationBoundaryTests {
     @Test func uiSourcesBundleExactlyOneWordmarkPerName() throws {
         #expect(try Self.boundary.unlistedMedia(packageRoot: Self.packageRoot) == [])
         #expect(try PublicBoundary(allowedImports: []).unlistedMedia(packageRoot: Self.packageRoot).sorted() == [
-            "StationPublicUI/Bundled/Wordmarks/agents.png", "StationPublicUI/Bundled/Wordmarks/endgame.png",
+            "StationPublicUI/Bundled/Wordmarks/agents.png", "StationPublicUI/Bundled/Wordmarks/codex.png",
+            "StationPublicUI/Bundled/Wordmarks/endgame.png",
             "StationPublicUI/Bundled/Wordmarks/events.png", "StationPublicUI/Bundled/Wordmarks/pulls.png",
             "StationPublicUI/Bundled/Wordmarks/today.png",
         ])

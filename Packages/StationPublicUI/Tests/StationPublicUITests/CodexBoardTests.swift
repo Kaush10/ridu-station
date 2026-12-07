@@ -57,6 +57,23 @@ struct CodexBoardTests {
         #expect(monsterDuetDiscs.map(\.name).sorted() == ["Astral Voice", "Branch & Blade Song"])
     }
 
+    @Test func codexBossCardsShowPhaseOneResistancePercentsAndTheCycleReadout() async throws {
+        let station = try await openScene(.codex)
+        await station.loadBossIntel(named: "Dead End Butcher")
+        await station.loadBossIntel(named: "Clockwork Sentinel")
+        let board = CodexBoard(station.inputs)
+
+        let butcher = try #require(board.bosses.first { $0.name == "Dead End Butcher" })
+        #expect(butcher.resChips == [.init(attribute: .ice, percent: -20), .init(attribute: .ether, percent: 40)])
+        let sentinel = try #require(board.bosses.first { $0.name == "Clockwork Sentinel" })
+        #expect(sentinel.resChips == [.init(attribute: .wind, percent: -25), .init(attribute: .ice, percent: -20),
+                                      .init(attribute: .physical, percent: 35)])
+
+        #expect(board.readout(category: .bosses, query: CodexQuery()) == "11 BOSSES · 5 THIS CYCLE")
+        #expect(board.readout(category: .bosses, query: CodexQuery(weakness: .wind)) == "1 OF 11 BOSSES")
+        #expect(board.readout(category: .wEngines, query: CodexQuery()) == "106 W-ENGINES")
+    }
+
     @Test func bossDossierHidesHeroSignalsOnBossIntelTabAndBuildsResistanceMatrix() async throws {
         let station = try await openScene(.codex)
         await station.loadBossIntel(named: "Dead End Butcher")

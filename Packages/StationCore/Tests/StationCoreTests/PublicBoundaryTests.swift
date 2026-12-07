@@ -147,7 +147,7 @@ private enum RepositoryBoundary {
         """#)
     private static let media = [
         "Apps/RiduStation/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
-        "agents", "endgame", "events", "pulls", "today",
+        "agents", "codex", "endgame", "events", "pulls", "today",
     ].map { name in
         name.contains("/") ? name : "Packages/StationPublicUI/Sources/StationPublicUI/Bundled/Wordmarks/\(name).png"
     }

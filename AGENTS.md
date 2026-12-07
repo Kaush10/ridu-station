@@ -8,6 +8,7 @@ Run `python3 scripts/check-style.py` and `python3 scripts/test-check-style.py` b
 | Show selection with fill | `show selection with a fill` |
 | Reserve Tektur for approved CRT poster headings | `strict-3-font-law` |
 | Keep Top Drawers for overview and navigation | `top-drawer-overview-only` |
+| Draw every `PublicHead` wordmark with `BrushWordmark` | `public-head-brush-wordmark` |
 | Wire public clients and feature entry points to UI or widgets | `anti-void-unwired-client` |
 | Enable 120 Hz on iPhone and enforce render-path ceilings | `promotion-120hz-plist`, `no-sync-snapshot-blur`, `no-view-layer-shadow`, `no-live-blur-or-mask`, `no-inline-formatter`, `no-mainactor-image-decode`, `no-path-subtracting`, `no-filtered-canvas-loop`, `no-motion-surface-style` |
 | Hide both scroll indicators directly on `ScrollView` | `hidden-scroll-indicators` |

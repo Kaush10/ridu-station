@@ -12,22 +12,32 @@ struct CodexScreen: View {
     var body: some View {
         let inputs = station.inputs
         let board = station.codexBoard
+        let wordmark = BrushWordmark.Name.codex
         PublicHead(detent: navigation.detentBinding(for: .codex),
                    lip: board.isOffline ? .amber : .unlit,
                    readout: board.readout(category: category, query: query),
-                   title: "Codex") {
-            Text("CODEX").publicText(CodexStyle.wordmark)
+                   title: wordmark.title) {
+            BrushWordmark(wordmark)
         } medium: {
             CodexInstrument(board: board, category: $category)
         } content: {
             CodexBody(board: board, category: $category, query: $query, open: openSheet)
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            CodexSearchPill(text: $query.text)
+        }
+        .scrollDismissesKeyboard(.immediately)
         .toolbar {
             if board.currentCycleBuffCount > 0 {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Stage buffs", systemImage: "sparkles") {
+                    Button {
                         openSheet(.stageBuffs(cycleId: inputs.companion.currentAssaultBrief?.cycleId))
+                    } label: {
+                        Image(systemName: "calendar.badge.checkmark").foregroundStyle(PublicColor.onLit)
                     }
+                    .buttonStyle(.glassProminent)
+                    .tint(PublicColor.white)
+                    .accessibilityLabel("Stage buffs")
                 }
             }
         }
@@ -148,146 +158,140 @@ private struct CodexInstrument: View {
     }
 }
 
+/// Which filter controls each category's strip shows.
+private struct CodexFilters {
+    let specialty: Bool
+    let rank: Bool
+    let elements: Bool
+
+    init(_ category: CodexCategory) {
+        specialty = category == .bosses || category == .wEngines
+        rank = category == .wEngines
+        elements = category == .bosses || category == .bangboos
+    }
+
+    var isEmpty: Bool { !specialty && !rank && !elements }
+}
+
 private struct CodexBody: View {
     let board: CodexBoard
     @Binding var category: CodexCategory
     @Binding var query: CodexQuery
     let open: (CodexSheetRoute) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let columns = [GridItem(.flexible(), spacing: CodexStyle.gridSpacing),
+                           GridItem(.flexible(), spacing: CodexStyle.gridSpacing)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            categoryPills
-            if category == .bosses {
-                ShiyuFrontierLink { open(.shiyuFrontiers()) }
-            }
-            searchBar
-            filtersBar
-            contentList
+        VStack(alignment: .leading, spacing: 12) {
+            tabBar
+            filterStrip
+            contentGrid
+                .padding(.top, 4)
         }
-        .padding(EdgeInsets(top: 16, leading: PublicMetric.gutter, bottom: 40, trailing: PublicMetric.gutter))
+        .padding(EdgeInsets(top: 16, leading: PublicMetric.gutter, bottom: 24, trailing: PublicMetric.gutter))
     }
 
-    private var categoryPills: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(CodexCategory.allCases) { item in
-                    Button(item.title) {
-                        category = item
-                        query.weakness = nil
-                        query.specialty = nil
-                        query.rarity = nil
-                    }
-                    .buttonStyle(.publicKey(category == item ? .lit : .metal, compact: true))
-                    .accessibilityIdentifier("codex.category.\(item.rawValue)")
-                }
-            }
-            .padding(.horizontal, PublicMetric.gutter)
-            .padding(.vertical, 2)
-        }
-        .scrollIndicators(.hidden)
-        .padding(.horizontal, -PublicMetric.gutter)
-    }
-
-    private var searchBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .publicText(CodexStyle.detail)
-                .accessibilityHidden(true)
-            TextField(searchPrompt, text: $query.text)
-                .publicText(CodexStyle.bodyStrong)
-                .autocorrectionDisabled()
-                .accessibilityIdentifier("codex.search")
-            if !query.text.isEmpty {
+    private var tabBar: some View {
+        let index = CodexStyle.tabs.firstIndex(of: category)
+        return HStack(spacing: 0) {
+            ForEach(CodexStyle.tabs) { item in
+                let on = category == item
                 Button {
-                    query.text = ""
+                    select(item)
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .publicText(CodexStyle.detail)
+                    Text(item.title)
+                        .publicText(on ? CodexStyle.segmentOn : CodexStyle.segment)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityIdentifier("codex.category.\(item.rawValue)")
             }
         }
-        .padding(.horizontal, 12)
-        .frame(height: 40)
-        .background { CodexStyle.searchWell.equatable() }
-    }
-
-    private var searchPrompt: String {
-        switch category {
-        case .bosses: "Search bosses or factions"
-        case .wEngines: "Search W-Engines or agents"
-        case .driveDiscs: "Search Drive Discs or Area Patrol stages"
-        case .bangboos: "Search Bangboos or factions"
-        case .agents: "Search agents or factions"
-        }
-    }
-
-    @ViewBuilder private var filtersBar: some View {
-        if category == .bosses || category == .wEngines || category == .bangboos {
-            VStack(alignment: .leading, spacing: 8) {
-                if category == .bosses || category == .bangboos {
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 6) {
-                            elementChip(nil)
-                            ForEach(CodexStyle.filterAttributes, id: \.self) { attribute in
-                                elementChip(attribute)
-                            }
-                        }
-                        .padding(.horizontal, PublicMetric.gutter)
-                        .padding(.vertical, 1)
-                    }
-                    .scrollIndicators(.hidden)
-                    .padding(.horizontal, -PublicMetric.gutter)
-                }
-                if category == .bosses || category == .wEngines {
-                    HStack(spacing: 16) {
-                        specialtyMenu
-                        if category == .wEngines {
-                            rarityMenu
-                        }
-                        if query.isFiltered {
-                            Button("Clear") {
-                                query.weakness = nil
-                                query.specialty = nil
-                                query.rarity = nil
-                            }
-                            .buttonStyle(.publicKey(.metal, compact: true))
-                        }
-                        Spacer(minLength: 0)
-                    }
+        .background(alignment: .leading) {
+            if let index {
+                GeometryReader { box in
+                    let width = box.size.width / CGFloat(CodexStyle.tabs.count)
+                    Color.clear
+                        .frame(width: width, height: box.size.height)
+                        .publicSurface(CodexStyle.tabThumb)
+                        .offset(x: width * CGFloat(index))
                 }
             }
         }
+        .padding(3)
+        .frame(height: CodexStyle.tabHeight)
+        .publicSurface(CodexStyle.tabTrack)
     }
 
-    private func elementChip(_ attribute: Attribute?) -> some View {
-        let selected = query.weakness == attribute
+    private func select(_ item: CodexCategory) {
+        withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
+            category = item
+        }
+        query.weakness = nil
+        query.specialty = nil
+        query.rarity = nil
+    }
+
+    @ViewBuilder private var filterStrip: some View {
+        let filters = CodexFilters(category)
+        if !filters.isEmpty {
+            HStack(spacing: 6) {
+                allKey
+                if filters.specialty { specialtyMenu }
+                if filters.rank { rarityMenu }
+                Spacer(minLength: 0)
+                if filters.elements {
+                    if filters.specialty {
+                        CodexStyle.divider.frame(width: 1, height: 18)
+                    }
+                    ForEach(CodexStyle.filterElements, id: \.self) { attribute in
+                        elementKey(attribute)
+                    }
+                }
+            }
+            .frame(height: CodexStyle.filterHeight)
+        }
+    }
+
+    private var allKey: some View {
+        let lit = !query.isFiltered
         return Button {
-            query.weakness = attribute
+            query.weakness = nil
+            query.specialty = nil
+            query.rarity = nil
         } label: {
-            HStack(spacing: 5) {
-                if let attribute, attribute != .wind {
-                    EndgameAttributeGlyph(attribute: attribute, size: 11)
-                }
-                Text(attribute?.rawValue ?? "All Elements")
-                    .publicText(CodexStyle.chip,
-                                color: selected ? PublicColor.onLit : (attribute == .wind ? Attribute.wind.tint : PublicColor.figureDim))
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 11)
-            .frame(height: 30)
-            .background {
-                if selected {
-                    PublicSurface.litKey().equatable()
-                } else {
-                    PublicSurface.metalKey().equatable()
-                }
-            }
-            .contentShape(Capsule())
+            Text("All")
+                .publicText(CodexStyle.filterKey, color: lit ? PublicColor.onLit : PublicColor.figureDim)
+                .padding(.horizontal, 14)
+                .frame(height: CodexStyle.filterHeight)
+                .publicSurface(lit ? .litKey() : .metalKey())
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityLabel(lit ? "All" : "Clear filters")
+        .accessibilityAddTraits(lit ? .isSelected : [])
+    }
+
+    private func elementKey(_ attribute: Attribute) -> some View {
+        let lit = query.weakness == attribute
+        return Button {
+            query.weakness = lit ? nil : attribute
+        } label: {
+            EndgameAttributeGlyph(attribute: attribute, size: 18)
+                .frame(width: CodexStyle.filterHeight, height: CodexStyle.filterHeight)
+                .publicSurface(CodexStyle.elementKey(lit: lit ? attribute : nil))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(attribute.rawValue)
+        .accessibilityAddTraits(lit ? .isSelected : [])
+        .accessibilityIdentifier("codex.element.\(attribute.rawValue)")
     }
 
     private var specialtyMenu: some View {
@@ -305,7 +309,10 @@ private struct CodexBody: View {
                 }
             }
         } label: {
-            CodexMenuLabel(title: query.specialty?.rawValue ?? "All specialties")
+            CodexMenuLabel(title: query.specialty?.rawValue ?? "Specialty",
+                           style: CodexStyle.filterMenu, chevron: CodexStyle.filterChevron)
+                .padding(.horizontal, 6)
+                .padding(.vertical, -5)
         }
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
@@ -326,24 +333,25 @@ private struct CodexBody: View {
                 }
             }
         } label: {
-            CodexMenuLabel(title: query.rarity.map { "\($0.rawValue)-Rank" } ?? "All ranks")
+            CodexMenuLabel(title: query.rarity.map { "\($0.rawValue)-Rank" } ?? "Rank",
+                           style: CodexStyle.filterMenu, chevron: CodexStyle.filterChevron)
+                .padding(.horizontal, 6)
+                .padding(.vertical, -5)
         }
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
     }
 
-    @ViewBuilder private var contentList: some View {
+    @ViewBuilder private var contentGrid: some View {
         switch category {
         case .bosses:
             let rows = board.filteredBosses(query)
             if rows.isEmpty {
                 emptyState("No matching bosses")
             } else {
-                LazyVStack(spacing: 12) {
+                LazyVGrid(columns: columns, spacing: CodexStyle.gridSpacing) {
                     ForEach(rows) { boss in
-                        CodexBossCard(boss: boss) {
-                            open(.bossDossier(bossName: boss.name))
-                        }
+                        CodexBossCard(boss: boss) { open(.bossDossier(bossName: boss.name)) }
                     }
                 }
             }
@@ -352,11 +360,9 @@ private struct CodexBody: View {
             if rows.isEmpty {
                 emptyState("No matching W-Engines")
             } else {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                LazyVGrid(columns: columns, spacing: CodexStyle.gridSpacing) {
                     ForEach(rows) { engine in
-                        CodexWEngineCard(engine: engine) {
-                            open(.wEngine(id: engine.id, name: engine.name))
-                        }
+                        CodexWEngineCard(engine: engine) { open(.wEngine(id: engine.id, name: engine.name)) }
                     }
                 }
             }
@@ -365,11 +371,9 @@ private struct CodexBody: View {
             if rows.isEmpty {
                 emptyState("No matching Drive Disc sets")
             } else {
-                LazyVStack(spacing: 10) {
+                LazyVStack(spacing: CodexStyle.gridSpacing) {
                     ForEach(rows) { disc in
-                        CodexDriveDiscCard(disc: disc) {
-                            open(.driveDisc(id: disc.id, name: disc.name))
-                        }
+                        CodexDriveDiscCard(disc: disc) { open(.driveDisc(id: disc.id, name: disc.name)) }
                     }
                 }
             }
@@ -378,11 +382,9 @@ private struct CodexBody: View {
             if rows.isEmpty {
                 emptyState("No matching Bangboos")
             } else {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                LazyVGrid(columns: columns, spacing: CodexStyle.gridSpacing) {
                     ForEach(rows) { bangboo in
-                        CodexBangbooCard(bangboo: bangboo) {
-                            open(.bangboo(name: bangboo.name))
-                        }
+                        CodexBangbooCard(bangboo: bangboo) { open(.bangboo(name: bangboo.name)) }
                     }
                 }
             }
@@ -391,9 +393,9 @@ private struct CodexBody: View {
             if rows.isEmpty {
                 emptyState("No matching agents")
             } else {
-                LazyVStack(spacing: 10) {
+                LazyVGrid(columns: columns, spacing: CodexStyle.gridSpacing) {
                     ForEach(rows) { agent in
-                        CodexAgentRow(agent: agent) { open(.agentKit(name: agent.referenceName)) }
+                        CodexAgentCard(agent: agent) { open(.agentKit(name: agent.referenceName)) }
                     }
                 }
             }
@@ -403,36 +405,46 @@ private struct CodexBody: View {
     private func emptyState(_ title: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).publicText(CodexStyle.cardTitle)
-            Text("Try clearing search or filter chips.").publicText(CodexStyle.detail)
+            Text("Try clearing search or filters.").publicText(CodexStyle.detail)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .publicSurface(.slab())
+        .publicSurface(CodexStyle.gridCard)
     }
 }
 
-private struct CodexAgentRow: View {
-    let agent: CodexBoard.AgentRow
-    let open: () -> Void
+private struct CodexSearchPill: View {
+    @Binding var text: String
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: 12) {
-                AgentsPortrait(name: agent.name, art: agent.art, attribute: agent.attribute,
-                               radius: PublicRadius.drawerTile, depth: .strip)
-                    .frame(width: 44, height: 44)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(agent.name).publicText(CodexStyle.cardTitle)
-                    Text("\(agent.attribute.rawValue) · \(agent.specialty.rawValue)").publicText(CodexStyle.detail)
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right").publicText(CodexStyle.detail)
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .publicText(CodexStyle.searchGlyph)
+                .accessibilityHidden(true)
+            TextField(text: $text, prompt: Text("Search the Codex").foregroundStyle(PublicColor.muted)) {
+                Text("Search the Codex")
             }
-            .padding(12)
-            .contentShape(.rect)
-            .publicSurface(.slab())
+            .publicText(CodexStyle.search)
+            .autocorrectionDisabled()
+            .submitLabel(.search)
+            .accessibilityIdentifier("codex.search")
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .publicText(CodexStyle.searchGlyph)
+                        .frame(width: 28, height: 28)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .frame(height: CodexStyle.searchHeight)
+        .publicSurface(.glass())
+        .padding(EdgeInsets(top: 8, leading: PublicMetric.gutter, bottom: 4, trailing: PublicMetric.gutter))
     }
 }
 
@@ -441,59 +453,21 @@ private struct CodexBossCard: View {
     let open: () -> Void
 
     var body: some View {
-        Button(action: open) {
-            HStack(alignment: .top, spacing: 14) {
-                EndgameArt(url: boss.art, name: boss.shortName,
-                           tint: boss.weaknesses.first?.tint ?? PublicColor.muted,
-                           focus: UnitPoint(x: 0.5, y: 0.3), radius: 14, depth: .card,
-                           initials: EndgameStyle.bossInitials)
-                    .frame(width: 84, height: 96)
-
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack(alignment: .top, spacing: 6) {
-                        Text(boss.name)
-                            .publicText(CodexStyle.cardTitle)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        if boss.isAdversity {
-                            CodexAdversityBadge()
-                        }
-                    }
-                    if let meta = bossMeta {
-                        Text(meta).publicText(CodexStyle.muted).lineLimit(1)
-                    }
-                    PublicFlowLayout(spacing: 5, lineSpacing: 5) {
-                        if boss.showsAllResZero {
-                            CodexAllResZeroPill()
-                        } else {
-                            ForEach(boss.weaknesses, id: \.self) { attribute in
-                                CodexAttributePill(attribute: attribute, role: .weak)
-                            }
-                            ForEach(boss.resistances, id: \.self) { attribute in
-                                CodexAttributePill(attribute: attribute, role: .resist)
-                            }
-                        }
-                        if let duration = boss.stunDuration {
-                            let mult = boss.stunMultiplier.map { " · \(CodexFormat.stunMultiplier($0))" } ?? ""
-                            CodexBadgeChip(label: "Stun \(CodexFormat.stunDuration(duration))\(mult)")
-                        }
-                        if let specialty = boss.suggestedSpecialty {
-                            CodexBadgeChip(label: specialty.rawValue)
-                        }
-                    }
+        CodexGridCard(name: boss.name, tint: boss.weaknesses.first?.tint ?? PublicColor.muted,
+                      isAdversity: boss.isAdversity, open: open) {
+            PublicRemoteImage(boss.art, focus: UnitPoint(x: 0.5, y: 0.25)) {
+                Text(EndgameArt.initials(of: boss.shortName))
+                    .publicText(EndgameStyle.bossInitials, color: PublicColor.muted)
+            }
+        } footer: {
+            PublicFlowLayout(spacing: 5, lineSpacing: 5) {
+                if boss.showsAllResZero {
+                    CodexResChip(chip: nil)
+                } else {
+                    ForEach(boss.resChips, id: \.self) { CodexResChip(chip: $0) }
                 }
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .publicSurface(.slab())
         }
-        .buttonStyle(EndgamePressStyle())
-    }
-
-    private var bossMeta: String? {
-        let parts = [boss.tier, boss.faction, boss.isInCurrentCycle ? "In cycle" : nil].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
@@ -502,52 +476,29 @@ private struct CodexWEngineCard: View {
     let open: () -> Void
 
     var body: some View {
-        Button(action: open) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    ZStack(alignment: .bottom) {
-                        AgentsPortrait(name: engine.name, art: engine.icon, radius: 14, depth: .strip, monogram: 20)
-                        if let rarity = AgentsStyle.rarity(engine.rarity) {
-                            RarityLine(rarity)
-                        }
-                    }
-                    .frame(width: 48, height: 48)
-                    .clipShape(.rect(cornerRadius: 14))
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(engine.specialty.rawValue).publicText(CodexStyle.kicker)
-                        Text("\(engine.rarity.rawValue)-Rank")
-                            .publicText(CodexStyle.chip,
-                                        color: engine.rarity == .s ? PublicColor.rankS : engine.rarity == .a ? PublicColor.rankA : PublicColor.detail)
-                    }
-                    Spacer(minLength: 0)
-                }
-
-                Text(engine.name)
-                    .publicText(CodexStyle.cardTitle)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                Spacer(minLength: 0)
-
-                HStack(spacing: 6) {
-                    if let signature = engine.signatureAgentName {
-                        Text(signature).publicText(CodexStyle.muted).lineLimit(1)
-                    } else if let base = engine.baseATK {
-                        Text("ATK \(base.upperBound)").publicText(CodexStyle.muted).lineLimit(1)
-                    }
-                    Spacer(minLength: 4)
-                    if engine.equippedCount > 0 {
-                        CodexBadgeChip(label: "Equipped · \(engine.equippedCount)", color: PublicColor.up)
-                    }
+        CodexGridCard(name: engine.name, tint: rankColor, open: open) {
+            PublicRemoteImage(engine.icon, fit: true) {
+                Text(EndgameArt.initials(of: engine.name))
+                    .publicText(EndgameStyle.bossInitials, color: PublicColor.muted)
+            }
+            .padding(EdgeInsets(top: 12, leading: 24, bottom: 30, trailing: 24))
+        } footer: {
+            PublicFlowLayout(spacing: 5, lineSpacing: 5) {
+                CodexBadgeChip(label: "\(engine.rarity.rawValue)-Rank", color: rankColor)
+                CodexBadgeChip(label: engine.specialty.rawValue)
+                if engine.equippedCount > 0 {
+                    CodexBadgeChip(label: "Equipped · \(engine.equippedCount)", color: PublicColor.up)
                 }
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 136, alignment: .topLeading)
-            .publicSurface(.slab())
         }
-        .buttonStyle(EndgamePressStyle())
+    }
+
+    private var rankColor: Color {
+        switch engine.rarity {
+        case .s: PublicColor.rankS
+        case .a: PublicColor.rankA
+        default: PublicColor.detail
+        }
     }
 }
 
@@ -557,14 +508,14 @@ private struct CodexDriveDiscCard: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
                 AgentsDiscGlyph(set: disc.name, size: 44)
                     .frame(width: 50, height: 50)
                     .background { PublicSurface.well(radius: 25).equatable() }
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(disc.name).publicText(CodexStyle.cardTitle).lineLimit(1)
+                        Text(disc.name).publicText(CodexStyle.gridName).lineLimit(1)
                         Spacer(minLength: 4)
                         if disc.equippedCount > 0 {
                             CodexBadgeChip(label: "Equipped · \(disc.equippedCount)", color: PublicColor.up)
@@ -581,7 +532,8 @@ private struct CodexDriveDiscCard: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .publicSurface(.slab())
+            .publicSurface(CodexStyle.gridCard)
+            .contentShape(.rect(cornerRadius: PublicRadius.tile, style: .continuous))
         }
         .buttonStyle(EndgamePressStyle())
     }
@@ -592,43 +544,40 @@ private struct CodexBangbooCard: View {
     let open: () -> Void
 
     var body: some View {
-        Button(action: open) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 10) {
-                    ZStack(alignment: .bottom) {
-                        AgentsPortrait(name: bangboo.name, art: bangboo.art, attribute: bangboo.attribute,
-                                       radius: 14, depth: .strip, monogram: 18)
-                        if let rarity = AgentsStyle.rarity(bangboo.rarity) {
-                            RarityLine(rarity)
-                        }
-                    }
-                    .frame(width: 48, height: 48)
-                    .clipShape(.rect(cornerRadius: 14))
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        if let attribute = bangboo.attribute {
-                            CodexAttributePill(attribute: attribute, role: .neutral)
-                        } else {
-                            CodexBadgeChip(label: "\(bangboo.rarity.rawValue)-Rank")
-                        }
-                        if let level = bangboo.ownedLevel, let rank = bangboo.ownedRank {
-                            Text("Lv \(level) · R\(rank)").publicText(CodexStyle.muted)
-                        }
-                    }
-                    Spacer(minLength: 0)
+        CodexGridCard(name: bangboo.name, tint: bangboo.attribute?.tint ?? PublicColor.muted, open: open) {
+            PublicRemoteImage(bangboo.art, focus: UnitPoint(x: 0.5, y: 0.3)) {
+                Text(EndgameArt.initials(of: bangboo.name))
+                    .publicText(EndgameStyle.bossInitials, color: PublicColor.muted)
+            }
+        } footer: {
+            PublicFlowLayout(spacing: 5, lineSpacing: 5) {
+                if let attribute = bangboo.attribute {
+                    CodexAttributePill(attribute: attribute, role: .neutral)
                 }
-
-                Text(bangboo.name)
-                    .publicText(CodexStyle.cardTitle)
-                    .lineLimit(1)
-                if let faction = bangboo.faction {
-                    Text(faction).publicText(CodexStyle.muted).lineLimit(1)
+                CodexBadgeChip(label: "\(bangboo.rarity.rawValue)-Rank")
+                if let level = bangboo.ownedLevel, let rank = bangboo.ownedRank {
+                    CodexBadgeChip(label: "Lv \(level) · R\(rank)", color: PublicColor.up)
                 }
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
-            .publicSurface(.slab())
         }
-        .buttonStyle(EndgamePressStyle())
+    }
+}
+
+private struct CodexAgentCard: View {
+    let agent: CodexBoard.AgentRow
+    let open: () -> Void
+
+    var body: some View {
+        CodexGridCard(name: agent.name, tint: agent.attribute.tint, open: open) {
+            PublicRemoteImage(agent.art, focus: UnitPoint(x: 0.5, y: 0.3)) {
+                Text(EndgameArt.initials(of: agent.name))
+                    .publicText(EndgameStyle.bossInitials, color: PublicColor.muted)
+            }
+        } footer: {
+            PublicFlowLayout(spacing: 5, lineSpacing: 5) {
+                CodexAttributePill(attribute: agent.attribute, role: .neutral)
+                CodexBadgeChip(label: agent.specialty.rawValue)
+            }
+        }
     }
 }
