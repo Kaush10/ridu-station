@@ -24,8 +24,9 @@ jobs:
           sudo installer -pkg "$package" -target /
           toolchain=$(plutil -extract CFBundleIdentifier raw -o - \
             "/Library/Developer/Toolchains/$release.xctoolchain/Info.plist")
-          xcrun --toolchain "$toolchain" swift --version
-          echo "TOOLCHAINS=$toolchain" >> "$GITHUB_ENV"
+          swiftc=$(xcrun --toolchain "$toolchain" --find swiftc)
+          "$swiftc" --version
+          echo "PUBLIC_UI_SWIFTC=$swiftc" >> "$GITHUB_ENV"
       - name: Set SwiftPM's iOS minimum in the CI checkout
         run: |
           xcodebuild -version
@@ -59,7 +60,9 @@ jobs:
         env:
           SIMULATOR_ID: ${{ steps.simulator.outputs.device }}
         run: |
+          export SWIFT_DRIVER_CLANG_EXEC="$(xcrun --find clang)"
           xcodebuild test -scheme StationPublicUI-Package \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
             -derivedDataPath /tmp/dd-gar28 \
-            -parallel-testing-enabled NO
+            -parallel-testing-enabled NO \
+            "SWIFT_EXEC=$PUBLIC_UI_SWIFTC"
