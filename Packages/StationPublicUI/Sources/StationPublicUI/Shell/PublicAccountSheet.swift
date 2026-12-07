@@ -21,9 +21,7 @@ struct PublicAccountSheet: View {
     @Environment(PublicStation.self) private var station
     @Environment(\.scenePhase) private var scenePhase
     @State private var open: PublicAccountPage?
-    #if DEBUG
     @State private var showsCeremonyLab = false
-    #endif
 
     var body: some View {
         let board = AccountBoard(station.inputs, liveActivitySystemAllowed: station.liveActivitySystemAllowed)
@@ -31,16 +29,12 @@ struct PublicAccountSheet: View {
             if board.coldStart {
                 StationDrawer(.workspace) {
                     AccountColdStart(board: board, open: $open)
-                    #if DEBUG
                     ceremonyLabEntry
-                    #endif
                 }
             } else {
                 StationDrawer(.heroPeek) {
                     AccountContent(board: board, open: $open)
-                    #if DEBUG
                     ceremonyLabEntry
-                    #endif
                 }
             }
         }
@@ -61,28 +55,28 @@ struct PublicAccountSheet: View {
             case .verify: AccountVerifySheet()
             }
         }
-        #if DEBUG
         .sheet(isPresented: $showsCeremonyLab) {
-            CeremonyLab()
+            if CeremonyLabAccess.isAvailable {
+                CeremonyLab()
+            }
         }
-        #endif
         .accessibilityIdentifier("public.account")
     }
 
-    #if DEBUG
     @ViewBuilder private var ceremonyLabEntry: some View {
-        AccountSection(title: "Dev")
-        AccountList {
-            Button {
-                showsCeremonyLab = true
-            } label: {
-                AccountRow(title: "Ceremony Lab", detail: "Replay ceremonies offline") {
-                    AccountChevron()
+        if CeremonyLabAccess.isAvailable {
+            AccountSection(title: "Dev")
+            AccountList {
+                Button {
+                    showsCeremonyLab = true
+                } label: {
+                    AccountRow(title: "Ceremony Lab", detail: "Replay ceremonies offline") {
+                        AccountChevron()
+                    }
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
     }
-    #endif
 }
