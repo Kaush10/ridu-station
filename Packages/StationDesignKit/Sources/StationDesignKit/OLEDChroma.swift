@@ -61,41 +61,16 @@ nonisolated public struct OLEDChromaTilt: Equatable, Sendable {
 
 nonisolated struct OLEDChromaMotionLifecycle: Sendable {
     private(set) var tokens: Set<UUID> = []
-    private(set) var isForeground = true
-    private(set) var isAllowed = true
-    private(set) var isRunning = false
+    var isRunning: Bool { !tokens.isEmpty }
 
-    var shouldRun: Bool { !tokens.isEmpty && isForeground && isAllowed }
-
-    @discardableResult
     mutating func acquire(_ token: UUID) -> Bool {
+        let wasEmpty = tokens.isEmpty
         tokens.insert(token)
-        return sync()
+        return wasEmpty
     }
 
-    @discardableResult
     mutating func release(_ token: UUID) -> Bool {
-        tokens.remove(token)
-        return sync()
-    }
-
-    @discardableResult
-    mutating func setForeground(_ active: Bool) -> Bool {
-        isForeground = active
-        return sync()
-    }
-
-    @discardableResult
-    mutating func setAllowed(_ allowed: Bool) -> Bool {
-        isAllowed = allowed
-        return sync()
-    }
-
-    private mutating func sync() -> Bool {
-        let next = shouldRun
-        guard next != isRunning else { return false }
-        isRunning = next
-        return true
+        tokens.remove(token) != nil && tokens.isEmpty
     }
 }
 
@@ -117,14 +92,6 @@ nonisolated struct OLEDChromaMotionLifecycle: Sendable {
 
     func release(_ token: UUID) {
         if lifecycle.release(token) { applyRunningState() }
-    }
-
-    func setForeground(_ active: Bool) {
-        if lifecycle.setForeground(active) { applyRunningState() }
-    }
-
-    func setAllowed(_ allowed: Bool) {
-        if lifecycle.setAllowed(allowed) { applyRunningState() }
     }
 
     private func applyRunningState() {
@@ -211,14 +178,11 @@ public struct OLEDChromaSeal: View {
     private let variant: Variant
     @State private var token = UUID()
     @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
     public init(_ variant: Variant) {
         self.variant = variant
     }
-
-    private var isStatic: Bool { reduceMotion || isLowPower }
 
     static func animationSchedule(for phase: ScenePhase) -> AnimationTimelineSchedule {
         .animation(minimumInterval: 1.0 / 30, paused: phase != .active)
@@ -226,57 +190,44 @@ public struct OLEDChromaSeal: View {
 
     public var body: some View {
         let motion = OLEDChromaMotion.shared
-        Group {
-            if isStatic {
-                face(tilt: .rest, sparkTurn: 0)
-            } else if motion.isHardwareRunning {
-                if variant.isSealed {
-                    TimelineView(Self.animationSchedule(for: scenePhase)) { context in
-                        let sparkPeriod: Double = 3.2
-                        let sparkTurn = context.date.timeIntervalSinceReferenceDate
-                            .truncatingRemainder(dividingBy: sparkPeriod) / sparkPeriod
-                        face(tilt: motion.tilt, sparkTurn: sparkTurn)
+        VisibleActivity { running in
+            Group {
+                if !running || isLowPower {
+                    face(tilt: .rest, sparkTurn: 0)
+                } else if motion.isHardwareRunning {
+                    if variant.isSealed {
+                        TimelineView(Self.animationSchedule(for: scenePhase)) { context in
+                            let sparkPeriod: Double = 3.2
+                            let sparkTurn = context.date.timeIntervalSinceReferenceDate
+                                .truncatingRemainder(dividingBy: sparkPeriod) / sparkPeriod
+                            face(tilt: motion.tilt, sparkTurn: sparkTurn)
+                        }
+                    } else {
+                        face(tilt: motion.tilt, sparkTurn: 0)
                     }
                 } else {
-                    face(tilt: motion.tilt, sparkTurn: 0)
-                }
-            } else {
-                TimelineView(Self.animationSchedule(for: scenePhase)) { context in
-                    let now = context.date.timeIntervalSinceReferenceDate
-                    let driftPeriod: Double = 12
-                    let driftPhase = now.truncatingRemainder(dividingBy: driftPeriod) / driftPeriod
-                    let sparkPeriod: Double = 3.2
-                    let sparkTurn = now.truncatingRemainder(dividingBy: sparkPeriod) / sparkPeriod
-                    face(tilt: .idleDrift(phase: driftPhase), sparkTurn: sparkTurn)
+                    TimelineView(Self.animationSchedule(for: scenePhase)) { context in
+                        let now = context.date.timeIntervalSinceReferenceDate
+                        let driftPeriod: Double = 12
+                        let driftPhase = now.truncatingRemainder(dividingBy: driftPeriod) / driftPeriod
+                        let sparkPeriod: Double = 3.2
+                        let sparkTurn = now.truncatingRemainder(dividingBy: sparkPeriod) / sparkPeriod
+                        face(tilt: .idleDrift(phase: driftPhase), sparkTurn: sparkTurn)
+                    }
                 }
             }
+            .frame(width: variant.diameter, height: variant.diameter)
+            .onChange(of: running && !isLowPower, initial: true) { _, enabled in
+                if enabled { motion.acquire(token) } else { motion.release(token) }
+            }
         }
-        .frame(width: variant.diameter, height: variant.diameter)
+        .onDisappear { motion.release(token) }
         .background { rimGlow }
-        .onAppear { syncMotion(visible: true) }
-        .onDisappear { OLEDChromaMotion.shared.release(token) }
-        .onChange(of: scenePhase) { _, phase in
-            OLEDChromaMotion.shared.setForeground(phase == .active)
-        }
-        .onChange(of: isStatic) { _, staticMode in
-            syncMotion(visible: !staticMode)
-        }
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
             isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(variant.label)
-    }
-
-    private func syncMotion(visible: Bool) {
-        let motion = OLEDChromaMotion.shared
-        motion.setForeground(scenePhase == .active)
-        motion.setAllowed(!isStatic)
-        if visible && !isStatic {
-            motion.acquire(token)
-        } else {
-            motion.release(token)
-        }
     }
 
     private var rimGlow: some View {

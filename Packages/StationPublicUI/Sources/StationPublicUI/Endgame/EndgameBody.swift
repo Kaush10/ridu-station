@@ -593,47 +593,48 @@ private struct EndgameStarRackWell: View {
 private struct EndgameRackSocket: View {
     let lit: Bool
     let pulsing: Bool
-    @State private var breathe = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
-        Group {
-            if lit {
-                ZStack {
-                    PublicSurface(shape: .rounded(EndgameStyle.socketRadius), paints: [.solid(PublicColor.bezel)],
-                                  shadows: [.inset(0, 1, 0, 0, 0xFFFFFF1F), .outer(0, 0, 0, 1, 0x000000FF)])
-                        .equatable()
-                    EndgameStarShape()
-                        .fill(PublicColor.text)
-                        .frame(width: 15, height: 15)
-                }
+        VisibleActivity { running in
+            if running && pulsing && !lit {
+                PhaseAnimator([false, true]) { breathe in
+                    socket(breathe: breathe)
+                } animation: { _ in PublicMotion.afterglowSealedPulse }
             } else {
-                ZStack {
-                    PublicSurface(shape: .rounded(EndgameStyle.socketRadius), paints: [.solid(PublicColor.recess)],
-                                  shadows: [.inset(0, 1, 3, 0, 0x000000B3), .outer(0, 0, 0, 1, 0x000000FF),
-                                            .outer(0, 0, 10, 0, 0xFFB40026)])
-                        .equatable()
-                    RadialGradient(
-                        stops: [
-                            .init(color: PublicColor.amber.opacity(pulsing && breathe ? 0.34 : 0.15), location: 0),
-                            .init(color: PublicColor.amber.opacity(0.03), location: 0.70),
-                        ],
-                        center: .center,
-                        startRadius: 0,
-                        endRadius: 16
-                    )
-                    .clipShape(.rect(cornerRadius: EndgameStyle.socketRadius))
-                    EndgameStarShape()
-                        .fill(pulsing && breathe ? PublicColor.amber.opacity(0.75) : EndgameStyle.socketAmberInk)
-                        .frame(width: 15, height: 15)
-                }
+                socket(breathe: false)
             }
         }
         .frame(width: 28, height: 28)
-        .onAppear {
-            guard pulsing, !reduceMotion else { return }
-            withAnimation(PublicMotion.afterglowSealedPulse) {
-                breathe = true
+    }
+
+    @ViewBuilder private func socket(breathe: Bool) -> some View {
+        if lit {
+            ZStack {
+                PublicSurface(shape: .rounded(EndgameStyle.socketRadius), paints: [.solid(PublicColor.bezel)],
+                              shadows: [.inset(0, 1, 0, 0, 0xFFFFFF1F), .outer(0, 0, 0, 1, 0x000000FF)])
+                    .equatable()
+                EndgameStarShape()
+                    .fill(PublicColor.text)
+                    .frame(width: 15, height: 15)
+            }
+        } else {
+            ZStack {
+                PublicSurface(shape: .rounded(EndgameStyle.socketRadius), paints: [.solid(PublicColor.recess)],
+                              shadows: [.inset(0, 1, 3, 0, 0x000000B3), .outer(0, 0, 0, 1, 0x000000FF),
+                                        .outer(0, 0, 10, 0, 0xFFB40026)])
+                    .equatable()
+                RadialGradient(
+                    stops: [
+                        .init(color: PublicColor.amber.opacity(breathe ? 0.34 : 0.15), location: 0),
+                        .init(color: PublicColor.amber.opacity(0.03), location: 0.70),
+                    ],
+                    center: .center,
+                    startRadius: 0,
+                    endRadius: 16
+                )
+                .clipShape(.rect(cornerRadius: EndgameStyle.socketRadius))
+                EndgameStarShape()
+                    .fill(breathe ? PublicColor.amber.opacity(0.75) : EndgameStyle.socketAmberInk)
+                    .frame(width: 15, height: 15)
             }
         }
     }
