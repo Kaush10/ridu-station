@@ -13,6 +13,7 @@ struct EndgameBody: View {
     var openAfterglow: (EndgameAfterglowPlan, String?) -> Void = { _, _ in }
     var openSquadScan: () -> Void = {}
     var openSavedScan: (EndgameScanRecord) -> Void = { _ in }
+    var openPullAdvisor: () -> Void = {}
 
     var body: some View {
         let canShowScan = EndgameSquadScanPlanner.canShowEntry(board: board)
@@ -53,14 +54,12 @@ struct EndgameBody: View {
                                           openSquadScan: openSquadScan, openSavedScan: openSavedScan)
                 }
                 if board.isLinked {
-                    if !board.season.rows.isEmpty {
-                        EndgameFooterMenuSlab(season: board.season, format: format,
-                                              openShelf: { present(.season(.assault)) },
-                                              openTeams: { present(.teams(.assault)) })
-                    }
+                    EndgameFooterMenuSlab(season: board.season.rows.isEmpty ? nil : board.season, format: format,
+                                          present: present, openPullAdvisor: openPullAdvisor)
                 } else {
                     VStack(spacing: 10) {
                         EndgameLinkSlab { present(.account) }
+                        EndgameFooterMenuSlab(season: nil, format: format, present: present, openPullAdvisor: openPullAdvisor)
                         Text(format.serverLine(region, resetsAt: board.resetsAt))
                             .publicText(EndgameStyle.muted)
                             .frame(maxWidth: .infinity)
@@ -985,50 +984,51 @@ private struct EndgameLinkSlab: View {
 }
 
 private struct EndgameFooterMenuSlab: View {
-    let season: EndgameSeason
+    let season: EndgameSeason?
     let format: EndgameFormat
-    let openShelf: () -> Void
-    let openTeams: () -> Void
+    let present: (PublicSheetRoute) -> Void
+    let openPullAdvisor: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            Button(action: openShelf) {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Trophy shelf").publicText(EndgameStyle.rowTitle)
-                        Text(shelfSubtitle).publicText(EndgameStyle.sectionMeta).publicLineLimit().minimumScaleFactor(0.85)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.right").publicText(EndgameStyle.chevron)
+            if let season {
+                row("Trophy shelf", action: { present(.season(.assault)) }) {
+                    Text(shelfSubtitle(season)).publicText(EndgameStyle.sectionMeta).publicLineLimit().minimumScaleFactor(0.85)
                 }
-                .padding(.vertical, 8)
-                .frame(minHeight: 60)
-                .contentShape(.rect)
-            }
-            .buttonStyle(EndgamePressStyle())
-
-            EndgameHairline()
-
-            Button(action: openTeams) {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Team usage").publicText(EndgameStyle.rowTitle)
-                        Text("Who you ran, and how each team scored").publicText(EndgameStyle.detail)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.right").publicText(EndgameStyle.chevron)
+                EndgameHairline()
+                row("Team usage", action: { present(.teams(.assault)) }) {
+                    Text("Who you ran, and how each team scored").publicText(EndgameStyle.detail)
                 }
-                .padding(.vertical, 8)
-                .frame(minHeight: 60)
-                .contentShape(.rect)
+                EndgameHairline()
             }
-            .buttonStyle(EndgamePressStyle())
+            row("Pull Advisor", action: openPullAdvisor) {
+                Text("Which unowned agent lifts your roster most").publicText(EndgameStyle.detail)
+            }
+            .accessibilityIdentifier("endgame.pullAdvisor.entry")
         }
         .padding(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
         .publicSurface(.slab())
     }
 
-    private var shelfSubtitle: String {
+    private func row(_ title: String, action: @escaping () -> Void,
+                     @ViewBuilder subtitle: () -> some View) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).publicText(EndgameStyle.rowTitle)
+                    subtitle()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").publicText(EndgameStyle.chevron)
+            }
+            .padding(.vertical, 8)
+            .frame(minHeight: 60)
+            .contentShape(.rect)
+        }
+        .buttonStyle(EndgamePressStyle())
+    }
+
+    private func shelfSubtitle(_ season: EndgameSeason) -> String {
         if let bestAssault = season.rows.first(where: { $0.ref.mode == .assault && $0.isBest }),
            let score = bestAssault.score,
            case .stars(let stars) = bestAssault.mark {
