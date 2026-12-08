@@ -94,6 +94,8 @@ struct AccountContent: View {
                               detail: "Each HoYoLAB session stays on this iPhone.")
             AccountPrivacyRow(symbol: "arrow.right", title: "Sent only to HoYoLAB",
                               detail: "Showcase reads use your public UID. Signing out keeps saved records on this phone.")
+            AccountPrivacyNotice()
+                .padding(.top, 8)
         }
     }
 

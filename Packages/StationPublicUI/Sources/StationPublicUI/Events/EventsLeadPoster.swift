@@ -200,7 +200,8 @@ struct EventsAllCaughtUpSlab: View {
                                     .publicLineLimit()
                                     .frame(minWidth: 96, alignment: typeSize.publicStacks ? .leading : .trailing)
                             }
-                            .publicHitOutset(vertical: 6)
+                            .frame(minHeight: PublicMetric.tap)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }

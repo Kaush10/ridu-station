@@ -280,7 +280,8 @@ struct EventsComingCardsSection: View {
                             .publicText(PublicType.rowTitle)
                             .publicLineLimit()
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .publicHitOutset(vertical: 3)
+                            .frame(minHeight: PublicMetric.tap)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }

@@ -484,6 +484,9 @@ extension PublicStation {
         let startedAt = services.now()
         do {
             guard let (value, savedAt) = try await read() else { return .unavailable(offline: false) }
+            if let savedAt, savedAt >= startedAt {
+                inputs.companion.isOffline = false
+            }
             return .ready(value, cachedAt: savedAt.flatMap { $0 < startedAt ? $0 : nil })
         } catch {
             return .unavailable(offline: Self.isNetworkOffline(error))

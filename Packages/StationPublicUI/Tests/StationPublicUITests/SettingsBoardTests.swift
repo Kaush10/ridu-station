@@ -12,7 +12,7 @@ struct SettingsBoardTests {
         let initial = station.settingsBoard
         #expect(initial.guestRegion == nil)
         #expect(initial.lastBackup.hasPrefix("iCloud Drive › Ridu Station · "))
-        #expect(initial.cloudKitStatus == "Unavailable in this build")
+        #expect(initial.cloudKitStatus == nil)
         #expect(initial.counts.cycles == 28)
         #expect(initial.counts.snapshots == 23)
         #expect(initial.counts.pulls == 63)
@@ -44,7 +44,7 @@ struct SettingsBoardTests {
         #expect(board.liveActivityStatus == "Allowed")
         #expect(board.liveActivityLamp == .green)
         #expect(board.liveActivityFooterLabel == "Live Activities allowed")
-        #expect(board.cloudKitStatus == "Sync unavailable")
+        #expect(board.cloudKitStatus == nil)
         #expect(board.lastBackup == "Never exported")
 
         let liveOff = SettingsBoard(notify: .init(), notifyPermission: .allowed, liveActivitiesAllowed: false,

@@ -234,7 +234,8 @@ struct EventsHoldToRedeemKey: View {
         .accessibilityLabel(title)
         .accessibilityHint("Hold to start redeeming, or activate to redeem")
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: "Redeem") {
+        .disabled(!enabled)
+        .accessibilityAction {
             guard enabled else { return }
             commit()
         }

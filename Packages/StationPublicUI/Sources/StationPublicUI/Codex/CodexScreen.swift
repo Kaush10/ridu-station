@@ -242,36 +242,43 @@ private struct CodexBody: View {
 
     @ViewBuilder private var filterStrip: some View {
         let filters = CodexFilters(category)
-        if !filters.isEmpty {
-            if typeSize.publicStacks, filters.specialty, filters.elements {
-                VStack(alignment: .leading, spacing: 12) {
+        if filters.specialty && filters.elements {
+            ViewThatFits(in: .horizontal) {
+                if !typeSize.publicStacks { filterRow(filters) }
+                VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
                         allKey
                         specialtyMenu
                     }
-                    HStack(spacing: 6) { elementKeys }
+                    elementKeys
                 }
-            } else {
-                HStack(spacing: 6) {
-                    allKey
-                    if filters.specialty { specialtyMenu }
-                    if filters.rank { rarityMenu }
-                    Spacer(minLength: 0)
-                    if filters.elements {
-                        if filters.specialty {
-                            CodexStyle.divider.frame(width: 1, height: 18)
-                        }
-                        elementKeys
-                    }
-                }
-                .frame(height: CodexStyle.filterHeight)
             }
+        } else if !filters.isEmpty {
+            filterRow(filters)
         }
     }
 
+    private func filterRow(_ filters: CodexFilters) -> some View {
+        HStack(spacing: 6) {
+            allKey
+            if filters.specialty { specialtyMenu }
+            if filters.rank { rarityMenu }
+            Spacer(minLength: 0)
+            if filters.elements {
+                if filters.specialty {
+                    CodexStyle.divider.frame(width: 1, height: 18)
+                }
+                elementKeys
+            }
+        }
+        .frame(minHeight: PublicMetric.tap)
+    }
+
     private var elementKeys: some View {
-        ForEach(CodexStyle.filterElements, id: \.self) { attribute in
-            elementKey(attribute)
+        HStack(spacing: 0) {
+            ForEach(CodexStyle.filterElements, id: \.self) { attribute in
+                elementKey(attribute)
+            }
         }
     }
 
@@ -302,8 +309,8 @@ private struct CodexBody: View {
             EndgameAttributeGlyph(attribute: attribute, size: 18)
                 .frame(width: CodexStyle.filterHeight, height: CodexStyle.filterHeight)
                 .publicSurface(CodexStyle.elementKey(lit: lit ? attribute : nil))
-                // 40 pt wide: the keys sit 6 pt apart, so a wider area would only overlap the next one.
-                .publicHitOutset(horizontal: 3, vertical: (PublicMetric.tap - CodexStyle.filterHeight) / 2)
+                .frame(width: PublicMetric.tap, height: PublicMetric.tap)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(attribute.rawValue)
@@ -329,7 +336,6 @@ private struct CodexBody: View {
             CodexMenuLabel(title: query.specialty?.rawValue ?? "Specialty",
                            style: CodexStyle.filterMenu, chevron: CodexStyle.filterChevron)
                 .padding(.horizontal, 6)
-                .padding(.vertical, -5)
         }
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
@@ -353,7 +359,6 @@ private struct CodexBody: View {
             CodexMenuLabel(title: query.rarity.map { "\($0.rawValue)-Rank" } ?? "Rank",
                            style: CodexStyle.filterMenu, chevron: CodexStyle.filterChevron)
                 .padding(.horizontal, 6)
-                .padding(.vertical, -5)
         }
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
