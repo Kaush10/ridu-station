@@ -4,6 +4,7 @@ import Testing
 
 struct WatchStationStateTests {
     typealias State = WatchStationState
+    private let requestID = UUID()
     private let now = WatchSamples.after(minutes: 1)
 
     @Test func theFirstSnapshotIsShownSavedAndReloaded() {
@@ -59,8 +60,8 @@ struct WatchStationStateTests {
     @Test func onlyOneClaimIsInFlight() {
         var state = State(snapshot: WatchSamples.snapshot())
 
-        let first = state.startClaim(for: WatchSamples.uid, at: now)
-        let second = state.startClaim(for: WatchSamples.uid, at: now)
+        let first = state.startClaim(for: WatchSamples.uid, at: now, requestID: requestID)
+        let second = state.startClaim(for: WatchSamples.uid, at: now, requestID: requestID)
 
         #expect(first)
         #expect(!second)
@@ -71,10 +72,10 @@ struct WatchStationStateTests {
         let previousUID = try #require(GameUID(rawValue: "1000000099"))
         var state = State(snapshot: WatchSamples.snapshot())
 
-        let stale = state.startClaim(for: previousUID, at: now)
+        let stale = state.startClaim(for: previousUID, at: now, requestID: requestID)
         #expect(!stale)
         #expect(state.claim == .ready)
-        let current = state.startClaim(for: WatchSamples.uid, at: now)
+        let current = state.startClaim(for: WatchSamples.uid, at: now, requestID: requestID)
         #expect(current)
     }
 
@@ -83,9 +84,9 @@ struct WatchStationStateTests {
         var state = State(snapshot: WatchSamples.snapshot())
         let signed = WatchSamples.snapshot(syncedAt: WatchSamples.after(minutes: 2),
                                            dailies: WatchSamples.dailies(signed: true, canClaim: false))
-        _ = state.startClaim(for: WatchSamples.uid, at: now)
+        _ = state.startClaim(for: WatchSamples.uid, at: now, requestID: requestID)
 
-        let effects = state.finishClaim(alreadySigned ? .alreadyClaimed(signed) : .claimed(signed))
+        let effects = state.finishClaim(alreadySigned ? .alreadyClaimed(signed) : .claimed(signed), requestID: requestID)
 
         #expect(effects == [.persist(signed), .haptic(success: true)])
         #expect(state.claim == .claimed)
@@ -102,37 +103,57 @@ struct WatchStationStateTests {
     func aRefusedClaimKeepsTheSnapshotAndSaysWhy(result: WatchCommandResult?, message: String) {
         let before = WatchSamples.snapshot()
         var state = State(snapshot: before)
-        _ = state.startClaim(for: WatchSamples.uid, at: now)
+        _ = state.startClaim(for: WatchSamples.uid, at: now, requestID: requestID)
 
-        let effects = state.finishClaim(result)
+        let effects = state.finishClaim(result, requestID: requestID)
 
         #expect(effects == [.haptic(success: false)])
         #expect(state.claim == .failed(message))
         #expect(state.snapshot == before)
-        let retried = state.startClaim(for: WatchSamples.uid, at: now)
+        let retried = state.startClaim(for: WatchSamples.uid, at: now, requestID: requestID)
         #expect(retried, "the player can try again")
     }
 
     @Test func aLateReplyAfterTheClaimSettledIsIgnored() {
         var state = State(snapshot: WatchSamples.snapshot())
-        _ = state.startClaim(for: WatchSamples.uid, at: now)
-        _ = state.finishClaim(nil)
+        _ = state.startClaim(for: WatchSamples.uid, at: now, requestID: requestID)
+        _ = state.finishClaim(nil, requestID: requestID)
 
-        let late = state.finishClaim(.claimed(WatchSamples.snapshot(syncedAt: now)))
+        let late = state.finishClaim(.claimed(WatchSamples.snapshot(syncedAt: now)), requestID: requestID)
 
         #expect(late == [])
         #expect(state.claim == .failed("Open on iPhone"))
     }
 
+    @Test func switchingAccountsDiscardsThePreviousClaimReply() throws {
+        let nextUID = try #require(GameUID(rawValue: "1300002186"))
+        let first = WatchSamples.snapshot()
+        var state = State(snapshot: first)
+        let started = state.startClaim(for: WatchSamples.uid, at: now, requestID: requestID)
+        #expect(started)
+        let second = WatchStationSnapshot(syncedAt: now, proxyName: "Second", region: .asia,
+                                          battery: nil, dailies: first.dailies, weeklies: first.weeklies,
+                                          timers: [], uid: nextUID)
+        _ = state.receive(second)
+        #expect(state.claim == .ready)
+        let nextRequest = UUID()
+        let nextStarted = state.startClaim(for: nextUID, at: now, requestID: nextRequest)
+        #expect(nextStarted)
+        #expect(state.finishClaim(.accountMismatch, requestID: requestID).isEmpty)
+        #expect(state.claim == .sending)
+        #expect(state.finishClaim(nil, requestID: nextRequest) == [.haptic(success: false)])
+        #expect(state.snapshot?.uid == nextUID)
+    }
+
     @Test func aNewerSyncClearsTheLastOutcomeButNotAClaimInFlight() {
         var state = State(snapshot: WatchSamples.snapshot())
-        _ = state.startClaim(for: WatchSamples.uid, at: now)
-        _ = state.finishClaim(nil)
+        _ = state.startClaim(for: WatchSamples.uid, at: now, requestID: requestID)
+        _ = state.finishClaim(nil, requestID: requestID)
 
         _ = state.receive(WatchSamples.snapshot(syncedAt: WatchSamples.after(minutes: 2)))
         #expect(state.claim == .ready)
 
-        _ = state.startClaim(for: WatchSamples.uid, at: now)
+        _ = state.startClaim(for: WatchSamples.uid, at: now, requestID: requestID)
         _ = state.receive(WatchSamples.snapshot(syncedAt: WatchSamples.after(minutes: 3)))
         #expect(state.claim == .sending)
     }

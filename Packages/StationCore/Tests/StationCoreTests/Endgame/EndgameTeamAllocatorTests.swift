@@ -4,6 +4,19 @@ import Testing
 struct EndgameTeamAllocatorTests {
     private let engine = TeamScoringEngine()
 
+    @Test func cancelledAllocationDoesNotReturnTeams() async throws {
+        let room = EndgameTeamAllocator.Encounter(id: "1", profile: BossMatchupProfile())
+        let roster = Set([1091, 1191, 1251].map(AgentID.init(_:)))
+        let allocator = EndgameTeamAllocator()
+        let active = try allocator.allocate(roster: roster, encounters: [room])
+        #expect(active.options.count == 1)
+        let cancelled = await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try? allocator.allocate(roster: roster, encounters: [room])
+        }.value
+        #expect(cancelled == nil)
+    }
+
     @Test func reservesPinsAcrossThreeBossesBeforeScoring() throws {
         let roster: Set<AgentID> = Set([
             1051, 1071, 1091, 1131, 1141, 1151, 1161, 1221, 1251, 1311, 1321, 1361, 1371, 1381, 1391, 1411, 1451, 1481,

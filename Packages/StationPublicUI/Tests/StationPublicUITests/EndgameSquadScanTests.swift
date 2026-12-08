@@ -29,7 +29,7 @@ struct EndgameSquadScanTests {
         #expect(bosses.count == 3)
 
         let context = EndgameSquadScanSolveContext(inputs: inputs, board: board)
-        let ranked = EndgameSquadScanPlanner.solve(
+        let ranked = await EndgameSquadScanPlanner.solve(
             bosses: bosses,
             pinsByEncounter: [:],
             mode: .ranked,
@@ -51,7 +51,7 @@ struct EndgameSquadScanTests {
             #expect(allIDs.count == 9)
         }
 
-        let creative = EndgameSquadScanPlanner.solve(
+        let creative = await EndgameSquadScanPlanner.solve(
             bosses: bosses,
             pinsByEncounter: [:],
             mode: .creative,
@@ -90,7 +90,7 @@ struct EndgameSquadScanTests {
         #expect(pinned[firstBoss.id] == [juFufu])
         #expect(!EndgameSquadScanPlanner.canPin(juFufu, to: secondBoss.id, pinsByEncounter: pinned, availableIDs: context.rosterAgentIDs))
 
-        let solved = EndgameSquadScanPlanner.solve(
+        let solved = await EndgameSquadScanPlanner.solve(
             bosses: bosses,
             pinsByEncounter: pinned,
             mode: .ranked,
@@ -122,7 +122,7 @@ struct EndgameSquadScanTests {
         let bosses = EndgameSquadScanPlanner.defaultBosses(inputs: inputs, board: board)
         let context = EndgameSquadScanSolveContext(inputs: inputs, board: board)
 
-        let solved = EndgameSquadScanPlanner.solve(
+        let solved = await EndgameSquadScanPlanner.solve(
             bosses: bosses,
             pinsByEncounter: [:],
             mode: .ranked,
@@ -153,7 +153,7 @@ struct EndgameSquadScanTests {
         inputs.archive.roster = thinArchive
 
         let context = EndgameSquadScanSolveContext(inputs: inputs, board: board)
-        let solved = EndgameSquadScanPlanner.solve(
+        let solved = await EndgameSquadScanPlanner.solve(
             bosses: bosses,
             pinsByEncounter: [:],
             mode: .ranked,
@@ -175,13 +175,41 @@ struct EndgameSquadScanTests {
         }
     }
 
+    @Test func savedOptionsMatchTheDisplayedScanLimit() async throws {
+        let station = try await openScene(.endgame)
+        let board = EndgameBoard(station.inputs)
+        let bosses = EndgameSquadScanPlanner.defaultBosses(inputs: station.inputs, board: board)
+        let context = EndgameSquadScanSolveContext(inputs: station.inputs, board: board)
+        let solved = await EndgameSquadScanPlanner.solve(bosses: bosses, pinsByEncounter: [:], mode: .ranked,
+                                                   context: context, limit: 1)
+        let record = try #require(solved.record)
+        #expect(solved.deck.options.count == 1)
+        #expect(record.options.map { $0.teams.map(\.agents) } == solved.deck.options.map { $0.squads.map(\.agentIDs) })
+    }
+
+    @Test func scanFinishingAfterAProfileSwitchCannotWriteIntoTheNewHistory() async throws {
+        let station = try await openScene(.endgame)
+        let board = EndgameBoard(station.inputs)
+        let context = EndgameSquadScanSolveContext(inputs: station.inputs, board: board)
+        let bosses = EndgameSquadScanPlanner.defaultBosses(inputs: station.inputs, board: board)
+        let solved = await EndgameSquadScanPlanner.solve(bosses: bosses, pinsByEncounter: [:], mode: .ranked, context: context)
+        let record = try #require(solved.record)
+        let revision = station.accountRevision
+        let other = GameRole(uid: try #require(GameUID(rawValue: "1300002186")), region: .asia, nickname: "Alt", level: 1)
+        await station.write { $0.profiles.upsert(other, linkedAccount: nil) }
+        await station.selectProfile(other.uid)
+        #expect(station.inputs.uid == other.uid)
+        await station.recordEndgameScan(record, revision: revision)
+        #expect((station.inputs.archive.scanHistory?.records(for: other.uid).count ?? 0) == 0)
+    }
+
     @Test func savedScanHistoryPersistsGroupsByCycleAndRestoresDeck() async throws {
         let station = try await openScene(.endgame)
         let board = EndgameBoard(station.inputs)
         let bosses = EndgameSquadScanPlanner.defaultBosses(inputs: station.inputs, board: board)
         let context = EndgameSquadScanSolveContext(inputs: station.inputs, board: board)
 
-        let solved = EndgameSquadScanPlanner.solve(
+        let solved = await EndgameSquadScanPlanner.solve(
             bosses: bosses,
             pinsByEncounter: [bosses[0].id: [AgentID(1391)]],
             mode: .ranked,
@@ -189,7 +217,7 @@ struct EndgameSquadScanTests {
             limit: 10
         )
         let currentRecord = try #require(solved.record)
-        await station.recordEndgameScan(currentRecord)
+        await station.recordEndgameScan(currentRecord, revision: station.accountRevision)
 
         let olderContext = EndgameSquadScanSolveContext(
             cycleID: "1020",
@@ -199,7 +227,7 @@ struct EndgameSquadScanTests {
             remoteArt: context.remoteArt,
             now: context.now.addingTimeInterval(-14 * 86_400)
         )
-        let olderSolved = EndgameSquadScanPlanner.solve(
+        let olderSolved = await EndgameSquadScanPlanner.solve(
             bosses: bosses,
             pinsByEncounter: [:],
             mode: .creative,
@@ -207,7 +235,7 @@ struct EndgameSquadScanTests {
             limit: 3
         )
         let olderRecord = try #require(olderSolved.record)
-        await station.recordEndgameScan(olderRecord)
+        await station.recordEndgameScan(olderRecord, revision: station.accountRevision)
 
         let groups = EndgameSquadScanPlanner.savedGroups(inputs: station.inputs, board: board)
         #expect(groups.thisCycle.count == 1)

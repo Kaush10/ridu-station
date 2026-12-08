@@ -93,6 +93,27 @@ struct AgentBuildTests {
         #expect(lists.last == ["1361", "1371"])
     }
 
+    @Test func cancellationWhileDeliveringTheLastBatchKeepsBuildsWithoutReportingCompletion() async {
+        let server = StubServer { _ in HoYoLABFixtures.json("avatar-info-1261") }
+        let client = HoYoLABFixtures.client(server)
+        let result = await Task {
+            await client.readAgentBuilds([AgentID(1261)], for: HoYoLABFixtures.america) { _ in
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }.value
+        #expect(result.builds.map(\.agentID) == [AgentID(1261)])
+        #expect(result.error == .cancelled)
+    }
+
+    @Test func omittedRequestedBuildKeepsTheBatchPartial() async {
+        let server = StubServer { _ in HoYoLABFixtures.json("avatar-info-1261") }
+        let result = await HoYoLABFixtures.client(server).readAgentBuilds(
+            [AgentID(1261), AgentID(1411)], for: HoYoLABFixtures.america)
+        #expect(result.builds.map(\.agentID) == [AgentID(1261)])
+        #expect(result.error == .decodeError)
+        #expect(server.requests.count == 1)
+    }
+
     @Test func malformedAgentAndUnknownSubstatDoNotDiscardOtherBuilds() async throws {
         var payload = try #require(try JSONSerialization.jsonObject(with: Fixture.data("HoYoLAB/avatar-info-1261.json"))
             as? [String: Any])

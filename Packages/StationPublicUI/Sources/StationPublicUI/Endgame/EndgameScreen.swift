@@ -53,7 +53,9 @@ struct EndgameScreen: View {
                         board: board,
                         format: format,
                         initialRecord: initialSavedScan,
-                        onRecordScan: { record in await station.recordEndgameScan(record) },
+                        onRecordScan: { [revision = station.accountRevision] record in
+                            await station.recordEndgameScan(record, revision: revision)
+                        },
                         onClose: { closeScanSpace() },
                         onEdgeDragChanged: { translation in
                             withAnimation(PublicMotion.takeOver) {
@@ -119,6 +121,13 @@ struct EndgameScreen: View {
             if station.inputs.remoteArt, station.inputs.companion.riduStroll == nil {
                 await station.loadRiduStroll()
             }
+        }
+        .onChange(of: station.accountRevision) {
+            scanSpaceMounted = false
+            scanSpacePresented = false
+            scanProgress = 0
+            scanEdgeDrag = 0
+            initialSavedScan = nil
         }
         .onAppear { applyDebugAfterglowIfNeeded(board: board) }
         .onChange(of: inputs.archive.endgame) { _, _ in

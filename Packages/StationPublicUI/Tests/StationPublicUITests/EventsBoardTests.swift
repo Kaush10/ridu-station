@@ -4,6 +4,19 @@ import Testing
 @testable import StationPublicUI
 
 struct EventsBoardTests {
+    @Test func eventClaimLandingAfterAProfileSwitchKeepsItsOwner() async throws {
+        let station = try await openScene(.account)
+        let owner = try #require(station.inputs.uid)
+        let alt = GameRole(uid: try #require(GameUID(rawValue: "1300002186")), region: .asia, nickname: "Alt", level: 1)
+        await station.write { $0.profiles.upsert(alt, linkedAccount: nil) }
+        let eventID = "fixture-event"
+        let land = { await station.setClaimed(true, eventID: eventID, for: owner) }
+        await station.selectProfile(alt.uid)
+        await land()
+        #expect(station.inputs.archive.claims.claimedEventIDs(of: owner).contains(eventID))
+        #expect(!station.inputs.archive.claims.claimedEventIDs(of: alt.uid).contains(eventID))
+    }
+
     @Test func rootMatchesPaper() async throws {
         let station = try await openScene(.events)
         let board = EventsBoard(station.inputs)

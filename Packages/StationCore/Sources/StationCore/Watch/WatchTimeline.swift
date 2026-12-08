@@ -40,9 +40,15 @@ public enum WatchTimeline {
 
     /// Where `WatchCountdown.coarse` changes: each whole hour left, then each minute of the last hour.
     static func countdown(to close: Date, from now: Date) -> [Date] {
-        let hours = Int(close.timeIntervalSince(now) / 3600)
-        let hourly = hours > 0 ? (1...hours).map { close.addingTimeInterval(-Double($0) * 3600) } : []
-        return hourly + (0..<60).map { close.addingTimeInterval(-Double($0) * 60) }
+        let remaining = close.timeIntervalSince(now)
+        guard remaining > 0, remaining.isFinite else { return [] }
+        let end = min(remaining, smartStackHorizon)
+        let offset = remaining.truncatingRemainder(dividingBy: 3600)
+        let hourly = stride(from: offset == 0 ? 3600 : offset, through: min(end, remaining - 3600), by: 3600)
+            .map { now.addingTimeInterval($0) }
+        guard remaining - 3600 < end else { return hourly }
+        let minutes = (0..<60).map { remaining - Double($0) * 60 }.filter { $0 > 0 && $0 <= end }
+        return hourly + minutes.map { now.addingTimeInterval($0) }
     }
 }
 

@@ -44,6 +44,27 @@ struct StationHotPathTests {
         #expect(storage.readThreads.withLock { $0 } == [false])
     }
 
+    @Test func switchingProfilesReadsTheVaultOffTheMainThread() async throws {
+        let base = try PublicFixture.services(for: .account)
+        let storage = ThreadRecordingVault()
+        let vault = PublicKeychainVault(storage: storage)
+        try vault.save(#require(try base.vault.load(fixtureAccount)))
+        let other = GameRole(uid: try #require(GameUID(rawValue: "1300002186")), region: .asia, nickname: "Alt", level: 1)
+        let store = try StationPublicStore(folder: base.storeFolder)
+        try await store.update { $0.profiles.upsert(other, linkedAccount: nil) }
+        let services = PublicServices(storeFolder: base.storeFolder, vault: vault, session: base.session,
+                                      now: base.now, eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI,
+                                      catalogURL: nil, fallbackRegion: base.fallbackRegion,
+                                      loadGate: base.loadGate, saveGate: base.saveGate, remoteArt: false)
+        let station = PublicStation(services: services)
+        await station.openArchiveIfNeeded()
+        storage.readThreads.withLock { $0.removeAll() }
+        await station.selectProfile(other.uid)
+        #expect(station.inputs.account == .uidOnly(other))
+        #expect(station.authenticatedUIDs == [fixtureRole.uid])
+        #expect(!storage.readThreads.withLock { $0.contains(true) })
+    }
+
     @Test func repeatedBodyReadsWithTheSameBoardInputs() async throws {
         let station = try await openScene(.endgame)
         let clock = ContinuousClock()

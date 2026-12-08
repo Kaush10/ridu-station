@@ -32,6 +32,9 @@ public enum DiscRollSteps {
     public static func reading(for disc: DriveDisc, from source: BuildSource) -> Reading {
         guard let rarity = disc.rarity, rarity != .unknown else { return .ungraded(.unknownRarity) }
         guard disc.level <= maximumLevel(of: rarity) else { return .ungraded(.levelAboveRarityMaximum) }
+        if let invalid = disc.subs.first(where: { !$0.amount.value.isFinite || $0.amount.value <= 0 }) {
+            return .ungraded(.offStep(invalid.amount.stat))
+        }
         let exact = disc.subs.compactMap { sub -> (StatKind, Int)? in
             guard case .exact(let count) = sub.rolls else { return nil }
             return (sub.amount.stat, count)

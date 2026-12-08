@@ -360,13 +360,13 @@ public enum EndgameSquadScanPlanner {
         return "\(bosses) · \(modeTitle) (\(timeLabel))"
     }
 
-    nonisolated public static func solve(
+    @concurrent nonisolated public static func solve(
         bosses: [EndgameSquadScanBoss],
         pinsByEncounter: [String: Set<AgentID>],
         mode: EndgameSquadScanMode,
         context: EndgameSquadScanSolveContext,
         limit: Int = 10
-    ) -> SolveOutput {
+    ) async -> SolveOutput {
         let clampedBosses = Array(bosses.prefix(3))
         let engine = TeamScoringEngine(catalog: context.catalog)
         let allocator = EndgameTeamAllocator(scorer: engine)
@@ -425,25 +425,9 @@ public enum EndgameSquadScanPlanner {
             summaryByID[id]?.name ?? "Agent \(id.rawValue)"
         }
 
-        var pinsByRoomNumber: [Int: Set<AgentID>] = [:]
-        for (index, boss) in clampedBosses.enumerated() {
-            if let pins = sanitizedPins[boss.id], !pins.isEmpty {
-                pinsByRoomNumber[index + 1] = pins
-            }
-        }
-        let lineup = clampedBosses.map { (bossName: $0.name, profile: $0.profile) }
-        let record: EndgameScanRecord? = if !lineup.isEmpty {
-            try? allocator.scan(
-                assaultLineup: lineup,
-                cycleID: context.cycleID,
-                roster: context.roster,
-                pins: pinsByRoomNumber,
-                mode: mode.allocatorMode,
-                scannedAt: context.now
-            )
-        } else {
-            nil
-        }
+        let record = solved?.assaultRecord(cycleID: context.cycleID, lineup: clampedBosses.map {
+            (id: $0.id, bossName: $0.name, pins: sanitizedPins[$0.id] ?? [])
+        }, mode: mode.allocatorMode, scannedAt: context.now)
 
         let deck = EndgameSquadScanDeck(
             cycleID: context.cycleID,

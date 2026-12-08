@@ -71,6 +71,7 @@ extension PublicProfiles: Codable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         byUID = try c.decode([GameUID: PublicProfile].self, forKey: .byUID)
         selectedUID = try c.decodeIfPresent(GameUID.self, forKey: .selectedUID)
+            ?? byUID.keys.min { $0.rawValue < $1.rawValue }
         guard byUID.allSatisfy({ $0.key == $0.value.uid }), selectedUID.map({ byUID[$0] != nil }) ?? true else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
                                                     debugDescription: "Profiles disagree with their keys"))

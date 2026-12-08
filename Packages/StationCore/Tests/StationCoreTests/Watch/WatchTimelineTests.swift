@@ -1,5 +1,5 @@
 import Foundation
-import StationCore
+@testable import StationCore
 import Testing
 
 struct WatchTimelineTests {
@@ -76,6 +76,17 @@ struct WatchTimelineTests {
                 "the countdown steps every hour")
         #expect(plan.dates.allSatisfy { $0 <= after(24 * 60) })
         #expect(plan.reloadAt == after(24 * 60))
+    }
+
+    @Test func longEventCountdownOnlyGeneratesTheNextDayOfMarks() {
+        let close = after(30 * 24 * 60 + 15)
+        let marks = WatchTimeline.countdown(to: close, from: now)
+        #expect(marks.count == 24)
+        let expected = (0..<24).map { after(Double($0 * 60 + 15)) }
+        #expect(marks.sorted().prefix(24) == expected[...])
+        let event = Snapshot.Deadline(kind: .event, title: "Season", closesAt: close)
+        let plan = WatchTimeline.smartStack(WatchSamples.snapshot(battery: nil, dailies: nil, timers: [event]), from: now)
+        #expect(plan.dates == [now] + expected)
     }
 
     @Test func smartStackCountsTheLastHourInMinutes() {

@@ -39,9 +39,10 @@ final class WatchStation {
     }
 
     func claimDailyCheckIn(uid: GameUID) async {
-        guard state.startClaim(for: uid, at: Date()) else { return }
+        let requestID = UUID()
+        guard state.startClaim(for: uid, at: Date(), requestID: requestID) else { return }
         let result = await link.send(.claimDailyCheckIn(uid: uid))
-        perform(state.finishClaim(result))
+        perform(state.finishClaim(result, requestID: requestID))
     }
 
     private func perform(_ effects: [WatchStationState.Effect]) {
