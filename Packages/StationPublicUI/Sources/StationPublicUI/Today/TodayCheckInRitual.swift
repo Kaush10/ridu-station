@@ -12,6 +12,8 @@ nonisolated enum TodayCheckInRitualPhase: Equatable, Sendable {
         signedToday ? .stamped : .sealed
     }
 
+    func showsHalo(signedToday: Bool) -> Bool { self == .sealed && !signedToday }
+
     func onTapSign() -> TodayCheckInRitualPhase {
         self == .sealed ? .signing : self
     }
@@ -86,8 +88,6 @@ struct TodayCheckInRitual: View {
     @State private var stampLanded = false
     @State private var tileFlipped: Bool
     @State private var yixuanPopped = false
-    @State private var breathing = false
-    @Environment(\.scenePhase) private var scenePhase
     @State private var tapPulse = 0
     @State private var stampPulse = 0
     @State private var successPulse = 0
@@ -145,17 +145,11 @@ struct TodayCheckInRitual: View {
         .sensoryFeedback(PublicHaptics.ceremonyStamp, trigger: stampPulse)
         .sensoryFeedback(PublicHaptics.success, trigger: successPulse)
         .onAppear {
-            startBreathingIfNeeded()
             applyDebugStageIfNeeded()
         }
         .onDisappear {
             ritualTask?.cancel()
             ritualTask = nil
-            stopBreathing()
-        }
-        // The breathe repeats forever, so it only runs while the tile is on screen in an active scene.
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { startBreathingIfNeeded() } else { stopBreathing() }
         }
         .onChange(of: window.signedToday) { old, new in
             if !old, new {
@@ -171,7 +165,6 @@ struct TodayCheckInRitual: View {
                 tileFlipped = false
                 stampLanded = false
                 yixuanPopped = false
-                startBreathingIfNeeded()
             }
         }
         .onChange(of: action) { _, action in
@@ -203,9 +196,7 @@ struct TodayCheckInRitual: View {
                     stamping: isToday && phase == .stamping,
                     stampLanded: stampLanded,
                     stampDate: stampDate,
-                    breatheOpacity: (isToday && !signedFace && phase == .sealed && !reduceMotion)
-                        ? (breathing ? 0.30 : 0.18)
-                        : 0
+                    showHalo: isToday && phase.showsHalo(signedToday: window.signedToday)
                 )
             }
         }
@@ -230,20 +221,6 @@ struct TodayCheckInRitual: View {
             .disabled(action == .signing || phase == .stamping)
             .accessibilityHint("Stamps today’s check-in")
         }
-    }
-
-    private func startBreathingIfNeeded() {
-        guard !reduceMotion, !window.signedToday, phase == .sealed else { return }
-        breathing = false
-        withAnimation(PublicMotion.checkInBreathe) {
-            breathing = true
-        }
-    }
-
-    private func stopBreathing() {
-        var still = Transaction()
-        still.disablesAnimations = true
-        withTransaction(still) { breathing = false }
     }
 
     private func runStampSequence() {
@@ -302,7 +279,7 @@ private struct TodayCheckInTile: View {
     let stamping: Bool
     let stampLanded: Bool
     let stampDate: String
-    let breatheOpacity: Double
+    let showHalo: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -330,8 +307,8 @@ private struct TodayCheckInTile: View {
         .clipShape(.rect(cornerRadius: 10))
         .publicSurface(tileSurface)
         .background {
-            if isToday && !signedFace && !reduceMotion {
-                Self.breathingHalo.equatable().opacity(breatheOpacity)
+            if showHalo && !reduceMotion {
+                CheckInHalo()
             }
         }
         .overlay {
@@ -480,9 +457,6 @@ private struct TodayCheckInTile: View {
         paints: [.vertical([(0x23252AFF, 0), (0x1B1D20FF, 1)])],
         shadows: [.inset(0, 1, 0, 0, 0xFFFFFF14), .outer(0, 0, 0, 1, 0x000000FF)]
     )
-
-    private static let breathingHalo = PublicSurface(shape: .rounded(10), paints: [],
-                                                     shadows: [.outer(0, 0, 20, 0, 0xFFFFFFFF)])
 
     private static let todaySurface = PublicSurface(
         shape: .rounded(10),

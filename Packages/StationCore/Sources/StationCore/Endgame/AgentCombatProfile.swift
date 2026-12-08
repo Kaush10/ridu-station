@@ -1,6 +1,6 @@
 public struct AgentCombatProfile: Hashable, Codable, Sendable {
     public enum Role: String, Codable, Sendable {
-        case carry, subCarry, stunner, support, defense
+        case carry, subCarry, stunner, support, defense, unknown
 
         var dealsDamage: Bool { self == .carry || self == .subCarry }
     }
@@ -26,7 +26,7 @@ public struct AgentCombatProfile: Hashable, Codable, Sendable {
     }
 
     public enum FieldTime: String, Codable, Sendable {
-        case onField, quickSwap, offField
+        case onField, quickSwap, offField, unknown
     }
 
     public enum Assist: String, Codable, Sendable {
@@ -84,18 +84,39 @@ public struct AgentCombatProfile: Hashable, Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(role: try c.decode(Role.self, forKey: .role),
-                  archetype: try c.decodeIfPresent(Archetype.self, forKey: .archetype),
-                  fieldTime: try c.decode(FieldTime.self, forKey: .fieldTime),
-                  join: try c.decodeIfPresent([JoinCondition].self, forKey: .join) ?? [],
-                  assist: try c.decodeIfPresent(Assist.self, forKey: .assist),
-                  supplies: try c.decodeIfPresent(Set<CombatEffect>.self, forKey: .supplies) ?? [],
-                  joinedSupplies: try c.decodeIfPresent(Set<CombatEffect>.self, forKey: .joinedSupplies) ?? [],
-                  needs: try c.decodeIfPresent(Set<CombatEffect>.self, forKey: .needs) ?? [],
+        self.init(role: Role(rawValue: try c.decode(String.self, forKey: .role)) ?? .unknown,
+                  archetype: try c.knownValue(Archetype.self, forKey: .archetype),
+                  fieldTime: FieldTime(rawValue: try c.decode(String.self, forKey: .fieldTime)) ?? .unknown,
+                  join: try c.decodeIfPresent([CatalogJoin].self, forKey: .join)?.compactMap(\.condition) ?? [],
+                  assist: try c.knownValue(Assist.self, forKey: .assist),
+                  supplies: try c.knownSet(CombatEffect.self, forKey: .supplies),
+                  joinedSupplies: try c.knownSet(CombatEffect.self, forKey: .joinedSupplies),
+                  needs: try c.knownSet(CombatEffect.self, forKey: .needs),
                   canDisorderSameAttribute: try c.decodeIfPresent(Bool.self, forKey: .canDisorderSameAttribute) ?? false,
-                  metaTier: try c.decodeIfPresent(Tier.self, forKey: .metaTier),
-                  scoringTier: try c.decodeIfPresent(Tier.self, forKey: .scoringTier),
+                  metaTier: try c.knownValue(Tier.self, forKey: .metaTier),
+                  scoringTier: try c.knownValue(Tier.self, forKey: .scoringTier),
                   titledCarry: try c.decodeIfPresent(Bool.self, forKey: .titledCarry))
+    }
+}
+
+private struct CatalogJoin: Decodable {
+    let condition: AgentCombatProfile.JoinCondition?
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: StringCodingKey.self)
+        guard c.allKeys.count == 1, let tag = c.allKeys.first else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Expected one join condition"))
+        }
+        switch tag.stringValue {
+        case "assist":
+            let payload = try c.nestedContainer(keyedBy: StringCodingKey.self, forKey: tag)
+            let value = try payload.decode(String.self, forKey: .init(stringValue: "_0"))
+            condition = AgentCombatProfile.Assist(rawValue: value).map(AgentCombatProfile.JoinCondition.assist)
+        case "sameAttribute", "sameFaction", "specialty", "attribute", "agent":
+            condition = try AgentCombatProfile.JoinCondition(from: decoder)
+        default:
+            condition = nil
+        }
     }
 }
 

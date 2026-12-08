@@ -109,7 +109,7 @@ public struct SignalSearchImporter: Sendable {
             switch await fetch(request, channel: channel, region: link.region) {
             case .cancelled: apply(.youCancel)
             case .refused(let error): apply(.serverRefused(error))
-            case .page(let page): apply(run.state == .validating ? .linkAccepted : .pageArrived(page))
+            case .page(let page): apply(run.state == .validating ? .linkAccepted(page.uid) : .pageArrived(page))
             }
         }
     }
@@ -147,8 +147,9 @@ public struct SignalSearchImporter: Sendable {
         guard let rows = wire.data?.list,
               let records = try? rows.map({ try $0.record(on: channel, region: region) })
         else { return .refused(.unexpectedResponse(retcode: wire.retcode)) }
-        return .page(SignalLogPage(uid: rows.first.flatMap { GameUID(rawValue: $0.uid) }, records: records,
-                                   receivedAt: now()))
+        let uid = rows.first.flatMap { GameUID(rawValue: $0.uid) }
+        guard rows.allSatisfy({ $0.uid == uid?.rawValue }) else { return .refused(.unexpectedResponse(retcode: 0)) }
+        return .page(SignalLogPage(uid: uid, records: records, receivedAt: now()))
     }
 }
 
@@ -196,12 +197,6 @@ private struct WireLogRow: Decodable {
     }
 
     private static func instant(_ text: String, in region: ServerRegion) -> Date? {
-        let halves = text.split(separator: " ")
-        guard halves.count == 2, let day = GameDay(String(halves[0])) else { return nil }
-        let clock = halves[1].split(separator: ":").compactMap { Int($0) }
-        guard clock.count == 3, (0..<24).contains(clock[0]), (0..<60).contains(clock[1]), (0..<60).contains(clock[2])
-        else { return nil }
-        let seconds = day.index * 86_400 + clock[0] * 3600 + clock[1] * 60 + clock[2] - region.utcOffsetSeconds
-        return Date(timeIntervalSince1970: Double(seconds))
+        EventTime.WallClock(text)?.instant(atUTCOffset: region.utcOffsetSeconds)
     }
 }

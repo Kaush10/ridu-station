@@ -261,7 +261,7 @@ struct SignalImportRunTests {
 
     func fetching(_ channel: SignalChannel, page: Int = 1, count: Int = 0, archive: PullHistory = PullHistory())
         -> SignalImportRun {
-        var run = SignalImportRun(archive: archive).applying(.youPasteLink(Self.link)).applying(.linkAccepted)
+        var run = SignalImportRun(archive: archive).applying(.youPasteLink(Self.link)).applying(.linkAccepted(nil))
         for next in SignalChannel.importOrder.prefix(while: { $0 != channel }) {
             run = run.applying(.pageArrived(Self.page(0, startingAt: 1, on: next)))
         }
@@ -276,7 +276,7 @@ struct SignalImportRunTests {
 
     @Test func acceptedLinkStartsAtTheFirstExclusivePage() {
         let validating = SignalImportRun(archive: PullHistory()).applying(.youPasteLink(Self.link))
-        #expect(validating.applying(.linkAccepted).state == .fetching(channel: .exclusive, page: 1, importedCount: 0))
+        #expect(validating.applying(.linkAccepted(nil)).state == .fetching(channel: .exclusive, page: 1, importedCount: 0))
     }
 
     @Test(arguments: [SignalSearchImporter.ImportError.invalidURL, .expiredAuthkey, .rateLimited, .network])
@@ -370,7 +370,7 @@ struct SignalImportRunTests {
 
     @Test func eventsOutsideTheirStateChangeNothing() {
         let idle = SignalImportRun(archive: PullHistory())
-        #expect(idle.applying(.linkAccepted).state == .idle)
+        #expect(idle.applying(.linkAccepted(nil)).state == .idle)
         #expect(idle.applying(.pageArrived(Self.page(3, startingAt: 10))).state == .idle)
         let failed = idle.applying(.youPasteBadLink)
         #expect(failed.applying(.youPasteLink(Self.link)).state == .failed(.invalidURL))

@@ -36,7 +36,7 @@ public final class PublicStation {
     @ObservationIgnored let services: PublicServices
     @ObservationIgnored private(set) var store: StationPublicStore?
     @ObservationIgnored private var opening: Task<Result<OpenedArchive, StationPublicStoreError>, Never>?
-    @ObservationIgnored private let catalogStore: PublicCatalogStore
+    @ObservationIgnored private let catalogStore: Task<PublicCatalogStore, Never>
     @ObservationIgnored private var jar: HoYoLABCookieJar?
     @ObservationIgnored private var started = false
     @ObservationIgnored private var refreshedAt: Date?
@@ -74,7 +74,9 @@ public final class PublicStation {
     public init(services: PublicServices) {
         self.services = services
         opening = Self.openArchive(services)
-        catalogStore = PublicCatalogStore(now: services.now)
+        catalogStore = Task.detached(priority: .utility) {
+            PublicCatalogStore(cacheURL: services.catalogCacheURL, now: services.now)
+        }
         inputs = PublicInputs(now: services.now(), isReading: true,
                               fallbackRegion: services.fallbackRegion)
         liveActivitySystemAllowed = services.liveActivitiesAllowed()
@@ -131,8 +133,12 @@ public final class PublicStation {
         guard !started else { return }
         started = true
         refreshedAt = services.now()
+        let catalog = await catalogStore.value
+        if case let .live(fetchedAt) = await catalog.origin {
+            inputs.catalog = await catalog.catalog
+            inputs.catalogCheckedAt = fetchedAt
+        }
         await openArchiveIfNeeded()
-        startClock()
         startNotifications()
         publishWidgetFactsWhenTheyChange()
         if let prepare = services.prepareCompanionCache {
@@ -339,6 +345,13 @@ public final class PublicStation {
         }
     }
 
+    public func recordEndgameScan(_ scan: EndgameScanRecord) async {
+        guard let uid = inputs.uid else { return }
+        await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
+            archive.recordScan(scan, for: uid)
+        }
+    }
+
     var client: HoYoLABPublicClient? {
         guard case .hoyolab(_, let account) = inputs.account, let jar, jar.accountID == account else { return nil }
         return HoYoLABPublicClient(session: services.session, jar: jar, now: services.now)
@@ -433,7 +446,7 @@ public final class PublicStation {
     private func refreshCatalog() async {
         guard let url = services.catalogURL else { return }
         do {
-            inputs.catalog = try await catalogStore.refresh(session: services.session, from: url)
+            inputs.catalog = try await catalogStore.value.refresh(session: services.session, from: url)
             inputs.catalogCheckedAt = services.now()
         } catch {}
     }
@@ -597,14 +610,12 @@ public final class PublicStation {
         if inputs.uid != previousUID, !isSavingPullImport { closeImport() }
     }
 
-    private func startClock() {
-        Task { [weak self] in
-            while !Task.isCancelled {
-                let seconds = Date().timeIntervalSince1970
-                try? await Task.sleep(for: .seconds(60 - seconds.truncatingRemainder(dividingBy: 60)))
-                guard let self else { return }
-                tick()
-            }
+    public func runForegroundClock() async {
+        while !Task.isCancelled {
+            let seconds = Date().timeIntervalSince1970
+            do { try await Task.sleep(for: .seconds(60 - seconds.truncatingRemainder(dividingBy: 60))) }
+            catch { return }
+            tick()
         }
     }
 

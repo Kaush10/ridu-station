@@ -97,7 +97,8 @@ public struct BuildBoard: Hashable, Sendable {
         hasher.combine(build)
     }
 
-    public init?(_ inputs: PublicInputs, agent id: AgentID, profiles: AgentBuildProfiles = .standard) {
+    public init?(_ inputs: PublicInputs, agent id: AgentID, profiles: AgentBuildProfiles? = nil) {
+        let profiles = profiles ?? inputs.catalog.buildProfiles
         let roster = AgentsBoard(inputs, profiles: profiles)
         guard let agent = roster.agent(id) ?? roster.kits.first(where: { $0.id == id }) else { return nil }
         let catalog = inputs.catalog

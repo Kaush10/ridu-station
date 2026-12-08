@@ -17,6 +17,27 @@ struct PublicFixtureTests {
         }
     }
 
+    @Test func offlineLaunchUsesTheVerifiedCatalogAndItsOriginalFetchTime() async throws {
+        let base = try PublicFixture.services(for: .accountOffline)
+        let file = base.storeFolder.appending(path: "catalog-cache.plist")
+        let url = try #require(base.catalogURL)
+        let wire = Data(#"""
+        {"schemaVersion":1,"generatedAt":"2030-01-01T00:00:00Z","patchVersion":"9.0",
+         "agents":[],"wEngines":[],"bangboos":[],"discSets":[],"coming":[],"codes":[]}
+        """#.utf8)
+        let earlier = base.now().addingTimeInterval(-3600)
+        let store = PublicCatalogStore(cacheURL: file, now: { earlier })
+        try await store.refresh(session: PublicFixtureProtocol.session { _ in .data(wire) }, from: url)
+        let services = PublicServices(storeFolder: base.storeFolder, vault: base.vault, session: base.session,
+                                      now: base.now, eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI,
+                                      catalogURL: url, fallbackRegion: base.fallbackRegion,
+                                      loadGate: { _ in .open }, saveGate: { _, _ in }, remoteArt: false, catalogCacheURL: file)
+        let station = PublicStation(services: services)
+        await station.start()
+        #expect(station.inputs.catalog.patchVersion == "9.0")
+        #expect(station.inputs.catalogCheckedAt == earlier)
+    }
+
     @Test func aFixtureSessionRefusesAnythingItDoesNotServe() async throws {
         let services = try PublicFixture.services(for: .today)
         for address in ["https://example.com/", "https://sg-public-api.hoyolab.com/event/nap_ledger/month_info"] {

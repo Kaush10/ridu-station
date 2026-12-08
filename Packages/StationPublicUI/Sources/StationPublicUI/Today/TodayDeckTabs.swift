@@ -127,6 +127,7 @@ struct TodayPassStubTab: View {
 /// D21: the dark battery tab under the deck in pass mode, in A1 ink without glow.
 struct TodayBatteryTab: View {
     let battery: TodayBroadcastBattery?
+    var shown = true
     @Environment(PublicStation.self) private var station
 
     var body: some View {
@@ -191,7 +192,7 @@ struct TodayBatteryTab: View {
             case .charging(_, let full):
                 if battery.instrument.reading.state == .amber {
                     TodayLCDText("FULL IN", size: 10, tracking: 0.14, ink: label)
-                    TimelineView(.everyMinute) { _ in
+                    VisibleClock(.everyMinute, enabled: shown) {
                         TodayLCDText(TodayFormat.span(full.timeIntervalSince(station.now())).uppercased(), size: 12,
                                      weight: .regular, tracking: 0.04, ink: tone.ink)
                     }

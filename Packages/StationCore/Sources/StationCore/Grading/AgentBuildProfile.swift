@@ -6,8 +6,8 @@ public struct AgentBuildProfile: Hashable, Sendable {
     public let slotFour: MainStatRule
     public let slotFive: MainStatRule
     public let slotSix: MainStatRule
-    public let preferredFourPiece: Set<Int>
-    public let preferredTwoPiece: Set<Int>
+    public internal(set) var preferredFourPiece: Set<Int>
+    public internal(set) var preferredTwoPiece: Set<Int>
     public let breakpoints: [Breakpoint]
     public let overcaps: [Overcap]
 

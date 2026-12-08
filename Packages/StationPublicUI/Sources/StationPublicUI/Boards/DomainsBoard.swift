@@ -19,7 +19,7 @@ public struct DomainsBoard: Hashable, Sendable {
     public let unsuited: [Unsuited]
     public let doubleDropEnds: Date?
 
-    public init(_ inputs: PublicInputs, scope: Scope? = nil, profiles: AgentBuildProfiles = .standard) {
+    public init(_ inputs: PublicInputs, scope: Scope? = nil, profiles: AgentBuildProfiles? = nil) {
         let roster = AgentsBoard(inputs, profiles: profiles)
         starred = roster.starredAgents
         atSixty = roster.agents.filter { $0.level >= 60 }

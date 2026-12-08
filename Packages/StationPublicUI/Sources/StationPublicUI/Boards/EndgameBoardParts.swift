@@ -90,7 +90,7 @@ struct EndgameArchiveRows {
     }
 }
 
-public struct EndgameFace: Hashable, Identifiable, Sendable {
+nonisolated public struct EndgameFace: Hashable, Identifiable, Sendable {
     public let id: Int
     public let name: String
     public let rarity: Rarity?
@@ -145,7 +145,7 @@ public struct EndgameBossCard: Hashable, Identifiable, Sendable {
         Self.compactBossLabel(name: name, shortName: shortName)
     }
 
-    public static func compactBossLabel(name: String, shortName: String) -> String {
+    nonisolated public static func compactBossLabel(name: String, shortName: String) -> String {
         if shortName != name, shortName.count <= 12 {
             return shortName
         }

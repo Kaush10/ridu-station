@@ -59,7 +59,7 @@ extension PublicStation {
             let showcase = try await client.showcase(uid: role.uid)
             guard !Task.isCancelled, revision == accountRevision else { return }
             inputs.agentReads.showcaseError = nil
-            await write { $0.recordShowcase(showcase, for: role.uid, readAt: now) }
+            await write { [catalog = inputs.catalog] in $0.recordShowcase(showcase, for: role.uid, readAt: now, catalog: catalog) }
         } catch {
             guard !Task.isCancelled, revision == accountRevision else { return }
             inputs.agentReads.showcaseError = error
@@ -88,9 +88,9 @@ extension PublicStation {
             guard !Task.isCancelled, revision == accountRevision else { return }
             let builds = try await client.agentBuilds(agents.map(\.id), for: role)
             guard !Task.isCancelled, revision == accountRevision else { return }
-            await write { archive in
+            await write { [catalog = inputs.catalog] archive in
                 guard archive.profiles[role.uid]?.linkedAccount == account else { return }
-                archive.recordBuilds(builds, for: role.uid, readAt: now)
+                archive.recordBuilds(builds, for: role.uid, readAt: now, catalog: catalog)
                 archive.recordHoYoLABBuildsRead(for: role.uid, at: now)
             }
             guard revision == accountRevision else { return }

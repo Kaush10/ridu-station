@@ -13,6 +13,7 @@ nonisolated public struct PublicServices: Sendable {
     public let eventsFeed: URL
     public let bannersAPI: URL
     public let catalogURL: URL?
+    let catalogCacheURL: URL?
     public let fallbackRegion: ServerRegion
     let saveFallbackRegion: @Sendable (ServerRegion) -> Void
     public let companionCacheDirectory: URL
@@ -45,7 +46,7 @@ nonisolated public struct PublicServices: Sendable {
          webPages: PublicWebPages = .hoyolab, cloudKit: CloudKitBackupAdapter.Capability = .current,
          diagnostics: StationDiagnosticStore = .local,
          legacyFolders: [URL] = [],
-         companionCacheDirectory: URL? = nil,
+         catalogCacheURL: URL? = nil, companionCacheDirectory: URL? = nil,
          wikiAPIURL: URL = PublicBannersFeedClient.apiURL,
          prepareCompanionCache: (@Sendable (URL) async -> Void)? = nil,
          saveFallbackRegion: @escaping @Sendable (ServerRegion) -> Void = { _ in },
@@ -60,6 +61,7 @@ nonisolated public struct PublicServices: Sendable {
         self.eventsFeed = eventsFeed
         self.bannersAPI = bannersAPI
         self.catalogURL = catalogURL
+        self.catalogCacheURL = catalogCacheURL
         self.fallbackRegion = fallbackRegion
         self.saveFallbackRegion = saveFallbackRegion
         self.companionCacheDirectory = companionCacheDirectory
@@ -111,6 +113,7 @@ nonisolated public struct PublicServices: Sendable {
                        loadNotify: { PublicNotifySettings.load(from: preferences()) },
                        saveNotify: { $0.save(to: preferences()) },
                        legacyFolders: location.widgetsCanRead ? StationPublicStore.legacyFolders : [],
+                       catalogCacheURL: URL.cachesDirectory.appending(path: "StationCore/public-catalog.plist"),
                        companionCacheDirectory: URL.cachesDirectory.appending(path: "StationCore", directoryHint: .isDirectory),
                        wikiAPIURL: PublicBannersFeedClient.apiURL,
                        saveFallbackRegion: { SavedFallbackRegion.save($0, to: preferences()) },

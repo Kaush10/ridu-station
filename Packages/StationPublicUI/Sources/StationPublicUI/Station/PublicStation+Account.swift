@@ -261,10 +261,11 @@ extension PublicStation {
         guard !isChangingAccount, case .found(let showcase) = uidLookup, let role = showcase.role else { return }
         isChangingAccount = true
         let readAt = services.now()
+        let catalog = inputs.catalog
         let saved = await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
             archive.profiles.upsert(role, linkedAccount: archive.profiles[role.uid]?.linkedAccount)
             try archive.profiles.select(role.uid)
-            archive.recordShowcase(showcase, for: role.uid, readAt: readAt)
+            archive.recordShowcase(showcase, for: role.uid, readAt: readAt, catalog: catalog)
         }
         isChangingAccount = false
         guard saved else { return }

@@ -234,7 +234,7 @@ private struct TodayChargeTicker: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
+        VisibleClock(.periodic(from: .now, by: 1)) {
             let text = TodayFormat.nextCharge(next: next, full: full, now: station.now())
             Text(text)
                 .publicText(TodayBattery.ticker)
@@ -252,7 +252,7 @@ private struct TodayNearCapTicker: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.everyMinute) { _ in
+        VisibleClock(.everyMinute) {
             let text = "Full in \(TodayFormat.span(full.timeIntervalSince(station.now())))"
             Text(text)
                 .publicText(TodayBattery.ticker)

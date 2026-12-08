@@ -33,9 +33,8 @@ private struct WireServerTime: Decodable {
     let second: Int
 
     func date(in region: ServerRegion) -> Date? {
-        guard let day = GameDay(year: year, month: month, day: day) else { return nil }
-        let local = day.index * 86_400 + hour * 3_600 + minute * 60 + second
-        return Date(timeIntervalSince1970: TimeInterval(local - region.utcOffsetSeconds))
+        EventTime.WallClock(year: year, month: month, day: day, hour: hour, minute: minute, second: second)?
+            .instant(atUTCOffset: region.utcOffsetSeconds)
     }
 }
 
