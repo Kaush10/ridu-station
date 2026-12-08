@@ -120,6 +120,18 @@ struct TodayAccountCardsTests {
 }
 
 struct TodayCheckInWindowTests {
+    @Test func onlyUnsignedSealedTilesBreatheAndRetryRestartsTheHalo() {
+        var phase = TodayCheckInRitualPhase.initial(signedToday: false)
+        #expect(phase.showsHalo(signedToday: false))
+        #expect(!phase.showsHalo(signedToday: true))
+        phase = phase.onTapSign()
+        #expect(!phase.showsHalo(signedToday: false))
+        #expect(phase.onSignedResult(succeeded: false).showsHalo(signedToday: false))
+        phase = phase.onSignedResult(succeeded: true)
+        #expect(!phase.showsHalo(signedToday: false))
+        #expect(!phase.onStampSettled().showsHalo(signedToday: true))
+    }
+
     @Test func todayIsTheNextRewardSlotEvenAfterMissedDates() {
         let inputs = PublicInputs(now: america(12, 11, 8, 0))
         let rewards = Array(repeating: CheckIn.Reward(name: "Dennies", count: 5_000), count: 7)

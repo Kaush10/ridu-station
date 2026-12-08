@@ -23,11 +23,13 @@ public enum EventTime: Hashable, Codable, Sendable {
         }
 
         public init?(_ text: String) {
-            let parts = text.split(whereSeparator: { "-T :".contains($0) }).map { Int($0) }
-            guard parts.count == 6, let year = parts[0], let month = parts[1], let day = parts[2],
-                  let hour = parts[3], let minute = parts[4], let second = parts[5]
+            let parts = text.split(maxSplits: 1, whereSeparator: { $0 == "T" || $0 == " " })
+            guard parts.count == 2, let day = GameDay(String(parts[0])) else { return nil }
+            let clock = parts[1].split(separator: ":", omittingEmptySubsequences: false)
+            guard clock.count == 3, clock.allSatisfy({ $0.allSatisfy { $0.isASCII && $0.isNumber } }),
+                  let hour = Int(clock[0]), let minute = Int(clock[1]), let second = Int(clock[2])
             else { return nil }
-            self.init(year: year, month: month, day: day, hour: hour, minute: minute, second: second)
+            self.init(year: day.year, month: day.month, day: day.day, hour: hour, minute: minute, second: second)
         }
 
         public var day: GameDay { GameDay(index: Int((Double(secondsSinceEpoch) / 86_400).rounded(.down))) }

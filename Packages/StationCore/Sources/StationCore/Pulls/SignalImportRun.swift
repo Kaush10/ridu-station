@@ -12,7 +12,7 @@ struct SignalImportRun: Sendable {
     enum Event: Sendable {
         case youPasteLink(SignalSearchLink)
         case youPasteBadLink
-        case linkAccepted
+        case linkAccepted(GameUID?)
         case serverRefused(SignalSearchImporter.ImportError)
         case pageArrived(SignalLogPage)
         case youCancel
@@ -41,7 +41,8 @@ struct SignalImportRun: Sendable {
             next.state = .validating
         case (.idle, .youPasteBadLink):
             next.state = .failed(.invalidURL)
-        case (.validating, .linkAccepted):
+        case (.validating, .linkAccepted(let uid)):
+            next.uid = uid
             next.state = .fetching(channel: SignalChannel.importOrder[0], page: 1, importedCount: 0)
         case (.validating, .serverRefused(let error)), (.fetching, .serverRefused(let error)):
             next.state = .failed(error)
@@ -56,6 +57,10 @@ struct SignalImportRun: Sendable {
     }
 
     private mutating func receive(_ arrived: SignalLogPage, on channel: SignalChannel, page: Int, importedCount: Int) {
+        if let uid, let pageUID = arrived.uid, uid != pageUID {
+            state = .failed(.unexpectedResponse(retcode: 0))
+            return
+        }
         progress.count(arrived.records)
         let fresh = arrived.records.filter { !archive.contains($0.id) && seen.insert($0.id).inserted }
         fetched += fresh
