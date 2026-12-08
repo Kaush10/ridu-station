@@ -92,6 +92,15 @@ struct RollPrecisionTests {
         #expect(DiscRollSteps.reading(for: negative, from: .enka) == .ungraded(.impossibleRollTotal))
     }
 
+    @Test(arguments: [BuildSource.hoyolab, .enka])
+    func invalidSubstatValueCannotEarnExactRollCredit(source: BuildSource) throws {
+        let disc = try #require(GradingFixtures.disc(.one, main: .flatHP, [
+            (.critRate, -2.4, .exact(1)), (.critDMG, 9.6, .exact(2)),
+            (.atkPercent, 9, .exact(3)), (.pen, 18, .exact(2)),
+        ]))
+        #expect(DiscRollSteps.reading(for: disc, from: source) == .ungraded(.offStep(.critRate)))
+    }
+
     @Test func hoyolabExactRollLevelsGradeWhenDisplayedValueRoundsOffStep() throws {
         // A-rank flatATK is 2/3 of 19 (~12.67); 2 rolls can display as 25, which is 1.923 steps of 13 (> 0.05 tolerance).
         let roundedARank = try #require(GradingFixtures.disc(.one, rarity: .a, level: 12, main: .flatHP, [

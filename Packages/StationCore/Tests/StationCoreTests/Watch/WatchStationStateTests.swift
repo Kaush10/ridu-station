@@ -124,6 +124,22 @@ struct WatchStationStateTests {
         #expect(state.claim == .failed("Open on iPhone"))
     }
 
+    @Test func switchingAccountsDiscardsThePreviousClaimReply() throws {
+        let nextUID = try #require(GameUID(rawValue: "1300002186"))
+        let first = WatchSamples.snapshot()
+        var state = State(snapshot: first)
+        let started = state.startClaim(for: WatchSamples.uid, at: now)
+        #expect(started)
+        let second = WatchStationSnapshot(syncedAt: now, proxyName: "Second", region: .asia,
+                                          battery: nil, dailies: first.dailies, weeklies: first.weeklies,
+                                          timers: [], uid: nextUID)
+        _ = state.receive(second)
+        #expect(state.claim == .ready)
+        #expect(state.finishClaim(.accountMismatch).isEmpty)
+        #expect(state.claim == .ready)
+        #expect(state.snapshot?.uid == nextUID)
+    }
+
     @Test func aNewerSyncClearsTheLastOutcomeButNotAClaimInFlight() {
         var state = State(snapshot: WatchSamples.snapshot())
         _ = state.startClaim(for: WatchSamples.uid, at: now)

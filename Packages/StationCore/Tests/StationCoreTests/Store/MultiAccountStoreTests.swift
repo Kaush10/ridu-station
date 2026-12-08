@@ -82,6 +82,28 @@ struct MultiAccountStoreTests {
         #expect(await store.archive.profiles.selected?.linkedAccount == original.accountID)
     }
 
+    @Test(arguments: [true, false])
+    func unreadableSavedSessionCanBeReconnectedOrDisconnected(reconnect: Bool) async throws {
+        let folder = TemporaryFolder()
+        let store = try StationPublicStore(folder: folder.url)
+        let storage = MemorySecretStorage()
+        let vault = PublicKeychainVault(storage: storage)
+        let role = StoreFixtures.role
+        let session = try jar("200000042")
+        try await store.linkHoYoLAB(session, roles: [role], selecting: role.uid, in: vault)
+        storage.plant("damaged fixture", account: session.accountID.rawValue)
+
+        if reconnect {
+            try await store.linkHoYoLAB(session, roles: [role], selecting: role.uid, in: vault)
+        } else {
+            try await store.unlinkHoYoLAB(session.accountID, in: vault)
+        }
+
+        let reopened = try StationPublicStore(folder: folder.url)
+        #expect(try vault.load(session.accountID)?.accountID == (reconnect ? session.accountID : nil))
+        #expect(await reopened.archive.profiles.selected == PublicProfile(role: role, linkedAccount: reconnect ? session.accountID : nil))
+    }
+
     private func jar(_ account: String) throws -> HoYoLABCookieJar {
         try #require(HoYoLABCookieJar(cookieHeader: "ltuid_v2=\(account); ltoken_v2=fixture-\(account)"))
     }

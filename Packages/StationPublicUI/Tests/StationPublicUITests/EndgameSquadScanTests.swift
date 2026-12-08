@@ -175,6 +175,34 @@ struct EndgameSquadScanTests {
         }
     }
 
+    @Test func savedOptionsMatchTheDisplayedScanLimit() async throws {
+        let station = try await openScene(.endgame)
+        let board = EndgameBoard(station.inputs)
+        let bosses = EndgameSquadScanPlanner.defaultBosses(inputs: station.inputs, board: board)
+        let context = EndgameSquadScanSolveContext(inputs: station.inputs, board: board)
+        let solved = EndgameSquadScanPlanner.solve(bosses: bosses, pinsByEncounter: [:], mode: .ranked,
+                                                   context: context, limit: 1)
+        let record = try #require(solved.record)
+        #expect(solved.deck.options.count == 1)
+        #expect(record.options.map { $0.teams.map(\.agents) } == solved.deck.options.map { $0.squads.map(\.agentIDs) })
+    }
+
+    @Test func scanFinishingAfterAProfileSwitchCannotWriteIntoTheNewHistory() async throws {
+        let station = try await openScene(.endgame)
+        let board = EndgameBoard(station.inputs)
+        let context = EndgameSquadScanSolveContext(inputs: station.inputs, board: board)
+        let bosses = EndgameSquadScanPlanner.defaultBosses(inputs: station.inputs, board: board)
+        let solved = EndgameSquadScanPlanner.solve(bosses: bosses, pinsByEncounter: [:], mode: .ranked, context: context)
+        let record = try #require(solved.record)
+        let finish = station.recordEndgameScan
+        let other = GameRole(uid: try #require(GameUID(rawValue: "1300002186")), region: .asia, nickname: "Alt", level: 1)
+        await station.write { $0.profiles.upsert(other, linkedAccount: nil) }
+        await station.selectProfile(other.uid)
+        #expect(station.inputs.uid == other.uid)
+        await finish(record)
+        #expect((station.inputs.archive.scanHistory?.records(for: other.uid).count ?? 0) == 0)
+    }
+
     @Test func savedScanHistoryPersistsGroupsByCycleAndRestoresDeck() async throws {
         let station = try await openScene(.endgame)
         let board = EndgameBoard(station.inputs)

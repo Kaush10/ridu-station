@@ -28,6 +28,18 @@ struct PublicArchiveTests {
         #expect(try JSONDecoder().decode(PublicProfiles.self, from: Data(selected.utf8)).selected?.role.nickname == "Proxy")
     }
 
+    @Test func missingSelectionRecoversTheFirstSavedProfile() throws {
+        var profiles = PublicProfiles()
+        profiles.upsert(StoreFixtures.otherRole, linkedAccount: nil)
+        profiles.upsert(StoreFixtures.role, linkedAccount: StoreFixtures.account)
+        let data = try JSONEncoder().encode(profiles)
+        var object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object.removeValue(forKey: "selectedUID")
+        let restored = try JSONDecoder().decode(PublicProfiles.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(restored.selected?.role == StoreFixtures.role)
+        #expect(restored.all == profiles.all)
+    }
+
     @Test func todayNeedsAKnownProfileAndFeedsTheCacheAndTheMatrix() throws {
         var archive = PublicArchive()
         #expect(throws: PublicArchiveError.unknownProfile(uid)) { try archive.recordToday(StoreFixtures.today(engagement: 400)) }
