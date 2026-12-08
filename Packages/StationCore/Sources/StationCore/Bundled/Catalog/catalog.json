@@ -1568,9 +1568,19 @@
     ],
     "name": "Autonomous Assault Unit - Typhon Destroyer",
     "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/c/c3/Enemy_Autonomous_Assault_Unit_-_Typhon_Destroyer.png/revision/latest?cb=20250115211600&format=original",
+    "shortName": "Typhon",
     "weaknesses": [
      "Electric",
      "Wind"
+    ]
+   },
+   {
+    "name": "Dead End Butcher",
+    "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/5/56/Enemy_Dead_End_Butcher.png/revision/latest?cb=20240725155137&format=original",
+    "shortName": "Butcher",
+    "weaknesses": [
+     "Ice",
+     "Ether"
     ]
    },
    {
@@ -1579,6 +1589,7 @@
     ],
     "name": "Discordant Solo - Vesper",
     "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/3/30/Enemy_Discordant_Solo_-_Vesper.png/revision/latest?cb=20260208185223&format=original",
+    "shortName": "Vesper",
     "weaknesses": [
      "Ether",
      "Wind"
@@ -1592,6 +1603,7 @@
     ],
     "name": "Etheric Other - Truvia",
     "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/4/45/Enemy_Etheric_Other_-_Truvia.png/revision/latest?cb=20261021224352&format=original",
+    "shortName": "Blasphemer",
     "weaknesses": [
      "Fire"
     ]
@@ -1599,6 +1611,7 @@
    {
     "name": "Girtablullu",
     "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/3/37/Enemy_Girtablullu.png/revision/latest?cb=20260618093736&format=original",
+    "shortName": "Girtablullu",
     "weaknesses": [
      "Wind"
     ]
@@ -1606,6 +1619,7 @@
    {
     "name": "Infernal Revenant",
     "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/1/12/Enemy_Infernal_Revenant.png/revision/latest?cb=20260803005415&format=original",
+    "shortName": "Revenant",
     "weaknesses": [
      "Wind",
      "Ice"
@@ -1614,26 +1628,99 @@
    {
     "name": "Integrated - Girtablullu",
     "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/5/50/Enemy_Integrated_-_Girtablullu.png/revision/latest?cb=20260803005102&format=original",
+    "shortName": "Integrated Girtablullu",
     "weaknesses": [
      "Wind",
      "Fire"
     ]
    },
    {
+    "aliases": [
+     "Integrated - Stagnant Aberrant"
+    ],
+    "name": "Integrated - Girtablullu - Stagnant Aberrant",
+    "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/3/3f/Enemy_Integrated_-_Girtablullu_-_Stagnant_Aberrant.png/revision/latest?cb=20261021224355&format=original",
+    "shortName": "Stagnant Aberrant",
+    "weaknesses": [
+     "Fire"
+    ]
+   },
+   {
+    "name": "Integrated - Phaethon of the Scorched Horizon",
+    "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/7/72/Enemy_Integrated_-_Phaethon_of_the_Scorched_Horizon.png/revision/latest?cb=20260909034233&format=original",
+    "shortName": "Integrated Horizon",
+    "weaknesses": [
+     "Electric"
+    ]
+   },
+   {
     "name": "Kusarikku",
     "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/d/d2/Enemy_Kusarikku.png/revision/latest?cb=20260909034235&format=original",
+    "shortName": "Kusarikku",
     "weaknesses": [
      "Fire",
      "Electric"
     ]
    },
    {
+    "name": "Miasma Priest",
+    "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/3/31/Enemy_Miasma_Priest.png/revision/latest?cb=20250607225806&format=original",
+    "shortName": "Miasma Priest",
+    "weaknesses": [
+     "Ether"
+    ]
+   },
+   {
+    "name": "Miasmic Fiend - Unfathomable",
+    "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/5/5d/Enemy_Miasmic_Fiend_-_Unfathomable.png/revision/latest?cb=20250716183016&format=original",
+    "shortName": "Unfathomable",
+    "weaknesses": [
+     "Physical",
+     "Ether"
+    ]
+   },
+   {
     "aliases": [
      "Nameless Kelim",
-     "Newborn Chain - ???"
+     "Newborn Chain - ???",
+     "Newborn Chain"
     ],
     "name": "Newborn Chain - Nameless Kelim",
     "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/c/c7/Enemy_Newborn_Chain_-_Nameless_Kelim.png/revision/latest?cb=20261203100915&format=original",
+    "shortName": "Newborn Chain",
+    "weaknesses": [
+     "Fire"
+    ]
+   },
+   {
+    "name": "Notorious - Dead End Butcher",
+    "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/3/35/Enemy_Notorious_-_Dead_End_Butcher.png/revision/latest?cb=20250126004610&format=original",
+    "shortName": "Notorious Butcher",
+    "weaknesses": [
+     "Ice",
+     "Ether"
+    ]
+   },
+   {
+    "aliases": [
+     "Twin Marionettes",
+     "Notorious Marionettes"
+    ],
+    "name": "Notorious - Marionette",
+    "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/4/44/Enemy_Notorious_-_Marionette.png/revision/latest?cb=20241218022004&format=original",
+    "shortName": "Marionette",
+    "weaknesses": [
+     "Ice",
+     "Ether"
+    ]
+   },
+   {
+    "aliases": [
+     "Corrupted Overlord Pompey"
+    ],
+    "name": "Notorious - Pompey",
+    "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/b/b2/Enemy_Notorious_-_Pompey.png/revision/latest?cb=20241218022006&format=original",
+    "shortName": "Pompey",
     "weaknesses": [
      "Fire"
     ]
@@ -1645,25 +1732,90 @@
     ],
     "name": "Phaethon of the Scorched Horizon",
     "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/7/77/Enemy_Phaethon_of_the_Scorched_Horizon.png/revision/latest?cb=20260506204905&format=original",
+    "shortName": "Scorched Horizon",
     "weaknesses": [
      "Wind",
      "Ice"
     ]
    },
    {
+    "name": "Primordial Nightmare - \"The Creator\"",
+    "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/5/5b/Enemy_Primordial_Nightmare_-_%22The_Creator%22.png/revision/latest?cb=20260101153418&format=original",
+    "shortName": "The Creator",
+    "weaknesses": [
+     "Physical"
+    ]
+   },
+   {
     "name": "Rewritten - Sanguine Sweeper",
     "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/2/2c/Enemy_Rewritten_-_Sanguine_Sweeper.png/revision/latest?cb=20260506205432&format=original",
+    "shortName": "Sweeper",
     "weaknesses": [
      "Wind",
      "Fire"
     ]
    },
    {
+    "aliases": [
+     "Sacrifice Bringer"
+    ],
+    "name": "Sacrifice - Bringer",
+    "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/6/66/Enemy_Sacrifice_-_Bringer.png/revision/latest?cb=20241218022008&format=original",
+    "shortName": "Bringer",
+    "weaknesses": [
+     "Ice"
+    ]
+   },
+   {
+    "name": "The Defiler",
+    "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/2/2d/Enemy_The_Defiler.png/revision/latest?cb=20250906190411&format=original",
+    "shortName": "Defiler",
+    "weaknesses": [
+     "Physical",
+     "Electric"
+    ]
+   },
+   {
+    "aliases": [
+     "Autonomous Tactical Unit - Typhon Slugger"
+    ],
+    "name": "Typhon Slugger",
+    "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/7/7a/Enemy_Autonomous_Tactical_Unit_-_Typhon_Slugger.png/revision/latest?cb=20240726161003&format=original",
+    "shortName": "Typhon Slugger",
+    "weaknesses": [
+     "Electric"
+    ]
+   },
+   {
     "name": "Unknown Corruption Complex",
     "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/1/15/Enemy_Unknown_Corruption_Complex.png/revision/latest?cb=20240725120604&format=original",
+    "shortName": "Corruption Complex",
     "weaknesses": [
      "Electric",
      "Ether"
+    ]
+   },
+   {
+    "name": "Wandering Hunter",
+    "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/5/57/Enemy_Wandering_Hunter.png/revision/latest?cb=20260810144604&format=original",
+    "shortName": "Hunter",
+    "weaknesses": [
+     "Ice",
+     "Fire"
+    ]
+   },
+   {
+    "aliases": [
+     "The Thrall and Sobek",
+     "Sobek and the Thrall"
+    ],
+    "name": "Ye Shiyuan the Thrall",
+    "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/5/57/Enemy_Ye_Shiyuan_the_Thrall.png/revision/latest?cb=20251126232024&format=original",
+    "shortName": "Thrall & Sobek",
+    "weaknesses": [
+     "Ice",
+     "Physical",
+     "Wind"
     ]
    }
   ],

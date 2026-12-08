@@ -75,7 +75,7 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
     public func boss(named name: String) -> Boss? {
         let key = Boss.key(name)
         return bosses.first { Boss.key($0.name) == key } ?? bosses.first { boss in
-            boss.aliases?.contains { Boss.key($0) == key } == true
+            boss.shortName.map(Boss.key) == key || boss.aliases?.contains { Boss.key($0) == key } == true
         }
     }
 

@@ -21,6 +21,18 @@ public struct EndgameScanRecord: Hashable, Codable, Sendable {
         public let bossID: String
         public let bossName: String
         public let pins: Set<AgentID>
+        public let shortName: String?
+        public let profile: BossMatchupProfile?
+
+        public init(id: String, bossID: String? = nil, bossName: String, pins: Set<AgentID>,
+                    shortName: String? = nil, profile: BossMatchupProfile? = nil) {
+            self.id = id
+            self.bossID = bossID ?? TeamCombatCatalog.bossKey(bossName)
+            self.bossName = bossName
+            self.pins = pins
+            self.shortName = shortName
+            self.profile = profile
+        }
     }
 
     public struct Team: Hashable, Codable, Sendable {

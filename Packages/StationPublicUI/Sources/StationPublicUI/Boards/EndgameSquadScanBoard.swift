@@ -258,7 +258,7 @@ public enum EndgameSquadScanPlanner {
         let engine = TeamScoringEngine(catalog: inputs.catalog)
         let cards = primaryBossCards(from: board)
         return cards.enumerated().map { index, card in
-            makeBoss(id: String(index + 1), card: card, inputs: inputs, engine: engine)
+            makeBoss(id: String(index + 1), card: card, engine: engine)
         }
     }
 
@@ -268,9 +268,10 @@ public enum EndgameSquadScanPlanner {
         var list: [EndgameSquadScanBoss] = []
 
         for card in primaryBossCards(from: board) {
-            let key = CodexKey.normalize(card.name)
+            let name = card.stage?.bossName ?? card.name
+            let key = CodexKey.normalize(inputs.catalog.endgame.boss(named: name)?.name ?? name)
             guard seen.insert(key).inserted else { continue }
-            list.append(makeBoss(id: key, card: card, inputs: inputs, engine: engine))
+            list.append(makeBoss(id: key, card: card, engine: engine))
         }
         for entry in inputs.catalog.endgame.bosses {
             let key = CodexKey.normalize(entry.name)
@@ -349,7 +350,7 @@ public enum EndgameSquadScanPlanner {
     }
 
     static func recordTitle(_ record: EndgameScanRecord, format: EndgameFormat) -> String {
-        let bosses = record.rooms.map { EndgameBossCard.compactBossLabel(name: $0.bossName, shortName: $0.bossName) }
+        let bosses = record.rooms.map { EndgameBossCard.compactBossLabel(name: $0.bossName, shortName: $0.shortName ?? $0.bossName) }
             .joined(separator: " · ")
         let modeTitle = EndgameSquadScanMode(record.mode).title
         let gradeWord = record.grade.map { EndgameSquadScanGrade($0).word }
@@ -425,8 +426,9 @@ public enum EndgameSquadScanPlanner {
             summaryByID[id]?.name ?? "Agent \(id.rawValue)"
         }
 
-        let record = solved?.assaultRecord(cycleID: context.cycleID, lineup: clampedBosses.map {
-            (id: $0.id, bossName: $0.name, pins: sanitizedPins[$0.id] ?? [])
+        let record = solved?.assaultRecord(cycleID: context.cycleID, rooms: clampedBosses.map { boss in
+            EndgameScanRecord.Room(id: boss.id, bossName: boss.name,
+                                   pins: sanitizedPins[boss.id] ?? [], shortName: boss.shortName, profile: boss.profile)
         }, mode: mode.allocatorMode, scannedAt: context.now)
 
         let deck = EndgameSquadScanDeck(
@@ -454,14 +456,14 @@ public enum EndgameSquadScanPlanner {
         let bosses: [EndgameSquadScanBoss] = record.rooms.map { room in
             let known = context.catalog.endgame.boss(named: room.bossName)
             let intel = context.bossesByKey[CodexKey.normalize(room.bossName)]
-            let profile = engine.boss(named: room.bossName)
+            let profile = room.profile ?? engine.boss(named: room.bossName)
                 ?? BossMatchupProfile(weaknesses: Set(known?.weaknesses ?? []))
-            let weaknesses = known?.weaknesses ?? Array(profile.weaknesses)
+            let weaknesses = profile.weaknesses.sorted { $0.rawValue < $1.rawValue }
             let art = context.remoteArt ? context.catalog.bossPortrait(named: room.bossName, intel: intel) : nil
             return EndgameSquadScanBoss(
                 id: room.id,
                 name: room.bossName,
-                shortName: known?.shortName ?? room.bossName,
+                shortName: room.shortName ?? known?.shortName ?? room.bossName,
                 weaknesses: weaknesses,
                 resistances: Array(profile.resistances),
                 art: art,
@@ -510,53 +512,20 @@ public enum EndgameSquadScanPlanner {
         )
     }
 
-    private static func makeBoss(id: String, card: EndgameBossCard, inputs: PublicInputs,
-                                 engine: TeamScoringEngine) -> EndgameSquadScanBoss {
-        let profile: BossMatchupProfile
-        if let stage = inputs.companion.stageBrief(for: card.name)?.stage {
-            profile = engine.boss(for: stage)
-        } else if let known = engine.boss(named: card.name) {
-            var shill = known.shill
-            if let specialty = card.suggestedSpecialty,
-               let archetype = archetype(for: specialty),
-               shill[archetype] == nil {
-                shill[archetype] = .favors
-            }
-            profile = BossMatchupProfile(
-                weaknesses: card.weaknesses.isEmpty ? known.weaknesses : Set(card.weaknesses),
-                resistances: card.resistances.isEmpty ? known.resistances : Set(card.resistances),
-                shill: shill,
-                minimumDefensiveAssists: known.minimumDefensiveAssists,
-                openings: known.openings,
-                debuffs: known.debuffs,
-                freezable: known.freezable,
-                elementalStates: known.elementalStates
-            )
-        } else {
-            profile = BossMatchupProfile(
-                weaknesses: Set(card.weaknesses),
-                resistances: Set(card.resistances)
-            )
-        }
+    private static func makeBoss(id: String, card: EndgameBossCard, engine: TeamScoringEngine) -> EndgameSquadScanBoss {
+        let stage = card.stage
+        let name = stage?.bossName ?? card.name
+        let known = engine.boss(named: name) ?? .init()
+        let profile = stage.map { engine.boss(for: $0) } ?? known.forRotation(
+            weaknesses: card.weaknesses.isEmpty ? known.weaknesses : Set(card.weaknesses),
+            resistances: card.resistances.isEmpty ? known.resistances : Set(card.resistances),
+            suggestedSpecialty: card.suggestedSpecialty)
         return EndgameSquadScanBoss(
-            id: id,
-            name: card.name,
-            shortName: card.shortName,
-            weaknesses: card.weaknesses,
-            resistances: card.resistances,
-            art: card.art,
-            suggestedSpecialty: card.suggestedSpecialty,
-            profile: profile
+            id: id, name: name, shortName: card.shortName,
+            weaknesses: stage?.weaknesses ?? (card.weaknesses.isEmpty ? profile.weaknesses.sorted { $0.rawValue < $1.rawValue } : card.weaknesses),
+            resistances: profile.resistances.sorted { $0.rawValue < $1.rawValue },
+            art: card.art, suggestedSpecialty: stage?.suggestedSpecialty ?? card.suggestedSpecialty, profile: profile
         )
-    }
-
-    nonisolated private static func archetype(for specialty: Specialty) -> AgentCombatProfile.Archetype? {
-        switch specialty {
-        case .attack: .attack
-        case .anomaly: .anomaly
-        case .rupture: .rupture
-        default: nil
-        }
     }
 
     nonisolated private static func face(for id: AgentID, catalog: PublicCatalog,
@@ -594,23 +563,15 @@ public enum EndgameSquadScanPlanner {
 
         // 1. Element / Matchup sentence
         let weakness = boss.primaryWeakness
-        let matchingWeakness = resolved.filter { item in
-            guard let attr = item.attribute else { return false }
-            return boss.weaknesses.contains(attr)
-        }
+        let primaryReasons = reasons.filter { $0.consumer == breakdown.primaryCarry }
         let elementSentence: EndgameSquadScanWhySentence
-        if let primaryAttr = weakness, !matchingWeakness.isEmpty {
-            let attrName = attributeName(primaryAttr)
-            let bringers = joinNames(matchingWeakness.map(\.name))
-            let verb = matchingWeakness.count > 1 ? "both bring it." : "brings it."
-            let detail = matchingWeakness.count > 2 ? "and \(bringers) all bring it." : "and \(bringers) \(verb)"
+        if let attribute = carry?.attribute, primaryReasons.contains(where: { $0.kind == .elementWeakness }) {
             elementSentence = EndgameSquadScanWhySentence(
-                id: "element",
-                icon: .element(primaryAttr),
-                lead: "\(attrName) hits \(bossLabel) hardest,",
-                detail: detail
+                id: "element", icon: .element(attribute),
+                lead: "\(bossLabel) is weak to \(attributeName(attribute)),",
+                detail: "so \(carryName)'s attacks deal extra damage."
             )
-        } else if reasons.contains(where: { $0.kind == .resistedCarry }) {
+        } else if primaryReasons.contains(where: { $0.kind == .resistedCarry }) {
             let attr = carry?.attribute ?? .physical
             elementSentence = EndgameSquadScanWhySentence(
                 id: "element",
@@ -618,7 +579,7 @@ public enum EndgameSquadScanPlanner {
                 lead: "\(bossLabel) resists \(carryName)'s attribute,",
                 detail: "so buffs and timing do the heavy lifting."
             )
-        } else if reasons.contains(where: { $0.kind == .offElement }) {
+        } else if primaryReasons.contains(where: { $0.kind == .offElement }) {
             let attr = weakness ?? carry?.attribute ?? .physical
             elementSentence = EndgameSquadScanWhySentence(
                 id: "element",
@@ -647,7 +608,13 @@ public enum EndgameSquadScanPlanner {
                 lead: "\(stunner.name) stuns, \(carry.name) finishes.",
                 detail: "Their timing lines up cleanly."
             )
-        } else if anomalyPair.count >= 2 {
+        } else if reasons.contains(where: { $0.effects.contains(.vortex) }) {
+            rhythmSentence = EndgameSquadScanWhySentence(
+                id: "rhythm", icon: .rhythm,
+                lead: "Apply a second Anomaly while Windswept is active",
+                detail: "to trigger Vortex and deal area damage."
+            )
+        } else if anomalyPair.count >= 2, reasons.contains(where: { $0.effects.contains(.disorder) }) {
             rhythmSentence = EndgameSquadScanWhySentence(
                 id: "rhythm",
                 icon: .rhythm,
@@ -745,15 +712,6 @@ public enum EndgameSquadScanPlanner {
         case .physical: "Physical"
         case .wind: "Wind"
         default: attribute.rawValue.capitalized
-        }
-    }
-
-    nonisolated private static func joinNames(_ names: [String]) -> String {
-        switch names.count {
-        case 0: ""
-        case 1: names[0]
-        case 2: "\(names[0]) and \(names[1])"
-        default: "\(names[0]), \(names[1]), and \(names[2])"
         }
     }
 }

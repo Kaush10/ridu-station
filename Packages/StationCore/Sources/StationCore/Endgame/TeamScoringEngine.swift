@@ -15,8 +15,10 @@ public struct TeamScoringEngine: Sendable {
 
         let entries = catalog.endgame.bosses.sorted { $0.name < $1.name }
         var names: [String: String] = [:]
-        for boss in entries {
-            for alias in boss.aliases ?? [] { names[TeamCombatCatalog.bossKey(alias)] = boss.name }
+        for boss in PublicCatalog.bundled.endgame.bosses + entries {
+            for alias in (boss.aliases ?? []) + [boss.shortName].compactMap({ $0 }) {
+                names[TeamCombatCatalog.bossKey(alias)] = boss.name
+            }
         }
         for boss in entries { names[TeamCombatCatalog.bossKey(boss.name)] = boss.name }
         bossAliases = names
@@ -38,10 +40,13 @@ public struct TeamScoringEngine: Sendable {
         bosses = pool
     }
 
-    public func boss(named name: String) -> BossMatchupProfile? {
+    func namedBoss(_ name: String) -> NamedBoss? {
         let key = TeamCombatCatalog.bossKey(name)
-        if let boss = bosses[key] { return boss.profile }
-        return bossAliases[key].flatMap { bosses[TeamCombatCatalog.bossKey($0)]?.profile }
+        return bosses[key] ?? bossAliases[key].flatMap { bosses[TeamCombatCatalog.bossKey($0)] }
+    }
+
+    public func boss(named name: String) -> BossMatchupProfile? {
+        namedBoss(name)?.profile
     }
 
     public func boss(for stage: DeadlyAssaultStageBrief) -> BossMatchupProfile {
@@ -65,10 +70,13 @@ public struct TeamScoringEngine: Sendable {
         }
         let roster = prepare(Set(team))
         let slots = TeamSlots(team.isEmpty ? 0 : 1, team.count < 2 ? 0 : 2, team.count < 3 ? 0 : 3)
-        return roster.breakdown(slots, against: roster.prepare(boss), mode: mode)
+        let deployment = team.compactMap { id in roster.units.firstIndex { $0.id == id } }
+        return roster.breakdown(slots, against: roster.prepare(boss), mode: mode, deployment: deployment)
     }
 
     func contains(_ id: AgentID) -> Bool { agents[id] != nil }
+
+    func attribute(of id: AgentID) -> Attribute? { agents[id]?.attribute }
 
     func prepare(_ ids: Set<AgentID>) -> ScoringRoster {
         let units = ids.sorted().compactMap { id in
@@ -146,7 +154,7 @@ struct ScoringAgent {
         let role: AgentCombatProfile.Role = switch agent?.specialty {
         case .stun: .stunner
         case .support: .support
-        case .defense, .armorer, nil: .defense
+        case .defense, nil: .defense
         default: inferred == nil ? .support : .carry
         }
         let resolved = profile ?? AgentCombatProfile(role: role, archetype: inferred,
@@ -161,7 +169,7 @@ struct ScoringAgent {
         case .standard, nil: 1
         }
         self.tier = tier
-        carryQuality = 47 + (tier - 1) * 5 + (resolved.titledCarry == true ? 2 : 0)
+        carryQuality = 39 + (tier - 1) * 9 + (resolved.titledCarry == true ? 2 : 0)
     }
 
     func joins(with ally: ScoringAgent) -> Bool {
@@ -188,9 +196,9 @@ private struct EffectMask: OptionSet {
     }, uniquingKeysWith: { _, last in last })
     private static let weights = effects.map { effect in
         switch effect {
-        case .stunWindow, .disorder, .aftershock, .sheerForce: 5
+        case .stunWindow, .disorder, .aftershock, .sheerForce, .defense, .refringe, .laceration, .vortex: 5
         case .attack, .crit, .anomalyProficiency, .anomalyBuildup, .damage, .decibels: 4
-        case .daze, .health, .fireDamage, .iceDamage, .etherDamage, .defenseReduction, .penetration, .aftershockPenetration:
+        case .daze, .health, .fireDamage, .iceDamage, .etherDamage, .windDamage, .defenseReduction, .penetration, .aftershockPenetration:
             3
         default: 2
         }
@@ -240,7 +248,24 @@ struct ScoringRoster {
                 && !supplier.profile.canDisorderSameAttribute && !consumer.profile.canDisorderSameAttribute {
                 needs.remove(.disorder)
             }
-            supplies = EffectMask(supplier.profile.supplies.intersection(needs))
+            if consumer.agent?.attribute == .electric, consumer.profile.role.dealsDamage {
+                needs.insert(.electricDefenseIgnore)
+            }
+            if consumer.agent?.attribute == .wind, consumer.profile.role.dealsDamage {
+                needs.insert(.windDamage)
+            }
+            if consumer.agent?.attribute == .lumiflux || supplier.agent?.attribute == .lumiflux {
+                needs.remove(.disorder)
+            }
+            var available = supplier.profile.supplies
+            if consumer.agent?.attribute == .wind || supplier.agent?.attribute == .wind {
+                needs.remove(.disorder)
+                if consumer.agent?.attribute == .wind, supplier.agent?.attribute != .wind,
+                   supplier.agent?.attribute != .lumiflux, supplier.profile.supplies.contains(.disorder) {
+                    available.insert(.vortex)
+                }
+            }
+            supplies = EffectMask(available.intersection(needs))
             joinedSupplies = EffectMask(supplier.profile.joinedSupplies.intersection(needs)).subtracting(supplies)
         }
     }
@@ -255,6 +280,8 @@ struct ScoringRoster {
         fileprivate let matchups: [Matchup]
         fileprivate let suppressedEffects: EffectMask
         fileprivate let parries: Bool
+        fileprivate let vortex: Bool
+        fileprivate let windswept: Bool
         fileprivate let disorders: Bool
         fileprivate let stunWindows: Bool
         fileprivate let dazeSlowdown: Bool
@@ -272,7 +299,7 @@ struct ScoringRoster {
                 let element = switch affinity {
                 case .resistance: -36
                 case .weakness: 12
-                case .neutral: boss.weaknesses.isEmpty || shill == .stronglyFavors ? 0 : -6
+                case .neutral: boss.weaknesses.isEmpty ? 0 : -16
                 }
                 return Matchup(shill: shill, affinity: affinity, points: element)
             }
@@ -281,6 +308,8 @@ struct ScoringRoster {
             if !boss.freezable && !boss.elementalStates.contains(.frostbite) { suppressed.insert(.frostbite) }
             suppressedEffects = suppressed
             parries = boss.openings.contains(.parries)
+            vortex = boss.openings.contains(.vortex)
+            windswept = boss.elementalStates.contains(.windswept)
             disorders = boss.openings.contains(.disorders)
             stunWindows = boss.openings.contains(.stunWindows)
             dazeSlowdown = boss.debuffs.contains(.dazeSlowdown)
@@ -319,8 +348,21 @@ struct ScoringRoster {
 
     func archetype(at index: Int) -> AgentCombatProfile.Archetype? { units[index].archetype }
 
-    func breakdown(_ team: TeamSlots, against stage: Stage, mode: TeamScoringMode) -> TeamScoreBreakdown {
-        let result = evaluate(team, against: stage, explain: true)
+    func deploymentOrder(_ team: TeamSlots, against stage: Stage) -> [Int] {
+        var order = team.members
+        guard order.count == 3, let position = order.firstIndex(where: { units[$0].agent?.attribute == .lumiflux }) else {
+            return order
+        }
+        let next = (position + 1) % order.count
+        let other = (position + 2) % order.count
+        if stage.matchups[order[other]].points > stage.matchups[order[next]].points {
+            order.swapAt(next, other)
+        }
+        return order
+    }
+
+    func breakdown(_ team: TeamSlots, against stage: Stage, mode: TeamScoringMode, deployment: [Int]? = nil) -> TeamScoreBreakdown {
+        let result = evaluate(team, against: stage, explain: true, deployment: deployment)
         let legality: TeamScoreBreakdown.Legality = result.violations == 0 ? .legal : mode == .strict ? .disqualified : .lenient
         return TeamScoreBreakdown(score: result.score, grade: legality == .disqualified ? .weak : .init(score: result.score),
                                   legality: legality, primaryCarry: units[result.primary].id,
@@ -328,7 +370,7 @@ struct ScoringRoster {
     }
 
     func evaluate(_ team: TeamSlots, against stage: Stage, explain: Bool = false,
-                  strictOnly: Bool = false) -> Evaluation {
+                  strictOnly: Bool = false, deployment: [Int]? = nil) -> Evaluation {
         let a = team.first
         let b = team.second
         let c = team.third
@@ -342,6 +384,14 @@ struct ScoringRoster {
         let first = units[a]
         let second = units[b]
         let third = units[c]
+        func matchup(for index: Int) -> Stage.Matchup {
+            let base = stage.matchups[index]
+            guard units[index].agent?.attribute == .lumiflux else { return base }
+            let order = deployment ?? deploymentOrder(team, against: stage)
+            guard order.count > 1, let position = order.firstIndex(of: index) else { return base }
+            let next = stage.matchups[order[(position + 1) % order.count]]
+            return .init(shill: base.shill, affinity: next.affinity, points: next.points)
+        }
         let firstJoined = first.profile.join.isEmpty || ab.joins || ac.joins
         let secondJoined = second.profile.join.isEmpty || ba.joins || bc.joins
         let thirdJoined = third.profile.join.isEmpty || ca.joins || cb.joins
@@ -369,11 +419,7 @@ struct ScoringRoster {
             if unit.profile.fieldTime == .onField { onField += 1 }
             guard unit.profile.role == .carry else { continue }
             carries += 1
-            let matchup = stage.matchups[index]
-            if matchup.affinity == .resistance {
-                result.add(matchup.points, .resistedCarry, "The boss resists \(unit.name)'s attribute.",
-                           consumer: unit.id, violation: true)
-            }
+            let matchup = matchup(for: index)
             if matchup.shill == .stronglyOpposes {
                 result.add(-36, .antiArchetype, "The boss strongly counters \(unit.name)'s archetype.",
                            consumer: unit.id, violation: true)
@@ -383,6 +429,11 @@ struct ScoringRoster {
                 primaryQuality = quality
                 result.primary = index
             }
+        }
+        if result.primary != 0, matchup(for: result.primary).affinity == .resistance {
+            let unit = units[result.primary]
+            result.add(matchup(for: result.primary).points, .resistedCarry, "The boss resists \(unit.name)'s attribute.",
+                       consumer: unit.id, violation: true)
         }
         if carries == 0 {
             result.add(-42, .missingCarry, "The team needs a primary damage dealer.", violation: true)
@@ -400,7 +451,7 @@ struct ScoringRoster {
         let primary = units[result.primary]
         if result.primary != 0 {
             result.add(primary.carryQuality, .primaryCarry, "\(primary.name) leads the damage.", consumer: primary.id)
-            let matchup = stage.matchups[result.primary]
+            let matchup = matchup(for: result.primary)
             if matchup.affinity != .resistance && matchup.points != 0 {
                 let kind: TeamScoreBreakdown.Reason.Kind = matchup.points > 0 ? .elementWeakness : .offElement
                 result.add(matchup.points, kind, matchup.points > 0
@@ -421,9 +472,9 @@ struct ScoringRoster {
         let thirdToFirst = effects(ca, joined: thirdJoined, stage: stage)
         let thirdToSecond = effects(cb, joined: thirdJoined, stage: stage)
 
-        credit(first, against: second, effects: firstToSecond, and: third, effects: firstToThird, result: &result)
-        credit(second, against: first, effects: secondToFirst, and: third, effects: secondToThird, result: &result)
-        credit(third, against: first, effects: thirdToFirst, and: second, effects: thirdToSecond, result: &result)
+        credit(first, against: second, effects: firstToSecond, and: third, effects: firstToThird, primary: primary.id, result: &result)
+        credit(second, against: first, effects: secondToFirst, and: third, effects: secondToThird, primary: primary.id, result: &result)
+        credit(third, against: first, effects: thirdToFirst, and: second, effects: thirdToSecond, primary: primary.id, result: &result)
 
         var primaryEffects: EffectMask = []
         var usefulStunners = 0
@@ -441,16 +492,20 @@ struct ScoringRoster {
             }
             if index == result.primary {
                 primaryEffects = incoming
-            } else if unit.profile.role.dealsDamage && stage.matchups[index].affinity != .resistance {
+            } else if unit.profile.role.dealsDamage {
                 let toPrimary = switch index {
                 case a: result.primary == b ? firstToSecond : firstToThird
                 case b: result.primary == a ? secondToFirst : secondToThird
                 default: result.primary == a ? thirdToFirst : thirdToSecond
                 }
-                let usefulPair = toPrimary.contains(.disorder) || (unit.profile.fieldTime != .onField && !toPrimary.isEmpty)
+                let usefulPair = toPrimary.contains(.disorder) || toPrimary.contains(.of(.vortex))
+                    || (unit.profile.fieldTime != .onField && !toPrimary.isEmpty)
                 pairedDamage = pairedDamage || usefulPair
-                let points = (unit.profile.fieldTime == .onField ? 2 : 6) + unit.tier
+                let points = (unit.profile.fieldTime == .onField && onField > 1 ? 2 : 6) + unit.tier
                 result.add(points, .secondaryCarry, "\(unit.name) adds secondary damage.", consumer: unit.id)
+                if matchup(for: index).affinity == .resistance {
+                    result.add(-points, .resistedCarry, "The boss resists \(unit.name)'s secondary damage.", consumer: unit.id)
+                }
             }
         }
         if primary.profile.fieldTime == .onField && onField == 1 {
@@ -471,6 +526,22 @@ struct ScoringRoster {
         }
         if stage.parries && defensive > 0 {
             result.add(defensive * 4, .bossOpening, "\(defensive) defensive assists can exploit the boss's parry openings.")
+        }
+        let party = [first, second, third]
+        if let refringer = party.first(where: { $0.profile.supplies.contains(.refringe) }),
+           party.allSatisfy({ $0.agent?.specialty == .anomaly }) {
+            result.add(12, .synergy, "Three Anomaly agents maximize \(refringer.name)'s Refringe and squad ATK bonuses.",
+                       supplier: refringer.id, effects: .of(.refringe))
+        }
+        if stage.vortex {
+            let partners = party.filter { $0.agent?.specialty == .anomaly && $0.agent?.attribute != .wind
+                && $0.agent?.attribute != .lumiflux }
+            if !partners.isEmpty && party.contains(where: { $0.profile.supplies.contains(.vortex) }) {
+                let hasDriver = partners.contains { $0.profile.fieldTime != .offField }
+                result.add(hasDriver ? 12 : 6, .bossOpening, "Wind and a second Anomaly can repeatedly trigger Vortex.")
+            } else if !partners.isEmpty && stage.windswept {
+                result.add(4, .bossOpening, "Anomaly can trigger Vortex during the boss's Windswept state.")
+            }
         }
         if stage.disorders && primaryEffects.contains(.disorder) {
             result.add(7, .bossOpening, "The damage pair can exploit the boss's Disorder opening.")
@@ -505,9 +576,9 @@ struct ScoringRoster {
     }
 
     private func credit(_ supplier: ScoringAgent, against first: ScoringAgent, effects firstEffects: EffectMask,
-                        and second: ScoringAgent, effects secondEffects: EffectMask, result: inout Evaluation) {
-        if !firstEffects.isEmpty { credit(supplier, consumer: first, effects: firstEffects, result: &result) }
-        if !secondEffects.isEmpty { credit(supplier, consumer: second, effects: secondEffects, result: &result) }
+                        and second: ScoringAgent, effects secondEffects: EffectMask, primary: AgentID?, result: inout Evaluation) {
+        if !firstEffects.isEmpty { credit(supplier, consumer: first, primary: primary, effects: firstEffects, result: &result) }
+        if !secondEffects.isEmpty { credit(supplier, consumer: second, primary: primary, effects: secondEffects, result: &result) }
         let used = firstEffects.union(secondEffects)
         if !supplier.profile.role.dealsDamage && !used.isEmpty {
             let quality = min(2 * supplier.tier, used.points)
@@ -516,8 +587,9 @@ struct ScoringRoster {
         }
     }
 
-    private func credit(_ supplier: ScoringAgent, consumer: ScoringAgent, effects: EffectMask, result: inout Evaluation) {
-        result.add(min(12, effects.points), .synergy,
+    private func credit(_ supplier: ScoringAgent, consumer: ScoringAgent, primary: AgentID?, effects: EffectMask, result: inout Evaluation) {
+        let points = min(14, effects.points)
+        result.add(consumer.id == primary ? points : (points + 1) / 2, .synergy,
                    "\(supplier.name) supplies \(effects.effects.map(\.rawValue).joined(separator: ", ")) that \(consumer.name) uses.",
                    supplier: supplier.id, consumer: consumer.id, effects: effects)
     }

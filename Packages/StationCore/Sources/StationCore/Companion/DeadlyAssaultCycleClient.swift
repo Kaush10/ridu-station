@@ -6,7 +6,7 @@ public struct CycleBuff: Equatable, Codable, Sendable {
     public let iconURL: URL?
 }
 
-public struct DeadlyAssaultStageBrief: Equatable, Codable, Sendable {
+public struct DeadlyAssaultStageBrief: Hashable, Codable, Sendable {
     public enum Mode: String, Codable, Sendable {
         case trial
         case adversity
@@ -31,6 +31,36 @@ public struct DeadlyAssaultCycleBrief: Equatable, Codable, Sendable {
     public let selectableBuffs: [CycleBuff]
     public let stages: [DeadlyAssaultStageBrief]
     public let savedAt: Date?
+}
+
+extension DeadlyAssaultCycleBrief {
+    /// HoYoLAB can mask a story boss or return only some of the trial runs.
+    public func matchingStages(_ cards: [(name: String, weaknesses: [Attribute])], mode: DeadlyAssaultStageBrief.Mode,
+                               catalog: CatalogEndgame) -> [DeadlyAssaultStageBrief?] {
+        let stages = stages.filter { $0.mode == mode }
+        func identity(_ name: String) -> String {
+            TeamCombatCatalog.bossKey(catalog.boss(named: name)?.name ?? PublicCatalog.bundled.endgame.boss(named: name)?.name ?? name)
+        }
+        var matches = Array<DeadlyAssaultStageBrief?>(repeating: nil, count: cards.count)
+        var remaining = Set(stages.indices)
+        for (index, card) in cards.enumerated() {
+            let key = identity(card.name)
+            if !key.isEmpty, let slot = stages.indices.first(where: { remaining.contains($0) && identity(stages[$0].bossName) == key }) {
+                matches[index] = stages[slot]
+                remaining.remove(slot)
+            }
+        }
+        for (index, card) in cards.enumerated() where matches[index] == nil {
+            guard catalog.boss(named: card.name) == nil && PublicCatalog.bundled.endgame.boss(named: card.name) == nil else { continue }
+            let compatible = remaining.filter { card.weaknesses.isEmpty || !Set(stages[$0].weaknesses).isDisjoint(with: card.weaknesses) }
+            let slot = compatible.contains(index) ? index : compatible.count == 1 ? compatible.first : nil
+            if let slot {
+                matches[index] = stages[slot]
+                remaining.remove(slot)
+            }
+        }
+        return matches
+    }
 }
 
 public enum EncounterWikiError: Error, Equatable, Sendable {

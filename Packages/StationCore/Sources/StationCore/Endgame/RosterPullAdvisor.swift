@@ -3,9 +3,15 @@ public struct RosterPullAdvisor: Sendable {
     private let bosses: [TeamScoringEngine.NamedBoss]
 
     /// Includes each catalog boss once. Saved Shiyu cycles add other enemies using their latest known affinities.
-    public init(scorer: TeamScoringEngine = .init(), shiyuHistory: [ShiyuCycle] = []) {
+    public init(scorer: TeamScoringEngine = .init(), shiyuHistory: [ShiyuCycle] = [],
+                currentAssault: DeadlyAssaultCycleBrief? = nil) {
         self.scorer = scorer
         var pool = scorer.bosses
+        for stage in currentAssault?.stages ?? [] where stage.mode == .trial {
+            let name = scorer.namedBoss(stage.bossName)?.name ?? stage.bossName
+            let key = TeamCombatCatalog.bossKey(name)
+            if !key.isEmpty { pool[key] = (name, scorer.boss(for: stage)) }
+        }
         for cycle in shiyuHistory.sorted(by: { ($0.opens, $0.id) > ($1.opens, $1.id) }) {
             for frontier in cycle.frontiers {
                 let monsters = frontier.nodes.flatMap(\.monsters) + frontier.preClearNodes.flatMap(\.monsters)

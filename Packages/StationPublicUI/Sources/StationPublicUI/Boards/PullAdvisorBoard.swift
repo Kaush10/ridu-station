@@ -27,9 +27,11 @@ nonisolated public struct PullAdvisorContext: Equatable, Sendable {
     /// Nil until HoYoLAB is linked: a UID-only roster lists showcased builds, not every agent the player owns.
     public let roster: AgentRoster?
     public let shiyuHistory: [ShiyuCycle]
+    public let currentAssault: DeadlyAssaultCycleBrief?
     public let remoteArt: Bool
 
-    public init(catalog: PublicCatalog, roster: AgentRoster?, shiyuHistory: [ShiyuCycle] = [], remoteArt: Bool = false) {
+    public init(catalog: PublicCatalog, roster: AgentRoster?, shiyuHistory: [ShiyuCycle] = [], remoteArt: Bool = false, currentAssault: DeadlyAssaultCycleBrief? = nil) {
+        self.currentAssault = currentAssault
         self.catalog = catalog
         self.roster = roster
         self.shiyuHistory = shiyuHistory
@@ -41,7 +43,10 @@ nonisolated public struct PullAdvisorContext: Equatable, Sendable {
         self.init(catalog: inputs.catalog,
                   roster: inputs.account.isLinked ? inputs.roster : nil,
                   shiyuHistory: inputs.uid.map { inputs.archive.endgame.shiyuCycles(of: $0).map(\.cycle) } ?? [],
-                  remoteArt: inputs.remoteArt)
+                  remoteArt: inputs.remoteArt,
+                  currentAssault: inputs.companion.currentAssaultBrief.flatMap {
+                      $0.startsAt <= inputs.now && inputs.now < $0.endsAt ? $0 : nil
+                  })
     }
 }
 
@@ -148,7 +153,8 @@ nonisolated public enum PullAdvisorBoard: Hashable, Sendable {
             return
         }
         let scorer = TeamScoringEngine(catalog: catalog)
-        let picks = RosterPullAdvisor(scorer: scorer, shiyuHistory: context.shiyuHistory).recommendations(for: roster)
+        let picks = RosterPullAdvisor(scorer: scorer, shiyuHistory: context.shiyuHistory,
+                                      currentAssault: context.currentAssault).recommendations(for: roster)
 
         let candidates = picks.compactMap { pick -> PullAdvisorCandidate? in
             guard let agent = catalog.agent(pick.agentID) else { return nil }

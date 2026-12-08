@@ -257,7 +257,8 @@ public struct EndgameTeamAllocator: Sendable {
 
     private static func team(_ slots: TeamSlots, room: Int, encounters: [Encounter], scoring: ScoringRoster,
                              stages: [ScoringRoster.Stage], mode: TeamScoringMode) -> Team {
-        Team(encounterID: encounters[room].id, agents: slots.members.compactMap { scoring.units[$0].id },
-             breakdown: scoring.breakdown(slots, against: stages[room], mode: mode))
+        let order = scoring.deploymentOrder(slots, against: stages[room])
+        return Team(encounterID: encounters[room].id, agents: order.compactMap { scoring.units[$0].id },
+                    breakdown: scoring.breakdown(slots, against: stages[room], mode: mode, deployment: order))
     }
 }
