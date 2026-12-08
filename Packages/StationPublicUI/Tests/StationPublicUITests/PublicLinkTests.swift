@@ -178,7 +178,7 @@ struct PublicLinkTests {
             PublicLink(root: .agents, sheet: .build(AgentID(1371), .discs), extras: ["search": "Soldier 11", "sort": "grade"]),
             PublicLink(root: .agents, sheet: .compare([AgentID(1371), AgentID(1091)])),
             PublicLink(root: .pulls, sheet: .pulls(.markPulled(target)), extras: ["paste": "valid"]),
-            PublicLink(root: .pulls, sheet: .accountPage(.backup)),
+            PublicLink(root: .pulls, showsSettings: true),
             PublicLink(root: .codex, codexSheet: .bossDossier(bossName: "Dead End Butcher", cycleId: "1023", tab: .bossIntel)),
             PublicLink(root: .codex, codexSheet: .wEngine(id: 14119, name: "Brimstone")),
             PublicLink(root: .endgame, codexSheet: .stageBuffs(cycleId: "62031")),

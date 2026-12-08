@@ -20,7 +20,8 @@ struct AccountLamp: View {
         case .green: Self.lit(0x1FDC4AFF, glow: 0x39D3538C)
         case .amber: Self.lit(0xFFB020FF, glow: 0xFFB0208C)
         case .red: Self.lit(0xE8322AFF, glow: 0xE8322A8C)
-        case .off: PublicSurface(shape: .capsule, paints: [.solid(PublicColor.unlit)], shadows: [])
+        case .off: PublicSurface(shape: .capsule, paints: [.solid(PublicColor.unlit)],
+                                 shadows: [.inset(0, 1, 1, 0, 0x000000BF)])
         }
     }
 
@@ -32,16 +33,26 @@ struct AccountLamp: View {
 
 struct AccountSection: View {
     let title: String
+    var trailing: String? = nil
 
     var body: some View {
-        Text(title.uppercased())
-            .publicText(PublicType.kicker)
-            .padding(EdgeInsets(top: 22, leading: 4, bottom: 8, trailing: 4))
-            .accessibilityAddTraits(.isHeader)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title.uppercased())
+                .publicText(PublicType.kicker)
+                .accessibilityAddTraits(.isHeader)
+            if let trailing {
+                Spacer(minLength: 8)
+                Text(trailing)
+                    .publicText(PublicTextStyle(12.5, tabular: true, color: PublicColor.muted))
+            }
+        }
+        .padding(EdgeInsets(top: 22, leading: 4, bottom: 8, trailing: 4))
     }
 }
 
 struct AccountList<Content: View>: View {
+    var horizontalPadding: CGFloat = 12
+    var verticalPadding: CGFloat = 0
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -53,7 +64,8 @@ struct AccountList<Content: View>: View {
                 }
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.vertical, verticalPadding)
+        .padding(.horizontal, horizontalPadding)
         .frame(maxWidth: .infinity)
         .publicSurface(.drawerGroup(radius: PublicRadius.instrument))
     }
@@ -191,14 +203,17 @@ struct AccountKeyLabel: View {
 }
 
 struct AccountAvatar: View {
+    var avatarURL: URL? = nil
     let monogram: String
     var size: CGFloat = 64
 
     var body: some View {
-        ZStack {
-            Circle().fill(PublicColor.artGround)
-            Text(monogram).publicText(PublicTextStyle(size * 0.4, .bold, expanded: true, color: PublicColor.figureDim,
-                                                      maxScale: 1))
+        PublicRemoteImage(avatarURL) {
+            ZStack {
+                Circle().fill(PublicColor.artGround)
+                Text(monogram).publicText(PublicTextStyle(size * 0.4, .bold, expanded: true, color: PublicColor.figureDim,
+                                                          maxScale: 1))
+            }
         }
         .frame(width: size, height: size)
         .crtGlass(radius: size / 2)
@@ -207,6 +222,108 @@ struct AccountAvatar: View {
         .padding(1.5)
         .overlay { Circle().strokeBorder(PublicColor.white.opacity(0.22), lineWidth: 1.5) }
         .accessibilityHidden(true)
+    }
+}
+
+struct AccountProxyWell<Trailing: View>: View {
+    let title: String
+    let detail: String
+    let proxies: [AccountBoard.Proxy]
+    let onSelect: (AccountBoard.Proxy) -> Void
+    @ViewBuilder let trailing: Trailing
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).publicText(PublicType.rowTitle)
+                    Text(detail).publicText(AccountRow<EmptyView>.detail)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                trailing
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 7)
+            .frame(minHeight: 58)
+
+            if !proxies.isEmpty {
+                AccountHairline()
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 4)
+
+                ForEach(proxies) { proxy in
+                    AccountProxyRowTile(proxy: proxy) { onSelect(proxy) }
+                }
+            }
+        }
+        .padding(4)
+        .frame(maxWidth: .infinity)
+        .publicSurface(.drawerGroup(radius: PublicRadius.instrument))
+    }
+}
+
+struct AccountProxyRowTile: View {
+    let proxy: AccountBoard.Proxy
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                AccountLamp(lamp: proxy.isSelected ? .green : .off, size: 8)
+                    .frame(width: 14)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(proxy.nickname).publicText(AccountRow<EmptyView>.title)
+                    Text(proxy.subtitle)
+                        .publicText(PublicTextStyle(12.5, tabular: true,
+                                                    color: proxy.isSelected ? PublicColor.detail : PublicColor.muted))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if proxy.isSelected {
+                    Text("Active")
+                        .publicText(PublicTextStyle(13, .semibold, color: PublicColor.activeGreen, maxScale: 1.3))
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(minHeight: 52)
+            .background(proxy.isSelected ? PublicColor.sidebarSelection : .clear,
+                        in: RoundedRectangle(cornerRadius: PublicRadius.lcd, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(proxy.isSelected ? .isSelected : [])
+    }
+}
+
+struct AccountPrivacyRow: View {
+    let symbol: String
+    let title: String
+    let detail: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .fixedPublicFont(.symbol(16, .semibold))
+                .foregroundStyle(PublicColor.privacyIcon)
+                .frame(width: 36, height: 36)
+                .background {
+                    PublicSurface(shape: .continuous(PublicRadius.iconWell),
+                                  paints: [.solid(PublicColor.bezel)],
+                                  shadows: [.inset(0, 1, 0, 0, 0xFFFFFF1F), .outer(0, 0, 0, 1, 0x000000FF)])
+                        .equatable()
+                }
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).publicText(PublicType.rowTitle)
+                Text(detail)
+                    .publicText(PublicType.detail)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
     }
 }
 

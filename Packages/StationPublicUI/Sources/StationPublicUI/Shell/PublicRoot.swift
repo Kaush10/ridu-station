@@ -39,13 +39,73 @@ public struct PublicRootView: View {
 
     public var body: some View {
         content
-            .sheet(item: navigation.sheet(of: root, where: \.isAccount)) { route in
-                if route.accountPage == .backup {
-                    SidebarSettingsSheet(backupOnly: true)
-                } else {
-                    PublicAccountSheet(page: route.accountPage)
+            .sheet(item: shellDrawer) { drawer in
+                switch drawer {
+                case .account(let page):
+                    PublicAccountSheet(page: page)
+                case .settings:
+                    #if DEBUG
+                    SidebarSettingsSheet(openCeremonyLab: { navigation.presentCeremonyLab(on: root) })
+                    #else
+                    SidebarSettingsSheet()
+                    #endif
+                #if DEBUG
+                case .ceremonyLab:
+                    CeremonyLab()
+                #endif
                 }
             }
+    }
+
+    private enum ShellDrawer: Hashable, Identifiable {
+        case account(PublicAccountPage?)
+        case settings
+        #if DEBUG
+        case ceremonyLab
+        #endif
+
+        var id: String {
+            switch self {
+            case .account(let page): "account:\(page?.rawValue ?? "")"
+            case .settings: "settings"
+            #if DEBUG
+            case .ceremonyLab: "ceremonyLab"
+            #endif
+            }
+        }
+    }
+
+    private var shellDrawer: Binding<ShellDrawer?> {
+        Binding(
+            get: {
+                if navigation.isShowingSettings(of: root) {
+                    return .settings
+                }
+                #if DEBUG
+                if navigation.isShowingCeremonyLab(of: root) {
+                    return .ceremonyLab
+                }
+                #endif
+                if let route = navigation.sheet(of: root), route.isAccount {
+                    return .account(route.accountPage)
+                }
+                return nil
+            },
+            set: { next in
+                switch next {
+                case .account(let page):
+                    navigation.present(page.map(PublicSheetRoute.accountPage) ?? .account, on: root)
+                case .settings:
+                    navigation.presentSettings(on: root)
+                #if DEBUG
+                case .ceremonyLab:
+                    navigation.presentCeremonyLab(on: root)
+                #endif
+                case nil:
+                    navigation.dismissShellDrawer(on: root)
+                }
+            }
+        )
     }
 
     @ViewBuilder private var content: some View {

@@ -7,6 +7,10 @@ public final class PublicNavigation {
     private enum SheetSlot: Hashable {
         case publicRoute(PublicSheetRoute)
         case companion(CodexSheetRoute)
+        case settings
+        #if DEBUG
+        case ceremonyLab
+        #endif
     }
 
     private var detents: [PublicRoot: HeadDetent] = [:]
@@ -17,7 +21,9 @@ public final class PublicNavigation {
 
     public func open(_ link: PublicLink) {
         if let detent = link.detent { detents[link.root] = detent }
-        if let codex = link.codexSheet {
+        if link.showsSettings {
+            slots[link.root] = .settings
+        } else if let codex = link.codexSheet {
             slots[link.root] = .companion(codex)
         } else if let sheet = link.sheet {
             slots[link.root] = .publicRoute(sheet)
@@ -56,6 +62,39 @@ public final class PublicNavigation {
 
     public func present(_ sheet: CodexSheetRoute?, on root: PublicRoot) {
         slots[root] = sheet.map(SheetSlot.companion)
+    }
+
+    public func isShowingSettings(of root: PublicRoot) -> Bool {
+        slots[root] == .settings
+    }
+
+    public func presentSettings(on root: PublicRoot) {
+        slots[root] = .settings
+    }
+
+    #if DEBUG
+    func isShowingCeremonyLab(of root: PublicRoot) -> Bool {
+        slots[root] == .ceremonyLab
+    }
+
+    func presentCeremonyLab(on root: PublicRoot) {
+        slots[root] = .ceremonyLab
+    }
+    #endif
+
+    func dismissShellDrawer(on root: PublicRoot) {
+        switch slots[root] {
+        case .settings:
+            slots[root] = nil
+        case .publicRoute(let route) where route.isAccount:
+            slots[root] = nil
+        #if DEBUG
+        case .ceremonyLab:
+            slots[root] = nil
+        #endif
+        default:
+            break
+        }
     }
 
     public func sheet(of root: PublicRoot, where shows: @escaping (PublicSheetRoute) -> Bool) -> Binding<PublicSheetRoute?> {

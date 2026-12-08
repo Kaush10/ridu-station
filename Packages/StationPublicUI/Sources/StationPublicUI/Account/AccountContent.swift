@@ -6,21 +6,31 @@ struct AccountContent: View {
     let board: AccountBoard
     @Binding var open: PublicAccountPage?
     @Environment(PublicStation.self) private var station
+    @Environment(\.stationSheetSurface) private var sheetSurface
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var disconnecting: AccountBoard.Connection?
+    @State private var picks = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
-                if let header = board.header { AccountHeader(header: header) }
-                if !board.wells.isEmpty { AccountWells(wells: board.wells).padding(.top, 16) }
+                if let header = board.header {
+                    AccountHeader(header: header, proxies: board.proxies, open: $open, picks: $picks)
+                }
+                if !board.wells.isEmpty {
+                    AccountWells(wells: board.wells)
+                        .padding(.top, sheetSurface == .glass ? 16 : 14)
+                }
                 sources
             }
             .stationHero()
-            connections
+            proxiesOnPhone
+            privacy
         }
+        .padding(.bottom, 12)
         .disabled(station.isChangingAccount)
         .animation(PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion), value: board)
+        .sensoryFeedback(PublicHaptics.selection, trigger: picks)
         .confirmationDialog("Sign out of HoYoLAB?", isPresented: confirmsSignOut, titleVisibility: .visible,
                             presenting: disconnecting) { connection in
             Button("Sign out", role: .destructive) {
@@ -50,41 +60,118 @@ struct AccountContent: View {
             if let source = board.hoyolab { AccountSourceRow(source: source, open: $open) }
             if board.isChroniclePrivate { AccountChroniclePrivateHelp(open: $open) }
             if let source = board.enka { AccountSourceRow(source: source, open: $open) }
-            if let proxies = board.proxies { AccountProxyRow(proxies: proxies, open: $open) }
         }
     }
 
-    @ViewBuilder private var connections: some View {
-        AccountSection(title: "HoYoLAB accounts")
-        AccountList {
+    @ViewBuilder private var proxiesOnPhone: some View {
+        let count = board.totalUIDCount
+        AccountSection(title: "Proxies on this phone", trailing: "\(count) \(count == 1 ? "UID" : "UIDs")")
+        VStack(spacing: 8) {
             ForEach(board.connections) { connection in
-                AccountRow(title: connection.title, detail: connection.detail) {
+                AccountProxyWell(title: connection.title, detail: connection.countDetail,
+                                 proxies: connection.proxies, onSelect: select) {
                     Button("Sign out") { disconnecting = connection }
                         .buttonStyle(AccountKeyStyle(kind: .metal, label: PublicColor.destructive))
                         .accessibilityLabel("Sign out of \(connection.title)")
                 }
             }
-            Button("Add HoYoLAB account") { open = .signIn }
-                .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(48)))
-                .disabled(board.isOffline)
-                .padding(.vertical, 12)
+            AccountProxyWell(title: "Showcase UIDs", detail: "Enka builds only · no HoYoLAB session",
+                             proxies: board.showcaseProxies, onSelect: select) {
+                Button("Add UID") { open = .uid }
+                    .buttonStyle(AccountKeyStyle(kind: .metal))
+            }
         }
+        Button("Add HoYoLAB account") { open = .signIn }
+            .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(48)))
+            .disabled(board.isOffline)
+            .padding(.top, 14)
+    }
+
+    @ViewBuilder private var privacy: some View {
+        AccountSection(title: "Privacy")
+        AccountList(horizontalPadding: 14, verticalPadding: 4) {
+            AccountPrivacyRow(symbol: "lock.fill", title: "Kept in Keychain",
+                              detail: "Each HoYoLAB session stays on this iPhone.")
+            AccountPrivacyRow(symbol: "arrow.right", title: "Sent only to HoYoLAB",
+                              detail: "Showcase reads use your public UID. Signing out keeps saved records on this phone.")
+        }
+    }
+
+    private func select(_ proxy: AccountBoard.Proxy) {
+        guard !proxy.isSelected else { return }
+        picks += 1
+        Task { await station.selectProfile(proxy.uid) }
     }
 }
 
 private struct AccountHeader: View {
     let header: AccountBoard.Header
+    let proxies: AccountBoard.Proxies?
+    @Binding var open: PublicAccountPage?
+    @Binding var picks: Int
+    @Environment(PublicStation.self) private var station
+    @Environment(\.stationSheetSurface) private var sheetSurface
 
     var body: some View {
         HStack(spacing: 14) {
-            AccountAvatar(monogram: header.monogram)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(header.title).publicText(PublicTextStyle(24, .semibold, tracking: -0.015))
-                Text(header.uidLine).publicText(PublicTextStyle(13, tabular: true, color: PublicColor.detail))
+            AccountAvatar(avatarURL: header.avatarURL, monogram: header.monogram,
+                          size: sheetSurface == .glass ? 60 : 64)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(header.nickname)
+                    .publicText(PublicTextStyle(sheetSurface == .glass ? 22 : 24, .semibold, tracking: -0.015))
+                    .publicLineLimit()
+                    .minimumScaleFactor(0.8)
+                Text(header.subtitle)
+                    .publicText(PublicTextStyle(13, color: PublicColor.detail))
+                    .publicLineLimit()
+                    .padding(.top, 2)
+                uidPicker
+                    .padding(.top, 4)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.top, 8)
-        .accessibilityElement(children: .combine)
+        .padding(.horizontal, sheetSurface == .glass ? 4 : 0)
+        .padding(.top, sheetSurface == .glass ? 0 : 2)
+    }
+
+    @ViewBuilder private var uidPicker: some View {
+        let uidColor = sheetSurface == .glass ? PublicColor.glassUID : PublicColor.uidInk
+        let chevronColor = sheetSurface == .glass ? PublicColor.glassMuted : PublicColor.muted
+        if let proxies, !proxies.options.isEmpty {
+            Menu {
+                Picker("Proxy", selection: selection(for: proxies)) {
+                    ForEach(proxies.options) { option in
+                        Text(option.title).tag(option.uid)
+                    }
+                }
+                Divider()
+                Button("Add a UID", systemImage: "plus") { open = .uid }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(header.maskedUID)
+                        .publicText(PublicTextStyle(15, tabular: true, color: uidColor))
+                    Image(systemName: "chevron.up.chevron.down")
+                        .fixedPublicFont(.symbol(11, .semibold))
+                        .foregroundStyle(chevronColor)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .accessibilityLabel("Active proxy, \(header.maskedUID)")
+            .accessibilityHint("Switches the active Proxy UID")
+        } else {
+            Text(header.maskedUID)
+                .publicText(PublicTextStyle(15, tabular: true, color: uidColor))
+        }
+    }
+
+    private func selection(for proxies: AccountBoard.Proxies) -> Binding<GameUID> {
+        Binding(get: { proxies.options.first(where: \.isSelected)?.uid ?? proxies.options[0].uid },
+                set: { uid in
+                    picks += 1
+                    Task { await station.selectProfile(uid) }
+                })
     }
 }
 
@@ -146,45 +233,5 @@ private struct AccountSourceRow: View {
         case .signIn: open = .signIn
         case .verify: open = .verify
         }
-    }
-}
-
-private struct AccountProxyRow: View {
-    let proxies: AccountBoard.Proxies
-    @Binding var open: PublicAccountPage?
-    @State private var picks = 0
-    @Environment(PublicStation.self) private var station
-
-    var body: some View {
-        AccountRow(title: "Proxy", detail: proxies.detail) {
-            Menu {
-                Picker("Proxy", selection: selection) {
-                    ForEach(proxies.options) { option in
-                        Text(option.title).tag(option.uid)
-                    }
-                }
-                Divider()
-                Button("Add a UID", systemImage: "plus") { open = .uid }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(proxies.value).publicText(PublicTextStyle(15, tabular: true, color: PublicColor.detail))
-                    Image(systemName: "chevron.up.chevron.down")
-                        .fixedPublicFont(.symbol(12, .semibold))
-                        .foregroundStyle(PublicColor.muted)
-                }
-                .frame(minHeight: PublicMetric.tap)
-                .contentShape(Rectangle())
-            }
-            .menuIndicator(.hidden)
-            .sensoryFeedback(PublicHaptics.selection, trigger: picks)
-        }
-    }
-
-    private var selection: Binding<GameUID> {
-        Binding(get: { proxies.options.first(where: \.isSelected)?.uid ?? proxies.options[0].uid },
-                set: { uid in
-                    picks += 1
-                    Task { await station.selectProfile(uid) }
-                })
     }
 }

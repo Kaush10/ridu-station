@@ -161,6 +161,7 @@ public struct StationShellAccountHeader: View {
     private let openSettings: (() -> Void)?
     private let openAccount: () -> Void
     @Environment(PublicStation.self) private var station: PublicStation?
+    @Environment(\.stationShell) private var shell
     @State private var showsSettings = false
 
     public init(fallbackTitle: String = "Ridu Station", openSettings: (() -> Void)? = nil,
@@ -189,14 +190,17 @@ public struct StationShellAccountHeader: View {
 
     public var body: some View {
         HStack(spacing: 12) {
-            Button(action: openAccount) {
+            Button {
+                if shell.isOpen { shell.close(withHaptic: false) }
+                openAccount()
+            } label: {
                 HStack(spacing: 12) {
                     avatar
                     VStack(alignment: .leading, spacing: 0) {
                         Text(inputs.account.role?.nickname ?? fallbackTitle)
-                            .publicText(PublicTextStyle(26, .bold, color: PublicColor.white, maxScale: 1.3))
+                            .publicText(PublicTextStyle(22, .bold, tracking: -0.01, color: PublicColor.white, maxScale: 1.3))
                             .publicLineLimit()
-                            .minimumScaleFactor(0.7)
+                            .minimumScaleFactor(0.75)
                         if let role = inputs.account.role {
                             Text("Inter-Knot \(role.level) · \(role.region.sidebarName)")
                                 .publicText(PublicTextStyle(13, color: PublicColor.muted))
@@ -211,8 +215,10 @@ public struct StationShellAccountHeader: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens Account")
+            .accessibilityIdentifier("sidebar.account")
 
             Button {
+                if shell.isOpen { shell.close(withHaptic: false) }
                 if let openSettings {
                     openSettings()
                 } else {
@@ -229,6 +235,7 @@ public struct StationShellAccountHeader: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Settings")
+            .accessibilityIdentifier("sidebar.settings")
             .disabled(openSettings == nil && station == nil)
         }
         .frame(minHeight: 48)

@@ -145,7 +145,7 @@ nonisolated public enum CodexSheetRoute: Hashable, Identifiable, Sendable {
 
 /// A Public place: `<root>?detent=<compact|medium|expanded>&sheet=<…>`, with `day=yyyy-MM-dd`, `event=<id or name>`,
 /// `cycle=<shiyu|assault>-<id>`, `mode=<shiyu|assault>`, `agent=<id>` (and `tab=<overview|discs|stats|kit>`),
-/// `agents=<id,id>`, `bangboo=<id>` or `page=<backup|signIn|uid|verify>` naming what the sheet shows.
+/// `agents=<id,id>`, `bangboo=<id>`, `page=<signIn|uid|verify>`, or `sheet=settings` naming what the sheet shows.
 /// Pulls sheets read `channel`, `target`, `goal`, `entry`, and `plan`.
 /// Codex and Endgame companion sheets accept `boss`, `wEngine`, `driveDisc`, `buffs`, `id`,
 /// `name`, and `tab`. `share` is the cycle's card on Endgame and the
@@ -166,14 +166,16 @@ public struct PublicLink: Hashable, Sendable {
     public var detent: HeadDetent?
     public var sheet: PublicSheetRoute?
     public var codexSheet: CodexSheetRoute?
+    public var showsSettings: Bool
     public var extras: [String: String]
 
     public init(root: PublicRoot, detent: HeadDetent? = nil, sheet: PublicSheetRoute? = nil,
-                codexSheet: CodexSheetRoute? = nil, extras: [String: String] = [:]) {
+                codexSheet: CodexSheetRoute? = nil, showsSettings: Bool = false, extras: [String: String] = [:]) {
         self.root = root
         self.detent = detent
         self.sheet = sheet
         self.codexSheet = codexSheet
+        self.showsSettings = showsSettings
         self.extras = extras
     }
 
@@ -194,8 +196,11 @@ public struct PublicLink: Hashable, Sendable {
         }
         var sheet: PublicSheetRoute?
         var codexSheet: CodexSheetRoute?
+        var showsSettings = false
         if let name = query["sheet"] {
             switch name {
+            case "settings":
+                showsSettings = true
             case "day":
                 let day = query["day"].map(GameDay.init)
                 if day == .some(nil) { return nil }
@@ -275,7 +280,7 @@ public struct PublicLink: Hashable, Sendable {
                 guard codexSheet.belongs(to: root) else { return nil }
             }
         }
-        self.init(root: root, detent: detent, sheet: sheet, codexSheet: codexSheet,
+        self.init(root: root, detent: detent, sheet: sheet, codexSheet: codexSheet, showsSettings: showsSettings,
                   extras: query.filter { !Self.namedKeys.contains($0.key) })
     }
 
@@ -311,7 +316,9 @@ public struct PublicLink: Hashable, Sendable {
         if let detent {
             items.append(URLQueryItem(name: "detent", value: detent.rawValue))
         }
-        if let sheet {
+        if showsSettings {
+            items.append(URLQueryItem(name: "sheet", value: "settings"))
+        } else if let sheet {
             append(sheet, to: &items)
         } else if let codexSheet {
             append(codexSheet, to: &items)
