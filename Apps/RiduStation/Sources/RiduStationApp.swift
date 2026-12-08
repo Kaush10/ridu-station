@@ -18,6 +18,7 @@ struct RiduStationApp: App {
     private let station: PublicStation
     @State private var navigation = PublicNavigation()
     @State private var root: PublicRoot = .today
+    @State private var stage = PublicStage()
     #if DEBUG
     private static let fixtureScene = UserDefaults.standard.string(forKey: "PublicFixture")
         .flatMap(PublicFixtureScene.init(rawValue:))
@@ -59,8 +60,10 @@ struct RiduStationApp: App {
                 navigation.present(.account, on: destination)
             })
             .background { PublicWidgetHost() }
+            .overlay { PublicStageHost(stage: stage) }
             .environment(station)
             .environment(navigation)
+            .environment(\.publicStage, stage)
             .preferredColorScheme(.dark)
             #if DEBUG
             .overlay(alignment: .topTrailing) { perfHUD }

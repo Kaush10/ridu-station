@@ -7,6 +7,7 @@ struct TodayScreen: View {
     @Environment(PublicNavigation.self) private var navigation
     @State private var redeemQueue = EventsRedeemQueue()
     @State private var deckMode: PublicHeadTodayStatus.Mode = .battery
+    @State private var claim = TodayClaimStage()
 
     var body: some View {
         let board = TodayBoard(station.inputs)
@@ -45,6 +46,12 @@ struct TodayScreen: View {
             }
         }
         .environment(redeemQueue)
+        .environment(\.todayClaim, claim)
+        // Leaving Today mid-ceremony puts the ticket straight into its slot, so the stage never outlives the page.
+        .onDisappear {
+            claim.land()
+            claim.rearm()
+        }
     }
 
     private func openDeckRoute(_ extras: [String: String]) {

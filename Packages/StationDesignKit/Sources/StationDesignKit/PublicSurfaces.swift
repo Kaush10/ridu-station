@@ -171,6 +171,119 @@ public struct PublicWell<Content: View>: View {
     }
 }
 
+/// A surface for a box whose size animates. `publicSurface` rasters at the box's laid-out size, so a box that morphs
+/// shows its final outline from the first frame while its content is still moving. This one paints the fill as a live
+/// shape and stretches nine-slice shadow bitmaps by their caps, so every frame of the morph carries the bevel and
+/// shadows at the size drawn. Stripes and glint fall back to the raster.
+public struct PublicMorphSurface: View {
+    /// Which of the surface's layers to draw. A box whose content should slide under its bevel draws `base` behind the
+    /// content and `bevel` over it.
+    public enum Layers: Sendable {
+        case all, base, bevel
+    }
+
+    private let surface: PublicSurface
+    private let layers: Layers
+    @Environment(\.self) private var environment
+
+    public init(_ surface: PublicSurface, layers: Layers = .all) {
+        self.surface = surface
+        self.layers = layers
+    }
+
+    public var body: some View {
+        #if os(iOS)
+        if let fills = Self.fills(surface.paints) {
+            let radius = surface.shape.largestRadius
+            let scale = environment.displayScale
+            let outer = PublicSurface(shape: surface.shape, paints: [], shadows: surface.shadows.filter { !$0.inset })
+            let inner = PublicSurface(shape: surface.shape, paints: [], shadows: surface.shadows.filter(\.inset))
+            ZStack {
+                if layers != .bevel {
+                    stretched(outer, radius: radius, scale: scale)
+                    ForEach(fills.indices, id: \.self) { index in
+                        PublicShapeOutline(shape: surface.shape).fill(fills[index])
+                    }
+                }
+                if layers != .base {
+                    stretched(inner, radius: radius, scale: scale)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        } else if layers != .bevel {
+            surface
+        }
+        #else
+        if layers != .bevel {
+            surface
+        }
+        #endif
+    }
+
+    #if os(iOS)
+    @ViewBuilder private func stretched(_ layer: PublicSurface, radius: CGFloat, scale: CGFloat) -> some View {
+        if !layer.shadows.isEmpty {
+            // A sample far larger than any cap, so the layer comes back at its nine-slice size.
+            let slice = PublicSlabBacking.RasterLayer(surface: layer, size: CGSize(width: 4_096, height: 4_096),
+                                                      radius: radius, scale: scale)
+            if let image = PublicSurfaceRasterCache.shared.image(for: slice.surface, size: slice.size, scale: scale,
+                                                                 environment: environment) {
+                Image(decorative: image, scale: scale)
+                    .resizable(capInsets: slice.caps)
+                    .padding(-layer.outset)
+            } else {
+                layer
+            }
+        }
+    }
+    #endif
+
+    /// The paints as shape styles, or nil when one can only be drawn by the raster.
+    private static func fills(_ paints: [PublicPaint]) -> [AnyShapeStyle]? {
+        var styles: [AnyShapeStyle] = []
+        for paint in paints {
+            switch paint {
+            case .solid(let color):
+                styles.append(AnyShapeStyle(color))
+            case .linear(let angle, let stops):
+                // CSS angles: 0 runs up, 90 right, 180 down.
+                let radians = angle * .pi / 180
+                let dx = sin(radians) / 2, dy = -cos(radians) / 2
+                styles.append(AnyShapeStyle(LinearGradient(stops: stops,
+                                                           startPoint: UnitPoint(x: 0.5 - dx, y: 0.5 - dy),
+                                                           endPoint: UnitPoint(x: 0.5 + dx, y: 0.5 + dy))))
+            case .stripes, .glint:
+                return nil
+            }
+        }
+        return styles
+    }
+}
+
+/// A `PublicShape` as a SwiftUI shape, so it follows its frame through an animation.
+nonisolated public struct PublicShapeOutline: Shape {
+    public let shape: PublicShape
+
+    public init(shape: PublicShape) {
+        self.shape = shape
+    }
+
+    public func path(in rect: CGRect) -> Path {
+        shape.path(in: rect)
+    }
+}
+
+extension PublicShape {
+    /// The largest corner radius, which sets how far a nine-slice cap must reach.
+    var largestRadius: CGFloat {
+        switch self {
+        case .rounded(let radius), .continuous(let radius): min(radius, 64)
+        case .corners(let a, let b, let c, let d): max(a, b, c, d)
+        }
+    }
+}
+
 /// A tall slab with a native gradient and stretchable shadow bitmaps at the display's scale.
 public struct PublicSlabBacking: View {
     private let cornerRadius: CGFloat

@@ -30,7 +30,9 @@ struct TodayInstrument: View {
         if history {
             if let activity = board.activity { TodayStats(activity: activity) }
         } else if let engagement = board.engagement {
-            TodayEngagementRow(engagement: engagement, isShown: navigation.detent(of: .today) == .medium)
+            TodayEngagementRow(engagement: engagement, isShown: navigation.detent(of: .today) == .medium,
+                               isUncovered: navigation.sheet(of: .today) == nil
+                                   && navigation.codexSheet(of: .today) == nil)
         } else {
             TodayDarkMessage(connection: board.connection)
         }

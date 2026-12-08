@@ -23,7 +23,9 @@ nonisolated public enum PublicMotion {
     public static let headDrumFade = Animation.easeOut(duration: 0.15)
     public static let lipGlintFade = Animation.easeOut(duration: 0.24)
     public static let passSnapSpring = Spring(response: 0.38, dampingRatio: 0.72)
-    public static let passSnap = Animation.spring(response: 0.38, dampingFraction: 0.72)
+    /// The Today deck's boxes trading height: looser than passSnapSpring, so the screen and well overshoot by a few points
+    /// and settle like one elastic slab. The slab's total height never moves, because every box rides the same spring.
+    public static let deckMorph = Animation.spring(response: 0.42, dampingFraction: 0.66)
     public static let passLatchSpring = Spring(response: 0.34, dampingRatio: 0.66)
     public static let passLatch = Animation.spring(response: 0.34, dampingFraction: 0.66)
     /// Today mode switch: the pass deck shooting in, and the battery tab snapping to its tuck.
@@ -57,10 +59,47 @@ nonisolated public enum PublicMotion {
     public static let wellRise = Animation.spring(response: 0.38, dampingFraction: 0.72)
     public static let wellReduced = Animation.easeInOut(duration: 0.15)
     public static let railStagger = 0.04
-    /// CRT art brightness at power-on, one value per 24 ms step.
-    public static let crtPowerOn: [Double] = [0, 0.55, 0.12, 0.85, 0.45, 1]
-    public static let crtPowerOnStep = 0.024
+    /// CRT art brightness as the channel changes, one value per 24 ms step.
+    public static let crtFlicker: [Double] = [0, 0.55, 0.12, 0.85, 0.45, 1]
+    public static let crtFlickerStep = 0.024
     public static let passReduced = Animation.easeInOut(duration: 0.2)
+    /// Today deck choreography. A part leaving eases in and is gone in 140 ms, before the card's edge reaches it. The
+    /// CRT powers off into its beam in 150 ms; powering on, the beam draws its line in about 40 ms and the picture
+    /// opens out of it, decelerating, by 360 ms. The heading's lines then sink in over 500 ms, each easing on its own
+    /// clock inside that span. The bay lights on a firm spring.
+    public static let todayPartOut = Animation.easeIn(duration: 0.14)
+    public static let todayScreenIn = Animation.easeOut(duration: 0.16)
+    public static let todayScreenOut = Animation.easeIn(duration: 0.18)
+    public static let crtOff = Animation.timingCurve(0.55, 0, 0.85, 0.4, duration: 0.15)
+    public static let crtOn = Animation.timingCurve(0.12, 0.75, 0.3, 1, duration: 0.36)
+    public static let crtHeadingSink = Animation.linear(duration: 0.5)
+    public static let crtTextOut = Animation.easeIn(duration: 0.08)
+    public static let bayIgnite = Animation.spring(response: 0.36, dampingFraction: 0.84)
+    /// Pass well: the outgoing page blinks out; the Calendar's numerals ink in grey, then take their colour.
+    public static let wellPageOut = Animation.easeIn(duration: 0.09)
+    public static let wellInkBeat = Animation.easeOut(duration: 0.12)
+    public static let wellInk = Animation.easeOut(duration: 0.1)
+    /// Daily pass claim, ported from the in-game Inter-Knot ticket at 60 fps. Drawn: the ticket slides out from under
+    /// the deck and springs up to the spotlight. From nowhere: it zooms down from 122% to rest in about 200 ms. Waiting,
+    /// it floats in depth on 2.4 s drifts and glints once over half a second; a tap calms the float in 120 ms. The open
+    /// itself is a keyframe timeline beside the ceremony; the torn stub drops on a loose spring that overshoots to
+    /// about 6.5° and hangs at 4.5°. After it, the ticket lifts and drops into the deck's slot, the stub sealing in
+    /// 200 ms of the 280 ms drop, and the deck takes the hit on a squash.
+    public static let claimDraw = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: 0.26)
+    public static let claimRise = Animation.spring(response: 0.5, dampingFraction: 0.74)
+    public static let claimDim = Animation.easeOut(duration: 0.32)
+    public static let claimAppear = Animation.easeOut(duration: 0.06)
+    public static let claimZoom = Animation.timingCurve(0.16, 0.9, 0.3, 1, duration: 0.2)
+    public static let claimFloat = Animation.easeInOut(duration: 2.4)
+    public static let claimGlint = Animation.linear(duration: 0.5)
+    public static let claimCalm = Animation.easeOut(duration: 0.12)
+    public static let claimTear = Animation.spring(response: 0.2, dampingFraction: 0.28)
+    public static let claimSeal = Animation.easeInOut(duration: 0.2)
+    public static let claimLift = Animation.easeOut(duration: 0.1)
+    public static let claimFly = Animation.timingCurve(0.55, 0, 0.85, 0.5, duration: 0.28)
+    public static let claimUndim = Animation.easeInOut(duration: 0.3)
+    public static let claimSquash = Animation.spring(response: 0.28, dampingFraction: 0.5)
+    public static let claimReduced = Animation.easeInOut(duration: 0.2)
     public static let ceremonySealBreak = Animation.spring(response: 0.42, dampingFraction: 0.86)
     public static let ceremonyStamp = Animation.spring(response: 0.28, dampingFraction: 0.62)
     public static let ceremonySticker = Animation.spring(response: 0.42, dampingFraction: 0.72)
@@ -113,6 +152,13 @@ nonisolated public enum PublicHaptics {
     /// Engagement: the fill reaching a checkpoint. The full bar lands on `success`.
     public static let engageCheckpoint = SensoryFeedback.impact(flexibility: .rigid, intensity: 0.6)
     public static let passTuck = SensoryFeedback.impact(flexibility: .soft)
+    /// Daily pass claim: drawn out, landing in the spotlight, the pop, the split, the halves magging shut, the slot.
+    public static let claimDraw = SensoryFeedback.impact(flexibility: .soft, intensity: 0.6)
+    public static let claimFocus = SensoryFeedback.impact(weight: .medium, intensity: 0.7)
+    public static let claimPop = SensoryFeedback.impact(flexibility: .rigid, intensity: 0.8)
+    public static let claimSplit = SensoryFeedback.impact(weight: .heavy, intensity: 0.9)
+    public static let claimMag = SensoryFeedback.impact(flexibility: .rigid, intensity: 0.6)
+    public static let claimLand = SensoryFeedback.impact(weight: .heavy, intensity: 1)
     public static let ceremonySealBreak = SensoryFeedback.impact(weight: .medium)
     public static let ceremonyStamp = SensoryFeedback.impact(flexibility: .rigid)
     public static let ceremonySkipped = SensoryFeedback.impact(flexibility: .soft)
@@ -143,6 +189,8 @@ public struct PublicPressEffect: ViewModifier {
 public extension EnvironmentValues {
     /// Held raised chrome. Chrome text inside reads it and sinks onto its wall.
     @Entry var publicChromePressed = false
+    /// Chrome that has not risen yet: it waits flat on its wall, and springs up on chromeRelease when this goes false.
+    @Entry var publicChromeSunk = false
 }
 
 /// A button whose label is raised chrome: held, the face sinks onto its wall with the metalKey haptic at press-down;
@@ -151,9 +199,36 @@ public struct PublicChromePressStyle: ButtonStyle {
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .environment(\.publicChromePressed, configuration.isPressed)
-            .sensoryFeedback(trigger: configuration.isPressed) { _, pressed in pressed ? PublicHaptics.metalKey : nil }
+        PublicChromePressBody(label: configuration.label, isPressed: configuration.isPressed)
+    }
+}
+
+/// A scroll view hands a quick tap's press and release over in the same moment, which would skip the sink. The face
+/// stays down for at least the press's own 50 ms plus a beat, so every tap shows it land on the wall.
+private struct PublicChromePressBody<Label: View>: View {
+    let label: Label
+    let isPressed: Bool
+    @State private var held = false
+    @State private var downAt = Date.distantPast
+
+    static var minimumHold: Double { 0.09 }
+
+    var body: some View {
+        label
+            .environment(\.publicChromePressed, held)
+            .sensoryFeedback(trigger: held) { _, held in held ? PublicHaptics.metalKey : nil }
+            .onChange(of: isPressed, initial: true) { _, pressed in
+                guard pressed else { return }
+                downAt = .now
+                held = true
+            }
+            .task(id: isPressed) {
+                guard !isPressed, held else { return }
+                let wait = Self.minimumHold - Date.now.timeIntervalSince(downAt)
+                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                guard !Task.isCancelled, !isPressed else { return }
+                held = false
+            }
     }
 }
 
