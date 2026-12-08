@@ -1,5 +1,6 @@
 import Foundation
 import StationCore
+import StationDesignKit
 import Testing
 @testable import StationPublicUI
 
@@ -98,5 +99,13 @@ struct AgentsBoardTests {
         #expect(AgentsFormat.headStatus(board, query: filtered, list: .agents, selected: nil, linked: true, reading: false) == nil)
         #expect(AgentsFormat.headStatus(board, query: AgentsQuery(), list: .bangboos, selected: nil, linked: true, reading: false) == nil)
         #expect(AgentsFormat.headStatus(board, query: AgentsQuery(), list: .agents, selected: 2, linked: true, reading: false) == nil)
+    }
+
+    @Test func zeroGradeIsGoldAndSetApartFromGod() {
+        #expect(AgentsStyle.tierCell(.zero) == AgentsStyle.gold)
+        #expect(AgentsStyle.tierInk(.zero) == AgentsStyle.gold)
+        #expect(AgentsStyle.tierCell(.zero) != AgentsStyle.tierCell(.god))
+        #expect(AgentsStyle.tierInk(.zero) != AgentsStyle.tierInk(.god))
+        #expect(AgentsStyle.tierInk(.sss) == PublicColor.text)
     }
 }

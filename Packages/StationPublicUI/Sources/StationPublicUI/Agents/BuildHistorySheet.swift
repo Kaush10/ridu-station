@@ -181,12 +181,11 @@ struct HistorySummary: View {
                               delta: BuildFormat.delta(delta), up: delta >= 0))
         }
         for change in board.statChanges {
-            let percent = change.stat.isPercent
             let sign = change.delta >= 0 ? "+" : "−"
             lines.append(Line(title: BuildFormat.statName(change.stat),
-                              before: BuildFormat.value(change.before, percent: percent),
-                              after: BuildFormat.value(change.after, percent: percent),
-                              delta: sign + BuildFormat.value(change.delta.magnitude, percent: percent),
+                              before: BuildFormat.value(change.before, stat: change.stat),
+                              after: BuildFormat.value(change.after, stat: change.stat),
+                              delta: sign + BuildFormat.value(change.delta.magnitude, stat: change.stat),
                               up: change.delta >= 0))
         }
         return lines
@@ -197,7 +196,7 @@ struct HistorySummary: View {
             Text(title).publicText(HistoryStyle.caption)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(snapshot.numbers?.tier.rawValue ?? "–")
-                    .publicText(HistoryStyle.tier.colored(dim ? HistoryStyle.dimGrade : PublicColor.text))
+                    .publicText(HistoryStyle.tier.colored(dim ? HistoryStyle.dimGrade : snapshot.numbers.map { AgentsStyle.tierInk($0.tier) } ?? PublicColor.text))
                 if let numbers = snapshot.numbers {
                     Text(BuildFormat.rolls(numbers.effectiveRolls))
                         .publicText(HistoryStyle.tierRolls.colored(dim ? HistoryStyle.dimGrade : PublicColor.text))

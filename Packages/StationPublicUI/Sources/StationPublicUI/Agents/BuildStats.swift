@@ -9,7 +9,9 @@ struct BuildStats: View {
     var body: some View {
         let columns = board.statColumns
         if !columns.left.isEmpty || !columns.right.isEmpty {
-            BuildSectionHeader(title: "Stats")
+            let shown = columns.left + columns.right
+            BuildSectionHeader(title: "Stats", trailing: shown.contains { board.coreStats.contains($0.stat) } ? "Core stats" : nil,
+                               trailingColor: AgentsStyle.gold)
             HStack(alignment: .top, spacing: 12) {
                 column(columns.left)
                 BuildStyle.hairline.frame(width: 1)
@@ -42,7 +44,8 @@ struct BuildStats: View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(stats, id: \.stat) { stat in
                 HStack(alignment: .firstTextBaseline) {
-                    Text(BuildFormat.mainName(stat.stat)).publicText(BuildStyle.statName).lineLimit(1)
+                    Text(BuildFormat.mainName(stat.stat))
+                        .publicText(board.coreStats.contains(stat.stat) ? BuildStyle.coreStatName : BuildStyle.statName).lineLimit(1)
                     Spacer(minLength: 6)
                     Text(BuildFormat.amount(stat)).publicText(BuildStyle.statValue).lineLimit(1).minimumScaleFactor(0.7)
                 }

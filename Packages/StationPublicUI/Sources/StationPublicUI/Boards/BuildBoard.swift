@@ -43,8 +43,8 @@ public struct BuildBoard: Hashable, Sendable {
         public let level: Int
         public let main: StatAmount
         public let lines: [Line]
-        public let effectiveRolls: Double?
-        public let ceiling: Double?
+        /// The report's grade for this disc: tier and set-agnostic rolls.
+        public let grade: BuildGrade.Slot?
         public let isOffStep: Bool
     }
 
@@ -58,11 +58,13 @@ public struct BuildBoard: Hashable, Sendable {
         public var headroom: Double { ceiling - effectiveRolls }
     }
 
-    public struct Breakpoint: Hashable, Sendable {
-        public let stat: StatKind
-        public let total: Double
-        public let cap: Double
-        public var reached: Bool { total >= cap }
+    public struct Dock: Hashable, Sendable {
+        public let fit: BuildGrade.SetFit
+        /// The worn 4-piece set, when it is off-profile.
+        public let equipped: String?
+        public let preferred: [String]
+        public let from: BuildGrade.Tier
+        public let to: BuildGrade.Tier
     }
 
     public struct Suggested: Hashable, Sendable {
@@ -82,7 +84,9 @@ public struct BuildBoard: Hashable, Sendable {
     public let slots: [Slot]
     public let roleClass: RoleClass?
     private let profile: AgentBuildProfile?
-    public let breakpoints: [Breakpoint]
+    /// The agent's core stats: the report's when graded, else the catalog profile's.
+    public let coreStats: [StatKind]
+    public let dock: Dock?
     public let suggested: Suggested?
     /// Effective rolls gained or lost since the baseline snapshot, and when that was.
     public let sinceBaseline: (delta: Double, since: Date)?
@@ -131,7 +135,7 @@ public struct BuildBoard: Hashable, Sendable {
                             Line(stat: sub.amount.stat, value: sub.amount.value, rolls: rolls[sub.amount.stat],
                                  useful: (profile?.weight(of: sub.amount.stat) ?? 0) >= 0.5)
                         },
-                        effectiveRolls: scored?.effectiveRolls, ceiling: scored?.calibratedCeiling,
+                        grade: scored,
                         isOffStep: { if case .ungraded = readings[disc.slot] { true } else { false } }())
         }
 
@@ -159,10 +163,12 @@ public struct BuildBoard: Hashable, Sendable {
         case nil: state = .kit
         }
 
-        breakpoints = (profile?.kitRequirements ?? []).compactMap { requirement in
-            guard requirement.aboveTargetCredit != nil, let evaluation = build.flatMap(requirement.evaluate) else { return nil }
-            return Breakpoint(stat: requirement.stat, total: evaluation.total, cap: requirement.target)
-        }
+        coreStats = report?.coreStats ?? profile?.coreStats ?? []
+        dock = report?.diagnostics.compactMap { diagnostic -> Dock? in
+            guard case .fourPieceDocked(let equipped, let fit, let preferred, let from, let to) = diagnostic else { return nil }
+            return Dock(fit: fit, equipped: equipped.flatMap { sets[$0]?.name }, preferred: preferred.compactMap { sets[$0]?.name }.sorted(),
+                        from: from, to: to)
+        }.first
 
         suggested = profile.map { profile in
             let named = { (ids: Set<Int>) in ids.compactMap { sets[$0]?.name }.sorted().first }

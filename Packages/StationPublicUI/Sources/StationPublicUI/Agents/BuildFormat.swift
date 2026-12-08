@@ -36,11 +36,14 @@ enum BuildFormat {
     }
 
     static func amount(_ amount: StatAmount) -> String {
-        value(amount.value, percent: amount.stat.isPercent)
+        value(amount.value, stat: amount.stat)
     }
 
-    static func value(_ value: Double, percent: Bool) -> String {
-        percent ? "\(GradingFormat.oneDecimal(value))%" : value.rounded().formatted(.number.grouping(.automatic))
+    /// Percent stats read to one decimal, Energy Regen to one or two (2.88 stays, 3 reads 3.0), the rest grouped whole.
+    static func value(_ value: Double, stat: StatKind) -> String {
+        if stat.isPercent { return "\(GradingFormat.oneDecimal(value))%" }
+        if stat == .energyRegen { return value.formatted(.number.precision(.fractionLength(1...2))) }
+        return value.rounded().formatted(.number.grouping(.automatic))
     }
 
     static func bonus(_ amount: StatAmount) -> String {
@@ -82,6 +85,12 @@ enum BuildFormat {
     }
 
     static func rolls(_ value: Double) -> String { GradingFormat.oneDecimal(value) }
+
+    /// A disc's rolls over its ceiling, never reading above 100%.
+    static func discRolls(_ slot: BuildGrade.Slot) -> String {
+        let ceiling = slot.theoreticalMaxWeightedRolls
+        return "\(rolls(min(slot.discEffectiveRolls, ceiling)))/\(rolls(ceiling))"
+    }
 
     static func delta(_ value: Double) -> String {
         (value < 0 ? "−" : "+") + GradingFormat.oneDecimal(value.magnitude)
