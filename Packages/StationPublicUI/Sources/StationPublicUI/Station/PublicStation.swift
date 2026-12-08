@@ -324,6 +324,13 @@ public final class PublicStation {
         }
     }
 
+    public func recordEndgameScan(_ scan: EndgameScanRecord) async {
+        guard let uid = inputs.uid else { return }
+        await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
+            archive.recordScan(scan, for: uid)
+        }
+    }
+
     var client: HoYoLABPublicClient? {
         guard inputs.account.isLinked, let jar else { return nil }
         return HoYoLABPublicClient(session: services.session, jar: jar, now: services.now)
