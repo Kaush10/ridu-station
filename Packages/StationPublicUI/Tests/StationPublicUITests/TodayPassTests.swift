@@ -126,13 +126,22 @@ struct TodayPassTests {
         #expect(TodayDeckLayout.boxDelay(toward: .battery) == 0.08)
     }
 
-    @Test func tabTugRubberBandsToEighteenAndArmsAtThirtySix() {
+    @Test func tabTugRubberBandsPerTabAndArmsAtThirtySix() {
         #expect(TodayPassTug.offset(forPull: -20) == 0)
         #expect(TodayPassTug.offset(forPull: 0) == 0)
-        let armed = TodayPassTug.offset(forPull: 36)
-        #expect(armed > 9 && armed < 18)
-        let far = TodayPassTug.offset(forPull: 10_000)
-        #expect(far > 17.9 && far < 18)
+        #expect(TodayPassTug.offset(forPull: -20, battery: true) == 0)
+        #expect(TodayPassTug.offset(forPull: 0, battery: true) == 0)
+
+        let stubArmed = TodayPassTug.offset(forPull: 36)
+        #expect(stubArmed > 5 && stubArmed < TodayPassTug.stubStretch)
+        let stubFar = TodayPassTug.offset(forPull: 10_000)
+        #expect(stubFar > 9.9 && stubFar < TodayPassTug.stubStretch)
+
+        let batteryArmed = TodayPassTug.offset(forPull: 36, battery: true)
+        #expect(batteryArmed > 1.5 && batteryArmed < TodayPassTug.batteryStretch)
+        #expect(batteryArmed < stubArmed)
+        let batteryFar = TodayPassTug.offset(forPull: 10_000, battery: true)
+        #expect(batteryFar > 3.45 && batteryFar < TodayPassTug.batteryStretch)
 
         #expect(!TodayPassTug.isArmed(pull: 35.9))
         #expect(TodayPassTug.isArmed(pull: 36))

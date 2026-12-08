@@ -23,9 +23,9 @@ nonisolated public enum PublicMotion {
     public static let headDrumFade = Animation.easeOut(duration: 0.15)
     public static let lipGlintFade = Animation.easeOut(duration: 0.24)
     public static let passSnapSpring = Spring(response: 0.38, dampingRatio: 0.72)
-    /// The Today deck's boxes trading height: looser than passSnapSpring, so the screen and well overshoot by a few points
-    /// and settle like one elastic slab. The slab's total height never moves, because every box rides the same spring.
-    public static let deckMorph = Animation.spring(response: 0.42, dampingFraction: 0.66)
+    /// The Today deck's boxes trading height: stiff, with under a 1% overshoot, so the well's top edge firms into place
+    /// rather than wobbling. The slab's total height never moves, because every box rides the same spring.
+    public static let deckMorph = Animation.spring(response: 0.28, dampingFraction: 0.84)
     public static let passLatchSpring = Spring(response: 0.34, dampingRatio: 0.66)
     public static let passLatch = Animation.spring(response: 0.34, dampingFraction: 0.66)
     /// Today mode switch: the pass deck shooting in, and the battery tab snapping to its tuck.
@@ -75,6 +75,8 @@ nonisolated public enum PublicMotion {
     public static let crtHeadingSink = Animation.linear(duration: 0.5)
     public static let crtTextOut = Animation.easeIn(duration: 0.08)
     public static let bayIgnite = Animation.spring(response: 0.36, dampingFraction: 0.84)
+    /// The bay's charge sweeping all four chambers as one bar.
+    public static let chamberSweep = Animation.timingCurve(0.4, 0, 0.2, 1, duration: 0.55)
     /// Pass well: the outgoing page blinks out; the Calendar's numerals ink in grey, then take their colour.
     public static let wellPageOut = Animation.easeIn(duration: 0.09)
     public static let wellInkBeat = Animation.easeOut(duration: 0.12)
@@ -83,8 +85,10 @@ nonisolated public enum PublicMotion {
     /// the deck and springs up to the spotlight. From nowhere: it zooms down from 122% to rest in about 200 ms. Waiting,
     /// it floats in depth on 2.4 s drifts and glints once over half a second; a tap calms the float in 120 ms. The open
     /// itself is a keyframe timeline beside the ceremony; the torn stub drops on a loose spring that overshoots to
-    /// about 6.5° and hangs at 4.5°. After it, the ticket lifts and drops into the deck's slot, the stub sealing in
-    /// 200 ms of the 280 ms drop, and the deck takes the hit on a squash.
+    /// about 6.5° and hangs at 4.5°. Landed, the ticket drifts linearly for 330 ms, dips 140 ms, and 70 ms into the dip
+    /// the accelerating 300 ms pull takes it into the deck's slot, the stub sealing in its first 200 ms, and the deck
+    /// takes the hit on a squash. In depth its top tips toward you on the dip, leans furthest in over the pull's first
+    /// 160 ms, and squares up over the last 120 ms.
     public static let claimDraw = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: 0.26)
     public static let claimRise = Animation.spring(response: 0.5, dampingFraction: 0.74)
     public static let claimDim = Animation.easeOut(duration: 0.32)
@@ -95,8 +99,12 @@ nonisolated public enum PublicMotion {
     public static let claimCalm = Animation.easeOut(duration: 0.12)
     public static let claimTear = Animation.spring(response: 0.2, dampingFraction: 0.28)
     public static let claimSeal = Animation.easeInOut(duration: 0.2)
+    public static let claimDrift = Animation.linear(duration: 0.33)
+    public static let claimDip = Animation.timingCurve(0.2, 0.8, 0.4, 1, duration: 0.14)
+    public static let claimLean = Animation.timingCurve(0.3, 0, 0.4, 1, duration: 0.16)
+    public static let claimSquare = Animation.easeIn(duration: 0.12)
     public static let claimLift = Animation.easeOut(duration: 0.1)
-    public static let claimFly = Animation.timingCurve(0.55, 0, 0.85, 0.5, duration: 0.28)
+    public static let claimFly = Animation.timingCurve(0.6, 0, 0.9, 0.55, duration: 0.3)
     public static let claimUndim = Animation.easeInOut(duration: 0.3)
     public static let claimSquash = Animation.spring(response: 0.28, dampingFraction: 0.5)
     public static let claimReduced = Animation.easeInOut(duration: 0.2)
@@ -153,6 +161,8 @@ nonisolated public enum PublicHaptics {
     /// Engagement: the fill reaching a checkpoint. The full bar lands on `success`.
     public static let engageCheckpoint = SensoryFeedback.impact(flexibility: .rigid, intensity: 0.6)
     public static let passTuck = SensoryFeedback.impact(flexibility: .soft)
+    /// The battery tab's pull arming: a notch duller than the pass stub's `selection` tick, still crisper than passTuck.
+    public static let batteryArm = SensoryFeedback.impact(flexibility: .solid, intensity: 0.6)
     /// Daily pass claim: drawn out, landing in the spotlight, the pop, the split, the halves magging shut, the slot.
     public static let claimDraw = SensoryFeedback.impact(flexibility: .soft, intensity: 0.6)
     public static let claimFocus = SensoryFeedback.impact(weight: .medium, intensity: 0.7)

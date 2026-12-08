@@ -3,7 +3,7 @@ import StationDesignKit
 import SwiftUI
 
 /// The deck's battery bay in A1 ink: count, next charge or backup, four chambers and the in-game dailies. Each time it
-/// lights, its chambers charge up left to right; while it is dark they wait empty.
+/// lights, one charge sweeps the chambers left to right as a single bar; while it is dark they wait empty.
 struct TodayBatteryBay: View {
     let battery: TodayBroadcastBattery
     var charged = true
@@ -43,15 +43,11 @@ struct TodayBatteryBay: View {
             }
 
             VStack(spacing: 5) {
-                HStack(spacing: 6) {
-                    ForEach(Array(BatteryChamberReading.ceilings.enumerated()), id: \.element) { index, ceiling in
-                        TodayBatteryChamber(fill: charged ? reading.fill(upTo: ceiling) : 0, tone: tone, size: .bay)
-                            // Draining waits until the bay has dimmed out, so a chamber never empties in view.
-                            .animation(charged ? TodayDeckCues.chamberFill(index).paced
-                                               : TodayMotion.pace(.linear(duration: 0).delay(0.2)),
-                                       value: charged)
-                    }
-                }
+                TodayBatteryChambers(level: charged ? Double(reading.value) : 0, tone: tone)
+                    // Draining waits until the bay has dimmed out, so a chamber never empties in view.
+                    .animation(charged ? TodayDeckCues.chamberSweep.paced
+                                       : TodayMotion.pace(.linear(duration: 0).delay(0.2)),
+                               value: charged)
                 HStack(spacing: 6) {
                     ForEach(BatteryChamberReading.ceilings, id: \.self) { ceiling in
                         TodayLCDText("\(ceiling)", size: 9, tracking: 0.06, ink: tone.ink.opacity(PublicInkLevel.label))
@@ -221,6 +217,27 @@ struct TodayBatteryGlyph: View {
             context.fill(bolt, with: .color(ink))
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// The bay's four chambers read as one bar: `level` charge points fill them in order, so animating it sweeps a single
+/// charge across them all.
+private struct TodayBatteryChambers: View, Animatable {
+    var level: Double
+    let tone: PublicLampTone
+
+    nonisolated var animatableData: Double {
+        get { level }
+        set { level = newValue }
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(BatteryChamberReading.ceilings, id: \.self) { ceiling in
+                let run = Double(BatteryChamberReading.pointsPerRun)
+                TodayBatteryChamber(fill: min(max(1 + (level - Double(ceiling)) / run, 0), 1), tone: tone, size: .bay)
+            }
+        }
     }
 }
 

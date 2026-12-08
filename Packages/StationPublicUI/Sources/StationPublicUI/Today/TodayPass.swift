@@ -97,12 +97,22 @@ extension TodayAccountCards {
     }
 }
 
-/// The tab tug: a rubber band capped at `stretchLimit` that arms the switch at `armDistance` of finger travel.
+/// The tab tug: a rubber band per tab that arms the switch at `armDistance` of finger travel.
 nonisolated enum TodayPassTug {
     static let spec = TodayPassSnapSpec()
 
-    static func offset(forPull pull: CGFloat) -> CGFloat {
-        CGFloat(spec.tabOffset(forPull: Double(pull)))
+    /// The pass stub follows the finger at `stubRubber` and tops out at `stubStretch`. The battery tab is notably
+    /// stiffer: it gives less from the first point and tops out much sooner.
+    static let stubRubber: CGFloat = 0.38
+    static let stubStretch: CGFloat = 10
+    static let batteryRubber: CGFloat = 0.15
+    static let batteryStretch: CGFloat = 3.5
+
+    /// `battery` is the battery tab, pulled in pass mode; otherwise the pass stub, pulled in battery mode.
+    static func offset(forPull pull: CGFloat, battery: Bool = false) -> CGFloat {
+        guard pull > 0 else { return 0 }
+        let rubber = battery ? batteryRubber : stubRubber, stretch = battery ? batteryStretch : stubStretch
+        return (1 - 1 / (pull * rubber / stretch + 1)) * stretch
     }
 
     static func isArmed(pull: CGFloat) -> Bool {
