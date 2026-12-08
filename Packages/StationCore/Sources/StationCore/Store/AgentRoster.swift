@@ -75,6 +75,8 @@ public struct AgentRoster: Hashable, Codable, Sendable {
     /// The build to grade: Enka's exact rolls when they still match HoYoLAB, else HoYoLAB's read.
     public func build(of agent: AgentID) -> Read<AgentBuild>? { builds[agent]?.preferred }
 
+    var ownedIDs: Set<AgentID> { Set(agents?.value.map(\.id) ?? builtAgents) }
+
     public var builtAgents: [AgentID] { builds.keys.sorted() }
 
     public var preferredBuilds: some Sequence<AgentBuild> {

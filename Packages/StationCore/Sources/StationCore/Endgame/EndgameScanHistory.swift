@@ -59,7 +59,7 @@ public struct EndgameScanRecord: Hashable, Codable, Sendable {
         guard !cycle.id.isEmpty, scannedAt.timeIntervalSinceReferenceDate.isFinite,
               (1...3).contains(rooms.count), Set(roomIDs).count == rooms.count,
               rooms.allSatisfy({ !$0.id.isEmpty && $0.pins.count <= 3 }),
-              Set(pins).count == pins.count, options.count <= Self.optionLimit else { return false }
+              Set(pins).count == pins.count, (1...Self.optionLimit).contains(options.count) else { return false }
 
         for (index, option) in options.enumerated() {
             let agents = option.teams.flatMap(\.agents)

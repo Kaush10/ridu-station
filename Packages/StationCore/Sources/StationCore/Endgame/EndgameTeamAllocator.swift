@@ -55,8 +55,7 @@ public struct EndgameTeamAllocator: Sendable {
 
     public func allocate(roster: AgentRoster, encounters: [Encounter], limit: Int = 10,
                          mode: Mode = .ranked) throws(InputError) -> Result {
-        let owned = roster.agents.map { $0.value.map(\.id) } ?? roster.builtAgents
-        return try allocate(roster: Set(owned), encounters: encounters, limit: limit, mode: mode)
+        try allocate(roster: roster.ownedIDs, encounters: encounters, limit: limit, mode: mode)
     }
 
     public func allocate(roster: Set<AgentID>, encounters: [Encounter], limit: Int = 10,
@@ -86,7 +85,7 @@ public struct EndgameTeamAllocator: Sendable {
         let strictLists: [[Candidate]] = stages.indices.map { room in
             var candidates: [Candidate] = []
             if pins[room].count + unpinned.count >= 3 {
-                Self.forEachTeam(pins: pins[room], available: unpinned, size: 3) { slots in
+                TeamSlots.forEach(pins: pins[room], available: unpinned, size: 3) { slots in
                     let evaluation = scoring.evaluate(slots, against: stages[room], strictOnly: true)
                     if evaluation.violations == 0 {
                         candidates.append(Candidate(slots: slots, score: evaluation.score,
@@ -235,7 +234,7 @@ public struct EndgameTeamAllocator: Sendable {
         var teams = Array(repeating: TeamSlots(0, 0, 0), count: order.count)
         for room in order {
             var bestScore = Int.min
-            forEachTeam(pins: pins[room], available: remaining, size: slotsByRoom[room]) { slots in
+            TeamSlots.forEach(pins: pins[room], available: remaining, size: slotsByRoom[room]) { slots in
                 let score = scoring.evaluate(slots, against: stages[room]).score
                 if score > bestScore || (score == bestScore && slots < teams[room]) {
                     bestScore = score
@@ -246,30 +245,6 @@ public struct EndgameTeamAllocator: Sendable {
             remaining.removeAll(where: used.contains)
         }
         return teams
-    }
-
-    private static func forEachTeam(pins: [Int], available: [Int], size: Int, _ visit: (TeamSlots) -> Void) {
-        let first = pins.first ?? 0
-        let second = pins.count >= 2 ? pins[1] : 0
-        let third = pins.count == 3 ? pins[2] : 0
-        switch size - pins.count {
-        case 0:
-            visit(TeamSlots(first, second, third))
-        case 1:
-            for a in available { visit(TeamSlots(first, second, a)) }
-        case 2:
-            for (index, a) in available.enumerated() {
-                for b in available.dropFirst(index + 1) { visit(TeamSlots(first, a, b)) }
-            }
-        case 3:
-            for (index, a) in available.enumerated() {
-                for middle in (index + 1)..<available.count {
-                    for c in available.dropFirst(middle + 1) { visit(TeamSlots(a, available[middle], c)) }
-                }
-            }
-        default:
-            preconditionFailure("A team has at most three slots.")
-        }
     }
 
     private static func team(_ slots: TeamSlots, room: Int, encounters: [Encounter], scoring: ScoringRoster,
