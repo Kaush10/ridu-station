@@ -3,6 +3,10 @@ import Synchronization
 import Testing
 @testable import StationCore
 
+private final class CallCounter: Sendable {
+    let count = Mutex(0)
+}
+
 struct StorageFuzzTests {
     @Test func archiveRoundTripsPreserveEveryClaimAndRejectDamagedFiles() throws {
         let folder = TemporaryFolder()
@@ -132,19 +136,19 @@ struct StorageFuzzTests {
         for damaged in [Data(), Data([0xff, 0])] {
             try damaged.write(to: url)
             let cold = cache()
-            let calls = Mutex(0)
+            let calls = CallCounter()
             try await withThrowingTaskGroup(of: Int.self) { group in
                 for _ in 0..<32 {
                     group.addTask {
                         try await cold.value(for: "key") {
-                            calls.withLock { $0 += 1 }
+                            calls.count.withLock { $0 += 1 }
                             return 42
                         }
                     }
                 }
                 for try await value in group { #expect(value == 42) }
             }
-            #expect(calls.withLock { $0 } == 1)
+            #expect(calls.count.withLock { $0 } == 1)
             #expect(try await cache().value(for: "key") { throw URLError(.notConnectedToInternet) } == 42)
         }
     }
