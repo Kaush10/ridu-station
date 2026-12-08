@@ -6,14 +6,15 @@ struct EndgameCalibrationTests {
         case modern, legacy, supportStarved, anomaly, starter
 
         var roster: Set<AgentID> {
-            let additions: [Int] = switch self {
-            case .modern: [1601, 1661, 1581, 1561, 1371, 1091, 1321, 1331, 1411, 1311, 1481, 1101]
-            case .legacy: [1091, 1321, 1161, 1311, 1221, 1371, 1421, 1151, 1131]
-            case .supportStarved: [1091, 1321, 1371, 1101, 1281, 1421]
-            case .anomaly: [1091, 1331, 1261, 1171, 1221, 1281, 1271, 1151]
-            case .starter: [1061, 1121, 1131, 1151, 1281, 1111]
+            let additions: [GradingAgent] = switch self {
+            case .modern: [.sunbringer, .robin, .remielle, .velina, .yixuan, .miyabi, .evelyn, .vivian,
+                           .yuzuha, .astraYao, .dialyn, .koleda]
+            case .legacy: [.miyabi, .evelyn, .lighter, .astraYao, .yanagi, .yixuan, .panYinhu, .lucy, .soukaku]
+            case .supportStarved: [.miyabi, .evelyn, .yixuan, .koleda, .piper, .panYinhu]
+            case .anomaly: [.miyabi, .vivian, .ratThiren, .burnice, .yanagi, .piper, .seth, .lucy]
+            case .starter: [.corin, .ben, .soukaku, .lucy, .piper, .anton]
             }
-            return Set(([1011, 1081, 1031] + additions).map(AgentID.init(_:)))
+            return Set(([.anby, .billy, .nicole] + additions).map(\.id))
         }
     }
 
@@ -24,8 +25,11 @@ struct EndgameCalibrationTests {
         let team = scorer.score([remielle, velina, phoenix], against: boss)
         for partner in [velina, remielle] {
             #expect(team.reasons.contains { $0.supplier == phoenix && $0.consumer == partner &&
-                $0.effects.contains { $0.rawValue == "Anomaly CRIT" } })
+                $0.effects.contains(.anomalyCrit) })
         }
+        let evelyn = AgentID(1321)
+        let mixed = scorer.score([phoenix, evelyn, AgentID(1311)], against: boss, mode: .lenient)
+        #expect(!mixed.reasons.contains { $0.supplier == phoenix && $0.consumer == evelyn && $0.effects.contains(.fireDamage) })
         let substitute = scorer.score([remielle, velina, AgentID(1221)], against: boss)
         #expect(team.legality == .legal && team.score > substitute.score)
     }
@@ -34,11 +38,26 @@ struct EndgameCalibrationTests {
         let sunna = AgentID(1491), ye = AgentID(1431)
         let team = TeamScoringEngine().score([ye, sunna, AgentID(1481)], against: .init())
         #expect(team.reasons.contains { $0.supplier == sunna && $0.consumer == ye &&
-            $0.effects.contains { $0.rawValue == "Ether Veil" } })
+            $0.effects.contains(.etherVeil) })
+    }
+
+    @Test func sigridOutranksOlderIceAttackersWithTheSamePartners() {
+        let scorer = TeamScoringEngine()
+        let boss = BossMatchupProfile(weaknesses: [.ice])
+        func withLycaonAndSoukaku(_ carry: Int) -> TeamScoreBreakdown {
+            scorer.score([AgentID(carry), AgentID(1141), AgentID(1131)], against: boss)
+        }
+        let sigrid = withLycaonAndSoukaku(1591)
+        for other in [1191, 1291] {
+            let older = withLycaonAndSoukaku(other)
+            #expect(sigrid.legality == .legal && older.legality == .legal)
+            #expect(sigrid.score > older.score)
+        }
     }
 
     @Test(arguments: Account.allCases) func rotationAndPulls(account: Account) throws {
         let scorer = TeamScoringEngine()
+        let catalog = PublicCatalog.bundled
         let owned = account.roster
         let rooms = try ["Newborn Chain", "Scorched Horizon", "Blasphemer"].map {
             EndgameTeamAllocator.Encounter(id: $0, profile: try #require(scorer.boss(named: $0)))
@@ -46,17 +65,33 @@ struct EndgameCalibrationTests {
         let allocation = try EndgameTeamAllocator(scorer: scorer).allocate(roster: owned, encounters: rooms, limit: 1)
         let teams = try #require(allocation.options.first?.teams)
         let picks = RosterPullAdvisor(scorer: scorer).recommendations(for: owned).prefix(5).map(\.agentID)
-        let names = { (ids: [AgentID]) in ids.compactMap { PublicCatalog.bundled.agent($0)?.name }.joined(separator: "/") }
-        print("BENCH \(account) \(allocation.source): \(teams.map { names($0.agents) }.joined(separator: " | ")) ; \(names(picks))")
+        func names(_ ids: [AgentID]) -> [String] { ids.compactMap { catalog.agent($0)?.name } }
+        let squads = teams.map { names($0.agents) }
+        let pulls = names(picks)
+        print("\(account) [\(allocation.source)] \(squads) pulls \(pulls)")
         #expect(Set(teams.flatMap(\.agents)).count == 9)
         #expect(Set(teams.flatMap(\.agents)).isSubset(of: owned))
-        let priorities: [Int] = switch account {
-        case .modern: [1641, 1611, 1571, 1621, 1631, 1431, 1391]
-        case .legacy: [1601, 1611, 1561, 1641, 1631, 1591]
-        case .supportStarved: [1311, 1411, 1451, 1491]
-        case .anomaly: [1411, 1561, 1581]
-        case .starter: [1601, 1431, 1611, 1631, 1591, 1641]
+        #expect(Set(picks).isDisjoint(with: owned) && pulls.count == 5)
+        switch account {
+        case .modern:
+            #expect(Set(["Sunbringer", "Robin"]).isSubset(of: squads[0]))
+            #expect(Set(["Velina", "Remielle"]).isSubset(of: squads[1]))
+            #expect(pulls.contains("Claret") && !pulls.contains("Anton"))
+        case .legacy:
+            #expect(allocation.source == .strict && squads[1].contains("Miyabi"))
+            #expect(!Set(["Norma", "Remielle", "Velina", "Sunbringer", "Claret"]).isDisjoint(with: pulls.prefix(3)))
+        case .supportStarved:
+            #expect(allocation.source == .greedyFallback)
+            #expect(squads.contains { Set(["Yixuan", "Pan Yinhu"]).isSubset(of: $0) })
+            #expect(!Set(["Astra Yao", "Yuzuha", "Lucia", "Sunna"]).isDisjoint(with: pulls.prefix(3)))
+        case .anomaly:
+            #expect(allocation.source == .strict)
+            #expect(squads.contains { Set(["Miyabi", "Vivian"]).isSubset(of: $0) })
+            #expect(Set(pulls.prefix(3)).intersection(["Remielle", "Velina", "Yuzuha", "Nangong Yu"]).count >= 2)
+        case .starter:
+            #expect(allocation.source == .greedyFallback)
+            #expect(!Set(["Sunbringer", "Phoenix", "Claret", "Severian", "Ye Shunguang"]).isDisjoint(with: pulls))
+            #expect(!Set(["Sunna", "Astra Yao", "Yuzuha"]).isDisjoint(with: pulls))
         }
-        #expect(!Set(priorities.map(AgentID.init(_:))).isDisjoint(with: picks))
     }
 }

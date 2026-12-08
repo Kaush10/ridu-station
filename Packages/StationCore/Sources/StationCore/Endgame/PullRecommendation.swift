@@ -53,10 +53,4 @@ public struct PullRecommendation: Hashable, Codable, Sendable {
         if !hasCombatProfile { reasons.append("Boss matchups need a combat profile for this agent.") }
         return reasons.isEmpty ? "Your roster already covers these roles and team grades." : reasons.joined(separator: " ")
     }
-
-    static func precedes(_ lhs: Self, _ rhs: Self) -> Bool {
-        let left = (lhs.openedMatchups.count, lhs.improvedMatchups.count, lhs.gapsFilled.count, lhs.hasCombatProfile ? 1 : 0)
-        let right = (rhs.openedMatchups.count, rhs.improvedMatchups.count, rhs.gapsFilled.count, rhs.hasCombatProfile ? 1 : 0)
-        return left == right ? lhs.agentID < rhs.agentID : left > right
-    }
 }
