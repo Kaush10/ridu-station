@@ -41,6 +41,11 @@ public enum Rarity: String, Codable, CaseIterable, Comparable, Sendable {
         self = Self(rawValue: value) ?? .unknown
     }
 
+    static func known(_ wire: String) -> Rarity? {
+        guard let rarity = Self(rawValue: wire), rarity != .unknown else { return nil }
+        return rarity
+    }
+
     public static func < (lhs: Rarity, rhs: Rarity) -> Bool {
         allCases.firstIndex(of: lhs)! < allCases.firstIndex(of: rhs)!
     }

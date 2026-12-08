@@ -97,24 +97,27 @@ private struct WireAvatar: Decodable {
                                     modification: weapon.breakLevel, refinement: weapon.upgradeLevel)
         }
         var discs: [DriveDisc] = []
+        guard (equippedList?.count ?? 0) <= DiscSlot.allCases.count else { return nil }
         for equipped in equippedList ?? [] {
             guard let disc = equipped.disc(tables: tables) else { return nil }
             discs.append(disc)
         }
-        guard let stats = try? calculator.stats(for: AgentID(id), progression: progression, engine: engine,
+        guard let skills, let stats = try? calculator.stats(for: AgentID(id), progression: progression, engine: engine,
                                                 discs: discs)
         else { return nil }
         return AgentBuild(agentID: AgentID(id), source: .enka, level: level, mindscape: talentLevel, engine: engine,
                           discs: discs, skills: skills, stats: stats)
     }
 
-    private var skills: [SkillKind: Int] {
+    private var skills: [SkillKind: Int]? {
         // Enka docs: Mindscape 3 adds 2 to skill levels and Mindscape 5 adds 4; Core Skill keeps its level.
         let bonus = talentLevel >= 5 ? 4 : talentLevel >= 3 ? 2 : 0
         var levels: [SkillKind: Int] = [:]
         for skill in skillLevelList ?? [] {
             guard let kind = skill.kind else { continue }
-            levels[kind] = skill.level + (kind == .core ? 0 : bonus)
+            let (level, overflow) = skill.level.addingReportingOverflow(kind == .core ? 0 : bonus)
+            guard skill.level >= 0, !overflow else { return nil }
+            levels[kind] = level
         }
         return levels
     }
@@ -160,13 +163,15 @@ private struct WireEquipped: Decodable {
         guard let slot = DiscSlot(rawValue: slot),
               let row = tables.discs[equipment.id],
               let main = equipment.mainProperties.first,
+              UInt32(exactly: main.propertyValue) != nil,
               let mainStat = StatKind(propertyID: main.propertyID),
               let mainValue = tables.discMainValue(base: main.propertyValue, rarity: row.rarity,
                                                    level: equipment.level)
         else { return nil }
         var subs: [DiscSubstat] = []
         for sub in equipment.randomProperties {
-            guard let stat = StatKind(propertyID: sub.propertyID) else { return nil }
+            guard UInt32(exactly: sub.propertyValue) != nil, (1...6).contains(sub.propertyLevel),
+                  let stat = StatKind(propertyID: sub.propertyID) else { return nil }
             subs.append(DiscSubstat(StatAmount(stat, stat.value(fromRaw: Double(sub.propertyValue * sub.propertyLevel))),
                                     rolls: .exact(sub.propertyLevel)))
         }

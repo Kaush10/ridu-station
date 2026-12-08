@@ -7,39 +7,68 @@ struct EndgameBody: View {
     let format: EndgameFormat
     let region: ServerRegion
     var hasSelectableBuffs = false
+    var savedScans = EndgameSquadScanSavedGroups(thisCycle: [], earlierCycles: [])
     let present: (PublicSheetRoute) -> Void
     var presentCodex: (CodexSheetRoute) -> Void = { _ in }
     var openAfterglow: (EndgameAfterglowPlan, String?) -> Void = { _, _ in }
+    var openSquadScan: () -> Void = {}
+    var openSavedScan: (EndgameScanRecord) -> Void = { _ in }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 28) {
-            if board.assaultLeads {
-                EndgameAssaultSection(panel: board.assault, now: board.now, format: format, isLinked: board.isLinked,
-                                      hasSelectableBuffs: hasSelectableBuffs, present: present,
-                                      presentCodex: presentCodex, openAfterglow: openAfterglow)
-                shiyuSection
-            } else {
-                shiyuSection
-                EndgameAssaultSection(panel: board.assault, now: board.now, format: format, isLinked: board.isLinked,
-                                      hasSelectableBuffs: hasSelectableBuffs, present: present,
-                                      presentCodex: presentCodex, openAfterglow: openAfterglow)
+        let canShowScan = EndgameSquadScanPlanner.canShowEntry(board: board)
+        let isFolded = EndgameSquadScanPlanner.isFolded(board: board)
+        let scanBosses = EndgameSquadScanPlanner.primaryBossCards(from: board)
+        let showsTopEntry = canShowScan && !isFolded
+
+        VStack(alignment: .leading, spacing: 0) {
+            if showsTopEntry {
+                EndgameSquadScanPreBattleEntry(
+                    bosses: scanBosses,
+                    saved: savedScans,
+                    format: format,
+                    onOpenScan: openSquadScan,
+                    onSelectSaved: openSavedScan
+                )
+                .padding(.bottom, 22)
             }
-            if board.isLinked {
-                if !board.season.rows.isEmpty {
-                    EndgameFooterMenuSlab(season: board.season, format: format,
-                                          openShelf: { present(.season(.assault)) },
-                                          openTeams: { present(.teams(.assault)) })
+
+            VStack(alignment: .leading, spacing: 28) {
+                if board.assaultLeads {
+                    EndgameAssaultSection(panel: board.assault, now: board.now, format: format, isLinked: board.isLinked,
+                                          hasSelectableBuffs: hasSelectableBuffs,
+                                          foldedScanBosses: canShowScan && isFolded ? scanBosses : nil,
+                                          savedScans: savedScans,
+                                          present: present, presentCodex: presentCodex,
+                                          openAfterglow: openAfterglow,
+                                          openSquadScan: openSquadScan, openSavedScan: openSavedScan)
+                    shiyuSection
+                } else {
+                    shiyuSection
+                    EndgameAssaultSection(panel: board.assault, now: board.now, format: format, isLinked: board.isLinked,
+                                          hasSelectableBuffs: hasSelectableBuffs,
+                                          foldedScanBosses: canShowScan && isFolded ? scanBosses : nil,
+                                          savedScans: savedScans,
+                                          present: present, presentCodex: presentCodex,
+                                          openAfterglow: openAfterglow,
+                                          openSquadScan: openSquadScan, openSavedScan: openSavedScan)
                 }
-            } else {
-                VStack(spacing: 10) {
-                    EndgameLinkSlab { present(.account) }
-                    Text(format.serverLine(region, resetsAt: board.resetsAt))
-                        .publicText(EndgameStyle.muted)
-                        .frame(maxWidth: .infinity)
+                if board.isLinked {
+                    if !board.season.rows.isEmpty {
+                        EndgameFooterMenuSlab(season: board.season, format: format,
+                                              openShelf: { present(.season(.assault)) },
+                                              openTeams: { present(.teams(.assault)) })
+                    }
+                } else {
+                    VStack(spacing: 10) {
+                        EndgameLinkSlab { present(.account) }
+                        Text(format.serverLine(region, resetsAt: board.resetsAt))
+                            .publicText(EndgameStyle.muted)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
             }
         }
-        .padding(EdgeInsets(top: 22, leading: PublicMetric.gutter, bottom: 40, trailing: PublicMetric.gutter))
+        .padding(EdgeInsets(top: showsTopEntry ? 8 : 22, leading: PublicMetric.gutter, bottom: 40, trailing: PublicMetric.gutter))
     }
 
     private var shiyuSection: some View {
@@ -360,9 +389,13 @@ private struct EndgameAssaultSection: View {
     let format: EndgameFormat
     let isLinked: Bool
     let hasSelectableBuffs: Bool
+    var foldedScanBosses: [EndgameBossCard]?
+    var savedScans = EndgameSquadScanSavedGroups(thisCycle: [], earlierCycles: [])
     let present: (PublicSheetRoute) -> Void
     let presentCodex: (CodexSheetRoute) -> Void
     let openAfterglow: (EndgameAfterglowPlan, String?) -> Void
+    var openSquadScan: () -> Void = {}
+    var openSavedScan: (EndgameScanRecord) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -393,6 +426,15 @@ private struct EndgameAssaultSection: View {
                 EndgameAssaultHeroSlab(live: live, now: now, format: format,
                                        openCycle: { present(.cycle(EndgameCycleRef(.assault, live.cycle.id))) },
                                        openAfterglow: { openAfterglow(live.afterglow, nil) })
+                if let foldedScanBosses {
+                    EndgameSquadScanFoldedRow(
+                        bosses: foldedScanBosses,
+                        saved: savedScans,
+                        format: format,
+                        onOpenScan: openSquadScan,
+                        onSelectSaved: openSavedScan
+                    )
+                }
                 if live.bossesTried == 0, let last = live.last, let score = last.score, case .stars(let stars) = last.mark {
                     EndgameToBeat(mark: last.mark, score: score, best: live.best) { EndgameStarMarker(stars: stars) }
                 }
@@ -593,47 +635,48 @@ private struct EndgameStarRackWell: View {
 private struct EndgameRackSocket: View {
     let lit: Bool
     let pulsing: Bool
-    @State private var breathe = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
-        Group {
-            if lit {
-                ZStack {
-                    PublicSurface(shape: .rounded(EndgameStyle.socketRadius), paints: [.solid(PublicColor.bezel)],
-                                  shadows: [.inset(0, 1, 0, 0, 0xFFFFFF1F), .outer(0, 0, 0, 1, 0x000000FF)])
-                        .equatable()
-                    EndgameStarShape()
-                        .fill(PublicColor.text)
-                        .frame(width: 15, height: 15)
-                }
+        VisibleActivity { running in
+            if running && pulsing && !lit {
+                PhaseAnimator([false, true]) { breathe in
+                    socket(breathe: breathe)
+                } animation: { _ in PublicMotion.afterglowSealedPulse }
             } else {
-                ZStack {
-                    PublicSurface(shape: .rounded(EndgameStyle.socketRadius), paints: [.solid(PublicColor.recess)],
-                                  shadows: [.inset(0, 1, 3, 0, 0x000000B3), .outer(0, 0, 0, 1, 0x000000FF),
-                                            .outer(0, 0, 10, 0, 0xFFB40026)])
-                        .equatable()
-                    RadialGradient(
-                        stops: [
-                            .init(color: PublicColor.amber.opacity(pulsing && breathe ? 0.34 : 0.15), location: 0),
-                            .init(color: PublicColor.amber.opacity(0.03), location: 0.70),
-                        ],
-                        center: .center,
-                        startRadius: 0,
-                        endRadius: 16
-                    )
-                    .clipShape(.rect(cornerRadius: EndgameStyle.socketRadius))
-                    EndgameStarShape()
-                        .fill(pulsing && breathe ? PublicColor.amber.opacity(0.75) : EndgameStyle.socketAmberInk)
-                        .frame(width: 15, height: 15)
-                }
+                socket(breathe: false)
             }
         }
         .frame(width: 28, height: 28)
-        .onAppear {
-            guard pulsing, !reduceMotion else { return }
-            withAnimation(PublicMotion.afterglowSealedPulse) {
-                breathe = true
+    }
+
+    @ViewBuilder private func socket(breathe: Bool) -> some View {
+        if lit {
+            ZStack {
+                PublicSurface(shape: .rounded(EndgameStyle.socketRadius), paints: [.solid(PublicColor.bezel)],
+                              shadows: [.inset(0, 1, 0, 0, 0xFFFFFF1F), .outer(0, 0, 0, 1, 0x000000FF)])
+                    .equatable()
+                EndgameStarShape()
+                    .fill(PublicColor.text)
+                    .frame(width: 15, height: 15)
+            }
+        } else {
+            ZStack {
+                PublicSurface(shape: .rounded(EndgameStyle.socketRadius), paints: [.solid(PublicColor.recess)],
+                              shadows: [.inset(0, 1, 3, 0, 0x000000B3), .outer(0, 0, 0, 1, 0x000000FF),
+                                        .outer(0, 0, 10, 0, 0xFFB40026)])
+                    .equatable()
+                RadialGradient(
+                    stops: [
+                        .init(color: PublicColor.amber.opacity(breathe ? 0.34 : 0.15), location: 0),
+                        .init(color: PublicColor.amber.opacity(0.03), location: 0.70),
+                    ],
+                    center: .center,
+                    startRadius: 0,
+                    endRadius: 16
+                )
+                .clipShape(.rect(cornerRadius: EndgameStyle.socketRadius))
+                EndgameStarShape()
+                    .fill(breathe ? PublicColor.amber.opacity(0.75) : EndgameStyle.socketAmberInk)
+                    .frame(width: 15, height: 15)
             }
         }
     }

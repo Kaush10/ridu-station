@@ -138,7 +138,7 @@ public actor GearCodexClient {
         let active = skills.first { $0.type == "Active Skill" }.map { BangbooSkill($0) }
         let additional = skills.first { $0.type == "Additional Ability" }.map { BangbooSkill($0, hasRequirement: true) }
         let chain = skills.first { $0.type == "Bangboo Chain Attack" }.map { BangbooSkill($0) }
-        let rarity = EncounterWikiMarkup.text(box["rarity"] ?? box["rank"]).flatMap { Rarity(rawValue: $0.uppercased()) }
+        let rarity = EncounterWikiMarkup.text(box["rarity"] ?? box["rank"]).flatMap { Rarity.known($0.uppercased()) }
         var icon = known?.portrait.flatMap(CompanionURL.https)
         if icon == nil { icon = try? await wiki.imageURL(box["image"]) }
         try Task.checkCancellation()

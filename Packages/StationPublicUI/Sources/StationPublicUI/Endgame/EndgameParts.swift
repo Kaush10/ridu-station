@@ -274,7 +274,9 @@ struct EndgameBossStage: View {
                 bossVisual(size: box.size, palette: palette)
                 stageLighting(palette: palette, size: box.size)
                 if sealedGlint && !reduceMotion {
-                    EndgameSealedGlintSweep()
+                    VisibleActivity { running in
+                        if running { EndgameSealedGlintSweep() } else { Color.clear }
+                    }
                 }
                 glassOverlay
             }

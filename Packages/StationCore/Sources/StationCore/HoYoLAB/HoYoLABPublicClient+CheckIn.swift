@@ -11,6 +11,7 @@ extension HoYoLABPublicClient {
 
     public func checkIn() async throws(HoYoLABError) -> CheckIn {
         let info = try await transport.perform(.checkInStatus, query: Self.checkInQuery).payload(WireCheckIn.self)
+        guard info.totalSignDay >= 0 else { throw .decodeError }
         let rewards: [CheckIn.Reward]
         do throws(HoYoLABError) {
             let home = try await transport.perform(.checkInRewards, query: Self.checkInQuery).payload(WireCheckInHome.self)

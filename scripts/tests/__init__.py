@@ -1,12 +1,11 @@
-"""Let unittest discovery load the repository's hyphenated test scripts."""
+"""Include the repository's hyphenated test scripts in unittest discovery."""
 
-from importlib import import_module
+from fnmatch import fnmatch
 from pathlib import Path
 
 
 def load_tests(loader, suite, pattern):
-    scripts = Path(__file__).resolve().parent.parent
-    for path in sorted(scripts.glob("test-*.py")):
-        if path.match(pattern or "test*.py"):
-            suite.addTests(loader.loadTestsFromModule(import_module(path.stem)))
+    for script in sorted(Path(__file__).resolve().parents[1].glob("test-*.py")):
+        if fnmatch(script.name, pattern or "test*.py"):
+            suite.addTests(loader.loadTestsFromName(script.stem))
     return suite

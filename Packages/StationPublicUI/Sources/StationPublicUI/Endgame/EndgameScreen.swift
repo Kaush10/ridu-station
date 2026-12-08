@@ -5,27 +5,83 @@ import SwiftUI
 struct EndgameScreen: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var activeAfterglow: EndgameAfterglowPresentation?
+    @State private var scanSpacePresented = false
+    @State private var scanSpaceMounted = false
+    @State private var scanProgress: CGFloat = 0
+    @State private var scanEdgeDrag: CGFloat = 0
+    @State private var scanSessionID = UUID()
+    @State private var initialSavedScan: EndgameScanRecord?
 
     var body: some View {
         let inputs = station.inputs
         let board = station.endgameBoard
         let format = EndgameFormat(region: inputs.region)
+        let savedScans = EndgameSquadScanPlanner.savedGroups(inputs: inputs, board: board)
         let wordmark = BrushWordmark.Name.endgame
-        PublicHead(detent: navigation.detentBinding(for: .endgame), lip: board.lip, readout: board.readout, title: wordmark.title) {
-            BrushWordmark(wordmark)
-        } medium: {
-            EndgameInstrument(board: board, format: format, region: inputs.region, expanded: false, present: present)
-                .publicHeadReadout(board.headStatus.map(PublicHeadReadout.endgame))
-        } expanded: {
-            EndgameInstrument(board: board, format: format, region: inputs.region, expanded: true, present: present)
-        } content: {
-            EndgameBody(board: board, format: format, region: inputs.region,
-                        hasSelectableBuffs: !(inputs.companion.currentAssaultBrief?.selectableBuffs.isEmpty ?? true),
-                        present: present, presentCodex: presentCodex, openAfterglow: openAfterglow)
+
+        GeometryReader { viewport in
+            let width = max(1, viewport.size.width)
+            let progress = max(0, min(1, scanProgress - scanEdgeDrag / width))
+
+            ZStack {
+                PublicHead(detent: navigation.detentBinding(for: .endgame), lip: board.lip, readout: board.readout,
+                           title: wordmark.title, recedeProgress: progress) {
+                    BrushWordmark(wordmark)
+                } medium: {
+                    EndgameInstrument(board: board, format: format, region: inputs.region, expanded: false, present: present)
+                        .publicHeadReadout(board.headStatus.map(PublicHeadReadout.endgame))
+                } expanded: {
+                    EndgameInstrument(board: board, format: format, region: inputs.region, expanded: true, present: present)
+                } content: {
+                    EndgameBody(board: board, format: format, region: inputs.region,
+                                hasSelectableBuffs: !(inputs.companion.currentAssaultBrief?.selectableBuffs.isEmpty ?? true),
+                                savedScans: savedScans,
+                                present: present, presentCodex: presentCodex, openAfterglow: openAfterglow,
+                                openSquadScan: { openScanSpace(savedRecord: nil, board: board) },
+                                openSavedScan: { record in openScanSpace(savedRecord: record, board: board) })
+                }
+                .offset(x: reduceMotion ? 0 : -width * 0.30 * progress)
+                .opacity(reduceMotion ? (1 - progress) : 1)
+                .allowsHitTesting(!scanSpacePresented)
+                .accessibilityHidden(scanSpacePresented)
+
+                if scanSpaceMounted {
+                    EndgameSquadScanSpace(
+                        inputs: inputs,
+                        board: board,
+                        format: format,
+                        initialRecord: initialSavedScan,
+                        onRecordScan: { record in await station.recordEndgameScan(record) },
+                        onClose: { closeScanSpace() },
+                        onEdgeDragChanged: { translation in
+                            withAnimation(PublicMotion.takeOver) {
+                                scanEdgeDrag = max(0, translation)
+                            }
+                        },
+                        onEdgeDragEnded: { translation, velocity in
+                            if translation / width >= SidebarMotion.commit || velocity >= SidebarMotion.flick {
+                                closeScanSpace()
+                            } else {
+                                withAnimation(reduceMotion ? PublicMotion.headFade : PublicMotion.sidebarSnap) {
+                                    scanEdgeDrag = 0
+                                }
+                            }
+                        }
+                    )
+                    .id(scanSessionID)
+                    .offset(x: reduceMotion ? 0 : width * (1 - progress))
+                    .opacity(reduceMotion ? progress : 1)
+                }
+            }
         }
+        #if os(iOS)
+        .toolbarVisibility(scanSpacePresented ? .hidden : .visible, for: .navigationBar)
+        #endif
+        .stationShellEdgeSwipeBlocked(scanSpacePresented)
         .toolbar {
-            if board.shareable != nil {
+            if board.shareable != nil, !scanSpacePresented {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Share this cycle", systemImage: "square.and.arrow.up") { present(.share(nil)) }
                 }
@@ -117,6 +173,43 @@ struct EndgameScreen: View {
 
     private func openAfterglow(_ plan: EndgameAfterglowPlan, initialBoss: String?) {
         activeAfterglow = EndgameAfterglowPresentation(plan: plan, initialBossName: initialBoss)
+    }
+
+    private func openScanSpace(savedRecord: EndgameScanRecord?, board: EndgameBoard) {
+        if navigation.detent(of: .endgame) != .compact {
+            navigation.setDetent(.compact, of: .endgame)
+        }
+        let bossArtURLs = EndgameSquadScanPlanner.primaryBossCards(from: board).compactMap(\.art)
+        if !bossArtURLs.isEmpty {
+            Task.detached(priority: .userInitiated) {
+                for url in bossArtURLs {
+                    _ = await PublicImageCache.shared.image(for: url, maxPixelSize: 640)
+                }
+            }
+        }
+        initialSavedScan = savedRecord
+        scanSessionID = UUID()
+        scanEdgeDrag = 0
+        scanSpaceMounted = true
+        scanSpacePresented = true
+        let animation = reduceMotion ? PublicMotion.headFade : PublicMotion.sidebarSnap
+        withAnimation(animation) {
+            scanProgress = 1
+        }
+    }
+
+    private func closeScanSpace() {
+        scanSpacePresented = false
+        let animation = reduceMotion ? PublicMotion.headFade : PublicMotion.sidebarSnap
+        withAnimation(animation, completionCriteria: .removed) {
+            scanProgress = 0
+            scanEdgeDrag = 0
+        } completion: {
+            if !scanSpacePresented {
+                scanSpaceMounted = false
+                initialSavedScan = nil
+            }
+        }
     }
 
     private func applyDebugAfterglowIfNeeded(board: EndgameBoard) {

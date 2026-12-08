@@ -108,14 +108,15 @@ nonisolated public enum PublicMotion {
     public static let ceremonyHoldReset = Animation.easeOut(duration: 0.18)
     public static let ceremonyReducedFade = Animation.easeInOut(duration: 0.15)
     public static let ceremonySealReducedFade = Animation.easeInOut(duration: 0.2)
-    public static let checkInBreathe = Animation.easeInOut(duration: 1.6).repeatForever(autoreverses: true)
+    static let checkInBreathDuration = 1.6
+    public static let checkInBreathe = Animation.easeInOut(duration: checkInBreathDuration)
     public static let afterglowStage = Animation.spring(response: 0.42, dampingFraction: 0.86)
     public static let afterglowStamp = Animation.spring(response: 0.30, dampingFraction: 0.62)
     public static let afterglowSticker = Animation.spring(response: 0.35, dampingFraction: 0.60)
     public static let afterglowRoll = Animation.easeOut(duration: 0.68)
     public static let afterglowReducedFade = Animation.easeInOut(duration: 0.20)
     public static let afterglowStageReducedFade = Animation.easeInOut(duration: 0.25)
-    public static let afterglowSealedPulse = Animation.easeInOut(duration: 1.2).repeatForever(autoreverses: true)
+    public static let afterglowSealedPulse = Animation.easeInOut(duration: 1.2)
 
     public static func passSnap(initialVelocity: Double, reduceMotion: Bool) -> Animation {
         reduceMotion ? passReduced : .interpolatingSpring(passSnapSpring, initialVelocity: initialVelocity)

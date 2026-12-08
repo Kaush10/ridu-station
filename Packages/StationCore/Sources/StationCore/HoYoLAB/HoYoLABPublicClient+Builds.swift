@@ -64,7 +64,7 @@ private struct WireAvatarInfo: Decodable {
             guard let slot = DiscSlot(rawValue: equipmentType), let main = mainProperties.first?.amount else { return nil }
             let subs = properties.compactMap(\.substat)
             guard subs.count == properties.count else { return nil }
-            return DriveDisc(slot: slot, setID: equipSuit.suitId, rarity: Rarity(rawValue: rarity), level: level,
+            return DriveDisc(slot: slot, setID: equipSuit.suitId, rarity: Rarity.known(rarity), level: level,
                              main: main, subs: subs)
         }
     }
@@ -77,8 +77,9 @@ private struct WireAvatarInfo: Decodable {
 
         // W-Engines ascend at levels 10, 20, 30, 40 and 50; HoYoLAB omits the stage, so a level on a
         // breakpoint counts as not yet ascended.
-        var engine: EquippedEngine {
-            EquippedEngine(id: id, rarity: Rarity(rawValue: rarity), level: level,
+        var engine: EquippedEngine? {
+            guard (0...60).contains(level) else { return nil }
+            return EquippedEngine(id: id, rarity: Rarity.known(rarity), level: level,
                            modification: min(5, max(0, (level - 1) / 10)), refinement: star)
         }
     }
@@ -124,8 +125,9 @@ private struct WireAvatarInfo: Decodable {
     ]
 
     static func number(_ text: String) -> Double? {
-        Double(text.replacingOccurrences(of: "%", with: "").replacingOccurrences(of: ",", with: "")
+        let number = Double(text.replacingOccurrences(of: "%", with: "").replacingOccurrences(of: ",", with: "")
             .trimmingCharacters(in: .whitespaces))
+        return number.flatMap { $0.isFinite ? $0 : nil }
     }
 
     let avatarList: [Agent]

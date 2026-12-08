@@ -127,7 +127,6 @@ public final class PublicStation {
             inputs.catalogCheckedAt = fetchedAt
         }
         await openArchiveIfNeeded()
-        startClock()
         startAccount()
         publishWidgetFactsWhenTheyChange()
         if let prepare = services.prepareCompanionCache {
@@ -328,6 +327,13 @@ public final class PublicStation {
         guard let uid = inputs.uid else { return }
         await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
             archive.endgame.acknowledgeAssaultCycleComplete(cycleID: cycleID, for: uid)
+        }
+    }
+
+    public func recordEndgameScan(_ scan: EndgameScanRecord) async {
+        guard let uid = inputs.uid else { return }
+        await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
+            archive.recordScan(scan, for: uid)
         }
     }
 
@@ -571,14 +577,12 @@ public final class PublicStation {
         }
     }
 
-    private func startClock() {
-        Task { [weak self] in
-            while !Task.isCancelled {
-                let seconds = Date().timeIntervalSince1970
-                try? await Task.sleep(for: .seconds(60 - seconds.truncatingRemainder(dividingBy: 60)))
-                guard let self else { return }
-                tick()
-            }
+    public func runForegroundClock() async {
+        while !Task.isCancelled {
+            let seconds = Date().timeIntervalSince1970
+            do { try await Task.sleep(for: .seconds(60 - seconds.truncatingRemainder(dividingBy: 60))) }
+            catch { return }
+            tick()
         }
     }
 

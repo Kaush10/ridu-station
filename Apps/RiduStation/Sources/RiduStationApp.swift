@@ -72,6 +72,9 @@ struct RiduStationApp: App {
                 guard scenePhase == .active else { return }
                 await Task { await station.start() }.value
             }
+            .task(id: scenePhase) {
+                if scenePhase == .active { await station.runForegroundClock() }
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     Task {
