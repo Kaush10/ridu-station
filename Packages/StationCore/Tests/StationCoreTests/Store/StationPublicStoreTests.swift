@@ -187,9 +187,10 @@ struct StationPublicStoreTests {
     @Test func reopeningAfterAnInterruptedSwitchUsesTheSelectedProxysWidgetFacts() async throws {
         let folder = TemporaryFolder()
         let store = try StationPublicStore(folder: folder.url, now: now)
+        let otherAccount = try #require(HoYoLABAccountID(rawValue: "200000043"))
         try await store.update { archive throws(PublicArchiveError) in
             archive.profiles.upsert(StoreFixtures.role, linkedAccount: StoreFixtures.account)
-            archive.profiles.upsert(StoreFixtures.otherRole, linkedAccount: StoreFixtures.account)
+            archive.profiles.upsert(StoreFixtures.otherRole, linkedAccount: otherAccount)
             try archive.recordToday(StoreFixtures.today(StoreFixtures.otherUID, engagement: 0, battery: 12))
         }
         let start = StoreFixtures.now

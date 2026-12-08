@@ -85,7 +85,7 @@ struct WatchStationSnapshotTests {
     }
 
     @Test func multiScalarNamesAndTitlesFitInThePublishedContext() throws {
-        let family = "👨‍👩‍👧‍👦"
+        let family = "👨\u{200D}👩\u{200D}👧\u{200D}👦"
         let sent = largest(long: String(repeating: family, count: 48))
         let received = try WatchWire.snapshot(in: WatchWire.applicationContext(sent))
 

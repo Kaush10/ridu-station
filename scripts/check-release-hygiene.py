@@ -60,6 +60,8 @@ def project_problems(project):
 
     targets = {objects[key]["name"]: objects[key] for key in root["targets"]}
     project_settings = settings(root)
+    host = targets.get("RiduStation")
+    host_build = (project_settings | settings(host)).get("CURRENT_PROJECT_VERSION") if host else None
     for name, (directory, _) in TARGETS.items():
         if name not in targets:
             yield f"{name}: missing Xcode target"
@@ -68,6 +70,11 @@ def project_problems(project):
         release = settings(target)
         if release.get("MARKETING_VERSION", project_settings.get("MARKETING_VERSION")) != VERSION:
             yield f"{name}: Release MARKETING_VERSION must be {VERSION}"
+        build = release.get("CURRENT_PROJECT_VERSION", project_settings.get("CURRENT_PROJECT_VERSION"))
+        if not build:
+            yield f"{name}: missing Release CURRENT_PROJECT_VERSION"
+        elif host_build and build != host_build:
+            yield f"{name}: Release CURRENT_PROJECT_VERSION must match RiduStation"
         for config in (project_settings, release):
             for key, value in sorted(config.items()):
                 if key.startswith(("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "OTHER_SWIFT_FLAGS",
@@ -168,6 +175,7 @@ def archive_problems(path):
         return
     if not (app / NOTICE).is_file():
         yield f"{app}: missing {NOTICE}"
+    host_build = None
     for _, relative in TARGETS.values():
         bundle = app / relative
         info_path = bundle / "Info.plist"
@@ -177,6 +185,13 @@ def archive_problems(path):
         info = plistlib.loads(info_path.read_bytes())
         if info.get("CFBundleShortVersionString") != VERSION:
             yield f"{bundle}: CFBundleShortVersionString must be {VERSION}"
+        build = info.get("CFBundleVersion")
+        if bundle == app:
+            host_build = build
+        if not build:
+            yield f"{bundle}: missing CFBundleVersion"
+        elif host_build and build != host_build:
+            yield f"{bundle}: CFBundleVersion must match RiduStation"
         if not (bundle / MANIFEST).is_file():
             yield f"{bundle}: missing {MANIFEST}"
         executable = bundle / info["CFBundleExecutable"]

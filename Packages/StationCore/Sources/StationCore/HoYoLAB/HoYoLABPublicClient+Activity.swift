@@ -91,7 +91,7 @@ extension HoYoLABPublicClient {
                 return wire
             }
             guard let wire else { return true }
-            let batch = wire.list ?? []
+            let batch = wire.list
             rowsRead += batch.count
             items += batch.compactMap { $0 }
             let hasMore = wire.hasMore ?? wire.total.map { rowsRead < $0 } ?? (batch.count >= pageSize)
@@ -149,7 +149,7 @@ private struct WireLedgerMonths: Decodable {
 }
 
 private struct WireHistoryPage<Item: Decodable>: Decodable {
-    let list: [Item?]?
+    let list: [Item?]
     let currentPage: Int?
     let total: Int?
     let hasMore: Bool?

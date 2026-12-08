@@ -18,14 +18,19 @@ public enum WatchTimeline {
     public static let chargeLimit = 240
     public static let smartStackHorizon: TimeInterval = 24 * 3600
 
+    private static func awaitingSnapshot(from now: Date) -> Plan {
+        Plan(dates: [now], reloadAt: now.addingTimeInterval(3600))
+    }
+
     public static func battery(_ snapshot: WatchStationSnapshot?, from now: Date) -> Plan {
-        let charges = snapshot?.battery?.nextMilestoneDates(from: now, limit: chargeLimit) ?? []
+        guard let snapshot else { return awaitingSnapshot(from: now) }
+        let charges = snapshot.battery?.nextMilestoneDates(from: now, limit: chargeLimit) ?? []
         return Plan(dates: [now] + charges, reloadAt: charges.last)
     }
 
     /// Charges, the daily reset, and each deadline's countdown, urgency and close, for the next day.
     public static func smartStack(_ snapshot: WatchStationSnapshot?, from now: Date) -> Plan {
-        guard let snapshot else { return Plan(dates: [now], reloadAt: nil) }
+        guard let snapshot else { return awaitingSnapshot(from: now) }
         let end = now.addingTimeInterval(smartStackHorizon)
         var marks = snapshot.battery?.nextMilestoneDates(from: now, limit: chargeLimit) ?? []
         if let dailies = snapshot.dailies { marks.append(dailies.resetsAt) }

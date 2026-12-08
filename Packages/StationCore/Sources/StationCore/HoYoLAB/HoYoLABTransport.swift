@@ -107,10 +107,10 @@ struct HoYoLABEnvelope: Sendable {
         return .decodeError
     }
 
-    private func decodedData<Payload: Decodable>(_: Payload.Type) -> WireData<Payload>? {
+    private func decodedData<Payload: Decodable>(_: Payload.Type) -> WireData<Payload?>? {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return try? decoder.decode(WireData<Payload>.self, from: body)
+        return try? decoder.decode(WireData<Payload?>.self, from: body)
     }
 }
 
@@ -119,5 +119,5 @@ private struct WireStatus: Decodable {
 }
 
 private struct WireData<Payload: Decodable>: Decodable {
-    let data: Payload?
+    let data: Payload
 }
