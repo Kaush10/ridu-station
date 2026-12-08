@@ -73,6 +73,30 @@ struct SettingsBoard: Equatable {
 
     var liveActivityStatus: String { liveActivitiesAllowed ? "Allowed" : "Off in iOS Settings" }
 
+    var notificationLamp: AccountBoard.Lamp {
+        switch notifyPermission {
+        case .allowed: .green
+        case .denied: .red
+        case .unknown: .off
+        }
+    }
+
+    var notificationFooterLabel: String {
+        switch notifyPermission {
+        case .allowed: "Alerts allowed"
+        case .denied: "Alerts off in iOS Settings"
+        case .unknown: "Alerts not requested"
+        }
+    }
+
+    var liveActivityLamp: AccountBoard.Lamp {
+        liveActivitiesAllowed ? .green : .red
+    }
+
+    var liveActivityFooterLabel: String {
+        liveActivitiesAllowed ? "Live Activities allowed" : "Live Activities off in iOS Settings"
+    }
+
     var lastBackup: String {
         guard let record = backup.lastExport else { return "Never exported" }
         let place = switch record.place {

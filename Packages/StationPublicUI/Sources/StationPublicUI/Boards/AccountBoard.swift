@@ -39,15 +39,21 @@ public struct AccountBoard: Hashable, Sendable {
     }
 
     public struct Header: Hashable, Sendable {
+        public let nickname: String
         public let title: String
+        public let subtitle: String
+        public let maskedUID: String
         public let uidLine: String
         public let monogram: String
+        public let avatarURL: URL?
     }
 
     public struct Proxy: Hashable, Sendable, Identifiable {
         public let uid: GameUID
+        public let nickname: String
         public let title: String
         public let detail: String
+        public let subtitle: String
         public let isSelected: Bool
         public var id: GameUID { uid }
     }
@@ -61,7 +67,9 @@ public struct AccountBoard: Hashable, Sendable {
     public struct Connection: Hashable, Sendable, Identifiable {
         public let id: HoYoLABAccountID
         public let title: String
+        public let countDetail: String
         public let detail: String
+        public let proxies: [Proxy]
     }
 
     public let coldStart: Bool
@@ -73,16 +81,26 @@ public struct AccountBoard: Hashable, Sendable {
     public let enka: Source?
     public let proxies: Proxies?
     public let connections: [Connection]
+    public let showcaseProxies: [Proxy]
+    public let totalUIDCount: Int
 
     public init(_ inputs: PublicInputs) {
         let format = AccountFormat(now: inputs.now)
         coldStart = inputs.account == .none
         isOffline = inputs.isOffline
         let role = inputs.account.role
+        let selectedUID = role?.uid
+        let avatarURL = inputs.account.isLinked && inputs.remoteArt ? inputs.stats?.avatarURL : nil
         header = role.map {
-            Header(title: $0.level > 0 ? "Inter-Knot Lv \($0.level)" : $0.nickname,
-                   uidLine: EventsFormat.uidLine($0.uid, region: $0.region),
-                   monogram: String($0.nickname.prefix(1)).uppercased())
+            let title = $0.level > 0 ? "Inter-Knot Lv \($0.level)" : $0.nickname
+            let region = EventsFormat.regionName($0.region)
+            return Header(nickname: $0.nickname,
+                          title: title,
+                          subtitle: $0.level > 0 ? "\(title) · \(region)" : region,
+                          maskedUID: "UID \(EventsFormat.maskedUID($0.uid))",
+                          uidLine: EventsFormat.uidLine($0.uid, region: $0.region),
+                          monogram: String($0.nickname.prefix(1)).uppercased(),
+                          avatarURL: avatarURL)
         }
         wells = inputs.stats.map {
             [Figure(value: TodayFormat.number($0.activeDays), label: "Days"),
@@ -104,8 +122,17 @@ public struct AccountBoard: Hashable, Sendable {
         connections = linked.keys.sorted { $0.rawValue < $1.rawValue }.compactMap { id in
             guard let roles = linked[id]?.map(\.role), let first = roles.first else { return nil }
             let names = roles.map { EventsFormat.uidLine($0.uid, region: $0.region) }
-            return Connection(id: id, title: first.nickname, detail: names.joined(separator: " · "))
+            let count = roles.count
+            return Connection(id: id,
+                              title: first.nickname,
+                              countDetail: "HoYoLAB sign-in · \(count) \(count == 1 ? "UID" : "UIDs")",
+                              detail: names.joined(separator: " · "),
+                              proxies: roles.map { Self.proxy($0, selected: selectedUID) })
         }
+        showcaseProxies = inputs.archive.profiles.all
+            .filter { $0.linkedAccount == nil }
+            .map { Self.proxy($0.role, selected: selectedUID) }
+        totalUIDCount = inputs.archive.profiles.all.count
     }
 
     static func hoyolab(_ inputs: PublicInputs, format: AccountFormat) -> Source {
@@ -172,12 +199,18 @@ public struct AccountBoard: Hashable, Sendable {
         let all = profiles.all
         return Proxies(detail: "\(all.count) \(all.count == 1 ? "UID" : "UIDs") on this phone",
                        value: EventsFormat.maskedUID(selected),
-                       options: all.map {
-                           Proxy(uid: $0.uid,
-                                 title: "\($0.role.nickname) · \(EventsFormat.maskedUID($0.uid)) · \(EventsFormat.regionName($0.role.region))",
-                                 detail: EventsFormat.uidLine($0.uid, region: $0.role.region),
-                                 isSelected: $0.uid == selected)
-                       })
+                       options: all.map { Self.proxy($0.role, selected: selected) })
+    }
+
+    static func proxy(_ role: GameRole, selected: GameUID?) -> Proxy {
+        let uidLine = EventsFormat.uidLine(role.uid, region: role.region)
+        let subtitle = role.level > 0 ? "\(uidLine) · Lv \(role.level)" : uidLine
+        return Proxy(uid: role.uid,
+                     nickname: role.nickname,
+                     title: "\(role.nickname) · \(EventsFormat.maskedUID(role.uid)) · \(EventsFormat.regionName(role.region))",
+                     detail: uidLine,
+                     subtitle: subtitle,
+                     isSelected: role.uid == selected)
     }
 
 }

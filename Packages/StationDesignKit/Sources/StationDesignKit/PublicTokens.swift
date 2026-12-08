@@ -48,10 +48,13 @@ nonisolated public enum PublicColor {
     static let displayGold = Color(hex: 0xC2A300)
 
     public static let up = Color(hex: 0x39D353)
+    public static let activeGreen = Color(hex: 0x34C759)
     public static let down = Color(hex: 0xFF6B5E)
     public static let amber = Color(hex: 0xFFB400)
     public static let destructive = Color(hex: 0xFF3B2F)
     public static let red = Color(hex: 0xE8322A)
+    public static let uidInk = Color(hex: 0xC7C7CC)
+    public static let privacyIcon = Color(hex: 0xD8DADF)
 
     public static let lampGreen = Color(hex: 0x1FDC4A)
     public static let lampGreenDim = Color(hex: 0x12A338)
@@ -127,6 +130,7 @@ nonisolated public enum PublicColor {
 
     public static let glassDetail = Color(rgba: 0xEBEBF59E)
     public static let glassMuted = Color(rgba: 0xEBEBF599)
+    public static let glassUID = Color(rgba: 0xEBEBF5CC)
     public static let glassFaint = Color(rgba: 0xEBEBF573)
     public static let glassPillInk = Color(rgba: 0xEBEBF5BF)
     public static let glassHairline = Color(rgba: 0xFFFFFF14)
@@ -296,6 +300,7 @@ nonisolated public enum PublicRadius {
     public static let well: CGFloat = 12
     public static let instrument: CGFloat = 14
     public static let lcd: CGFloat = 10
+    public static let iconWell: CGFloat = 8
     static let displayStamp: CGFloat = 8
     public static let head: CGFloat = 36
     public static let tile: CGFloat = 18

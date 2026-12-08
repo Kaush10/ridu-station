@@ -6,44 +6,37 @@ import UIKit
 #endif
 
 struct SidebarSettingsSheet: View {
-    var backupOnly = false
+    #if DEBUG
+    var openCeremonyLab: (() -> Void)? = nil
+    #endif
     @Environment(PublicStation.self) private var station
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var exporting = false
     @State private var importing = false
+    @State private var regionPicks = 0
     #if DEBUG
     @State private var showsCeremonyLab = false
     #endif
 
     var body: some View {
         let board = station.settingsBoard
-        StationModal(title: backupOnly ? "Backup" : "Settings") {
-            Form {
-                if !backupOnly {
-                    notifications(board)
-                    if let region = board.guestRegion { guestRegion(region) }
-                }
+        StationDrawer(.workspace, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                StationDrawerHeader("Settings")
+                    .padding(.horizontal, 4)
+                    .padding(.top, 2)
+                notifications(board)
+                if let region = board.guestRegion { guestRegion(region) }
                 backup(board)
                 storage(board)
-                if !backupOnly {
-                    watch
-                    about
-                    #if DEBUG
-                    Section("Developer") {
-                        Button("Ceremony Lab") { showsCeremonyLab = true }
-                    }
-                    #endif
-                }
+                watch
+                about
+                #if DEBUG
+                developer
+                #endif
             }
-            .formStyle(.grouped)
-        } principal: {
-            EmptyView()
-        } leading: {
-            EmptyView()
-        } trailing: {
-            EmptyView()
-        } bottom: {
-            EmptyView()
+            .padding(.bottom, 12)
         }
         .backupTransfer(exporting: $exporting, importing: $importing)
         .task { await station.loadSettings() }
@@ -56,9 +49,11 @@ struct SidebarSettingsSheet: View {
         .accessibilityIdentifier("public.settings")
     }
 
-    private func notifications(_ board: SettingsBoard) -> some View {
-        Section("Notifications") {
+    @ViewBuilder private func notifications(_ board: SettingsBoard) -> some View {
+        SettingsSection("Notifications")
+        SettingsWell {
             ForEach(SettingsBoard.Notification.allCases) { row in
+                let enabled = board.canChange(row)
                 Toggle(isOn: Binding(get: { board.notify[keyPath: row.preference] }, set: { value in
                     Task {
                         var settings = station.inputs.notify
@@ -66,98 +61,221 @@ struct SidebarSettingsSheet: View {
                         await station.setNotify(settings)
                     }
                 })) {
-                    VStack(alignment: .leading) {
-                        Text(row.title)
-                        Text(row.detail).publicText(PublicType.muted)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.title).publicText(PublicTextStyle(15, .medium))
+                        Text(row.detail)
+                            .publicText(PublicTextStyle(12.5, color: PublicColor.muted))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .disabled(!board.canChange(row))
+                .tint(PublicColor.actionGreen)
+                .disabled(!enabled)
+                .opacity(enabled ? 1 : 0.45)
+                .padding(.vertical, 11)
             }
-            LabeledContent("Notification permission", value: board.notificationStatus)
-            LabeledContent("Live Activity permission", value: board.liveActivityStatus)
             #if os(iOS)
-            if board.notifyPermission == .denied || !board.liveActivitiesAllowed {
-                Link("Open iOS Settings", destination: URL(string: UIApplication.openSettingsURLString)!)
+            if board.notifyPermission == .denied || !board.liveActivitiesAllowed,
+               let url = URL(string: UIApplication.openSettingsURLString) {
+                SettingsLinkRow(title: "Open iOS Settings", destination: url)
             }
             #endif
         }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) {
+                SettingsLampNote(lamp: board.notificationLamp, text: board.notificationFooterLabel)
+                SettingsLampNote(lamp: board.liveActivityLamp, text: board.liveActivityFooterLabel)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                SettingsLampNote(lamp: board.notificationLamp, text: board.notificationFooterLabel)
+                SettingsLampNote(lamp: board.liveActivityLamp, text: board.liveActivityFooterLabel)
+            }
+        }
+        .padding(EdgeInsets(top: 8, leading: 4, bottom: 0, trailing: 4))
     }
 
-    private func guestRegion(_ region: ServerRegion) -> some View {
-        Section {
-            Picker("Guest server region", selection: Binding(get: { region }, set: { region in
-                Task { await station.setFallbackRegion(region) }
-            })) {
-                ForEach(ServerRegion.allCases, id: \.self) { region in
-                    Text(EventsFormat.regionName(region)).tag(region)
+    @ViewBuilder private func guestRegion(_ region: ServerRegion) -> some View {
+        SettingsWell {
+            HStack(spacing: 12) {
+                Text("Guest server region")
+                    .publicText(PublicTextStyle(15, .medium))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Menu {
+                    Picker("Guest server region", selection: Binding(get: { region }, set: { chosen in
+                        regionPicks += 1
+                        Task { await station.setFallbackRegion(chosen) }
+                    })) {
+                        ForEach(ServerRegion.allCases, id: \.self) { option in
+                            Text(EventsFormat.regionName(option)).tag(option)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(EventsFormat.regionName(region))
+                            .publicText(PublicTextStyle(15, color: PublicColor.muted))
+                        Image(systemName: "chevron.up.chevron.down")
+                            .fixedPublicFont(.symbol(11, .semibold))
+                            .foregroundStyle(PublicColor.muted)
+                    }
+                    .frame(minHeight: PublicMetric.tap)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .sensoryFeedback(PublicHaptics.selection, trigger: regionPicks)
             }
-        } footer: {
-            Text("Sets reset times, banners, and events while you browse as a guest.")
+            .frame(minHeight: PublicMetric.tap)
         }
+        .padding(.top, 18)
+        SettingsFooter("Sets reset times, banners, and events while you browse as a guest.")
     }
 
-    private func backup(_ board: SettingsBoard) -> some View {
-        Section {
+    @ViewBuilder private func backup(_ board: SettingsBoard) -> some View {
+        SettingsSection("Backup & iCloud Drive")
+        SettingsWell {
             if station.quarantinedArchive != nil {
-                Text("Unreadable archive set aside. Import a JSON backup to restore your data.")
+                SettingsNoticeRow(lamp: .amber,
+                                  text: "Unreadable archive set aside. Import a JSON backup to restore your data.")
             }
-            if station.writeError != nil { Text("Ridu Station couldn't open or save the archive.") }
-            LabeledContent("Last JSON export", value: board.lastBackup)
-            LabeledContent("CloudKit sync", value: board.cloudKitStatus)
-            LabeledContent("Endgame cycles", value: TodayFormat.number(board.counts.cycles))
-            LabeledContent("Build snapshots", value: TodayFormat.number(board.counts.snapshots))
-            LabeledContent("Pulls", value: TodayFormat.number(board.counts.pulls))
-            Button("Export JSON backup") { exporting = true }
-            Button("Import JSON backup") { importing = true }
-        } header: {
-            Text("Backup & iCloud Drive")
-        } footer: {
-            Text("Choose a destination in Files, including iCloud Drive when available. The app also keeps a local copy of successful exports.")
+            if station.writeError != nil {
+                SettingsNoticeRow(lamp: .red, text: "Ridu Station couldn't open or save the archive.")
+            }
+            if board.backup.lastExport != nil {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Last JSON export").publicText(PublicTextStyle(15, .medium))
+                    Text(board.lastBackup)
+                        .publicText(PublicTextStyle(12.5, tabular: true, color: PublicColor.muted))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 11)
+                .accessibilityElement(children: .combine)
+            } else {
+                SettingsValueRow(title: "Last JSON export", value: board.lastBackup, tabular: false)
+            }
+            SettingsValueRow(title: "CloudKit sync", value: board.cloudKitStatus, tabular: false)
+            backupCountsRow(board.counts)
+            SettingsActionRow(title: "Export JSON backup", symbol: "square.and.arrow.up") { exporting = true }
+            SettingsActionRow(title: "Import JSON backup", symbol: "square.and.arrow.down") { importing = true }
         }
+        SettingsFooter("Choose a destination in Files, including iCloud Drive when available. "
+                       + "The app also keeps a local copy of successful exports.")
     }
 
-    private func storage(_ board: SettingsBoard) -> some View {
-        Section("Storage") {
-            LabeledContent("Local archive", value: SettingsBoard.bytes(board.backup.archiveBytes))
-            LabeledContent("Companion disk cache", value: SettingsBoard.bytes(board.backup.companionCacheBytes))
-            LabeledContent("Image disk cache", value: SettingsBoard.bytes(board.backup.imageCacheBytes))
-            Button("Clear image memory cache") { Task { await PublicImageCache.shared.clearMemory() } }
+    @ViewBuilder private func backupCountsRow(_ counts: SettingsBoard.BackupCounts) -> some View {
+        let layout = typeSize.publicStacks
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            backupCountCell(TodayFormat.number(counts.cycles), label: "Endgame cycles")
+            backupCountCell(TodayFormat.number(counts.snapshots), label: "Build snapshots")
+            backupCountCell(TodayFormat.number(counts.pulls), label: "Pulls")
+        }
+        .padding(.vertical, 12)
+    }
+
+    private func backupCountCell(_ value: String, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(value).publicText(PublicTextStyle(17, .semibold, tabular: true))
+            Text(label).publicText(PublicType.muted).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func storage(_ board: SettingsBoard) -> some View {
+        SettingsSection("Storage & cache")
+        SettingsWell {
+            SettingsValueRow(title: "Local archive", value: SettingsBoard.bytes(board.backup.archiveBytes))
+            SettingsValueRow(title: "Companion disk cache", value: SettingsBoard.bytes(board.backup.companionCacheBytes))
+            SettingsValueRow(title: "Image disk cache", value: SettingsBoard.bytes(board.backup.imageCacheBytes))
+            SettingsActionRow(title: "Clear image memory cache", symbol: "arrow.counterclockwise", symbolSize: 15) {
+                Task { await PublicImageCache.shared.clearMemory() }
+            }
         }
     }
 
     @ViewBuilder private var watch: some View {
         let pairing = station.watchBridge.pairing
         if pairing.isSupported {
-            Section("Apple Watch") {
-                LabeledContent("Pairing", value: pairing.isPaired ? "Paired" : "No paired Watch")
-                if pairing.isPaired {
-                    LabeledContent("Watch app", value: pairing.isWatchAppInstalled ? "Installed" : "Not installed")
+            SettingsSection("Apple Watch")
+            SettingsWell {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Apple Watch").publicText(PublicTextStyle(15, .medium))
+                        watchStatusLine(pairing)
+                        if pairing.isWatchAppInstalled {
+                            Text(pairing.lastSyncedAt.map {
+                                "Last sync \($0.formatted(date: .abbreviated, time: .shortened))"
+                            } ?? "No sync this session")
+                                .publicText(PublicTextStyle(12.5, tabular: true, color: PublicColor.muted))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if pairing.isWatchAppInstalled {
+                        Button("Sync") { station.watchBridge.syncNow() }
+                            .buttonStyle(AccountKeyStyle(kind: .metal))
+                    }
                 }
-                if pairing.isWatchAppInstalled {
-                    LabeledContent("Last Watch sync", value: pairing.lastSyncedAt.map {
-                        $0.formatted(date: .abbreviated, time: .shortened)
-                    } ?? "No sync this session")
-                    Button("Sync Apple Watch") { station.watchBridge.syncNow() }
-                }
+                .padding(.vertical, 11)
             }
         }
     }
 
-    private var about: some View {
-        Section {
-            LabeledContent("Version", value: SettingsBoard.version)
-            Link("Privacy", destination: SettingsBoard.privacyURL)
-            Link("Support", destination: SettingsBoard.supportURL)
-            Link("Open source (GPLv3)", destination: SettingsBoard.sourceURL)
-            Link("Third-party notices", destination: SettingsBoard.noticesURL)
-            if let diagnostics = station.diagnosticExport {
-                ShareLink("Export diagnostics", item: diagnostics)
-            }
-        } header: {
-            Text("About")
-        } footer: {
-            Text(SettingsBoard.disclaimer)
+    private func watchStatusLine(_ pairing: WatchPairingState) -> some View {
+        let lamp: AccountBoard.Lamp = if !pairing.isPaired {
+            .off
+        } else if pairing.isWatchAppInstalled {
+            .green
+        } else {
+            .amber
         }
+        let label = if !pairing.isPaired {
+            "No paired Watch"
+        } else if pairing.isWatchAppInstalled {
+            "Paired · app installed"
+        } else {
+            "Paired · app not installed"
+        }
+        return SettingsLampNote(lamp: lamp, text: label)
     }
+
+    @ViewBuilder private var about: some View {
+        SettingsSection("About & legal")
+        SettingsWell {
+            SettingsLinkRow(title: "Privacy", destination: SettingsBoard.privacyURL)
+            SettingsLinkRow(title: "Support", destination: SettingsBoard.supportURL)
+            SettingsLinkRow(title: "Open source (GPLv3)", destination: SettingsBoard.sourceURL)
+            SettingsLinkRow(title: "Third-party notices", destination: SettingsBoard.noticesURL)
+            if let diagnostics = station.diagnosticExport {
+                ShareLink(item: diagnostics) {
+                    SettingsRowLabel(title: "Export diagnostics", symbol: "square.and.arrow.up", symbolSize: 16)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Version \(SettingsBoard.version)")
+                .publicText(PublicTextStyle(12.5, .semibold, tabular: true, color: PublicColor.muted))
+            Text(SettingsBoard.disclaimer)
+                .publicText(PublicTextStyle(12.5, color: PublicColor.muted))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(EdgeInsets(top: 8, leading: 4, bottom: 0, trailing: 4))
+    }
+
+    #if DEBUG
+    @ViewBuilder private var developer: some View {
+        SettingsSection("Developer")
+        SettingsWell {
+            SettingsActionRow(title: "Ceremony Lab", symbol: "chevron.right", symbolSize: 13) {
+                if let openCeremonyLab {
+                    openCeremonyLab()
+                } else {
+                    showsCeremonyLab = true
+                }
+            }
+        }
+        SettingsFooter("Debug builds only. Replay ceremonies with sample data.")
+    }
+    #endif
 }

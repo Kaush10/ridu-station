@@ -13,8 +13,11 @@ struct AccountBoardTests {
         let board = try await board(.account)
 
         #expect(!board.coldStart)
-        #expect(board.header == AccountBoard.Header(title: "Inter-Knot Lv 60", uidLine: "UID 1000····42 · America",
-                                                    monogram: "P"))
+        #expect(board.header == AccountBoard.Header(nickname: "Proxy", title: "Inter-Knot Lv 60",
+                                                    subtitle: "Inter-Knot Lv 60 · America",
+                                                    maskedUID: "UID 1000····42",
+                                                    uidLine: "UID 1000····42 · America",
+                                                    monogram: "P", avatarURL: nil))
         #expect(board.wells.map(\.value) == ["345", "36", "14", "355"])
         #expect(board.wells.map(\.label) == ["Days", "Agents", "Bangboos", "Awards"])
         #expect(board.hoyolab == AccountBoard.Source(title: "HoYoLAB",
@@ -25,7 +28,30 @@ struct AccountBoardTests {
         #expect(board.proxies?.detail == "2 UIDs on this phone")
         #expect(board.proxies?.options.map(\.detail) == ["UID 1000····42 · America", "UID 1300····86 · Asia"])
         #expect(board.proxies?.options.map(\.title) == ["Proxy · 1000····42 · America", "Proxy · 1300····86 · Asia"])
+        #expect(board.proxies?.options.map(\.subtitle) == ["UID 1000····42 · America · Lv 60", "UID 1300····86 · Asia · Lv 52"])
         #expect(board.connections.map(\.id) == [fixtureAccount])
+        #expect(board.connections.map(\.countDetail) == ["HoYoLAB sign-in · 1 UID"])
+        #expect(board.showcaseProxies.map(\.uid.rawValue) == ["1300002186"])
+        #expect(board.totalUIDCount == 2)
+    }
+
+    @Test func multiAccountGroupsProxiesPerHoYoLABAccountAndShowcaseSeparately() async throws {
+        let board = try await board(.accountMulti)
+
+        #expect(board.header?.nickname == "kaushreverse")
+        #expect(board.header?.subtitle == "Inter-Knot Lv 60 · America")
+        #expect(board.header?.maskedUID == "UID 1000····82")
+        #expect(board.totalUIDCount == 4)
+        #expect(board.connections.count == 2)
+        #expect(board.connections[0].title == "kaushreverse")
+        #expect(board.connections[0].countDetail == "HoYoLAB sign-in · 2 UIDs")
+        #expect(board.connections[0].proxies.map(\.nickname) == ["kaushreverse", "kaush_eu"])
+        #expect(board.connections[0].proxies.map(\.isSelected) == [true, false])
+        #expect(board.connections[1].title == "sixthstreet")
+        #expect(board.connections[1].countDetail == "HoYoLAB sign-in · 1 UID")
+        #expect(board.connections[1].proxies.map(\.nickname) == ["sixthstreet"])
+        #expect(board.showcaseProxies.map(\.nickname) == ["Belle_main"])
+        #expect(board.showcaseProxies.map(\.subtitle) == ["UID 1000····45 · America · Lv 58"])
     }
 
     @Test func anExpiredSessionKeepsTheLastReads() async throws {
@@ -91,7 +117,8 @@ struct AccountBoardTests {
     }
 
     @Test func anAccountPageOpensByLink() {
-        #expect(PublicLink(path: "today?sheet=account&page=backup")?.sheet == .accountPage(.backup))
+        #expect(PublicLink(path: "today?sheet=account&page=backup") == nil)
+        #expect(PublicLink(path: "today?sheet=settings")?.showsSettings == true)
         #expect(PublicLink(path: "agents?sheet=account&page=signIn")?.sheet == .accountPage(.signIn))
         #expect(PublicLink(path: "today?sheet=account")?.sheet == .account)
         #expect(PublicLink(path: "today?sheet=account&page=nope") == nil)

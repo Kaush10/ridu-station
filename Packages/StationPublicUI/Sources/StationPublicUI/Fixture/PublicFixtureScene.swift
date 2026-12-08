@@ -70,11 +70,12 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
     case pullsImportBadLink = "pulls-import-bad-link"
     case pullsImportEmpty = "pulls-import-empty"
     case account
+    case accountMulti = "account-multi"
     case accountColdStart = "account-cold-start"
     case accountExpired = "account-expired"
     case accountVerify = "account-verify"
     case accountOffline = "account-offline"
-    case accountBackup = "account-backup"
+    case settings
     case accountSignIn = "account-sign-in"
     case accountUID = "account-uid"
     case widgetsPaused = "widgets-paused"
@@ -110,7 +111,7 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
              .pullsUnlinked, .pullsUrgent, .pullsImport, .pullsImportFetching, .pullsImportExpired,
              .pullsImportBadLink, .pullsImportEmpty:
             pullsLink
-        case .account, .accountColdStart, .accountExpired, .accountVerify, .accountOffline, .accountBackup,
+        case .account, .accountMulti, .accountColdStart, .accountExpired, .accountVerify, .accountOffline, .settings,
              .accountSignIn, .accountUID:
             accountLink
         case .widgetsPaused:
@@ -207,7 +208,7 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
              .pullsUnlinked, .pullsUrgent, .pullsImport, .pullsImportFetching, .pullsImportExpired,
              .pullsImportBadLink, .pullsImportEmpty:
             pullsSetup(&setup)
-        case .account, .accountColdStart, .accountExpired, .accountVerify, .accountOffline, .accountBackup,
+        case .account, .accountMulti, .accountColdStart, .accountExpired, .accountVerify, .accountOffline, .settings,
              .accountSignIn, .accountUID:
             accountSetup(&setup)
         case .widgetsPaused:
@@ -294,7 +295,12 @@ public enum PublicFixture {
         try JSONEncoder().encode(seeded).write(to: folder.appending(path: StationPublicStore.archiveFileName))
         try recordExport(setup, seeded, in: folder)
         let vault = PublicKeychainVault(storage: MemorySecretStorage())
-        if setup.account, setup.linked { try vault.save(jar) }
+        if setup.account, setup.linked {
+            try vault.save(jar)
+            if setup.accountSheet?.multiAccount == true {
+                try vault.save(AccountSetup.secondJar)
+            }
+        }
         let gate = setup.gate
         let (notifier, notify) = accountServices(setup)
         let requestRouter: @Sendable (URLRequest) -> FixtureReply?

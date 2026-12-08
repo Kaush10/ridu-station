@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The Account sheet's own sheets, reachable by link (`sheet=account&page=…`).
 public enum PublicAccountPage: String, CaseIterable, Hashable, Identifiable, Sendable {
-    case backup, signIn, uid, verify
+    case signIn, uid, verify
 
     public var id: String { rawValue }
 }
@@ -40,7 +40,6 @@ struct PublicAccountSheet: View {
         }
         .sheet(item: $open) { page in
             switch page {
-            case .backup: SidebarSettingsSheet(backupOnly: true)
             case .signIn: AccountSignInSheet()
             case .uid: AccountUIDSheet()
             case .verify: AccountVerifySheet()

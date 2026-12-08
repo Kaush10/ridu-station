@@ -6,7 +6,7 @@ import Synchronization
 extension PublicFixtureScene {
     var accountLink: PublicLink {
         switch self {
-        case .accountBackup: PublicLink(root: .today, sheet: .accountPage(.backup))
+        case .settings: PublicLink(root: .today, showsSettings: true)
         case .accountSignIn: PublicLink(root: .today, sheet: .accountPage(.signIn))
         case .accountUID: PublicLink(root: .today, sheet: .accountPage(.uid))
         case .accountVerify: PublicLink(root: .today, sheet: .accountPage(.verify))
@@ -17,6 +17,8 @@ extension PublicFixtureScene {
     func accountSetup(_ setup: inout PublicFixture.Setup) {
         var sheet = PublicFixture.AccountSetup()
         switch self {
+        case .accountMulti:
+            sheet.multiAccount = true
         case .accountColdStart, .accountSignIn, .accountUID, .accountOffline:
             setup.account = false
             setup.history = false
@@ -38,21 +40,50 @@ extension PublicFixtureScene {
 extension PublicFixture {
     struct AccountSetup {
         var offline = false
+        var multiAccount = false
         var notify = PublicNotifySettings(batteryBeforeCap: true, endgameClosing: true, doubleDrops: false,
                                           liveActivity: true)
 
         static let showcaseRole = GameRole(uid: GameUID(rawValue: "1300002186")!, region: .asia, nickname: "Proxy",
                                            level: 52)
+        static let multiPrimaryRole = GameRole(uid: GameUID(rawValue: "1000000082")!, region: .america,
+                                               nickname: "kaushreverse", level: 60)
+        static let multiEuropeRole = GameRole(uid: GameUID(rawValue: "1500000031")!, region: .europe,
+                                              nickname: "kaush_eu", level: 41)
+        static let multiSecondRole = GameRole(uid: GameUID(rawValue: "1300000007")!, region: .asia,
+                                              nickname: "sixthstreet", level: 52)
+        static let multiShowcaseRole = GameRole(uid: GameUID(rawValue: "1000000045")!, region: .america,
+                                                nickname: "Belle_main", level: 58)
+        static let secondJar = HoYoLABCookieJar(cookieHeader:
+            "ltoken_v2=fixture-ltoken-2; ltuid_v2=200000086; cookie_token_v2=fixture-cookie-token-2; account_mid_v2=fixture-mid-2")!
         static let showcaseAt = PublicFixture.at(day: 4, hour: 7, minute: 41)
         static let exportedAt = PublicFixture.at(day: 4, hour: 9, minute: 38)
         static let stats = HoYoLABAccountStats(activeDays: 345, agentsOwned: 36, bangboosOwned: 14, achievements: 355,
                                                shiyuFrontiers: 7, reputation: "Lv. 60")
+        static let multiStats = HoYoLABAccountStats(activeDays: 354, agentsOwned: 38, bangboosOwned: 24,
+                                                    achievements: 359, shiyuFrontiers: 7, reputation: "Lv. 60")
     }
 
     static func seedAccount(_ setup: Setup, on archive: inout PublicArchive) throws {
-        guard setup.account, setup.accountSheet != nil else { return }
-        archive.profiles.upsert(AccountSetup.showcaseRole, linkedAccount: nil)
+        guard setup.account, let sheet = setup.accountSheet else { return }
         let readAt = setup.earlierRead.map { at(day: 4, hour: $0.hour, minute: $0.minute) } ?? at(day: 4, hour: 6, minute: 0)
+        if sheet.multiAccount {
+            archive.profiles = PublicProfiles()
+            archive.profiles.upsert(AccountSetup.multiPrimaryRole, linkedAccount: jar.accountID)
+            archive.profiles.upsert(AccountSetup.multiEuropeRole, linkedAccount: jar.accountID)
+            archive.profiles.upsert(AccountSetup.multiSecondRole, linkedAccount: AccountSetup.secondJar.accountID)
+            archive.profiles.upsert(AccountSetup.multiShowcaseRole, linkedAccount: nil)
+            try archive.profiles.select(AccountSetup.multiPrimaryRole.uid)
+            archive.roster.recordStats(AccountSetup.multiStats, for: AccountSetup.multiPrimaryRole.uid, readAt: readAt)
+            if let data = FixtureFiles.data("agents-enka.json") {
+                let showcase = try EnkaShowcase(response: data, uid: AccountSetup.multiPrimaryRole.uid,
+                                                calculator: StatCalculator(tables: .bundled),
+                                                fetchedAt: AccountSetup.showcaseAt)
+                archive.recordShowcase(showcase, for: AccountSetup.multiPrimaryRole.uid, readAt: AccountSetup.showcaseAt)
+            }
+            return
+        }
+        archive.profiles.upsert(AccountSetup.showcaseRole, linkedAccount: nil)
         archive.roster.recordStats(AccountSetup.stats, for: role.uid, readAt: readAt)
         guard let data = FixtureFiles.data("agents-enka.json") else { return }
         let showcase = try EnkaShowcase(response: data, uid: role.uid, calculator: StatCalculator(tables: .bundled),

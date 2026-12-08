@@ -39,14 +39,43 @@ struct SettingsBoardTests {
                                   counts: .init(PublicArchive()), guestRegion: .america)
         #expect(SettingsBoard.Notification.allCases.map(board.canChange) == [false, false, false, true])
         #expect(board.notificationStatus == "Off in iOS Settings")
+        #expect(board.notificationLamp == .red)
+        #expect(board.notificationFooterLabel == "Alerts off in iOS Settings")
         #expect(board.liveActivityStatus == "Allowed")
+        #expect(board.liveActivityLamp == .green)
+        #expect(board.liveActivityFooterLabel == "Live Activities allowed")
         #expect(board.cloudKitStatus == "Sync unavailable")
         #expect(board.lastBackup == "Never exported")
 
         let liveOff = SettingsBoard(notify: .init(), notifyPermission: .allowed, liveActivitiesAllowed: false,
                                     backup: .init(), counts: .init(PublicArchive()), guestRegion: .america)
         #expect(SettingsBoard.Notification.allCases.map(liveOff.canChange) == [true, true, true, false])
+        #expect(liveOff.notificationLamp == .green)
+        #expect(liveOff.notificationFooterLabel == "Alerts allowed")
         #expect(liveOff.liveActivityStatus == "Off in iOS Settings")
+        #expect(liveOff.liveActivityLamp == .red)
+        #expect(liveOff.liveActivityFooterLabel == "Live Activities off in iOS Settings")
+
+        let notRequested = SettingsBoard(notify: .init(), notifyPermission: .unknown, liveActivitiesAllowed: true,
+                                         backup: .init(), counts: .init(PublicArchive()), guestRegion: nil)
+        #expect(notRequested.notificationLamp == .off)
+        #expect(notRequested.notificationFooterLabel == "Alerts not requested")
+    }
+
+    @Test func settingsAndAccountDrawersAreMutuallyExclusiveInNavigation() {
+        let navigation = PublicNavigation()
+        navigation.open(PublicLink(root: .today, sheet: .account))
+        #expect(navigation.sheet(of: .today) == .account)
+        #expect(!navigation.isShowingSettings(of: .today))
+
+        navigation.presentSettings(on: .today)
+        #expect(navigation.isShowingSettings(of: .today))
+        #expect(navigation.sheet(of: .today) == nil)
+
+        navigation.open(PublicLink(root: .today, showsSettings: true))
+        #expect(navigation.isShowingSettings(of: .today))
+        navigation.dismissShellDrawer(on: .today)
+        #expect(!navigation.isShowingSettings(of: .today))
     }
 
     @Test func guestRegionAndDeviceStorageAreAvailableWithoutAnAccount() async throws {
