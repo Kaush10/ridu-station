@@ -3,59 +3,6 @@ import StationDesignKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct AccountBackupSheet: View {
-    @Environment(PublicStation.self) private var station
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var exporting = false
-    @State private var importing = false
-
-    var body: some View {
-        let sheet = AccountBoard(station.inputs).backupSheet
-        StationDrawer(.workspace) {
-            StationDrawerHeader("Backup")
-            VStack(alignment: .leading, spacing: 0) {
-                AccountSection(title: "Last backup")
-                AccountList {
-                    AccountArchiveWarnings()
-                    AccountRow(title: sheet.place, detail: sheet.status.detail, lamp: sheet.status.lamp)
-                    if let cloudKit = sheet.cloudKit {
-                        AccountRow(title: "CloudKit sync", titleColor: PublicColor.detail, detail: "Live sync across devices") {
-                            Text(cloudKit).publicText(PublicTextStyle(13, .semibold, color: PublicColor.muted))
-                        }
-                    }
-                }
-                AccountSection(title: "JSON backup")
-                AccountList {
-                    ForEach(sheet.contents, id: \.label) { figure in
-                        AccountRow(title: figure.label, detail: nil, height: 44) {
-                            Text(figure.value).publicText(PublicTextStyle(15, tabular: true, color: PublicColor.detail))
-                        }
-                    }
-                }
-                VStack(spacing: 10) {
-                    Button { exporting = true } label: {
-                        AccountKeyLabel(title: "Export JSON backup", symbol: "square.and.arrow.up")
-                    }
-                    .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(50)))
-                    Button { importing = true } label: { AccountKeyLabel(title: "Import from Files", symbol: "folder") }
-                        .buttonStyle(AccountKeyStyle(kind: .metal, size: .slab(50)))
-                }
-                .padding(.top, 18)
-                VStack(spacing: 6) {
-                    Text(sheet.file).publicText(PublicTextStyle(13, tabular: true, color: PublicColor.detail))
-                    Text("Import merges by date. Nothing already here is overwritten. The HoYoLAB session is never in a backup.")
-                        .publicText(PublicTextStyle(12.5, color: PublicColor.muted))
-                }
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 16)
-            }
-            .animation(PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion), value: sheet)
-        }
-        .accountBackupTransfer(exporting: $exporting, importing: $importing)
-    }
-}
-
 nonisolated extension UTType {
     /// Declared in the host's Info.plist (`UTExportedTypeDeclarations`); a JSON file to everything else.
     static let stationPublicBackup = UTType(exportedAs: PublicBackupCodec.contentTypeIdentifier, conformingTo: .json)
@@ -82,16 +29,14 @@ nonisolated struct PublicBackupDocument: FileDocument {
 }
 
 extension View {
-    /// Only the frontmost sheet presents the choice: a sheet beneath presenting it too would dismiss the one above.
-    func accountBackupTransfer(exporting: Binding<Bool>, importing: Binding<Bool>, isFrontmost: Bool = true) -> some View {
-        modifier(AccountBackupTransfer(exporting: exporting, importing: importing, isFrontmost: isFrontmost))
+    func backupTransfer(exporting: Binding<Bool>, importing: Binding<Bool>) -> some View {
+        modifier(BackupTransfer(exporting: exporting, importing: importing))
     }
 }
 
-private struct AccountBackupTransfer: ViewModifier {
+private struct BackupTransfer: ViewModifier {
     @Binding var exporting: Bool
     @Binding var importing: Bool
-    let isFrontmost: Bool
     @Environment(PublicStation.self) private var station
     @State private var file: PublicBackupFile?
     @State private var presentsExporter = false
@@ -150,7 +95,7 @@ private struct AccountBackupTransfer: ViewModifier {
             .sensoryFeedback(PublicHaptics.success, trigger: saved)
             .sensoryFeedback(PublicHaptics.warning, trigger: replaces)
             .sensoryFeedback(PublicHaptics.success, trigger: station.backupImport) { _, now in
-                if isFrontmost, case .imported = now { true } else { false }
+                if case .imported = now { true } else { false }
             }
     }
 
@@ -168,13 +113,12 @@ private struct AccountBackupTransfer: ViewModifier {
     }
 
     private var confirming: Binding<Bool> {
-        Binding(get: { if isFrontmost, !runningImport, case .confirm = station.backupImport { true } else { false } },
+        Binding(get: { if !runningImport, case .confirm = station.backupImport { true } else { false } },
                 set: { if !$0, !runningImport, case .confirm = station.backupImport { station.dismissBackupImport() } })
     }
 
     private var failing: Binding<Bool> {
         Binding(get: {
-            guard isFrontmost else { return false }
             switch station.backupImport {
             case .failed, .saveFailed: return true
             default: return false
@@ -184,7 +128,7 @@ private struct AccountBackupTransfer: ViewModifier {
     }
 
     private var exportFailed: Binding<Bool> {
-        Binding(get: { isFrontmost && station.backupExportIssue != nil },
+        Binding(get: { station.backupExportIssue != nil },
                 set: { if !$0 { station.backupExportIssue = nil } })
     }
 
@@ -200,10 +144,9 @@ private struct AccountBackupTransfer: ViewModifier {
 
     private var confirmMessage: String {
         guard case .confirm(let backup, _) = station.backupImport else { return "" }
-        let counts = AccountBoard.Counts(backup.archive)
-        let format = AccountFormat(now: station.inputs.now)
+        let counts = SettingsBoard.BackupCounts(backup.archive)
         return "\(TodayFormat.number(counts.cycles)) endgame cycles, \(TodayFormat.number(counts.snapshots)) build "
-            + "snapshots and \(TodayFormat.number(counts.pulls)) pulls, from \(format.when(backup.exportedAt)). "
+            + "snapshots and \(TodayFormat.number(counts.pulls)) pulls, from \(backup.exportedAt.formatted(date: .abbreviated, time: .shortened)). "
             + "Merge keeps everything here and adds what's new. Replace keeps only what's in the backup."
     }
 

@@ -31,7 +31,7 @@ struct PublicFixtureTests {
         let services = PublicServices(storeFolder: base.storeFolder, vault: base.vault, session: base.session,
                                       now: base.now, eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI,
                                       catalogURL: url, fallbackRegion: base.fallbackRegion,
-                                      loadGate: { .open }, saveGate: { _ in }, remoteArt: false, catalogCacheURL: file)
+                                      loadGate: { _ in .open }, saveGate: { _, _ in }, remoteArt: false, catalogCacheURL: file)
         let station = PublicStation(services: services)
         await station.start()
         #expect(station.inputs.catalog.patchVersion == "9.0")
@@ -88,7 +88,7 @@ struct PublicFixtureTests {
                 return route(request)
             },
             now: { clock.withLock { $0 } }, eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI,
-            catalogURL: base.catalogURL, fallbackRegion: base.fallbackRegion, loadGate: { .open }, saveGate: { _ in })
+            catalogURL: base.catalogURL, fallbackRegion: base.fallbackRegion, loadGate: { _ in .open }, saveGate: { _, _ in })
         let station = PublicStation(services: services)
         await station.start()
         #expect(noteReads.withLock { $0 } == 1)

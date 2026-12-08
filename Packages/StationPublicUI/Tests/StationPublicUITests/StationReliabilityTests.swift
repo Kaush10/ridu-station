@@ -30,7 +30,7 @@ struct StationReliabilityTests {
             return .failure(.notConnectedToInternet)
         }
         defer { session.invalidateAndCancel() }
-        let services = replacingSession(in: base, with: session, loadGate: { gate.withLock { $0 } })
+        let services = replacingSession(in: base, with: session, loadGate: { _ in gate.withLock { $0 } })
         let paused = PublicStation(services: services)
         await paused.backgroundRefresh()
         #expect(paused.inputs.uid == fixtureRole.uid)
@@ -49,7 +49,7 @@ struct StationReliabilityTests {
         try await until { notifier.scheduled.count == 2 }
         #expect(notifier.scheduled.map(\.title) == ["Battery 220/240", "Shiyu Defense closes in 24 h"])
 
-        station.signOut()
+        await station.signOut()
         await station.publishWidgetFacts()
 
         let snapshot = try #require(PublicWidgetSnapshot.read(from: station.services.storeFolder))
@@ -75,7 +75,7 @@ struct StationReliabilityTests {
         defer { opening.cancel() }
         try await until { started.withLock { $0 } }
 
-        station.signOut()
+        await station.signOut()
         let asia = try #require(GameUID(rawValue: "1300002186"))
         await station.selectProfile(asia)
         opening.cancel()
@@ -300,7 +300,7 @@ struct StationReliabilityTests {
         #expect(final.note == 1)
         #expect(final.cycle == 1)
 
-        station.signOut()
+        await station.signOut()
         opening.cancel()
         duplicate.cancel()
         session.invalidateAndCancel()
@@ -715,7 +715,7 @@ struct StationReliabilityTests {
     }
 
     private func replacingSession(in base: PublicServices, with session: URLSession,
-                                  loadGate: (@Sendable () -> HoYoLABReadGate)? = nil,
+                                  loadGate: (@Sendable (HoYoLABAccountID) -> HoYoLABReadGate)? = nil,
                                   now: (@Sendable () -> Date)? = nil) -> PublicServices {
         PublicServices(storeFolder: base.storeFolder, vault: base.vault, session: session, now: now ?? base.now,
                        eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI, catalogURL: nil,

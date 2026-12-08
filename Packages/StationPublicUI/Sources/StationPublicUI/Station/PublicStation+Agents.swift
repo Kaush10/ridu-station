@@ -67,7 +67,8 @@ extension PublicStation {
     }
 
     private func readBuilds(_ role: GameRole, force: Bool, revision: UUID) async {
-        guard !Task.isCancelled, revision == accountRevision, let client else { return }
+        guard !Task.isCancelled, revision == accountRevision, let account = inputs.account.hoYoLABID,
+              let client else { return }
         let now = services.now()
         let roster = inputs.archive.roster[role.uid]
         guard inputs.gate.allowsBackgroundRead(at: now) else { return }
@@ -79,12 +80,16 @@ extension PublicStation {
             } else {
                 agents = try await client.agents(for: role)
                 guard !Task.isCancelled, revision == accountRevision else { return }
-                await write { $0.roster.recordAgents(agents, for: role.uid, readAt: now) }
+                await write { archive in
+                    guard archive.profiles[role.uid]?.linkedAccount == account else { return }
+                    archive.roster.recordAgents(agents, for: role.uid, readAt: now)
+                }
             }
             guard !Task.isCancelled, revision == accountRevision else { return }
             let builds = try await client.agentBuilds(agents.map(\.id), for: role)
             guard !Task.isCancelled, revision == accountRevision else { return }
             await write { [catalog = inputs.catalog] archive in
+                guard archive.profiles[role.uid]?.linkedAccount == account else { return }
                 archive.recordBuilds(builds, for: role.uid, readAt: now, catalog: catalog)
                 archive.recordHoYoLABBuildsRead(for: role.uid, at: now)
             }

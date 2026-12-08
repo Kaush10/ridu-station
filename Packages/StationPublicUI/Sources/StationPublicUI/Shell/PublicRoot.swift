@@ -40,7 +40,11 @@ public struct PublicRootView: View {
     public var body: some View {
         content
             .sheet(item: navigation.sheet(of: root, where: \.isAccount)) { route in
-                PublicAccountSheet(page: route.accountPage)
+                if route.accountPage == .backup {
+                    SidebarSettingsSheet(backupOnly: true)
+                } else {
+                    PublicAccountSheet(page: route.accountPage)
+                }
             }
     }
 

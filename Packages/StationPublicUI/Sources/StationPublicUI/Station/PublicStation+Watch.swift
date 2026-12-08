@@ -4,6 +4,7 @@ import StationCore
 nonisolated struct WatchOffer: Sendable {
     let snapshot: WatchStationSnapshot
     let eventsKnown: Bool
+    let isLinked: Bool
 }
 
 nonisolated enum WatchClaim: Hashable {
@@ -30,7 +31,11 @@ extension PublicStation {
         // Read `inputs` first: `store` is unobserved, so returning before this would never be re-evaluated.
         let inputs = inputs
         guard store != nil, !inputs.isReading else { return nil }
-        return WatchOffer(snapshot: .build(from: inputs), eventsKnown: inputs.events != nil)
+        return currentWatchOffer
+    }
+
+    var currentWatchOffer: WatchOffer {
+        WatchOffer(snapshot: .build(from: inputs), eventsKnown: inputs.events != nil, isLinked: inputs.account.isLinked)
     }
 
     func claimDailyCheckInForWatch(uid: GameUID) async -> WatchClaim {

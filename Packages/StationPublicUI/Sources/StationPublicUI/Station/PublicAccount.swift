@@ -12,8 +12,11 @@ nonisolated public enum PublicAccount: Hashable, Sendable {
         }
     }
 
-    public var isLinked: Bool {
-        if case .hoyolab = self { true } else { false }
+    public var isLinked: Bool { hoYoLABID != nil }
+
+    var hoYoLABID: HoYoLABAccountID? {
+        guard case .hoyolab(_, let id) = self else { return nil }
+        return id
     }
 
     init(profile: PublicProfile?, hasCookies: Bool) {
