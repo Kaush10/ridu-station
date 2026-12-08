@@ -14,8 +14,12 @@ struct PullAdvisorBoardTests {
 
     @Test func guestAndEmptyRostersPromptInsteadOfRecommending() throws {
         let catalog = try catalog()
-        #expect(PullAdvisorBoard(context: PullAdvisorContext(catalog: catalog, roster: nil)) == .guest)
-        #expect(PullAdvisorBoard(context: PullAdvisorContext(catalog: catalog, roster: AgentRoster())) == .noAgents)
+        let guest = PullAdvisorContext(catalog: catalog, roster: nil)
+        let empty = PullAdvisorContext(catalog: catalog, roster: AgentRoster())
+        let linked = try PullAdvisorContext(catalog: catalog, roster: roster([support]))
+        #expect(PullAdvisorBoard(context: guest) == .guest)
+        #expect(PullAdvisorBoard(context: empty) == .noAgents)
+        #expect([guest, empty, linked].map(PullAdvisorBoard.prompt) == [.guest, .noAgents, nil])
     }
 
     @Test func candidatesGroupByLiftInImpactOrder() throws {
@@ -32,7 +36,7 @@ struct PullAdvisorBoardTests {
         let advice = try advice(owning: [support, stun])
         let soldier = try #require(advice.candidates.first { $0.face.id == fire.rawValue })
         #expect(soldier.kindLine == "Fire · Attack")
-        #expect(soldier.gapTags == ["Fire damage", "Attack teams", "Main damage"])
+        #expect(soldier.moreGapTags == ["Attack teams", "Main damage"])
         #expect(soldier.openedBosses.count == 8)
         #expect(soldier.matchupLine == "New teams against 8 bosses")
         #expect(soldier.rationale.hasPrefix("You can field a full team against "))
@@ -52,7 +56,8 @@ struct PullAdvisorBoardTests {
         #expect(lighter.face.name == "Lighter")
         #expect(lighter.improvedBosses.contains("Practice Trial"))
         #expect(lighter.matchupLine == "Better grades against 8 bosses")
-        #expect(lighter.gapTags == ["Stunner"])
+        #expect(lighter.moreGapTags.isEmpty)
+        #expect(lighter.rationale.hasSuffix("Fills the open stunner role."))
     }
 
     @Test func coverageSummarizesMissingRolesAndReachableBosses() throws {
@@ -101,7 +106,7 @@ struct PullAdvisorBoardTests {
             let header = [coverage.ownedLine, coverage.headline, coverage.detail, coverage.matchupLine ?? ""] + coverage.missing
             let rows = advice.candidates.flatMap { row in
                 [row.face.name, row.kindLine, row.rationale, row.matchupLine ?? "", row.accessibilityLabel]
-                    + row.gapTags + row.openedBosses + row.improvedBosses
+                    + row.moreGapTags + row.openedBosses + row.improvedBosses
             }
             return header + rows + advice.sections(.allUnowned).map(\.title)
         }

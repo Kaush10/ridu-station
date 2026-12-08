@@ -49,7 +49,8 @@ nonisolated public struct PullAdvisorCandidate: Hashable, Identifiable, Sendable
     public let face: EndgameFace
     public let lift: PullRecommendation.Lift
     public let kindLine: String
-    public let gapTags: [String]
+    /// Gaps after the first, which `rationale` already states.
+    public let moreGapTags: [String]
     public let openedBosses: [String]
     public let improvedBosses: [String]
     public let rationale: String
@@ -141,13 +142,13 @@ nonisolated public enum PullAdvisorBoard: Hashable, Sendable {
             return
         }
         let catalog = context.catalog
-        let scorer = TeamScoringEngine(catalog: catalog)
-        let picks = RosterPullAdvisor(scorer: scorer, shiyuHistory: context.shiyuHistory).recommendations(for: roster)
-        let ownedCount = Set(catalog.agents.map(\.id)).count - picks.count
+        let ownedCount = Self.ownedCount(roster, in: catalog)
         guard ownedCount > 0 else {
             self = .noAgents
             return
         }
+        let scorer = TeamScoringEngine(catalog: catalog)
+        let picks = RosterPullAdvisor(scorer: scorer, shiyuHistory: context.shiyuHistory).recommendations(for: roster)
 
         let candidates = picks.compactMap { pick -> PullAdvisorCandidate? in
             guard let agent = catalog.agent(pick.agentID) else { return nil }
@@ -156,7 +157,7 @@ nonisolated public enum PullAdvisorBoard: Hashable, Sendable {
                                   art: context.remoteArt ? agent.circleIcon : nil),
                 lift: pick.lift,
                 kindLine: "\(agent.attribute.rawValue) · \(agent.specialty.rawValue)",
-                gapTags: pick.gapsFilled.compactMap(PullAdvisorCopy.tag),
+                moreGapTags: pick.gapsFilled.dropFirst().compactMap(PullAdvisorCopy.tag),
                 openedBosses: pick.openedMatchups,
                 improvedBosses: pick.improvedMatchups,
                 rationale: pick.rationale
@@ -179,6 +180,18 @@ nonisolated public enum PullAdvisorBoard: Hashable, Sendable {
     /// Weighs every unowned agent away from the main actor; a deep roster takes a few hundred milliseconds.
     @concurrent public static func load(_ context: PullAdvisorContext) async -> PullAdvisorBoard {
         PullAdvisorBoard(context: context)
+    }
+
+    /// The guest and empty-roster boards need no advisor run, so the drawer can size for them before `load` returns.
+    public static func prompt(for context: PullAdvisorContext) -> PullAdvisorBoard? {
+        guard let roster = context.roster else { return .guest }
+        return ownedCount(roster, in: context.catalog) == 0 ? .noAgents : nil
+    }
+
+    /// Counts owned agents the way `RosterPullAdvisor` does: HoYoLAB's agent list once read, else agents with a build.
+    private static func ownedCount(_ roster: AgentRoster, in catalog: PublicCatalog) -> Int {
+        let owned = Set(roster.agents?.value.map(\.id) ?? roster.builtAgents)
+        return Set(catalog.agents.map(\.id)).intersection(owned).count
     }
 }
 
