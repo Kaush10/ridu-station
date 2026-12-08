@@ -116,7 +116,10 @@ struct AgentsTile: View {
     }
 
     @ViewBuilder private var grade: some View {
-        if let tier = agent.tier { PublicGrade(tier.rawValue, whisper: true).fixedSize().layoutPriority(1) }
+        if let tier = agent.tier {
+            Text(tier.rawValue).publicText(PublicType.gradeWhisper, color: tier == .zero ? AgentsStyle.gold : nil)
+                .lineLimit(1).fixedSize().layoutPriority(1)
+        }
     }
 }
 

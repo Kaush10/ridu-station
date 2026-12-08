@@ -14,7 +14,7 @@ struct BuildHistoryBoardTests {
     private func rows(_ board: BuildHistoryBoard) -> [String] {
         board.statChanges.map { change in
             let sign = change.delta >= 0 ? "+" : "−"
-            return "\(BuildFormat.statName(change.stat)) \(sign)\(BuildFormat.value(change.delta.magnitude, percent: change.stat.isPercent))"
+            return "\(BuildFormat.statName(change.stat)) \(sign)\(BuildFormat.value(change.delta.magnitude, stat: change.stat))"
         }
     }
 

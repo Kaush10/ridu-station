@@ -285,6 +285,9 @@ enum BuildStyle {
     static let rowTitle = PublicTextStyle(15, .semibold)
     static let headroom = PublicTextStyle(22, .bold, expanded: true, tabular: true, color: PublicColor.up, maxScale: 1.2)
     static let small = PublicTextStyle(12, color: PublicColor.muted)
+    static let coreStatName = PublicTextStyle(13, .semibold, color: AgentsStyle.gold, maxScale: 1.3)
+    static let discTier = PublicTextStyle(13, .heavy, italic: true, maxScale: 1.3)
+    static let dockFigure = PublicTextStyle(15, .bold, expanded: true, tabular: true, maxScale: 1.3)
     static let breakpointFigure = PublicTextStyle(17, .bold, expanded: true, tabular: true, maxScale: 1.3)
     static let sectionTitle = PublicTextStyle(21, .bold, tracking: -0.015)
     static let slotValue = PublicTextStyle(22, .bold, expanded: true, tabular: true, maxScale: 1.2)
@@ -307,12 +310,13 @@ enum BuildStyle {
 struct BuildSectionHeader: View {
     let title: String
     var trailing: String?
+    var trailingColor: Color?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title).publicText(BuildStyle.sectionTitle).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
-            if let trailing { Text(trailing).publicText(BuildStyle.label) }
+            if let trailing { Text(trailing).publicText(BuildStyle.label, color: trailingColor) }
         }
         .padding(.horizontal, 2)
         .padding(.top, 12)

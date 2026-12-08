@@ -84,15 +84,17 @@ struct BuildSlotCard: View {
                 }
                 Spacer(minLength: 0)
             }
-            if graded, let rolls = slot.effectiveRolls, let ceiling = slot.ceiling {
+            if graded, let grade = slot.grade {
                 HStack(spacing: 6) {
+                    Text(grade.tier.rawValue).publicText(BuildStyle.discTier, color: AgentsStyle.tierInk(grade.tier))
+                        .fixedSize().frame(minWidth: 34)
                     HStack(spacing: 2) {
                         ForEach(Array(cells.enumerated()), id: \.offset) { _, useful in
                             Rectangle().fill(useful ? PublicColor.lampGreen : PublicColor.inactiveMetal).frame(maxWidth: .infinity)
                         }
                     }
                     .frame(height: 6)
-                    Text("\(BuildFormat.rolls(rolls))/\(BuildFormat.rolls(ceiling))").publicText(BuildStyle.slotName)
+                    Text(BuildFormat.discRolls(grade)).publicText(BuildStyle.slotName)
                         .fixedSize()
                 }
             } else {
@@ -143,13 +145,20 @@ struct BuildSlotDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Slot \(slot.slot.rawValue)\(slot.setName.map { " · \($0)" } ?? "") · +\(slot.level)").publicText(BuildStyle.label)
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Slot \(slot.slot.rawValue)\(slot.setName.map { " · \($0)" } ?? "") · +\(slot.level)").publicText(BuildStyle.label)
+                    Spacer(minLength: 8)
+                    if let grade = slot.grade {
+                        Text(grade.tier.rawValue).publicText(BuildStyle.discTier, color: AgentsStyle.tierInk(grade.tier))
+                    }
+                }
                 HStack(alignment: .firstTextBaseline) {
                     Text("\(BuildFormat.mainName(slot.main.stat)) \(BuildFormat.amount(slot.main))")
                         .publicText(PublicTextStyle(22, .bold, maxScale: 1.2))
                     Spacer(minLength: 8)
-                    if let rolls = slot.effectiveRolls, let ceiling = slot.ceiling {
-                        PublicFigure(BuildFormat.rolls(rolls), unit: " of \(BuildFormat.rolls(ceiling)) eff. rolls",
+                    if let grade = slot.grade {
+                        PublicFigure(BuildFormat.rolls(min(grade.discEffectiveRolls, grade.theoreticalMaxWeightedRolls)),
+                                     unit: " of \(BuildFormat.rolls(grade.theoreticalMaxWeightedRolls)) eff. rolls",
                                      style: PublicTextStyle(13, .bold, maxScale: 1.3), unitStyle: BuildStyle.label)
                     }
                 }

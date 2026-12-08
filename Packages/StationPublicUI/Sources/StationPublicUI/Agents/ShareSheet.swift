@@ -126,7 +126,7 @@ struct ShareCard: View {
             .overlay(alignment: .topLeading) { AgentsAttributeMark(attribute: agent.attribute, size: 16).padding(12) }
             if let report = board.report {
                 HStack(alignment: .bottom) {
-                    Text(report.tier.rawValue).publicText(ShareStyle.tier)
+                    Text(report.tier.rawValue).publicText(ShareStyle.tier, color: AgentsStyle.tierInk(report.tier))
                     Spacer(minLength: 8)
                     VStack(alignment: .trailing, spacing: 0) {
                         Text("\(BuildFormat.rolls(report.effectiveRolls)) / \(GradingFormat.oneDecimal(report.calibratedCeiling)) eff. rolls")
@@ -136,6 +136,10 @@ struct ShareCard: View {
                     }
                 }
                 .padding(.horizontal, 6)
+                if let dock = board.dock {
+                    Text(BuildOverviewWords.dockShort(dock)).publicText(ShareStyle.precision, color: PublicColor.amber)
+                        .padding(.horizontal, 6)
+                }
                 if slots {
                     HStack(spacing: 0) {
                         ForEach(report.slots, id: \.slot) { slot in

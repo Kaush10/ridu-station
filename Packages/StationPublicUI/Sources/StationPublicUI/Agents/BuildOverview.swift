@@ -11,9 +11,12 @@ struct BuildOverview: View {
         case .graded(let report):
             BuildGradeCard(board: board, report: report, region: region)
             if let weakest = board.weakest { BuildWeakestCard(weakest: weakest, setName: board.slot(weakest.slot)?.setName) }
-            if !board.breakpoints.isEmpty {
-                BuildSectionHeader(title: "Stat breakpoints", trailing: report.roleClass.displayName)
-                BuildBreakpoints(breakpoints: board.breakpoints)
+            if !report.kitTargets.isEmpty {
+                BuildSectionHeader(title: "Kit targets", trailing: BuildOverviewWords.kitTally(report.kitTargets))
+                BuildKitTargets(targets: report.kitTargets,
+                                floor: report.kitFloorApplied
+                                    ? BuildOverviewWords.kitFloor(from: BuildGrade.Tier(score: report.discScore), to: report.undockedTier)
+                                    : nil)
             }
         case .unbuilt(let discs):
             BuildProgressCard(board: board, discs: discs)
@@ -36,7 +39,7 @@ struct BuildGradeCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .bottom, spacing: 16) {
-                Text(report.tier.rawValue).publicText(BuildStyle.tier).fixedSize()
+                Text(report.tier.rawValue).publicText(BuildStyle.tier, color: AgentsStyle.tierInk(report.tier)).fixedSize()
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Precision").publicText(BuildStyle.label)
                     Text(BuildFormat.precision(report.precision)).publicText(BuildStyle.precision).lineLimit(1)
@@ -52,6 +55,20 @@ struct BuildGradeCard: View {
                     }
                     .padding(.bottom, 3)
                 }
+            }
+            if let dock = board.dock {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("4-piece dock").publicText(BuildStyle.labelStrong, color: PublicColor.amber)
+                        Spacer(minLength: 8)
+                        Text("\(dock.from.rawValue) → \(dock.to.rawValue)").publicText(BuildStyle.dockFigure)
+                    }
+                    Text(BuildOverviewWords.dock(dock, agent: board.agent.name)).publicText(BuildStyle.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .publicSurface(.well(radius: 14))
             }
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
@@ -158,44 +175,81 @@ enum BuildOverviewWords {
         return "\(name) took \(rolls) roll\(rolls == 1 ? "" : "s")"
     }
 
-    static func short(_ breakpoint: BuildBoard.Breakpoint) -> String {
-        "\(BuildFormat.value(breakpoint.cap - breakpoint.total, percent: breakpoint.stat.isPercent)) short"
+    static func kitFigure(_ target: BuildGrade.KitTarget) -> (figure: String, unit: String) {
+        (BuildFormat.value(target.current, stat: target.stat),
+         " / \(BuildFormat.value(target.target, stat: target.stat)) \(BuildFormat.mainName(target.stat))")
     }
+
+    static func kitStatus(_ target: BuildGrade.KitTarget) -> String {
+        guard target.isMet else { return "\(BuildFormat.value(target.remaining, stat: target.stat)) short" }
+        return target.requirement.aboveTargetCredit != nil ? "Cap reached" : "Met"
+    }
+
+    static func kitTally(_ targets: [BuildGrade.KitTarget]) -> String {
+        "\(targets.filter(\.isMet).count) of \(targets.count) met"
+    }
+
+    static func kitFloor(from: BuildGrade.Tier, to: BuildGrade.Tier) -> String? {
+        from == to ? nil : "Met kit targets lift \(from.rawValue) rolls to \(to.rawValue)."
+    }
+
+    static func dock(_ dock: BuildBoard.Dock, agent: String) -> String {
+        var words = "Rolls earn \(dock.from.rawValue), but "
+        switch dock.fit {
+        case .missing: words += "no 4-piece set is on"
+        default: words += "4pc \(dock.equipped ?? "the 4-piece set worn") isn’t one of \(agent)’s sets"
+        }
+        words += ", so the grade caps at \(dock.to.rawValue)."
+        if !dock.preferred.isEmpty { words += " Wear 4pc \(dock.preferred.joined(separator: " or ")) to lift the cap." }
+        return words
+    }
+
+    static func dockShort(_ dock: BuildBoard.Dock) -> String { "4pc dock · \(dock.from.rawValue) → \(dock.to.rawValue)" }
 }
 
-struct BuildBreakpoints: View {
-    let breakpoints: [BuildBoard.Breakpoint]
+struct BuildKitTargets: View {
+    let targets: [BuildGrade.KitTarget]
+    let floor: String?
 
     var body: some View {
-        VStack(spacing: 16) {
-            ForEach(breakpoints, id: \.stat) { breakpoint in
+        VStack(alignment: .leading, spacing: 16) {
+            ForEach(targets, id: \.self) { target in
+                let copy = BuildOverviewWords.kitFigure(target)
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(BuildFormat.mainName(breakpoint.stat)).publicText(BuildStyle.rowTitle)
+                        Text(BuildFormat.mainName(target.stat)).publicText(BuildStyle.rowTitle)
                         Spacer(minLength: 8)
-                        PublicFigure(BuildFormat.value(breakpoint.total, percent: breakpoint.stat.isPercent),
-                                     unit: " / \(BuildFormat.value(breakpoint.cap, percent: breakpoint.stat.isPercent))",
-                                     style: BuildStyle.breakpointFigure.colored(breakpoint.reached ? PublicColor.text : PublicColor.amber),
+                        PublicFigure(copy.figure, unit: copy.unit, style: BuildStyle.breakpointFigure.colored(PublicColor.text),
                                      unitStyle: BuildStyle.label)
                     }
                     GeometryReader { box in
                         Capsule().fill(BuildStyle.barGround)
                             .overlay(alignment: .leading) {
                                 Capsule()
-                                    .fill(LinearGradient(colors: breakpoint.reached ? BuildStyle.reached : BuildStyle.short,
+                                    .fill(LinearGradient(colors: target.isMet ? BuildStyle.reached : BuildStyle.short,
                                                          startPoint: .leading, endPoint: .trailing))
-                                    .frame(width: box.size.width * min(1, breakpoint.total / max(breakpoint.cap, 1)))
+                                    .frame(width: box.size.width * min(1, max(0, target.progress)))
                             }
                     }
                     .frame(height: 6)
-                    if !breakpoint.reached {
-                        Text(BuildOverviewWords.short(breakpoint)).publicText(BuildStyle.body)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(target.reason).publicText(BuildStyle.body).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 4)
+                        if target.isMet {
+                            Text("\(Image(systemName: "checkmark")) \(BuildOverviewWords.kitStatus(target))")
+                                .publicText(BuildStyle.labelStrong, color: PublicColor.up).fixedSize()
+                        } else {
+                            Text(BuildOverviewWords.kitStatus(target)).publicText(BuildStyle.labelStrong, color: PublicColor.amber)
+                                .fixedSize()
+                        }
                     }
                 }
                 .accessibilityElement(children: .combine)
             }
+            if let floor { Text(floor).publicText(BuildStyle.small).fixedSize(horizontal: false, vertical: true) }
         }
         .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .publicSurface(BuildStyle.card)
     }
 }

@@ -54,9 +54,15 @@ enum AgentsStyle {
     static let levelCells: [Color] = [PublicColor.text, Color(hex: 0x7A7D83), Color(hex: 0x2E3035)]
     static let levelLegend: [Color] = [PublicColor.text, Color(hex: 0x7A7D83), PublicColor.machined]
 
+    /// Core stats and the ZERO grade.
+    static let gold = PublicColor.sidebarAmber
+
+    static func tierInk(_ tier: BuildGrade.Tier) -> Color { tier == .zero ? gold : PublicColor.text }
+
     static func tierCell(_ tier: BuildGrade.Tier?) -> Color {
         switch tier {
-        case .zero, .god, .sss: PublicColor.text
+        case .zero: gold
+        case .god, .sss: PublicColor.text
         case .ss: AgentsStyle.gradeStrong
         case .s: AgentsStyle.gradeWeak
         case .a: Color(hex: 0x62656B)
