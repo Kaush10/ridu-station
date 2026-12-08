@@ -33,13 +33,20 @@ public enum DiscRollSteps {
         guard let rarity = disc.rarity, rarity != .unknown else { return .ungraded(.unknownRarity) }
         guard disc.level <= maximumLevel(of: rarity) else { return .ungraded(.levelAboveRarityMaximum) }
         let exact = disc.subs.compactMap { sub -> (StatKind, Int)? in
-            guard case .exact(let count) = sub.rolls else { return nil }
+            guard case .exact(let count) = sub.rolls, count >= 1 else { return nil }
             return (sub.amount.stat, count)
         }
         if source == .enka, !disc.subs.isEmpty, exact.count == disc.subs.count {
             return .exact(Dictionary(exact, uniquingKeysWith: { _, latest in latest }))
         }
-        return inferred(disc, rarity: rarity)
+        let reading = inferred(disc, rarity: rarity)
+        if case .ungraded = reading, source == .hoyolab, !disc.subs.isEmpty, exact.count == disc.subs.count {
+            let counts = Dictionary(exact, uniquingKeysWith: { _, latest in latest })
+            if hasLegalRollTotal(counts, disc: disc, rarity: rarity) {
+                return .inferred(counts)
+            }
+        }
+        return reading
     }
 
     private static func inferred(_ disc: DriveDisc, rarity: Rarity) -> Reading {
@@ -54,11 +61,16 @@ public enum DiscRollSteps {
             guard whole >= 1, abs(steps - whole) < tolerance else { return .ungraded(.offStep(sub.amount.stat)) }
             counts[sub.amount.stat] = Int(whole)
         }
-        let total = counts.values.reduce(0, +)
-        guard [fewestStartingLines, fewestStartingLines + 1].map({ $0 + upgrades }).contains(total),
-              disc.subs.count == min(4, total)
-        else { return .ungraded(.impossibleRollTotal) }
+        guard hasLegalRollTotal(counts, disc: disc, rarity: rarity) else { return .ungraded(.impossibleRollTotal) }
         return .inferred(counts)
+    }
+
+    private static func hasLegalRollTotal(_ counts: [StatKind: Int], disc: DriveDisc, rarity: Rarity) -> Bool {
+        let upgrades = disc.level / 3
+        let fewestStartingLines = startingLines(of: rarity)
+        let total = counts.values.reduce(0, +)
+        return [fewestStartingLines, fewestStartingLines + 1].map { $0 + upgrades }.contains(total)
+            && disc.subs.count == min(4, total)
     }
 
     private static func fraction(of rarity: Rarity) -> Double {

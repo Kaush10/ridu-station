@@ -354,7 +354,8 @@ public final class PublicStation {
 
     var client: HoYoLABPublicClient? {
         guard case .hoyolab(_, let account) = inputs.account, let jar, jar.accountID == account else { return nil }
-        return HoYoLABPublicClient(session: services.session, jar: jar, now: services.now)
+        return HoYoLABPublicClient(session: services.session, jar: jar, now: services.now,
+                                   buildRequestPause: services.buildRequestPause)
     }
 
     func resolveAccount(force: Bool = false) {

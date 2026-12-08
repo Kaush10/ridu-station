@@ -28,6 +28,15 @@ struct AgentsRoster: View {
                     )
                     .padding(.top, 16)
                 }
+                if linked, let buildsError = station.inputs.agentReads.buildsError {
+                    AgentsBuildsErrorCard(
+                        error: buildsError,
+                        isReading: station.inputs.agentReads.isReading,
+                        retry: { Task { await station.readAgents(force: true) } },
+                        present: present
+                    )
+                    .padding(.top, 16)
+                }
                 ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
                     sectionView(section).padding(.top, index == 0 ? 22 : 26)
                     if section.kind == .showcase { AgentsLinkRow { present(.accountPage(.signIn)) }.padding(.top, 14) }
@@ -195,6 +204,36 @@ struct AgentsColdStartCard: View {
                     .buttonStyle(.publicKey(.metal, fillsWidth: true))
             }
             .padding(.top, 12)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { AgentsStyle.card.equatable() }
+    }
+}
+
+struct AgentsBuildsErrorCard: View {
+    let error: HoYoLABError
+    let isReading: Bool
+    let retry: () -> Void
+    let present: (PublicSheetRoute) -> Void
+
+    var body: some View {
+        let copy = AgentsFormat.buildsError(error)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(copy.title).publicText(AgentsStyle.cardTitle)
+            Text(copy.detail)
+                .publicText(AgentsStyle.cardDetail)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(copy.actionTitle) {
+                switch copy.action {
+                case .retry: retry()
+                case .signIn: present(.accountPage(.signIn))
+                case .verify, .openHoYoLAB: present(.accountPage(.verify))
+                }
+            }
+            .buttonStyle(.publicKey(.metal, compact: true))
+            .disabled(copy.action == .retry && isReading)
+            .padding(.top, 6)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

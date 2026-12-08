@@ -1,40 +1,204 @@
 import Foundation
 
+public struct HoYoLABAgentBuildsRead: Hashable, Sendable {
+    public let builds: [AgentBuild]
+    public let error: HoYoLABError?
+
+    public init(builds: [AgentBuild], error: HoYoLABError? = nil) {
+        self.builds = builds
+        self.error = error
+    }
+
+    public var isComplete: Bool { error == nil }
+}
+
 extension HoYoLABPublicClient {
     public func agentBuild(_ agent: AgentID, for role: GameRole) async throws(HoYoLABError) -> AgentBuild {
         let query = [URLQueryItem(name: "id_list[]", value: String(agent.rawValue))]
         let payload = try await transport.read(.agentDetail, role: role, extra: query).payload(WireAvatarInfo.self)
-        guard let wire = payload.avatarList.first(where: { $0.id == agent.rawValue }), let build = wire.build else {
+        guard let wire = payload.agents.first(where: { $0.id == agent.rawValue }), let build = wire.build else {
             throw .decodeError
         }
         return build
     }
 
-    /// Reads builds `batchSize` agents per request. Agents HoYoLAB omits or sends in a shape this version can't read
-    /// are left out.
+    /// Reads builds `batchSize` agents per request, falling back to smaller chunks and single-agent requests when a
+    /// batch fails. Agents HoYoLAB omits or sends in a shape this version can't read are left out.
     public func agentBuilds(_ agents: [AgentID], for role: GameRole) async throws(HoYoLABError) -> [AgentBuild] {
-        var builds: [AgentBuild] = []
-        for start in stride(from: 0, to: agents.count, by: Self.batchSize) {
-            let batch = agents[start..<min(start + Self.batchSize, agents.count)]
-            let query = batch.map { URLQueryItem(name: "id_list[]", value: String($0.rawValue)) }
-            let payload = try await transport.read(.agentDetail, role: role, extra: query).payload(WireAvatarInfo.self)
-            let wanted = Set(batch)
-            builds += payload.avatarList.compactMap(\.build).filter { wanted.contains($0.agentID) }
+        let result = await readAgentBuilds(agents, for: role)
+        if result.error == .cancelled { throw .cancelled }
+        if result.builds.isEmpty, let error = result.error { throw error }
+        return result.builds
+    }
+
+    /// Reads builds for `agents` with batch fallback and polite pacing, keeping every build that succeeds even when a
+    /// later batch or individual agent fails.
+    public func readAgentBuilds(
+        _ agents: [AgentID],
+        for role: GameRole,
+        onBatch: (@Sendable ([AgentBuild]) async -> Void)? = nil
+    ) async -> HoYoLABAgentBuildsRead {
+        guard !agents.isEmpty else { return HoYoLABAgentBuildsRead(builds: [], error: nil) }
+        var state = BuildReadState(batchSize: Self.batchSize)
+        var index = 0
+        while index < agents.count {
+            if Task.isCancelled {
+                return HoYoLABAgentBuildsRead(builds: state.builds, error: .cancelled)
+            }
+            let end = min(index + Self.batchSize, agents.count)
+            let group = Array(agents[index..<end])
+            index = end
+            let before = state.builds.count
+            let halted = await readGroup(group, for: role, state: &state)
+            if state.builds.count > before, let onBatch {
+                await onBatch(Array(state.builds[before...]))
+            }
+            if halted { break }
         }
-        return builds
+        return HoYoLABAgentBuildsRead(builds: state.builds, error: state.error)
     }
 
     static let batchSize = 10
+    static let maxConsecutiveSingleFailures = 3
+
+    private struct BuildReadState {
+        var builds: [AgentBuild] = []
+        var seen: Set<AgentID> = []
+        var error: HoYoLABError?
+        var effectiveBatchSize: Int
+        var batchFailureObserved = false
+        var singleSuccessesAfterBatchFailure = 0
+        var consecutiveSingleFailures = 0
+        var hasSentRequest = false
+
+        init(batchSize: Int) {
+            effectiveBatchSize = max(1, batchSize)
+        }
+
+        mutating func append(_ decoded: [AgentBuild]) {
+            for build in decoded where seen.insert(build.agentID).inserted {
+                builds.append(build)
+            }
+        }
+
+        mutating func recordError(_ incoming: HoYoLABError) {
+            if error == nil || incoming == .cancelled || incoming.isGlobalFailure {
+                error = incoming
+            }
+        }
+    }
+
+    private func readGroup(_ group: [AgentID], for role: GameRole, state: inout BuildReadState) async -> Bool {
+        var queue = Self.chunked(group, size: state.effectiveBatchSize)
+        while !queue.isEmpty {
+            let chunk = queue.removeFirst()
+            if chunk.count > state.effectiveBatchSize {
+                queue.insert(contentsOf: Self.chunked(chunk, size: state.effectiveBatchSize), at: 0)
+                continue
+            }
+            if state.hasSentRequest, buildRequestPause > .zero {
+                do {
+                    try await Task.sleep(for: buildRequestPause)
+                } catch {
+                    state.recordError(.cancelled)
+                    return true
+                }
+            }
+            if Task.isCancelled {
+                state.recordError(.cancelled)
+                return true
+            }
+            state.hasSentRequest = true
+            do throws(HoYoLABError) {
+                let decoded = try await fetchBatch(chunk, for: role)
+                state.append(decoded)
+                state.consecutiveSingleFailures = 0
+                if chunk.count == 1, state.batchFailureObserved {
+                    state.singleSuccessesAfterBatchFailure += 1
+                    if state.singleSuccessesAfterBatchFailure >= 2 {
+                        state.effectiveBatchSize = 1
+                    }
+                } else if chunk.count > 1 {
+                    state.batchFailureObserved = false
+                    state.singleSuccessesAfterBatchFailure = 0
+                }
+            } catch .cancelled {
+                state.recordError(.cancelled)
+                return true
+            } catch {
+                if error.isGlobalFailure {
+                    state.recordError(error)
+                    return true
+                }
+                if chunk.count > 1 {
+                    state.batchFailureObserved = true
+                    state.singleSuccessesAfterBatchFailure = 0
+                    let mid = chunk.count / 2
+                    queue.insert(contentsOf: [Array(chunk[..<mid]), Array(chunk[mid...])], at: 0)
+                } else {
+                    state.recordError(error)
+                    state.singleSuccessesAfterBatchFailure = 0
+                    state.consecutiveSingleFailures += 1
+                    if state.consecutiveSingleFailures >= Self.maxConsecutiveSingleFailures {
+                        return true
+                    }
+                }
+            }
+        }
+        return false
+    }
+
+    private func fetchBatch(_ batch: [AgentID], for role: GameRole) async throws(HoYoLABError) -> [AgentBuild] {
+        let query = batch.map { URLQueryItem(name: "id_list[]", value: String($0.rawValue)) }
+        let payload = try await transport.read(.agentDetail, role: role, extra: query).payload(WireAvatarInfo.self)
+        let wanted = Set(batch)
+        return payload.agents.compactMap(\.build).filter { wanted.contains($0.agentID) }
+    }
+
+    private static func chunked(_ ids: [AgentID], size: Int) -> [[AgentID]] {
+        let step = max(1, size)
+        return stride(from: 0, to: ids.count, by: step).map { start in
+            Array(ids[start..<min(start + step, ids.count)])
+        }
+    }
+}
+
+private struct LossyDecodable<Value: Decodable>: Decodable {
+    let value: Value?
+
+    init(from decoder: Decoder) throws {
+        value = try? decoder.singleValueContainer().decode(Value.self)
+    }
+}
+
+private struct WireText: Decodable {
+    let raw: String
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let string = try? container.decode(String.self) {
+            raw = string
+        } else if let int = try? container.decode(Int.self) {
+            raw = String(int)
+        } else if let double = try? container.decode(Double.self) {
+            raw = String(double)
+        } else {
+            throw DecodingError.typeMismatch(
+                String.self,
+                DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Expected text or number")
+            )
+        }
+    }
 }
 
 private struct WireAvatarInfo: Decodable {
     struct Property: Decodable {
         let propertyId: Int
-        let base: String
+        let base: WireText
         let level: Int?
 
         var amount: StatAmount? {
-            guard let stat = StatKind(propertyID: propertyId), let value = WireAvatarInfo.number(base) else { return nil }
+            guard let stat = StatKind(propertyID: propertyId), let value = WireAvatarInfo.number(base.raw) else { return nil }
             return StatAmount(stat, value)
         }
 
@@ -45,7 +209,14 @@ private struct WireAvatarInfo: Decodable {
 
     struct AgentProperty: Decodable {
         let propertyId: Int
-        let final: String
+        let final: WireText?
+        let base: WireText?
+
+        var preferredValue: String? {
+            if let final = final?.raw.trimmingCharacters(in: .whitespaces), !final.isEmpty { return final }
+            if let base = base?.raw.trimmingCharacters(in: .whitespaces), !base.isEmpty { return base }
+            return nil
+        }
     }
 
     struct Suit: Decodable {
@@ -54,33 +225,37 @@ private struct WireAvatarInfo: Decodable {
 
     struct Disc: Decodable {
         let level: Int
-        let rarity: String
-        let properties: [Property]
-        let mainProperties: [Property]
-        let equipSuit: Suit
+        let rarity: String?
+        let properties: [LossyDecodable<Property>]?
+        let mainProperties: [LossyDecodable<Property>]?
+        let equipSuit: Suit?
         let equipmentType: Int
 
         var disc: DriveDisc? {
-            guard let slot = DiscSlot(rawValue: equipmentType), let main = mainProperties.first?.amount else { return nil }
-            let subs = properties.compactMap(\.substat)
-            guard subs.count == properties.count else { return nil }
-            return DriveDisc(slot: slot, setID: equipSuit.suitId, rarity: Rarity.known(rarity), level: level,
-                             main: main, subs: subs)
+            guard let slot = DiscSlot(rawValue: equipmentType),
+                  let main = (mainProperties ?? []).compactMap(\.value).first?.amount,
+                  let suitId = equipSuit?.suitId else { return nil }
+            var seenStats: Set<StatKind> = [main.stat]
+            let subs = (properties ?? []).compactMap(\.value).compactMap(\.substat).filter { sub in
+                DiscSlot.substatPool.contains(sub.amount.stat) && seenStats.insert(sub.amount.stat).inserted
+            }
+            return DriveDisc(slot: slot, setID: suitId, rarity: rarity.flatMap(Rarity.known), level: level,
+                             main: main, subs: Array(subs.prefix(4)))
         }
     }
 
     struct Weapon: Decodable {
         let id: Int
         let level: Int
-        let star: Int
-        let rarity: String
+        let star: Int?
+        let rarity: String?
 
         // W-Engines ascend at levels 10, 20, 30, 40 and 50; HoYoLAB omits the stage, so a level on a
         // breakpoint counts as not yet ascended.
         var engine: EquippedEngine? {
-            guard (0...60).contains(level) else { return nil }
-            return EquippedEngine(id: id, rarity: Rarity.known(rarity), level: level,
-                           modification: min(5, max(0, (level - 1) / 10)), refinement: star)
+            guard id > 0, (0...60).contains(level) else { return nil }
+            return EquippedEngine(id: id, rarity: rarity.flatMap(Rarity.known), level: level,
+                                  modification: min(5, max(0, (level - 1) / 10)), refinement: max(1, star ?? 1))
         }
     }
 
@@ -92,25 +267,31 @@ private struct WireAvatarInfo: Decodable {
     struct Agent: Decodable {
         let id: Int
         let level: Int
-        let rank: Int
-        let equip: [Disc]
-        let weapon: Weapon?
-        let properties: [AgentProperty]
-        let skills: [Skill]
+        let rank: Int?
+        let equip: [LossyDecodable<Disc>]?
+        let weapon: LossyDecodable<Weapon>?
+        let properties: [LossyDecodable<AgentProperty>]?
+        let skills: [LossyDecodable<Skill>]?
 
         var build: AgentBuild? {
-            let levels: [(SkillKind, Int)] = skills.compactMap { skill in
+            let levels: [(SkillKind, Int)] = (skills ?? []).compactMap(\.value).compactMap { skill in
                 WireAvatarInfo.skillKinds[skill.skillType].map { ($0, skill.level) }
             }
             let skillLevels = [SkillKind: Int](levels, uniquingKeysWith: { first, _ in first })
-            let totals: [(StatKind, Double)] = properties.compactMap { property in
+            let totals: [(StatKind, Double)] = (properties ?? []).compactMap(\.value).compactMap { property in
                 guard let stat = WireAvatarInfo.agentStats[property.propertyId],
-                      let value = WireAvatarInfo.number(property.final) else { return nil }
+                      let raw = property.preferredValue,
+                      let value = WireAvatarInfo.number(raw) else { return nil }
                 return (stat, value)
             }
             let stats = StatSheet(totals, uniquingKeysWith: { first, _ in first })
-            return AgentBuild(agentID: AgentID(id), source: .hoyolab, level: level, mindscape: rank, engine: weapon?.engine,
-                              discs: equip.compactMap(\.disc), skills: skillLevels, stats: stats)
+            var discsBySlot: [DiscSlot: DriveDisc] = [:]
+            for disc in (equip ?? []).compactMap(\.value).compactMap(\.disc) where discsBySlot[disc.slot] == nil {
+                discsBySlot[disc.slot] = disc
+            }
+            let discs = DiscSlot.allCases.compactMap { discsBySlot[$0] }
+            return AgentBuild(agentID: AgentID(id), source: .hoyolab, level: level, mindscape: rank ?? 0,
+                              engine: weapon?.value?.engine, discs: discs, skills: skillLevels, stats: stats)
         }
     }
 
@@ -130,5 +311,7 @@ private struct WireAvatarInfo: Decodable {
         return number.flatMap { $0.isFinite ? $0 : nil }
     }
 
-    let avatarList: [Agent]
+    let avatarList: [LossyDecodable<Agent>]
+
+    var agents: [Agent] { avatarList.compactMap(\.value) }
 }

@@ -17,9 +17,11 @@ enum HoYoLABFixtures {
         .json(#"{"retcode":\#(code),"message":"\#(message)","data":null}"#)
     }
 
-    static func client(_ server: StubServer, now: Date = fixtureNow) -> HoYoLABPublicClient {
+    static func client(_ server: StubServer, now: Date = fixtureNow,
+                       buildRequestPause: Duration = .zero) -> HoYoLABPublicClient {
         HoYoLABPublicClient(session: server.session, jar: jar, now: { now },
-                            dynamicSecret: HoYoLABDynamicSecret(now: { now }, nonce: { 0x0A1B2C }))
+                            dynamicSecret: HoYoLABDynamicSecret(now: { now }, nonce: { 0x0A1B2C }),
+                            buildRequestPause: buildRequestPause)
     }
 
     static func endpoint(_ request: RecordedRequest) -> String {

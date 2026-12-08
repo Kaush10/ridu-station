@@ -323,7 +323,8 @@ public enum PublicFixture {
                               remoteArt: remoteArt,
                               notifier: notifier, loadNotify: notify.load, saveNotify: notify.save,
                               webPages: webPages, cloudKit: .noEntitlement,
-                              prepareCompanionCache: prepareCache)
+                              prepareCompanionCache: prepareCache,
+                              buildRequestPause: .zero)
     }
 
     static func at(day: Int, hour: Int, minute: Int, month: Int = 12) -> Date {
