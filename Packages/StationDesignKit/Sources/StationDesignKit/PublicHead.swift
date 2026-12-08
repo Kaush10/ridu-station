@@ -86,6 +86,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     private let pips: PublicReadoutPips?
     private let title: String
     private let pageScrollIdentifier: String?
+    private let recedeProgress: CGFloat
     private let titleFace: Title
     private let trailingItems: Int
     private let medium: Medium
@@ -93,10 +94,12 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     private let content: Content
     @State private var model = PublicHeadModel()
     @State private var readoutStatus: PublicHeadReadout?
+    @State private var latchedTop: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(detent: Binding<HeadDetent>, lip: LipTone, readout: String, pips: PublicReadoutPips? = nil,
                 title: String, trailingItems: Int = 1, pageScrollIdentifier: String? = nil,
+                recedeProgress: CGFloat = 0,
                 @ViewBuilder titleFace: () -> Title, @ViewBuilder medium: () -> Medium,
                 @ViewBuilder expanded: () -> Expanded, @ViewBuilder content: () -> Content) {
         self._detent = detent
@@ -105,6 +108,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         self.pips = pips
         self.title = title
         self.pageScrollIdentifier = pageScrollIdentifier
+        self.recedeProgress = recedeProgress
         self.titleFace = titleFace()
         self.trailingItems = trailingItems
         self.medium = medium()
@@ -126,15 +130,29 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                 let frame = PublicHeadFrame(viewport: viewport.frame(in: .global),
                                             safeTop: safeViewport.frame(in: .global).minY,
                                             bottomInset: viewport.safeAreaInsets.bottom, barBottom: model.barBottom)
+                let clampedRecede = min(1, max(0, recedeProgress))
+                let effectiveTop = clampedRecede > 0.001 ? (latchedTop ?? frame.top) : frame.top
+                let recedeOffset = reduceMotion ? 0 : -(effectiveTop + PublicHeadGeometry.lipRow + 48) * clampedRecede
                 page(reachFloor: frame.reachFloor)
                     .overlay {
                         PublicHeadScrim(model: model)
                             .gesture(drag)
                             .onTapGesture { move(to: .compact, velocity: 0, touched: true) }
                     }
-                    .overlay(alignment: .top) { drawer }
-                    .padding(.top, frame.top)
-                    .onChange(of: frame, initial: true) { _, frame in model.frame = frame }
+                    .overlay(alignment: .top) {
+                        drawer
+                            .offset(y: recedeOffset)
+                            .opacity(reduceMotion ? (1 - clampedRecede) : 1)
+                            .allowsHitTesting(clampedRecede < 0.01)
+                            .accessibilityHidden(clampedRecede >= 0.5)
+                    }
+                    .padding(.top, effectiveTop)
+                    .onChange(of: frame, initial: true) { _, frame in
+                        if recedeProgress <= 0.001 {
+                            latchedTop = frame.top
+                            model.frame = frame
+                        }
+                    }
             }
             .ignoresSafeArea(.container, edges: .top)
         }
@@ -213,6 +231,8 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             PublicHeadLip(model: model, tone: activeLip, name: title) { target in
                 move(to: target, velocity: 0, touched: true)
             }
+            .opacity(1 - min(1, max(0, recedeProgress)))
+            .animation(PublicMotion.lipGlintFade, value: recedeProgress > 0.01)
             .modifier(PublicHeadTrack(model: model, part: .lip))
             .highPriorityGesture(drag)
         }

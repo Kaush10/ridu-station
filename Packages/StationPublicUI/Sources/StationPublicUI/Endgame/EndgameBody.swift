@@ -7,39 +7,68 @@ struct EndgameBody: View {
     let format: EndgameFormat
     let region: ServerRegion
     var hasSelectableBuffs = false
+    var savedScans = EndgameSquadScanSavedGroups(thisCycle: [], earlierCycles: [])
     let present: (PublicSheetRoute) -> Void
     var presentCodex: (CodexSheetRoute) -> Void = { _ in }
     var openAfterglow: (EndgameAfterglowPlan, String?) -> Void = { _, _ in }
+    var openSquadScan: () -> Void = {}
+    var openSavedScan: (EndgameScanRecord) -> Void = { _ in }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 28) {
-            if board.assaultLeads {
-                EndgameAssaultSection(panel: board.assault, now: board.now, format: format, isLinked: board.isLinked,
-                                      hasSelectableBuffs: hasSelectableBuffs, present: present,
-                                      presentCodex: presentCodex, openAfterglow: openAfterglow)
-                shiyuSection
-            } else {
-                shiyuSection
-                EndgameAssaultSection(panel: board.assault, now: board.now, format: format, isLinked: board.isLinked,
-                                      hasSelectableBuffs: hasSelectableBuffs, present: present,
-                                      presentCodex: presentCodex, openAfterglow: openAfterglow)
+        let canShowScan = EndgameSquadScanPlanner.canShowEntry(board: board)
+        let isFolded = EndgameSquadScanPlanner.isFolded(board: board)
+        let scanBosses = EndgameSquadScanPlanner.primaryBossCards(from: board)
+        let showsTopEntry = canShowScan && !isFolded
+
+        VStack(alignment: .leading, spacing: 0) {
+            if showsTopEntry {
+                EndgameSquadScanPreBattleEntry(
+                    bosses: scanBosses,
+                    saved: savedScans,
+                    format: format,
+                    onOpenScan: openSquadScan,
+                    onSelectSaved: openSavedScan
+                )
+                .padding(.bottom, 22)
             }
-            if board.isLinked {
-                if !board.season.rows.isEmpty {
-                    EndgameFooterMenuSlab(season: board.season, format: format,
-                                          openShelf: { present(.season(.assault)) },
-                                          openTeams: { present(.teams(.assault)) })
+
+            VStack(alignment: .leading, spacing: 28) {
+                if board.assaultLeads {
+                    EndgameAssaultSection(panel: board.assault, now: board.now, format: format, isLinked: board.isLinked,
+                                          hasSelectableBuffs: hasSelectableBuffs,
+                                          foldedScanBosses: canShowScan && isFolded ? scanBosses : nil,
+                                          savedScans: savedScans,
+                                          present: present, presentCodex: presentCodex,
+                                          openAfterglow: openAfterglow,
+                                          openSquadScan: openSquadScan, openSavedScan: openSavedScan)
+                    shiyuSection
+                } else {
+                    shiyuSection
+                    EndgameAssaultSection(panel: board.assault, now: board.now, format: format, isLinked: board.isLinked,
+                                          hasSelectableBuffs: hasSelectableBuffs,
+                                          foldedScanBosses: canShowScan && isFolded ? scanBosses : nil,
+                                          savedScans: savedScans,
+                                          present: present, presentCodex: presentCodex,
+                                          openAfterglow: openAfterglow,
+                                          openSquadScan: openSquadScan, openSavedScan: openSavedScan)
                 }
-            } else {
-                VStack(spacing: 10) {
-                    EndgameLinkSlab { present(.account) }
-                    Text(format.serverLine(region, resetsAt: board.resetsAt))
-                        .publicText(EndgameStyle.muted)
-                        .frame(maxWidth: .infinity)
+                if board.isLinked {
+                    if !board.season.rows.isEmpty {
+                        EndgameFooterMenuSlab(season: board.season, format: format,
+                                              openShelf: { present(.season(.assault)) },
+                                              openTeams: { present(.teams(.assault)) })
+                    }
+                } else {
+                    VStack(spacing: 10) {
+                        EndgameLinkSlab { present(.account) }
+                        Text(format.serverLine(region, resetsAt: board.resetsAt))
+                            .publicText(EndgameStyle.muted)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
             }
         }
-        .padding(EdgeInsets(top: 22, leading: PublicMetric.gutter, bottom: 40, trailing: PublicMetric.gutter))
+        .padding(EdgeInsets(top: showsTopEntry ? 8 : 22, leading: PublicMetric.gutter, bottom: 40, trailing: PublicMetric.gutter))
     }
 
     private var shiyuSection: some View {
@@ -360,9 +389,13 @@ private struct EndgameAssaultSection: View {
     let format: EndgameFormat
     let isLinked: Bool
     let hasSelectableBuffs: Bool
+    var foldedScanBosses: [EndgameBossCard]?
+    var savedScans = EndgameSquadScanSavedGroups(thisCycle: [], earlierCycles: [])
     let present: (PublicSheetRoute) -> Void
     let presentCodex: (CodexSheetRoute) -> Void
     let openAfterglow: (EndgameAfterglowPlan, String?) -> Void
+    var openSquadScan: () -> Void = {}
+    var openSavedScan: (EndgameScanRecord) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -393,6 +426,15 @@ private struct EndgameAssaultSection: View {
                 EndgameAssaultHeroSlab(live: live, now: now, format: format,
                                        openCycle: { present(.cycle(EndgameCycleRef(.assault, live.cycle.id))) },
                                        openAfterglow: { openAfterglow(live.afterglow, nil) })
+                if let foldedScanBosses {
+                    EndgameSquadScanFoldedRow(
+                        bosses: foldedScanBosses,
+                        saved: savedScans,
+                        format: format,
+                        onOpenScan: openSquadScan,
+                        onSelectSaved: openSavedScan
+                    )
+                }
                 if live.bossesTried == 0, let last = live.last, let score = last.score, case .stars(let stars) = last.mark {
                     EndgameToBeat(mark: last.mark, score: score, best: live.best) { EndgameStarMarker(stars: stars) }
                 }
