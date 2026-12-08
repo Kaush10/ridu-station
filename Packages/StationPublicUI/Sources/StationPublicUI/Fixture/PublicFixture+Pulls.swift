@@ -231,6 +231,7 @@ extension PublicFixture {
             case .s: "4"
             case .a: "3"
             case .b: "2"
+            case .unknown: record.rarity.rawValue
             }
             let time = CachedFormatters.shared.date(record.time, format: "yyyy-MM-dd HH:mm:ss", locale: locale,
                                                     timeZone: zone.timeZone)

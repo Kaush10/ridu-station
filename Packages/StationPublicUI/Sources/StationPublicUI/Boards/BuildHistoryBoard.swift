@@ -28,7 +28,8 @@ public struct BuildHistoryBoard: Hashable, Sendable {
     public let slots: [SlotStory]
 
     public init?(_ inputs: PublicInputs, agent id: AgentID, comparedTo: Date? = nil,
-                 profiles: AgentBuildProfiles = .standard) {
+                 profiles: AgentBuildProfiles? = nil) {
+        let profiles = profiles ?? inputs.catalog.buildProfiles
         let roster = AgentsBoard(inputs, profiles: profiles)
         guard let agent = roster.agent(id), let uid = inputs.uid else { return nil }
         let history = inputs.archive.builds

@@ -64,7 +64,7 @@ private struct WireAvatarInfo: Decodable {
             guard let slot = DiscSlot(rawValue: equipmentType), let main = mainProperties.first?.amount else { return nil }
             let subs = properties.compactMap(\.substat)
             guard subs.count == properties.count else { return nil }
-            return DriveDisc(slot: slot, setID: equipSuit.suitId, rarity: Rarity(rawValue: rarity), level: level,
+            return DriveDisc(slot: slot, setID: equipSuit.suitId, rarity: Rarity.known(rarity), level: level,
                              main: main, subs: subs)
         }
     }
@@ -79,7 +79,7 @@ private struct WireAvatarInfo: Decodable {
         // breakpoint counts as not yet ascended.
         var engine: EquippedEngine? {
             guard (0...60).contains(level) else { return nil }
-            return EquippedEngine(id: id, rarity: Rarity(rawValue: rarity), level: level,
+            return EquippedEngine(id: id, rarity: Rarity.known(rarity), level: level,
                            modification: min(5, max(0, (level - 1) / 10)), refinement: star)
         }
     }

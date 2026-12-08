@@ -27,7 +27,8 @@ public struct CompareBoard: Hashable, Sendable {
     static let sheetStats: [StatKind] = [.hp, .atk, .def, .impact, .critRate, .critDMG, .anomalyProficiency,
                                          .anomalyMastery, .pen, .penRatio, .energyRegen, .sheerForce]
 
-    public init?(_ inputs: PublicInputs, agents ids: [AgentID], profiles: AgentBuildProfiles = .standard) {
+    public init?(_ inputs: PublicInputs, agents ids: [AgentID], profiles: AgentBuildProfiles? = nil) {
+        let profiles = profiles ?? inputs.catalog.buildProfiles
         let roster = AgentsBoard(inputs, profiles: profiles)
         let agents = ids.compactMap(roster.agent)
         guard agents.count >= 2 else { return nil }
