@@ -137,7 +137,6 @@ public struct EndgameTeamAllocator: Sendable {
         }
         let fallback = Self.greedy(pins: pins, available: unpinned, order: order, scoring: scoring, stages: stages)
         guard !Task.isCancelled else { throw .cancelled }
-        guard !Task.isCancelled else { throw .cancelled }
         let teams = fallback.enumerated().map { room, slots in
             Self.team(slots, room: room, encounters: encounters, scoring: scoring, stages: stages, mode: .lenient)
         }

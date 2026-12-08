@@ -68,7 +68,6 @@ struct EndgameCalibrationTests {
         func names(_ ids: [AgentID]) -> [String] { ids.compactMap { catalog.agent($0)?.name } }
         let squads = teams.map { names($0.agents) }
         let pulls = names(picks)
-        print("\(account) [\(allocation.source)] \(squads) pulls \(pulls)")
         #expect(Set(teams.flatMap(\.agents)).count == 9)
         #expect(Set(teams.flatMap(\.agents)).isSubset(of: owned))
         #expect(Set(picks).isDisjoint(with: owned) && pulls.count == 5)
