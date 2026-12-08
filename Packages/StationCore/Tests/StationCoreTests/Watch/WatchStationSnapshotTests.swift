@@ -84,6 +84,16 @@ struct WatchStationSnapshotTests {
         #expect(try WatchWire.snapshot(in: context) == sent)
     }
 
+    @Test func multiScalarNamesAndTitlesFitInThePublishedContext() throws {
+        let family = "👨\u{200D}👩\u{200D}👧\u{200D}👦"
+        let sent = largest(long: String(repeating: family, count: 48))
+        let received = try WatchWire.snapshot(in: WatchWire.applicationContext(sent))
+
+        #expect(received == sent)
+        #expect(received.proxyName?.first == Character(family))
+        #expect(received.timers.first?.title.first == Character(family))
+    }
+
     @Test func aPayloadFromAnotherSchemaVersionIsRefused() throws {
         let context = try WatchWire.applicationContext(largest())
         let (key, value) = try #require(context.first)
@@ -188,8 +198,7 @@ struct WatchStationSnapshotTests {
     }
 
     /// Every optional present, and the longest text, written in four-byte characters.
-    private func largest() -> Snapshot {
-        let long = String(repeating: "𓀀", count: 500)
+    private func largest(long: String = String(repeating: "𓀀", count: 500)) -> Snapshot {
         let weekly = TodaySnapshot.Weekly(meter: .init(current: 99_999, max: 99_999), resetsAt: after(0.123456))
         let rows = (0..<8).map {
             Snapshot.Deadline(kind: .shiyuDefense(.cleared(rating: .sPlus, frontier: 7, score: 999_999)), title: long,

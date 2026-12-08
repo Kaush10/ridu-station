@@ -135,9 +135,11 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
         pausedUIDs = facts.pausedUIDs
     }
 
-    var facts: PublicWidgetFacts {
-        PublicWidgetFacts(doubleDrops: doubleDrops, events: events, assaultWindow: assaultWindow, checkIn: checkIn,
-                          readsPausedSince: readsPausedSince, authenticatedUIDs: authenticatedUIDs, pausedUIDs: pausedUIDs)
+    func facts(for uid: GameUID?, linkChanged: Bool = false) -> PublicWidgetFacts {
+        let sameProfile = selectedUID == uid && !linkChanged
+        return PublicWidgetFacts(doubleDrops: doubleDrops, events: events, assaultWindow: sameProfile ? assaultWindow : nil,
+                                 checkIn: sameProfile ? checkIn : nil, readsPausedSince: sameProfile ? readsPausedSince : nil,
+                                 authenticatedUIDs: authenticatedUIDs, pausedUIDs: pausedUIDs)
     }
 
     public var selected: Profile? { profile(selectedUID) }

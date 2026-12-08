@@ -50,7 +50,8 @@ public actor StationPublicStore {
             try PublicStoreMigration.run(from: legacyFolders, into: folder)
             let (archive, data, opening) = try Self.load(from: folder, now: now())
             let existing = PublicWidgetSnapshot.read(from: folder)
-            let widget = PublicWidgetSnapshot(archive: archive, facts: existing?.facts ?? .none)
+            let facts = existing?.facts(for: archive.profiles.selectedUID) ?? .none
+            let widget = PublicWidgetSnapshot(archive: archive, facts: facts)
             if widget != existing {
                 do {
                     try Self.write(widget, in: folder)
@@ -181,13 +182,8 @@ public actor StationPublicStore {
         let archiveURL = folder.appending(path: Self.archiveFileName)
         try Self.fileStep { () throws(StoreFileError) in try StoreFiles.write(data, to: archiveURL) }
 
-        var facts = widget?.facts ?? .none
-        if archive.profiles.selectedUID != next.profiles.selectedUID ||
-            archive.profiles.selected?.linkedAccount != next.profiles.selected?.linkedAccount {
-            facts.checkIn = nil
-            facts.readsPausedSince = nil
-            facts.assaultWindow = nil
-        }
+        let linkChanged = archive.profiles.selected?.linkedAccount != next.profiles.selected?.linkedAccount
+        let facts = widget?.facts(for: next.profiles.selectedUID, linkChanged: linkChanged) ?? .none
         archive = next
         archiveData = data
         do {
@@ -204,7 +200,8 @@ public actor StationPublicStore {
             try reloadArchive(from: folder.appending(path: Self.archiveFileName))
             guard profiles.map({ $0 == archive.profiles }) ?? true else { return }
             widget = PublicWidgetSnapshot.read(from: folder) ?? widget
-            try refreshWidget(facts: facts.keepingFeed(of: widget?.facts ?? .none))
+            let previous = widget?.facts(for: archive.profiles.selectedUID) ?? .none
+            try refreshWidget(facts: facts.keepingFeed(of: previous))
         }
     }
 

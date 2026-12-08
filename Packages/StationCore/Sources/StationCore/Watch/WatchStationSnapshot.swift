@@ -185,7 +185,7 @@ public struct WatchStationSnapshot: Hashable, Codable, Sendable {
 
         public init(kind: Kind, title: String, closesAt: Date) {
             self.kind = kind
-            self.title = String(title.prefix(WatchStationSnapshot.textLimit))
+            self.title = WatchStationSnapshot.limitedText(title)
             self.closesAt = closesAt
         }
 
@@ -218,7 +218,7 @@ public struct WatchStationSnapshot: Hashable, Codable, Sendable {
         self.revision = revision
         self.syncedAt = syncedAt
         self.uid = uid
-        self.proxyName = proxyName.map { String($0.prefix(Self.textLimit)) }
+        self.proxyName = proxyName.map(Self.limitedText)
         self.region = region
         self.themeAccent = themeAccent
         self.battery = battery
@@ -256,6 +256,14 @@ public struct WatchStationSnapshot: Hashable, Codable, Sendable {
             kept.dailies?.canClaimCheckIn = false
         }
         return kept
+    }
+
+    private static func limitedText(_ text: String) -> String {
+        var bytesLeft = 4 * textLimit
+        return String(text.prefix(textLimit).prefix { character in
+            bytesLeft -= character.utf8.count
+            return bytesLeft >= 0
+        })
     }
 
     private static func soonest(_ timers: [Deadline]) -> [Deadline] {

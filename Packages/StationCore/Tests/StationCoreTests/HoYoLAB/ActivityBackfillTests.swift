@@ -179,7 +179,9 @@ struct ActivityBackfillTests {
         #expect(server.requests.filter { $0.query("type") == "PolychromesData" }.count == 3)
     }
 
-    @Test(arguments: [StubReply.json("{}", status: 500), .json(#"{"retcode":0,"data":{"list":{}}}"#)])
+    @Test(arguments: [StubReply.json("{}", status: 500), .json(#"{"retcode":0,"data":{"list":{}}}"#),
+                      .json(#"{"retcode":0}"#), .json(#"{"retcode":0,"data":{}}"#),
+                      .json(#"{"retcode":0,"data":{"list":null}}"#)])
     func aFailedLedgerDetailStillAllowsCheckInHistoryAndRemainsRetryable(_ reply: StubReply) async throws {
         let server = StubServer { request in
             switch request.url.lastPathComponent {
