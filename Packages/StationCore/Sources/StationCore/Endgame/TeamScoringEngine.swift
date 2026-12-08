@@ -430,11 +430,9 @@ struct ScoringRoster {
                 result.primary = index
             }
         }
-        if result.primary != 0, matchup(for: result.primary).affinity == .resistance {
-            let unit = units[result.primary]
-            result.add(matchup(for: result.primary).points, .resistedCarry, "The boss resists \(unit.name)'s attribute.",
-                       consumer: unit.id, violation: true)
-        }
+        let primaryMatchup = matchup(for: result.primary)
+        let resistedPrimary = primaryMatchup.affinity == .resistance
+        if resistedPrimary { result.violations += 1 }
         if carries == 0 {
             result.add(-42, .missingCarry, "The team needs a primary damage dealer.", violation: true)
         }
@@ -451,7 +449,7 @@ struct ScoringRoster {
         let primary = units[result.primary]
         if result.primary != 0 {
             result.add(primary.carryQuality, .primaryCarry, "\(primary.name) leads the damage.", consumer: primary.id)
-            let matchup = matchup(for: result.primary)
+            let matchup = primaryMatchup
             if matchup.affinity != .resistance && matchup.points != 0 {
                 let kind: TeamScoreBreakdown.Reason.Kind = matchup.points > 0 ? .elementWeakness : .offElement
                 result.add(matchup.points, kind, matchup.points > 0
@@ -562,6 +560,10 @@ struct ScoringRoster {
             } else {
                 result.add(-9, .bossDebuff, "The boss slows Anomaly Buildup and the team has no counter.")
             }
+        }
+        if resistedPrimary {
+            let deduction = min(primaryMatchup.points, TeamScoreBreakdown.Grade.excellentMinimum - 1 - result.score)
+            result.add(deduction, .resistedCarry, "The boss resists \(primary.name)'s attribute.", consumer: primary.id)
         }
         return result
     }

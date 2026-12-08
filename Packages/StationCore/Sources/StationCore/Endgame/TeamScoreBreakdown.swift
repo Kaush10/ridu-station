@@ -6,9 +6,11 @@ public struct TeamScoreBreakdown: Hashable, Sendable {
     public enum Grade: String, Codable, Sendable {
         case excellent, great, good, ok, weak
 
+        static let excellentMinimum = 104
+
         init(score: Int) {
             switch score {
-            case 104...: self = .excellent
+            case Self.excellentMinimum...: self = .excellent
             case 90...: self = .great
             case 75...: self = .good
             case 57...: self = .ok
