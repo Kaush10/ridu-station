@@ -24,6 +24,8 @@ struct TodayClaimCeremony: View {
     let art: CGImage?
     let frames: TodayClaimStage.Frames
     let reduceMotion: Bool
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     @State private var center: CGPoint
     @State private var scale: CGFloat
@@ -95,6 +97,7 @@ struct TodayClaimCeremony: View {
                 await arrive(TodayClaimPlan(frames: frames, ticket: pass.ticket, screen: frame))
             }
         }
+        .task(id: shouldFloat) { if shouldFloat { await hold() } }
         .ignoresSafeArea()
         // However the scene leaves the stage, the deck gets its ticket back.
         .onDisappear { stage.land() }
@@ -184,13 +187,14 @@ struct TodayClaimCeremony: View {
         }
         guard !Task.isCancelled else { return }
         phase = .focused
-        await hold()
     }
+
+    private var shouldFloat: Bool { phase == .focused && scenePhase == .active && !reduceMotion && !systemReduceMotion }
 
     /// While it waits, the ticket drifts in depth one way and then the other, breathing 0.6%, and glints once.
     private func hold() async {
         var side = 1.0
-        var glinted = false
+        var glinted = glint != 0
         while phase == .focused {
             withAnimation(pace(PublicMotion.claimFloat)) {
                 sway = 1.4 * side

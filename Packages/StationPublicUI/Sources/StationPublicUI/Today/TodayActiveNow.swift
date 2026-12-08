@@ -233,7 +233,7 @@ private struct TodayCodesSlab: View {
                 .accessibilityLabel("Redeeming")
                 .transition(.opacity)
         case .wait(let until):
-            TimelineView(.periodic(from: .now, by: 1)) { _ in
+            VisibleClock(.periodic(from: .now, by: 1)) {
                 let text = "Again in \(TodayFormat.ticker(until.timeIntervalSince(station.now())))"
                 Text(text)
                     .publicText(PublicType.keyLabel, color: PublicColor.muted)

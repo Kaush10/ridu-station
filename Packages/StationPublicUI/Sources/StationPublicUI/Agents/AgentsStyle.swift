@@ -69,7 +69,7 @@ enum AgentsStyle {
         switch rarity {
         case .s: .s
         case .a: .a
-        case .b, nil: nil
+        case .b, .unknown, nil: nil
         }
     }
 

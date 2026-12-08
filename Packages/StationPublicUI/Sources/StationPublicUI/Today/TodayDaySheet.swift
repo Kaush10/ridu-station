@@ -127,7 +127,7 @@ private extension Rarity {
         switch self {
         case .s: .s
         case .a: .a
-        case .b: nil
+        case .b, .unknown: nil
         }
     }
 }

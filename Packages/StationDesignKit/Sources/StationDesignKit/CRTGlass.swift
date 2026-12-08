@@ -161,6 +161,8 @@ public extension PublicRemoteImage where Placeholder == EmptyView {
 
 public actor PublicImageCache {
     public static let shared = PublicImageCache()
+    public static let defaultDirectory = URL.cachesDirectory.appending(path: "StationDesignKit/Images",
+                                                                      directoryHint: .isDirectory)
 
     public static let defaultMaxMemoryEntries = 128
     public static let defaultMaxMemoryBytes = 32 * 1024 * 1024
@@ -225,7 +227,7 @@ public actor PublicImageCache {
     private var lastDiskPruneAt: Date?
 
     public init(
-        directory: URL = URL.cachesDirectory.appending(path: "StationDesignKit/Images", directoryHint: .isDirectory),
+        directory: URL = PublicImageCache.defaultDirectory,
         session: URLSession = .shared,
         maxMemoryEntries: Int = PublicImageCache.defaultMaxMemoryEntries,
         maxMemoryBytes: Int = PublicImageCache.defaultMaxMemoryBytes,

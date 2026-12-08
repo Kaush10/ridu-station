@@ -13,6 +13,7 @@ nonisolated public struct PublicServices: Sendable {
     public let eventsFeed: URL
     public let bannersAPI: URL
     public let catalogURL: URL?
+    let catalogCacheURL: URL?
     public let fallbackRegion: ServerRegion
     let saveFallbackRegion: @Sendable (ServerRegion) -> Void
     public let companionCacheDirectory: URL
@@ -20,8 +21,9 @@ nonisolated public struct PublicServices: Sendable {
     let prepareCompanionCache: (@Sendable (URL) async -> Void)?
     /// Off in fixtures, so art slots show their drawn stand-ins and nothing loads from a CDN.
     public let remoteArt: Bool
-    let loadGate: @Sendable () -> HoYoLABReadGate
-    let saveGate: @Sendable (HoYoLABReadGate) -> Void
+    let loadGate: @Sendable (HoYoLABAccountID) -> HoYoLABReadGate
+    let saveGate: @Sendable (HoYoLABReadGate, HoYoLABAccountID) -> Void
+    let migrateGate: @Sendable (HoYoLABAccountID) -> Void
     let notifier: any PublicNotifier
     let loadNotify: @Sendable () -> PublicNotifySettings
     let saveNotify: @Sendable (PublicNotifySettings) -> Void
@@ -29,19 +31,23 @@ nonisolated public struct PublicServices: Sendable {
     let signInCookieDebounce: Duration
     let buildRequestPause: Duration
     let webPages: PublicWebPages
+    let diagnostics: StationDiagnosticStore
     let cloudKit: CloudKitBackupAdapter.Capability
     /// Nil where no watch can pair, and in fixtures.
     let watchTransport: @MainActor @Sendable () -> (any WatchSessionTransport)?
 
     init(storeFolder: URL, vault: PublicKeychainVault, session: URLSession, now: @escaping @Sendable () -> Date,
          eventsFeed: URL, bannersAPI: URL, catalogURL: URL?, fallbackRegion: ServerRegion,
-         loadGate: @escaping @Sendable () -> HoYoLABReadGate, saveGate: @escaping @Sendable (HoYoLABReadGate) -> Void,
+         loadGate: @escaping @Sendable (HoYoLABAccountID) -> HoYoLABReadGate,
+         saveGate: @escaping @Sendable (HoYoLABReadGate, HoYoLABAccountID) -> Void,
+         migrateGate: @escaping @Sendable (HoYoLABAccountID) -> Void = { _ in },
          remoteArt: Bool = true, notifier: any PublicNotifier = SystemNotifier(),
          loadNotify: @escaping @Sendable () -> PublicNotifySettings = { PublicNotifySettings.load() },
          saveNotify: @escaping @Sendable (PublicNotifySettings) -> Void = { $0.save() },
          webPages: PublicWebPages = .hoyolab, cloudKit: CloudKitBackupAdapter.Capability = .current,
+         diagnostics: StationDiagnosticStore = .local,
          legacyFolders: [URL] = [],
-         companionCacheDirectory: URL? = nil,
+         catalogCacheURL: URL? = nil, companionCacheDirectory: URL? = nil,
          wikiAPIURL: URL = PublicBannersFeedClient.apiURL,
          prepareCompanionCache: (@Sendable (URL) async -> Void)? = nil,
          saveFallbackRegion: @escaping @Sendable (ServerRegion) -> Void = { _ in },
@@ -57,6 +63,7 @@ nonisolated public struct PublicServices: Sendable {
         self.eventsFeed = eventsFeed
         self.bannersAPI = bannersAPI
         self.catalogURL = catalogURL
+        self.catalogCacheURL = catalogCacheURL
         self.fallbackRegion = fallbackRegion
         self.saveFallbackRegion = saveFallbackRegion
         self.companionCacheDirectory = companionCacheDirectory
@@ -65,6 +72,7 @@ nonisolated public struct PublicServices: Sendable {
         self.prepareCompanionCache = prepareCompanionCache
         self.loadGate = loadGate
         self.saveGate = saveGate
+        self.migrateGate = migrateGate
         self.remoteArt = remoteArt
         self.notifier = notifier
         self.loadNotify = loadNotify
@@ -74,6 +82,7 @@ nonisolated public struct PublicServices: Sendable {
         self.buildRequestPause = buildRequestPause
         self.webPages = webPages
         self.cloudKit = cloudKit
+        self.diagnostics = diagnostics
         self.watchTransport = watchTransport
     }
 
@@ -84,8 +93,11 @@ nonisolated public struct PublicServices: Sendable {
             group.flatMap(UserDefaults.init(suiteName:)) ?? .standard
         }
         if let group, let shared = UserDefaults(suiteName: group) {
-            StationPublicStore.migratePreferences([SavedReadGate.key, PublicNotifySettings.key],
-                                                  from: .standard, to: shared)
+            StationPublicStore.migratePreferences([PublicNotifySettings.key], from: .standard, to: shared)
+            if let legacy = UserDefaults.standard.data(forKey: SavedReadGate.key) {
+                if shared.data(forKey: SavedReadGate.key) == nil { shared.set(legacy, forKey: SavedReadGate.key) }
+                UserDefaults.standard.removeObject(forKey: SavedReadGate.key)
+            }
             if SavedFallbackRegion.load(from: shared) == nil, let region = SavedFallbackRegion.load(from: .standard) {
                 SavedFallbackRegion.save(region, to: shared)
             }
@@ -98,11 +110,13 @@ nonisolated public struct PublicServices: Sendable {
                        bannersAPI: PublicBannersFeedClient.apiURL,
                        catalogURL: PublicCatalog.defaultOTAURL,
                        fallbackRegion: SavedFallbackRegion.load(from: preferences()) ?? .nearest(to: .current),
-                       loadGate: { SavedReadGate.load(from: preferences()) },
-                       saveGate: { SavedReadGate.save($0, to: preferences()) },
+                       loadGate: { SavedReadGate.load(for: $0, from: preferences()) },
+                       saveGate: { SavedReadGate.save($0, for: $1, to: preferences()) },
+                       migrateGate: { SavedReadGate.migrate(to: $0, in: preferences()) },
                        loadNotify: { PublicNotifySettings.load(from: preferences()) },
                        saveNotify: { $0.save(to: preferences()) },
                        legacyFolders: location.widgetsCanRead ? StationPublicStore.legacyFolders : [],
+                       catalogCacheURL: URL.cachesDirectory.appending(path: "StationCore/public-catalog.plist"),
                        companionCacheDirectory: URL.cachesDirectory.appending(path: "StationCore", directoryHint: .isDirectory),
                        wikiAPIURL: PublicBannersFeedClient.apiURL,
                        saveFallbackRegion: { SavedFallbackRegion.save($0, to: preferences()) },
@@ -155,14 +169,24 @@ nonisolated enum SavedFallbackRegion {
 nonisolated enum SavedReadGate {
     static let key = "StationPublic.readGate"
 
-    static func load(from defaults: UserDefaults) -> HoYoLABReadGate {
-        guard let data = defaults.data(forKey: key),
+    static func load(for account: HoYoLABAccountID, from defaults: UserDefaults) -> HoYoLABReadGate {
+        guard let data = defaults.data(forKey: key(for: account)),
               let gate = try? JSONDecoder().decode(HoYoLABReadGate.self, from: data) else { return .open }
         return gate
     }
 
-    static func save(_ gate: HoYoLABReadGate, to defaults: UserDefaults) {
+    static func save(_ gate: HoYoLABReadGate, for account: HoYoLABAccountID, to defaults: UserDefaults) {
         guard let data = try? JSONEncoder().encode(gate) else { return }
-        defaults.set(data, forKey: key)
+        defaults.set(data, forKey: key(for: account))
+    }
+
+    static func migrate(to account: HoYoLABAccountID, in defaults: UserDefaults) {
+        guard let legacy = defaults.data(forKey: key) else { return }
+        if defaults.data(forKey: key(for: account)) == nil { defaults.set(legacy, forKey: key(for: account)) }
+        defaults.removeObject(forKey: key)
+    }
+
+    private static func key(for account: HoYoLABAccountID) -> String {
+        key + "." + account.rawValue
     }
 }

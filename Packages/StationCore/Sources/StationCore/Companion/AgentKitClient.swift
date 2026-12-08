@@ -109,7 +109,7 @@ public struct AgentKitClient: Sendable {
             faction: EncounterWikiMarkup.text(box["faction"]) ?? known?.faction,
             attribute: EncounterWikiMarkup.text(box["attribute"] ?? box["element"]).map(Attribute.init(rawValue:)) ?? known?.attribute,
             specialty: EncounterWikiMarkup.text(box["specialty"]).map(Specialty.init(rawValue:)) ?? known?.specialty,
-            rarity: EncounterWikiMarkup.text(box["rarity"] ?? box["rank"]).flatMap { Rarity(rawValue: $0.uppercased()) } ?? known?.rarity,
+            rarity: EncounterWikiMarkup.text(box["rarity"] ?? box["rank"]).flatMap { Rarity.known($0.uppercased()) } ?? known?.rarity,
             portraitURL: portrait ?? known.flatMap { CompanionURL.https($0.portrait) },
             corePassive: core.map { .init(name: $0.name, description: $0.description) },
             additionalAbility: ability.map { .init(name: $0.name, description: $0.description) },

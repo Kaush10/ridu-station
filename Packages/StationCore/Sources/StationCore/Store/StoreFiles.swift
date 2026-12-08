@@ -1,17 +1,32 @@
 import Foundation
 
 enum StoreFiles {
-    static func encoder(dates: JSONEncoder.DateEncodingStrategy = .deferredToDate) -> JSONEncoder {
+    static func encoder(dates: JSONEncoder.DateEncodingStrategy = .custom(encodeGameDate)) -> JSONEncoder {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = dates
         return encoder
     }
 
-    static func decoder(dates: JSONDecoder.DateDecodingStrategy = .deferredToDate) -> JSONDecoder {
+    static func decoder(dates: JSONDecoder.DateDecodingStrategy = .custom(decodeGameDate)) -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = dates
         return decoder
+    }
+
+    private static func encodeGameDate(_ date: Date, to encoder: Encoder) throws {
+        guard GameClock.supportedInstants.contains(date) else {
+            throw EncodingError.invalidValue(date, .init(codingPath: encoder.codingPath, debugDescription: "Date outside game calendar"))
+        }
+        try date.encode(to: encoder)
+    }
+
+    private static func decodeGameDate(from decoder: Decoder) throws -> Date {
+        let date = try Date(from: decoder)
+        guard GameClock.supportedInstants.contains(date) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Date outside game calendar"))
+        }
+        return date
     }
 
     static func write(_ data: Data, to url: URL) throws(StoreFileError) {

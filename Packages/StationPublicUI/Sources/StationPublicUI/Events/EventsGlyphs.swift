@@ -115,15 +115,17 @@ struct EventsSpinner: View {
     var color: Color = PublicColor.onLit
 
     var body: some View {
-        TimelineView(.animation) { context in
-            let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.8) / 0.8
-            ZStack {
-                Circle().stroke(color.opacity(0.18), lineWidth: 2)
-                Circle().trim(from: 0, to: 0.25)
-                    .stroke(color.opacity(0.7), style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                    .rotationEffect(.degrees(turn * 360))
+        VisibleActivity { running in
+            TimelineView(.animation(paused: !running)) { context in
+                let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.8) / 0.8
+                ZStack {
+                    Circle().stroke(color.opacity(0.18), lineWidth: 2)
+                    Circle().trim(from: 0, to: 0.25)
+                        .stroke(color.opacity(0.7), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .rotationEffect(.degrees(turn * 360))
+                }
+                .frame(width: 13, height: 13)
             }
-            .frame(width: 13, height: 13)
         }
         .frame(width: 18, height: 18)
         .accessibilityHidden(true)

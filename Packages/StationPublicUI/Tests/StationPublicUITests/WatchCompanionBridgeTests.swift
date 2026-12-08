@@ -280,7 +280,7 @@ struct WatchCompanionBridgeTests {
         await station.start()
         #expect(try await watch.deliver(.claimDailyCheckIn(uid: PublicFixture.role.uid)) == .requiresPhone(reason: "HoYoLAB isn't reachable"))
 
-        station.signOut()
+        await station.signOut()
         #expect(try await watch.deliver(.claimDailyCheckIn(uid: PublicFixture.role.uid)) == .requiresPhone(reason: "Sign in on iPhone"))
     }
 
@@ -291,7 +291,7 @@ struct WatchCompanionBridgeTests {
         watch.applicationContext = try WatchWire.applicationContext(
             .init(syncedAt: america(12, 3, 9, 0), proxyName: "Proxy", region: .america, battery: nil, dailies: nil,
                   weeklies: .init(riduWeekly: nil, lostVoidBounty: nil, notoriousHuntClears: nil, weeklyResetsAt: nil),
-                  timers: [running]))
+                  timers: [running], uid: fixtureRole.uid))
         watch.report()
 
         try await until { !watch.sent.isEmpty }

@@ -12,3 +12,17 @@ public struct RedemptionCodeEntry: Hashable, Codable, Sendable {
         regions.contains(region) && expires.map { now < $0 } ?? true
     }
 }
+
+extension RedemptionCodeEntry {
+    private enum CodingKeys: String, CodingKey { case code, rewards, firstSeen, expires, regions, source }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        code = try c.decode(String.self, forKey: .code)
+        rewards = try c.decode([String].self, forKey: .rewards)
+        firstSeen = try c.decode(Date.self, forKey: .firstSeen)
+        expires = try c.decodeIfPresent(Date.self, forKey: .expires)
+        regions = Set(try c.decode([String].self, forKey: .regions).compactMap(ServerRegion.init(rawValue:)))
+        source = try c.decode(URL.self, forKey: .source)
+    }
+}

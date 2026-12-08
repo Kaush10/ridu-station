@@ -21,6 +21,15 @@ extension EndgameTeamAllocator {
         return try scan(cycle: cycle, lineup: lineup, roster: roster, pins: pins, mode: mode, scannedAt: scannedAt)
     }
 
+    /// Scans a resolved or custom Deadly Assault lineup in order.
+    public func scan(assaultLineup lineup: [(bossName: String, profile: BossMatchupProfile)], cycleID: String,
+                     roster: AgentRoster, patch: String? = nil, pins: [Int: Set<AgentID>] = [:],
+                     mode: Mode = .ranked, scannedAt: Date = .now) throws(InputError) -> EndgameScanRecord {
+        let cycle = EndgameScanRecord.Cycle(kind: .deadlyAssault, id: cycleID, patch: patch, frontier: nil)
+        return try scan(cycle: cycle, lineup: lineup.map { (names: [$0.bossName], profile: $0.profile) },
+                        roster: roster, pins: pins, mode: mode, scannedAt: scannedAt)
+    }
+
     /// Scans both halves of the selected frontier. Pins use half numbers 1 and 2.
     public func scan(shiyu cycle: ShiyuCycleBrief, frontier: Int, roster: AgentRoster, patch: String? = nil,
                      pins: [Int: Set<AgentID>] = [:], mode: Mode = .ranked,

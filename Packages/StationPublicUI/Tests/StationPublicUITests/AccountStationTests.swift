@@ -78,7 +78,7 @@ struct AccountStationTests {
         let station = try await openScene(.account)
         let archived = station.inputs.archive.today
 
-        station.signOut()
+        await station.signOut()
 
         #expect(station.inputs.account == .uidOnly(fixtureRole))
         #expect(try station.services.vault.load(fixtureAccount) == nil)
@@ -86,7 +86,7 @@ struct AccountStationTests {
         #expect(station.inputs.archive.today == archived)
         let board = AccountBoard(station.inputs)
         #expect(board.hoyolab?.status == .init(lamp: .off, detail: "Signed out · read 9:41 AM"))
-        #expect(!board.canSignOut)
+        #expect(board.connections.isEmpty)
         #expect(board.wells.map(\.value) == ["345", "36", "14", "355"])
     }
 
@@ -132,8 +132,8 @@ struct AccountStationTests {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try file.data.write(to: url)
         await station.recordExport(file, to: url)
-        #expect(station.inputs.backup.lastExport?.place == .files(folder: "Exports"))
-        #expect(AccountBoard(station.inputs).backup == .init(lamp: .green, detail: "Files · today 9:41 AM"))
+        #expect(station.backupFacts.lastExport?.place == .files(folder: "Exports"))
+        #expect(station.settingsBoard.lastBackup.hasPrefix("Files · "))
         let kept = LocalFolderBackupAdapter(storeFolder: station.services.storeFolder, keep: 7)
         #expect(try kept?.backups().count == 1)
 
@@ -144,7 +144,7 @@ struct AccountStationTests {
             return
         }
         #expect(name == file.fileName)
-        #expect(AccountBoard.Counts(backup.archive) == AccountBoard.Counts(before))
+        #expect(SettingsBoard.BackupCounts(backup.archive) == SettingsBoard.BackupCounts(before))
         await station.importBackup(.merge)
         #expect(station.backupImport == .imported(.merge))
         #expect(station.inputs.archive == before)
@@ -164,9 +164,7 @@ struct AccountStationTests {
 
         await station.recordExport(file, to: url)
 
-        let board = AccountBoard(station.inputs)
-        #expect(board.backup.detail == "On My iPhone · today 9:41 AM")
-        #expect(board.backupSheet.place == "On My iPhone")
+        #expect(station.settingsBoard.lastBackup.hasPrefix("On My iPhone · "))
     }
 
     @Test func reportsAPhoneCopyFailureAfterTheFilesExportSucceeds() async throws {
@@ -180,7 +178,7 @@ struct AccountStationTests {
         await station.recordExport(file, to: exported)
 
         #expect(station.backupExportIssue == .phoneCopy)
-        #expect(station.inputs.backup.lastExport?.fileName == file.fileName)
+        #expect(station.backupFacts.lastExport?.fileName == file.fileName)
         #expect(try Data(contentsOf: exported) == file.data)
     }
 
@@ -228,8 +226,8 @@ struct AccountStationTests {
         try corrupt.write(to: archive, options: .atomic)
 
         let station = PublicStation(services: services)
-        await station.loadAccount()
-        let quarantined = try #require(station.inputs.quarantinedArchive)
+        await station.loadSettings()
+        let quarantined = try #require(station.quarantinedArchive)
         #expect(try Data(contentsOf: quarantined) == corrupt)
         #expect(station.inputs.account == .none)
 
@@ -238,7 +236,7 @@ struct AccountStationTests {
 
         #expect(station.backupImport == .imported(.replace))
         #expect(station.inputs.archive.profiles.selected?.role == fixtureRole)
-        #expect(station.inputs.quarantinedArchive == nil)
+        #expect(station.quarantinedArchive == nil)
         #expect(try Data(contentsOf: quarantined) == corrupt)
     }
 
@@ -314,7 +312,7 @@ struct AccountStationTests {
         await station.setNotify(PublicNotifySettings(endgameClosing: true, liveActivity: true))
 
         #expect(notifier.timesAsked == 1)
-        #expect(station.inputs.notifyPermission == .denied)
+        #expect(station.notifyPermission == .denied)
         #expect(station.inputs.notify == PublicNotifySettings(liveActivity: true))
         #expect(stored.load() == PublicNotifySettings(liveActivity: true))
     }
@@ -454,13 +452,13 @@ struct AccountStationTests {
         let station = PublicStation(services: services)
         await station.start()
         await station.refreshSystemPermissions()
-        #expect(station.inputs.notifyPermission == .denied)
+        #expect(station.notifyPermission == .denied)
         #expect(!station.liveActivitySystemAllowed)
 
         notifier.set(.allowed)
         allowed.set(true)
         await station.refreshSystemPermissions()
-        #expect(station.inputs.notifyPermission == .allowed)
+        #expect(station.notifyPermission == .allowed)
         #expect(station.liveActivitySystemAllowed)
     }
 

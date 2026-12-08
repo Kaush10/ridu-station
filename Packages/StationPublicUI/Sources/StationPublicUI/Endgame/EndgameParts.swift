@@ -21,7 +21,7 @@ extension Rarity {
         switch self {
         case .s: .s
         case .a: .a
-        case .b: nil
+        case .b, .unknown: nil
         }
     }
 }
@@ -274,7 +274,9 @@ struct EndgameBossStage: View {
                 bossVisual(size: box.size, palette: palette)
                 stageLighting(palette: palette, size: box.size)
                 if sealedGlint && !reduceMotion {
-                    EndgameSealedGlintSweep()
+                    VisibleActivity { running in
+                        if running { EndgameSealedGlintSweep() } else { Color.clear }
+                    }
                 }
                 glassOverlay
             }

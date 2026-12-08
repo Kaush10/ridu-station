@@ -32,7 +32,8 @@ extension PublicStation {
 
     /// Reads a single owned agent's build on demand when it is missing or stale, or now when `force`d.
     public func readBuild(of agent: AgentID, force: Bool = false) async {
-        guard !Task.isCancelled, let role = inputs.account.role, let client else { return }
+        guard !Task.isCancelled, let role = inputs.account.role, let account = inputs.account.hoYoLABID,
+              let client else { return }
         let now = services.now()
         guard inputs.gate.allowsBackgroundRead(at: now) else { return }
         let roster = inputs.archive.roster[role.uid]
@@ -56,8 +57,9 @@ extension PublicStation {
         do throws(HoYoLABError) {
             let build = try await client.agentBuild(agent, for: role)
             guard !Task.isCancelled, revision == accountRevision else { return }
-            await write { archive in
-                archive.recordBuilds([build], for: role.uid, readAt: now)
+            await write { [catalog = inputs.catalog] archive in
+                guard archive.profiles[role.uid]?.linkedAccount == account else { return }
+                archive.recordBuilds([build], for: role.uid, readAt: now, catalog: catalog)
             }
             guard revision == accountRevision else { return }
             inputs.agentReads.agentBuildErrors[agent] = nil
@@ -101,7 +103,7 @@ extension PublicStation {
             let showcase = try await client.showcase(uid: role.uid)
             guard !Task.isCancelled, revision == accountRevision else { return }
             inputs.agentReads.showcaseError = nil
-            await write { $0.recordShowcase(showcase, for: role.uid, readAt: now) }
+            await write { [catalog = inputs.catalog] in $0.recordShowcase(showcase, for: role.uid, readAt: now, catalog: catalog) }
         } catch {
             guard !Task.isCancelled, revision == accountRevision else { return }
             inputs.agentReads.showcaseError = error
@@ -109,7 +111,8 @@ extension PublicStation {
     }
 
     private func readBuilds(_ role: GameRole, force: Bool, revision: UUID) async {
-        guard !Task.isCancelled, revision == accountRevision, let client else { return }
+        guard !Task.isCancelled, revision == accountRevision, let account = inputs.account.hoYoLABID,
+              let client else { return }
         let now = services.now()
         let roster = inputs.archive.roster[role.uid]
         guard inputs.gate.allowsBackgroundRead(at: now) else { return }
@@ -129,12 +132,15 @@ extension PublicStation {
                 return
             }
             guard !Task.isCancelled, revision == accountRevision else { return }
-            await write { $0.roster.recordAgents(agents, for: role.uid, readAt: now) }
+            await write { archive in
+                guard archive.profiles[role.uid]?.linkedAccount == account else { return }
+                archive.roster.recordAgents(agents, for: role.uid, readAt: now)
+            }
         }
         guard !Task.isCancelled, revision == accountRevision else { return }
         let result = await client.readAgentBuilds(agents.map(\.id), for: role) { [weak self] batch in
             guard let self else { return }
-            await self.recordFetchedBuilds(batch, for: role.uid, readAt: now, revision: revision)
+            await self.recordFetchedBuilds(batch, for: role.uid, account: account, readAt: now, revision: revision)
         }
         guard revision == accountRevision else { return }
         if let error = result.error {
@@ -147,19 +153,22 @@ extension PublicStation {
         }
         guard !Task.isCancelled else { return }
         await write { archive in
+            guard archive.profiles[role.uid]?.linkedAccount == account else { return }
             archive.recordHoYoLABBuildsRead(for: role.uid, at: now)
         }
         guard revision == accountRevision else { return }
         inputs.agentReads.buildsError = nil
     }
 
-    private func recordFetchedBuilds(_ builds: [AgentBuild], for uid: GameUID, readAt: Date, revision: UUID) async {
+    private func recordFetchedBuilds(_ builds: [AgentBuild], for uid: GameUID, account: HoYoLABAccountID,
+                                     readAt: Date, revision: UUID) async {
         guard revision == accountRevision, !builds.isEmpty else { return }
         for build in builds {
             inputs.agentReads.agentBuildErrors[build.agentID] = nil
         }
-        await write { archive in
-            archive.recordBuilds(builds, for: uid, readAt: readAt)
+        await write { [catalog = inputs.catalog] archive in
+            guard archive.profiles[uid]?.linkedAccount == account else { return }
+            archive.recordBuilds(builds, for: uid, readAt: readAt, catalog: catalog)
         }
     }
 }

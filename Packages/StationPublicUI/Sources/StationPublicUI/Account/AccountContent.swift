@@ -7,11 +7,7 @@ struct AccountContent: View {
     @Binding var open: PublicAccountPage?
     @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var exporting = false
-    @State private var importing = false
-    @State private var confirmsSignOut = false
-    @State private var backupTouches = 0
-    @State private var signOuts = 0
+    @State private var disconnecting: AccountBoard.Connection?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -21,13 +17,31 @@ struct AccountContent: View {
                 sources
             }
             .stationHero()
-            archive
-            notify
-            AccountAboutSection(compliance: board.compliance)
-            if board.canSignOut { signOut }
+            connections
         }
-        .accountBackupTransfer(exporting: $exporting, importing: $importing, isFrontmost: open == nil)
+        .disabled(station.isChangingAccount)
         .animation(PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion), value: board)
+        .confirmationDialog("Sign out of HoYoLAB?", isPresented: confirmsSignOut, titleVisibility: .visible,
+                            presenting: disconnecting) { connection in
+            Button("Sign out", role: .destructive) {
+                Task { await station.signOut(connection.id) }
+            }
+        } message: { connection in
+            Text("Sign out of \(connection.title) on this phone? Saved records for \(connection.detail) stay on this phone.")
+        }
+        .alert("Couldn't sign out", isPresented: signOutFailed) {
+            Button("OK") { station.accountChangeError = nil }
+        } message: {
+            Text("Ridu Station couldn't disconnect this HoYoLAB account. Try again.")
+        }
+    }
+
+    private var confirmsSignOut: Binding<Bool> {
+        Binding(get: { disconnecting != nil }, set: { if !$0 { disconnecting = nil } })
+    }
+
+    private var signOutFailed: Binding<Bool> {
+        Binding(get: { station.accountChangeError != nil }, set: { if !$0 { station.accountChangeError = nil } })
     }
 
     @ViewBuilder private var sources: some View {
@@ -40,71 +54,21 @@ struct AccountContent: View {
         }
     }
 
-    @ViewBuilder private var archive: some View {
-        AccountSection(title: "On this phone & iCloud Drive")
+    @ViewBuilder private var connections: some View {
+        AccountSection(title: "HoYoLAB accounts")
         AccountList {
-            AccountArchiveFacts(archive: board.archive)
-            AccountArchiveWarnings()
-            Button {
-                backupTouches += 1
-                open = .backup
-            } label: {
-                AccountRow(title: "JSON backup", detail: board.backup.detail, lamp: board.backup.lamp) {
-                    AccountChevron()
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .sensoryFeedback(PublicHaptics.selection, trigger: backupTouches)
-            AccountKeyPair {
-                Button { exporting = true } label: { AccountKeyLabel(title: "Export backup", symbol: "square.and.arrow.up") }
-                    .buttonStyle(AccountKeyStyle(kind: .metal, size: .capsule))
-                Button { importing = true } label: { AccountKeyLabel(title: "Import backup", symbol: "square.and.arrow.down") }
-                    .buttonStyle(AccountKeyStyle(kind: .metal, size: .capsule))
-            }
-            .padding(.vertical, 14)
-        }
-    }
-
-    @ViewBuilder private var notify: some View {
-        AccountSection(title: "Notify me")
-        AccountList {
-            ForEach(board.notify) { row in
-                AccountRow(title: row.title, detail: row.detail) {
-                    Toggle(row.title, isOn: Binding(get: { row.isOn }, set: { isOn in
-                        var settings = station.inputs.notify
-                        settings[row.kind] = isOn
-                        Task { await station.setNotify(settings) }
-                    }))
-                    .labelsHidden()
-                    .disabled(!row.isEnabled)
+            ForEach(board.connections) { connection in
+                AccountRow(title: connection.title, detail: connection.detail) {
+                    Button("Sign out") { disconnecting = connection }
+                        .buttonStyle(AccountKeyStyle(kind: .metal, label: PublicColor.destructive))
+                        .accessibilityLabel("Sign out of \(connection.title)")
                 }
             }
+            Button("Add HoYoLAB account") { open = .signIn }
+                .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(48)))
+                .disabled(board.isOffline)
+                .padding(.vertical, 12)
         }
-        .tint(PublicColor.actionGreen)
-        if let note = board.notifyNote {
-            AccountSettingsNote(note: note, showsSettingsLink: board.showsOpenSettingsLink)
-        }
-    }
-
-    private var signOut: some View {
-        VStack(spacing: 8) {
-            Button("Sign out of HoYoLAB") { confirmsSignOut = true }
-                .buttonStyle(AccountKeyStyle(kind: .metal, size: .slab(48), label: PublicColor.destructive))
-            Text("The archive and widgets keep the last reads.")
-                .publicText(PublicTextStyle(12.5, color: PublicColor.muted))
-                .multilineTextAlignment(.center)
-        }
-        .padding(.top, 24)
-        .confirmationDialog("Sign out of HoYoLAB?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) {
-                signOuts += 1
-                station.signOut()
-            }
-        } message: {
-            Text("The session leaves this phone. Your Proxies, the archive and the widgets stay.")
-        }
-        .sensoryFeedback(PublicHaptics.warning, trigger: signOuts)
     }
 }
 
@@ -222,42 +186,5 @@ private struct AccountProxyRow: View {
                     picks += 1
                     Task { await station.selectProfile(uid) }
                 })
-    }
-}
-
-private struct AccountArchiveFacts: View {
-    let archive: AccountBoard.Holdings
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("History").publicText(AccountRow<EmptyView>.title)
-                Spacer(minLength: 8)
-                if let detail = archive.detail { Text(detail).publicText(AccountRow<EmptyView>.detail) }
-            }
-            AccountFigureRow(alignment: .top) {
-                ForEach(archive.figures, id: \.label) { figure in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(figure.value).publicText(PublicType.figureLarge).contentTransition(.numericText())
-                        Text(figure.label).publicText(PublicType.muted).lineLimit(1).minimumScaleFactor(0.8)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            if let note = archive.note {
-                Text(note).publicText(PublicTextStyle(12.5, color: PublicColor.muted))
-            }
-        }
-        .padding(.vertical, 14)
-    }
-}
-
-struct AccountChevron: View {
-    var body: some View {
-        Image(systemName: "chevron.right")
-            .fixedPublicFont(.symbol(14, .semibold))
-            .foregroundStyle(PublicColor.faint)
-            .accessibilityHidden(true)
     }
 }

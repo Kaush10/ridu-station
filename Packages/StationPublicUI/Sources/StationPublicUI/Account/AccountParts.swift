@@ -210,57 +210,20 @@ struct AccountAvatar: View {
     }
 }
 
-struct AccountSettingsNote: View {
-    let note: String
-    let showsSettingsLink: Bool
-    @Environment(\.openURL) private var openURL
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(note)
-                .publicText(AccountRow<EmptyView>.detail)
-                .fixedSize(horizontal: false, vertical: true)
-            if showsSettingsLink {
-                Button { openSystemSettings() } label: {
-                    Text("Open iOS Settings").publicHitOutset(vertical: 14)
-                }
-                .buttonStyle(.plain)
-                .publicText(PublicTextStyle(12.5, .medium, color: PublicColor.detail))
-            }
-        }
-        .padding(EdgeInsets(top: 8, leading: 4, bottom: 0, trailing: 4))
-    }
-
-    private func openSystemSettings() {
-        #if os(iOS)
-        if let url = URL(string: UIApplication.openSettingsURLString) {
-            openURL(url)
-        }
-        #endif
-    }
-}
-
-/// Two capsule keys side by side, stacked once their labels no longer fit.
-struct AccountKeyPair<Content: View>: View {
-    @ViewBuilder let content: Content
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        let layout = typeSize.publicStacks ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-        layout { content }
-    }
-}
-
 struct AccountChroniclePrivateHelp: View {
     @Binding var open: PublicAccountPage?
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let actions = typeSize.publicStacks
+            ? AnyLayout(VStackLayout(spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 10))
         VStack(alignment: .leading, spacing: 10) {
             Text("Open Battle Chronicle on HoYoLAB, enable public game records in Settings, then try again.")
                 .publicText(PublicTextStyle(12.5, color: PublicColor.detail))
                 .fixedSize(horizontal: false, vertical: true)
-            AccountKeyPair {
+            actions {
                 Button { open = .verify } label: {
                     AccountKeyLabel(title: "Open Battle Chronicle", symbol: "safari")
                 }
@@ -272,51 +235,5 @@ struct AccountChroniclePrivateHelp: View {
             }
         }
         .padding(.vertical, 12)
-    }
-}
-
-struct AccountAboutSection: View {
-    let compliance: AccountBoard.Compliance
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            AccountSection(title: "About & legal")
-            AccountList {
-                link(compliance.licenseTitle, detail: compliance.licenseDetail, to: compliance.sourceURL)
-                link(compliance.privacyTitle, detail: compliance.privacyDetail, to: compliance.privacyURL)
-                link("Third-party credits", detail: "Includes Zenless Zone Zero Wiki text under CC BY-SA 3.0",
-                     to: compliance.noticesURL)
-            }
-            Text(compliance.disclaimer)
-                .publicText(PublicTextStyle(12, color: PublicColor.muted))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(EdgeInsets(top: 10, leading: 4, bottom: 0, trailing: 4))
-        }
-    }
-
-    private func link(_ title: String, detail: String, to url: URL) -> some View {
-        Link(destination: url) {
-            AccountRow(title: title, detail: detail) {
-                Image(systemName: "arrow.up.right")
-                    .fixedPublicFont(.symbol(13, .semibold))
-                    .foregroundStyle(PublicColor.faint)
-                    .accessibilityHidden(true)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-struct AccountArchiveWarnings: View {
-    @Environment(PublicStation.self) private var station
-
-    var body: some View {
-        if station.inputs.quarantinedArchive != nil {
-            AccountRow(title: "Unreadable archive set aside", detail: "Import a JSON backup to restore your data.", lamp: .amber)
-        }
-        if station.writeError != nil {
-            AccountRow(title: "Storage error", detail: "Ridu Station couldn't open or save the archive.", lamp: .red)
-        }
     }
 }

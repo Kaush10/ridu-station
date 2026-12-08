@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
+    inputs:
+      allow_shrink:
+        description: Permit reviewed inventory removals from this publication
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -14,18 +19,30 @@ concurrency:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event.repository.private == false
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v6
+      - name: Test builder offline
+        run: python3 scripts/test-build-catalog.py
       - name: Build catalog
         shell: bash
+        env:
+          ALLOW_SHRINK: ${{ inputs.allow_shrink }}
         run: |
-          options=()
+          options=(--overrides catalog/overrides.json --diff-report "$GITHUB_STEP_SUMMARY")
+          if [[ "$ALLOW_SHRINK" == true ]]; then options+=(--allow-shrink); fi
           if git ls-remote --exit-code origin refs/heads/catalog-data >/dev/null; then
             git fetch --no-tags origin refs/heads/catalog-data
-            git show FETCH_HEAD:catalog.json > /tmp/previous-catalog.json
-            options=(--previous /tmp/previous-catalog.json)
+            parent=$(git rev-parse FETCH_HEAD)
+            echo "CATALOG_PARENT=$parent" >> "$GITHUB_ENV"
+            git show "$parent:catalog.json" > /tmp/legacy-catalog.json
+            if git cat-file -e "$parent:catalog-v1.json"; then
+              git show "$parent:catalog-v1.json" > /tmp/previous-catalog.json
+            else
+              cp /tmp/legacy-catalog.json /tmp/previous-catalog.json
+            fi
+            options+=(--previous /tmp/previous-catalog.json)
           else
             status=$?
             if [ "$status" -ne 2 ]; then exit "$status"; fi
@@ -35,33 +52,39 @@ jobs:
         env:
           RIDU_VALIDATE_CATALOG_PATH: /tmp/catalog.json
         run: swift test --package-path Packages/StationCore -Xswiftc -warnings-as-errors --filter publishedCatalogDecodes
+      - name: Select catalog for installed binaries
+        shell: bash
+        env:
+          V1_READER: 5a96969786cc0f5720eda4161fc35ff48ab10093
+          RIDU_VALIDATE_CATALOG_PATH: /tmp/catalog.json
+          RIDU_LEGACY_CATALOG_PATH: /tmp/legacy-catalog.json
+        run: |
+          git fetch --no-tags --depth=1 origin "$V1_READER"
+          pkg="$RUNNER_TEMP/installed/Packages/StationCore"
+          mkdir -p "$pkg"
+          git archive "$V1_READER" Packages/StationCore | tar -x -C "$RUNNER_TEMP/installed"
+          cp scripts/CatalogCompatibilityTests.swift "$pkg/Tests/StationCoreTests/"
+          if [[ ! -f "$RIDU_LEGACY_CATALOG_PATH" ]]; then
+            cp "$pkg/Sources/StationCore/Bundled/Catalog/catalog.json" "$RIDU_LEGACY_CATALOG_PATH"
+          fi
+          swift test --package-path "$pkg" -Xswiftc -warnings-as-errors --filter selectCatalogForInstalledReader
       - name: Publish changed catalog
         shell: bash
         run: |
-          parent=()
-          if [ -f /tmp/previous-catalog.json ]; then
-            change=$(python3 - <<'PY'
-          import json
-
-          def payload(path):
-              with open(path, encoding="utf-8") as source:
-                  catalog = json.load(source)
-              catalog.pop("generatedAt", None)
-              return catalog
-
-          print("changed" if payload("/tmp/previous-catalog.json") != payload("/tmp/catalog.json") else "unchanged")
-          PY
-            )
-            if [ "$change" = unchanged ]; then
-              echo "Catalog data is unchanged."
-              exit 0
-            fi
-            parent=(-p "$(git rev-parse FETCH_HEAD)")
+          export GIT_INDEX_FILE="$RUNNER_TEMP/catalog.index"
+          commit_args=(-m "Update OTA catalog")
+          if [[ -n "${CATALOG_PARENT:-}" ]]; then
+            git read-tree "$CATALOG_PARENT"
+            commit_args+=(-p "$CATALOG_PARENT")
           fi
-
+          git update-index --add --cacheinfo "100644,$(git hash-object -w /tmp/catalog.json),catalog-v1.json"
+          git update-index --add --cacheinfo "100644,$(git hash-object -w /tmp/legacy-catalog.json),catalog.json"
+          tree=$(git write-tree)
+          if [[ -n "${CATALOG_PARENT:-}" && "$tree" == "$(git rev-parse "$CATALOG_PARENT^{tree}")" ]]; then
+            echo "Catalog data is unchanged."
+            exit 0
+          fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          blob=$(git hash-object -w /tmp/catalog.json)
-          tree=$(printf '100644 blob %s\tcatalog.json\n' "$blob" | git mktree)
-          commit=$(git commit-tree "$tree" "${parent[@]}" -m 'Update OTA catalog')
+          commit=$(git commit-tree "$tree" "${commit_args[@]}")
           git push origin "$commit:refs/heads/catalog-data"

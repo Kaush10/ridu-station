@@ -27,6 +27,7 @@ public struct CheckIn: Hashable, Sendable {
     }
 
     public var todaysReward: Reward? {
+        guard totalDays >= 0 else { return nil }
         let index = signedToday ? totalDays - 1 : totalDays
         return rewards.indices.contains(index) ? rewards[index] : nil
     }
