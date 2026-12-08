@@ -36,7 +36,7 @@ public final class PublicStation {
     @ObservationIgnored let services: PublicServices
     @ObservationIgnored private(set) var store: StationPublicStore?
     @ObservationIgnored private var opening: Task<Result<OpenedArchive, StationPublicStoreError>, Never>?
-    @ObservationIgnored private let catalogStore: PublicCatalogStore
+    @ObservationIgnored private let catalogStore: Task<PublicCatalogStore, Never>
     @ObservationIgnored private var jar: HoYoLABCookieJar?
     @ObservationIgnored private var started = false
     @ObservationIgnored private var refreshedAt: Date?
@@ -64,7 +64,9 @@ public final class PublicStation {
     public init(services: PublicServices) {
         self.services = services
         opening = Self.openArchive(services)
-        catalogStore = PublicCatalogStore(now: services.now)
+        catalogStore = Task.detached(priority: .utility) {
+            PublicCatalogStore(cacheURL: services.catalogCacheURL, now: services.now)
+        }
         inputs = PublicInputs(now: services.now(), gate: services.loadGate(), isReading: true,
                               fallbackRegion: services.fallbackRegion)
         watchBridge = WatchCompanionBridge(transport: services.watchTransport())
@@ -119,6 +121,11 @@ public final class PublicStation {
         guard !started else { return }
         started = true
         refreshedAt = services.now()
+        let catalog = await catalogStore.value
+        if case let .live(fetchedAt) = await catalog.origin {
+            inputs.catalog = await catalog.catalog
+            inputs.catalogCheckedAt = fetchedAt
+        }
         await openArchiveIfNeeded()
         startClock()
         startAccount()
@@ -410,7 +417,7 @@ public final class PublicStation {
     private func refreshCatalog() async {
         guard let url = services.catalogURL else { return }
         do {
-            inputs.catalog = try await catalogStore.refresh(session: services.session, from: url)
+            inputs.catalog = try await catalogStore.value.refresh(session: services.session, from: url)
             inputs.catalogCheckedAt = services.now()
         } catch {}
     }

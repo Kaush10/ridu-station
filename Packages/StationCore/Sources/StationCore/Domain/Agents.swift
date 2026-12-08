@@ -27,9 +27,19 @@ public struct AgentID: RawRepresentable, Hashable, Comparable, Codable, CodingKe
 }
 
 public enum Rarity: String, Codable, CaseIterable, Comparable, Sendable {
+    case unknown = "?"
     case b = "B"
     case a = "A"
     case s = "S"
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        let value = try c.decode(String.self)
+        guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw DecodingError.dataCorruptedError(in: c, debugDescription: "Empty rarity")
+        }
+        self = Self(rawValue: value) ?? .unknown
+    }
 
     public static func < (lhs: Rarity, rhs: Rarity) -> Bool {
         allCases.firstIndex(of: lhs)! < allCases.firstIndex(of: rhs)!

@@ -53,14 +53,19 @@ public struct BossMatchupProfile: Hashable, Codable, Sendable {
             throw DecodingError.dataCorruptedError(forKey: .minimumDefensiveAssists, in: c,
                                                    debugDescription: "Expected zero to three defensive assists")
         }
+        let ratings = try c.decodeIfPresent([String: Shill].self, forKey: .shill) ?? [:]
+        var knownRatings: [AgentCombatProfile.Archetype: Shill] = [:]
+        for (name, rating) in ratings {
+            if let archetype = AgentCombatProfile.Archetype(rawValue: name) { knownRatings[archetype] = rating }
+        }
         self.init(weaknesses: try c.decodeIfPresent(Set<Attribute>.self, forKey: .weaknesses) ?? [],
                   resistances: try c.decodeIfPresent(Set<Attribute>.self, forKey: .resistances) ?? [],
-                  shill: try c.decodeIfPresent([AgentCombatProfile.Archetype: Shill].self, forKey: .shill) ?? [:],
+                  shill: knownRatings,
                   minimumDefensiveAssists: minimum,
-                  openings: try c.decodeIfPresent(Set<Opening>.self, forKey: .openings) ?? [],
-                  debuffs: try c.decodeIfPresent(Set<Debuff>.self, forKey: .debuffs) ?? [],
+                  openings: try c.knownSet(Opening.self, forKey: .openings),
+                  debuffs: try c.knownSet(Debuff.self, forKey: .debuffs),
                   freezable: try c.decodeIfPresent(Bool.self, forKey: .freezable) ?? false,
-                  elementalStates: try c.decodeIfPresent(Set<ElementalState>.self, forKey: .elementalStates) ?? [])
+                  elementalStates: try c.knownSet(ElementalState.self, forKey: .elementalStates))
     }
 
     func forRotation(weaknesses: Set<Attribute>, resistances: Set<Attribute>, suggestedSpecialty: Specialty? = nil) -> Self {

@@ -24,7 +24,7 @@ CYCLE_PREFIX = "Deadly Assault/"
 CODE_PATTERN = re.compile(r"[A-Za-z0-9]{3,64}")
 DATE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})")
 MARKUP_TOKEN = re.compile(r"\{\{|\}\}|\[\[|\]\]|\|")
-WEAKNESSES = {name.casefold(): name for name in ("Physical", "Fire", "Ice", "Electric", "Ether", "Wind", "Lumiflux")}
+KNOWN_ATTRIBUTES = {name.casefold(): name for name in ("Physical", "Fire", "Ice", "Electric", "Ether", "Wind", "Lumiflux")}
 
 
 def iso_date(text):
@@ -75,6 +75,11 @@ def portrait_url(value):
 
 
 def validate(catalog, *, legacy_portraits=False):
+    if not isinstance(catalog, dict):
+        raise ValueError("catalog must be a JSON object")
+    for field in ("agents", "wEngines", "bangboos", "discSets", "coming", "codes"):
+        if not isinstance(catalog[field], list) or not all(isinstance(row, dict) for row in catalog[field]):
+            raise ValueError(f"{field} must be an array of objects")
     if type(catalog["schemaVersion"]) is not int or catalog["schemaVersion"] != 1:
         raise ValueError("unsupported schemaVersion")
     generated_at = iso_date(catalog["generatedAt"])
@@ -84,6 +89,8 @@ def validate(catalog, *, legacy_portraits=False):
     unique(catalog["discSets"], "id", "disc set ID", numeric=True)
     for key in ("agents", "wEngines", "bangboos", "discSets"):
         unique(catalog[key], "name", f"{key} name")
+    if any(not isinstance(row["routineCleanup"], str) or not row["routineCleanup"].strip() for row in catalog["discSets"]):
+        raise ValueError("invalid routineCleanup domain")
     if any(size != 2 for size in Counter(row["routineCleanup"] for row in catalog["discSets"]).values()):
         raise ValueError("each routineCleanup domain must have two disc sets")
     for row in catalog["coming"]:
@@ -98,7 +105,8 @@ def validate(catalog, *, legacy_portraits=False):
         iso_date(entry["firstSeen"])
         if entry.get("expires") is not None:
             iso_date(entry["expires"])
-        if not entry["regions"] or not set(entry["regions"]).issubset(REGIONS.values()):
+        if not isinstance(entry["regions"], list) or not entry["regions"] or not all(
+                isinstance(region, str) and region.strip() for region in entry["regions"]):
             raise ValueError(f"invalid redemption regions for {entry['code']}")
         if not entry["rewards"] or any(not isinstance(reward, str) or not reward for reward in entry["rewards"]):
             raise ValueError(f"invalid rewards for {entry['code']}")
@@ -352,8 +360,9 @@ def active_bosses(wiki, now):
                 attributes = templates(weakness, "Attribute")
                 if attributes:
                     weakness = attributes[0].get(1, "")
-                values = [WEAKNESSES[wiki_text(part).casefold()] for part in re.split(r"[,;/]", weakness)
-                          if wiki_text(part).casefold() in WEAKNESSES]
+                names = [wiki_text(part) for part in re.split(r"[,;/]", weakness)]
+                values = [KNOWN_ATTRIBUTES.get(name.casefold(), name) for name in names
+                          if re.fullmatch(r"[A-Za-z][A-Za-z -]*", name)]
                 boss = bosses.setdefault(boss_key(name), {"name": name, "weaknesses": []})
                 if display != name and display not in boss.get("aliases", []):
                     boss.setdefault("aliases", []).append(display)
@@ -367,14 +376,116 @@ def active_bosses(wiki, now):
 
 
 def read_json(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    def fields(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"duplicate JSON key in {path.name}: {key}")
+            result[key] = value
+        return result
+
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=fields)
 
 
 def content(catalog):
     return {key: value for key, value in catalog.items() if key != "generatedAt"}
 
 
-def build(base, previous, wiki, now):
+# An array replaces the section. {"upsert": [...]} updates rows by their catalog identity.
+SECTIONS = {
+    "agents": "id", "wEngines": "id", "bangboos": "id", "discSets": "id",
+    "endgame.bosses": "name", "codes": "code",
+}
+
+
+def identity(section, row, bangboo_ids):
+    if section == "bangboos" and row.get("id") is None:
+        name = row["name"].casefold()
+        return bangboo_ids.get(name, name)
+    key = row[SECTIONS[section]]
+    if section == "endgame.bosses":
+        return boss_key(key)
+    return key.casefold() if isinstance(key, str) else key
+
+
+def index_rows(section, rows, *, updated=()):
+    bangboo_ids = {row["name"].casefold(): row["id"] for row in updated
+                   if section == "bangboos" and row.get("name") and row.get("id") is not None}
+    indexed = {}
+    for row in rows:
+        key = identity(section, row, bangboo_ids)
+        if key in indexed:
+            raise ValueError(f"duplicate {section} identity: {key}")
+        indexed[key] = row
+    return indexed
+
+
+def merge_patch(current, patch, path=""):
+    if not isinstance(patch, dict):
+        return patch
+    if path in SECTIONS and "upsert" in patch:
+        if set(patch) != {"upsert"} or not isinstance(patch["upsert"], list):
+            raise ValueError(f"expected an upsert array for {path}")
+        rows = index_rows(path, current or [], updated=patch["upsert"])
+        for key, row in index_rows(path, patch["upsert"]).items():
+            rows[key] = merge_patch(rows.get(key), row, f"{path}[]")
+        return list(rows.values())
+    result = dict(current) if isinstance(current, dict) else {}
+    for key, value in patch.items():
+        if value is None:
+            result.pop(key, None)
+        else:
+            result[key] = merge_patch(result.get(key), value, f"{path}.{key}" if path else key)
+    return result
+
+
+def section_index(catalog, section, *, updated=()):
+    rows = catalog.get("endgame", {}).get("bosses", []) if section == "endgame.bosses" else catalog[section]
+    return index_rows(section, rows, updated=updated)
+
+
+def check_floors(catalog, base, previous):
+    for section in SECTIONS:
+        if section == "codes":
+            continue
+        new = section_index(catalog, section)
+        required = set()
+        for source in (base, previous):
+            required.update(section_index(source, section, updated=new.values()))
+        missing = required - new.keys()
+        if missing:
+            raise ValueError(f"{section} removed {', '.join(sorted(map(str, missing)))}. "
+                             "Review the removals and use --allow-shrink to publish them.")
+
+
+def diff_report(previous, catalog, allow_shrink):
+    lines = ["## OTA catalog changes", ""]
+    for section in SECTIONS:
+        new = section_index(catalog, section)
+        old = section_index(previous, section, updated=new.values())
+        groups = [("added", new.keys() - old.keys(), new),
+                  ("updated", [key for key in old.keys() & new.keys() if old[key] != new[key]], new),
+                  ("removed", old.keys() - new.keys(), old)]
+        changes = []
+        for action, keys, source in groups:
+            if keys:
+                names = sorted(str(source[key].get("name") or source[key].get("code") or key) for key in keys)
+                preview = ", ".join(names[:6]) + (" …" if len(names) > 6 else "")
+                changes.append(f"{action} {len(names)} ({preview})")
+        lines.append(f"- {section}: " + ("; ".join(changes) if changes else "unchanged"))
+    other = sorted(key for key in content(previous).keys() | content(catalog).keys() if key not in SECTIONS
+                   and key != "endgame" and previous.get(key) != catalog.get(key))
+    for key in sorted(previous.get("endgame", {}).keys() | catalog.get("endgame", {}).keys()):
+        if key != "bosses" and previous.get("endgame", {}).get(key) != catalog.get("endgame", {}).get(key):
+            other.append(f"endgame.{key}")
+    if other:
+        lines.append("- Other changes: " + ", ".join(other))
+    floors = "Inventory removals explicitly allowed." if allow_shrink else "Inventory floors passed against the base and previous catalog."
+    return "\n".join([*lines, "", "Builder checks passed for schema, identities, references, cleanup pairs, codes, and boss portraits.",
+                      floors, ""])
+
+
+def build(base, previous, wiki, now, *, overrides=None, allow_shrink=False):
     base_date = validate(base)
     previous_date = validate(previous, legacy_portraits=True)
     codes = previous["codes"]
@@ -407,7 +518,18 @@ def build(base, previous, wiki, now):
         active = {}
     for boss in active.values():
         merge_boss(boss)
-    for boss in bosses.values():
+    endgame["bosses"] = list(bosses.values())
+    endgame.setdefault("assaultLineups", [])
+    endgame.setdefault("shiyuWindows", [])
+    catalog = {**base, "endgame": endgame, "codes": list(codes)}
+    if overrides is not None:
+        if not isinstance(overrides, dict) or "generatedAt" in overrides:
+            raise ValueError("overrides must be a JSON object without generatedAt")
+        catalog = merge_patch(catalog, overrides)
+    catalog["codes"] = sorted((row for row in catalog["codes"] if not row.get("expires") or iso_date(row["expires"]) > now),
+                              key=lambda row: row["code"].casefold())
+    catalog["endgame"]["bosses"].sort(key=lambda row: row["name"].casefold())
+    for boss in catalog["endgame"]["bosses"]:
         if portrait := boss.get("portraitURL"):
             try:
                 wiki.verify_portrait(portrait)
@@ -417,18 +539,13 @@ def build(base, previous, wiki, now):
             except ValueError:
                 pass
         boss["portraitURL"] = wiki.boss_portrait(boss["name"])
-    endgame["bosses"] = sorted(bosses.values(), key=lambda row: row["name"].casefold())
-    endgame.setdefault("assaultLineups", [])
-    endgame.setdefault("shiyuWindows", [])
-
-    catalog = {**base, "endgame": endgame,
-               "codes": sorted((row for row in codes if not row.get("expires") or iso_date(row["expires"]) > now),
-                               key=lambda row: row["code"].casefold())}
     floor = max(base_date, previous_date)
     if content(catalog) != content(previous):
         floor = max(floor, now)
     catalog["generatedAt"] = timestamp(floor)
     validate(catalog)
+    if not allow_shrink:
+        check_floors(catalog, base, previous)
     return catalog
 
 
@@ -437,19 +554,30 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--base", type=Path, default=BASE)
     parser.add_argument("--previous", type=Path, help="Last published catalog, if present.")
+    parser.add_argument("--overrides", type=Path, help="JSON merge patch. Inventory arrays also accept {\"upsert\": [rows]}.")
+    parser.add_argument("--diff-report", type=Path, help="Write a Markdown summary against the previous catalog or base.")
+    parser.add_argument("--allow-shrink", action="store_true", help="Permit reviewed inventory removals.")
     parser.add_argument("--at", type=iso_date, help="UTC reference time for reproducible fixture runs.")
     parser.add_argument("--offline-fixtures", type=Path,
                         help="Directory with redemption-code.wiki, deadly-assault-rotations.json, and deadly-assault-YYYY-MM-DD.wiki.")
     args = parser.parse_args()
+    if args.diff_report and args.diff_report.resolve() in {
+            path.resolve() for path in (args.output, args.base, args.previous, args.overrides) if path}:
+        parser.error("--diff-report must have its own output path")
     try:
         base = read_json(args.base)
         previous = read_json(args.previous) if args.previous else base
-        catalog = build(base, previous, Wiki(args.offline_fixtures), args.at or datetime.now(UTC).replace(microsecond=0))
+        catalog = build(base, previous, Wiki(args.offline_fixtures), args.at or datetime.now(UTC).replace(microsecond=0),
+                        overrides=read_json(args.overrides) if args.overrides else None, allow_shrink=args.allow_shrink)
+        if args.diff_report:
+            args.diff_report.write_text(diff_report(previous, catalog, args.allow_shrink), encoding="utf-8")
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=args.output.parent, delete=False) as output:
             json.dump(catalog, output, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False)
             output.write("\n")
         Path(output.name).replace(args.output)
     except (OSError, ValueError, TypeError, KeyError) as error:
+        if args.diff_report:
+            args.diff_report.write_text(f"## OTA catalog publication blocked\n\n{error}\n", encoding="utf-8")
         parser.exit(1, f"catalog: {error}\n")
 
 

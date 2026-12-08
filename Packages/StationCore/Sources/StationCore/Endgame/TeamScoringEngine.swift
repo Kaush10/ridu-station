@@ -5,7 +5,8 @@ public struct TeamScoringEngine: Sendable {
 
     public init(catalog: PublicCatalog = .bundled, overrides: TeamCombatCatalog = .init()) {
         agents = Dictionary(catalog.agents.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-        profiles = TeamCombatCatalog.bundled.agents.merging(catalog.teamCombat.agents) { _, remote in remote }
+        let supported = catalog.teamCombat.agents.filter { $0.value.role != .unknown && $0.value.fieldTime != .unknown }
+        profiles = TeamCombatCatalog.bundled.agents.merging(supported) { _, remote in remote }
             .merging(overrides.agents) { _, override in override }
 
         var bossProfiles = TeamCombatCatalog.bundled.bossIndex()
