@@ -10,7 +10,7 @@ struct EventsBoardTests {
         let alt = GameRole(uid: try #require(GameUID(rawValue: "1300002186")), region: .asia, nickname: "Alt", level: 1)
         await station.write { $0.profiles.upsert(alt, linkedAccount: nil) }
         let eventID = "fixture-event"
-        let land = { await station.setClaimed(true, eventID: eventID) }
+        let land = { await station.setClaimed(true, eventID: eventID, for: owner) }
         await station.selectProfile(alt.uid)
         await land()
         #expect(station.inputs.archive.claims.claimedEventIDs(of: owner).contains(eventID))

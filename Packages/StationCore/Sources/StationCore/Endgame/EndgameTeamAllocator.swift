@@ -17,6 +17,7 @@ public struct EndgameTeamAllocator: Sendable {
     }
 
     public enum InputError: Error, Equatable, Sendable {
+        case cancelled
         case invalidEncounterCount(Int)
         case duplicateEncounter(String)
         case tooManyPins(encounterID: String)
@@ -60,6 +61,7 @@ public struct EndgameTeamAllocator: Sendable {
 
     public func allocate(roster: Set<AgentID>, encounters: [Encounter], limit: Int = 10,
                          mode: Mode = .ranked) throws(InputError) -> Result {
+        guard !Task.isCancelled else { throw .cancelled }
         guard (1...3).contains(encounters.count) else { throw .invalidEncounterCount(encounters.count) }
         var encounterIDs: Set<String> = []
         var pinned: Set<AgentID> = []
@@ -82,7 +84,8 @@ public struct EndgameTeamAllocator: Sendable {
             indices.filter { scoring.units[$0].id.map(encounter.pins.contains) == true }
         }
         let stages = encounters.map { scoring.prepare($0.profile) }
-        let strictLists: [[Candidate]] = stages.indices.map { room in
+        let strictLists: [[Candidate]] = try stages.indices.map { room throws(InputError) in
+            guard !Task.isCancelled else { throw .cancelled }
             var candidates: [Candidate] = []
             if pins[room].count + unpinned.count >= 3 {
                 TeamSlots.forEach(pins: pins[room], available: unpinned, size: 3) { slots in
@@ -117,6 +120,7 @@ public struct EndgameTeamAllocator: Sendable {
             }
         }
 
+        guard !Task.isCancelled else { throw .cancelled }
         if strictExists {
             let options = strict.enumerated().map { offset, combination in
                 let teams = zip(searchOrder, combination.teams).map { room, candidate in
@@ -132,6 +136,7 @@ public struct EndgameTeamAllocator: Sendable {
             (-pins[$0].count, strictLists[$0].count, $0) < (-pins[$1].count, strictLists[$1].count, $1)
         }
         let fallback = Self.greedy(pins: pins, available: unpinned, order: order, scoring: scoring, stages: stages)
+        guard !Task.isCancelled else { throw .cancelled }
         let teams = fallback.enumerated().map { room, slots in
             Self.team(slots, room: room, encounters: encounters, scoring: scoring, stages: stages, mode: .lenient)
         }
@@ -177,6 +182,7 @@ public struct EndgameTeamAllocator: Sendable {
                 return
             }
             for candidate in lists[depth] {
+                if Task.isCancelled { return }
                 let upperBound = score + candidate.score + remainingBest[depth + 1]
                 if upperBound < floor || (best.count == limit && upperBound <= best[best.count - 1].score) { break }
                 if chosen.contains(where: { candidate.slots.overlaps($0.slots) }) { continue }
@@ -208,6 +214,7 @@ public struct EndgameTeamAllocator: Sendable {
                 return
             }
             for bucket in buckets[depth] {
+                if Task.isCancelled { return }
                 let bound = upperBound - lists[depth][0].score + bucket[0].score
                 let cutoff = best.count == limit ? max(floor, best[best.count - 1].score) : floor
                 if bound < cutoff { break }
@@ -233,6 +240,7 @@ public struct EndgameTeamAllocator: Sendable {
         var remaining = available
         var teams = Array(repeating: TeamSlots(0, 0, 0), count: order.count)
         for room in order {
+            if Task.isCancelled { break }
             var bestScore = Int.min
             TeamSlots.forEach(pins: pins[room], available: remaining, size: slotsByRoom[room]) { slots in
                 let score = scoring.evaluate(slots, against: stages[room]).score

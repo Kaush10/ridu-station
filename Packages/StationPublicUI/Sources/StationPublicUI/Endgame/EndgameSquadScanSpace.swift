@@ -977,10 +977,8 @@ struct EndgameSquadScanSpace: View {
 
         if reduceMotion {
             scanTask = Task {
-                let output = await Task.detached(priority: .userInitiated) {
-                    EndgameSquadScanPlanner.solve(bosses: targetBosses, pinsByEncounter: targetPins,
-                                                  mode: targetMode, context: context, limit: 10)
-                }.value
+                let output = await EndgameSquadScanPlanner.solve(
+                    bosses: targetBosses, pinsByEncounter: targetPins, mode: targetMode, context: context)
                 guard !Task.isCancelled else { return }
                 withAnimation(PublicMotion.afterglowStageReducedFade) {
                     deck = output.deck
@@ -1000,18 +998,11 @@ struct EndgameSquadScanSpace: View {
         }
 
         scanTask = Task {
-            let solverTask = Task.detached(priority: .userInitiated) {
-                EndgameSquadScanPlanner.solve(bosses: targetBosses, pinsByEncounter: targetPins,
-                                              mode: targetMode, context: context, limit: 10)
-            }
-
+            async let solving = EndgameSquadScanPlanner.solve(
+                bosses: targetBosses, pinsByEncounter: targetPins, mode: targetMode, context: context)
             try? await Task.sleep(for: .milliseconds(220))
-            guard !Task.isCancelled else {
-                solverTask.cancel()
-                return
-            }
-
-            let output = await solverTask.value
+            guard !Task.isCancelled else { return }
+            let output = await solving
             guard !Task.isCancelled else { return }
 
             deck = output.deck
@@ -1069,10 +1060,8 @@ struct EndgameSquadScanSpace: View {
         pinResolveTask?.cancel()
         let context = solveContext
         pinResolveTask = Task {
-            let output = await Task.detached(priority: .userInitiated) {
-                EndgameSquadScanPlanner.solve(bosses: targetBosses, pinsByEncounter: targetPins,
-                                              mode: targetMode, context: context, limit: 10)
-            }.value
+            let output = await EndgameSquadScanPlanner.solve(
+                bosses: targetBosses, pinsByEncounter: targetPins, mode: targetMode, context: context)
             guard !Task.isCancelled else { return }
             withAnimation(PublicMotion.reducedToFade(PublicMotion.afterglowStage, reduceMotion)) {
                 deck = output.deck

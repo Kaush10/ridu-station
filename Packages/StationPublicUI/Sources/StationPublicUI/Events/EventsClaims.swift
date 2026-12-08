@@ -74,10 +74,10 @@ struct EventsClaimSection: View {
             pending.cancel()
             return
         }
-        landing[row.id] = Task {
+        landing[row.id] = Task { [uid = station.inputs.uid] in
             try? await Task.sleep(for: .milliseconds(450))
             guard !Task.isCancelled else { return }
-            await station.setClaimed(true, eventID: row.id)
+            await station.setClaimed(true, eventID: row.id, for: uid)
             landing[row.id] = nil
         }
     }

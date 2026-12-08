@@ -155,13 +155,16 @@ public final class PublicStation {
             do throws(StationPublicStoreError) {
                 let store = try StationPublicStore(folder: services.storeFolder, migratingFrom: services.legacyFolders,
                                                    now: services.now)
-                let archive = await store.archive
-                let sessions = Self.linkedSessions(in: archive.profiles, vault: services.vault)
-                return .success(OpenedArchive(store: store, archive: archive, sessions: sessions))
+                return .success(await Self.openedArchive(from: store, vault: services.vault))
             } catch {
                 return .failure(error)
             }
         }
+    }
+
+    private static func openedArchive(from store: isolated StationPublicStore, vault: PublicKeychainVault) -> OpenedArchive {
+        let archive = store.archive
+        return OpenedArchive(store: store, archive: archive, sessions: linkedSessions(in: archive.profiles, vault: vault))
     }
 
     func openArchiveIfNeeded() async {
@@ -308,8 +311,14 @@ public final class PublicStation {
     }
 
     public func setClaimed(_ claimed: Bool, eventID: String) async {
-        let uid = inputs.uid
-        await write { $0.claims.setClaimed(claimed, eventID: eventID, for: uid) }
+        await setClaimed(claimed, eventID: eventID, for: inputs.uid)
+    }
+
+    func setClaimed(_ claimed: Bool, eventID: String, for uid: GameUID?) async {
+        await write { archive in
+            guard uid.map({ archive.profiles[$0] != nil }) ?? (archive.profiles.selectedUID == nil) else { return }
+            archive.claims.setClaimed(claimed, eventID: eventID, for: uid)
+        }
     }
 
     public func setNotoriousHuntClears(_ clears: Int) async {
@@ -345,9 +354,10 @@ public final class PublicStation {
         }
     }
 
-    public func recordEndgameScan(_ scan: EndgameScanRecord) async {
-        guard let uid = inputs.uid else { return }
-        await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
+    public func recordEndgameScan(_ scan: EndgameScanRecord, revision: UUID) async {
+        guard !Task.isCancelled, revision == accountRevision, let uid = inputs.uid else { return }
+        await write { archive in
+            guard !Task.isCancelled, archive.profiles.selectedUID == uid else { return }
             archive.recordScan(scan, for: uid)
         }
     }
@@ -604,11 +614,15 @@ public final class PublicStation {
 
     func adoptArchive(from store: StationPublicStore, forceAccountResolution: Bool = false) async {
         let archive = await store.archive
-        let profilesChanged = archive.profiles != inputs.archive.profiles
-        let previousUID = inputs.uid
-        inputs.archive = archive
-        if profilesChanged || forceAccountResolution { resolveAccount(force: forceAccountResolution) }
-        if inputs.uid != previousUID, !isSavingPullImport { closeImport() }
+        if forceAccountResolution || archive.profiles != inputs.archive.profiles {
+            let opened = await Self.openedArchive(from: store, vault: services.vault)
+            let previousUID = inputs.uid
+            inputs.archive = opened.archive
+            resolveAccount(sessions: opened.sessions, force: forceAccountResolution)
+            if inputs.uid != previousUID, !isSavingPullImport { closeImport() }
+        } else {
+            inputs.archive = archive
+        }
     }
 
     public func runForegroundClock() async {

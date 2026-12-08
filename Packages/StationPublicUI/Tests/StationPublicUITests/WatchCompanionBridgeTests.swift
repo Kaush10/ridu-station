@@ -64,7 +64,8 @@ struct WatchCompanionBridgeTests {
         try await until { !watch.snapshots.isEmpty }
         let initial = try #require(watch.snapshots.last)
         var state = WatchStationState(snapshot: initial)
-        let started = state.startClaim(for: PublicFixture.role.uid, at: station.now())
+        let requestID = UUID()
+        let started = state.startClaim(for: PublicFixture.role.uid, at: station.now(), requestID: requestID)
         try #require(started)
         let reply = try await watch.deliver(.claimDailyCheckIn(uid: PublicFixture.role.uid))
         let signed = try #require(reply.snapshot)
@@ -77,7 +78,7 @@ struct WatchCompanionBridgeTests {
         #expect(revisions == [revisions[0], revisions[0] + 1, revisions[0] + 2])
         #expect(latest.syncedAt == initial.syncedAt)
         #expect(state.receive(latest) == [.persist(latest)])
-        #expect(state.finishClaim(reply) == [.haptic(success: true)])
+        #expect(state.finishClaim(reply, requestID: requestID) == [.haptic(success: true)])
         #expect(state.snapshot?.weeklies.notoriousHuntClears == 2)
     }
 

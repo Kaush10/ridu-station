@@ -64,7 +64,25 @@ extension EndgameTeamAllocator {
             Encounter(id: room.id, profile: stage.profile, pins: room.pins)
         }
         let result = try allocate(roster: roster, encounters: encounters, limit: EndgameScanRecord.optionLimit, mode: mode)
-        let options = result.options.map { option in
+        return result.record(cycle: cycle, rooms: rooms, mode: mode, scannedAt: scannedAt)
+    }
+}
+
+extension EndgameTeamAllocator.Result {
+    public func assaultRecord(cycleID: String, lineup: [(id: String, bossName: String, pins: Set<AgentID>)],
+                              mode: EndgameTeamAllocator.Mode, scannedAt: Date) -> EndgameScanRecord? {
+        guard !cycleID.isEmpty, !options.isEmpty else { return nil }
+        let rooms = lineup.map { room in
+            EndgameScanRecord.Room(id: room.id, bossID: TeamCombatCatalog.bossKey(room.bossName),
+                                   bossName: room.bossName, pins: room.pins)
+        }
+        let cycle = EndgameScanRecord.Cycle(kind: .deadlyAssault, id: cycleID, patch: nil, frontier: nil)
+        return record(cycle: cycle, rooms: rooms, mode: mode, scannedAt: scannedAt)
+    }
+
+    fileprivate func record(cycle: EndgameScanRecord.Cycle, rooms: [EndgameScanRecord.Room],
+                            mode: EndgameTeamAllocator.Mode, scannedAt: Date) -> EndgameScanRecord {
+        let savedOptions = options.prefix(EndgameScanRecord.optionLimit).map { option in
             let weakest = option.teams.map(\.breakdown).min { $0.score < $1.score }
             let reasons = weakest?.reasons.filter { $0.kind != .primaryCarry } ?? []
             let reason = if weakest?.legality == .legal {
@@ -80,6 +98,6 @@ extension EndgameTeamAllocator {
         case .ranked: .ranked
         case .creative: .creative
         }
-        return EndgameScanRecord(cycle: cycle, rooms: rooms, scannedAt: scannedAt, mode: savedMode, options: options)
+        return EndgameScanRecord(cycle: cycle, rooms: rooms, scannedAt: scannedAt, mode: savedMode, options: savedOptions)
     }
 }

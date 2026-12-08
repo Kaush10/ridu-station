@@ -141,13 +141,10 @@ public actor StationPublicStore {
     private func commitSession(_ jar: HoYoLABCookieJar?, for account: HoYoLABAccountID,
                                in vault: PublicKeychainVault, with next: PublicArchive)
         throws(StationPublicStoreError) {
-        func setSession(_ jar: HoYoLABCookieJar?) throws(HoYoLABVaultError) {
-            if let jar { try vault.save(jar) } else { try vault.remove(account) }
-        }
-        let previous: HoYoLABCookieJar?
+        let previous: Data?
         do throws(HoYoLABVaultError) {
-            previous = try vault.load(account)
-            try setSession(jar)
+            previous = try vault.storedData(for: account)
+            try vault.setStoredData(jar?.storedForm, for: account)
         } catch {
             throw .keychain(error)
         }
@@ -155,7 +152,7 @@ public actor StationPublicStore {
             try commit(next)
         } catch {
             do throws(HoYoLABVaultError) {
-                try setSession(previous)
+                try vault.setStoredData(previous, for: account)
             } catch {
                 StationLog.record(.auth(.sessionRestoreFailed))
             }

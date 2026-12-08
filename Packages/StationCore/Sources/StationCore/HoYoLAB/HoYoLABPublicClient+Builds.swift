@@ -55,6 +55,11 @@ extension HoYoLABPublicClient {
             }
             if halted { break }
         }
+        if Task.isCancelled {
+            state.recordError(.cancelled)
+        } else if !agents.allSatisfy(state.seen.contains) {
+            state.recordError(.decodeError)
+        }
         return HoYoLABAgentBuildsRead(builds: state.builds, error: state.error)
     }
 

@@ -21,6 +21,7 @@ public struct WatchStationState: Hashable, Sendable {
 
     public private(set) var snapshot: WatchStationSnapshot?
     public private(set) var claim = Claim.ready
+    private var pendingClaimID: UUID?
 
     public init(snapshot: WatchStationSnapshot?) {
         self.snapshot = snapshot
@@ -44,20 +45,23 @@ public struct WatchStationState: Hashable, Sendable {
             default: break
             }
         }
+        if snapshot?.uid != next.uid { pendingClaimID = nil }
         snapshot = next
-        if claim != .sending { claim = .ready }
+        if pendingClaimID == nil { claim = .ready }
         return [.persist(next)]
     }
 
-    public mutating func startClaim(for uid: GameUID, at date: Date) -> Bool {
+    public mutating func startClaim(for uid: GameUID, at date: Date, requestID: UUID) -> Bool {
         guard snapshot?.uid == uid, claim != .sending, offersClaim(at: date) else { return false }
+        pendingClaimID = requestID
         claim = .sending
         return true
     }
 
     /// The iPhone's answer, or nil when it couldn't be reached.
-    public mutating func finishClaim(_ result: WatchCommandResult?) -> [Effect] {
-        guard claim == .sending else { return [] }
+    public mutating func finishClaim(_ result: WatchCommandResult?, requestID: UUID) -> [Effect] {
+        guard pendingClaimID == requestID else { return [] }
+        pendingClaimID = nil
         switch result {
         case .claimed(let signed), .alreadyClaimed(let signed):
             let effects = receive(signed)
