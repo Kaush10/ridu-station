@@ -71,7 +71,8 @@ struct TodayBody: View {
             }
             TodayActiveNow(board: board)
         }
-        .padding(EdgeInsets(top: 18, leading: PublicMetric.gutter, bottom: 40, trailing: PublicMetric.gutter))
+        // The spec stands the deck 16 below the head, at y 150 on a 402 pt phone.
+        .padding(EdgeInsets(top: 16, leading: PublicMetric.gutter, bottom: 40, trailing: PublicMetric.gutter))
         .sensoryFeedback(trigger: station.checkInAction) { old, new in
             guard old == .signing else { return nil }
             if new == .idle {

@@ -7,6 +7,11 @@ import SwiftUI
 struct CeremonyLab: View {
     @State private var replay: Replay?
     @State private var alreadyUsed = false
+    @AppStorage(TodayClaimStage.replayKey) private var replaysPassClaim = false
+    @AppStorage(TodayClaimStage.onceKey) private var passClaimOnce = false
+    @AppStorage(TodayEngagementRow.replayKey) private var engagementOnce = false
+    @AppStorage(TodayPass.showcaseKey) private var showcasePolychromes = 0
+    @FocusState private var editsPolychromes: Bool
 
     private enum Replay: String, Identifiable {
         case redeem, endgame, checkIn
@@ -22,12 +27,49 @@ struct CeremonyLab: View {
                 Toggle("Already used (−2017)", isOn: $alreadyUsed)
                     .publicText(PublicType.rowTitle)
                     .tint(PublicColor.actionGreen)
+                Toggle(isOn: $replaysPassClaim) {
+                    Text("Daily pass claim every time")
+                        .publicText(PublicType.rowTitle)
+                    Text("Plays on each open of pass mode on Today")
+                        .publicText(PublicType.detail)
+                }
+                .tint(PublicColor.actionGreen)
+                Button(passClaimOnce && engagementOnce ? "Today Replay Armed" : "Replay Pass Claim and Engagement Once") {
+                    passClaimOnce = true
+                    engagementOnce = true
+                }
+                    .buttonStyle(.publicKey(.metal, fillsWidth: true))
+                    .disabled(passClaimOnce && engagementOnce)
+                LabeledContent {
+                    // Writes on every keystroke: a number pad has no return key to commit with.
+                    TextField("0", text: Binding(
+                        get: { showcasePolychromes == 0 ? "" : String(showcasePolychromes) },
+                        set: { showcasePolychromes = Int($0.filter(\.isNumber).prefix(9)) ?? 0 }
+                    ))
+                    #if os(iOS)
+                    .keyboardType(.numberPad)
+                    #endif
+                    .focused($editsPolychromes)
+                    .multilineTextAlignment(.trailing)
+                    .publicText(PublicType.rowTitle)
+                } label: {
+                    Text("Extra Polychromes")
+                        .publicText(PublicType.rowTitle)
+                    Text("Added to TOTAL COLLECTED on screen only")
+                        .publicText(PublicType.detail)
+                }
                 Button("Redeem Claim") { replay = .redeem }
                     .buttonStyle(.publicKey(.lit, fillsWidth: true))
                 Button("Endgame Afterglow") { replay = .endgame }
                     .buttonStyle(.publicKey(.metal, fillsWidth: true))
                 Button("Check-In Stamp Ritual") { replay = .checkIn }
                     .buttonStyle(.publicKey(.metal, fillsWidth: true))
+            }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { editsPolychromes = false }
             }
         }
         .sheet(item: $replay) { replay in

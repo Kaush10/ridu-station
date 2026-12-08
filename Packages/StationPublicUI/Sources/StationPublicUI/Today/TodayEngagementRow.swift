@@ -6,6 +6,8 @@ struct TodayEngagementRow: View {
 
     let engagement: TodayBoard.Engagement
     let isShown: Bool
+    /// No sheet covers Today. Ceremony Lab's replay waits for it, so the rise plays where it can be seen.
+    var isUncovered = true
 
     @Environment(PublicStation.self) private var station: PublicStation?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -15,10 +17,26 @@ struct TodayEngagementRow: View {
     @State private var target: Int?
     @State private var reached = Array(repeating: 0, count: TodayBoard.Engagement.checkpointCount)
     @State private var finishes = 0
+    #if DEBUG
+    /// Ceremony Lab's Replay Once: the next rise starts from empty, as if today's had never played.
+    static let replayKey = "TodayEngagementReplayOnce"
+    @AppStorage(Self.replayKey) private var replayArmed = false
+    #endif
 
     private struct Cause: Equatable {
         let current: Int
         let isLive: Bool
+        /// Debug builds also rise again when Today is uncovered, so an armed replay plays once the Lab closes.
+        let isUncovered: Bool
+    }
+
+    private var cause: Cause {
+        #if DEBUG
+        let uncovered = isUncovered
+        #else
+        let uncovered = true
+        #endif
+        return Cause(current: engagement.current, isLive: isShown && scenePhase == .active, isUncovered: uncovered)
     }
 
     private var shown: TodayEngagementDisplay {
@@ -35,7 +53,7 @@ struct TodayEngagementRow: View {
         .accessibilityLabel(TodayEngagementChore.label(of: engagement))
         .sensoryFeedback(PublicHaptics.engageCheckpoint, trigger: reached)
         .sensoryFeedback(PublicHaptics.success, trigger: finishes)
-        .task(id: Cause(current: engagement.current, isLive: isShown && scenePhase == .active)) {
+        .task(id: cause) {
             await rise(isLive: isShown && scenePhase == .active)
         }
     }
@@ -45,9 +63,17 @@ struct TodayEngagementRow: View {
             if let target { rest(on: target) }
             return
         }
+        var replays = false
+        #if DEBUG
+        if replayArmed && isUncovered {
+            replayArmed = false
+            replays = true
+            target = nil
+        }
+        #endif
         let to = engagement.current
         guard to != target else { return rest(on: to) }
-        let from = TodayEngagementPlan.start(onScreen: shown.count, target: target, engagement: engagement)
+        let from = replays ? 0 : TodayEngagementPlan.start(onScreen: shown.count, target: target, engagement: engagement)
         target = to
         guard let plan = TodayEngagementPlan(from: from, to: to, max: engagement.max, reduceMotion: reduceMotion) else {
             return rest(on: to)

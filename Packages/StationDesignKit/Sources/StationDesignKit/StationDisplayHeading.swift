@@ -21,14 +21,25 @@ public struct StationDisplayHeading: View {
             ?? typography.font(.text(pointSize, .heavy))
         Text(text)
             .font(font)
-            .foregroundStyle(LinearGradient(stops: [
-                .init(color: PublicColor.white, location: 0),
-                .init(color: PublicColor.white, location: 0.48),
-                .init(color: PublicColor.displaySteel, location: 1),
-            ], startPoint: .top, endPoint: .bottom))
+            .foregroundStyle(LinearGradient.stationDisplay)
             .lineLimit(lineLimit)
             .minimumScaleFactor(0.6)
             .accessibilityLabel(name)
+    }
+}
+
+public extension LinearGradient {
+    /// The CRT poster heading's shading: flat white through its upper half, falling to steel at the foot. Marks that
+    /// sit beside a heading wear it too.
+    static var stationDisplay: LinearGradient { display(PublicColor.white, foot: PublicColor.displaySteel) }
+
+    /// The same shading in pass yellow, for a deadline that is close.
+    static var stationDisplayUrgent: LinearGradient { display(PublicColor.passYellow, foot: PublicColor.displayGold) }
+
+    private static func display(_ face: Color, foot: Color) -> LinearGradient {
+        LinearGradient(stops: [.init(color: face, location: 0), .init(color: face, location: 0.48),
+                               .init(color: foot, location: 1)],
+                       startPoint: .top, endPoint: .bottom)
     }
 }
 

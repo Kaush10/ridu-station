@@ -40,14 +40,25 @@ struct TodayPass: Equatable {
     var daysLeftSpoken: String { daysLeft == 0 ? "last day" : "\(daysLeft)\(daysLeftUnit.lowercased())" }
     var endsStamp: String { TodayFormat.stamp(of: endsOn) }
 
-    var hero: String { TodayFormat.number(projection.totalCollectedPolychromes) }
+    #if DEBUG
+    /// Ceremony Lab's on-screen-only Polychromes, added to TOTAL COLLECTED for screen recordings.
+    static let showcaseKey = "TodayShowcasePolychromes"
+    #endif
+    /// Polychromes added to the figures on screen only. Ceremony Lab sets it in debug builds; release leaves it 0.
+    var showcaseExtra = 0
+    private var shownTotal: Int { projection.totalCollectedPolychromes + showcaseExtra }
+
+    var hero: String { TodayFormat.number(shownTotal) }
 
     /// TOTAL COLLECTED at rest. A tap on the figure or label swaps in the first day the app saw this account.
     func heroLabel(showsSince: Bool) -> String {
         guard showsSince, let first = projection.firstObservedDay else { return "TOTAL COLLECTED" }
         return "SINCE \(TodayFormat.monthDay(of: first).uppercased())"
     }
-    var worth: String { "\(projection.worthPulls) \(projection.worthPulls == 1 ? "pull" : "pulls")" }
+    var worth: String {
+        let pulls = shownTotal / PullWallet.polychromesPerPull
+        return "\(pulls) \(pulls == 1 ? "pull" : "pulls")"
+    }
     var claimedPercent: String { projection.claimedPercent.map { "\($0)%" } ?? "—" }
     var claimedCaption: String { "claimed · \(projection.lifetimeCounts.missed) missed" }
 

@@ -2,9 +2,11 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// The deck's battery bay in A1 ink: count, next charge or backup, four chambers and the in-game dailies.
+/// The deck's battery bay in A1 ink: count, next charge or backup, four chambers and the in-game dailies. Each time it
+/// lights, its chambers charge up left to right; while it is dark they wait empty.
 struct TodayBatteryBay: View {
     let battery: TodayBroadcastBattery
+    var charged = true
     @Environment(PublicStation.self) private var station
 
     var body: some View {
@@ -42,8 +44,12 @@ struct TodayBatteryBay: View {
 
             VStack(spacing: 5) {
                 HStack(spacing: 6) {
-                    ForEach(BatteryChamberReading.ceilings, id: \.self) { ceiling in
-                        TodayBatteryChamber(fill: reading.fill(upTo: ceiling), tone: tone, size: .bay)
+                    ForEach(Array(BatteryChamberReading.ceilings.enumerated()), id: \.element) { index, ceiling in
+                        TodayBatteryChamber(fill: charged ? reading.fill(upTo: ceiling) : 0, tone: tone, size: .bay)
+                            // Draining waits until the bay has dimmed out, so a chamber never empties in view.
+                            .animation(charged ? TodayDeckCues.chamberFill(index).paced
+                                               : TodayMotion.pace(.linear(duration: 0).delay(0.2)),
+                                       value: charged)
                     }
                 }
                 HStack(spacing: 6) {
@@ -218,8 +224,9 @@ struct TodayBatteryGlyph: View {
     }
 }
 
-/// One A1 chamber: a track, and once it holds charge a collar around the fill. A partial fill ends in a 1 pt edge.
-struct TodayBatteryChamber: View {
+/// One A1 chamber: a track, and once it holds charge a collar around the fill. A partial fill ends in a 1 pt edge,
+/// which also leads the fill while it charges.
+struct TodayBatteryChamber: View, Animatable {
     struct Size {
         let width: CGFloat
         let height: CGFloat
@@ -230,9 +237,14 @@ struct TodayBatteryChamber: View {
         static let tab = Size(width: 16, height: 8, radius: 3, inset: 1.5)
     }
 
-    let fill: Double
+    var fill: Double
     let tone: PublicLampTone
     let size: Size
+
+    nonisolated var animatableData: Double {
+        get { fill }
+        set { fill = newValue }
+    }
 
     var body: some View {
         let lit = min(max(fill, 0), 1)

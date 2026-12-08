@@ -101,14 +101,19 @@ struct TodayBroadcastDeck: View {
     @State private var openCount = 0
     @State private var tuckCount = 0
     @State private var art: CGImage?
-    /// railRise: false while the rail's tiles wait 8 pt low; crtPower counts CRT power-ons.
-    @State private var railRisen = false
-    @State private var crtPower = 0
+    /// False until the deck first appears, so its parts power on in their order rather than arriving drawn.
+    @State private var lit = false
+    /// Counts channel changes, each of which flickers the CRT's art.
+    @State private var channelFlips = 0
+    @State private var fit: CGFloat = 1
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.openURL) private var openURL
     @Environment(\.publicLinkScheme) private var linkScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.todayClaim) private var claim
+    @Environment(\.publicStage) private var stage
+    @Environment(\.stationTypography) private var typography
 
     init(channels: [TodayBroadcastChannel], battery: TodayBroadcastBattery?, pass: TodayPass?, mode: Binding<Mode>,
          wellPage: TodayPassWell.Page = .stats, onOpenDrawer: @escaping () -> Void) {
@@ -125,6 +130,7 @@ struct TodayBroadcastDeck: View {
         let channel = channels.first(where: { $0.id == selected }) ?? channels.first
         if channel != nil || battery != nil || pass != nil {
             let boxes = TodayDeckLayout.Boxes(deck.boxes, channel: channel != nil, battery: battery != nil)
+            let height = boxes.slab + (pass == nil ? 0 : TodayDeckTab.band)
             ZStack(alignment: .top) {
                 if let pass {
                     tabs(pass)
@@ -132,11 +138,24 @@ struct TodayBroadcastDeck: View {
                 }
                 slab(channel, boxes: boxes)
             }
+            .frame(width: TodayDeckLayout.width, height: height, alignment: .top)
+            // The claimed ticket landing in its slot: the deck gives under it and springs back.
+            .keyframeAnimator(initialValue: 1.0, trigger: claim?.landings ?? 0) { deck, give in
+                deck.scaleEffect(x: 2 - give, y: give, anchor: .bottom)
+            } keyframes: { _ in
+                CubicKeyframe(0.982, duration: TodayMotion.wait(0.05))
+                SpringKeyframe(1, duration: TodayMotion.wait(0.4), spring: Spring(response: 0.28, dampingRatio: 0.5))
+            }
+            .scaleEffect(fit, anchor: .top)
             .frame(maxWidth: .infinity)
-            .frame(height: boxes.slab + (pass == nil ? 0 : TodayDeckTab.band), alignment: .top)
+            .frame(height: height * fit, alignment: .top)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                fit = TodayDeckLayout.fit(width)
+            }
             .sensoryFeedback(PublicHaptics.selection, trigger: armCount)
             .sensoryFeedback(PublicHaptics.passOpen, trigger: openCount)
             .sensoryFeedback(PublicHaptics.passTuck, trigger: tuckCount)
+            .sensoryFeedback(PublicHaptics.claimLand, trigger: claim?.landings ?? 0)
             .task(id: pass?.ticket.stem) {
                 art = nil
                 guard let ticket = pass?.ticket else { return }
@@ -156,6 +175,12 @@ struct TodayBroadcastDeck: View {
                 guard !Task.isCancelled, deck.flight?.id == id else { return }
                 rest(at: shown)
             }
+            .onAppear { lit = true }
+            .task(id: awaitsClaim && lit) {
+                // Pass mode already showing: once the deck has powered on, the claimed ticket arrives from nowhere.
+                guard awaitsClaim, lit, (try? await TodayMotion.sleep(0.8)) != nil else { return }
+                beginClaim(.fromNowhere)
+            }
             .onDisappear {
                 if deck.switching { rest(at: shown) }
             }
@@ -167,33 +192,64 @@ struct TodayBroadcastDeck: View {
     /// Battery whenever no pass is active, whatever the binding holds.
     private var shown: Mode { pass == nil ? .battery : mode }
 
+    /// The ceremony has the ticket, or is about to take it: the slot stays empty.
+    private var ticketAway: Bool { claim?.holdsTicket == true || awaitsClaim }
+
+    /// Pass mode is showing with nothing over Today, and today's claimed ticket hasn't had its ceremony. The stage
+    /// draws under sheets, so a ceremony waits for them to close.
+    private var awaitsClaim: Bool {
+        guard let pass, let claim, stage != nil, shown == .pass, navigation.sheet(of: .today) == nil,
+              navigation.codexSheet(of: .today) == nil else { return false }
+        return claim.isDue(pass)
+    }
+
+    private func beginClaim(_ entry: TodayClaimStage.Entry) {
+        guard let pass, let claim else { return }
+        claim.begin(entry, pass: pass, art: art, typography: typography, reduceMotion: reduceMotion, on: stage)
+    }
+
+    /// Reports a part's place on screen to the ceremony, which flies between them.
+    private func report(_ part: WritableKeyPath<TodayClaimStage.Frames, CGRect>) -> some ViewModifier {
+        TodayClaimFrame(claim: claim, part: part)
+    }
+
     // MARK: Slab
 
     private func slab(_ channel: TodayBroadcastChannel?, boxes: TodayDeckLayout.Boxes) -> some View {
         VStack(spacing: 0) {
             bezel(channel, screen: boxes.screen)
             ZStack(alignment: .top) {
-                if deck.content == .battery, let channel {
+                if let channel {
                     rail(selected: channel)
                         .padding(.top, 12)
-                        .transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity)
             .frame(height: boxes.slot, alignment: .top)
             lower
-                .frame(height: boxes.lower, alignment: .top)
+                .frame(height: boxes.lower, alignment: .bottom)
+                .todayEdgeFeather(height: boxes.lower, glass: PublicColor.lcdGlass)
                 .clipShape(.rect(cornerRadius: 16))
-                .publicSurface(Self.batteryBaySurface)
+                .background { PublicMorphSurface(Self.batteryBaySurface, layers: .base) }
+                .overlay { PublicMorphSurface(Self.batteryBaySurface, layers: .bevel) }
                 .opacity(boxes.lower > 0 ? 1 : 0)
         }
         .padding(12)
         .background { Self.slabBacking }
+        .modifier(report(\.slab))
     }
+
+    /// What the deck shows, once it has lit.
+    private func showing(_ face: Mode) -> Bool { lit && deck.content == face }
 
     private func bezel(_ channel: TodayBroadcastChannel?, screen: CGFloat) -> some View {
         ZStack(alignment: .top) {
-            if deck.content == .battery, let channel {
+            if pass != nil {
+                PublicMorphSurface(Self.passScreen)
+                    .todayStage(showing(.pass), away: TodayAway(), enter: TodayDeckCues.passScreenIn,
+                                exit: TodayDeckCues.passScreenOut)
+            }
+            if let channel {
                 Button {
                     switch channel.destination {
                     case .event(let id): navigation.present(.event(id), on: .today)
@@ -206,12 +262,7 @@ struct TodayBroadcastDeck: View {
                 .accessibilityLabel("\(channel.kicker), \(channel.title)")
                 .accessibilityValue("\(TodayFormat.span(channel.ends.timeIntervalSince(station.inputs.now))) left")
                 .accessibilityHint(channel.destination == .events ? "Opens Events" : "Opens the event")
-                .transition(.opacity)
-            }
-            if deck.content == .pass {
-                Color.clear
-                    .publicSurface(Self.passScreen)
-                    .transition(.opacity)
+                .todayPower(showing(.battery), enter: TodayDeckCues.crtOn, exit: TodayDeckCues.crtDown)
             }
             if let pass {
                 ticket(pass)
@@ -220,7 +271,7 @@ struct TodayBroadcastDeck: View {
         .frame(maxWidth: .infinity)
         .frame(height: screen)
         .padding(screen > 0 ? 6 : 0)
-        .publicSurface(Self.tvBezel)
+        .background { PublicMorphSurface(Self.tvBezel) }
         .opacity(screen > 0 ? 1 : 0)
     }
 
@@ -234,26 +285,31 @@ struct TodayBroadcastDeck: View {
                     .offset(y: deck.ticketY)
             }
             .clipShape(TodayTicketWindow(clips: deck.ticketClips))
-            .opacity(reduceMotion && deck.content != .pass ? 0 : 1)
+            .opacity(ticketAway || reduceMotion && deck.content != .pass ? 0 : 1)
             .allowsHitTesting(false)
+            .modifier(report(\.slot))
     }
 
+    /// Both faces stay mounted while a pass exists and stand on the box's floor, so the box's top edge sweeps over
+    /// them instead of dragging them along. Each comes and goes on its own cue.
     @ViewBuilder private var lower: some View {
-        ZStack(alignment: .top) {
-            if deck.content == .battery, let battery {
+        ZStack(alignment: .bottom) {
+            if let battery {
                 Button(action: onOpenDrawer) {
-                    TodayBatteryBay(battery: battery)
+                    TodayBatteryBay(battery: battery, charged: showing(.battery))
                         .contentShape(.rect(cornerRadius: 16))
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens battery drawer")
                 .frame(height: TodayDeckLayout.bayHeight, alignment: .top)
-                .transition(.opacity)
+                .todayStage(showing(.battery), away: TodayDeckCues.bayAway, enter: TodayDeckCues.bayIn,
+                            exit: TodayDeckCues.bayOut)
             }
-            if deck.content == .pass, let pass {
-                TodayPassWell(pass: pass, page: wellPage)
+            if let pass {
+                TodayPassWell(pass: pass, page: wellPage, shown: showing(.pass))
                     .frame(height: TodayDeckLayout.wellHeight, alignment: .top)
-                    .transition(.opacity)
+                    .allowsHitTesting(showing(.pass))
+                    .accessibilityHidden(!showing(.pass))
             }
         }
         .frame(maxWidth: .infinity)
@@ -265,6 +321,8 @@ struct TodayBroadcastDeck: View {
         ZStack(alignment: .top) {
             tab(for: .battery) {
                 TodayPassStubTab(pass: pass, art: art)
+                    .modifier(report(\.stub))
+                    .opacity(claim?.holdsTicket == true ? 0 : 1)
             }
             .offset(y: deck.stubOffset)
             .accessibilityLabel("Inter-Knot Pass")
@@ -342,20 +400,27 @@ struct TodayBroadcastDeck: View {
     // MARK: Mode switch
 
     private func toggle(tug: CGFloat) {
-        guard pass != nil, let flight = deck.begin(at: .now) else { return }
+        guard let pass, let flight = deck.begin(at: .now) else { return }
         armed = false
-        if shown == .battery { open(from: tug, flight: flight) } else { tuck(flight: flight) }
+        guard shown == .battery else { return tuck(flight: flight) }
+        // Today's first open after the claim: the ceremony draws the ticket out while the deck switches behind it.
+        let claiming = claim?.isDue(pass) == true && stage != nil
+        if claiming { beginClaim(.drawn) }
+        open(from: tug, flight: flight, quietly: claiming)
     }
 
     /// Battery to pass: the ticket shoots up out of the stub into the screen, the boxes follow, the battery tab latches.
-    private func open(from tug: CGFloat, flight: Int) {
+    private func open(from tug: CGFloat, flight: Int, quietly: Bool = false) {
         mode = .pass
-        openCount += 1
+        if !quietly { openCount += 1 }
         if reduceMotion { return crossfade(to: .pass, flight: flight) }
-        withAnimation(PublicMotion.passShoot) { deck.shootTicket(fromTug: tug) }
-        withAnimation(PublicMotion.passSnap.delay(TodayDeckLayout.boxDelay(toward: .pass))) { deck.morphBoxes(to: .pass) }
-        withAnimation(PublicMotion.headFade) { deck.fadeContent(to: .pass) }
-        withAnimation(PublicMotion.passLatch.delay(TodayDeckLayout.latchDelay)) {
+        withAnimation(TodayMotion.pace(PublicMotion.passShoot)) { deck.shootTicket(fromTug: tug) }
+        withAnimation(TodayMotion.pace(PublicMotion.deckMorph.delay(TodayDeckLayout.boxDelay(toward: .pass)))) {
+            deck.morphBoxes(to: .pass)
+        }
+        // No transaction: every face leaves and arrives on its own cue.
+        deck.fadeContent(to: .pass)
+        withAnimation(TodayMotion.pace(PublicMotion.passLatch.delay(TodayDeckLayout.latchDelay))) {
             deck.latchTab(for: .pass)
         } completion: {
             still { deck.finish(.pass, showing: shown, flight: flight) }
@@ -366,19 +431,20 @@ struct TodayBroadcastDeck: View {
     private func tuck(flight: Int) {
         mode = .battery
         tuckCount += 1
+        claim?.rearm()
         if reduceMotion { return crossfade(to: .battery, flight: flight) }
         deck.clipTicket()
-        withAnimation(PublicMotion.tabSnap) { deck.tuckBatteryTab() }
-        withAnimation(PublicMotion.ticketLift) {
+        withAnimation(TodayMotion.pace(PublicMotion.tabSnap)) { deck.tuckBatteryTab() }
+        withAnimation(TodayMotion.pace(PublicMotion.ticketLift)) {
             deck.liftTicket()
         } completion: {
-            withAnimation(PublicMotion.ticketDrop) { deck.dropTicket(showing: shown, flight: flight) }
+            withAnimation(TodayMotion.pace(PublicMotion.ticketDrop)) { deck.dropTicket(showing: shown, flight: flight) }
         }
-        withAnimation(PublicMotion.passSnap.delay(TodayDeckLayout.boxDelay(toward: .battery))) {
+        withAnimation(TodayMotion.pace(PublicMotion.deckMorph.delay(TodayDeckLayout.boxDelay(toward: .battery)))) {
             deck.morphBoxes(to: .battery)
         }
-        withAnimation(PublicMotion.headFade) { deck.fadeContent(to: .battery) }
-        withAnimation(PublicMotion.passLatch.delay(TodayDeckLayout.latchDelay)) {
+        deck.fadeContent(to: .battery)
+        withAnimation(TodayMotion.pace(PublicMotion.passLatch.delay(TodayDeckLayout.latchDelay))) {
             deck.latchTab(for: .battery)
         } completion: {
             still { deck.finish(.battery, showing: shown, flight: flight) }
@@ -388,7 +454,7 @@ struct TodayBroadcastDeck: View {
     /// Reduce Motion: boxes and tabs snap, the faces cross-fade, the haptics stay.
     private func crossfade(to target: Mode, flight: Int) {
         still { deck.place(at: target) }
-        withAnimation(PublicMotion.passReduced) {
+        withAnimation(TodayMotion.pace(PublicMotion.passReduced)) {
             deck.fadeContent(to: target)
         } completion: {
             still { deck.finish(target, showing: shown, flight: flight) }
@@ -409,7 +475,7 @@ struct TodayBroadcastDeck: View {
     private func viewport(_ channel: TodayBroadcastChannel) -> some View {
         PublicColor.artGround
             .overlay { artwork(for: channel) }
-            .overlay { crtPowerOn }
+            .overlay { channelFlicker }
             .overlay(alignment: .top) {
                 LinearGradient(colors: [PublicColor.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom)
                     .frame(height: 54)
@@ -423,47 +489,60 @@ struct TodayBroadcastDeck: View {
                 .frame(height: 124)
             }
             .crtGlass(radius: 10, depth: .hero)
-            .overlay {
-                VStack {
-                    HStack(spacing: 8) {
-                        Circle()
-                            .fill(PublicColor.up)
-                            .frame(width: 7, height: 7)
-                            .publicCastShadow(PublicColor.up.opacity(0.7), radius: 3, shape: .capsule)
-                            .publicCastShadow(PublicColor.onAirGlow, radius: 3, shape: .capsule)
-                        Text("ON AIR")
-                            .publicGlow(PublicColor.onAirGlow, radius: 3)
-                        Spacer()
-                        Text(channel.id.rawValue)
-                            .publicGlow(PublicColor.onAirGlow, radius: 3)
-                    }
-                    .fixedPublicFont(.lcd(12, .medium))
-                    .tracking(0.96)
-                    .foregroundStyle(PublicColor.onAirPhosphor)
-                    .padding(.top, 12)
-                    .padding(.horizontal, 14)
-
-                    Spacer(minLength: 0)
-
-                    HStack(alignment: .bottom, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(channel.kicker.uppercased())
-                                .publicText(PublicTextStyle(11, .bold, tracking: 0.14, color: PublicColor.white.opacity(0.8),
-                                                            maxScale: 1.2))
-                                .publicGlow(PublicColor.black.opacity(0.8), radius: 2, y: 1)
-                            StationDisplayHeading(channel.title, size: 27, lineLimit: 3)
-                                .lineSpacing(-2)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        countdown(ends: channel.ends)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 14)
-                }
-            }
+            // A channel change cuts the on-screen text over in one frame, as a set does; animated, each title would
+            // crossfade inside the other's frame and clip.
+            .overlay { crtText(channel).transaction(value: channel.id) { $0.animation = nil } }
             .frame(maxHeight: .infinity)
             .clipShape(.rect(cornerRadius: 10))
             .contentShape(.rect(cornerRadius: 10))
+    }
+
+    /// ON AIR and the channel number, then the kicker, title and deadline clock. Powering on, the small print comes up
+    /// with the picture and the title's lines sink in a beat later.
+    private func crtText(_ channel: TodayBroadcastChannel) -> some View {
+        let on = showing(.battery)
+        return VStack {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(PublicColor.up)
+                    .frame(width: 7, height: 7)
+                    .publicCastShadow(PublicColor.up.opacity(0.7), radius: 3, shape: .capsule)
+                    .publicCastShadow(PublicColor.onAirGlow, radius: 3, shape: .capsule)
+                Text("ON AIR")
+                    .publicGlow(PublicColor.onAirGlow, radius: 3)
+                Spacer()
+                Text(channel.id.rawValue)
+                    .publicGlow(PublicColor.onAirGlow, radius: 3)
+            }
+            .fixedPublicFont(.lcd(12, .medium))
+            .tracking(0.96)
+            .foregroundStyle(PublicColor.onAirPhosphor)
+            .padding(.top, 12)
+            .padding(.horizontal, 14)
+            .todayStage(on, away: TodayDeckCues.crtTextAway, enter: TodayDeckCues.crtTextIn, exit: TodayDeckCues.crtTextOut)
+
+            Spacer(minLength: 0)
+
+            HStack(alignment: .bottom, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(channel.kicker.uppercased())
+                        .publicText(PublicTextStyle(11, .bold, tracking: 0.14, color: PublicColor.white.opacity(0.8),
+                                                    maxScale: 1.2))
+                        .publicGlow(PublicColor.black.opacity(0.8), radius: 2, y: 1)
+                        .todayStage(on, away: TodayDeckCues.crtTextAway, enter: TodayDeckCues.crtTextIn,
+                                    exit: TodayDeckCues.crtTextOut)
+                    StationDisplayHeading(channel.title, size: 27, lineLimit: 3)
+                        .lineSpacing(-2)
+                        .todayHeadingSink(on, enter: TodayDeckCues.headingIn, exit: TodayDeckCues.crtTextOut)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                deadlineClock(ends: channel.ends)
+                    .todayStage(on, away: TodayDeckCues.crtTextAway, enter: TodayDeckCues.crtTextIn,
+                                exit: TodayDeckCues.crtTextOut)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 14)
+        }
     }
 
     private func artwork(for channel: TodayBroadcastChannel) -> some View {
@@ -476,64 +555,70 @@ struct TodayBroadcastDeck: View {
         .background(PublicColor.black.opacity(channel.artwork.count > 1 ? 0.7 : 0))
     }
 
-    private func countdown(ends: Date) -> some View {
+    /// The event's deadline as the game's clock mark, in the heading's shading: yellow once only a few days are left.
+    /// The days themselves are on the event's rail tile.
+    private func deadlineClock(ends: Date) -> some View {
         TimelineView(.everyMinute) { _ in
-            let left = TodayFormat.closesIn(ends.timeIntervalSince(station.now()))
-            let unit = countdownUnit(value: left.value, rawUnit: left.unit)
-            VStack(alignment: .trailing, spacing: 1) {
-                Text(left.value)
-                    .publicText(PublicTextStyle(30, .semibold, expanded: true, tracking: -0.02, tabular: true,
-                                                color: PublicColor.white, maxScale: 1.15))
-                    .publicGlow(PublicColor.black.opacity(0.8), radius: 3, y: 1)
-                Text(unit)
-                    .publicText(PublicTextStyle(12, .semibold, color: PublicColor.white.opacity(0.7), maxScale: 1.15))
-                    .publicGlow(PublicColor.black.opacity(0.8), radius: 2, y: 1)
+            let urgent = TodayDeckLayout.isClosing(ends.timeIntervalSince(station.now()))
+            TodayDeadlineGlyph()
+                .fill(urgent ? LinearGradient.stationDisplayUrgent : LinearGradient.stationDisplay)
+                .frame(width: 15, height: 15)
+                .publicCastShadow(PublicColor.black.opacity(0.8), radius: 2, y: 1, shape: .capsule)
+        }
+    }
+
+    /// The game's event-list pill on a rail tile: the clock and the time left, as 35d, 5h or 40m.
+    private func deadlinePill(ends: Date) -> some View {
+        TimelineView(.everyMinute) { _ in
+            let interval = ends.timeIntervalSince(station.now())
+            let left = TodayFormat.closesIn(interval)
+            let ink = TodayDeckLayout.isClosing(interval) ? PublicColor.passYellow : PublicColor.white
+            HStack(spacing: 3) {
+                TodayDeadlineGlyph()
+                    .fill(ink)
+                    .frame(width: 10, height: 10)
+                Text(left.value + left.unit.trimmingCharacters(in: .whitespaces))
+                    .publicText(PublicTextStyle(10, .heavy, expanded: true, tabular: true, color: ink, maxScale: 1.1))
             }
+            .padding(.leading, 4)
+            .padding(.trailing, 6)
+            .padding(.vertical, 2.5)
+            .background(PublicColor.black.opacity(0.85), in: .capsule)
         }
-        .fixedSize(horizontal: true, vertical: false)
+        .padding(5)
+        .accessibilityHidden(true)
     }
 
-    private func countdownUnit(value: String, rawUnit: String) -> String {
-        switch rawUnit.trimmingCharacters(in: .whitespaces) {
-        case "d": value == "1" ? "day left" : "days left"
-        case "h": value == "1" ? "hour left" : "hours left"
-        default: "min left"
-        }
-    }
-
-    /// crtPowerOn: the art's brightness flickers 0, .55, .12, .85, .45, 1 over 120 ms when the screen comes on and on
-    /// each channel change. A black veil carries it, so the art itself is never re-rendered.
-    @ViewBuilder private var crtPowerOn: some View {
+    /// The art's brightness flickers 0, .55, .12, .85, .45, 1 over 120 ms on each channel change. A black veil carries
+    /// it, so the art itself is never re-rendered.
+    @ViewBuilder private var channelFlicker: some View {
         if !reduceMotion {
             PublicColor.black
                 .allowsHitTesting(false)
-                .keyframeAnimator(initialValue: 0.0, trigger: crtPower) { veil, darkness in
+                .keyframeAnimator(initialValue: 0.0, trigger: channelFlips) { veil, darkness in
                     veil.opacity(darkness)
                 } keyframes: { _ in
                     LinearKeyframe(1.0, duration: 0)
-                    LinearKeyframe(1 - PublicMotion.crtPowerOn[1], duration: PublicMotion.crtPowerOnStep)
-                    LinearKeyframe(1 - PublicMotion.crtPowerOn[2], duration: PublicMotion.crtPowerOnStep)
-                    LinearKeyframe(1 - PublicMotion.crtPowerOn[3], duration: PublicMotion.crtPowerOnStep)
-                    LinearKeyframe(1 - PublicMotion.crtPowerOn[4], duration: PublicMotion.crtPowerOnStep)
-                    LinearKeyframe(1 - PublicMotion.crtPowerOn[5], duration: PublicMotion.crtPowerOnStep)
+                    LinearKeyframe(1 - PublicMotion.crtFlicker[1], duration: PublicMotion.crtFlickerStep)
+                    LinearKeyframe(1 - PublicMotion.crtFlicker[2], duration: PublicMotion.crtFlickerStep)
+                    LinearKeyframe(1 - PublicMotion.crtFlicker[3], duration: PublicMotion.crtFlickerStep)
+                    LinearKeyframe(1 - PublicMotion.crtFlicker[4], duration: PublicMotion.crtFlickerStep)
+                    LinearKeyframe(1 - PublicMotion.crtFlicker[5], duration: PublicMotion.crtFlickerStep)
                 }
-                .onAppear { crtPower += 1 }
-                .onChange(of: selected) { crtPower += 1 }
+                .onChange(of: selected) { channelFlips += 1 }
         }
     }
 
-    /// railRise: each tile rises 8 pt into place, 40 ms apart, when the rail appears. Offset and opacity only.
+    /// Each tile sinks out under the rising card as the pass opens, and rises 8 pt back into place, 40 ms apart, as the
+    /// CRT comes back on.
     private func rail(selected channel: TodayBroadcastChannel) -> some View {
         HStack(spacing: 8) {
             ForEach(Array(channels.enumerated()), id: \.element.id) { index, item in
                 tile(item, isSelected: item.id == channel.id)
-                    .offset(y: railRisen || reduceMotion ? 0 : 8)
-                    .opacity(railRisen || reduceMotion ? 1 : 0)
-                    .animation(PublicMotion.railRise.delay(Double(index) * PublicMotion.railStagger), value: railRisen)
+                    .todayStage(showing(.battery), away: TodayDeckCues.tileAway, enter: TodayDeckCues.tileIn(index),
+                                exit: TodayDeckCues.tileOut(index))
             }
         }
-        .onAppear { railRisen = true }
-        .onDisappear { still { railRisen = false } }
     }
 
     private func tile(_ channel: TodayBroadcastChannel, isSelected: Bool) -> some View {
@@ -542,36 +627,35 @@ struct TodayBroadcastDeck: View {
                 selected = channel.id
             }
         } label: {
-            VStack(spacing: 7) {
-                PublicColor.artGround
-                    .overlay { artwork(for: channel) }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .clipShape(.rect(cornerRadius: 10))
-                    .crtGlass(radius: 10, depth: .strip)
-                    .publicSurface(isSelected ? Self.selectedChannelFrame : Self.channelFrame)
-                    .opacity(isSelected ? 1 : 0.62)
-
-                Text(channel.label)
-                    .publicText(PublicTextStyle(12, isSelected ? .semibold : .medium,
-                                                color: isSelected ? PublicColor.text : PublicColor.muted, maxScale: 1.2))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .frame(maxWidth: .infinity)
-            }
-            .contentShape(Rectangle())
+            // Art and the deadline pill, no caption: the tile takes the rail's whole height to show more of the event.
+            // The selected tile's lift is its own layer that fades, so the frame's shadow never changes size mid-switch.
+            PublicColor.artGround
+                .overlay { artwork(for: channel) }
+                .overlay(alignment: .bottomTrailing) { deadlinePill(ends: channel.ends) }
+                .frame(maxWidth: .infinity)
+                .frame(height: TodayDeckLayout.railHeight)
+                .clipShape(.rect(cornerRadius: 10))
+                .crtGlass(radius: 10, depth: .strip)
+                .publicSurface(Self.channelFrame)
+                .background {
+                    Color.clear
+                        .publicSurface(Self.selectedChannelLift)
+                        .opacity(isSelected ? 1 : 0)
+                }
+                .opacity(isSelected ? 1 : 0.62)
+                .contentShape(.rect(cornerRadius: 10))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(channel.id.rawValue), \(channel.label)")
+        .accessibilityValue("\(TodayFormat.span(channel.ends.timeIntervalSince(station.inputs.now))) left")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private static let channelFrame = PublicSurface(shape: .rounded(10), paints: [],
                                                     shadows: [.outer(0, 0, 0, 1, 0x000000FF)])
-    private static let selectedChannelFrame = PublicSurface(
+    private static let selectedChannelLift = PublicSurface(
         shape: .rounded(10), paints: [],
-        shadows: [.outer(0, 0, 0, 1, 0x000000FF), .outer(0, 6, 12, -4, 0x000000E6),
-                  .outer(0, 0, 14, 0, 0xFFFFFF1F)]
+        shadows: [.outer(0, 6, 12, -4, 0x000000E6), .outer(0, 0, 14, 0, 0xFFFFFF1F)]
     )
     static let tvBezel = PublicSurface(
         shape: .rounded(16),
@@ -587,6 +671,20 @@ struct TodayBroadcastDeck: View {
         paints: [.solid(PublicColor.lcdGlass)],
         shadows: [.inset(0, 2, 3, 0, 0x000000E6), .inset(0, 0, 0, 1, 0xFFFFFF0D), .outer(0, 1, 0, 0, 0xFFFFFF12)]
     )
+}
+
+/// Writes one deck part's global frame into the claim stage.
+private struct TodayClaimFrame: ViewModifier {
+    let claim: TodayClaimStage?
+    let part: WritableKeyPath<TodayClaimStage.Frames, CGRect>
+
+    func body(content: Content) -> some View {
+        if let claim {
+            content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { claim.frames[keyPath: part] = $0 }
+        } else {
+            content
+        }
+    }
 }
 
 /// The ticket's window while it moves: the screen, 80 pt taller above and 20 pt wider each side, ending at the screen's
@@ -627,8 +725,20 @@ nonisolated enum TodayDeckLayout {
         var slab: CGFloat { 2 * TodayDeckLayout.gap + (screen > 0 ? screen + 12 : 0) + slot + lower }
     }
 
+    /// The spec draws the deck 370 wide, on a 402 pt phone. Its parts are sized for that width, so the deck is laid out
+    /// at 370 and scaled as one piece to the width it gets: a Pro Max shows the same deck larger, not a wider slab
+    /// around parts that stayed put.
+    static let width: CGFloat = 370
+
+    static func fit(_ available: CGFloat) -> CGFloat {
+        available > 0 ? available / width : 1
+    }
+
     static let gap: CGFloat = 12
     static let railHeight: CGFloat = 69
+
+    /// An event closing within three days wears its clock in yellow.
+    static func isClosing(_ interval: TimeInterval) -> Bool { interval <= 3 * 86_400 }
     static let bayHeight = CGFloat(TodayPassTug.spec.lowerBoxBatteryHeight)
     static let wellHeight = CGFloat(TodayPassTug.spec.lowerBoxPassHeight)
     /// The incoming tab waits for the boxes before it latches.
@@ -642,6 +752,36 @@ nonisolated enum TodayDeckLayout {
     static func batteryTabOffset(at mode: Mode) -> CGFloat { mode == .pass ? 0 : -TodayDeckTab.band }
     /// Parked below the screen in battery mode, home in pass mode.
     static func ticketY(at mode: Mode) -> CGFloat { mode == .pass ? 0 : TodayPassTug.ticketRise(fromTug: 0) }
+}
+
+/// Each face's cue in the mode switch, in seconds from the tap.
+///
+/// Toward pass: the CRT powers off into its beam and the rail's tiles sink one after another while the lower card's
+/// edge rises over them, the bay dims out under that edge, and the well fills in behind it (its own cues live in
+/// `TodayPassWell`). Toward battery: the well melts under the falling edge, the ticket drops out, the CRT powers on as
+/// the ticket clears at 170 ms (its small print at 300 ms, its title's lines from 420 ms), the bay lights at 160 ms and
+/// fills its chambers, and the rail rises back last.
+nonisolated enum TodayDeckCues {
+    static let passScreenIn = TodayCue.at(0, PublicMotion.todayScreenIn)
+    static let passScreenOut = TodayCue.at(0.16, PublicMotion.todayScreenOut)
+
+    static let crtDown = TodayCue.at(0, PublicMotion.crtOff)
+    static let crtOn = TodayCue.at(0.17, PublicMotion.crtOn)
+    static let crtTextAway = TodayAway(y: 6, blur: 3)
+    static let crtTextOut = TodayCue.at(0, PublicMotion.crtTextOut)
+    static let crtTextIn = TodayCue.at(0.30, PublicMotion.railRise)
+    /// The title waits a beat after the small print, then its lines sink in one by one.
+    static let headingIn = TodayCue.at(0.42, PublicMotion.crtHeadingSink)
+
+    static let tileAway = TodayAway(y: 8, scale: 0.94, blur: 4, anchor: .bottom)
+    static func tileOut(_ index: Int) -> TodayCue { .at(Double(index) * 0.025, PublicMotion.todayPartOut) }
+    static func tileIn(_ index: Int) -> TodayCue { .at(0.26 + Double(index) * PublicMotion.railStagger, PublicMotion.railRise) }
+
+    static let bayAway = TodayAway(scale: 0.97, blur: 6, anchor: .bottom)
+    static let bayOut = TodayCue.at(0, PublicMotion.todayPartOut)
+    static let bayIn = TodayCue.at(0.16, PublicMotion.bayIgnite)
+    /// The bay's chambers fill left to right once it has lit.
+    static func chamberFill(_ index: Int) -> TodayCue { .at(0.26 + Double(index) * 0.05, PublicMotion.chamberFill) }
 }
 
 /// Where the deck's boxes, tabs and ticket stand, stepped by the deck one animation at a time. Animation completions can
@@ -668,7 +808,7 @@ nonisolated struct TodayDeckSwitch {
 
     /// Longer than any switch's springs take to settle (about 0.65 s). A flight older than this lost its completion:
     /// SwiftUI drops `withAnimation` completions when the view leaves the hierarchy mid-switch.
-    static let maxFlight: TimeInterval = 1.0
+    static let maxFlight: TimeInterval = TodayMotion.wait(1.0)
 
     var switching: Bool { flight != nil }
 
@@ -732,10 +872,10 @@ nonisolated struct TodayDeckSwitch {
         stubOffset = tug - TodayPassTug.ticketRise(fromTug: tug)
     }
 
-    /// passSnap: the boxes morph.
+    /// deckMorph: the boxes morph.
     mutating func morphBoxes(to mode: Mode) { boxes = mode }
 
-    /// headFade: the faces cross-fade.
+    /// The faces trade places, each on its own cue.
     mutating func fadeContent(to mode: Mode) { content = mode }
 
     /// Before the exit, the ticket is clipped to the screen it falls out of.

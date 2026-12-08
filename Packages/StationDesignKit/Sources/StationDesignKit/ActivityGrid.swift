@@ -105,6 +105,12 @@ nonisolated struct ActivityGridGeometry: Equatable {
                       y: row.y + Self.header + Self.headerGap + CGFloat(weekday) * pitch, width: cell, height: cell)
     }
 
+    /// A weekday's cell centre down the seven-row matrix: 0 at the matrix top, 1 at its foot.
+    func depth(weekday: Int) -> Double {
+        let pitch = cell + Self.gap
+        return Double((CGFloat(weekday) * pitch + cell / 2) / (7 * pitch - Self.gap))
+    }
+
     func weekdayMidY(row: Row, weekday: Int) -> CGFloat {
         row.y + Self.header + Self.headerGap + CGFloat(weekday) * (cell + Self.gap) + cell / 2
     }
@@ -205,14 +211,27 @@ private struct ActivityGridCanvas: View {
     let selection: String?
     @Environment(\.stationTypography) private var typography
 
-    private static let full = PublicPaint.vertical([(0x4BEA6CFF, 0), (0x1FDC4AFF, 0.35), (0x18B93DFF, 1)])
-    private static let partial = PublicPaint.vertical([(0x22B847FF, 0), (0x12A338FF, 0.35), (0x0E8A2FFF, 1)])
+    private static let full: [(UInt32, Double)] = [(0x4BEA6CFF, 0), (0x1FDC4AFF, 0.35), (0x18B93DFF, 1)]
+    private static let partial: [(UInt32, Double)] = [(0x22B847FF, 0), (0x12A338FF, 0.35), (0x0E8A2FFF, 1)]
+
+    /// The spec runs each level's gradient once down the whole matrix, not inside each cell: a cell is one flat green,
+    /// lightest on Monday and deepening toward Sunday. `depth` is the cell's centre, 0 at the matrix top, 1 at its foot.
+    private static func flat(_ stops: [(UInt32, Double)], at depth: Double) -> PublicPaint {
+        guard let upper = stops.firstIndex(where: { $0.1 >= depth }), upper > 0 else {
+            return .solid(Color(rgba: depth <= 0 ? stops[0].0 : stops[stops.count - 1].0))
+        }
+        let low = stops[upper - 1], high = stops[upper]
+        return .solid(Color(rgba: low.0).mix(with: Color(rgba: high.0), by: (depth - low.1) / (high.1 - low.1),
+                                              in: .device))
+    }
 
     var body: some View {
         let months = months, style = style, selection = selection, typography = typography
         Canvas { context, size in
             let geometry = ActivityGridGeometry(months: months, style: style, width: size.width)
             let shape = PublicShape.rounded(style.radius)
+            let fullShades = (0..<7).map { Self.flat(Self.full, at: geometry.depth(weekday: $0)) }
+            let partialShades = (0..<7).map { Self.flat(Self.partial, at: geometry.depth(weekday: $0)) }
             for row in geometry.rows {
                 for (weekday, letter) in [(0, "M"), (2, "W"), (4, "F")] {
                     context.draw(Text(letter).font(typography.font(PublicType.weekday)).foregroundStyle(PublicType.weekday.color),
@@ -233,8 +252,8 @@ private struct ActivityGridCanvas: View {
                             let paint: PublicPaint = switch day.level {
                             case .unobserved: .solid(PublicColor.lampOff)
                             case _ where day.isToday: .solid(PublicColor.liveGreen)
-                            case .full: Self.full
-                            case .partial: Self.partial
+                            case .full: fullShades[weekday]
+                            case .partial: partialShades[weekday]
                             }
                             PublicDraw.surface(&context, in: rect, shape: shape, paints: [paint],
                                                shadows: picked ? [.outer(0, 2, 6, 0, 0x000000B3), .outer(0, 0, 8, 0, 0xFFFFFF4D)] : [])

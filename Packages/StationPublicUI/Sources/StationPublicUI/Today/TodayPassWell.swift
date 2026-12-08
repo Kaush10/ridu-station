@@ -3,44 +3,111 @@ import StationDesignKit
 import SwiftUI
 
 /// The pass-mode well: Stats or Calendar under one toggle. It always opens on Stats with TOTAL COLLECTED, and both
-/// reset when the deck leaves pass mode because the well leaves with it.
+/// reset once the deck has left pass mode.
+///
+/// The well stays mounted under the deck's lower card and plays its own entrances. As the deck opens, its parts arrive
+/// from the floor up behind the card's rising edge: toggle, footer, the bar strip's wave, the block label, then the
+/// header, whose chrome figure lands flat on its wall and springs up. A page switch runs the same order from the
+/// toggle, and the Calendar inks its numerals grey before its tiles rise under them. On the way out every part melts
+/// down under the card's falling edge, top first.
 struct TodayPassWell: View {
     enum Page: Hashable { case stats, calendar }
 
-    let pass: TodayPass
+    private let figures: TodayPass
+    let shown: Bool
+    private let opening: Page
     @State private var page: Page
     @State private var showsSince = false
     @State private var sinceTaps = 0
-    /// wellWave: false while the page's tiles and bars wait pressed into the floor; true once they rise.
+    /// wellWave: false while the page's parts wait pressed into the floor; true once they rise.
     @State private var risen = false
+    /// When the page's first part arrives after `risen` turns true: later while the deck's card is still rising.
+    @State private var base = TodayWellCues.deckBase
+    /// The hero waits flat on its wall until its header has arrived.
+    @State private var heroUp = false
+    /// The segment under a finger, and the chip's slide to a new page.
+    @State private var held: Page?
+    @State private var sliding = false
+    @State private var landings = 0
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if DEBUG
+    @AppStorage(TodayPass.showcaseKey) private var showcaseExtra = 0
+    #endif
 
-    init(pass: TodayPass, page: Page = .stats) {
-        self.pass = pass
+    /// The pass as drawn: with Ceremony Lab's showcase Polychromes added in debug builds.
+    private var pass: TodayPass {
+        var pass = figures
+        #if DEBUG
+        pass.showcaseExtra = showcaseExtra
+        #endif
+        return pass
+    }
+
+    init(pass: TodayPass, page: Page = .stats, shown: Bool = true) {
+        figures = pass
+        self.shown = shown
+        opening = page
         _page = State(initialValue: page)
     }
 
     var body: some View {
-        Group {
+        ZStack(alignment: .top) {
             switch page {
-            case .stats: stats
-            case .calendar: calendar
+            case .stats: stats.transition(TodayWellCues.pageLeave)
+            case .calendar: calendar.transition(TodayWellCues.pageLeave)
             }
         }
-        .padding(EdgeInsets(top: 16, leading: 14, bottom: 15, trailing: 14))
+        .padding(Self.inset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .overlay(alignment: .bottomTrailing) {
+            toggle
+                .padding(Self.inset)
+                .todayStage(shown, away: TodayWellCues.away, enter: TodayWellCues.toggleIn, exit: TodayWellCues.out(4))
+        }
         .sensoryFeedback(PublicHaptics.selection, trigger: sinceTaps)
-        .environment(\.todayWellWave, TodayWellWave.Phase(risen: risen, reduced: reduceMotion))
-        // Once each time the well appears or its page changes; never on scroll or a data refresh.
-        .task(id: page) { rise() }
+        .sensoryFeedback(PublicHaptics.segment, trigger: landings)
+        .environment(\.todayWellWave, TodayWellWave.Phase(risen: risen, reduced: reduceMotion, base: base))
+        .task(id: Visit(shown: shown, page: page)) { await visit() }
     }
 
-    private func rise() {
-        var flat = Transaction()
-        flat.disablesAnimations = true
-        withTransaction(flat) { risen = false }
-        Task { @MainActor in risen = true }
+    private static let inset = EdgeInsets(top: 16, leading: 14, bottom: 15, trailing: 14)
+
+    private struct Visit: Hashable {
+        let shown: Bool
+        let page: Page
+    }
+
+    /// Arriving, the page rises and its hero springs up after its header. Leaving, everything melts out; once the card
+    /// has covered the well it resets to its opening page, unflipped.
+    private func visit() async {
+        if shown {
+            still { heroUp = false }
+            risen = true
+            guard page == .stats, (try? await TodayMotion.sleep(base + TodayWellCues.heroRise)) != nil else { return }
+            heroUp = true
+        } else {
+            risen = false
+            guard (try? await TodayMotion.sleep(TodayWellCues.settle)) != nil else { return }
+            still {
+                page = opening
+                showsSince = false
+                heroUp = false
+                base = TodayWellCues.deckBase
+            }
+        }
+    }
+
+    private func still(_ change: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, change)
+    }
+
+    /// One part of the page, arriving `after` its base and leaving `order` steps after the top.
+    private func part(_ order: Int, after offset: Double) -> TodayStage {
+        TodayStage(shown: risen, away: TodayWellCues.away, enter: .at(base + offset, PublicMotion.wellRise),
+                   exit: TodayWellCues.out(order))
     }
 
     // MARK: Stats
@@ -70,8 +137,9 @@ struct TodayPassWell: View {
                 }
                 .frame(height: 12)
 
-                HStack(alignment: .bottom, spacing: 8) {
-                    Button(action: toggleSince) {
+                // The whole figure row is the hero's button, so a thumb anywhere along it lands the press.
+                Button(action: toggleSince) {
+                    HStack(alignment: .bottom, spacing: 8) {
                         Text(pass.hero)
                             .publicChromeText(.polished, font: .text(44, .black, expanded: true, tabular: true),
                                               figure: pass.hero, keyline: 0, lift: 2)
@@ -79,29 +147,34 @@ struct TodayPassWell: View {
                             .lineLimit(1)
                             .fixedSize()
                             .frame(height: 48)
+                            .environment(\.publicChromeSunk, !heroUp && !reduceMotion)
+                        Spacer(minLength: 0)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("Worth")
+                                .publicText(PublicTextStyle(12, color: PublicColor.muted, maxScale: 1))
+                                .frame(height: 14)
+                            Text(pass.worth)
+                                .publicText(PublicTextStyle(15, .semibold, tabular: true, maxScale: 1))
+                                .frame(height: 18)
+                        }
+                        .padding(.bottom, 5)
                     }
-                    .buttonStyle(PublicChromePressStyle())
-                    .accessibilityLabel(pass.heroLabel(showsSince: showsSince).capitalized)
-                    .accessibilityValue(heroValue)
-                    .accessibilityHint("Shows since when")
-                    Spacer(minLength: 0)
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text("Worth")
-                            .publicText(PublicTextStyle(12, color: PublicColor.muted, maxScale: 1))
-                            .frame(height: 14)
-                        Text(pass.worth)
-                            .publicText(PublicTextStyle(15, .semibold, tabular: true, maxScale: 1))
-                            .frame(height: 18)
-                    }
-                    .padding(.bottom, 5)
-                    .accessibilityElement(children: .combine)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(PublicChromePressStyle())
+                .accessibilityLabel(pass.heroLabel(showsSince: showsSince).capitalized)
+                .accessibilityValue("\(heroValue). Worth \(pass.worth)")
+                .accessibilityHint("Shows since when")
             }
+            .modifier(part(0, after: TodayWellCues.header))
 
             VStack(spacing: 0) {
                 blockLabel
+                    .modifier(part(1, after: TodayWellCues.blockLabel))
                 Spacer(minLength: 0)
+                // The bars rise on their own wave; the group only carries them out.
                 strip
+                    .todayStage(risen, away: TodayAway(), enter: .at(0, .linear(duration: 0)), exit: TodayWellCues.out(2))
                 Spacer(minLength: 0)
             }
             .padding(.top, 16)
@@ -122,9 +195,9 @@ struct TodayPassWell: View {
                     }
                     .accessibilityElement(children: .combine)
                     Spacer(minLength: 0)
-                    toggle
                 }
             }
+            .modifier(part(3, after: TodayWellCues.footer))
         }
     }
 
@@ -174,7 +247,8 @@ struct TodayPassWell: View {
                 TodayPassBar(look: pass.look(day),
                              labelEdge: index < 3 ? .leading : index >= strip.count - 3 ? .trailing : .center)
                     .frame(width: width)
-                    .todayWellRise(after: TodayWellWave.barDelay(index: index, of: strip.count), lift: 2)
+                    .todayWellRise(after: TodayWellCues.strip + TodayWellWave.barDelay(index: index, of: strip.count),
+                                   lift: 2)
             }
         }
         .frame(height: 26, alignment: .bottom)
@@ -192,6 +266,7 @@ struct TodayPassWell: View {
         return VStack(spacing: 0) {
             VStack(spacing: 10) {
                 blockLabel
+                    .modifier(part(0, after: TodayWellCues.blockLabel))
                 VStack(spacing: 5) {
                     HStack(spacing: 3) {
                         ForEach(Array(Self.weekdays.enumerated()), id: \.offset) { index, name in
@@ -205,15 +280,15 @@ struct TodayPassWell: View {
                     }
                     .frame(height: 11)
                     .accessibilityHidden(true)
+                    .modifier(part(1, after: TodayWellCues.weekdays))
                     VStack(spacing: sixWeeks ? 3 : 4) {
                         ForEach(Array(weeks.enumerated()), id: \.element.first?.day) { rowIndex, week in
                             HStack(spacing: 3) {
                                 ForEach(Array(week.enumerated()), id: \.element.day) { column, day in
                                     let look = pass.look(day)
-                                    TodayPassTile(day: day, look: look, height: row - 2)
-                                        .todayWellRise(after: TodayWellWave.tileDelay(row: rowIndex, column: column,
-                                                                                    rows: weeks.count),
-                                                       lift: look == .todayWaiting ? 2 : 1)
+                                    TodayPassTile(day: day, look: look, height: row - 2,
+                                                  delay: TodayWellWave.tileDelay(row: rowIndex, column: column,
+                                                                                 rows: weeks.count))
                                 }
                             }
                             .padding(.top, 1)
@@ -221,6 +296,7 @@ struct TodayPassWell: View {
                         }
                     }
                     .frame(height: 141, alignment: .top)
+                    .todayStage(risen, away: TodayAway(), enter: .at(0, .linear(duration: 0)), exit: TodayWellCues.out(2))
                 }
             }
             Spacer(minLength: 0)
@@ -235,9 +311,9 @@ struct TodayPassWell: View {
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
-                toggle
             }
             .frame(height: 26)
+            .modifier(part(3, after: TodayWellCues.footer))
         }
     }
 
@@ -263,38 +339,105 @@ struct TodayPassWell: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Stats and Calendar share one chip. A held segment dims its icon; the chosen one presses its chip flat. On release
+    /// the chip slides over flat, pops back up as it lands, and the segment haptic lands with it.
     private var toggle: some View {
-        HStack(spacing: 2) {
+        let lifted = held != page && !sliding
+        return HStack(spacing: 2) {
             segment(.stats, label: "Stats")
             segment(.calendar, label: "Calendar")
         }
         .padding(3)
+        .background(alignment: .topLeading) {
+            ZStack {
+                Color.clear.publicSurface(Self.flatChip)
+                Color.clear.publicSurface(Self.chip)
+                    .opacity(lifted || reduceMotion ? 1 : 0)
+                    .animation(lifted ? PublicMotion.chromeRelease : PublicMotion.chromePress, value: lifted)
+            }
+            .frame(width: 28, height: 20)
+            .offset(x: page == .stats ? 3 : 33, y: 3)
+            .animation(TodayMotion.pace(PublicMotion.unlessReduced(PublicMotion.channelSwitch, reduceMotion) ?? .default),
+                       value: page)
+        }
         .publicSurface(.toggleTrack)
     }
 
     private func segment(_ target: Page, label: String) -> some View {
         let chosen = page == target
         return Button {
-            page = target
+            choose(target)
         } label: {
             TodayPassToggleIcon(page: target, ink: chosen ? PublicColor.chromePolishedInk : PublicColor.chromeGraphiteInk)
                 .frame(width: 12, height: 10)
                 .frame(width: 28, height: 20)
-                .background {
-                    if chosen {
-                        Color.clear.publicSurface(Self.chip)
-                    }
-                }
                 .padding(.vertical, 12)
                 .contentShape(Rectangle())
                 .padding(.vertical, -12)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TodaySegmentStyle(dims: !chosen) { pressed in
+            if pressed { held = target } else if held == target { held = nil }
+        })
         .accessibilityLabel(label)
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
+    /// The outgoing page blinks out while the chip starts across; the incoming one arrives from the toggle up.
+    private func choose(_ target: Page) {
+        guard target != page else { return }
+        still { base = TodayWellCues.switchBase }
+        sliding = true
+        withAnimation(TodayMotion.pace(TodayWellCues.pageOut)) {
+            page = target
+            risen = false
+        }
+        Task { @MainActor in
+            try? await TodayMotion.sleep(TodayWellCues.chipLands)
+            sliding = false
+            landings += 1
+        }
+    }
+
     private static let chip = PublicSurface.chrome(.satin, shape: .rounded(7), keyline: false, glint: false)
+    private static let flatChip = PublicSurface.chrome(.satin, shape: .rounded(7), lift: 0, keyline: false, glint: false)
+}
+
+/// A toggle segment: held, the one not chosen dims its icon to 50%.
+private struct TodaySegmentStyle: ButtonStyle {
+    let dims: Bool
+    let onPress: (Bool) -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(dims && configuration.isPressed ? 0.5 : 1)
+            .onChange(of: configuration.isPressed) { _, pressed in onPress(pressed) }
+    }
+}
+
+/// The well's cues, in seconds after a page starts to arrive (plus `deckBase` while the deck is opening).
+nonisolated enum TodayWellCues {
+    /// The deck's card starts rising at 60 ms; the well's first part follows it in at 120 ms.
+    static let deckBase = 0.12
+    /// A page switch lets the outgoing page blink out before the incoming one inks in.
+    static let switchBase = 0.06
+    static let footer = 0.0
+    static let strip = 0.04
+    static let blockLabel = 0.08
+    static let weekdays = 0.10
+    static let header = 0.12
+    /// The hero lands flat with its header and springs up off its wall once the header has nearly settled.
+    static let heroRise = 0.26
+    /// The toggle leads the deck entrance from the floor.
+    static let toggleIn = TodayCue.at(deckBase - 0.02, PublicMotion.wellRise)
+    /// How far below its place a part waits, and how soft it is there.
+    static let away = TodayAway(y: 8, scale: 0.98, blur: 5, anchor: .bottom)
+    /// Leaving, top to bottom 15 ms apart, each gone in 140 ms, before the card's edge reaches it.
+    static func out(_ order: Int) -> TodayCue { .at(Double(order) * 0.015, PublicMotion.todayPartOut) }
+    static let pageOut = PublicMotion.wellPageOut
+    static var pageLeave: AnyTransition { .asymmetric(insertion: .identity, removal: .opacity) }
+    static let chipLands = 0.2
+    /// After this the card has covered the well and it can reset unseen.
+    static let settle = 0.5
 }
 
 /// Held, the Store link dims to 45%.
@@ -344,25 +487,36 @@ private struct TodayPassBar: View {
     private static let slot = PublicSurface.chromeSlotBar()
 }
 
-/// One calendar tile in the same key. Today claimed is the view's one shine; today waiting carries an amber dot.
+/// One calendar tile in the same key. Today claimed is the view's one shine; today waiting carries an amber dot. As
+/// the Calendar arrives its numeral inks in grey first, then takes its own colour as its tile rises under it.
 private struct TodayPassTile: View {
     let day: InterKnotPassProjection.Day
     let look: TodayPass.Look
     let height: CGFloat
+    let delay: Double
+    @Environment(\.todayWellWave) private var wave
 
     var body: some View {
+        let inked = wave.risen || wave.reduced
         Text("\(day.day.day)")
             .fixedPublicFont(.text(11, weight, tabular: true))
-            .foregroundStyle(ink)
+            .foregroundStyle(inked ? ink : PublicColor.muted)
+            .animation(TodayMotion.pace(PublicMotion.wellInk.delay(wave.base + delay)), value: wave)
+            .opacity(wave.risen ? 1 : 0)
+            .animation(TodayMotion.pace(wave.reduced ? PublicMotion.wellReduced : PublicMotion.wellInkBeat.delay(wave.base)),
+                       value: wave)
             .frame(maxWidth: .infinity)
             .frame(height: height)
-            .background { ground }
+            .background {
+                ground.todayWellRise(after: delay, lift: look == .todayWaiting ? 2 : 1)
+            }
             .overlay(alignment: .topTrailing) {
                 if look == .todayWaiting {
                     Circle()
                         .fill(PublicColor.waitingAmber)
                         .frame(width: 4, height: 4)
                         .padding(3)
+                        .todayWellRise(after: delay, lift: 2)
                 }
             }
             .accessibilityElement(children: .ignore)
@@ -447,6 +601,8 @@ nonisolated enum TodayWellWave {
     struct Phase: Equatable {
         var risen = true
         var reduced = false
+        /// Added to every part's own delay: the page's arrival time.
+        var base = 0.0
     }
 
     static let riseAt = 0.08
@@ -487,7 +643,8 @@ private struct TodayWellRise: ViewModifier {
         content
             .offset(y: wave.risen || wave.reduced ? 0 : lift)
             .opacity(wave.risen ? 1 : 0)
-            .animation(wave.reduced ? PublicMotion.wellReduced : PublicMotion.wellRise.delay(delay), value: wave)
+            .animation(TodayMotion.pace(wave.reduced ? PublicMotion.wellReduced : PublicMotion.wellRise.delay(wave.base + delay)),
+                       value: wave)
     }
 }
 

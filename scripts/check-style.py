@@ -95,6 +95,10 @@ promotion_ceilings = {
         public_ui + "Endgame/EndgameParts.swift": 2,
         public_ui + "Events/EventsCodes.swift": 1,
         public_ui + "Events/EventsStyle.swift": 1,
+        # Today deck parts soften only while hidden or leaving; at rest the radius is 0 and nothing is blurred.
+        public_ui + "Today/TodayMotion.swift": 1,
+        # The claimed ticket's zoom from nowhere carries motion blur for its first 200 ms, once a day.
+        public_ui + "Today/TodayClaimCeremony.swift": 1,
     },
     "no-view-layer-shadow": {
         # These shadows follow the transparent artwork's silhouette.

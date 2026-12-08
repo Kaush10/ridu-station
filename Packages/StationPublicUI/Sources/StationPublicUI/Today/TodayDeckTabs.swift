@@ -49,6 +49,9 @@ struct TodayPassStubPrint: View {
 struct TodayPassTicket: View {
     let pass: TodayPass
     let art: CGImage?
+    /// Where the stub print sits. The tab under the deck prints it lower on its strip, so a ticket drawn out of the tab
+    /// starts its print there and slides it home.
+    var printY: CGFloat = Self.printY
     @Environment(\.stationTypography) private var typography
 
     var body: some View {
@@ -63,7 +66,7 @@ struct TodayPassTicket: View {
                 .frame(height: 23)
                 .offset(x: 37, y: 13)
             TodayPassStubPrint(endsStamp: pass.endsStamp, onPaper: art != nil)
-                .offset(x: 19, y: 137)
+                .offset(x: 19, y: printY)
         }
         .frame(width: Self.fitWidth, height: CGFloat(TodayPassTug.spec.aperturePassHeight), alignment: .topLeading)
         .accessibilityHidden(true)
@@ -82,6 +85,8 @@ struct TodayPassTicket: View {
     }
 
     static let fitWidth = CGFloat(TodayPassTug.spec.fitWidthPt)
+    static let height = CGFloat(TodayPassTug.spec.aperturePassHeight)
+    static let printY: CGFloat = 137
     static let bodyInset = CGFloat(TodayPassTug.spec.bodyInsetPt)
 }
 
@@ -101,7 +106,7 @@ struct TodayPassStubTab: View {
                     .offset(x: -ticket.bodyRect.minX * scale, y: artY)
             }
             TodayPassStubPrint(endsStamp: pass.endsStamp)
-                .offset(x: 20, y: 25)
+                .offset(x: 20, y: Self.printY)
         }
         .frame(width: TodayDeckTab.width, height: Self.clipHeight, alignment: .topLeading)
         .clipped()
@@ -113,7 +118,8 @@ struct TodayPassStubTab: View {
     }
 
     /// The art stops 6.3 pt above the paper's foot.
-    private static let clipHeight = TodayDeckTab.height - 6.3
+    static let clipHeight = TodayDeckTab.height - 6.3
+    static let printY: CGFloat = 25
     private static let drop = PublicSurface(shape: .corners(0, 0, 16, 16), paints: [],
                                             shadows: [.outer(0, 10, 18, -10, 0x000000B3)])
 }
@@ -227,7 +233,7 @@ nonisolated enum TodayDeckTab {
 }
 
 /// The 32 × 3 grip, 3.5 pt up from a tab's foot.
-private struct TodayTabGrip: View {
+struct TodayTabGrip: View {
     var body: some View {
         Capsule()
             .fill(PublicColor.tabGrip.opacity(0.5))

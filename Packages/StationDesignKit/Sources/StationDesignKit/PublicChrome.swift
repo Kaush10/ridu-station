@@ -149,10 +149,12 @@ private struct PublicChromeText: ViewModifier {
     let lift: CGFloat?
     @Environment(\.stationTypography) private var typography
     @Environment(\.fontResolutionContext) private var fontContext
-    @Environment(\.publicChromePressed) private var pressed
+    @Environment(\.publicChromePressed) private var held
+    @Environment(\.publicChromeSunk) private var sunk
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
+        let pressed = held || sunk
         let font = typography.font(spec)
         content
             .font(font)

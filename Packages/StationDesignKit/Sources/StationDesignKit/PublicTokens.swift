@@ -44,6 +44,8 @@ nonisolated public enum PublicColor {
     public static let onLit = Color(hex: 0x0B0B0B)
     public static let white = Color(hex: 0xFFFFFF)
     static let displaySteel = Color(hex: 0xA9AFBA)
+    /// The display shading's foot in pass yellow, for a deadline that is close.
+    static let displayGold = Color(hex: 0xC2A300)
 
     public static let up = Color(hex: 0x39D353)
     public static let down = Color(hex: 0xFF6B5E)
@@ -189,6 +191,20 @@ nonisolated public enum PublicColor {
     public static let slotFill = Color(hex: 0x0F0F11)
     public static let slotEdge = Color(hex: 0x3A3A3E)
     public static let ticketStubPaper = Color(hex: 0xDBDAD7)
+    /// The daily pass claim: the scrim it dims the app with, the gold flare over the ticket's character, and the
+    /// spectrum streak that crosses its label bar with the glare.
+    public static let claimScrim = Color(hex: 0x030305)
+    public static let claimFlare = Color(hex: 0xFFD36A)
+    /// A CRT's electron beam: the blue-white line a tube draws as it powers on or off.
+    public static let crtBeam = Color(hex: 0xDDEBFF)
+    static let claimSpectrumRose = Color(hex: 0xFF5F7A)
+    static let claimSpectrumGold = Color(hex: 0xFFC94A)
+    static let claimSpectrumMint = Color(hex: 0x7CF29A)
+    static let claimSpectrumSky = Color(hex: 0x52D8FF)
+    static let claimSpectrumIris = Color(hex: 0x8B7BFF)
+    static let claimSpectrumOrchid = Color(hex: 0xFF6FE0)
+    public static let claimSpectrum = [claimSpectrumRose, claimSpectrumGold, claimSpectrumMint, claimSpectrumSky,
+                                       claimSpectrumIris, claimSpectrumOrchid]
 
     // chrome.*: raised chrome, one finish per meaning.
     public static let chromePolishedRim = Color(hex: 0xFFFFFF)
