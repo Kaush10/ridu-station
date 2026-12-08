@@ -151,7 +151,7 @@ nonisolated private struct TodayBeamWindow: Shape {
 private struct TodayBeamLine: View {
     let width: CGFloat
 
-    static let thickness: CGFloat = 2
+    nonisolated static let thickness: CGFloat = 2
 
     var body: some View {
         GeometryReader { box in
