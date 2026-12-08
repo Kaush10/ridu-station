@@ -190,6 +190,21 @@ struct AccountKeyStyle: ButtonStyle {
     }
 }
 
+struct AccountPrivacyNotice: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(SettingsBoard.disclaimer)
+                .publicText(PublicTextStyle(12.5, color: PublicColor.muted))
+                .fixedSize(horizontal: false, vertical: true)
+            Link(destination: SettingsBoard.privacyURL) {
+                Text("Privacy Policy")
+                    .publicText(PublicType.rowTitle)
+                    .frame(minHeight: PublicMetric.tap)
+            }
+        }
+    }
+}
+
 struct AccountKeyLabel: View {
     let title: String
     let symbol: String

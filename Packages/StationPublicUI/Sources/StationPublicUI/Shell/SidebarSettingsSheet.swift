@@ -152,7 +152,9 @@ struct SidebarSettingsSheet: View {
             } else {
                 SettingsValueRow(title: "Last JSON export", value: board.lastBackup, tabular: false)
             }
-            SettingsValueRow(title: "CloudKit sync", value: board.cloudKitStatus, tabular: false)
+            if let status = board.cloudKitStatus {
+                SettingsValueRow(title: "CloudKit sync", value: status, tabular: false)
+            }
             backupCountsRow(board.counts)
             SettingsActionRow(title: "Export JSON backup", symbol: "square.and.arrow.up") { exporting = true }
             SettingsActionRow(title: "Import JSON backup", symbol: "square.and.arrow.down") { importing = true }

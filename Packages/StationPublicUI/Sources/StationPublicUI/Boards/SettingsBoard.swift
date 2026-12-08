@@ -107,12 +107,8 @@ struct SettingsBoard: Equatable {
         return place + " · " + record.at.formatted(date: .abbreviated, time: .shortened)
     }
 
-    var cloudKitStatus: String {
-        switch backup.cloudKit {
-        case .available: "Available"
-        case .unavailable(.entitlementMissing): "Unavailable in this build"
-        case .unavailable(.notBuilt): "Sync unavailable"
-        }
+    var cloudKitStatus: String? {
+        backup.cloudKit == .available ? "Available" : nil
     }
 
     static func bytes(_ count: Int?) -> String {

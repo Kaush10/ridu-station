@@ -1,5 +1,6 @@
 import Foundation
 import StationCore
+import Synchronization
 import Testing
 @testable import StationPublicUI
 
@@ -70,7 +71,8 @@ struct CompanionDepthTests {
         _ = await online.loadShiyuFrontiers()
 
         let offline = makeStation(cache: online.services.companionCacheDirectory,
-                                  now: now.addingTimeInterval(3_601), offline: true)
+                                  now: now.addingTimeInterval(3_601), offline: { true })
+        await offline.loadBossIntel(named: "Dead End Butcher")
         if case .ready(let board, let cachedAt) = await offline.loadBangbooDepth(named: "Butler") {
             #expect(cachedAt == now)
             #expect(board.skills.first?.name == "Tea Break")
@@ -89,16 +91,34 @@ struct CompanionDepthTests {
         } else {
             Issue.record("Expected the cached Shiyu rotation")
         }
-        let cold = makeStation(offline: true)
+        #expect(offline.codexBoard.isOffline)
+        let cold = makeStation(offline: { true })
         #expect(await cold.loadBangbooDepth(named: "Butler") == .unavailable(offline: true))
         #expect(await cold.loadAgentKit(named: "Nicole") == .unavailable(offline: true))
         #expect(await cold.loadShiyuFrontiers() == .unavailable(offline: true))
     }
 
-    private func makeStation(cache: URL? = nil, now: Date? = nil, offline: Bool = false) -> PublicStation {
+    @Test func freshDetailClearsTheOfflineStatusAfterABossReadFails() async {
+        let offline = Mutex(true)
+        let station = makeStation(offline: { offline.withLock { $0 } })
+        await station.loadBossIntel(named: "Dead End Butcher")
+        #expect(station.codexBoard.isOffline)
+
+        offline.withLock { $0 = false }
+        let result = await station.loadBangbooDepth(named: "Butler")
+        guard case .ready(let board, nil) = result else {
+            Issue.record("Expected a fresh Butler reference")
+            return
+        }
+        #expect(board.skills.first?.name == "Tea Break")
+        #expect(!station.codexBoard.isOffline)
+    }
+
+    private func makeStation(cache: URL? = nil, now: Date? = nil,
+                             offline: @escaping @Sendable () -> Bool = { false }) -> PublicStation {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         let session = PublicFixtureProtocol.session { request in
-            offline ? .failure(.notConnectedToInternet) : Self.wiki(request)
+            offline() ? .failure(.notConnectedToInternet) : Self.wiki(request)
         }
         let instant = now ?? self.now
         return PublicStation(services: PublicServices(

@@ -36,7 +36,9 @@ struct AccountColdStart: View {
                     .padding(.horizontal, 12)
             }
             .padding(.top, 8)
-
+            AccountPrivacyNotice()
+                .padding(.horizontal, 4)
+                .padding(.top, 16)
         }
     }
 
