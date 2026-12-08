@@ -167,8 +167,11 @@ struct PublicHeadTodayReadout: View {
                        height: PublicHeadTodayPills.height)
                 .transition(.opacity)
         case .pass:
-            PublicHeadDailies(done: status.dailiesDone)
-                .transition(.opacity)
+            HStack(spacing: 5) {
+                PublicHeadFlameGlyph(ink: ink)
+                PublicHeadDailies(done: status.dailiesDone)
+            }
+            .transition(.opacity)
         }
     }
 }
@@ -258,6 +261,45 @@ private struct PublicHeadDailies: View {
                     .frame(width: PublicHeadTodayPills.width, height: PublicHeadTodayPills.height)
             }
         }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The dailies' label: the engagement flame, outlined at the Battery glyph's cap height and rendered stroke weight.
+private struct PublicHeadFlameGlyph: View {
+    let ink: Color
+
+    /// The Battery glyph's 2.6-unit stroke drawn 9 points tall from a 22-unit box.
+    private static let line: CGFloat = 2.6 * 9 / 22
+    private static let size = CGSize(width: 6.5, height: 9)
+
+    var body: some View {
+        Canvas { context, size in
+            let bounds = CGRect(x: 8.13, y: 6.6, width: 5.98, height: 8.8)
+            let scale = (size.height - Self.line) / bounds.height
+            context.translateBy(x: (size.width - bounds.width * scale) / 2, y: Self.line / 2)
+            context.scaleBy(x: scale, y: scale)
+            context.translateBy(x: -bounds.minX, y: -bounds.minY)
+            let flame = Path { path in
+                path.move(to: CGPoint(x: 11.12, y: 6.6))
+                path.addCurve(to: CGPoint(x: 14.11, y: 12.23), control1: CGPoint(x: 11.65, y: 8.36),
+                              control2: CGPoint(x: 14.11, y: 9.59))
+                path.addCurve(to: CGPoint(x: 11.12, y: 15.4), control1: CGPoint(x: 14.11, y: 14.08),
+                              control2: CGPoint(x: 12.79, y: 15.4))
+                path.addCurve(to: CGPoint(x: 8.13, y: 12.23), control1: CGPoint(x: 9.45, y: 15.4),
+                              control2: CGPoint(x: 8.13, y: 14.08))
+                path.addCurve(to: CGPoint(x: 9.54, y: 9.5), control1: CGPoint(x: 8.13, y: 11),
+                              control2: CGPoint(x: 8.83, y: 10.12))
+                path.addCurve(to: CGPoint(x: 10.68, y: 11.44), control1: CGPoint(x: 9.62, y: 10.47),
+                              control2: CGPoint(x: 10.06, y: 11.18))
+                path.addCurve(to: CGPoint(x: 11.12, y: 6.6), control1: CGPoint(x: 10.33, y: 9.77),
+                              control2: CGPoint(x: 10.59, y: 8.1))
+                path.closeSubpath()
+            }
+            context.stroke(flame, with: .color(ink),
+                           style: StrokeStyle(lineWidth: Self.line / scale, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
         .accessibilityHidden(true)
     }
 }

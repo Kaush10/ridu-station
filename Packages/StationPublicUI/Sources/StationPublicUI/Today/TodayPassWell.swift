@@ -142,7 +142,7 @@ struct TodayPassWell: View {
                     HStack(alignment: .bottom, spacing: 8) {
                         Text(pass.hero)
                             .publicChromeText(.polished, font: .text(44, .black, expanded: true, tabular: true),
-                                              figure: pass.hero, keyline: 0, lift: 2)
+                                              figure: pass.hero, keyline: 0, lift: 3.5)
                             .tracking(44 * -0.02)
                             .lineLimit(1)
                             .fixedSize()
@@ -424,9 +424,9 @@ nonisolated enum TodayWellCues {
     static let strip = 0.04
     static let blockLabel = 0.08
     static let weekdays = 0.10
-    static let header = 0.12
+    static let header = 0.05
     /// The hero lands flat with its header and springs up off its wall once the header has nearly settled.
-    static let heroRise = 0.26
+    static let heroRise = 0.16
     /// The toggle leads the deck entrance from the floor.
     static let toggleIn = TodayCue.at(deckBase - 0.02, PublicMotion.wellRise)
     /// How far below its place a part waits, and how soft it is there.

@@ -50,6 +50,8 @@ nonisolated public enum PublicChromeFinish: Hashable, Sendable, CaseIterable {
 
     /// Polished stands 2 pt, satin and graphite 1. Today's graphite tile stands 2: pass it as `lift`.
     public var lift: CGFloat { self == .polished ? 2 : 1 }
+    /// Held or sunk, the face stops this far above its wall, so pressed chrome keeps its silhouette.
+    static let pressedWall: CGFloat = 1.5
 
     public var shines: Bool { self == .polished }
 
@@ -178,9 +180,9 @@ struct PublicChromeTextRenderer: TextRenderer {
     let keyline: CGFloat
     let lift: CGFloat
     let parkedGlyph: Int?
-    /// chromePress: 0 at rest, 1 held. The face sinks by its lift onto the wall and the rim's highlight goes out. The
-    /// horizon and glint belong to the room, so they hold still while the face moves under them. Without travel
-    /// (Reduce Motion) the face stays put, dims 5% and only the rim goes out.
+    /// chromePress: 0 at rest, 1 held. The face sinks to `pressedWall` above the wall and the rim's highlight goes
+    /// out. The horizon and glint belong to the room, so they hold still while the face moves under them. Without
+    /// travel (Reduce Motion) the face stays put, dims 5% and only the rim goes out.
     var press: CGFloat = 0
     var travels = true
 
@@ -218,7 +220,7 @@ struct PublicChromeTextRenderer: TextRenderer {
                    CGSize(width: -k, height: lift), CGSize(width: k, height: lift), CGSize(width: 0, height: lift + k)],
                   PublicColor.chromeKeyline)
         }
-        let sink = travels ? press * lift : 0
+        let sink = travels ? press * max(0, lift - PublicChromeFinish.pressedWall) : 0
         plate([CGSize(width: 0, height: lift)], finish.wall)
         plate([CGSize(width: 0, height: -1 + sink)], finish.rim.opacity(1 - press))
 

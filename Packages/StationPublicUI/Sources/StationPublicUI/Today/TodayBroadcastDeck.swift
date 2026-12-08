@@ -152,7 +152,9 @@ struct TodayBroadcastDeck: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                 fit = TodayDeckLayout.fit(width)
             }
-            .sensoryFeedback(PublicHaptics.selection, trigger: armCount)
+            .sensoryFeedback(trigger: armCount) { _, _ in
+                shown == .pass ? PublicHaptics.batteryArm : PublicHaptics.selection
+            }
             .sensoryFeedback(PublicHaptics.passOpen, trigger: openCount)
             .sensoryFeedback(PublicHaptics.passTuck, trigger: tuckCount)
             .sensoryFeedback(PublicHaptics.claimLand, trigger: claim?.landings ?? 0)
@@ -370,7 +372,7 @@ struct TodayBroadcastDeck: View {
     private func tugChanged(_ pull: CGFloat) {
         guard pass != nil, !deck.inFlight(at: .now) else { return }
         if !reduceMotion {
-            let offset = TodayPassTug.offset(forPull: pull)
+            let offset = TodayPassTug.offset(forPull: pull, battery: shown == .pass)
             withAnimation(PublicMotion.takeOver) { deck.pullTab(offset, showing: shown) }
             still { deck.holdTicket(underTug: offset, showing: shown) }
         }
@@ -384,7 +386,7 @@ struct TodayBroadcastDeck: View {
     private func tugEnded(_ pull: CGFloat) {
         guard pass != nil, !deck.inFlight(at: .now) else { return }
         if TodayPassTug.isArmed(pull: pull) {
-            toggle(tug: reduceMotion ? 0 : TodayPassTug.offset(forPull: pull))
+            toggle(tug: reduceMotion ? 0 : TodayPassTug.offset(forPull: pull, battery: shown == .pass))
         } else {
             tugCancelled()
         }
@@ -780,8 +782,8 @@ nonisolated enum TodayDeckCues {
     static let bayAway = TodayAway(scale: 0.97, blur: 6, anchor: .bottom)
     static let bayOut = TodayCue.at(0, PublicMotion.todayPartOut)
     static let bayIn = TodayCue.at(0.16, PublicMotion.bayIgnite)
-    /// The bay's chambers fill left to right once it has lit.
-    static func chamberFill(_ index: Int) -> TodayCue { .at(0.26 + Double(index) * 0.05, PublicMotion.chamberFill) }
+    /// Once the bay has lit, one charge sweeps its chambers left to right, landing when the old staggered fill did.
+    static let chamberSweep = TodayCue.at(0.26, PublicMotion.chamberSweep)
 }
 
 /// Where the deck's boxes, tabs and ticket stand, stepped by the deck one animation at a time. Animation completions can

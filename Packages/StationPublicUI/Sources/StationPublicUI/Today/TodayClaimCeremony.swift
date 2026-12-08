@@ -15,8 +15,9 @@ import SwiftUI
 /// back under a broad glare (a white band washing the whole ticket, a spectrum streak at its leading edge, a gold flare
 /// over the character, rim light). As it lands it tears at the perforation, hinged at the left notch: the top kicks and
 /// settles straight while the stub drops on a loose spring, past 6° and back, to hang torn at 4.5°; small twinkles glint on
-/// the paper by the character. Then the ticket lifts a beat, still torn, and drops into the deck's empty slot; the stub
-/// seals back on the way in, shut before the ticket lands, and the deck takes the hit.
+/// the paper by the character. It never stops: it drifts a little smaller and around, then the slot catches it like a
+/// magnet, a quick dip and an accelerating pull up into the deck's empty slot. The stub seals back on the way in, shut
+/// before the ticket lands, and the deck takes the hit.
 struct TodayClaimCeremony: View {
     let stage: TodayClaimStage
     let entry: TodayClaimStage.Entry
@@ -37,6 +38,8 @@ struct TodayClaimCeremony: View {
     @State private var nod: Double = 0
     @State private var sway: Double = 0
     @State private var breath: CGFloat = 1
+    /// After the open lands: the slow linear drift smaller and around before the slot pulls it in, in degrees.
+    @State private var lean: Double = 0
     /// The waiting ticket's one glint, 0 to 1.
     @State private var glint: Double = 0
     @State private var dim: Double = 0
@@ -121,7 +124,7 @@ struct TodayClaimCeremony: View {
             }
             .rotation3DEffect(.degrees(tilt + nod + pose.tilt), axis: (x: 1, y: 0, z: 0), perspective: 0.45)
             .rotation3DEffect(.degrees(sway + pose.sway), axis: (x: 0, y: 1, z: 0), perspective: 0.45)
-            .rotationEffect(.degrees(pose.spin))
+            .rotationEffect(.degrees(pose.spin + lean))
             .scaleEffect(scale * breath * pose.scale)
             // The zoom from nowhere carries motion blur only on its first 200 ms; at rest the radius is 0.
             .blur(radius: blur)
@@ -276,22 +279,44 @@ struct TodayClaimCeremony: View {
         still { halves = true }
         beat.play(.split)
         withAnimation(pace(PublicMotion.claimTear)) { torn = TodayClaimOpen.stubHang }
-        guard await pause(TodayClaimOpen.end - TodayClaimOpen.tear) else { return }
+        guard await pause(TodayClaimOpen.drift - TodayClaimOpen.tear) else { return }
 
-        // Still torn, the ticket lifts a beat and drops into its slot; the stub seals on the way in, before it lands.
-        let rest = plan.focusScale
-        withAnimation(pace(PublicMotion.claimLift)) {
-            scale = rest * 1.035
-            center.y -= 8
+        // It never comes to rest: as the bounce lands it keeps shrinking and turning, slowly and evenly.
+        withAnimation(pace(PublicMotion.claimDrift)) {
+            breath = TodayClaimOpen.driftScale
+            lean = TodayClaimOpen.driftLean
         }
-        guard await pause(0.1) else { return }
+        guard await pause(TodayClaimOpen.snap - TodayClaimOpen.drift) else { return }
+
+        // Then the slot catches it like a magnet: a quick dip, and before the dip finishes the pull takes over and
+        // accelerates it up into the slam. The two blend, so it reads as one swoosh. Still torn, the stub seals on the
+        // way in, shut before it lands.
+        // In depth it leans forward: the top tips toward you on the swoosh down, leans furthest in while the slot pulls
+        // it up, and squares up just before the slam.
+        withAnimation(pace(PublicMotion.claimDip)) {
+            center.y += TodayClaimOpen.dip
+            tilt = TodayClaimOpen.dipTilt
+            sway = TodayClaimOpen.dipSway
+        }
+        guard await pause(TodayClaimOpen.pull) else { return }
         withAnimation(pace(PublicMotion.claimFly)) {
             center = plan.slotCenter
             scale = plan.slotScale
+            breath = 1
+            lean = 0
+        }
+        withAnimation(pace(PublicMotion.claimLean)) {
+            tilt = TodayClaimOpen.pullTilt
+            sway = TodayClaimOpen.pullSway
         }
         withAnimation(pace(PublicMotion.claimSeal)) { torn = 0 }
         withAnimation(pace(PublicMotion.claimUndim)) { dim = 0 }
-        guard await pause(0.2) else { return }
+        guard await pause(0.18) else { return }
+        withAnimation(pace(PublicMotion.claimSquare)) {
+            tilt = 0
+            sway = 0
+        }
+        guard await pause(0.04) else { return }
         beat.play(.mag)
         still { halves = false }
         guard await pause(0.08) else { return }
@@ -364,10 +389,22 @@ struct TodayClaimPose {
 /// The claim's open as one timeline, measured off the game at 60 fps. Times are seconds from the tap; every track
 /// starts and ends at rest, so the ticket hands back to its state without a seam.
 enum TodayClaimOpen {
-    /// The pop lands, the ticket tears, and the timeline ends with the stub still hanging.
+    /// The pop lands and the ticket tears. As the bounce lands it drifts; then the slot pulls it in, the dip leading
+    /// the pull by `pull` seconds. The timeline's last tracks (the twinkles) play on through the flight.
     static let pop = 0.068
     static let tear = 0.505
-    static let end = 1.33
+    static let drift = 0.6
+    static let snap = 0.93
+    static let pull = 0.07
+    /// The drift's end: 1.5% smaller and turned 0.8°, and the dip's depth in points.
+    static let driftScale: CGFloat = 0.985
+    static let driftLean = -0.8
+    static let dip: CGFloat = 12
+    /// The parallax in degrees (negative tips the top toward you): leaning in on the dip, furthest in on the pull.
+    static let dipTilt = -3.0
+    static let dipSway = 0.6
+    static let pullTilt = -5.0
+    static let pullSway = 0.9
     /// Where the torn stub hangs, in degrees down about the left notch.
     static let stubHang = 4.5
 
