@@ -142,6 +142,40 @@ struct EndgameScanHistoryTests {
         }
     }
 
+    @Test func shiyuTopThreeSurviveAnEmptyRescanAndStoreReopen() async throws {
+        let now = StoreFixtures.now
+        let owned = [1091, 1131, 1141, 1151, 1161, 1191, 1251, 1311, 1321, 1371, 1391, 1451].map(AgentID.init(_:))
+        var roster = AgentRoster()
+        roster.recordAgents(try owned.map { id in
+            let agent = try #require(PublicCatalog.bundled.agent(id))
+            return HoYoLABAgentSummary(id: id, name: agent.name, level: 60, mindscape: 0,
+                                       rarity: agent.rarity, attribute: agent.attribute, specialty: agent.specialty)
+        }, readAt: now)
+        let half = ShiyuHalfBrief(enemyNames: ["Training Trial"], enemyLevel: 70, recommendedAttributes: [],
+                                  weaknesses: [], resistances: [])
+        let stages = [6, 7].map { ShiyuFrontierStage(number: $0, firstHalf: half, secondHalf: half, targetSRankCondition: nil) }
+        let cycle = ShiyuCycleBrief(cycleId: "current", startsAt: now, endsAt: now.addingTimeInterval(3600),
+                                    buff: nil, stages: stages, savedAt: now)
+        let allocator = EndgameTeamAllocator()
+        let earlier = try allocator.scan(shiyu: cycle, frontier: 6, roster: roster, patch: "3.4", scannedAt: now)
+        let saved = try allocator.scan(shiyu: cycle, frontier: 7, roster: roster, patch: "3.4", scannedAt: now.addingTimeInterval(1))
+        let empty = try allocator.scan(shiyu: cycle, frontier: 7, roster: roster, patch: "3.4",
+                                       mode: .creative(scoreFloor: .max), scannedAt: now.addingTimeInterval(2))
+        #expect(empty.options.isEmpty)
+        let folder = TemporaryFolder()
+        let store = try StationPublicStore(folder: folder.url)
+        try await store.update { archive in
+            for record in [earlier, saved, empty] { archive.recordScan(record, for: uid) }
+        }
+        let reopened = try StationPublicStore(folder: folder.url)
+        let records = await reopened.archive.scanHistory?.records(for: uid)
+        #expect(records == [saved, earlier])
+        for record in try #require(records) {
+            #expect(record.options.map(\.rank) == [1, 2, 3])
+            #expect(Set(record.options.map(\.teams)).count == 3)
+        }
+    }
+
     @Test func cycleBuilderRejectsPinsOutsideTheSelectedLineup() throws {
         #expect(throws: EndgameTeamAllocator.InputError.unknownPinRoom(2)) {
             try EndgameTeamAllocator().scan(assaultStages: [stage(named: "Clockwork Sentinel")],

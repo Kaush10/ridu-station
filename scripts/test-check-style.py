@@ -166,10 +166,11 @@ Button("History") { open(Dictionary(uniqueKeysWithValues: days)) }.cornerRadius(
         self.assertIn("literal radius: use PublicRadius", result.stderr)
         self.assertNotIn("top-drawer-overview-only", result.stderr)
 
-    def test_previously_unwired_clients_and_allocator_require_their_waivers(self):
+    def test_unwired_feature_entry_points_require_their_waivers(self):
         for relative, declaration, issue in (
             ("Companion/AgentKitClient.swift", "public struct AgentKitClient: Sendable {}", "GAR-6"),
             ("Companion/ShiyuCycleClient.swift", "public struct ShiyuCycleClient: Sendable {}", "GAR-6"),
+            ("Endgame/RosterPullAdvisor.swift", "public struct RosterPullAdvisor: Sendable {}", "GAR-15"),
             ("Endgame/EndgameTeamAllocator.swift", "public struct EndgameTeamAllocator: Sendable {}", "GAR-15"),
         ):
             path = CORE + relative

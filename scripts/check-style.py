@@ -169,7 +169,7 @@ top_drawer_navigation = {
 }
 
 # Feature entry points with their own UI integration. Core scoring and simulation helpers are composed into features.
-core_feature_name = r'\w*Client|DiscGradingEngine|EndgameTeamAllocator|GachaProbabilityEngine'
+core_feature_name = r'\w*Client|DiscGradingEngine|EndgameTeamAllocator|GachaProbabilityEngine|RosterPullAdvisor'
 core_feature_declaration = re.compile(
     r'\bpublic\s+(?:(?:final|indirect|nonisolated)\s+)*(?:struct|class|actor|enum)\s+'
     rf'(?P<name>{core_feature_name})\b'

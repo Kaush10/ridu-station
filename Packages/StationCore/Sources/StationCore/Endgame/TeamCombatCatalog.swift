@@ -28,9 +28,4 @@ public struct TeamCombatCatalog: Hashable, Codable, Sendable {
         default: return key
         }
     }
-
-    func bossIndex() -> [String: BossMatchupProfile] {
-        let named = bosses.sorted { $0.key < $1.key }.map { (Self.bossKey($0.key), $0.value) }
-        return Dictionary(named, uniquingKeysWith: { _, last in last })
-    }
 }

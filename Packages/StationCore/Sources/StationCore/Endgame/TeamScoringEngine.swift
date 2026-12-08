@@ -1,7 +1,11 @@
 public struct TeamScoringEngine: Sendable {
     private let agents: [AgentID: CatalogAgent]
     private let profiles: [AgentID: AgentCombatProfile]
-    private let bosses: [String: BossMatchupProfile]
+    typealias NamedBoss = (name: String, profile: BossMatchupProfile)
+    let bosses: [String: NamedBoss]
+    private let bossAliases: [String: String]
+
+    var agentIDs: Set<AgentID> { Set(agents.keys) }
 
     public init(catalog: PublicCatalog = .bundled, overrides: TeamCombatCatalog = .init()) {
         agents = Dictionary(catalog.agents.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
@@ -9,19 +13,35 @@ public struct TeamScoringEngine: Sendable {
         profiles = TeamCombatCatalog.bundled.agents.merging(supported) { _, remote in remote }
             .merging(overrides.agents) { _, override in override }
 
-        var bossProfiles = TeamCombatCatalog.bundled.bossIndex()
-        for entry in catalog.endgame.bosses {
-            let key = TeamCombatCatalog.bossKey(entry.name)
-            let known = bossProfiles[key] ?? .init()
-            bossProfiles[key] = known.forRotation(weaknesses: Set(entry.weaknesses), resistances: known.resistances)
+        let entries = catalog.endgame.bosses.sorted { $0.name < $1.name }
+        var names: [String: String] = [:]
+        for boss in entries {
+            for alias in boss.aliases ?? [] { names[TeamCombatCatalog.bossKey(alias)] = boss.name }
         }
-        bossProfiles.merge(catalog.teamCombat.bossIndex()) { _, remote in remote }
-        bossProfiles.merge(overrides.bossIndex()) { _, override in override }
-        bosses = bossProfiles
+        for boss in entries { names[TeamCombatCatalog.bossKey(boss.name)] = boss.name }
+        bossAliases = names
+        var pool: [String: NamedBoss] = [:]
+        func merge(_ combat: TeamCombatCatalog) {
+            for (name, profile) in combat.bosses.sorted(by: { $0.key < $1.key }) {
+                let name = names[TeamCombatCatalog.bossKey(name)] ?? name
+                pool[TeamCombatCatalog.bossKey(name)] = (name, profile)
+            }
+        }
+        merge(.bundled)
+        for entry in entries {
+            let key = TeamCombatCatalog.bossKey(entry.name)
+            let known = pool[key]?.profile ?? .init()
+            pool[key] = (entry.name, known.forRotation(weaknesses: Set(entry.weaknesses), resistances: known.resistances))
+        }
+        merge(catalog.teamCombat)
+        merge(overrides)
+        bosses = pool
     }
 
     public func boss(named name: String) -> BossMatchupProfile? {
-        bosses[TeamCombatCatalog.bossKey(name)]
+        let key = TeamCombatCatalog.bossKey(name)
+        if let boss = bosses[key] { return boss.profile }
+        return bossAliases[key].flatMap { bosses[TeamCombatCatalog.bossKey($0)]?.profile }
     }
 
     public func boss(for stage: DeadlyAssaultStageBrief) -> BossMatchupProfile {
@@ -67,6 +87,30 @@ struct TeamSlots: Comparable {
         self.first = min(first, second, third)
         self.third = max(first, second, third)
         self.second = first + second + third - self.first - self.third
+    }
+
+    static func forEach(pins: [Int], available: [Int], size: Int, _ visit: (TeamSlots) -> Void) {
+        let first = pins.first ?? 0
+        let second = pins.count >= 2 ? pins[1] : 0
+        let third = pins.count == 3 ? pins[2] : 0
+        switch size - pins.count {
+        case 0:
+            visit(TeamSlots(first, second, third))
+        case 1:
+            for a in available { visit(TeamSlots(first, second, a)) }
+        case 2:
+            for (index, a) in available.enumerated() {
+                for b in available.dropFirst(index + 1) { visit(TeamSlots(first, a, b)) }
+            }
+        case 3:
+            for (index, a) in available.enumerated() {
+                for middle in (index + 1)..<available.count {
+                    for c in available.dropFirst(middle + 1) { visit(TeamSlots(a, available[middle], c)) }
+                }
+            }
+        default:
+            preconditionFailure("A team has at most three slots.")
+        }
     }
 
     var members: [Int] { [first, second, third].filter { $0 != 0 } }
