@@ -72,18 +72,17 @@ enum PublicNotifyPlan {
     }
 
     static func requests(_ inputs: PublicInputs) -> [PublicNotification] {
-        if !inputs.account.isLinked, inputs.archive.profiles.selected?.linkedAccount != nil { return [] }
         let settings = inputs.notify
         let format = TodayFormat(zone: inputs.region.timeZone)
         var requests: [PublicNotification] = []
-        if settings.batteryBeforeCap, let (charge, at) = battery(inputs.today, now: inputs.now),
+        if inputs.account.isLinked, settings.batteryBeforeCap, let (charge, at) = battery(inputs.today, now: inputs.now),
            let max = inputs.today?.battery.max {
             let body = charge == max ? "Battery is full. Spend it before it overflows."
                 : "Full at \(format.time(inputs.today?.battery.fullAt ?? at))."
             requests.append(PublicNotification(id: PublicNotification.prefix + "battery", title: "Battery \(charge)/\(max)",
                                                body: body, fireAt: at))
         }
-        if settings.endgameClosing {
+        if settings.endgameClosing, inputs.account.isLinked || inputs.account == .none {
             for deadline in inputs.openEndgame where !deadline.isComplete {
                 let at = deadline.closes.addingTimeInterval(-endgameLead)
                 guard at > inputs.now else { continue }

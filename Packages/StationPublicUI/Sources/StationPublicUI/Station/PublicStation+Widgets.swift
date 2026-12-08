@@ -13,14 +13,22 @@ extension PublicStation {
         let assaultWindow = inputs.activeAssaultBrief.map {
             CatalogEndgame.Window(opens: $0.startsAt, closes: $0.endsAt)
         }
+        let pausedUIDs = inputs.archive.profiles.all.compactMap { profile -> GameUID? in
+            guard let account = profile.linkedAccount, authenticatedUIDs.contains(profile.uid) else { return nil }
+            let gate = account == inputs.account.hoYoLABID ? inputs.gate : services.loadGate(account)
+            if case .paused = gate { return profile.uid }
+            return nil
+        }
         return PublicWidgetFacts(feed: inputs.events?.content.events, checkIn: checkIn, gate: inputs.gate,
-                                 authenticatedUIDs: authenticatedUIDs, assaultWindow: assaultWindow)
+                                 authenticatedUIDs: authenticatedUIDs, assaultWindow: assaultWindow,
+                                 pausedUIDs: pausedUIDs.isEmpty ? nil : pausedUIDs)
     }
 
     public func publishWidgetFacts() async {
         guard let store else { return }
+        let profiles = inputs.archive.profiles
         do {
-            try await store.setWidgetFacts(widgetFacts)
+            try await store.setWidgetFacts(widgetFacts, for: profiles)
         } catch {
             StationLog.record(.store(.widgetSnapshotWriteFailed))
         }

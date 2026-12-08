@@ -67,7 +67,7 @@ struct PublicFixtureTests {
                 return route(request)
             },
             now: { clock.withLock { $0 } }, eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI,
-            catalogURL: base.catalogURL, fallbackRegion: base.fallbackRegion, loadGate: { .open }, saveGate: { _ in })
+            catalogURL: base.catalogURL, fallbackRegion: base.fallbackRegion, loadGate: { _ in .open }, saveGate: { _, _ in })
         let station = PublicStation(services: services)
         await station.start()
         #expect(noteReads.withLock { $0 } == 1)

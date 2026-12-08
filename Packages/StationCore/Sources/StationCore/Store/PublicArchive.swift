@@ -2,6 +2,7 @@ import Foundation
 
 public enum PublicArchiveError: Error, Hashable, Sendable {
     case unknownProfile(GameUID)
+    case profileLinkedToAnotherAccount(GameUID)
     case unknownSnapshot(AgentID)
     case huntClearsOutOfRange(Int)
 }

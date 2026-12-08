@@ -229,6 +229,7 @@ public struct StationShellAccountHeader: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Settings")
+            .disabled(openSettings == nil && station == nil)
         }
         .frame(minHeight: 48)
         .sheet(isPresented: $showsSettings) {

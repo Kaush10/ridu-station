@@ -2,131 +2,15 @@ import Foundation
 import Observation
 import StationCore
 
-nonisolated public struct PublicBackupFacts: Hashable, Sendable {
-    public var lastExport: BackupRecord?
-    public var archiveBytes: Int?
-    public var cloudKit: BackupAvailability
-
-    public init(lastExport: BackupRecord? = nil, archiveBytes: Int? = nil,
-                cloudKit: BackupAvailability = .unavailable(.entitlementMissing)) {
-        self.lastExport = lastExport
-        self.archiveBytes = archiveBytes
-        self.cloudKit = cloudKit
-    }
-}
-
-nonisolated public enum PublicBackupImport: Equatable, Sendable {
-    case idle
-    case confirm(PublicBackup, fileName: String)
-    case failed(PublicBackupError, fileName: String)
-    case saveFailed
-    case imported(PublicBackupCodec.ImportMode)
-}
-
-nonisolated public enum PublicBackupExportIssue: Equatable, Sendable {
-    case encoding, files, phoneCopy, history
-}
-
-@Observable
-private final class StationAccountRuntime {
-    var liveActivitySystemAllowed: Bool
-    @ObservationIgnored var cookieGate = PublicSignInCookieGate()
-    @ObservationIgnored var cookieDebounceTask: Task<Void, Never>?
-    @ObservationIgnored var pendingVerifyJar: HoYoLABCookieJar?
-
-    init(liveActivitySystemAllowed: Bool) {
-        self.liveActivitySystemAllowed = liveActivitySystemAllowed
-    }
-}
-
-private let stationAccountRuntimes = NSMapTable<PublicStation, StationAccountRuntime>.weakToStrongObjects()
-
 extension PublicStation {
-    nonisolated static let keptPhoneBackups = 7
-
-    private var accountRuntime: StationAccountRuntime {
-        if let existing = stationAccountRuntimes.object(forKey: self) {
-            return existing
-        }
-        let runtime = StationAccountRuntime(liveActivitySystemAllowed: services.liveActivitiesAllowed())
-        stationAccountRuntimes.setObject(runtime, forKey: self)
-        return runtime
-    }
-
-    public var liveActivitySystemAllowed: Bool {
-        accountRuntime.liveActivitySystemAllowed
-    }
-
-    func startAccount() {
-        inputs.notify = services.loadNotify()
-        accountRuntime.liveActivitySystemAllowed = services.liveActivitiesAllowed()
-        Task { [weak self] in
-            let plans = Observations<[PublicNotification], Never>.untilFinished { [weak self] in
-                guard let self else { return .finish }
-                return .next(PublicNotifyPlan.requests(inputs))
-            }
-            for await plan in plans {
-                await self?.schedule(plan)
-            }
-        }
-    }
-
-    private func schedule(_ plan: [PublicNotification]) async {
-        guard plan != scheduledNotifications else { return }
-        scheduledNotifications = plan
-        await services.notifier.replace(with: plan)
-    }
-
-    /// Refreshes OS-level notification and Live Activity authorization states (e.g. on foreground resume).
-    public func refreshSystemPermissions() async {
-        inputs.notifyPermission = await services.notifier.permission()
-        accountRuntime.liveActivitySystemAllowed = services.liveActivitiesAllowed()
-    }
-
-    /// The Account sheet opened: whether iOS allows alerts and Live Activities, and the backup facts.
-    public func loadAccount() async {
-        await openArchiveIfNeeded()
-        await refreshSystemPermissions()
-        await loadBackupFacts()
-    }
-
-    /// Persists the guest's manual Server Region choice and reloads region-dependent feeds when no Proxy is linked.
-    public func setFallbackRegion(_ region: ServerRegion) async {
-        guard region != inputs.fallbackRegion else { return }
-        inputs.fallbackRegion = region
-        services.saveFallbackRegion(region)
-        guard inputs.account == .none else { return }
-        regionRevision = UUID()
-        assaultBriefsTask?.cancel()
-        assaultBriefsTask = nil
-        inputs.companion.isLoadingCycle = false
-        inputs.companion.recentAssaultBriefs = []
-        inputs.companion.currentAssaultBrief = nil
-        inputs.banners = nil
-        await refresh()
-    }
-
-    func loadBackupFacts() async {
-        inputs.backup = await Self.backupFacts(in: services.storeFolder, cloudKit: services.cloudKit)
-    }
-
-    @concurrent nonisolated private static func backupFacts(in folder: URL, cloudKit: CloudKitBackupAdapter.Capability) async
-        -> PublicBackupFacts {
-        let archive = folder.appending(path: StationPublicStore.archiveFileName)
-        let size = (try? FileManager.default.attributesOfItem(atPath: archive.path()))?[.size] as? NSNumber
-        let ledger = DocumentExportBackupAdapter(storeFolder: folder)
-        return PublicBackupFacts(lastExport: try? await ledger.lastBackup(), archiveBytes: size?.intValue,
-                                 cloudKit: CloudKitBackupAdapter(capability: cloudKit).availability)
-    }
-
     public var signInPage: PublicWebPage { services.webPages.signIn }
 
     /// You tap Sign in or reload the page: a new attempt, so answers for the page you left never land.
     public func openSignIn() -> UUID {
         let attempt = UUID()
         cancelSignInCookieDebounce()
-        accountRuntime.cookieGate.reset(attempt: attempt)
-        accountRuntime.pendingVerifyJar = nil
+        cookieGate.reset(attempt: attempt)
+        pendingVerifyJar = nil
         advanceSignIn(.youOpen(attempt))
         return attempt
     }
@@ -135,18 +19,18 @@ extension PublicStation {
     /// navigation to `act.hoyolab.com` + short debounce, or manual confirmation.
     public func signInCookies(_ header: String, attempt: UUID, pageURL: URL? = nil) {
         guard let jar = HoYoLABCookieJar(cookieHeader: header) else { return }
-        if accountRuntime.cookieGate.attempt != attempt, signIn.attempt == attempt {
-            accountRuntime.cookieGate.reset(attempt: attempt)
+        if cookieGate.attempt != attempt, signIn.attempt == attempt {
+            cookieGate.reset(attempt: attempt)
         }
-        applySignInCookieDecision(accountRuntime.cookieGate.receive(jar, attempt: attempt, pageURL: pageURL))
+        applySignInCookieDecision(cookieGate.receive(jar, attempt: attempt, pageURL: pageURL))
     }
 
     /// The sign-in web view finished navigating to `url`.
     public func signInNavigated(to url: URL?, attempt: UUID) {
-        if accountRuntime.cookieGate.attempt != attempt, signIn.attempt == attempt {
-            accountRuntime.cookieGate.reset(attempt: attempt)
+        if cookieGate.attempt != attempt, signIn.attempt == attempt {
+            cookieGate.reset(attempt: attempt)
         }
-        applySignInCookieDecision(accountRuntime.cookieGate.navigated(to: url, attempt: attempt))
+        applySignInCookieDecision(cookieGate.navigated(to: url, attempt: attempt))
     }
 
     /// You tapped I'm signed in: the cookie store read again, so a session the watcher missed still lands immediately.
@@ -154,16 +38,16 @@ extension PublicStation {
     @discardableResult
     public func checkSignIn(_ header: String, attempt: UUID) -> Bool {
         if let jar = HoYoLABCookieJar(cookieHeader: header) {
-            if accountRuntime.cookieGate.attempt != attempt, signIn.attempt == attempt {
-                accountRuntime.cookieGate.reset(attempt: attempt)
+            if cookieGate.attempt != attempt, signIn.attempt == attempt {
+                cookieGate.reset(attempt: attempt)
             }
             cancelSignInCookieDebounce()
-            applySignInCookieDecision(accountRuntime.cookieGate.manualCheck(jar, attempt: attempt))
+            applySignInCookieDecision(cookieGate.manualCheck(jar, attempt: attempt))
             return true
         }
-        if accountRuntime.cookieGate.attempt == attempt, let pending = accountRuntime.cookieGate.pending {
+        if cookieGate.attempt == attempt, let pending = cookieGate.pending {
             cancelSignInCookieDebounce()
-            applySignInCookieDecision(accountRuntime.cookieGate.manualCheck(pending, attempt: attempt))
+            applySignInCookieDecision(cookieGate.manualCheck(pending, attempt: attempt))
             return true
         }
         advanceSignIn(HoYoLABCookieJar.isAccountOnly(cookieHeader: header) ? .accountOnly(attempt) : .noSession(attempt))
@@ -177,11 +61,11 @@ extension PublicStation {
         case .scheduleDebounce(let attempt):
             cancelSignInCookieDebounce()
             let delay = services.signInCookieDebounce
-            accountRuntime.cookieDebounceTask = Task { [weak self] in
+            cookieDebounceTask = Task { [weak self] in
                 try? await Task.sleep(for: delay)
                 guard !Task.isCancelled, let self else { return }
-                let fired = accountRuntime.cookieGate.debounceFired(attempt: attempt)
-                accountRuntime.cookieDebounceTask = nil
+                let fired = cookieGate.debounceFired(attempt: attempt)
+                cookieDebounceTask = nil
                 applySignInCookieDecision(fired)
             }
         case .commit(let attempt, let jar):
@@ -191,8 +75,8 @@ extension PublicStation {
     }
 
     private func cancelSignInCookieDebounce() {
-        accountRuntime.cookieDebounceTask?.cancel()
-        accountRuntime.cookieDebounceTask = nil
+        cookieDebounceTask?.cancel()
+        cookieDebounceTask = nil
     }
 
     public func advanceSignIn(_ event: PublicSignIn.Event) {
@@ -201,11 +85,11 @@ extension PublicStation {
         guard signIn != before else { return }
         switch (before, signIn) {
         case (.reading(_, let jar), .failed(.roles(.captchaRequired))):
-            accountRuntime.pendingVerifyJar = jar
+            pendingVerifyJar = jar
         case (_, .idle), (_, .loading), (_, .signedIn):
             cancelSignInCookieDebounce()
-            if case .loading = signIn {} else { accountRuntime.cookieGate.reset(attempt: nil) }
-            accountRuntime.pendingVerifyJar = nil
+            if case .loading = signIn {} else { cookieGate.reset(attempt: nil) }
+            pendingVerifyJar = nil
         default:
             break
         }
@@ -221,18 +105,18 @@ extension PublicStation {
 
     /// A Battle Chronicle verification page for a sign-in attempt whose role lookup hit CAPTCHA (`1034`/`10035`).
     public func signInVerifyPage() -> PublicWebPage? {
-        accountRuntime.pendingVerifyJar.map(services.webPages.verify)
+        pendingVerifyJar.map(services.webPages.verify)
     }
 
     /// Merges refreshed cookies from a sign-in verification sheet into the pending sign-in session.
     public func mergeSignInVerifyCookies(_ header: String) {
-        guard let jar = accountRuntime.pendingVerifyJar else { return }
-        accountRuntime.pendingVerifyJar = jar.merging(cookieHeader: header)
+        guard let jar = pendingVerifyJar else { return }
+        pendingVerifyJar = jar.merging(cookieHeader: header)
     }
 
     /// Retries role lookup after solving a CAPTCHA during sign-in without asking the player to sign in again.
     public func retrySignInAfterVerify() {
-        guard let jar = accountRuntime.pendingVerifyJar else { return }
+        guard let jar = pendingVerifyJar else { return }
         let attempt = openSignIn()
         advanceSignIn(.cookies(attempt, jar))
     }
@@ -249,35 +133,32 @@ extension PublicStation {
     private func save(_ jar: HoYoLABCookieJar, roles: [GameRole], chosen: GameRole, attempt: UUID) async {
         await openArchiveIfNeeded()
         guard signIn.attempt == attempt else { return }
-        let account = jar.accountID
-        let previous: HoYoLABCookieJar?
-        do throws(HoYoLABVaultError) {
-            previous = try services.vault.load(account)
-            try services.vault.save(jar)
-        } catch {
-            StationLog.record(.auth(.sessionSaveFailed))
-            advanceSignIn(.saveFailed(attempt, .keychain))
-            return
-        }
-        let saved = await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
-            for role in roles { archive.profiles.upsert(role, linkedAccount: account) }
-            try archive.profiles.select(chosen.uid)
-        }
-        guard saved else {
-            do throws(HoYoLABVaultError) {
-                if try services.vault.load(account) == jar {
-                    if let previous { try services.vault.save(previous) }
-                    else { try services.vault.remove(account) }
-                }
-            } catch {
-                StationLog.record(.auth(.sessionRestoreFailed))
-            }
+        guard let store, !isChangingAccount else {
             advanceSignIn(.saveFailed(attempt, .archive))
             return
         }
-        switchedAccount()
+        isChangingAccount = true
+        do throws(StationPublicStoreError) {
+            try await store.linkHoYoLAB(jar, roles: roles, selecting: chosen.uid, in: services.vault)
+        } catch {
+            isChangingAccount = false
+            switch error {
+            case .keychain:
+                StationLog.record(.auth(.sessionSaveFailed))
+                advanceSignIn(.saveFailed(attempt, .keychain))
+            default:
+                writeError = error
+                advanceSignIn(.saveFailed(attempt, .archive))
+            }
+            return
+        }
+        services.saveGate(.open, jar.accountID)
+        await adoptArchive(from: store, forceAccountResolution: true)
+        isChangingAccount = false
+        setGate(.open)
+        writeError = nil
         advanceSignIn(.saved(attempt))
-        await refresh()
+        await reloadSelectedProfile()
     }
 
     /// The puzzle page for a paused read, with this account's session in its cookie store.
@@ -290,7 +171,7 @@ extension PublicStation {
 
     /// Merges refreshed cookies observed in the Battle Chronicle verification sheet back into Keychain and active session.
     public func mergeVerifyCookies(_ header: String) {
-        guard case .hoyolab(_, let account) = inputs.account,
+        guard !isChangingAccount, case .hoyolab(_, let account) = inputs.account,
               let existing = try? services.vault.load(account)
         else { return }
         let merged = existing.merging(cookieHeader: header)
@@ -304,30 +185,43 @@ extension PublicStation {
         resolveAccount()
     }
 
-    public func signOut() {
-        guard case .hoyolab(_, let account) = inputs.account else { return }
-        do throws(HoYoLABVaultError) {
-            try services.vault.remove(account)
+    @discardableResult
+    public func signOut(_ account: HoYoLABAccountID? = nil) async -> Bool {
+        await openArchiveIfNeeded()
+        guard let store, !isChangingAccount,
+              let account = account ?? inputs.archive.profiles.selected?.linkedAccount else { return false }
+        isChangingAccount = true
+        accountChangeError = nil
+        defer { isChangingAccount = false }
+        do throws(StationPublicStoreError) {
+            try await store.unlinkHoYoLAB(account, in: services.vault)
         } catch {
             StationLog.record(.auth(.sessionRemovalFailed))
-            return
+            accountChangeError = error
+            return false
         }
-        switchedAccount()
-        signIn = .idle
+        services.saveGate(.open, account)
+        await adoptArchive(from: store)
+        await publishWidgetFacts()
+        watchBridge.syncSelection()
+        return true
     }
 
     public func selectProfile(_ uid: GameUID) async {
         await openArchiveIfNeeded()
-        guard uid != inputs.uid else { return }
+        guard uid != inputs.uid, !isChangingAccount else { return }
+        isChangingAccount = true
         let saved = await write { (archive: inout PublicArchive) throws(PublicArchiveError) in try archive.profiles.select(uid) }
+        isChangingAccount = false
         guard saved else { return }
-        switchedAccount()
-        await refresh()
+        await reloadSelectedProfile()
     }
 
-    private func switchedAccount() {
-        resolveAccount()
-        setGate(inputs.gate.on(.youRetried))
+    func reloadSelectedProfile() async {
+        watchBridge.syncSelection()
+        await publishWidgetFacts()
+        await refresh()
+        await publishWidgetFacts()
     }
 
     /// Reads the Enka showcase now, unless Enka still caches the last one.
@@ -364,101 +258,17 @@ extension PublicStation {
 
     /// Adds the showcase you looked up as a Proxy without HoYoLAB, keeping a sign-in it already had.
     public func addLookedUpProxy() async {
-        guard case .found(let showcase) = uidLookup, let role = showcase.role else { return }
+        guard !isChangingAccount, case .found(let showcase) = uidLookup, let role = showcase.role else { return }
+        isChangingAccount = true
         let readAt = services.now()
         let saved = await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
             archive.profiles.upsert(role, linkedAccount: archive.profiles[role.uid]?.linkedAccount)
             try archive.profiles.select(role.uid)
             archive.recordShowcase(showcase, for: role.uid, readAt: readAt)
         }
+        isChangingAccount = false
         guard saved else { return }
         uidLookup = uidLookup.on(.added(role))
-        switchedAccount()
-        await refresh()
-    }
-
-    /// Turning on the first alert asks iOS; a refusal turns the alerts back off and keeps the Live Activity setting.
-    public func setNotify(_ settings: PublicNotifySettings) async {
-        let asks = settings.wantsAlerts && !inputs.notify.wantsAlerts
-        inputs.notify = settings
-        if asks, inputs.notifyPermission != .allowed {
-            inputs.notifyPermission = await services.notifier.requestPermission()
-        }
-        if inputs.notifyPermission == .denied {
-            inputs.notify = PublicNotifySettings(liveActivity: inputs.notify.liveActivity)
-        }
-        services.saveNotify(inputs.notify)
-    }
-
-    public func backupFile() async throws(PublicBackupError) -> PublicBackupFile {
-        await openArchiveIfNeeded()
-        guard store != nil else { throw .unreadable }
-        return try await Self.encodeBackup(inputs.archive, at: services.now(), timeZone: inputs.region.timeZone)
-    }
-
-    @concurrent nonisolated private static func encodeBackup(_ archive: PublicArchive, at time: Date,
-                                                              timeZone: TimeZone) async throws(PublicBackupError) -> PublicBackupFile {
-        try PublicBackupCodec.export(archive, exportedAt: time, timeZone: timeZone)
-    }
-
-    /// The exporter wrote `file` to `url`; the ledger remembers where, and a copy stays in the app's Backups folder.
-    public func recordExport(_ file: PublicBackupFile, to url: URL) async {
-        backupExportIssue = await Self.saveExport(file, to: url, in: services.storeFolder, at: services.now())
-        await loadBackupFacts()
-    }
-
-    @concurrent nonisolated private static func saveExport(_ file: PublicBackupFile, to url: URL, in folder: URL,
-                                                           at time: Date) async -> PublicBackupExportIssue? {
-        let ledger = DocumentExportBackupAdapter(storeFolder: folder)
-        let history = try? ledger.recordExport(of: file, to: url, at: time)
-        if history == nil { StationLog.record(.store(.backupHistoryWriteFailed)) }
-        if let phone = LocalFolderBackupAdapter(storeFolder: folder, keep: keptPhoneBackups) {
-            do {
-                _ = try await phone.deliver(file)
-            } catch {
-                StationLog.record(.store(.backupCopyWriteFailed))
-                return .phoneCopy
-            }
-        }
-        return history == nil ? .history : nil
-    }
-
-    public func readBackup(at url: URL) async {
-        let revision = UUID()
-        backupReadRevision = revision
-        backupImport = .idle
-        let result = await Self.decodeBackup(at: url)
-        if backupReadRevision == revision { backupImport = result }
-    }
-
-    @concurrent nonisolated private static func decodeBackup(at url: URL) async -> PublicBackupImport {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let name = url.lastPathComponent
-        guard let data = try? Data(contentsOf: url) else { return .failed(.unreadable, fileName: name) }
-        do {
-            return .confirm(try PublicBackupCodec.decode(data), fileName: name)
-        } catch {
-            return .failed(error, fileName: name)
-        }
-    }
-
-    public func importBackup(_ mode: PublicBackupCodec.ImportMode) async {
-        guard case .confirm(let backup, _) = backupImport else { return }
-        let revision = backupReadRevision
-        let saved = await write { $0 = PublicBackupCodec.applying(backup, to: $0, mode: mode) }
-        guard saved else {
-            if backupReadRevision == revision { backupImport = .saveFailed }
-            return
-        }
-        switchedAccount()
-        inputs.quarantinedArchive = nil
-        if backupReadRevision == revision { backupImport = .imported(mode) }
-        await loadBackupFacts()
-    }
-
-    public func dismissBackupImport() {
-        backupReadRevision = UUID()
-        backupImport = .idle
+        await reloadSelectedProfile()
     }
 }

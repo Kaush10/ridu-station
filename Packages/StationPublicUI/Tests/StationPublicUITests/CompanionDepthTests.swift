@@ -105,7 +105,7 @@ struct CompanionDepthTests {
             storeFolder: folder, vault: PublicKeychainVault(storage: MemorySecretStorage()),
             session: session, now: { instant }, eventsFeed: PublicEventsFeedClient.feedURL,
             bannersAPI: PublicBannersFeedClient.apiURL, catalogURL: nil, fallbackRegion: .america,
-            loadGate: { .open }, saveGate: { _ in }, remoteArt: false, cloudKit: .noEntitlement,
+            loadGate: { _ in .open }, saveGate: { _, _ in }, remoteArt: false, cloudKit: .noEntitlement,
             companionCacheDirectory: cache
         ))
     }

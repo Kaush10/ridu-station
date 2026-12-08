@@ -241,15 +241,16 @@ public struct WatchStationSnapshot: Hashable, Codable, Sendable {
 
     /// Fills what this launch hasn't read yet from the snapshot sent before: event rows until the events feed
     /// answers, and a confirmed check-in for the same UID and game day.
-    public func keepingUnread(from previous: WatchStationSnapshot?, eventsKnown: Bool) -> WatchStationSnapshot {
+    public func keepingUnread(from previous: WatchStationSnapshot?, eventsKnown: Bool,
+                              preserveCheckIn: Bool = true) -> WatchStationSnapshot {
         guard let previous else { return self }
         var kept = self
-        let sameEventProfile = previous.uid.map { $0 == uid } ?? (previous.proxyName == proxyName)
+        let sameEventProfile = previous.uid == uid && (uid != nil || previous.proxyName == proxyName)
         if !eventsKnown, previous.region == region, sameEventProfile {
             let events = previous.openTimers(at: syncedAt).filter(\.kind.isEvent)
             kept.timers = Self.soonest(timers.filter { !$0.kind.isEvent } + events)
         }
-        if let uid, uid == previous.uid, let today = dailies,
+        if preserveCheckIn, let uid, uid == previous.uid, let today = dailies,
            let before = previous.dailies, before.resetsAt == today.resetsAt, before.checkInSignedToday == true {
             kept.dailies?.checkInSignedToday = true
             kept.dailies?.canClaimCheckIn = false

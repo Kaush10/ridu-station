@@ -41,7 +41,7 @@ struct LiveActivityTests {
         let now = america(12, 4, 12, 53)
         #expect(PublicLiveActivityPlan.due(before, at: now).map(\.content.kind) == [.battery, .endgame, .doubleDrop])
 
-        station.signOut()
+        await station.signOut()
         await station.publishWidgetFacts()
         let after = try #require(PublicWidgetSnapshot.read(from: services.storeFolder))
         #expect(PublicWidgetBoard.face(source(after), at: now).battery.current == 214)

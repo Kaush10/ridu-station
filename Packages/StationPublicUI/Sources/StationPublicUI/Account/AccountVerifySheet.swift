@@ -7,6 +7,7 @@ struct AccountVerifySheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var page: PublicWebPage?
+    @State private var accountRevision: UUID?
 
     var body: some View {
         let isPrivate = chroniclePrivateCode != nil
@@ -28,7 +29,10 @@ struct AccountVerifySheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(spacing: 10) {
-                    Button(isPrivate ? "Open Battle Chronicle" : "Verify on HoYoLAB") { page = station.verifyPage() }
+                    Button(isPrivate ? "Open Battle Chronicle" : "Verify on HoYoLAB") {
+                        accountRevision = station.accountRevision
+                        page = station.verifyPage()
+                    }
                         .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(52)))
                         .disabled(station.inputs.isOffline || station.verifyPage() == nil)
                     if isPrivate {
@@ -52,10 +56,14 @@ struct AccountVerifySheet: View {
             AccountVerifyPage(
                 page: page,
                 title: isPrivate ? "Battle Chronicle" : "Quick check",
-                onCookies: { station.mergeVerifyCookies($0) },
+                onCookies: { header in
+                    guard accountRevision == station.accountRevision else { return }
+                    station.mergeVerifyCookies(header)
+                    accountRevision = station.accountRevision
+                },
                 done: {
                     Task {
-                        await station.retryReads()
+                        if accountRevision == station.accountRevision { await station.retryReads() }
                         dismiss()
                     }
                 }

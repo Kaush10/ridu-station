@@ -31,7 +31,8 @@ struct HoYoLABTransport: Sendable {
     }
 
     private func request(_ url: URL, query: [URLQueryItem], headers: [String: String], body: Data?) -> URLRequest {
-        var request = URLRequest(url: query.isEmpty ? url : url.appending(queryItems: query))
+        var request = URLRequest(url: query.isEmpty ? url : url.appending(queryItems: query),
+                                 cachePolicy: .reloadIgnoringLocalCacheData)
         request.httpMethod = body == nil ? "GET" : "POST"
         request.httpBody = body
         for (name, value) in Self.sharedHeaders.merging(headers, uniquingKeysWith: { _, new in new }) {
