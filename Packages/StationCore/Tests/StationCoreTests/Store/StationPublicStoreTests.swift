@@ -184,6 +184,36 @@ struct StationPublicStoreTests {
         #expect(widget.readsPausedSince == pausedAt)
     }
 
+    @Test func reopeningAfterAnInterruptedSwitchUsesTheSelectedProxysWidgetFacts() async throws {
+        let folder = TemporaryFolder()
+        let store = try StationPublicStore(folder: folder.url, now: now)
+        try await store.update { archive throws(PublicArchiveError) in
+            archive.profiles.upsert(StoreFixtures.role, linkedAccount: StoreFixtures.account)
+            archive.profiles.upsert(StoreFixtures.otherRole, linkedAccount: StoreFixtures.account)
+            try archive.recordToday(StoreFixtures.today(StoreFixtures.otherUID, engagement: 0, battery: 12))
+        }
+        let start = StoreFixtures.now
+        let window = CatalogEndgame.Window(opens: start, closes: start.addingTimeInterval(3600))
+        try await store.setWidgetFacts(.init(feed: [], checkIn: nil,
+                                             gate: .paused(.sessionExpired(retcode: -100), since: start),
+                                             assaultWindow: window))
+        let beforeSwitch = try #require(folder.bytes(PublicWidgetSnapshot.fileName))
+        try await store.update { archive throws(PublicArchiveError) in
+            try archive.profiles.select(StoreFixtures.otherUID)
+        }
+        // Reproduce termination after archive.json was replaced but before widget-snapshot.json was replaced.
+        try beforeSwitch.write(to: folder.file(PublicWidgetSnapshot.fileName), options: .atomic)
+        _ = try StationPublicStore(folder: folder.url, now: now)
+
+        let snapshot = try #require(PublicWidgetSnapshot.read(from: folder.url))
+        let selected = try #require(snapshot.selected)
+        #expect(selected.id == StoreFixtures.otherUID)
+        #expect(selected.battery?.current == 12)
+        #expect(snapshot.readStatus(of: selected) == .live(readAt: start))
+        #expect(snapshot.assaultWindow == nil)
+        #expect(snapshot.events == [])
+    }
+
     @Test func factsReadBeforeTheFeedAnswersKeepTheLastFeedAndReplaceTheRest() async throws {
         let folder = TemporaryFolder()
         let store = try StationPublicStore(folder: folder.url, now: now)

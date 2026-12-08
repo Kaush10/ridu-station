@@ -51,6 +51,17 @@ logger.error("\\(token)")
             "RiduStation: OTHER_SWIFT_FLAGS enables Debug or fixture code in Release",
         ])
 
+    def test_rejects_a_watch_build_number_that_differs_from_its_host(self):
+        project = GUARD["load_project"]()
+        objects = project["objects"]
+        watch = next(o for o in objects.values() if o.get("isa") == "PBXNativeTarget" and o["name"] == "RiduStationWatch")
+        configs = objects[watch["buildConfigurationList"]]["buildConfigurations"]
+        release = next(objects[key]["buildSettings"] for key in configs if objects[key]["name"] == "Release")
+        release["CURRENT_PROJECT_VERSION"] = "27"
+        self.assertEqual(list(GUARD["project_problems"](project)), [
+            "RiduStationWatch: Release CURRENT_PROJECT_VERSION must match RiduStation",
+        ])
+
     def test_flags_bad_contents_of_an_archive(self):
         with tempfile.TemporaryDirectory() as temp:
             archive = Path(temp) / "Station.xcarchive"
@@ -61,6 +72,7 @@ logger.error("\\(token)")
                 (bundle / "Info.plist").write_bytes(plistlib.dumps({
                     "CFBundleExecutable": name,
                     "CFBundleShortVersionString": "1.0.0",
+                    "CFBundleVersion": "42",
                 }))
                 (bundle / "PrivacyInfo.xcprivacy").touch()
                 (bundle / name).write_text("Production\n")
@@ -68,12 +80,18 @@ logger.error("\\(token)")
             check = GUARD["archive_problems"]
             self.assertEqual(list(check(archive)), [])
 
+            widget = app / "PlugIns/RiduStationWidgets.appex"
+            path = widget / "Info.plist"
+            info = plistlib.loads(path.read_bytes())
+            info["CFBundleVersion"] = "41"
+            path.write_bytes(plistlib.dumps(info))
             (app / "PrivacyInfo.xcprivacy").unlink()
             (app / "ticket-01-alt.png").touch()
             (app / "RiduStation").write_text("PublicFixtureScene\n")
             self.assertEqual(list(check(archive)), [
                 f"{app}: missing PrivacyInfo.xcprivacy",
                 f"{app}: Debug fixture or Lab symbol in the binary",
+                f"{widget}: CFBundleVersion must match RiduStation",
                 "ticket-01-alt.png: bundled Inter-Knot ticket PNG (Q13)",
             ])
 

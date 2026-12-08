@@ -48,13 +48,12 @@ struct WatchTimelineTests {
         #expect(plan.dates.last == after(1440))
     }
 
-    @Test func aCappedOrMissingBatteryDrawsOnceAndWaitsForTheApp() {
+    @Test func aSavedSnapshotWithACappedOrMissingBatteryWaitsForTheApp() {
         let capped = Snapshot.Battery(current: 244, max: 240, fullAt: nil, observedAt: now)
 
         #expect(WatchTimeline.battery(WatchSamples.snapshot(battery: capped), from: now)
             == .init(dates: [now], reloadAt: nil))
         #expect(WatchTimeline.battery(WatchSamples.snapshot(battery: nil), from: now) == .init(dates: [now], reloadAt: nil))
-        #expect(WatchTimeline.battery(nil, from: now) == .init(dates: [now], reloadAt: nil))
     }
 
     @Test func smartStackRedrawsForChargesResetsAndEachDeadlineCountdown() {
@@ -96,8 +95,10 @@ struct WatchTimelineTests {
         #expect(plan.dates == [now, after(30)] + (31...90).map { after(Double($0)) })
     }
 
-    @Test func smartStackWithoutASnapshotWaitsForTheApp() {
-        #expect(WatchTimeline.smartStack(nil, from: now) == .init(dates: [now], reloadAt: nil))
+    @Test func missingSnapshotSchedulesAnotherReadForBothComplications() {
+        let retry = WatchTimeline.Plan(dates: [now], reloadAt: after(60))
+        #expect(WatchTimeline.battery(nil, from: now) == retry)
+        #expect(WatchTimeline.smartStack(nil, from: now) == retry)
     }
 
     @Test func theSmartStackLeadsWithAnUrgentShiyuThenTheSoonestDeadline() {
