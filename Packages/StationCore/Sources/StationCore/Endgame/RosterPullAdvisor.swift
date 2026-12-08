@@ -1,4 +1,3 @@
-// style: allow-unwired(GAR-15, expires: 2027-01-05)
 public struct RosterPullAdvisor: Sendable {
     private let scorer: TeamScoringEngine
     private let bosses: [TeamScoringEngine.NamedBoss]

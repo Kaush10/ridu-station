@@ -13,6 +13,8 @@ struct EndgameScreen: View {
     @State private var scanEdgeDrag: CGFloat = 0
     @State private var scanSessionID = UUID()
     @State private var initialSavedScan: EndgameScanRecord?
+    @State private var pullAdvisorPresented = false
+    @State private var linkAfterDismiss = false
 
     var body: some View {
         let inputs = station.inputs
@@ -40,7 +42,8 @@ struct EndgameScreen: View {
                                 savedScans: savedScans,
                                 present: present, presentCodex: presentCodex, openAfterglow: openAfterglow,
                                 openSquadScan: { openScanSpace(savedRecord: nil, board: board) },
-                                openSavedScan: { record in openScanSpace(savedRecord: record, board: board) })
+                                openSavedScan: { record in openScanSpace(savedRecord: record, board: board) },
+                                openPullAdvisor: { pullAdvisorPresented = true })
                 }
                 .offset(x: reduceMotion ? 0 : -width * 0.30 * progress)
                 .opacity(reduceMotion ? (1 - progress) : 1)
@@ -89,7 +92,7 @@ struct EndgameScreen: View {
                 }
             }
         }
-        .sheet(item: presentedSheet) { sheet in
+        .sheet(item: presentedSheet, onDismiss: linkIfRequested) { sheet in
             switch sheet {
             case .publicRoute(let route):
                 switch route {
@@ -103,6 +106,11 @@ struct EndgameScreen: View {
                 }
             case .companion(let route):
                 CodexPresentedSheet(route: route, root: .endgame)
+            case .pullAdvisor:
+                EndgamePullAdvisorSheet {
+                    linkAfterDismiss = true
+                    pullAdvisorPresented = false
+                }
             case .afterglow(let payload):
                 #if DEBUG
                 EndgameAfterglowSheet(plan: payload.plan, initialBossName: payload.initialBossName,
@@ -129,7 +137,14 @@ struct EndgameScreen: View {
             scanEdgeDrag = 0
             initialSavedScan = nil
         }
-        .onAppear { applyDebugAfterglowIfNeeded(board: board) }
+        .onAppear {
+            applyDebugAfterglowIfNeeded(board: board)
+            #if DEBUG
+            if navigation.extras(of: .endgame)["pullAdvisor"] == "open" {
+                pullAdvisorPresented = true
+            }
+            #endif
+        }
         .onChange(of: inputs.archive.endgame) { _, _ in
             applyDebugAfterglowIfNeeded(board: station.endgameBoard)
         }
@@ -140,6 +155,9 @@ struct EndgameScreen: View {
             get: {
                 if let activeAfterglow {
                     return .afterglow(activeAfterglow)
+                }
+                if pullAdvisorPresented {
+                    return .pullAdvisor
                 }
                 if let codex = navigation.codexSheet(of: .endgame) {
                     return .companion(codex)
@@ -153,6 +171,8 @@ struct EndgameScreen: View {
                 switch next {
                 case .afterglow(let payload):
                     activeAfterglow = payload
+                case .pullAdvisor:
+                    pullAdvisorPresented = true
                 case .publicRoute(let route):
                     activeAfterglow = nil
                     navigation.present(route, on: .endgame)
@@ -162,6 +182,8 @@ struct EndgameScreen: View {
                 case nil:
                     if activeAfterglow != nil {
                         activeAfterglow = nil
+                    } else if pullAdvisorPresented {
+                        pullAdvisorPresented = false
                     } else if navigation.codexSheet(of: .endgame) != nil {
                         navigation.present(nil as CodexSheetRoute?, on: .endgame)
                     } else if let route = navigation.sheet(of: .endgame), !route.isAccount {
@@ -174,6 +196,12 @@ struct EndgameScreen: View {
 
     private func present(_ route: PublicSheetRoute) {
         navigation.present(route, on: .endgame)
+    }
+
+    private func linkIfRequested() {
+        guard linkAfterDismiss else { return }
+        linkAfterDismiss = false
+        present(.account)
     }
 
     private func presentCodex(_ route: CodexSheetRoute) {
@@ -254,12 +282,14 @@ private enum EndgamePresentedSheet: Hashable, Identifiable {
     case publicRoute(PublicSheetRoute)
     case companion(CodexSheetRoute)
     case afterglow(EndgameAfterglowPresentation)
+    case pullAdvisor
 
     var id: String {
         switch self {
         case .publicRoute(let route): "public:\(route.id)"
         case .companion(let route): "companion:\(route.id)"
         case .afterglow(let payload): payload.id
+        case .pullAdvisor: "pullAdvisor"
         }
     }
 }
