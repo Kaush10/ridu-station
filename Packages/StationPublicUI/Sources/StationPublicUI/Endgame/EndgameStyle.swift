@@ -96,6 +96,53 @@ enum EndgameStyle {
     static let toggle = PublicTextStyle(15)
     static let gridDay = PublicTextStyle(10, .bold, tabular: true, color: faint, maxScale: 1.1)
 
+    static let scanMenuCompact = PublicTextStyle(15, .medium, color: PublicColor.detail, maxScale: 1.25)
+    static let scanMenuBar = PublicTextStyle(17, color: PublicColor.detail, maxScale: 1.2)
+    static let scanBackBar = PublicTextStyle(17, color: PublicColor.text, maxScale: 1.2)
+    static let scanEntryTitle = PublicTextStyle(17, .semibold, color: PublicColor.text, maxScale: 1.25)
+    static let scanFoldedTitle = PublicTextStyle(15, .semibold, color: scanSoftText, maxScale: 1.25)
+    static let scanScopeTitle = PublicTextStyle(34, .bold, tracking: -0.02, color: PublicColor.text, maxScale: 1.2)
+    static let scanScopeSubtitle = PublicTextStyle(15, color: PublicColor.detail, maxScale: 1.25)
+    static let scanScopeBayName = PublicTextStyle(15, .bold, color: PublicColor.white, maxScale: 1.2)
+    static let scanCycleHeading = PublicTextStyle(22, .bold, tracking: -0.01, color: PublicColor.text, maxScale: 1.2)
+    static let scanButtonLabel = PublicTextStyle(17, .semibold, color: PublicColor.ground, maxScale: 1.2)
+    static let scanCustomTitle = PublicTextStyle(17, .semibold, color: scanSoftText, maxScale: 1.25)
+    static let scanSweepTitle = PublicTextStyle(28, .bold, tracking: -0.02, color: PublicColor.text, maxScale: 1.2)
+    static let scanSweepBayName = PublicTextStyle(14, .bold, color: PublicColor.white, maxScale: 1.2)
+    static let scanDeckBossName = PublicTextStyle(17, .bold, tracking: -0.01, color: PublicColor.white, maxScale: 1.2)
+    static let scanGradeWord = PublicTextStyle(13, .bold, tracking: 0.08, color: PublicColor.text, maxScale: 1.2)
+    static let scanAgentNames = PublicTextStyle(12, color: PublicColor.detail, maxScale: 1.25)
+    static let scanCounter = PublicTextStyle(13, .semibold, tabular: true, color: PublicColor.text, maxScale: 1.2)
+    static let scanCounterHint = PublicTextStyle(13, color: PublicColor.muted, maxScale: 1.2)
+    static let scanThinRoster = PublicTextStyle(12.5, color: PublicColor.glassDetail, maxScale: 1.15)
+    static let scanWhyTitle = PublicTextStyle(22, .bold, tracking: -0.01, color: PublicColor.text, maxScale: 1.25)
+    static let scanWhyLead = PublicTextStyle(15, .semibold, color: PublicColor.text, maxScale: 1.3)
+    static let scanWhyBody = PublicTextStyle(15, color: PublicColor.detail, maxScale: 1.3)
+
+    static let scanScopeRadius: CGFloat = 28
+    static let scanScopeWellRadius: CGFloat = 21
+    static let scanCardRadius: CGFloat = 24
+    static let scanPortraitRadius: CGFloat = 16
+    static let scanSweepPortraitRadius: CGFloat = 15
+    static let scanMiniSliceRadius: CGFloat = 6
+    static let scanChipRadius: CGFloat = 6
+    static let scanGradePillRadius: CGFloat = 13
+    static let scanLockBadgeRadius: CGFloat = 10
+    static let scanDotRadius: CGFloat = 3
+    static let scanLampRadius: CGFloat = 2
+
+    static let scanSoftText = Color(hex: 0xE4E5E8)
+    static let scanWellGround = Color(hex: 0x0A0B0D)
+    static let scanHintIcon = Color(hex: 0x6E7278)
+    static let scanAmberDot = Color(hex: 0xFFB020)
+    static let scanActiveGradeFill = Color(rgba: 0xFFFFFF17)
+    static let scanActiveGradeRing = Color(rgba: 0xFFFFFF12)
+    static let scanFoldedTop = Color(hex: 0x232528)
+    static let scanFoldedBottom = Color(hex: 0x1C1D20)
+    static let scanPhosphorSweep = Color(rgba: 0x8DFF9ECC)
+    static let scanLampGood = Color(hex: 0xD0D2D6)
+    static let scanLampSweep = Color(rgba: 0xF5F5F566)
+
     static let dim = PublicColor.dimMetal
     static let openSilver = Color(hex: 0xB9BCC1)
     static let keyBottom = Color(hex: 0x1C1D20)

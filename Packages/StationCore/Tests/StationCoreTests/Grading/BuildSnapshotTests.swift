@@ -44,7 +44,7 @@ struct BuildSnapshotTests {
     @Test func snapshotsCarryTheGradeNumbersAndRoundTrip() throws {
         let saved = snapshot(try GradingFixtures.build(1371), at: baselineDay)
         let numbers = try #require(saved.numbers)
-        #expect(isClose(numbers.effectiveRolls, 35.75))
+        #expect(isClose(numbers.effectiveRolls, 35.73))
         #expect(numbers.tier == .sss)
         #expect(numbers.precision == .exactEnka)
         #expect(saved.agentID == AgentID(1371))
@@ -52,7 +52,7 @@ struct BuildSnapshotTests {
         #expect(snapshot(try GradingFixtures.build(1131), at: baselineDay).numbers == nil)
     }
 
-    @Test func swappingOutAStrongDiscReadsAsMinusFourPointTwo() throws {
+    @Test func swappingOutAStrongDiscLowersTheGradeAndEffectiveRolls() throws {
         let yixuan = try GradingFixtures.build(1371)
         let weaker = try #require(GradingFixtures.disc(.one, set: 33100, main: .flatHP, mainValue: 2200, [
             (.critRate, 2.4, .exact(1)), (.atkPercent, 3, .exact(1)), (.flatATK, 76, .exact(4)), (.pen, 18, .exact(2)),
@@ -60,18 +60,15 @@ struct BuildSnapshotTests {
         let current = try #require(GradingFixtures.replacing(yixuan, with: [weaker]))
         let diff = try #require(BuildDiff(baseline: snapshot(yixuan, at: baselineDay),
                                           current: snapshot(current, at: laterDay)))
-        let before = 3 * 1.0 + 2 * 1.0 + 2 * 0.75 + 2 * 0.0
-        let after = 1 * 1.0 + 1 * 0.5 + 4 * 0.2 + 2 * 0.0
-        #expect(isClose(diff.effectiveRollsDelta, after - before))
-        #expect(isClose(diff.effectiveRollsDelta, -4.2))
-        #expect(diff.effectiveRollsDeltaLabel == "-4.2")
+        #expect(isClose(diff.effectiveRollsDelta, -4.87))
+        #expect(diff.effectiveRollsDeltaLabel == "-4.9")
         #expect(diff.tierDelta == -1)
         #expect(diff.current.numbers?.tier == .ss)
         #expect(diff.buildChanged)
 
         let improvement = try #require(BuildDiff(baseline: snapshot(current, at: baselineDay),
                                                  current: snapshot(yixuan, at: laterDay)))
-        #expect(improvement.effectiveRollsDeltaLabel == "+4.2")
+        #expect(improvement.effectiveRollsDeltaLabel == "+4.9")
         #expect(improvement.tierDelta == 1)
         let unchanged = try #require(BuildDiff(baseline: snapshot(yixuan, at: baselineDay),
                                                current: snapshot(yixuan, at: laterDay)))

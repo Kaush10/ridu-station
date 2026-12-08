@@ -3,24 +3,29 @@ import Foundation
 extension HoYoLABPublicClient {
     public func today(for role: GameRole) async throws(HoYoLABError) -> TodaySnapshot {
         let note = try await transport.read(.note, role: role).payload(WireNote.self)
+        guard note.energy.progress.current >= 0, note.energy.progress.max > 0 else { throw .decodeError }
         let readAt = now()
-        let after = { (seconds: Int) in readAt.addingTimeInterval(TimeInterval(seconds)) }
+        func after(_ seconds: Int) throws(HoYoLABError) -> Date {
+            let instant = readAt.addingTimeInterval(TimeInterval(seconds))
+            guard GameClock.supportedInstants.contains(instant) else { throw .decodeError }
+            return instant
+        }
         let pass: TodaySnapshot.InterKnotPass = note.memberCard.isOpen && note.memberCard.expTime.value > 0
-            ? .active(expiresAt: after(note.memberCard.expTime.value)) : .inactive
+            ? .active(expiresAt: try after(note.memberCard.expTime.value)) : .inactive
         return TodaySnapshot(
             uid: role.uid,
             readAt: readAt,
             battery: BatteryReading(current: note.energy.progress.current, max: note.energy.progress.max,
-                                    fullAt: after(note.energy.restore), provenance: .live(readAt: readAt)),
+                                    fullAt: try after(note.energy.restore), provenance: .live(readAt: readAt)),
             engagement: .init(current: note.vitality.current, max: note.vitality.max),
             scratchCard: note.cardSign == "CardSignDone" ? .scratched : .available,
             videoStore: WireNote.videoStates[note.vhsSale.saleState],
             interKnotPass: pass,
-            riduWeekly: note.weeklyTask.map {
-                .init(meter: .init(current: $0.curPoint, max: $0.maxPoint), resetsAt: after($0.refreshTime))
+            riduWeekly: try note.weeklyTask.map { task throws(HoYoLABError) in
+                .init(meter: .init(current: task.curPoint, max: task.maxPoint), resetsAt: try after(task.refreshTime))
             },
-            lostVoidBounty: note.bountyCommission.map {
-                .init(meter: .init(current: $0.num, max: $0.total), resetsAt: after($0.refreshTime))
+            lostVoidBounty: try note.bountyCommission.map { bounty throws(HoYoLABError) in
+                .init(meter: .init(current: bounty.num, max: bounty.total), resetsAt: try after(bounty.refreshTime))
             },
             memberCardClaimedToday: note.memberCard.claimedToday)
     }

@@ -17,6 +17,7 @@ public struct AgentsBoard: Hashable, Sendable {
         public let grade: BuildGrade?
         public let isStarred: Bool
         public let changedAt: Date?
+        let preferredFourPiece: Set<Int>
 
         public var report: BuildGrade.Report? { grade?.report }
         public var tier: BuildGrade.Tier? { report?.tier }
@@ -118,14 +119,15 @@ public struct AgentsBoard: Hashable, Sendable {
         }
     }
 
-    public init(_ inputs: PublicInputs, profiles: AgentBuildProfiles = .standard) {
+    public init(_ inputs: PublicInputs, profiles: AgentBuildProfiles? = nil) {
         self.init(Input(inputs), profiles: profiles)
     }
 
-    init(_ input: Input, profiles: AgentBuildProfiles = .standard) {
+    init(_ input: Input, profiles: AgentBuildProfiles? = nil) {
         let roster = input.roster
         let catalog = input.catalog
         let art = input.remoteArt
+        let profiles = profiles ?? catalog.buildProfiles
 
         func entry(_ id: AgentID, name: String?, level: Int?, mindscape: Int?, rarity: Rarity?, attribute: Attribute?,
                    specialty: Specialty?, portraitURL: URL? = nil) -> Agent {
@@ -140,7 +142,8 @@ public struct AgentsBoard: Hashable, Sendable {
                          mindscape: mindscape ?? build?.value.mindscape ?? 0, art: art ? known?.portrait : nil,
                          faceCard: art ? portraitURL : nil, build: build,
                          grade: build.map { DiscGradingEngine.grade($0.value, profile: profile) },
-                         isStarred: roster.isStarred(id), changedAt: input.changed[id])
+                         isStarred: roster.isStarred(id), changedAt: input.changed[id],
+                         preferredFourPiece: profile?.preferredFourPiece ?? [])
         }
 
         if let summaries = roster.agents?.value {
@@ -325,12 +328,12 @@ public struct AgentsBoard: Hashable, Sendable {
     }
 
     /// Routine Cleanup domains by how many of `agents` want a 4-piece set they drop, then by the earliest agent served.
-    public func domains(for agents: [Agent], profiles: AgentBuildProfiles = .standard) -> [Domain] {
+    public func domains(for agents: [Agent], profiles: AgentBuildProfiles? = nil) -> [Domain] {
         let domains = Dictionary(grouping: catalogSets, by: \.routineCleanup.rawValue)
         return domains.map { name, sets in
             let suits = agents.compactMap { agent -> (agent: Agent, set: DiscSet)? in
-                let wanted = profiles.profile(for: agent.id, specialty: agent.specialty, attribute: agent.attribute)?
-                    .preferredFourPiece ?? []
+                let wanted = profiles?.profile(for: agent.id, specialty: agent.specialty, attribute: agent.attribute)?
+                    .preferredFourPiece ?? agent.preferredFourPiece
                 return sets.sorted { $0.id < $1.id }.first { wanted.contains($0.id) }.map { (agent, $0) }
             }
             return Domain(name: name, sets: sets.sorted { $0.id < $1.id }, suits: suits, of: agents.count)

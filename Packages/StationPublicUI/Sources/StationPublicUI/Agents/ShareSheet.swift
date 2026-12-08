@@ -129,7 +129,7 @@ struct ShareCard: View {
                     Text(report.tier.rawValue).publicText(ShareStyle.tier)
                     Spacer(minLength: 8)
                     VStack(alignment: .trailing, spacing: 0) {
-                        Text("\(BuildFormat.rolls(report.effectiveRolls)) / \(GradingFormat.whole(report.calibratedCeiling)) eff. rolls")
+                        Text("\(BuildFormat.rolls(report.effectiveRolls)) / \(GradingFormat.oneDecimal(report.calibratedCeiling)) eff. rolls")
                             .publicText(ShareStyle.rolls)
                         Text("\(report.roleClass.displayName) ceiling · \(BuildFormat.precision(report.precision))")
                             .publicText(ShareStyle.precision)

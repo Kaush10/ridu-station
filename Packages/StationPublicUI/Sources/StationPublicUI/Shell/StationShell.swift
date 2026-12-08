@@ -18,6 +18,7 @@ public struct StationShell<Page: View, Header: View, Rows: View, Footer: View>: 
     private let footer: (StationShellActions) -> Footer
 
     @State private var motion: SidebarMotionModel
+    @State private var edgeSwipeBlocked = false
     @GestureState private var tracking = false
 
     private let coordinateSpace = "sidebar"
@@ -129,6 +130,9 @@ public struct StationShell<Page: View, Header: View, Rows: View, Footer: View>: 
             .onChange(of: externalIsOpen?.wrappedValue) { _, requested in
                 if let requested { motion.externalOpenChanged(requested) }
             }
+            .onPreferenceChange(StationShellEdgeSwipeBlockedKey.self) { blocked in
+                edgeSwipeBlocked = blocked
+            }
             .onChange(of: presentsSidebar, initial: true) { _, presenting in
                 onPresentingChange?(presenting)
             }
@@ -143,7 +147,7 @@ public struct StationShell<Page: View, Header: View, Rows: View, Footer: View>: 
             .updating($tracking) { _, active, _ in active = true }
             .onChanged { value in
                 motion.updateDrag(translation: value.translation, startX: value.startLocation.x,
-                                  canOpenFromEdge: canOpenFromEdge)
+                                  canOpenFromEdge: canOpenFromEdge && !edgeSwipeBlocked)
             }
             .onEnded { value in
                 motion.endDrag(translation: value.translation.width, velocity: value.velocity.width)
@@ -314,4 +318,26 @@ public extension StationShell {
     }
 }
 
+private struct StationShellEdgeSwipeBlockedKey: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
+extension View {
+    func stationShellEdgeSwipeBlocked(_ blocked: Bool) -> some View {
+        preference(key: StationShellEdgeSwipeBlockedKey.self, value: blocked)
+    }
+}
+
+#else
+import SwiftUI
+
+extension View {
+    func stationShellEdgeSwipeBlocked(_ blocked: Bool) -> some View {
+        self
+    }
+}
 #endif

@@ -69,9 +69,9 @@ private struct WirePercent: Decodable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
-        if let number = try? container.decode(Double.self) {
+        if let number = try? container.decode(Double.self), number.isFinite {
             value = number
-        } else if let number = Double(try container.decode(String.self)) {
+        } else if let number = Double(try container.decode(String.self)), number.isFinite {
             value = number
         } else {
             throw DecodingError.dataCorruptedError(in: container, debugDescription: "Not a percent")

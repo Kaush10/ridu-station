@@ -4,6 +4,7 @@ import SwiftUI
 
 struct BuildStats: View {
     let board: BuildBoard
+    var isReading = false
 
     var body: some View {
         let columns = board.statColumns
@@ -31,7 +32,9 @@ struct BuildStats: View {
             .publicSurface(BuildStyle.card)
         }
         if board.build == nil {
-            Text("Stats and skills show once \(board.agent.name)'s build is read.").publicText(BuildStyle.body)
+            Text(isReading ? "Reading \(board.agent.name)’s build…"
+                           : "Stats and skills show once \(board.agent.name)’s build is read.")
+                .publicText(BuildStyle.body)
         }
     }
 

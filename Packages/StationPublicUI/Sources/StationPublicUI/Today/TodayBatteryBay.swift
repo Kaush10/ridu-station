@@ -73,7 +73,7 @@ struct TodayBatteryBay: View {
                     }
                 }
                 Spacer(minLength: 0)
-                TimelineView(.everyMinute) { _ in
+                VisibleClock(.everyMinute, enabled: charged) {
                     let span = TodayFormat.span(battery.nextDailyReset.timeIntervalSince(station.now())).uppercased()
                     TodayLCDText("RESET \(span)", size: 10, tracking: 0.1, ink: tone.ink.opacity(PublicInkLevel.lit))
                 }
@@ -95,7 +95,7 @@ struct TodayBatteryBay: View {
             case .charging(let next, let full):
                 TodayLCDText("NEXT", size: 10, tracking: 0.14, ink: tone.ink.opacity(PublicInkLevel.label))
                 TodayLCDText("+1", size: 12, weight: .regular, tracking: 0.04, ink: tone.ink)
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                VisibleClock(.periodic(from: .now, by: 1), enabled: charged) {
                     TodayLCDText(TodayFormat.chargeTicker(next: next, full: full, now: station.now()), size: 10,
                                  tracking: 0.1, ink: tone.ink.opacity(PublicInkLevel.lit))
                         .contentTransition(.numericText(countsDown: true))
@@ -123,7 +123,7 @@ struct TodayBatteryBay: View {
                 let amber = battery.instrument.reading.state == .amber
                 TodayLCDText("1/6M", size: 10, tracking: 0.1, ink: lit).frame(height: amber ? 13 : 14)
                 if amber {
-                    TimelineView(.everyMinute) { _ in
+                    VisibleClock(.everyMinute, enabled: charged) {
                         let span = TodayFormat.span(full.timeIntervalSince(station.now())).uppercased()
                         TodayLCDText("FULL IN \(span)", size: 11, tracking: 0.1, ink: tone.ink)
                     }

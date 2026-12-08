@@ -64,7 +64,7 @@ struct CompareCard: View {
                 if let report = agent.report {
                     Text(report.tier.rawValue).publicText(CompareStyle.tier.colored(leads ? PublicColor.text : CompareStyle.trailing))
                     if !compact {
-                        Text("\(BuildFormat.rolls(report.effectiveRolls)) / \(GradingFormat.whole(report.calibratedCeiling))")
+                        Text("\(BuildFormat.rolls(report.effectiveRolls)) / \(GradingFormat.oneDecimal(report.calibratedCeiling))")
                             .publicText(CompareStyle.tierRolls.colored(leads ? PublicColor.text : CompareStyle.trailing))
                     }
                 } else {
@@ -108,7 +108,7 @@ struct CompareStats: View {
     private var rows: [Row] {
         let rolls = board.columns.map { $0.agent.report?.effectiveRolls }
         var rows = [Row(title: "Eff. rolls", values: rolls, labels: board.columns.map { column in
-            column.agent.report.map { "\(BuildFormat.rolls($0.effectiveRolls)) / \(GradingFormat.whole($0.calibratedCeiling))" } ?? "–"
+            column.agent.report.map { "\(BuildFormat.rolls($0.effectiveRolls)) / \(GradingFormat.oneDecimal($0.calibratedCeiling))" } ?? "–"
         })]
         for stat in board.stats {
             let values = board.columns.map { $0.stats?[stat] }

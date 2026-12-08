@@ -8,9 +8,6 @@ struct AccountColdStart: View {
     @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var retrying = false
-    @State private var exporting = false
-    @State private var importing = false
-    @State private var regionTouches = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -40,84 +37,6 @@ struct AccountColdStart: View {
             }
             .padding(.top, 8)
 
-            serverRegion
-            notify
-            backup
-            AccountAboutSection(compliance: board.compliance)
-        }
-        .accountBackupTransfer(exporting: $exporting, importing: $importing, isFrontmost: open == nil)
-    }
-
-    @ViewBuilder private var serverRegion: some View {
-        AccountSection(title: "Server region")
-        AccountList {
-            AccountRow(title: "Server", detail: "Sets daily reset, banner, and event timers") {
-                Menu {
-                    Picker("Server region", selection: regionSelection) {
-                        ForEach(ServerRegion.allCases, id: \.self) { region in
-                            Text(EventsFormat.regionName(region)).tag(region)
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(EventsFormat.regionName(board.region))
-                            .publicText(PublicTextStyle(15, color: PublicColor.detail))
-                        Image(systemName: "chevron.up.chevron.down")
-                            .fixedPublicFont(.symbol(12, .semibold))
-                            .foregroundStyle(PublicColor.muted)
-                    }
-                    .frame(minHeight: PublicMetric.tap)
-                    .contentShape(Rectangle())
-                }
-                .menuIndicator(.hidden)
-                .sensoryFeedback(PublicHaptics.selection, trigger: regionTouches)
-            }
-        }
-    }
-
-    private var regionSelection: Binding<ServerRegion> {
-        Binding(get: { board.region }, set: { region in
-            regionTouches += 1
-            Task { await station.setFallbackRegion(region) }
-        })
-    }
-
-    @ViewBuilder private var notify: some View {
-        let row = board.doubleDropsNotify
-        AccountSection(title: "Notify me")
-        AccountList {
-            AccountRow(title: row.title, detail: row.detail) {
-                Toggle(row.title, isOn: Binding(get: { row.isOn }, set: { isOn in
-                    var settings = station.inputs.notify
-                    settings[row.kind] = isOn
-                    Task { await station.setNotify(settings) }
-                }))
-                .labelsHidden()
-                .disabled(!row.isEnabled)
-            }
-        }
-        .tint(PublicColor.actionGreen)
-        if board.alertsSystemDisabled {
-            AccountSettingsNote(note: "Alerts are off for this app in iOS Settings.", showsSettingsLink: true)
-        }
-    }
-
-    @ViewBuilder private var backup: some View {
-        AccountSection(title: "Backup & restore")
-        AccountList {
-            AccountArchiveWarnings()
-            Button { open = .backup } label: {
-                AccountRow(title: "JSON backup", detail: board.backup.detail, lamp: board.backup.lamp) {
-                    AccountChevron()
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            Button { importing = true } label: {
-                AccountKeyLabel(title: "Import JSON backup", symbol: "square.and.arrow.down")
-            }
-            .buttonStyle(AccountKeyStyle(kind: .metal, size: .capsule))
-            .padding(.vertical, 14)
         }
     }
 

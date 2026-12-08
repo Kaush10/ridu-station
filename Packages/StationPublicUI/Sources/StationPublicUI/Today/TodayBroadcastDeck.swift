@@ -333,7 +333,7 @@ struct TodayBroadcastDeck: View {
             .accessibilityIdentifier("today.interKnotPass")
 
             tab(for: .pass) {
-                TodayBatteryTab(battery: battery)
+                TodayBatteryTab(battery: battery, shown: showing(.pass))
             }
             .offset(y: deck.batteryTabOffset)
             .accessibilityLabel("Battery")
@@ -560,7 +560,7 @@ struct TodayBroadcastDeck: View {
     /// The event's deadline as the game's clock mark, in the heading's shading: yellow once only a few days are left.
     /// The days themselves are on the event's rail tile.
     private func deadlineClock(ends: Date) -> some View {
-        TimelineView(.everyMinute) { _ in
+        VisibleClock(.everyMinute, enabled: showing(.battery)) {
             let urgent = TodayDeckLayout.isClosing(ends.timeIntervalSince(station.now()))
             TodayDeadlineGlyph()
                 .fill(urgent ? LinearGradient.stationDisplayUrgent : LinearGradient.stationDisplay)
@@ -571,7 +571,7 @@ struct TodayBroadcastDeck: View {
 
     /// The game's event-list pill on a rail tile: the clock and the time left, as 35d, 5h or 40m.
     private func deadlinePill(ends: Date) -> some View {
-        TimelineView(.everyMinute) { _ in
+        VisibleClock(.everyMinute, enabled: showing(.battery)) {
             let interval = ends.timeIntervalSince(station.now())
             let left = TodayFormat.closesIn(interval)
             let ink = TodayDeckLayout.isClosing(interval) ? PublicColor.passYellow : PublicColor.white

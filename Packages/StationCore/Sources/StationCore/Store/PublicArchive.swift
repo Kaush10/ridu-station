@@ -2,6 +2,7 @@ import Foundation
 
 public enum PublicArchiveError: Error, Hashable, Sendable {
     case unknownProfile(GameUID)
+    case profileLinkedToAnotherAccount(GameUID)
     case unknownSnapshot(AgentID)
     case huntClearsOutOfRange(Int)
 }
@@ -80,7 +81,8 @@ public struct PublicArchive: Hashable, Sendable {
 
     /// Keeps each read build and, when an agent's graded build now wears something else, a snapshot of it.
     public mutating func recordBuilds(_ builds: [AgentBuild], for uid: GameUID, readAt: Date,
-                                      profiles: AgentBuildProfiles = .standard) {
+                                      profiles: AgentBuildProfiles? = nil, catalog: PublicCatalog = .bundled) {
+        let profiles = profiles ?? catalog.buildProfiles
         for build in builds {
             roster.recordBuild(build, for: uid, readAt: readAt)
         }
@@ -91,17 +93,18 @@ public struct PublicArchive: Hashable, Sendable {
                 continue
             }
             let summary = current.agents?.value.first { $0.id == agent }
-            let catalog = PublicCatalog.bundled.agent(agent)
-            let profile = profiles.profile(for: agent, specialty: summary?.specialty ?? catalog?.specialty,
-                                           attribute: summary?.attribute ?? catalog?.attribute)
+            let entry = catalog.agent(agent)
+            let profile = profiles.profile(for: agent, specialty: summary?.specialty ?? entry?.specialty,
+                                           attribute: summary?.attribute ?? entry?.attribute)
             self.builds.record(BuildSnapshot(build: build, grade: DiscGradingEngine.grade(build, profile: profile),
                                              takenAt: readAt), for: uid)
         }
     }
 
-    public mutating func recordShowcase(_ showcase: EnkaShowcase, for uid: GameUID, readAt: Date) {
+    public mutating func recordShowcase(_ showcase: EnkaShowcase, for uid: GameUID, readAt: Date,
+                                        catalog: PublicCatalog = .bundled) {
         roster.recordShowcase(showcase, for: uid, readAt: readAt)
-        recordBuilds(showcase.builds, for: uid, readAt: readAt)
+        recordBuilds(showcase.builds, for: uid, readAt: readAt, catalog: catalog)
     }
 
     public mutating func recordHoYoLABBuildsRead(for uid: GameUID, at readAt: Date) {

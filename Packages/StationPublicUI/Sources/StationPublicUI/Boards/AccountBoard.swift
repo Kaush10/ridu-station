@@ -58,109 +58,26 @@ public struct AccountBoard: Hashable, Sendable {
         public let options: [Proxy]
     }
 
-    public struct Holdings: Hashable, Sendable {
-        public let detail: String?
-        public let figures: [Figure]
-        public let note: String?
-    }
-
-    public enum Notify: Hashable, Sendable, CaseIterable {
-        case batteryBeforeCap, endgameClosing, doubleDrops, liveActivity
-    }
-
-    public struct NotifyRow: Hashable, Sendable, Identifiable {
-        public let kind: Notify
+    public struct Connection: Hashable, Sendable, Identifiable {
+        public let id: HoYoLABAccountID
         public let title: String
         public let detail: String
-        public let isOn: Bool
-        public let isEnabled: Bool
-        public var id: Notify { kind }
-    }
-
-    public struct Compliance: Hashable, Sendable {
-        public let disclaimer: String
-        public let licenseTitle: String
-        public let licenseDetail: String
-        public let sourceURL: URL
-        public let privacyTitle: String
-        public let privacyDetail: String
-        public let privacyURL: URL
-        public let noticesURL: URL
-
-        public static let riduStation = Compliance(
-            disclaimer: "Ridu Station is an unofficial fan-made companion for Zenless Zone Zero. Not affiliated with, "
-                + "endorsed by, or connected to HoYoverse or COGNOSPHERE. Game names and trademarks belong to their respective owners.",
-            licenseTitle: "Open-source (GPLv3)",
-            licenseDetail: "Kaush10/ridu-station · GNU General Public License v3.0",
-            sourceURL: URL(string: "https://github.com/Kaush10/ridu-station")!,
-            privacyTitle: "Privacy",
-            privacyDetail: "No analytics or tracking. HoYoLAB sessions stay in your device Keychain and are never exported in backups.",
-            privacyURL: URL(string: "https://github.com/Kaush10/ridu-station/blob/main/PRIVACY.md")!,
-            noticesURL: URL(string: "https://github.com/Kaush10/ridu-station/blob/main/THIRD_PARTY_NOTICES.md")!
-        )
     }
 
     public let coldStart: Bool
     public let isOffline: Bool
-    public let region: ServerRegion
-    public let canChooseServerRegion: Bool
-    public let canImportBackup: Bool
     public let header: Header?
     public let wells: [Figure]
     public let hoyolab: Source?
     public let isChroniclePrivate: Bool
     public let enka: Source?
     public let proxies: Proxies?
-    public let archive: Holdings
-    public let backup: Status
-    public let notify: [NotifyRow]
-    public let doubleDropsNotify: NotifyRow
-    public let alertsSystemDisabled: Bool
-    public let liveActivitySystemAllowed: Bool
-    public let notifyNote: String?
-    public var showsOpenSettingsLink: Bool { alertsSystemDisabled || !liveActivitySystemAllowed }
-    public let canSignOut: Bool
-    public let backupSheet: BackupSheet
-    public let compliance: Compliance
+    public let connections: [Connection]
 
-    public struct BackupSheet: Hashable, Sendable {
-        public let place: String
-        public let status: Status
-        public let cloudKit: String?
-        public let contents: [Figure]
-        public let file: String
-    }
-
-    public struct Counts: Hashable, Sendable {
-        public let cycles: Int
-        public let snapshots: Int
-        public let pulls: Int
-
-        public init(_ archive: PublicArchive) {
-            let uids = archive.profiles.all.map(\.uid)
-            cycles = uids.reduce(0) {
-                $0 + archive.endgame.shiyuCycles(of: $1).count + archive.endgame.assaultCycles(of: $1).count
-            }
-            snapshots = uids.reduce(0) { total, uid in
-                total + archive.builds.agents(for: uid).reduce(0) { $0 + archive.builds.snapshots(of: $1, for: uid).count }
-            }
-            pulls = uids.reduce(0) { $0 + archive.pulls.history(of: $1).records.count }
-        }
-
-        public var figures: [Figure] {
-            [Figure(value: TodayFormat.number(cycles), label: "Endgame cycles"),
-             Figure(value: TodayFormat.number(snapshots), label: "Build snapshots"),
-             Figure(value: TodayFormat.number(pulls), label: "Pulls")]
-        }
-    }
-
-    public init(_ inputs: PublicInputs, liveActivitySystemAllowed: Bool = true) {
+    public init(_ inputs: PublicInputs) {
         let format = AccountFormat(now: inputs.now)
         coldStart = inputs.account == .none
         isOffline = inputs.isOffline
-        region = inputs.region
-        canChooseServerRegion = inputs.account == .none
-        canImportBackup = true
         let role = inputs.account.role
         header = role.map {
             Header(title: $0.level > 0 ? "Inter-Knot Lv \($0.level)" : $0.nickname,
@@ -181,29 +98,14 @@ public struct AccountBoard: Hashable, Sendable {
         }
         enka = role.map { _ in Self.enka(inputs, format: format) }
         proxies = role.map { Self.proxies(inputs.archive.profiles, selected: $0.uid) }
-        archive = Self.archive(inputs)
-        backup = Self.backup(inputs.backup.lastExport, format: format)
-        let rows = Self.notify(inputs, format: format, liveActivitySystemAllowed: liveActivitySystemAllowed)
-        notify = rows
-        doubleDropsNotify = rows.first { $0.kind == .doubleDrops }
-            ?? NotifyRow(kind: .doubleDrops, title: "Double drops", detail: "When a 2× window opens",
-                         isOn: inputs.notify.doubleDrops, isEnabled: inputs.notifyPermission != .denied)
-        alertsSystemDisabled = inputs.notifyPermission == .denied
-        self.liveActivitySystemAllowed = liveActivitySystemAllowed
-        switch (alertsSystemDisabled, liveActivitySystemAllowed) {
-        case (true, false):
-            notifyNote = "Notifications and Live Activities are off for this app in iOS Settings."
-        case (true, true):
-            notifyNote = "Alerts are off for this app in iOS Settings."
-        case (false, false):
-            notifyNote = "Live Activities are off for this app in iOS Settings."
-        case (false, true):
-            notifyNote = nil
+        let linked = Dictionary(grouping: inputs.archive.profiles.all.compactMap { profile in
+            profile.linkedAccount.map { (account: $0, role: profile.role) }
+        }, by: \.account)
+        connections = linked.keys.sorted { $0.rawValue < $1.rawValue }.compactMap { id in
+            guard let roles = linked[id]?.map(\.role), let first = roles.first else { return nil }
+            let names = roles.map { EventsFormat.uidLine($0.uid, region: $0.region) }
+            return Connection(id: id, title: first.nickname, detail: names.joined(separator: " · "))
         }
-        canSignOut = inputs.account.isLinked
-        backupSheet = Self.backupSheet(inputs, format: format,
-                                       contents: archive.figures + [Self.pullPlanner(inputs)].compactMap(\.self))
-        compliance = .riduStation
     }
 
     static func hoyolab(_ inputs: PublicInputs, format: AccountFormat) -> Source {
@@ -213,7 +115,7 @@ public struct AccountBoard: Hashable, Sendable {
                    isEnabled: enabled && !(inputs.isOffline && action == .refreshHoYoLAB))
         }
         guard case .hoyolab = inputs.account else {
-            let linked = inputs.archive.profiles.selected?.linkedAccount != nil
+            let linked = inputs.archive.profiles.selected?.linkedAccount != nil || inputs.today != nil
             return source(.off, linked ? "Signed out" + read : "Not signed in", .signIn, enabled: !inputs.isOffline)
         }
         if inputs.isReading { return source(.green, "Reading…", .refreshHoYoLAB, enabled: false) }
@@ -272,111 +174,18 @@ public struct AccountBoard: Hashable, Sendable {
                        value: EventsFormat.maskedUID(selected),
                        options: all.map {
                            Proxy(uid: $0.uid,
-                                 title: "\(EventsFormat.maskedUID($0.uid)) · \(EventsFormat.regionName($0.role.region))",
+                                 title: "\($0.role.nickname) · \(EventsFormat.maskedUID($0.uid)) · \(EventsFormat.regionName($0.role.region))",
                                  detail: EventsFormat.uidLine($0.uid, region: $0.role.region),
                                  isSelected: $0.uid == selected)
                        })
     }
 
-    static func archive(_ inputs: PublicInputs) -> Holdings {
-        let archive = inputs.archive
-        let counts = Counts(archive)
-        let since = archive.profiles.all.compactMap { archive.activity.firstObservedDay(of: $0.uid) }.min()
-        let detail = [since.map { "since " + TodayFormat.monthDay(of: $0) },
-                      inputs.backup.archiveBytes.map(AccountFormat.bytes)].compactMap(\.self)
-        return Holdings(detail: detail.isEmpty ? nil : detail.joined(separator: " · "), figures: counts.figures,
-                       note: counts.pulls > 0 ? "Pulls kept past HoYoLAB's six-month window." : nil)
-    }
-
-    static func pullPlanner(_ inputs: PublicInputs) -> Figure? {
-        let context = PullsContext(inputs, engine: GachaProbabilityEngine())
-        guard context.planner.wallet != nil || !context.planner.activeGoals.isEmpty else { return nil }
-        let budget = PullsForecast.Budget(context)
-        let horizon = context.format.day(budget.horizon)
-        return Figure(value: "\(TodayFormat.number(budget.byHorizon)) by \(horizon)", label: "Pull Planner")
-    }
-
-    static func backupSheet(_ inputs: PublicInputs, format: AccountFormat, contents: [Figure]) -> BackupSheet {
-        let record = inputs.backup.lastExport
-        let place = switch record?.place {
-        case .iCloudDrive(let folder): folder == "iCloud Drive" ? folder : "iCloud Drive › \(folder)"
-        case .files(let folder): folder == BackupRecord.Place.onMyPhone ? folder : "Files › \(folder)"
-        case .storeBackups: "This phone"
-        case nil: "Not backed up yet"
-        }
-        let status = record.map {
-            Status(lamp: .green, detail: format.when($0.at).capitalizedFirst + " · a copy stays on this phone")
-        } ?? Status(lamp: .off, detail: "Export once to keep a copy off this phone")
-        let cloudKit: String? = inputs.backup.cloudKit == .available ? "On" : nil
-        let name = PublicBackupCodec.fileName(exportedAt: inputs.now, timeZone: inputs.region.timeZone)
-        return BackupSheet(place: place, status: status, cloudKit: cloudKit, contents: contents,
-                           file: ([name] + [inputs.backup.archiveBytes.map(AccountFormat.bytes)].compactMap(\.self))
-                               .joined(separator: " · "))
-    }
-
-    static func backup(_ record: BackupRecord?, format: AccountFormat) -> Status {
-        guard let record else { return Status(lamp: .off, detail: "Never exported") }
-        return Status(lamp: .green, detail: "\(AccountFormat.place(record.place)) · \(format.when(record.at))")
-    }
-
-    static func notify(_ inputs: PublicInputs, format: AccountFormat, liveActivitySystemAllowed: Bool = true) -> [NotifyRow] {
-        let settings = inputs.notify
-        let alerts = inputs.notifyPermission != .denied
-        let battery: String
-        if let (charge, at) = PublicNotifyPlan.battery(inputs.today, now: inputs.now) {
-            battery = "At \(charge) · \(format.when(at))"
-        } else if let reading = inputs.today?.battery {
-            battery = "At \(reading.max - PublicNotifyPlan.batteryLead) · battery is full"
-        } else {
-            battery = "Needs a HoYoLAB read"
-        }
-        let drops = PublicNotifyPlan.nextDoubleDrop(inputs).map {
-            " · next " + TodayFormat(zone: inputs.region.timeZone).weekdayMonthDay($0.starts)
-        } ?? ""
-        return [
-            NotifyRow(kind: .batteryBeforeCap, title: "Battery before cap", detail: battery,
-                      isOn: settings.batteryBeforeCap, isEnabled: alerts),
-            NotifyRow(kind: .endgameClosing, title: "Endgame closing", detail: "24 h before Shiyu or Deadly Assault ends",
-                      isOn: settings.endgameClosing, isEnabled: alerts),
-            NotifyRow(kind: .doubleDrops, title: "Double drops", detail: "When a 2× window opens" + drops,
-                      isOn: settings.doubleDrops, isEnabled: alerts),
-            NotifyRow(kind: .liveActivity, title: "Live Activity",
-                      detail: liveActivitySystemAllowed ? "Battery and endgame clocks on the Lock Screen"
-                                                        : "Off for this app in iOS Settings",
-                      isOn: settings.liveActivity, isEnabled: liveActivitySystemAllowed),
-        ]
-    }
-}
-
-extension String {
-    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
 extension PublicInputs {
     public var isOffline: Bool {
         if case .retryLater(.offline, _) = gate { return true }
         return events?.origin == .bundled(fallbackFrom: .offline)
-    }
-}
-
-extension PublicNotifySettings {
-    public subscript(kind: AccountBoard.Notify) -> Bool {
-        get {
-            switch kind {
-            case .batteryBeforeCap: batteryBeforeCap
-            case .endgameClosing: endgameClosing
-            case .doubleDrops: doubleDrops
-            case .liveActivity: liveActivity
-            }
-        }
-        set {
-            switch kind {
-            case .batteryBeforeCap: batteryBeforeCap = newValue
-            case .endgameClosing: endgameClosing = newValue
-            case .doubleDrops: doubleDrops = newValue
-            case .liveActivity: liveActivity = newValue
-            }
-        }
     }
 }
 
@@ -395,31 +204,10 @@ struct AccountFormat {
         calendar.isDate(date, inSameDayAs: now) ? format.time(date) : format.monthDay(date)
     }
 
-    func when(_ date: Date) -> String {
-        if calendar.isDate(date, inSameDayAs: now) { return "today " + format.time(date) }
-        return abs(date.timeIntervalSince(now)) < 6 * 86_400 ? format.weekdayTime(date) : format.monthDay(date)
-    }
-
     func ago(_ date: Date) -> String {
         let minutes = max(0, Int(now.timeIntervalSince(date)) / 60)
         if minutes < 1 { return "just now" }
         if minutes < 60 { return "\(minutes) min ago" }
         return minutes < 24 * 60 ? "\(minutes / 60) h ago" : format.monthDay(date)
-    }
-
-    static func bytes(_ count: Int) -> String {
-        switch count {
-        case ..<1_000: "\(count) bytes"
-        case ..<1_000_000: "\(count / 1_000) KB"
-        default: String(format: "%.1f MB", Double(count) / 1_000_000)
-        }
-    }
-
-    static func place(_ place: BackupRecord.Place) -> String {
-        switch place {
-        case .iCloudDrive: "iCloud Drive"
-        case .files(let folder): folder == BackupRecord.Place.onMyPhone ? folder : "Files"
-        case .storeBackups: "This phone"
-        }
     }
 }

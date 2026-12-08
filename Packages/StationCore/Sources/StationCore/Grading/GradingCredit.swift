@@ -3,13 +3,18 @@ import Foundation
 struct GradingCredit {
     private(set) var multipliers: [StatKind: Double] = [:]
     private(set) var diagnostics: [BuildGrade.Diagnostic] = []
+    private(set) var kitTargets: [BuildGrade.KitTarget] = []
 
     init(build: AgentBuild, profile: AgentBuildProfile, sRankRolls: [[StatKind: Double]]) {
         for overcap in profile.overcaps {
             applyOvercap(overcap, total: build.stats[overcap.stat] ?? 0, sRankRolls: sRankRolls)
         }
-        for breakpoint in profile.breakpoints {
-            applyBreakpoint(breakpoint, build: build)
+        for requirement in profile.kitRequirements {
+            guard let evaluation = requirement.evaluate(build) else { continue }
+            kitTargets.append(BuildGrade.KitTarget(requirement: requirement, evaluation: evaluation))
+            guard evaluation.isMet else { continue }
+            diagnostics.append(.kitRequirementMet(requirement, total: evaluation.total))
+            applyBreakpoint(requirement, total: evaluation.total, discs: build.discs)
         }
     }
 
@@ -24,26 +29,24 @@ struct GradingCredit {
         diagnostics.append(.overcapped(overcap.stat, total: total, limit: overcap.limit, deadRolls: dead))
     }
 
-    private mutating func applyBreakpoint(_ breakpoint: AgentBuildProfile.Breakpoint, build: AgentBuild) {
-        let stat = breakpoint.stat
-        guard let total = build.stats[stat.total], total >= breakpoint.cap else { return }
-        diagnostics.append(.breakpointReached(breakpoint, total: total))
-        let amounts = build.discs.flatMap { [$0.main] + $0.subs.map(\.amount) }
-        let flat = amounts.filter { $0.stat == stat.flatSubstat }.map(\.value).reduce(0, +)
-        let percent = amounts.filter { $0.stat == stat.percentSubstat }.map(\.value).reduce(0, +)
+    private mutating func applyBreakpoint(_ requirement: KitRequirement, total: Double, discs: [DriveDisc]) {
+        guard let credit = requirement.aboveTargetCredit, let stat = KitRequirement.scalingStats[requirement.stat] else { return }
+        let amounts = discs.flatMap { [$0.main] + $0.subs.map(\.amount) }
+        let flat = amounts.filter { $0.stat == stat.flat }.map(\.value).reduce(0, +)
+        let percent = amounts.filter { $0.stat == stat.percent }.map(\.value).reduce(0, +)
         let base = (total - flat) / (1 + percent / 100)
-        let fromSubstats = build.discs.flatMap(\.subs).map(\.amount).reduce(0.0) { points, amount in
+        let fromSubstats = discs.flatMap(\.subs).map(\.amount).reduce(0.0) { points, amount in
             switch amount.stat {
-            case stat.flatSubstat: points + amount.value
-            case stat.percentSubstat: points + amount.value / 100 * base
+            case stat.flat: points + amount.value
+            case stat.percent: points + amount.value / 100 * base
             default: points
             }
         }
         guard fromSubstats > 0 else { return }
-        let aboveCapShare = min(1, (total - breakpoint.cap) / fromSubstats)
-        let factor = 1 - aboveCapShare * (1 - breakpoint.aboveCapCredit)
-        scale(stat.flatSubstat, by: factor)
-        scale(stat.percentSubstat, by: factor)
+        let aboveCapShare = min(1, (total - requirement.target) / fromSubstats)
+        let factor = 1 - aboveCapShare * (1 - credit)
+        scale(stat.flat, by: factor)
+        scale(stat.percent, by: factor)
     }
 
     private mutating func scale(_ stat: StatKind, by factor: Double) {

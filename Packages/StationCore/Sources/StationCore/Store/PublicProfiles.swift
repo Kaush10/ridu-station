@@ -38,6 +38,24 @@ public struct PublicProfiles: Hashable, Sendable {
         selectedUID = uid
     }
 
+    mutating func link(_ roles: [GameRole], to account: HoYoLABAccountID, selecting uid: GameUID)
+        throws(PublicArchiveError) {
+        guard roles.contains(where: { $0.uid == uid }) else { throw .unknownProfile(uid) }
+        for role in roles {
+            if let linked = self[role.uid]?.linkedAccount, linked != account {
+                throw .profileLinkedToAnotherAccount(role.uid)
+            }
+        }
+        for role in roles { upsert(role, linkedAccount: account) }
+        try select(uid)
+    }
+
+    mutating func unlink(_ account: HoYoLABAccountID) {
+        for profile in byUID.values where profile.linkedAccount == account {
+            upsert(profile.role, linkedAccount: nil)
+        }
+    }
+
     func merging(_ other: PublicProfiles) -> PublicProfiles {
         var merged = self
         merged.byUID.merge(other.byUID) { local, _ in local }

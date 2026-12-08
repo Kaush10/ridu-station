@@ -42,9 +42,10 @@ public struct BatteryReading: Hashable, Codable, Sendable {
 
     public func estimated(at now: Date) -> BatteryReading {
         let secondsUntilFull = Swift.max(0, fullAt.timeIntervalSince(now))
-        let missing = Int((secondsUntilFull / Double(Self.secondsPerCharge)).rounded(.up))
-        let ceiling = Swift.max(current, max)
-        let estimate = Swift.min(Swift.max(max - missing, current), ceiling)
+        let ticks = (secondsUntilFull / Double(Self.secondsPerCharge)).rounded(.up)
+        let missing = Int(exactly: ticks) ?? Int.max
+        let (projected, underflow) = max.subtractingReportingOverflow(missing)
+        let estimate = underflow ? current : Swift.max(current, projected)
         return BatteryReading(current: estimate, max: max, fullAt: fullAt, provenance: .estimated(from: origin),
                               observedFullAt: observedFullAt)
     }

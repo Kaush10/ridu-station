@@ -8,10 +8,12 @@ struct GradingRecipe: Sendable {
     var four: Mains
     var five: Mains
     var six: Mains
+    var coreStats: [StatKind]
     var fourPiece: Set<Int> = []
-    var breakpoints: [AgentBuildProfile.Breakpoint] = []
+    var kitRequirements: [KitRequirement] = []
+    var capsCritRate = true
 
-    static let elementalDMG: Set<StatKind> = [.physicalDMG, .fireDMG, .iceDMG, .electricDMG, .etherDMG]
+    static let elementalDMG: Set<StatKind> = [.physicalDMG, .fireDMG, .iceDMG, .electricDMG, .etherDMG, .windDMG]
 
     static func elements(for attribute: Attribute?) -> Set<StatKind> {
         switch attribute {
@@ -21,6 +23,7 @@ struct GradingRecipe: Sendable {
         case .ice?: [.iceDMG]
         case .electric?: [.electricDMG]
         case .ether?: [.etherDMG]
+        case .wind?: [.windDMG]
         default: []
         }
     }
@@ -29,49 +32,56 @@ struct GradingRecipe: Sendable {
         GradingRecipe(role: .critDPS, weights: GradingWeights.critATK,
                       four: ([.critRate, .critDMG], [.atkPercent]),
                       five: (elements.isEmpty ? [.atkPercent, .penRatio] : elements.union([.penRatio]), [.atkPercent]),
-                      six: ([.atkPercent], []))
+                      six: ([.atkPercent], []),
+                      coreStats: [.critRate, .critDMG, .atk])
     }
 
     static func armorer(_ elements: Set<StatKind>) -> GradingRecipe {
         GradingRecipe(role: .critDPS, weights: GradingWeights.critDEF,
                       four: ([.critRate, .critDMG], [.defPercent]),
-                      five: (elements.union([.penRatio]), [.defPercent]),
-                      six: ([.defPercent], []))
+                      five: (elements.union([.defPercent]), [.penRatio]),
+                      six: ([.defPercent], []),
+                      coreStats: [.def, .critRate, .critDMG], capsCritRate: false)
     }
 
     static func anomaly(_ elements: Set<StatKind>) -> GradingRecipe {
         GradingRecipe(role: .anomaly, weights: GradingWeights.anomaly,
                       four: ([.anomalyProficiency], [.atkPercent]),
                       five: (elements.isEmpty ? [.atkPercent, .penRatio] : elements.union([.penRatio]), [.atkPercent]),
-                      six: ([.anomalyMasteryPercent], [.atkPercent]))
+                      six: ([.anomalyMasteryPercent], [.atkPercent]),
+                      coreStats: [.anomalyProficiency, .atk])
     }
 
     static func rupture(_ elements: Set<StatKind>) -> GradingRecipe {
         GradingRecipe(role: .rupture, weights: GradingWeights.rupture,
                       four: ([.critRate, .critDMG], [.hpPercent]),
                       five: elements.isEmpty ? ([.hpPercent], []) : (elements, [.hpPercent]),
-                      six: ([.hpPercent], []))
+                      six: ([.hpPercent], []),
+                      coreStats: [.hp, .critRate, .critDMG])
     }
 
-    static func stun(_ elements: Set<StatKind>) -> GradingRecipe {
-        GradingRecipe(role: .stun, weights: GradingWeights.stun,
+    static func stun(_ elements: Set<StatKind>, weights: [StatKind: Double] = GradingWeights.stun) -> GradingRecipe {
+        GradingRecipe(role: .stun, weights: weights,
                       four: ([.critRate], [.critDMG, .atkPercent]),
                       five: (elements.union([.atkPercent]), [.penRatio]),
-                      six: ([.impactPercent], [.atkPercent, .energyRegenPercent]))
+                      six: ([.impactPercent], [.atkPercent, .energyRegenPercent]),
+                      coreStats: [.impact, .energyRegen])
     }
 
     static func support(_ weights: [StatKind: Double], scaling: StatKind) -> GradingRecipe {
         GradingRecipe(role: .supportBreakpoint, weights: weights,
                       four: ([scaling], [.critRate]),
                       five: ([scaling], [.penRatio]),
-                      six: ([.energyRegenPercent], [scaling]))
+                      six: ([.energyRegenPercent], [scaling]),
+                      coreStats: [scalingTotal(scaling), .energyRegen])
     }
 
     static func defense(_ weights: [StatKind: Double], scaling: StatKind, _ elements: Set<StatKind>) -> GradingRecipe {
         GradingRecipe(role: .defense, weights: weights,
                       four: ([scaling], [.critRate, .critDMG]),
                       five: ([scaling], elements),
-                      six: ([scaling], [.energyRegenPercent, .impactPercent]))
+                      six: ([scaling], [.energyRegenPercent, .impactPercent]),
+                      coreStats: [scalingTotal(scaling)])
     }
 
     func optimal(_ slot: DiscSlot, _ stats: StatKind...) -> GradingRecipe {
@@ -86,9 +96,9 @@ struct GradingRecipe: Sendable {
         editing(slot) { $0 = (optimal, allowed) }
     }
 
-    func weighted(_ weights: [StatKind: Double]) -> GradingRecipe {
+    func weighting(_ weights: [StatKind: Double]) -> GradingRecipe {
         var copy = self
-        copy.weights = weights
+        copy.weights.merge(weights) { _, new in new }
         return copy
     }
 
@@ -98,9 +108,19 @@ struct GradingRecipe: Sendable {
         return copy
     }
 
-    func breakpoint(_ stat: AgentBuildProfile.Breakpoint.Stat, cap: Double) -> GradingRecipe {
+    func highlighting(_ stats: StatKind...) -> GradingRecipe {
         var copy = self
-        copy.breakpoints += [AgentBuildProfile.Breakpoint(stat, cap: cap)].compactMap { $0 }
+        copy.coreStats = stats
+        return copy
+    }
+
+    func requires(_ stat: StatKind, _ target: Double, _ label: String, minimumMindscape: Int = 0,
+                  aboveTargetCredit: Double? = nil) -> GradingRecipe {
+        var copy = self
+        guard let requirement = KitRequirement(stat, target: target, label: label, minimumMindscape: minimumMindscape,
+                                               aboveTargetCredit: aboveTargetCredit)
+        else { preconditionFailure("Invalid bundled kit requirement for \(stat)") }
+        copy.kitRequirements.append(requirement)
         return copy
     }
 
@@ -115,8 +135,17 @@ struct GradingRecipe: Sendable {
             roleClass: role, substatWeights: weights, slotFour: four, slotFive: five, slotSix: six,
             preferredFourPiece: fourPiece,
             preferredTwoPiece: Set(EnkaTables.bundled.twoPieceStats.filter { valued.contains($0.value) }.keys),
-            breakpoints: breakpoints,
-            overcaps: (weights[.critRate] ?? 0) > 0 ? [.critRate] : [])
+            coreStats: coreStats, kitRequirements: kitRequirements,
+            overcaps: capsCritRate && (weights[.critRate] ?? 0) > 0 ? [.critRate] : [])
+    }
+
+    private static func scalingTotal(_ stat: StatKind) -> StatKind {
+        switch stat {
+        case .atkPercent: .atk
+        case .hpPercent: .hp
+        case .defPercent: .def
+        default: preconditionFailure("Unsupported grading scaling stat \(stat)")
+        }
     }
 
     private func editing(_ slot: DiscSlot, _ change: (inout Mains) -> Void) -> GradingRecipe {

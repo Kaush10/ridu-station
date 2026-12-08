@@ -11,6 +11,7 @@ public enum CatalogError: Error, Hashable, Sendable {
 }
 
 public enum CatalogViolation: Hashable, Sendable {
+    case invalidBuildOverride(AgentID)
     case duplicateAgent(AgentID)
     case duplicateWEngine(Int)
     case duplicateBangboo(String)
@@ -20,6 +21,7 @@ public enum CatalogViolation: Hashable, Sendable {
     case duplicateCode(String)
     case unknownCombatAgent(AgentID)
     case duplicateCombatBoss(String)
+    case duplicateEndgameBoss(String)
 }
 
 public enum CatalogOrigin: Hashable, Sendable {
@@ -41,6 +43,11 @@ extension CatalogFeed: Equatable where Content: Equatable {}
 
 enum CatalogHTTP {
     static func get(_ request: URLRequest, session: URLSession) async throws(CatalogError) -> Data {
+        try await response(for: request, session: session).0
+    }
+
+    static func response(for request: URLRequest, session: URLSession, allowNotModified: Bool = false)
+        async throws(CatalogError) -> (Data, HTTPURLResponse) {
         let data: Data
         let response: HTTPURLResponse
         do {
@@ -52,11 +59,11 @@ enum CatalogHTTP {
             if !Task.isCancelled { StationLog.record(.network(.catalogRequestFailed)) }
             throw .transport(.unknown)
         }
-        guard (200..<300).contains(response.statusCode) else {
+        guard (200..<300).contains(response.statusCode) || (allowNotModified && response.statusCode == 304) else {
             StationLog.record(.network(.catalogRequestFailed))
             throw .httpStatus(response.statusCode)
         }
-        return data
+        return (data, response)
     }
 }
 

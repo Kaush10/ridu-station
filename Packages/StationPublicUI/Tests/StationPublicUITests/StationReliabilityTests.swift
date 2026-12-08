@@ -30,7 +30,7 @@ struct StationReliabilityTests {
             return .failure(.notConnectedToInternet)
         }
         defer { session.invalidateAndCancel() }
-        let services = replacingSession(in: base, with: session, loadGate: { gate.withLock { $0 } })
+        let services = replacingSession(in: base, with: session, loadGate: { _ in gate.withLock { $0 } })
         let paused = PublicStation(services: services)
         await paused.backgroundRefresh()
         #expect(paused.inputs.uid == fixtureRole.uid)
@@ -49,7 +49,7 @@ struct StationReliabilityTests {
         try await until { notifier.scheduled.count == 2 }
         #expect(notifier.scheduled.map(\.title) == ["Battery 220/240", "Shiyu Defense closes in 24 h"])
 
-        station.signOut()
+        await station.signOut()
         await station.publishWidgetFacts()
 
         let snapshot = try #require(PublicWidgetSnapshot.read(from: station.services.storeFolder))
@@ -75,7 +75,7 @@ struct StationReliabilityTests {
         defer { opening.cancel() }
         try await until { started.withLock { $0 } }
 
-        station.signOut()
+        await station.signOut()
         let asia = try #require(GameUID(rawValue: "1300002186"))
         await station.selectProfile(asia)
         opening.cancel()
@@ -300,7 +300,7 @@ struct StationReliabilityTests {
         #expect(final.note == 1)
         #expect(final.cycle == 1)
 
-        station.signOut()
+        await station.signOut()
         opening.cancel()
         duplicate.cancel()
         session.invalidateAndCancel()
@@ -714,14 +714,94 @@ struct StationReliabilityTests {
         #expect(station.inputs.gate == .retryLater(.rateLimited, at: america(12, 4, 9, 56)))
     }
 
+    @Test func tappingAnAgentWithoutACachedBuildReadsItOnDemandAndUpdatesArchive() async throws {
+        let scene = PublicFixtureScene.agents
+        let base = try PublicFixture.services(for: scene)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let allowSingleReads = Mutex(false)
+        let detailRequests = Mutex([[String]]())
+        let session = PublicFixtureProtocol.session { request in
+            if request.url?.path().hasSuffix("/avatar/info") == true {
+                let ids = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems }?
+                    .filter { $0.name == "id_list[]" }.compactMap(\.value) ?? []
+                detailRequests.withLock { $0.append(ids) }
+                guard allowSingleReads.withLock({ $0 }), ids.count == 1 else {
+                    return .data(Data(#"{"retcode":-1}"#.utf8))
+                }
+            }
+            return fixture(request)
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        await station.start()
+        await station.readAgents(force: true)
+
+        // Non-Enka HoYoLAB agent (Yuzuha, 1411) has no build yet because batch reads failed.
+        let yuzuha = AgentID(1411)
+        #expect(station.inputs.agentReads.buildsError == .decodeError)
+        #expect(station.inputs.roster?.build(of: yuzuha) == nil)
+        #expect(BuildBoard(station.inputs, agent: yuzuha)?.build == nil)
+
+        allowSingleReads.withLock { $0 = true }
+        detailRequests.withLock { $0.removeAll() }
+
+        await station.readBuild(of: yuzuha)
+
+        #expect(detailRequests.withLock { $0 } == [["1411"]])
+        let stored = try #require(station.inputs.roster?.build(of: yuzuha))
+        #expect(stored.value.source == .hoyolab)
+        #expect(stored.value.discs.count == 6)
+        let board = try #require(BuildBoard(station.inputs, agent: yuzuha))
+        #expect(board.build != nil)
+        #expect(board.report != nil)
+        #expect(station.inputs.agentReads.agentBuildErrors[yuzuha] == nil)
+
+        // Fresh build does not trigger a redundant request on re-open.
+        await station.readBuild(of: yuzuha)
+        #expect(detailRequests.withLock { $0 }.count == 1)
+    }
+
+    @Test func partialBatchFailureSavesSuccessfulBuildsAndSurfacesBuildsError() async throws {
+        let scene = PublicFixtureScene.agents
+        let base = try PublicFixture.services(for: scene)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let batchCalls = Mutex(0)
+        let session = PublicFixtureProtocol.session { request in
+            if request.url?.path().hasSuffix("/avatar/info") == true {
+                let call = batchCalls.withLock { count -> Int in
+                    count += 1
+                    return count
+                }
+                if call > 1 { return .status(429) }
+            }
+            return fixture(request)
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        await station.start()
+
+        await station.readAgents(force: true)
+
+        let roster = try #require(station.inputs.roster)
+        let hoyolabBuilt = roster.builtAgents.compactMap { roster.build(of: $0)?.value }.filter { $0.source == .hoyolab }
+        #expect(!hoyolabBuilt.isEmpty)
+        #expect(roster.buildsReadAt == nil)
+        #expect(station.inputs.agentReads.buildsError == .rateLimited)
+        #expect(station.inputs.gate == .retryLater(.rateLimited, at: america(12, 4, 9, 56)))
+        #expect(AgentsFormat.buildsError(.sessionExpired(retcode: -100)).action == .signIn)
+        #expect(AgentsFormat.buildsError(.captchaRequired(retcode: 1034)).action == .verify)
+        #expect(AgentsFormat.buildsError(.chroniclePrivate(retcode: 10102)).action == .openHoYoLAB)
+        #expect(AgentsFormat.buildsError(.decodeError).action == .retry)
+    }
+
     private func replacingSession(in base: PublicServices, with session: URLSession,
-                                  loadGate: (@Sendable () -> HoYoLABReadGate)? = nil,
+                                  loadGate: (@Sendable (HoYoLABAccountID) -> HoYoLABReadGate)? = nil,
                                   now: (@Sendable () -> Date)? = nil) -> PublicServices {
         PublicServices(storeFolder: base.storeFolder, vault: base.vault, session: session, now: now ?? base.now,
                        eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI, catalogURL: nil,
                        fallbackRegion: base.fallbackRegion, loadGate: loadGate ?? base.loadGate, saveGate: base.saveGate,
                        remoteArt: false, notifier: base.notifier, loadNotify: base.loadNotify, saveNotify: base.saveNotify,
-                       webPages: base.webPages, cloudKit: .noEntitlement)
+                       webPages: base.webPages, cloudKit: .noEntitlement, buildRequestPause: .zero)
     }
 
     private func until(_ predicate: () -> Bool) async throws {

@@ -1,0 +1,227 @@
+import Foundation
+import StationCore
+import Testing
+@testable import StationPublicUI
+
+struct EndgameSquadScanTests {
+    @Test func entryFoldsAtNineStarsAndStaysProminentUnderNine() async throws {
+        let preBattleStation = try await openScene(.endgame)
+        let preBattleBoard = EndgameBoard(preBattleStation.inputs)
+        #expect(EndgameSquadScanPlanner.canShowEntry(board: preBattleBoard))
+        #expect(!EndgameSquadScanPlanner.isFolded(board: preBattleBoard))
+        #expect(EndgameSquadScanPlanner.primaryBossCards(from: preBattleBoard).count == 3)
+
+        let clearedStation = try await openScene(.endgameTrophyShare)
+        let clearedBoard = EndgameBoard(clearedStation.inputs)
+        #expect(EndgameSquadScanPlanner.canShowEntry(board: clearedBoard))
+        #expect(EndgameSquadScanPlanner.isFolded(board: clearedBoard))
+
+        let tallyStation = try await openScene(.endgameTallying)
+        let tallyBoard = EndgameBoard(tallyStation.inputs)
+        #expect(!EndgameSquadScanPlanner.canShowEntry(board: tallyBoard))
+    }
+
+    @Test func thisCycleScanProducesDisjointOptionsAndMappedGrades() async throws {
+        let station = try await openScene(.endgame)
+        let inputs = station.inputs
+        let board = EndgameBoard(inputs)
+        let bosses = EndgameSquadScanPlanner.defaultBosses(inputs: inputs, board: board)
+        #expect(bosses.count == 3)
+
+        let context = EndgameSquadScanSolveContext(inputs: inputs, board: board)
+        let ranked = EndgameSquadScanPlanner.solve(
+            bosses: bosses,
+            pinsByEncounter: [:],
+            mode: .ranked,
+            context: context,
+            limit: 10
+        )
+
+        #expect(!ranked.deck.options.isEmpty)
+        #expect(ranked.deck.options.count <= 10)
+        #expect(!ranked.deck.isThinRoster)
+        #expect(ranked.deck.mode == .ranked)
+        #expect(ranked.record != nil)
+        #expect((ranked.record?.options.count ?? 0) <= 3)
+
+        for option in ranked.deck.options {
+            #expect(option.squads.count == 3)
+            let allIDs = option.squads.flatMap(\.agentIDs)
+            #expect(Set(allIDs).count == allIDs.count)
+            #expect(allIDs.count == 9)
+        }
+
+        let creative = EndgameSquadScanPlanner.solve(
+            bosses: bosses,
+            pinsByEncounter: [:],
+            mode: .creative,
+            context: context,
+            limit: 10
+        )
+        #expect(!creative.deck.options.isEmpty)
+        #expect(creative.deck.mode == .creative)
+
+        #expect(EndgameSquadScanGrade(.weak) == .ok)
+        #expect(EndgameSquadScanGrade(.weak).word == "OK")
+        #expect(EndgameSquadScanGrade(.ok).word == "OK")
+        #expect(EndgameSquadScanGrade(.good).word == "GOOD")
+        #expect(EndgameSquadScanGrade(.great).word == "GREAT")
+        #expect(EndgameSquadScanGrade(.excellent).word == "EXCELLENT")
+    }
+
+    @Test func pinLockResolvesAroundPinnedAgentAndPreventsConflicts() async throws {
+        let station = try await openScene(.endgame)
+        let inputs = station.inputs
+        let board = EndgameBoard(inputs)
+        let bosses = EndgameSquadScanPlanner.defaultBosses(inputs: inputs, board: board)
+        let context = EndgameSquadScanSolveContext(inputs: inputs, board: board)
+        let juFufu = AgentID(1391)
+        let firstBoss = try #require(bosses.first)
+        let secondBoss = try #require(bosses.dropFirst().first)
+
+        #expect(EndgameSquadScanPlanner.canPin(juFufu, to: firstBoss.id, pinsByEncounter: [:], availableIDs: context.rosterAgentIDs))
+
+        let pinned = EndgameSquadScanPlanner.toggledPins(
+            agentID: juFufu,
+            encounterID: firstBoss.id,
+            in: [:],
+            availableIDs: context.rosterAgentIDs
+        )
+        #expect(pinned[firstBoss.id] == [juFufu])
+        #expect(!EndgameSquadScanPlanner.canPin(juFufu, to: secondBoss.id, pinsByEncounter: pinned, availableIDs: context.rosterAgentIDs))
+
+        let solved = EndgameSquadScanPlanner.solve(
+            bosses: bosses,
+            pinsByEncounter: pinned,
+            mode: .ranked,
+            context: context,
+            limit: 5
+        )
+        let firstOption = try #require(solved.deck.options.first)
+        let pompeySquad = try #require(firstOption.squads.first { $0.id == firstBoss.id })
+        #expect(pompeySquad.agentIDs.contains(juFufu))
+        #expect(pompeySquad.pinnedAgentIDs == [juFufu])
+        #expect(solved.deck.subtitle(for: firstOption) == "Rebuilt around Ju Fufu")
+
+        let otherIDs = firstOption.squads.filter { $0.id != firstBoss.id }.flatMap(\.agentIDs)
+        #expect(!otherIDs.contains(juFufu))
+
+        let unpinned = EndgameSquadScanPlanner.toggledPins(
+            agentID: juFufu,
+            encounterID: firstBoss.id,
+            in: pinned,
+            availableIDs: context.rosterAgentIDs
+        )
+        #expect(unpinned.isEmpty)
+    }
+
+    @Test func whyPeekBuildsThreePlainEnglishSentencesWithoutNumbers() async throws {
+        let station = try await openScene(.endgame)
+        let inputs = station.inputs
+        let board = EndgameBoard(inputs)
+        let bosses = EndgameSquadScanPlanner.defaultBosses(inputs: inputs, board: board)
+        let context = EndgameSquadScanSolveContext(inputs: inputs, board: board)
+
+        let solved = EndgameSquadScanPlanner.solve(
+            bosses: bosses,
+            pinsByEncounter: [:],
+            mode: .ranked,
+            context: context,
+            limit: 3
+        )
+        let topOption = try #require(solved.deck.options.first)
+        for squad in topOption.squads {
+            #expect(squad.whySentences.count == 3)
+            for sentence in squad.whySentences {
+                #expect(!sentence.lead.isEmpty)
+                #expect(!sentence.detail.isEmpty)
+                #expect(sentence.fullText.rangeOfCharacter(from: .decimalDigits) == nil)
+            }
+        }
+    }
+
+    @Test func thinRosterTriggersCalmFallbackBadgeWithoutBlockingDeck() async throws {
+        let station = try await openScene(.endgame)
+        var inputs = station.inputs
+        let board = EndgameBoard(inputs)
+        let bosses = EndgameSquadScanPlanner.defaultBosses(inputs: inputs, board: board)
+
+        let thinAgents = (inputs.roster?.agents?.value ?? []).prefix(5)
+        let uid = try #require(inputs.uid)
+        var thinArchive = RosterArchive()
+        thinArchive.recordAgents(Array(thinAgents), for: uid, readAt: inputs.now)
+        inputs.archive.roster = thinArchive
+
+        let context = EndgameSquadScanSolveContext(inputs: inputs, board: board)
+        let solved = EndgameSquadScanPlanner.solve(
+            bosses: bosses,
+            pinsByEncounter: [:],
+            mode: .ranked,
+            context: context,
+            limit: 10
+        )
+
+        #expect(solved.deck.source == .greedyFallback)
+        #expect(solved.deck.isThinRoster)
+        let option = try #require(solved.deck.options.first)
+        #expect(option.squads.count == 3)
+        let allAgents = option.squads.flatMap(\.agentIDs)
+        #expect(Set(allAgents).count == allAgents.count)
+        for squad in option.squads {
+            #expect(squad.whySentences.count == 3)
+            for sentence in squad.whySentences {
+                #expect(sentence.fullText.rangeOfCharacter(from: .decimalDigits) == nil)
+            }
+        }
+    }
+
+    @Test func savedScanHistoryPersistsGroupsByCycleAndRestoresDeck() async throws {
+        let station = try await openScene(.endgame)
+        let board = EndgameBoard(station.inputs)
+        let bosses = EndgameSquadScanPlanner.defaultBosses(inputs: station.inputs, board: board)
+        let context = EndgameSquadScanSolveContext(inputs: station.inputs, board: board)
+
+        let solved = EndgameSquadScanPlanner.solve(
+            bosses: bosses,
+            pinsByEncounter: [bosses[0].id: [AgentID(1391)]],
+            mode: .ranked,
+            context: context,
+            limit: 10
+        )
+        let currentRecord = try #require(solved.record)
+        await station.recordEndgameScan(currentRecord)
+
+        let olderContext = EndgameSquadScanSolveContext(
+            cycleID: "1020",
+            catalog: context.catalog,
+            roster: context.roster,
+            bossesByKey: context.bossesByKey,
+            remoteArt: context.remoteArt,
+            now: context.now.addingTimeInterval(-14 * 86_400)
+        )
+        let olderSolved = EndgameSquadScanPlanner.solve(
+            bosses: bosses,
+            pinsByEncounter: [:],
+            mode: .creative,
+            context: olderContext,
+            limit: 3
+        )
+        let olderRecord = try #require(olderSolved.record)
+        await station.recordEndgameScan(olderRecord)
+
+        let groups = EndgameSquadScanPlanner.savedGroups(inputs: station.inputs, board: board)
+        #expect(groups.thisCycle.count == 1)
+        #expect(groups.earlierCycles.count == 1)
+        #expect(groups.thisCycle.first?.cycle.id == currentRecord.cycle.id)
+        #expect(groups.earlierCycles.first?.cycle.id == "1020")
+
+        let restored = EndgameSquadScanPlanner.restore(record: currentRecord, context: context)
+        #expect(restored.isRestoredFromHistory)
+        #expect(restored.mode == .ranked)
+        #expect(restored.options.count == currentRecord.options.count)
+        #expect(restored.pinsByEncounter[bosses[0].id] == [AgentID(1391)])
+        let restoredFirst = try #require(restored.options.first)
+        #expect(restoredFirst.squads.count == 3)
+        #expect(restoredFirst.squads.allSatisfy { $0.whySentences.count == 3 })
+    }
+}

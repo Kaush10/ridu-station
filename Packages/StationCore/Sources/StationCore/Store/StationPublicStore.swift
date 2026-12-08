@@ -7,6 +7,7 @@ public enum StationPublicStoreError: Error, Hashable, Sendable {
     case unreadableMigrationFile(URL)
     case unreadableArchive(URL)
     case unencodable
+    case keychain(HoYoLABVaultError)
     case rejected(PublicArchiveError)
 }
 
@@ -105,40 +106,106 @@ public actor StationPublicStore {
     public func update(_ change: @Sendable (inout PublicArchive) throws(PublicArchiveError) -> Void)
         throws(StationPublicStoreError) {
         try Self.withArchiveLock(in: folder) { () throws(StationPublicStoreError) in
-            let archiveURL = folder.appending(path: Self.archiveFileName)
-            try reloadArchive(from: archiveURL)
-            widget = PublicWidgetSnapshot.read(from: folder) ?? widget
-            var next = archive
+            var next = try loadForUpdate()
             do throws(PublicArchiveError) {
                 try change(&next)
             } catch {
                 throw .rejected(error)
             }
-            if archive.profiles.selectedUID == nil, let firstUID = next.profiles.selectedUID {
-                next.absorbGuestScratchpad(into: firstUID)
-            }
-            guard next != archive else { return }
-            let data: Data
-            do {
-                data = try StoreFiles.encoder().encode(next)
+            try commit(next)
+        }
+    }
+
+    public func linkHoYoLAB(_ jar: HoYoLABCookieJar, roles: [GameRole], selecting uid: GameUID,
+                           in vault: PublicKeychainVault) throws(StationPublicStoreError) {
+        try Self.withArchiveLock(in: folder) { () throws(StationPublicStoreError) in
+            var next = try loadForUpdate()
+            do throws(PublicArchiveError) {
+                try next.profiles.link(roles, to: jar.accountID, selecting: uid)
             } catch {
-                throw .unencodable
+                throw .rejected(error)
             }
-            try Self.fileStep { () throws(StoreFileError) in try StoreFiles.write(data, to: archiveURL) }
-            archive = next
-            archiveData = data
-            do {
-                try refreshWidget(facts: widget?.facts ?? .none)
+            try commitSession(jar, for: jar.accountID, in: vault, with: next)
+        }
+    }
+
+    public func unlinkHoYoLAB(_ account: HoYoLABAccountID, in vault: PublicKeychainVault)
+        throws(StationPublicStoreError) {
+        try Self.withArchiveLock(in: folder) { () throws(StationPublicStoreError) in
+            var next = try loadForUpdate()
+            next.profiles.unlink(account)
+            try commitSession(nil, for: account, in: vault, with: next)
+        }
+    }
+
+    private func commitSession(_ jar: HoYoLABCookieJar?, for account: HoYoLABAccountID,
+                               in vault: PublicKeychainVault, with next: PublicArchive)
+        throws(StationPublicStoreError) {
+        func setSession(_ jar: HoYoLABCookieJar?) throws(HoYoLABVaultError) {
+            if let jar { try vault.save(jar) } else { try vault.remove(account) }
+        }
+        let previous: HoYoLABCookieJar?
+        do throws(HoYoLABVaultError) {
+            previous = try vault.load(account)
+            try setSession(jar)
+        } catch {
+            throw .keychain(error)
+        }
+        do throws(StationPublicStoreError) {
+            try commit(next)
+        } catch {
+            do throws(HoYoLABVaultError) {
+                try setSession(previous)
             } catch {
-                StationLog.record(.store(.widgetSnapshotWriteFailed))
+                StationLog.record(.auth(.sessionRestoreFailed))
             }
+            throw error
+        }
+    }
+
+    private func loadForUpdate() throws(StationPublicStoreError) -> PublicArchive {
+        try reloadArchive(from: folder.appending(path: Self.archiveFileName))
+        widget = PublicWidgetSnapshot.read(from: folder) ?? widget
+        return archive
+    }
+
+    private func commit(_ updated: PublicArchive) throws(StationPublicStoreError) {
+        var next = updated
+        if archive.profiles.selectedUID == nil, let firstUID = next.profiles.selectedUID {
+            next.absorbGuestScratchpad(into: firstUID)
+        }
+        guard next != archive else { return }
+        let data: Data
+        do {
+            data = try StoreFiles.encoder().encode(next)
+        } catch {
+            throw .unencodable
+        }
+        let archiveURL = folder.appending(path: Self.archiveFileName)
+        try Self.fileStep { () throws(StoreFileError) in try StoreFiles.write(data, to: archiveURL) }
+
+        var facts = widget?.facts ?? .none
+        if archive.profiles.selectedUID != next.profiles.selectedUID ||
+            archive.profiles.selected?.linkedAccount != next.profiles.selected?.linkedAccount {
+            facts.checkIn = nil
+            facts.readsPausedSince = nil
+            facts.assaultWindow = nil
+        }
+        archive = next
+        archiveData = data
+        do {
+            try refreshWidget(facts: facts)
+        } catch {
+            StationLog.record(.store(.widgetSnapshotWriteFailed))
         }
     }
 
     /// Facts without a feed keep the last feed's events.
-    public func setWidgetFacts(_ facts: PublicWidgetFacts) throws(StationPublicStoreError) {
+    public func setWidgetFacts(_ facts: PublicWidgetFacts, for profiles: PublicProfiles? = nil)
+        throws(StationPublicStoreError) {
         try Self.withArchiveLock(in: folder) { () throws(StationPublicStoreError) in
             try reloadArchive(from: folder.appending(path: Self.archiveFileName))
+            guard profiles.map({ $0 == archive.profiles }) ?? true else { return }
             widget = PublicWidgetSnapshot.read(from: folder) ?? widget
             try refreshWidget(facts: facts.keepingFeed(of: widget?.facts ?? .none))
         }

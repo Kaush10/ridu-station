@@ -69,12 +69,21 @@ public final class WatchCompanionBridge: WatchSessionHandler {
         sendCurrent()
     }
 
+    func syncSelection() {
+        if let offer = station?.currentWatchOffer { send(offer) }
+    }
+
     private func sendCurrent() {
         guard pairing.session.canReceive else { return }
         if let offer = station?.watchOffer {
             send(offer)
         } else {
-            if let published { sendContext(published) }
+            if let station, station.store != nil {
+                let offer = station.currentWatchOffer
+                if offer.snapshot.uid != published?.uid { send(offer) }
+            } else if let published {
+                sendContext(published)
+            }
             // A launch the session caused itself: opening the archive is what produces the first snapshot.
             Task { [weak station] in await station?.openArchiveIfNeeded() }
         }
@@ -104,14 +113,15 @@ public final class WatchCompanionBridge: WatchSessionHandler {
         var snapshot = WatchStationSnapshot.build(from: station.inputs)
         snapshot.dailies?.checkInSignedToday = true
         snapshot.dailies?.canClaimCheckIn = false
-        return send(WatchOffer(snapshot: snapshot, eventsKnown: station.inputs.events != nil), replying: true)
+        return send(WatchOffer(snapshot: snapshot, eventsKnown: station.inputs.events != nil, isLinked: true), replying: true)
     }
 
     @discardableResult
     private func send(_ offer: WatchOffer, replying: Bool = false) -> WatchStationSnapshot? {
         guard let snapshotStore, replying || pairing.session.canReceive else { return nil }
         let previous = published ?? transport.flatMap { try? WatchWire.snapshot(in: $0.applicationContext) }
-        var snapshot = offer.snapshot.keepingUnread(from: previous, eventsKnown: offer.eventsKnown)
+        var snapshot = offer.snapshot.keepingUnread(from: previous, eventsKnown: offer.eventsKnown,
+                                                    preserveCheckIn: offer.isLinked)
         if let previous, let revision = previous.revision, snapshot.hasSameContent(as: previous) {
             snapshot.revision = revision
         } else {

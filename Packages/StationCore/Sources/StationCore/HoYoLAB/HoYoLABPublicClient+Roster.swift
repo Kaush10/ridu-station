@@ -4,7 +4,7 @@ extension HoYoLABPublicClient {
     public func agents(for role: GameRole) async throws(HoYoLABError) -> [HoYoLABAgentSummary] {
         try await transport.read(.agents, role: role).payload(WireAgents.self).avatarList.map { agent in
             HoYoLABAgentSummary(id: AgentID(agent.id), name: agent.name, level: agent.level, mindscape: agent.rank,
-                                rarity: Rarity(rawValue: agent.rarity),
+                                rarity: Rarity.known(agent.rarity),
                                 attribute: HoYoLABGameCodes.attributes[agent.elementType],
                                 specialty: HoYoLABGameCodes.specialties[agent.avatarProfession],
                                 portraitURL: agent.roleSquareURL.flatMap(CompanionURL.https))
@@ -13,7 +13,7 @@ extension HoYoLABPublicClient {
 
     public func bangboos(for role: GameRole) async throws(HoYoLABError) -> [HoYoLABBangboo] {
         try await transport.read(.bangboos, role: role).payload(WireBangboos.self).list.map { bangboo in
-            HoYoLABBangboo(id: bangboo.id, name: bangboo.name, rarity: Rarity(rawValue: bangboo.rarity),
+            HoYoLABBangboo(id: bangboo.id, name: bangboo.name, rarity: Rarity.known(bangboo.rarity),
                            level: bangboo.level, rank: bangboo.star)
         }
     }

@@ -110,7 +110,7 @@ struct EventsWaitFigure: View {
     @Environment(PublicStation.self) private var station
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
+        VisibleClock(.periodic(from: .now, by: 1)) {
             Text(EventsFormat.seconds(until.timeIntervalSince(station.now())))
                 .publicText(style, color: color)
                 .publicRoll(Int(until.timeIntervalSince(station.now())), countsDown: true)

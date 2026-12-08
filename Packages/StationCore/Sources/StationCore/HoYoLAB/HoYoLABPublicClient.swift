@@ -3,12 +3,15 @@ import Foundation
 public struct HoYoLABPublicClient: Sendable {
     let transport: HoYoLABTransport
     let now: @Sendable () -> Date
+    let buildRequestPause: Duration
 
     public init(session: URLSession, jar: HoYoLABCookieJar, now: @escaping @Sendable () -> Date = { Date() },
-                dynamicSecret: HoYoLABDynamicSecret? = nil) {
+                dynamicSecret: HoYoLABDynamicSecret? = nil,
+                buildRequestPause: Duration = .milliseconds(200)) {
         transport = HoYoLABTransport(session: session, jar: jar,
                                      dynamicSecret: dynamicSecret ?? HoYoLABDynamicSecret(now: now))
         self.now = now
+        self.buildRequestPause = buildRequestPause
     }
 
     public func gameRoles() async throws(HoYoLABError) -> [GameRole] {
