@@ -91,4 +91,35 @@ struct RollPrecisionTests {
         #expect(DiscRollSteps.reading(for: inflated, from: .enka) == .ungraded(.impossibleRollTotal))
         #expect(DiscRollSteps.reading(for: negative, from: .enka) == .ungraded(.impossibleRollTotal))
     }
+
+    @Test func hoyolabExactRollLevelsGradeWhenDisplayedValueRoundsOffStep() throws {
+        // A-rank flatATK is 2/3 of 19 (~12.67); 2 rolls can display as 25, which is 1.923 steps of 13 (> 0.05 tolerance).
+        let roundedARank = try #require(GradingFixtures.disc(.one, rarity: .a, level: 12, main: .flatHP, [
+            (.flatATK, 25, .exact(2)), (.critRate, 3.2, .exact(2)), (.critDMG, 3.2, .exact(1)), (.atkPercent, 2.0, .exact(1)),
+        ]))
+        #expect(DiscRollSteps.reading(for: roundedARank, from: .hoyolab)
+            == .inferred([.flatATK: 2, .critRate: 2, .critDMG: 1, .atkPercent: 1]))
+        #expect(DiscRollSteps.reading(for: roundedARank, from: .hoyolab).precision == .inferredFixedStep)
+
+        // Impossible exact roll totals still stay ungraded.
+        let impossible = try #require(GradingFixtures.disc(.one, rarity: .s, level: 15, main: .flatHP, [
+            (.critRate, 5.0, .exact(5)), (.critDMG, 9.6, .exact(4)), (.atkPercent, 6, .exact(3)), (.pen, 9, .exact(2)),
+        ]))
+        #expect(DiscRollSteps.reading(for: impossible, from: .hoyolab) == .ungraded(.offStep(.critRate)))
+
+        // End-to-end HoYoLAB build with a rounded A-rank disc still grades instead of returning .ungraded.
+        let base = try GradingFixtures.build(1261)
+        let hoyolabDiscs = base.discs.map { disc -> DriveDisc in
+            if disc.slot == .one { return roundedARank }
+            return disc
+        }
+        let build = try #require(AgentBuild(agentID: base.agentID, source: .hoyolab, level: base.level,
+                                            mindscape: base.mindscape, engine: base.engine, discs: hoyolabDiscs,
+                                            skills: base.skills, stats: base.stats))
+        guard case .graded(let report) = DiscGradingEngine.grade(build, profile: AgentBuildProfiles.standard[build.agentID]) else {
+            Issue.record("HoYoLAB build with valid exact roll levels did not grade")
+            return
+        }
+        #expect(report.precision == .inferredFixedStep)
+    }
 }

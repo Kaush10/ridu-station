@@ -217,12 +217,102 @@ class BuildCatalogTests(unittest.TestCase):
                 self.assertNotEqual(self.build("--base", path, check=False).returncode, 0)
                 self.assertEqual(self.output.read_text(), "keep this")
 
-    def test_workflow_publishes_only_changed_data_to_an_orphan_branch(self):
+    def test_overlay_upserts_and_diff_are_repeatable_and_preserve_future_keys(self):
+        overlay = self.root / "overrides.json"
+        report = self.root / "report.md"
+        original = self.base["agents"][0]
+        new = {**original, "id": 99001, "name": "Pilot", "specialty": "Pilot", "attribute": "Plasma"}
+        overlay.write_text(json.dumps({
+            "patchVersion": "9.0", "future": {"enabled": True},
+            "agents": {"upsert": [{"id": original["id"], "faction": "New faction", "futureTag": 42}, new]},
+            "endgame": {"bosses": {"upsert": [
+                {"name": "Kusarikku", "extraTags": ["Future"]},
+                {"name": "A New Boss", "weaknesses": ["Plasma"], "portraitURL": self.portrait},
+            ]}},
+        }))
+        self.write_fixture("deadly-assault-2026-11-20.wiki", CYCLE_PAGE.replace("Fire, Electric", "Plasma, Electric"))
+        options = ["--overrides", overlay, "--diff-report", report]
+        self.build(*options)
+        catalog = self.catalog()
+        self.assertEqual(catalog["agents"][0], {**original, "faction": "New faction", "futureTag": 42})
+        self.assertEqual(catalog["agents"][-1], new)
+        self.assertEqual(catalog["future"], {"enabled": True})
+        boss = next(b for b in catalog["endgame"]["bosses"] if b["name"] == "Kusarikku")
+        self.assertIn("Plasma", boss["weaknesses"])
+        self.assertEqual(boss["extraTags"], ["Future"])
+        self.assertIn("added 1 (Pilot)", report.read_text())
+        self.assertIn(f"updated 1 ({original['name']})", report.read_text())
+        self.assertIn("Inventory floors passed", report.read_text())
+        previous = self.root / "previous.json"
+        previous.write_bytes(self.output.read_bytes())
+        self.build(*options, "--previous", previous)
+        self.assertEqual(self.output.read_bytes(), previous.read_bytes())
+        self.assertIn("agents: unchanged", report.read_text())
+
+    def test_inventory_removals_require_permission_even_when_counts_do_not_drop(self):
+        overlay = self.root / "overrides.json"
+        report = self.root / "report.md"
+        for section in ("agents", "wEngines", "bangboos", "discSets", "endgame.bosses"):
+            with self.subTest(section=section):
+                if section == "endgame.bosses":
+                    rows = self.base["endgame"]["bosses"][1:]
+                    patch = {"endgame": {"bosses": rows}}
+                else:
+                    rows = [dict(row) for row in self.base[section]]
+                    key = "id" if rows[0].get("id") else "name"
+                    rows[0][key] = 99001 if key == "id" else "Futureboo"
+                    patch = {section: rows}
+                overlay.write_text(json.dumps(patch))
+                self.output.write_text("last good")
+                result = self.build("--overrides", overlay, check=False)
+                self.assertIn("--allow-shrink", result.stderr)
+                self.assertEqual(self.output.read_text(), "last good")
+                self.build("--overrides", overlay, "--allow-shrink", "--diff-report", report)
+                self.assertIn("removed 1", report.read_text())
+                self.assertIn("explicitly allowed", report.read_text())
+
+    def test_assigning_a_bangboo_id_updates_the_existing_row(self):
+        base = self.root / "base.json"
+        row = self.base["bangboos"][0]
+        real_id = row.pop("id")
+        base.write_text(json.dumps(self.base))
+        overlay = self.root / "overrides.json"
+        overlay.write_text(json.dumps({"bangboos": {"upsert": [{"id": real_id, "name": row["name"]}]}}))
+        report = self.root / "report.md"
+        self.build("--base", base, "--overrides", overlay, "--diff-report", report)
+        self.assertEqual(self.catalog()["bangboos"][0], {**row, "id": real_id})
+        self.assertIn("bangboos: updated 1", report.read_text())
+
+    def test_partial_base_cannot_erase_previously_published_ids(self):
+        previous = self.root / "previous.json"
+        old = json.loads(BASE.read_text())
+        old["wEngines"].append({**old["wEngines"][0], "id": 99999, "name": "Past patch"})
+        previous.write_text(json.dumps(old))
+        report = self.root / "diff.md"
+        result = self.build("--previous", previous, "--diff-report", report, check=False)
+        self.assertIn("wEngines removed 99999", result.stderr)
+        self.assertIn("wEngines removed 99999", report.read_text())
+        self.assertFalse(self.output.exists())
+
+    def test_overlay_preserves_strict_validation(self):
+        overlay = self.root / "overrides.json"
+        for contents in [
+            '{"schemaVersion": 2}', '{"patchVersion":"a","patchVersion":"b"}',
+            '{"agents":{"upsert":[{"id":1011},{"id":1011}]}}',
+            json.dumps({"discSets": self.base["discSets"][1:]}),
+        ]:
+            with self.subTest(contents=contents[:40]):
+                overlay.write_text(contents)
+                self.assertNotEqual(self.build("--allow-shrink", "--overrides", overlay, check=False).returncode, 0)
+                self.assertFalse(self.output.exists())
+
+    def test_workflow_publishes_both_feeds_in_one_fast_forward_and_skips_noops(self):
         self.build()
         workflow = (ROOT / ".github/workflows/update-catalog.yml").read_text()
         publish = textwrap.dedent(workflow.split("      - name: Publish changed catalog\n", 1)[1].split("        run: |\n", 1)[1])
-        previous = self.root / "previous.json"
-        publish = publish.replace("/tmp/previous-catalog.json", str(previous)).replace("/tmp/catalog.json", str(self.output))
+        legacy = self.root / "legacy.json"
+        legacy.write_bytes(self.output.read_bytes())
+        publish = publish.replace("/tmp/legacy-catalog.json", str(legacy)).replace("/tmp/catalog.json", str(self.output))
         repository = self.root / "checkout"
         remote = self.root / "remote.git"
         subprocess.run(["git", "init", "--quiet", "--bare", str(remote)], check=True)
@@ -231,29 +321,32 @@ class BuildCatalogTests(unittest.TestCase):
         def git(*args, cwd=repository):
             return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
 
-        def publish_catalog():
-            result = subprocess.run(["bash", "-eo", "pipefail", "-c", publish], cwd=repository, capture_output=True, text=True)
+        def publish_catalog(parent="", check=True):
+            with tempfile.TemporaryDirectory() as runner:
+                result = subprocess.run(["bash", "-euo", "pipefail", "-c", publish], cwd=repository,
+                                        env={**os.environ, "RUNNER_TEMP": runner, "CATALOG_PARENT": parent},
+                                        capture_output=True, text=True)
+            if not check:
+                return result
             self.assertEqual(result.returncode, 0, result.stderr)
             return git("rev-parse", "refs/heads/catalog-data", cwd=remote)
 
         git("remote", "add", "origin", str(remote))
         first = publish_catalog()
         self.assertEqual(git("rev-list", "--parents", "-1", first, cwd=remote), first)
-        self.assertEqual(git("ls-tree", "--name-only", first, cwd=remote), "catalog.json")
-
-        git("fetch", "--no-tags", "origin", "refs/heads/catalog-data")
-        previous.write_text(git("show", "FETCH_HEAD:catalog.json"), encoding="utf-8")
+        self.assertEqual(git("ls-tree", "--name-only", first, cwd=remote).splitlines(), ["catalog-v1.json", "catalog.json"])
+        self.assertEqual(publish_catalog(first), first)
         catalog = self.catalog()
-        catalog["generatedAt"] = "2026-12-05T00:00:00Z"
-        self.output.write_text(json.dumps(catalog), encoding="utf-8")
-        self.assertEqual(publish_catalog(), first)
-
-        catalog["codes"].pop()
-        self.output.write_text(json.dumps(catalog), encoding="utf-8")
-        second = publish_catalog()
-        self.assertNotEqual(second, first)
+        catalog["patchVersion"] = "9.0"
+        self.output.write_text(json.dumps(catalog))
+        second = publish_catalog(first)
         self.assertEqual(git("rev-list", "--parents", "-1", second, cwd=remote), f"{second} {first}")
-        self.assertEqual(json.loads(git("show", f"{second}:catalog.json", cwd=remote)), catalog)
+        self.assertEqual(json.loads(git("show", f"{second}:catalog-v1.json", cwd=remote)), catalog)
+        self.assertEqual(json.loads(git("show", f"{second}:catalog.json", cwd=remote)), json.loads(legacy.read_text()))
+        catalog["patchVersion"] = "stale concurrent run"
+        self.output.write_text(json.dumps(catalog))
+        self.assertNotEqual(publish_catalog(first, check=False).returncode, 0)
+        self.assertEqual(git("rev-parse", "refs/heads/catalog-data", cwd=remote), second)
 
     def test_swift_public_catalog_decodes_the_generated_file(self):
         self.build()

@@ -92,4 +92,153 @@ struct AgentBuildTests {
         #expect(lists.first?.first == "1261")
         #expect(lists.last == ["1361", "1371"])
     }
+
+    @Test func malformedAgentAndUnknownSubstatDoNotDiscardOtherBuilds() async throws {
+        var payload = try #require(try JSONSerialization.jsonObject(with: Fixture.data("HoYoLAB/avatar-info-1261.json"))
+            as? [String: Any])
+        var data = try #require(payload["data"] as? [String: Any])
+        let validAgent = try #require((data["avatar_list"] as? [[String: Any]])?.first)
+
+        // Agent 2: missing/empty weapon object and an unknown substat property_id on slot 1.
+        var tolerantAgent = validAgent
+        tolerantAgent["id"] = 1411
+        tolerantAgent["weapon"] = [String: Any]()
+        var equip = try #require(tolerantAgent["equip"] as? [[String: Any]])
+        var firstDisc = equip[0]
+        var props = try #require(firstDisc["properties"] as? [[String: Any]])
+        props[0] = ["property_name": "Future Stat", "property_id": 99999, "base": "12%", "level": 1]
+        firstDisc["properties"] = props
+        equip[0] = firstDisc
+        tolerantAgent["equip"] = equip
+
+        // Agent 3: unbuilt agent with null weapon and null equip.
+        let unbuiltAgent: [String: Any] = [
+            "id": 1011,
+            "level": 20,
+            "rank": 0,
+            "equip": NSNull(),
+            "weapon": NSNull(),
+            "properties": [["property_id": 1, "base": "4200", "final": "4200"]],
+            "skills": NSNull(),
+        ]
+
+        // Agent 4: malformed object that cannot decode as an Agent.
+        let brokenAgent: [String: Any] = ["id": "not-an-int", "level": NSNull()]
+
+        data["avatar_list"] = [brokenAgent, validAgent, tolerantAgent, unbuiltAgent]
+        payload["data"] = data
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        let server = StubServer { _ in .json(200, body) }
+
+        let builds = try await HoYoLABFixtures.client(server).agentBuilds(
+            [AgentID(1261), AgentID(1411), AgentID(1011)],
+            for: HoYoLABFixtures.america
+        )
+
+        #expect(builds.map(\.agentID) == [AgentID(1261), AgentID(1411), AgentID(1011)])
+        let tolerant = try #require(builds.first { $0.agentID == AgentID(1411) })
+        #expect(tolerant.engine == nil)
+        #expect(tolerant.discs.count == 6)
+        #expect(tolerant.disc(in: .one)?.subs.count == 3)
+        let unbuilt = try #require(builds.first { $0.agentID == AgentID(1011) })
+        #expect(unbuilt.engine == nil)
+        #expect(unbuilt.discs.isEmpty)
+        #expect(unbuilt.stats[.hp] == 4200)
+    }
+
+    @Test func levelZeroWeaponStillDecodesAsEquipped() async throws {
+        var payload = try #require(try JSONSerialization.jsonObject(with: Fixture.data("HoYoLAB/avatar-info-1411.json"))
+            as? [String: Any])
+        var data = try #require(payload["data"] as? [String: Any])
+        var agents = try #require(data["avatar_list"] as? [[String: Any]])
+        agents[0]["weapon"] = ["id": 14121, "level": 0, "star": 1, "rarity": "S"]
+        data["avatar_list"] = agents
+        payload["data"] = data
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        let server = StubServer { _ in .json(200, body) }
+
+        let build = try await HoYoLABFixtures.client(server).agentBuild(AgentID(1411), for: HoYoLABFixtures.america)
+        #expect(build.engine == EquippedEngine(id: 14121, rarity: .s, level: 0, modification: 0, refinement: 1))
+    }
+
+    @Test func batchFailureFallsBackToSmallerChunksAndKeepsSuccessfulBuilds() async throws {
+        let ratThiren = try Fixture.data("HoYoLAB/avatar-info-1261.json")
+        let yuzuha = try Fixture.data("HoYoLAB/avatar-info-1411.json")
+        let server = StubServer { request in
+            let ids = URLComponents(url: request.url, resolvingAgainstBaseURL: false)?.queryItems?
+                .filter { $0.name == "id_list[]" }.compactMap(\.value) ?? []
+            // Simulate HoYoLAB rejecting multi-ID batches and failing one specific agent.
+            if ids.count > 1 { return HoYoLABFixtures.retcode(-1) }
+            switch ids.first {
+            case "1261": return .json(200, ratThiren)
+            case "1411": return .json(200, yuzuha)
+            default: return HoYoLABFixtures.retcode(-1)
+            }
+        }
+
+        let builds = try await HoYoLABFixtures.client(server).agentBuilds(
+            [AgentID(1261), AgentID(1999), AgentID(1411)],
+            for: HoYoLABFixtures.america
+        )
+
+        #expect(builds.map(\.agentID) == [AgentID(1261), AgentID(1411)])
+
+        let read = await HoYoLABFixtures.client(server).readAgentBuilds(
+            [AgentID(1261), AgentID(1999), AgentID(1411)],
+            for: HoYoLABFixtures.america
+        )
+        #expect(read.builds.map(\.agentID) == [AgentID(1261), AgentID(1411)])
+        #expect(read.error == .decodeError)
+        #expect(!read.isComplete)
+    }
+
+    @Test func globalFailureHaltsImmediatelyWhilePreservingEarlierBatches() async throws {
+        let ratThiren = try Fixture.data("HoYoLAB/avatar-info-1261.json")
+        let server = StubServer { request in
+            let ids = URLComponents(url: request.url, resolvingAgainstBaseURL: false)?.queryItems?
+                .filter { $0.name == "id_list[]" }.compactMap(\.value) ?? []
+            if ids.contains("1261") { return .json(200, ratThiren) }
+            return HoYoLABFixtures.retcode(1034)
+        }
+        let agents = (0..<22).map { AgentID(1261 + $0 * 10) }
+
+        let read = await HoYoLABFixtures.client(server).readAgentBuilds(agents, for: HoYoLABFixtures.america)
+
+        #expect(read.builds.map(\.agentID) == [AgentID(1261)])
+        #expect(read.error == .captchaRequired(retcode: 1034))
+        // Batch 1 succeeded, batch 2 hit 1034 and stopped before batch 3.
+        #expect(server.requests.count == 2)
+    }
+
+    @Test func rejectingMultiIDBatchesShrinksToSingleAgentReadsWithNoError() async throws {
+        let ratThiren = try Fixture.data("HoYoLAB/avatar-info-1261.json")
+        let yuzuha = try Fixture.data("HoYoLAB/avatar-info-1411.json")
+        let server = StubServer { request in
+            let ids = URLComponents(url: request.url, resolvingAgainstBaseURL: false)?.queryItems?
+                .filter { $0.name == "id_list[]" }.compactMap(\.value) ?? []
+            if ids.count > 1 { return HoYoLABFixtures.retcode(-1) }
+            if ids == ["1261"] { return .json(200, ratThiren) }
+            if ids == ["1411"] { return .json(200, yuzuha) }
+            var body = try! JSONSerialization.jsonObject(with: yuzuha) as! [String: Any]
+            var data = body["data"] as! [String: Any]
+            var list = data["avatar_list"] as! [[String: Any]]
+            list[0]["id"] = Int(ids[0])!
+            data["avatar_list"] = list
+            body["data"] = data
+            return .json(200, try! JSONSerialization.data(withJSONObject: body))
+        }
+        let agents = [AgentID(1261), AgentID(1411), AgentID(1011), AgentID(1021), AgentID(1031)]
+
+        let read = await HoYoLABFixtures.client(server).readAgentBuilds(agents, for: HoYoLABFixtures.america)
+
+        #expect(read.builds.map(\.agentID) == agents)
+        #expect(read.error == nil)
+        #expect(read.isComplete)
+        // [5] fails -> [2] fails -> [1] ok, [1] ok -> effectiveBatchSize drops to 1, so [3] splits directly into 3 single requests (no size-3 failure!).
+        let sizes = server.requests.map { request in
+            URLComponents(url: request.url, resolvingAgainstBaseURL: false)?.queryItems?
+                .filter { $0.name == "id_list[]" }.count ?? 0
+        }
+        #expect(sizes == [5, 2, 1, 1, 1, 1, 1])
+    }
 }

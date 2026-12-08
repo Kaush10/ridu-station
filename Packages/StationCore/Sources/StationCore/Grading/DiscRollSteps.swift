@@ -10,7 +10,7 @@ public enum DiscRollSteps {
     ]
 
     public static func step(_ stat: StatKind, rarity: Rarity) -> Double? {
-        guard let top = sRank[stat] else { return nil }
+        guard rarity != .unknown, let top = sRank[stat] else { return nil }
         let scaled = top * fraction(of: rarity)
         return stat.isPercent ? (scaled * 100).rounded() / 100 : scaled.rounded()
     }
@@ -25,11 +25,12 @@ public enum DiscRollSteps {
         case .s: 15
         case .a: 12
         case .b: 9
+        case .unknown: 0
         }
     }
 
     public static func reading(for disc: DriveDisc, from source: BuildSource) -> Reading {
-        guard let rarity = disc.rarity else { return .ungraded(.unknownRarity) }
+        guard let rarity = disc.rarity, rarity != .unknown else { return .ungraded(.unknownRarity) }
         guard disc.level <= maximumLevel(of: rarity) else { return .ungraded(.levelAboveRarityMaximum) }
         let exact = disc.subs.compactMap { sub -> (StatKind, Int)? in
             guard case .exact(let count) = sub.rolls else { return nil }
@@ -40,7 +41,14 @@ public enum DiscRollSteps {
             guard legalCounts(counts, level: disc.level, rarity: rarity) else { return .ungraded(.impossibleRollTotal) }
             return .exact(counts)
         }
-        return inferred(disc, rarity: rarity)
+        let reading = inferred(disc, rarity: rarity)
+        if case .ungraded = reading, source == .hoyolab, !disc.subs.isEmpty, exact.count == disc.subs.count {
+            let counts = Dictionary(exact, uniquingKeysWith: { _, latest in latest })
+            if legalCounts(counts, level: disc.level, rarity: rarity) {
+                return .inferred(counts)
+            }
+        }
+        return reading
     }
 
     private static func inferred(_ disc: DriveDisc, rarity: Rarity) -> Reading {
@@ -74,6 +82,7 @@ public enum DiscRollSteps {
         case .s: 1
         case .a: 2.0 / 3
         case .b: 1.0 / 3
+        case .unknown: 0
         }
     }
 
@@ -82,6 +91,7 @@ public enum DiscRollSteps {
         case .s: 3
         case .a: 2
         case .b: 1
+        case .unknown: 0
         }
     }
 }

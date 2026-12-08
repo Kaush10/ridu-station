@@ -24,6 +24,7 @@ struct AccountSignInSheet: View {
                                       onFailed: { station.advanceSignIn(.pageFailed($0, offline: $1)) },
                                       onCookies: { station.signInCookies($1, attempt: $0, pageURL: $2) },
                                       onChecked: { if !station.checkSignIn($1, attempt: $0) { misses += 1 } })
+                        .id(attempt)
                     }
                     if let status = AccountSignInStatus(flow) {
                         AccountSignInCard(

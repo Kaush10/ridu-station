@@ -159,6 +159,7 @@ struct StationPublicStoreTests {
     @Test func widgetFactsReachTheWidgetAndSurviveAWriteAndAReopen() async throws {
         let folder = TemporaryFolder()
         let store = try StationPublicStore(folder: folder.url, now: now)
+        try await store.update { $0.profiles.upsert(StoreFixtures.role, linkedAccount: StoreFixtures.account) }
         let patrol = StoreFixtures.event("Area Patrol x2", kind: .doubleDrop(.areaPatrol), start: "2026-12-01T04:00:00-05:00",
                                          end: "2026-12-07T04:00:00-05:00")
         let login = StoreFixtures.event("Special Visitor", kind: .login, start: "2026-12-02T11:00:00-05:00",
@@ -174,7 +175,7 @@ struct StationPublicStoreTests {
         #expect(written.checkIn == checkIn)
         #expect(written.readsPausedSince == pausedAt)
         let reopened = try StationPublicStore(folder: folder.url, now: now)
-        try await reopened.update { $0.profiles.upsert(StoreFixtures.role, linkedAccount: nil) }
+        try await reopened.update { $0.profiles.upsert(StoreFixtures.otherRole, linkedAccount: nil) }
         let widget = try #require(PublicWidgetSnapshot.read(from: folder.url))
         #expect(widget.selected?.account.nickname == "Proxy")
         #expect(widget.doubleDrops?.map(\.kind) == [.areaPatrol])
@@ -186,6 +187,7 @@ struct StationPublicStoreTests {
     @Test func factsReadBeforeTheFeedAnswersKeepTheLastFeedAndReplaceTheRest() async throws {
         let folder = TemporaryFolder()
         let store = try StationPublicStore(folder: folder.url, now: now)
+        try await store.update { $0.profiles.upsert(StoreFixtures.role, linkedAccount: StoreFixtures.account) }
         let login = StoreFixtures.event("Special Visitor", kind: .login, start: "2026-12-02T11:00:00-05:00",
                                         end: "2027-02-24T05:59:59-05:00")
         try await store.setWidgetFacts(PublicWidgetFacts(feed: [login], checkIn: nil,

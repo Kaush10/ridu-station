@@ -17,7 +17,7 @@ struct RecordedRequest: Sendable {
 }
 
 enum StubReply: Sendable {
-    case json(Int, Data)
+    case json(Int, Data, headers: [String: String] = [:])
     case failure(URLError.Code)
 
     static func json(_ text: String, status: Int = 200) -> StubReply { .json(status, Data(text.utf8)) }
@@ -64,9 +64,9 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         let recorded = RecordedRequest(method: request.httpMethod ?? "GET", url: url,
                                        headers: request.allHTTPHeaderFields ?? [:], body: bodyData())
         switch server.answer(recorded) {
-        case .json(let status, let data):
+        case .json(let status, let data, let headers):
             let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
-                                           headerFields: ["Content-Type": "application/json"])!
+                                           headerFields: headers.merging(["Content-Type": "application/json"]) { first, _ in first })!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)

@@ -178,6 +178,7 @@ extension PublicStation {
             uid = importedUID
             creatingProfile = true
         }
+        let revision = accountRevision
         isSavingPullImport = true
         defer { isSavingPullImport = false }
         let records = summary.newRecords
@@ -199,13 +200,12 @@ extension PublicStation {
             archive.plans.update(for: uid) { $0.adoptImported(history, standardPool: standardPool, at: now) }
         }
         guard saved else { return }
-        pullSyncReceipt = PullSyncReceipt(uid: uid, count: records.count)
-        pullImport = pullImport.on(.youAdd)
-        if creatingProfile {
-            resolveAccount()
-            if inputs.region != previousRegion {
-                await refresh()
-            }
+        if inputs.uid == uid, creatingProfile || accountRevision == revision {
+            pullSyncReceipt = PullSyncReceipt(uid: uid, count: records.count)
+            pullImport = pullImport.on(.youAdd)
+        } else {
+            closeImport()
         }
+        if creatingProfile { await reloadSelectedProfile() }
     }
 }

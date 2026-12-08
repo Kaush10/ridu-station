@@ -2,8 +2,10 @@ import Foundation
 
 public struct PublicCatalog: Hashable, Sendable {
     public static let schemaVersion = 1
-    public static let defaultOTAURL = URL(string: "https://raw.githubusercontent.com/Kaush10/ridu-station/catalog-data/catalog.json")!
+    public static let defaultOTAURL = URL(string: "https://raw.githubusercontent.com/Kaush10/ridu-station/catalog-data/catalog-v1.json")!
 
+    public let patchVersion: String?
+    public let buildOverrides: [AgentID: CatalogBuildOverride]?
     public let generatedAt: Date
     public let agents: [CatalogAgent]
     public let wEngines: [CatalogWEngine]
@@ -17,14 +19,11 @@ public struct PublicCatalog: Hashable, Sendable {
     public let teamCombat: TeamCombatCatalog
     public let buildProfileOverrides: [AgentID: AgentBuildProfileOverride]
 
-    public var buildProfiles: AgentBuildProfiles {
-        buildProfileOverrides.isEmpty ? .standard : AgentBuildProfiles(overrides: buildProfileOverrides, agents: agents)
-    }
-
     public init(generatedAt: Date, agents: [CatalogAgent], wEngines: [CatalogWEngine], bangboos: [CatalogBangboo],
                 discSets: [DiscSet], coming: [ComingAgent], codes: [RedemptionCodeEntry],
                 endgame: CatalogEndgame = .none, standardPool: StandardPool = .none,
-                teamCombat: TeamCombatCatalog = .init(),
+                teamCombat: TeamCombatCatalog = .init(), patchVersion: String? = nil,
+                buildOverrides: [AgentID: CatalogBuildOverride]? = nil,
                 buildProfileOverrides: [AgentID: AgentBuildProfileOverride] = [:]) throws(CatalogError) {
         if let id = agents.map(\.id).firstDuplicate { throw .invalid(.duplicateAgent(id)) }
         if let id = wEngines.map(\.id).firstDuplicate { throw .invalid(.duplicateWEngine(id)) }
@@ -34,6 +33,12 @@ public struct PublicCatalog: Hashable, Sendable {
         let setsByDomain = Dictionary(grouping: discSets, by: \.routineCleanup)
         if let unpaired = setsByDomain.first(where: { $0.value.count != 2 })?.key {
             throw .invalid(.unpairedCleanupDomain(unpaired))
+        }
+        if let id = coming.compactMap(\.agentID).firstDuplicate { throw .invalid(.duplicateAgent(id)) }
+        if let id = standardPool.agents.firstDuplicate { throw .invalid(.duplicateAgent(id)) }
+        if let id = standardPool.wEngines.firstDuplicate { throw .invalid(.duplicateWEngine(id)) }
+        if let boss = endgame.bosses.map({ CatalogEndgame.Boss.key($0.name) }).firstDuplicate {
+            throw .invalid(.duplicateEndgameBoss(boss))
         }
         let agentIDs = Set(agents.map(\.id))
         if let unknown = coming.compactMap(\.agentID).first(where: { !agentIDs.contains($0) }) {
@@ -52,6 +57,18 @@ public struct PublicCatalog: Hashable, Sendable {
         if let duplicate = teamCombat.bosses.keys.map(TeamCombatCatalog.bossKey).sorted().firstDuplicate {
             throw .invalid(.duplicateCombatBoss(duplicate))
         }
+        if let buildOverrides {
+            let setIDs = Set(discSets.map(\.id))
+            for (id, override) in buildOverrides {
+                guard agentIDs.contains(id), override.profileAgentID.map(agentIDs.contains) ?? true,
+                      (override.preferredFourPiece ?? []).isSubset(of: setIDs),
+                      (override.preferredTwoPiece ?? []).isSubset(of: setIDs) else {
+                    throw .invalid(.invalidBuildOverride(id))
+                }
+            }
+        }
+        self.patchVersion = patchVersion
+        self.buildOverrides = buildOverrides
         self.generatedAt = generatedAt
         self.agents = agents
         self.wEngines = wEngines
@@ -127,6 +144,7 @@ public struct PublicCatalog: Hashable, Sendable {
 
 extension PublicCatalog: Codable {
     private enum CodingKeys: String, CodingKey {
+        case patchVersion, buildOverrides
         case schemaVersion, generatedAt, agents, wEngines, bangboos, discSets, coming, codes, endgame, standardPool, teamCombat
         case buildProfiles
     }
@@ -145,11 +163,15 @@ extension PublicCatalog: Codable {
                       endgame: try c.decodeIfPresent(CatalogEndgame.self, forKey: .endgame) ?? .none,
                       standardPool: try c.decodeIfPresent(StandardPool.self, forKey: .standardPool) ?? .none,
                       teamCombat: try c.decodeIfPresent(TeamCombatCatalog.self, forKey: .teamCombat) ?? .init(),
+                      patchVersion: try c.decodeIfPresent(String.self, forKey: .patchVersion),
+                      buildOverrides: try c.decodeIfPresent([AgentID: CatalogBuildOverride].self, forKey: .buildOverrides),
                       buildProfileOverrides: (try? c.decode(CatalogBuildProfileOverrides.self, forKey: .buildProfiles))?.rows ?? [:])
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(patchVersion, forKey: .patchVersion)
+        try c.encodeIfPresent(buildOverrides, forKey: .buildOverrides)
         try c.encode(Self.schemaVersion, forKey: .schemaVersion)
         try c.encode(generatedAt, forKey: .generatedAt)
         try c.encode(agents, forKey: .agents)

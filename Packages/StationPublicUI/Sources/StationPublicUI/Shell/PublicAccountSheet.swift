@@ -19,68 +19,33 @@ extension PublicSheetRoute {
 struct PublicAccountSheet: View {
     var page: PublicAccountPage? = nil
     @Environment(PublicStation.self) private var station
-    @Environment(\.scenePhase) private var scenePhase
     @State private var open: PublicAccountPage?
-    #if DEBUG
-    @State private var showsCeremonyLab = false
-    #endif
 
     var body: some View {
-        let board = AccountBoard(station.inputs, liveActivitySystemAllowed: station.liveActivitySystemAllowed)
+        let board = AccountBoard(station.inputs)
         Group {
             if board.coldStart {
                 StationDrawer(.workspace) {
                     AccountColdStart(board: board, open: $open)
-                    #if DEBUG
-                    ceremonyLabEntry
-                    #endif
                 }
             } else {
                 StationDrawer(.heroPeek) {
                     AccountContent(board: board, open: $open)
-                    #if DEBUG
-                    ceremonyLabEntry
-                    #endif
                 }
             }
         }
         .task(id: page) {
             open = page
-            await station.loadAccount()
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                Task { await station.refreshSystemPermissions() }
-            }
+            await station.openArchiveIfNeeded()
         }
         .sheet(item: $open) { page in
             switch page {
-            case .backup: AccountBackupSheet()
+            case .backup: SidebarSettingsSheet(backupOnly: true)
             case .signIn: AccountSignInSheet()
             case .uid: AccountUIDSheet()
             case .verify: AccountVerifySheet()
             }
         }
-        #if DEBUG
-        .sheet(isPresented: $showsCeremonyLab) { CeremonyLab() }
-        #endif
         .accessibilityIdentifier("public.account")
     }
-
-    #if DEBUG
-    @ViewBuilder private var ceremonyLabEntry: some View {
-        AccountSection(title: "Dev")
-        AccountList {
-            Button {
-                showsCeremonyLab = true
-            } label: {
-                AccountRow(title: "Ceremony Lab", detail: "Replay ceremonies offline") {
-                    AccountChevron()
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-    }
-    #endif
 }

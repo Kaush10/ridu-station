@@ -2,6 +2,7 @@ import Foundation
 
 public enum PublicArchiveError: Error, Hashable, Sendable {
     case unknownProfile(GameUID)
+    case profileLinkedToAnotherAccount(GameUID)
     case unknownSnapshot(AgentID)
     case huntClearsOutOfRange(Int)
 }
@@ -80,7 +81,7 @@ public struct PublicArchive: Hashable, Sendable {
 
     /// Keeps each read build and, when an agent's graded build now wears something else, a snapshot of it.
     public mutating func recordBuilds(_ builds: [AgentBuild], for uid: GameUID, readAt: Date,
-                                      catalog: PublicCatalog = .bundled, profiles: AgentBuildProfiles? = nil) {
+                                      profiles: AgentBuildProfiles? = nil, catalog: PublicCatalog = .bundled) {
         let profiles = profiles ?? catalog.buildProfiles
         for build in builds {
             roster.recordBuild(build, for: uid, readAt: readAt)

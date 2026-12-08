@@ -67,6 +67,60 @@ struct PublicCatalogStoreTests {
         #expect(await store.catalog.agents.map(\.name) == ["Miyabi"])
         #expect(await store.origin == .live(fetchedAt: CatalogSample.fixtureNow))
     }
+
+    @Test func persistsTheVerifiedBodyAndRevalidatesItAfterRelaunch() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "catalog.plist")
+        let original = PublicCatalogStore(cacheURL: file, now: { CatalogSample.fixtureNow })
+        let tag = #"W/"patch-1""#
+        let server = StubServer { _ in .json(200, CatalogSample.json(), headers: ["ETag": tag]) }
+        let verified = try await original.refresh(session: server.session, from: remoteURL)
+        #expect(server.requests.first?.header("If-None-Match") == nil)
+
+        let later = CatalogSample.fixtureNow.addingTimeInterval(60)
+        let restored = PublicCatalogStore(cacheURL: file, now: { later })
+        #expect(await restored.catalog == verified)
+        #expect(await restored.origin == .live(fetchedAt: CatalogSample.fixtureNow))
+        let originalBytes = try Data(contentsOf: file)
+        let openReader = try FileHandle(forReadingFrom: file)
+        defer { try? openReader.close() }
+        let unchanged = StubServer { _ in .json("no catalog body", status: 304) }
+        #expect(try await restored.refresh(session: unchanged.session, from: remoteURL) == verified)
+        #expect(unchanged.requests.first?.header("If-None-Match") == tag)
+        #expect(try openReader.readToEnd() == originalBytes)
+        #expect(try Data(contentsOf: file) != originalBytes)
+
+        let corrupt = StubServer { _ in .json("invalid", status: 200) }
+        await #expect(throws: CatalogError.malformed) { try await restored.refresh(session: corrupt.session, from: remoteURL) }
+        let reopened = PublicCatalogStore(cacheURL: file)
+        #expect(await reopened.catalog == verified)
+        #expect(await reopened.origin == .live(fetchedAt: later))
+
+        let otherURL = remoteURL.appending(path: "other")
+        await #expect(throws: CatalogError.httpStatus(304)) { try await reopened.refresh(session: unchanged.session, from: otherURL) }
+        #expect(unchanged.requests.last?.header("If-None-Match") == nil)
+    }
+
+    @Test func corruptAndSupersededCacheFallBackToBundleWithoutAValidator() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "catalog.plist")
+        let old = try PublicCatalog.decode(CatalogSample.json(generatedAt: "2020-01-01T00:00:00Z"))
+        let store = PublicCatalogStore(catalog: old, cacheURL: file)
+        let server = StubServer { _ in .json(200, CatalogSample.json(generatedAt: "2021-01-01T00:00:00Z"), headers: ["ETag": "old"]) }
+        try await store.refresh(session: server.session, from: remoteURL)
+        let stale = PublicCatalogStore(cacheURL: file)
+        #expect(await stale.catalog == .bundled)
+        let offline = StubServer { _ in .failure(.notConnectedToInternet) }
+        await #expect(throws: CatalogError.offline) { try await stale.refresh(session: offline.session, from: remoteURL) }
+        #expect(offline.requests.first?.header("If-None-Match") == nil)
+
+        try Data("broken cache".utf8).write(to: file)
+        let corrupt = PublicCatalogStore(cacheURL: file)
+        #expect(await corrupt.origin == .bundled(fallbackFrom: nil))
+        #expect(await corrupt.catalog == .bundled)
+    }
 }
 
 final class CatalogReplyCounter: Sendable {
