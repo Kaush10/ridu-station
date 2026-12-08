@@ -12,13 +12,25 @@ public struct CatalogBuildOverride: Hashable, Codable, Sendable {
     }
 }
 
-public struct AgentBuildProfiles: Sendable {
+public struct AgentBuildProfiles: Hashable, Sendable {
     public static let standard = AgentBuildProfiles(GradingRoster.profiles)
 
     fileprivate let byAgent: [AgentID: AgentBuildProfile]
 
     public init(_ byAgent: [AgentID: AgentBuildProfile]) {
         self.byAgent = byAgent
+    }
+
+    init(overrides: [AgentID: AgentBuildProfileOverride], agents: [CatalogAgent]) {
+        var profiles = Self.standard.byAgent
+        for agent in agents {
+            guard let row = overrides[agent.id] else { continue }
+            let base = Self.standard.profile(for: agent.id, specialty: agent.specialty, attribute: agent.attribute)
+            if let profile = row.profile(over: base, specialty: agent.specialty) {
+                profiles[agent.id] = profile
+            }
+        }
+        self.init(profiles)
     }
 
     public var agentIDs: Set<AgentID> { Set(byAgent.keys) }
@@ -43,17 +55,28 @@ public struct AgentBuildProfiles: Sendable {
 
 extension PublicCatalog {
     public var buildProfiles: AgentBuildProfiles {
-        guard let buildOverrides else { return .standard }
+        let hasSetOverrides = !(buildOverrides?.isEmpty ?? true)
+        guard hasSetOverrides || !buildProfileOverrides.isEmpty else { return .standard }
         let standard = AgentBuildProfiles.standard
         var profiles = standard.byAgent
-        for (id, override) in buildOverrides {
-            guard let agent = agent(id),
-                  var profile = override.profileAgentID.flatMap({ standard[$0] })
-                    ?? standard.profile(for: id, specialty: agent.specialty, attribute: agent.attribute)
-            else { continue }
-            if let sets = override.preferredFourPiece { profile.preferredFourPiece = sets }
-            if let sets = override.preferredTwoPiece { profile.preferredTwoPiece = sets }
-            profiles[id] = profile
+        if let buildOverrides {
+            for (id, override) in buildOverrides {
+                guard let agent = agent(id),
+                      var profile = override.profileAgentID.flatMap({ standard[$0] })
+                        ?? standard.profile(for: id, specialty: agent.specialty, attribute: agent.attribute)
+                else { continue }
+                if let sets = override.preferredFourPiece { profile.preferredFourPiece = sets }
+                if let sets = override.preferredTwoPiece { profile.preferredTwoPiece = sets }
+                profiles[id] = profile
+            }
+        }
+        for agent in agents {
+            guard let row = buildProfileOverrides[agent.id] else { continue }
+            let base = profiles[agent.id]
+                ?? standard.profile(for: agent.id, specialty: agent.specialty, attribute: agent.attribute)
+            if let profile = row.profile(over: base, specialty: agent.specialty) {
+                profiles[agent.id] = profile
+            }
         }
         return AgentBuildProfiles(profiles)
     }

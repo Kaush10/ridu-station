@@ -101,7 +101,8 @@ public struct PublicArchive: Hashable, Sendable {
         }
     }
 
-    public mutating func recordShowcase(_ showcase: EnkaShowcase, for uid: GameUID, readAt: Date, catalog: PublicCatalog = .bundled) {
+    public mutating func recordShowcase(_ showcase: EnkaShowcase, for uid: GameUID, readAt: Date,
+                                        catalog: PublicCatalog = .bundled) {
         roster.recordShowcase(showcase, for: uid, readAt: readAt)
         recordBuilds(showcase.builds, for: uid, readAt: readAt, catalog: catalog)
     }

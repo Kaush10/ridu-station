@@ -124,10 +124,10 @@ public struct AgentsBoard: Hashable, Sendable {
     }
 
     init(_ input: Input, profiles: AgentBuildProfiles? = nil) {
-        let profiles = profiles ?? input.catalog.buildProfiles
         let roster = input.roster
         let catalog = input.catalog
         let art = input.remoteArt
+        let profiles = profiles ?? catalog.buildProfiles
 
         func entry(_ id: AgentID, name: String?, level: Int?, mindscape: Int?, rarity: Rarity?, attribute: Attribute?,
                    specialty: Specialty?, portraitURL: URL? = nil) -> Agent {

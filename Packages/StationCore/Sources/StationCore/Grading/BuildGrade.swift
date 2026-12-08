@@ -26,6 +26,7 @@ extension BuildGrade {
         case ss = "SS"
         case sss = "SSS"
         case god = "GOD"
+        case zero = "ZERO"
 
         public init(score: Double) {
             self = GradingCalibration.tierFloors.first { score >= $0.1 }?.0 ?? .b
@@ -43,15 +44,60 @@ extension BuildGrade {
         case missing
     }
 
+    public struct KitTarget: Hashable, Sendable {
+        public let requirement: KitRequirement
+        public let current: Double
+        public let target: Double
+        public let remaining: Double
+        public let progress: Double
+
+        public var isMet: Bool { remaining == 0 }
+        public var stat: StatKind { requirement.stat }
+        public var reason: String { requirement.label }
+
+        public init(requirement: KitRequirement, evaluation: KitRequirement.Evaluation) {
+            self.requirement = requirement
+            current = evaluation.total
+            target = evaluation.target
+            remaining = evaluation.remaining
+            progress = evaluation.progress
+        }
+    }
+
     public struct Slot: Hashable, Sendable {
         public let slot: DiscSlot
         public let main: StatAmount
         public let reading: DiscRollSteps.Reading
+        /// Credited effective rolls toward the agent build total (after any build-wide overcap/diminishing).
         public let effectiveRolls: Double
+        /// Set-agnostic weighted S-rank rolls strictly against the wearing agent's stat weights.
+        public let discEffectiveRolls: Double
+        /// Four starting lines at the highest eligible weights, plus five upgrades to the best line.
+        /// A disc's main stat is ineligible as a substat.
         public let theoreticalMaxWeightedRolls: Double
-        public let calibratedCeiling: Double
+        public var calibratedCeiling: Double { theoreticalMaxWeightedRolls }
+
+        /// Set-agnostic completion score (0...1) for this individual disc.
+        public let score: Double
+        /// Set-agnostic grade for this individual disc against the wearing agent's weights.
+        public let tier: Tier
 
         public var headroom: Double { calibratedCeiling - effectiveRolls }
+
+        public init(slot: DiscSlot, main: StatAmount, reading: DiscRollSteps.Reading,
+                    effectiveRolls: Double, discEffectiveRolls: Double? = nil,
+                    theoreticalMaxWeightedRolls: Double) {
+            self.slot = slot
+            self.main = main
+            self.reading = reading
+            self.effectiveRolls = effectiveRolls
+            let raw = discEffectiveRolls ?? effectiveRolls
+            self.discEffectiveRolls = raw
+            self.theoreticalMaxWeightedRolls = theoreticalMaxWeightedRolls
+            let ratio = theoreticalMaxWeightedRolls > 0 ? raw / theoreticalMaxWeightedRolls : 0
+            score = min(1, max(0, ratio))
+            tier = Tier(score: score)
+        }
     }
 
     public struct Adjustment: Hashable, Sendable {
@@ -67,8 +113,9 @@ extension BuildGrade {
 
     public enum Diagnostic: Hashable, Sendable {
         case overcapped(StatKind, total: Double, limit: Double, deadRolls: Double)
-        case breakpointReached(AgentBuildProfile.Breakpoint, total: Double)
+        case kitRequirementMet(KitRequirement, total: Double)
         case offRoleMainStat(DiscSlot, StatKind, optimal: Set<StatKind>)
+        case fourPieceDocked(equippedSetID: Int?, fit: SetFit, preferred: Set<Int>, undockedTier: Tier, dockedTier: Tier)
     }
 
     public struct Report: Hashable, Sendable {
@@ -77,23 +124,80 @@ extension BuildGrade {
         public let slots: [Slot]
         public let adjustments: [Adjustment]
         public let diagnostics: [Diagnostic]
+        public let coreStats: [StatKind]
+        public let kitTargets: [KitTarget]
         public let effectiveRolls: Double
+        /// Sum of the six level-15 S-rank slot maxima, before overcaps and build-fit adjustments.
         public let theoreticalMaxWeightedRolls: Double
-        public let calibratedCeiling: Double
+        public var calibratedCeiling: Double { theoreticalMaxWeightedRolls }
+        /// Pure disc roll + main-stat + 2pc stat-diff score (0...1), before kit attainment floor or 4pc dock.
+        public let discScore: Double
+        /// True when hitting kit threshold(s) lifted the build to the healthy floor.
+        public let kitFloorApplied: Bool
+        public let fourPieceFit: SetFit
+        /// True when a missing or off-profile 4-piece set docked the overall agent letter grade.
+        public let fourPieceDocked: Bool
+        /// Overall tier earned by disc rolls + kit attainment before any 4-piece set dock.
+        public let undockedTier: Tier
+        /// Final agent completion score (0...1), aligned with `tier`.
         public let score: Double
         public let tier: Tier
 
-        init(roleClass: RoleClass, slots: [Slot], adjustments: [Adjustment], diagnostics: [Diagnostic]) {
+        init(roleClass: RoleClass, slots: [Slot], adjustments: [Adjustment], diagnostics: [Diagnostic],
+             coreStats: [StatKind] = [], kitTargets: [KitTarget] = [],
+             fourPieceSetID: Int? = nil, fourPieceFit: SetFit = .unguided,
+             preferredFourPiece: Set<Int> = [], offRoleMainPenalty: Double = 0) {
             self.roleClass = roleClass
             self.slots = slots
             self.adjustments = adjustments
-            self.diagnostics = diagnostics
+            self.coreStats = coreStats
+            self.kitTargets = kitTargets
+            self.fourPieceFit = fourPieceFit
             precision = slots.map(\.reading.precision).min() ?? .ungradedHoYoLABOnly
             effectiveRolls = slots.map(\.effectiveRolls).reduce(0, +)
             theoreticalMaxWeightedRolls = slots.map(\.theoreticalMaxWeightedRolls).reduce(0, +)
-            calibratedCeiling = slots.map(\.calibratedCeiling).reduce(0, +)
-            score = (effectiveRolls + adjustments.map(\.effectiveRolls).reduce(0, +)) / calibratedCeiling
-            tier = Tier(score: score)
+
+            let rawScore = theoreticalMaxWeightedRolls > 0
+                ? (effectiveRolls + adjustments.map(\.effectiveRolls).reduce(0, +)) / theoreticalMaxWeightedRolls
+                : 0
+            discScore = min(1, max(0, rawScore))
+
+            let kitFloor: Double
+            if !kitTargets.isEmpty && kitTargets.contains(where: \.isMet) {
+                let attainment = kitTargets.map(\.progress).reduce(0, +) / Double(kitTargets.count)
+                kitFloor = max(0, GradingCalibration.kitMetFloor * attainment - offRoleMainPenalty)
+            } else {
+                kitFloor = 0
+            }
+            kitFloorApplied = kitFloor > discScore
+            let preDockScore = max(discScore, kitFloor)
+            let preDockTier = Tier(score: preDockScore)
+            undockedTier = preDockTier
+
+            let isDocked = fourPieceFit == .missing || fourPieceFit == .offProfile
+            fourPieceDocked = isDocked
+            if isDocked {
+                let docked: Tier = preDockTier <= .a ? .b : .a
+                tier = docked
+                score = min(preDockScore, GradingCalibration.dockedScoreCap(for: docked))
+                self.diagnostics = diagnostics + [
+                    .fourPieceDocked(equippedSetID: fourPieceSetID, fit: fourPieceFit,
+                                     preferred: preferredFourPiece, undockedTier: preDockTier, dockedTier: docked),
+                ]
+            } else {
+                tier = preDockTier
+                score = preDockScore
+                self.diagnostics = diagnostics
+            }
+        }
+
+        public var kitAttainment: Double? {
+            guard !kitTargets.isEmpty else { return nil }
+            return kitTargets.map(\.progress).reduce(0, +) / Double(kitTargets.count)
+        }
+
+        public var allKitTargetsMet: Bool {
+            !kitTargets.isEmpty && kitTargets.allSatisfy(\.isMet)
         }
 
         public var weakestSlot: Slot {
@@ -102,13 +206,13 @@ extension BuildGrade {
 
         public var badges: [String] {
             diagnostics.compactMap {
-                guard case .breakpointReached(let breakpoint, _) = $0 else { return nil }
-                return breakpoint.badge
+                guard case .kitRequirementMet(let requirement, _) = $0, requirement.aboveTargetCredit != nil else { return nil }
+                return "\(requirement.stat.rawValue.uppercased()) cap reached"
             }
         }
 
         public var ceilingLabel: String {
-            "\(GradingFormat.oneDecimal(effectiveRolls)) / \(GradingFormat.whole(calibratedCeiling)) eff. rolls · "
+            "\(GradingFormat.oneDecimal(effectiveRolls)) / \(GradingFormat.oneDecimal(calibratedCeiling)) eff. rolls · "
                 + "\(roleClass.displayName) ceiling"
         }
     }

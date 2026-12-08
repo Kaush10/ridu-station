@@ -41,7 +41,7 @@ enum AgentsFormat {
                 return .low
             }
             switch agent.tier {
-            case .god, .sss, .ss, .s: return .high
+            case .zero, .god, .sss, .ss, .s: return .high
             case .a, .b: return .mid
             case nil: return .low
             }

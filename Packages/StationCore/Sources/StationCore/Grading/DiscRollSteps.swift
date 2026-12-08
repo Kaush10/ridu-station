@@ -33,16 +33,18 @@ public enum DiscRollSteps {
         guard let rarity = disc.rarity, rarity != .unknown else { return .ungraded(.unknownRarity) }
         guard disc.level <= maximumLevel(of: rarity) else { return .ungraded(.levelAboveRarityMaximum) }
         let exact = disc.subs.compactMap { sub -> (StatKind, Int)? in
-            guard case .exact(let count) = sub.rolls, count >= 1 else { return nil }
+            guard case .exact(let count) = sub.rolls else { return nil }
             return (sub.amount.stat, count)
         }
         if source == .enka, !disc.subs.isEmpty, exact.count == disc.subs.count {
-            return .exact(Dictionary(exact, uniquingKeysWith: { _, latest in latest }))
+            let counts = Dictionary(exact, uniquingKeysWith: { _, latest in latest })
+            guard legalCounts(counts, level: disc.level, rarity: rarity) else { return .ungraded(.impossibleRollTotal) }
+            return .exact(counts)
         }
         let reading = inferred(disc, rarity: rarity)
         if case .ungraded = reading, source == .hoyolab, !disc.subs.isEmpty, exact.count == disc.subs.count {
             let counts = Dictionary(exact, uniquingKeysWith: { _, latest in latest })
-            if hasLegalRollTotal(counts, disc: disc, rarity: rarity) {
+            if legalCounts(counts, level: disc.level, rarity: rarity) {
                 return .inferred(counts)
             }
         }
@@ -59,18 +61,20 @@ public enum DiscRollSteps {
             let steps = sub.amount.value / step
             let whole = steps.rounded()
             guard whole >= 1, abs(steps - whole) < tolerance else { return .ungraded(.offStep(sub.amount.stat)) }
+            guard whole <= Double(upgrades + 1) else { return .ungraded(.impossibleRollTotal) }
             counts[sub.amount.stat] = Int(whole)
         }
-        guard hasLegalRollTotal(counts, disc: disc, rarity: rarity) else { return .ungraded(.impossibleRollTotal) }
+        guard legalCounts(counts, level: disc.level, rarity: rarity) else { return .ungraded(.impossibleRollTotal) }
         return .inferred(counts)
     }
 
-    private static func hasLegalRollTotal(_ counts: [StatKind: Int], disc: DriveDisc, rarity: Rarity) -> Bool {
-        let upgrades = disc.level / 3
-        let fewestStartingLines = startingLines(of: rarity)
+    private static func legalCounts(_ counts: [StatKind: Int], level: Int, rarity: Rarity) -> Bool {
+        let upgrades = level / 3
+        guard counts.values.allSatisfy((1...(upgrades + 1)).contains) else { return false }
         let total = counts.values.reduce(0, +)
-        return [fewestStartingLines, fewestStartingLines + 1].map { $0 + upgrades }.contains(total)
-            && disc.subs.count == min(4, total)
+        let starting = total - upgrades
+        return (startingLines(of: rarity)...startingLines(of: rarity) + 1).contains(starting)
+            && counts.count == min(4, total)
     }
 
     private static func fraction(of rarity: Rarity) -> Double {

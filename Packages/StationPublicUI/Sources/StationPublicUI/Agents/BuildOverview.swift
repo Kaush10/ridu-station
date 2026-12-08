@@ -56,7 +56,7 @@ struct BuildGradeCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Text(BuildFormat.rolls(report.effectiveRolls)).publicText(BuildStyle.ceilingFigure)
-                    Text(" / \(GradingFormat.whole(report.calibratedCeiling)) eff. rolls · \(report.roleClass.displayName) ceiling")
+                    Text(" / \(GradingFormat.oneDecimal(report.calibratedCeiling)) eff. rolls · \(report.roleClass.displayName) ceiling")
                         .publicText(BuildStyle.ceiling)
                 }
                 BuildRollMeter(fraction: report.effectiveRolls / max(report.calibratedCeiling, 1))

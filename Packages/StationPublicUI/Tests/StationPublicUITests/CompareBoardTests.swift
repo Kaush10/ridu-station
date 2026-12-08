@@ -12,20 +12,23 @@ struct CompareBoardTests {
         #expect(board.columns.map(\.agent.name) == ["Yixuan", "Miyabi"])
         #expect(board.columns.map(CompareWords.detail) == ["60 · M0 · Rupture", "60 · M0 · CRIT DPS"])
         #expect(board.columns.map { $0.agent.report?.tier } == [.sss, .s])
-        #expect(board.columns.map { $0.agent.report.map { BuildFormat.rolls($0.effectiveRolls) } } == ["35.8", "29.3"])
-        #expect(board.stats == [.hp, .atk, .critRate, .critDMG])
+        #expect(board.columns.map { $0.agent.report.map { BuildFormat.rolls($0.effectiveRolls) } } == ["35.7", "29.4"])
+        #expect(board.stats == [.hp, .atk, .critRate, .critDMG, .anomalyProficiency])
         let values = board.stats.map { stat in
             board.columns.map { $0.stats?[stat].map { BuildFormat.value($0, percent: stat.isPercent) } ?? "" }
         }
-        #expect(values == [["18,865", "10,670"], ["2,221", "2,474"], ["53.0%", "73.0%"], ["171.6%", "138.0%"]])
-        #expect(board.columns.map { $0.slots.map { $0.map(BuildFormat.rolls) ?? "" } } == [
-            ["6.5", "6.0", "6.8", "5.8", "4.5", "6.3"],
-            ["4.5", "6.3", "6.4", "3.3", "3.0", "6.0"],
+        #expect(values == [["18,865", "10,670"], ["2,221", "2,474"], ["53.0%", "73.0%"], ["171.6%", "138.0%"], ["108", "247"]])
+        let slotRolls = board.columns.map { column in
+            column.slots.map { rolls in rolls.map { ($0 * 100).rounded() / 100 } }
+        }
+        #expect(slotRolls == [
+            [6.70, 5.70, 6.90, 5.46, 4.69, 6.28],
+            [5.10, 6.05, 6.15, 3.25, 3.00, 5.85],
         ])
         #expect(board.columns.map(\.weakest) == [.five, .five])
         let penalty = try #require(board.penalties.first)
         #expect(String(CompareWords.penalty(penalty).characters)
-            == "Miyabi · Slot 6 Anomaly Mastery% is allowed, not optimal (−1.1)")
+            == "Miyabi · Slot 6 Anomaly Mastery% is allowed, not optimal (−1.5)")
     }
 
     @Test func oneAgentIsNotAComparison() async throws {
