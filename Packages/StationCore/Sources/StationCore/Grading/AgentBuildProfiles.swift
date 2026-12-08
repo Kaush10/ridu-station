@@ -1,12 +1,24 @@
 import Foundation
 
-public struct AgentBuildProfiles: Sendable {
+public struct AgentBuildProfiles: Hashable, Sendable {
     public static let standard = AgentBuildProfiles(GradingRoster.profiles)
 
     private let byAgent: [AgentID: AgentBuildProfile]
 
     public init(_ byAgent: [AgentID: AgentBuildProfile]) {
         self.byAgent = byAgent
+    }
+
+    init(overrides: [AgentID: AgentBuildProfileOverride], agents: [CatalogAgent]) {
+        var profiles = Self.standard.byAgent
+        for agent in agents {
+            guard let row = overrides[agent.id] else { continue }
+            let base = Self.standard.profile(for: agent.id, specialty: agent.specialty, attribute: agent.attribute)
+            if let profile = row.profile(over: base, specialty: agent.specialty) {
+                profiles[agent.id] = profile
+            }
+        }
+        self.init(profiles)
     }
 
     public var agentIDs: Set<AgentID> { Set(byAgent.keys) }

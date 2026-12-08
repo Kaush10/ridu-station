@@ -78,4 +78,17 @@ struct RollPrecisionTests {
         let readable = try #require(GradingFixtures.disc(.one, main: .flatHP, subs))
         #expect(DiscRollSteps.reading(for: readable, from: .hoyolab) == .inferred([.critRate: 3, .critDMG: 2, .atkPercent: 2, .pen: 1]))
     }
+
+    @Test func impossibleExactEnkaCountsCannotExceedTheMaximum() throws {
+        let inflated = try #require(GradingFixtures.disc(.one, main: .flatHP, [
+            (.anomalyProficiency, 63, .exact(7)), (.atkPercent, 3, .exact(1)),
+            (.pen, 9, .exact(1)), (.flatATK, 19, .exact(1)),
+        ]))
+        let negative = try #require(GradingFixtures.disc(.one, main: .flatHP, [
+            (.anomalyProficiency, 9, .exact(-1)), (.atkPercent, 3, .exact(1)),
+            (.pen, 9, .exact(1)), (.flatATK, 19, .exact(1)),
+        ]))
+        #expect(DiscRollSteps.reading(for: inflated, from: .enka) == .ungraded(.impossibleRollTotal))
+        #expect(DiscRollSteps.reading(for: negative, from: .enka) == .ungraded(.impossibleRollTotal))
+    }
 }

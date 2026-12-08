@@ -42,7 +42,7 @@ struct BuildSnapshotHistoryTests {
         try history.pinBaseline(weaker, for: uid)
         let fromPin = try #require(history.diffAgainstBaseline(of: yixuanID, for: uid))
         #expect(history.baseline(of: yixuanID, for: uid) == .pinned(weaker))
-        #expect(fromPin.effectiveRollsDeltaLabel == "+4.2")
+        #expect(fromPin.effectiveRollsDeltaLabel == "+4.9")
         #expect(fromPin.tierDelta == 1)
 
         history.unpinBaseline(of: yixuanID, for: uid)

@@ -18,31 +18,31 @@ struct BuildHistoryBoardTests {
         }
     }
 
-    @Test func yixuanClimbsFromSSAtThePinnedBaseline() async throws {
+    @Test func yixuanClimbsFromSToSSSAgainstThePinnedBaseline() async throws {
         let (board, format) = try await history(.agents)
 
         #expect(board.isPinned)
         #expect(board.baseline.map { format.day($0.takenAt) } == "Nov 18")
         #expect(board.snapshots.map { format.day($0.takenAt) } == ["Dec 3", "Nov 18", "Nov 2", "Oct 20"])
-        #expect(board.baseline?.numbers?.tier == .ss)
+        #expect(board.baseline?.numbers?.tier == .s)
         #expect(board.compared?.numbers?.tier == .sss)
-        #expect(board.delta.map(BuildFormat.delta) == "+2.8")
+        #expect(board.delta.map(BuildFormat.delta) == "+3.3")
         #expect(rows(board) == ["CRIT Rate +2.4%", "CRIT DMG +4.8%", "HP% +13.5%", "ATK% −6.0%"])
         #expect(board.slots.map(\.change.slot) == [.three, .six])
         #expect(board.slots.map(\.change.kind) == [.swapped, .leveled])
-        #expect(board.slots.compactMap(\.change.effectiveRollsDelta).map(BuildFormat.delta) == ["+1.8", "+1.0"])
+        #expect(board.slots.compactMap(\.change.effectiveRollsDelta).map(BuildFormat.delta) == ["+2.3", "+1.0"])
         #expect(board.slots.map(\.beforeSet) == ["Yunkui Tales", "Yunkui Tales"])
         #expect(board.slots.first?.afterSet == "Branch & Blade Song")
         #expect(board.slots.last?.newRollOn == .critDMG)
         #expect(HistoryWords.unchanged(board.unchanged) == "Slots 1, 2, 4 and 5 unchanged")
     }
 
-    @Test func aDiscMiyabiTookDropsYixuanToSS() async throws {
+    @Test func aDiscMiyabiTookBreaksFourPieceAndDocksYixuanToA() async throws {
         let (board, format) = try await history(.agentsDiffRegression)
 
         #expect(board.baseline.map { format.day($0.takenAt) } == "Dec 3")
-        #expect(board.compared?.numbers?.tier == .ss)
-        #expect(board.delta.map(BuildFormat.delta) == "−2.5")
+        #expect(board.compared?.numbers?.tier == .a)
+        #expect(board.delta.map(BuildFormat.delta) == "−3.1")
         let story = try #require(board.slots.first)
         #expect(board.slots.count == 1)
         #expect(story.change.slot == .six)

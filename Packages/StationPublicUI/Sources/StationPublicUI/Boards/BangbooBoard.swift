@@ -7,7 +7,7 @@ public struct BangbooBoard: Hashable, Sendable {
     /// Owned agents of the Bangboo's attribute, best graded first.
     public let partners: [AgentsBoard.Agent]
 
-    public init?(_ inputs: PublicInputs, bangboo id: Int, profiles: AgentBuildProfiles = .standard) {
+    public init?(_ inputs: PublicInputs, bangboo id: Int, profiles: AgentBuildProfiles? = nil) {
         let roster = AgentsBoard(inputs, profiles: profiles)
         guard let bangboo = roster.bangboos.first(where: { $0.id == id }) else { return nil }
         let attribute = inputs.catalog.bangboos.first { $0.id == id }?.attribute

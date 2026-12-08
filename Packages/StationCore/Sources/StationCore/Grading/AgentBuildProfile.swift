@@ -8,16 +8,20 @@ public struct AgentBuildProfile: Hashable, Sendable {
     public let slotSix: MainStatRule
     public let preferredFourPiece: Set<Int>
     public let preferredTwoPiece: Set<Int>
-    public let breakpoints: [Breakpoint]
+    public let coreStats: [StatKind]
+    public let kitRequirements: [KitRequirement]
     public let overcaps: [Overcap]
 
     public init?(roleClass: RoleClass, substatWeights: [StatKind: Double], slotFour: MainStatRule,
                  slotFive: MainStatRule, slotSix: MainStatRule, preferredFourPiece: Set<Int> = [],
-                 preferredTwoPiece: Set<Int> = [], breakpoints: [Breakpoint] = [], overcaps: [Overcap] = []) {
+                 preferredTwoPiece: Set<Int> = [], coreStats: [StatKind] = [],
+                 kitRequirements: [KitRequirement] = [], overcaps: [Overcap] = []) {
         guard substatWeights.keys.allSatisfy(DiscSlot.substatPool.contains),
               substatWeights.values.allSatisfy((0...1).contains),
               substatWeights.values.contains(where: { $0 > 0 }),
-              slotFour.fits(.four), slotFive.fits(.five), slotSix.fits(.six)
+              slotFour.fits(.four), slotFive.fits(.five), slotSix.fits(.six),
+              preferredFourPiece.allSatisfy({ $0 > 0 }), preferredTwoPiece.allSatisfy({ $0 > 0 }),
+              Set(coreStats).count == coreStats.count
         else { return nil }
         self.roleClass = roleClass
         self.substatWeights = substatWeights
@@ -26,7 +30,8 @@ public struct AgentBuildProfile: Hashable, Sendable {
         self.slotSix = slotSix
         self.preferredFourPiece = preferredFourPiece
         self.preferredTwoPiece = preferredTwoPiece
-        self.breakpoints = breakpoints
+        self.coreStats = coreStats
+        self.kitRequirements = kitRequirements
         self.overcaps = overcaps
     }
 
@@ -49,7 +54,7 @@ extension AgentBuildProfile {
         case offRole
     }
 
-    public struct MainStatRule: Hashable, Sendable {
+    public struct MainStatRule: Hashable, Codable, Sendable {
         public let optimal: Set<StatKind>
         public let allowed: Set<StatKind>
 
@@ -66,51 +71,18 @@ extension AgentBuildProfile {
         func fits(_ slot: DiscSlot) -> Bool {
             optimal.union(allowed).isSubset(of: slot.allowedMainStats)
         }
-    }
 
-    public struct Breakpoint: Hashable, Sendable {
-        public enum Stat: String, Hashable, Codable, Sendable {
-            case atk, hp, def
+        private enum CodingKeys: String, CodingKey { case optimal, allowed }
 
-            public var total: StatKind {
-                switch self {
-                case .atk: .atk
-                case .hp: .hp
-                case .def: .def
-                }
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            guard let rule = MainStatRule(optimal: try c.decode(Set<StatKind>.self, forKey: .optimal),
+                                          allowed: try c.decodeIfPresent(Set<StatKind>.self, forKey: .allowed) ?? [])
+            else {
+                throw DecodingError.dataCorruptedError(forKey: .optimal, in: c, debugDescription: "Missing optimal main stats")
             }
-
-            public var percentSubstat: StatKind {
-                switch self {
-                case .atk: .atkPercent
-                case .hp: .hpPercent
-                case .def: .defPercent
-                }
-            }
-
-            public var flatSubstat: StatKind {
-                switch self {
-                case .atk: .flatATK
-                case .hp: .flatHP
-                case .def: .flatDEF
-                }
-            }
-
-            public var label: String { rawValue.uppercased() }
+            self = rule
         }
-
-        public let stat: Stat
-        public let cap: Double
-        public let aboveCapCredit: Double
-
-        public init?(_ stat: Stat, cap: Double, aboveCapCredit: Double = 0.25) {
-            guard cap > 0, (0..<1).contains(aboveCapCredit) else { return nil }
-            self.stat = stat
-            self.cap = cap
-            self.aboveCapCredit = aboveCapCredit
-        }
-
-        public var badge: String { "\(stat.label) cap reached" }
     }
 
     public struct Overcap: Hashable, Sendable {

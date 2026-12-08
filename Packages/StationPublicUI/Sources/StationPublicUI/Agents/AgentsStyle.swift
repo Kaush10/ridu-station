@@ -56,7 +56,7 @@ enum AgentsStyle {
 
     static func tierCell(_ tier: BuildGrade.Tier?) -> Color {
         switch tier {
-        case .god, .sss: PublicColor.text
+        case .zero, .god, .sss: PublicColor.text
         case .ss: AgentsStyle.gradeStrong
         case .s: AgentsStyle.gradeWeak
         case .a: Color(hex: 0x62656B)

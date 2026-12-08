@@ -37,7 +37,7 @@ struct BuildDiffTests {
         let slots = diff.slotChanges(profile: profile)
         #expect(slots.map(\.slot) == [.one])
         #expect(slots.map(\.kind) == [.swapped])
-        #expect(slots.first.flatMap(\.effectiveRollsDelta).map { ($0 * 100).rounded() / 100 } == 4.2)
+        #expect(isClose(slots.first.flatMap(\.effectiveRollsDelta), 4.87))
     }
 
     @Test func anUpgradedDiscCountsAsLeveled() throws {

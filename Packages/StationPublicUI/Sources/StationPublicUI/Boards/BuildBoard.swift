@@ -97,7 +97,8 @@ public struct BuildBoard: Hashable, Sendable {
         hasher.combine(build)
     }
 
-    public init?(_ inputs: PublicInputs, agent id: AgentID, profiles: AgentBuildProfiles = .standard) {
+    public init?(_ inputs: PublicInputs, agent id: AgentID, profiles: AgentBuildProfiles? = nil) {
+        let profiles = profiles ?? inputs.catalog.buildProfiles
         let roster = AgentsBoard(inputs, profiles: profiles)
         guard let agent = roster.agent(id) ?? roster.kits.first(where: { $0.id == id }) else { return nil }
         let catalog = inputs.catalog
@@ -158,9 +159,9 @@ public struct BuildBoard: Hashable, Sendable {
         case nil: state = .kit
         }
 
-        breakpoints = (profile?.breakpoints ?? []).compactMap { breakpoint in
-            guard let total = build?.stats[breakpoint.stat.total] else { return nil }
-            return Breakpoint(stat: breakpoint.stat.total, total: total, cap: breakpoint.cap)
+        breakpoints = (profile?.kitRequirements ?? []).compactMap { requirement in
+            guard requirement.aboveTargetCredit != nil, let evaluation = build.flatMap(requirement.evaluate) else { return nil }
+            return Breakpoint(stat: requirement.stat, total: evaluation.total, cap: requirement.target)
         }
 
         suggested = profile.map { profile in

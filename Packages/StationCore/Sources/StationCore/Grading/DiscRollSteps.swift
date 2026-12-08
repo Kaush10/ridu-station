@@ -36,7 +36,9 @@ public enum DiscRollSteps {
             return (sub.amount.stat, count)
         }
         if source == .enka, !disc.subs.isEmpty, exact.count == disc.subs.count {
-            return .exact(Dictionary(exact, uniquingKeysWith: { _, latest in latest }))
+            let counts = Dictionary(exact, uniquingKeysWith: { _, latest in latest })
+            guard legalCounts(counts, level: disc.level, rarity: rarity) else { return .ungraded(.impossibleRollTotal) }
+            return .exact(counts)
         }
         return inferred(disc, rarity: rarity)
     }
@@ -51,13 +53,20 @@ public enum DiscRollSteps {
             let steps = sub.amount.value / step
             let whole = steps.rounded()
             guard whole >= 1, abs(steps - whole) < tolerance else { return .ungraded(.offStep(sub.amount.stat)) }
+            guard whole <= Double(upgrades + 1) else { return .ungraded(.impossibleRollTotal) }
             counts[sub.amount.stat] = Int(whole)
         }
-        let total = counts.values.reduce(0, +)
-        guard [fewestStartingLines, fewestStartingLines + 1].map({ $0 + upgrades }).contains(total),
-              disc.subs.count == min(4, total)
-        else { return .ungraded(.impossibleRollTotal) }
+        guard legalCounts(counts, level: disc.level, rarity: rarity) else { return .ungraded(.impossibleRollTotal) }
         return .inferred(counts)
+    }
+
+    private static func legalCounts(_ counts: [StatKind: Int], level: Int, rarity: Rarity) -> Bool {
+        let upgrades = level / 3
+        guard counts.values.allSatisfy((1...(upgrades + 1)).contains) else { return false }
+        let total = counts.values.reduce(0, +)
+        let starting = total - upgrades
+        return (startingLines(of: rarity)...startingLines(of: rarity) + 1).contains(starting)
+            && counts.count == min(4, total)
     }
 
     private static func fraction(of rarity: Rarity) -> Double {

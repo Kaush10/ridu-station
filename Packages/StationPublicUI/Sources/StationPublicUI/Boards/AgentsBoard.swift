@@ -91,6 +91,7 @@ public struct AgentsBoard: Hashable, Sendable {
     /// Agents with their core skill at F, of those whose skills were read.
     public let coreSkillF: Share?
     private let catalogSets: [DiscSet]
+    private let profiles: AgentBuildProfiles
 
     struct Input: Equatable {
         let roster: AgentRoster
@@ -118,14 +119,16 @@ public struct AgentsBoard: Hashable, Sendable {
         }
     }
 
-    public init(_ inputs: PublicInputs, profiles: AgentBuildProfiles = .standard) {
+    public init(_ inputs: PublicInputs, profiles: AgentBuildProfiles? = nil) {
         self.init(Input(inputs), profiles: profiles)
     }
 
-    init(_ input: Input, profiles: AgentBuildProfiles = .standard) {
+    init(_ input: Input, profiles: AgentBuildProfiles? = nil) {
         let roster = input.roster
         let catalog = input.catalog
         let art = input.remoteArt
+        let profiles = profiles ?? catalog.buildProfiles
+        self.profiles = profiles
 
         func entry(_ id: AgentID, name: String?, level: Int?, mindscape: Int?, rarity: Rarity?, attribute: Attribute?,
                    specialty: Specialty?, portraitURL: URL? = nil) -> Agent {
@@ -325,7 +328,8 @@ public struct AgentsBoard: Hashable, Sendable {
     }
 
     /// Routine Cleanup domains by how many of `agents` want a 4-piece set they drop, then by the earliest agent served.
-    public func domains(for agents: [Agent], profiles: AgentBuildProfiles = .standard) -> [Domain] {
+    public func domains(for agents: [Agent], profiles: AgentBuildProfiles? = nil) -> [Domain] {
+        let profiles = profiles ?? self.profiles
         let domains = Dictionary(grouping: catalogSets, by: \.routineCleanup.rawValue)
         return domains.map { name, sets in
             let suits = agents.compactMap { agent -> (agent: Agent, set: DiscSet)? in

@@ -15,11 +15,17 @@ public struct PublicCatalog: Hashable, Sendable {
     /// The S-ranks a limited channel gives when its 50/50 is lost.
     public let standardPool: StandardPool
     public let teamCombat: TeamCombatCatalog
+    public let buildProfileOverrides: [AgentID: AgentBuildProfileOverride]
+
+    public var buildProfiles: AgentBuildProfiles {
+        buildProfileOverrides.isEmpty ? .standard : AgentBuildProfiles(overrides: buildProfileOverrides, agents: agents)
+    }
 
     public init(generatedAt: Date, agents: [CatalogAgent], wEngines: [CatalogWEngine], bangboos: [CatalogBangboo],
                 discSets: [DiscSet], coming: [ComingAgent], codes: [RedemptionCodeEntry],
                 endgame: CatalogEndgame = .none, standardPool: StandardPool = .none,
-                teamCombat: TeamCombatCatalog = .init()) throws(CatalogError) {
+                teamCombat: TeamCombatCatalog = .init(),
+                buildProfileOverrides: [AgentID: AgentBuildProfileOverride] = [:]) throws(CatalogError) {
         if let id = agents.map(\.id).firstDuplicate { throw .invalid(.duplicateAgent(id)) }
         if let id = wEngines.map(\.id).firstDuplicate { throw .invalid(.duplicateWEngine(id)) }
         if let name = bangboos.map(\.name).firstDuplicate { throw .invalid(.duplicateBangboo(name)) }
@@ -56,6 +62,7 @@ public struct PublicCatalog: Hashable, Sendable {
         self.endgame = endgame
         self.standardPool = standardPool
         self.teamCombat = teamCombat
+        self.buildProfileOverrides = buildProfileOverrides
     }
 
     public static let bundled: PublicCatalog = {
@@ -121,6 +128,7 @@ public struct PublicCatalog: Hashable, Sendable {
 extension PublicCatalog: Codable {
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, generatedAt, agents, wEngines, bangboos, discSets, coming, codes, endgame, standardPool, teamCombat
+        case buildProfiles
     }
 
     public init(from decoder: Decoder) throws {
@@ -136,7 +144,8 @@ extension PublicCatalog: Codable {
                       codes: try c.decode([RedemptionCodeEntry].self, forKey: .codes),
                       endgame: try c.decodeIfPresent(CatalogEndgame.self, forKey: .endgame) ?? .none,
                       standardPool: try c.decodeIfPresent(StandardPool.self, forKey: .standardPool) ?? .none,
-                      teamCombat: try c.decodeIfPresent(TeamCombatCatalog.self, forKey: .teamCombat) ?? .init())
+                      teamCombat: try c.decodeIfPresent(TeamCombatCatalog.self, forKey: .teamCombat) ?? .init(),
+                      buildProfileOverrides: (try? c.decode(CatalogBuildProfileOverrides.self, forKey: .buildProfiles))?.rows ?? [:])
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -152,6 +161,7 @@ extension PublicCatalog: Codable {
         if endgame != .none { try c.encode(endgame, forKey: .endgame) }
         if standardPool != .none { try c.encode(standardPool, forKey: .standardPool) }
         if teamCombat != .init() { try c.encode(teamCombat, forKey: .teamCombat) }
+        if !buildProfileOverrides.isEmpty { try c.encode(buildProfileOverrides, forKey: .buildProfiles) }
     }
 }
 
