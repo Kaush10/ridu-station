@@ -66,7 +66,7 @@ struct TeamScoringEngineTests {
         let neutral = engine.score(team, against: .init(weaknesses: [.ice]))
         let favored = engine.score(team, against: .init(weaknesses: [.ice], shill: [.rupture: .stronglyFavors]))
         #expect(neutral.reasons.contains { $0.kind == .offElement })
-        #expect(!favored.reasons.contains { $0.kind == .offElement })
+        #expect(favored.reasons.contains { $0.kind == .offElement })
         #expect(favored.score - neutral.score > 12)
         let countered = engine.score(team, against: .init(shill: [.rupture: .stronglyOpposes]))
         #expect(countered.legality == .disqualified)

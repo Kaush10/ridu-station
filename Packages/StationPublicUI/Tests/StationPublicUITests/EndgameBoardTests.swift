@@ -172,7 +172,7 @@ struct EndgameBoardTests {
         #expect(detail.suggestion?.boss.name == "Typhon Destroyer")
         #expect(detail.suggestion?.weakness == .electric)
         #expect(detail.suggestion?.agents.map(\.name) == ["Rina", "Grace", "Anby"])
-        #expect(detail.cover.map(\.boss.shortName) == ["Pompey", "Dead End Butcher"])
+        #expect(detail.cover.map(\.boss.shortName) == ["Pompey", "Butcher"])
         #expect(detail.cover.map(\.agent) == ["Ju Fufu", "Miyabi"])
     }
 

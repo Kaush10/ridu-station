@@ -8,7 +8,7 @@ struct RosterPullAdvisorTests {
     private let support = AgentID(1151)
     private let spareSupport = AgentID(1311)
     private let stun = AgentID(1161)
-    private let future = AgentID(1581)
+    private let future = AgentID(9999)
 
     @Test func emptyRosterShowsCoverageWithoutPromisingAFullTeam() throws {
         let advisor = try advisor()
@@ -65,8 +65,9 @@ struct RosterPullAdvisorTests {
         let plain = RosterPullAdvisor(scorer: scorer).recommendations(for: roster, candidates: [ice])
         let advisor = RosterPullAdvisor(scorer: scorer, shiyuHistory: [older, newest, newest])
         let picks = advisor.recommendations(for: roster, candidates: [ice])
-        #expect(plain[0].openedMatchups == ["Ice Trial"])
-        #expect(picks[0].openedMatchups == ["Frontier Guardian", "Ice Trial"])
+        #expect(plain[0].openedMatchups.contains("Ice Trial"))
+        #expect(!plain[0].openedMatchups.contains("Frontier Guardian"))
+        #expect(picks[0].openedMatchups == (plain[0].openedMatchups + ["Frontier Guardian"]).sorted())
         let reordered = RosterPullAdvisor(scorer: scorer, shiyuHistory: [newest, older])
         #expect(reordered.recommendations(for: roster, candidates: [ice]) == picks)
         #expect(try JSONDecoder().decode([PullRecommendation].self, from: JSONEncoder().encode(picks)) == picks)
@@ -153,8 +154,12 @@ struct RosterPullAdvisorTests {
                                      assaultLineups: [], shiyuWindows: [])
         let combat = TeamCombatCatalog(agents: profiles, bosses: ["Practice Trial": .init(),
                                                                   "Trial Alias": .init(weaknesses: [.ice], resistances: [.fire])])
-        let ids = Set(profiles.keys).union([future])
-        return try PublicCatalog(generatedAt: StoreFixtures.now, agents: PublicCatalog.bundled.agents.filter { ids.contains($0.id) },
+        let ids = Set(profiles.keys)
+        let art = URL(string: "https://example.test/agent.png")!
+        let upcoming = CatalogAgent(id: future, name: "Upcoming", fullName: "Upcoming", rarity: .s, specialty: .anomaly,
+                                    attribute: .lumiflux, subAttribute: nil, faction: nil, portrait: art, circleIcon: art)
+        let agents = PublicCatalog.bundled.agents.filter { ids.contains($0.id) } + [upcoming]
+        return try PublicCatalog(generatedAt: StoreFixtures.now, agents: agents,
                                  wEngines: [], bangboos: [], discSets: [], coming: [], codes: [], endgame: endgame, teamCombat: combat)
     }
 

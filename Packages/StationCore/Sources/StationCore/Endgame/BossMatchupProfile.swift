@@ -8,7 +8,7 @@ public struct BossMatchupProfile: Hashable, Codable, Sendable {
     }
 
     public enum Opening: String, Codable, Sendable {
-        case disorders, stunWindows, parries
+        case disorders, stunWindows, parries, vortex
     }
 
     public enum Debuff: String, Codable, Sendable {
@@ -17,6 +17,7 @@ public struct BossMatchupProfile: Hashable, Codable, Sendable {
 
     public enum ElementalState: String, Codable, Sendable {
         case frostbite = "Frostbite"
+        case windswept = "Windswept"
     }
 
     public let weaknesses: Set<Attribute>
@@ -68,7 +69,7 @@ public struct BossMatchupProfile: Hashable, Codable, Sendable {
                   elementalStates: try c.knownSet(ElementalState.self, forKey: .elementalStates))
     }
 
-    func forRotation(weaknesses: Set<Attribute>, resistances: Set<Attribute>, suggestedSpecialty: Specialty? = nil) -> Self {
+    public func forRotation(weaknesses: Set<Attribute>, resistances: Set<Attribute>, suggestedSpecialty: Specialty? = nil) -> Self {
         var ratings = shill
         if let suggestedSpecialty, let archetype = AgentCombatProfile.Archetype(specialty: suggestedSpecialty),
            ratings[archetype] == nil {

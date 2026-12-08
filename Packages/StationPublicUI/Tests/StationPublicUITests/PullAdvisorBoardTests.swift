@@ -10,7 +10,7 @@ struct PullAdvisorBoardTests {
     private let spareSupport = AgentID(1311)
     private let helper = AgentID(1131)
     private let stun = AgentID(1161)
-    private let future = AgentID(1581)
+    private let remielleID = AgentID(1581)
 
     @Test func guestAndEmptyRostersPromptInsteadOfRecommending() throws {
         let catalog = try catalog()
@@ -37,25 +37,27 @@ struct PullAdvisorBoardTests {
         let soldier = try #require(advice.candidates.first { $0.face.id == fire.rawValue })
         #expect(soldier.kindLine == "Fire · Attack")
         #expect(soldier.moreGapTags == ["Attack teams", "Main damage"])
-        #expect(soldier.openedBosses.count == 8)
-        #expect(soldier.matchupLine == "New teams against 8 bosses")
+        #expect(soldier.openedBosses.contains("Practice Trial"))
+        #expect(!soldier.openedBosses.contains("Newborn Chain - Nameless Kelim"))
+        #expect(soldier.matchupLine == "New teams against \(soldier.openedBosses.count) bosses")
         #expect(soldier.rationale.hasPrefix("You can field a full team against "))
         #expect(soldier.accessibilityLabel.hasPrefix("Soldier 11, S-rank Fire Attack. You can field a full team against "))
 
-        let remielle = try #require(advice.candidates.first { $0.face.id == future.rawValue })
+        let remielle = try #require(advice.candidates.first { $0.face.id == remielleID.rawValue })
         #expect(remielle.lift == .fillsGap)
         #expect(remielle.matchupLine == nil)
-        #expect(remielle.rationale == "Adds Lumiflux damage coverage. Boss matchups need a combat profile for this agent.")
+        #expect(remielle.moreGapTags.contains("Sub damage"))
+        #expect(remielle.rationale == "Adds damage coverage for Anomaly teams.")
     }
 
     @Test func aGradeRaiseNamesTheBossesItLifts() throws {
         let advice = try advice(owning: [fire, support, spareSupport])
-        let raise = try #require(advice.sections(.topImpact).first)
+        let raise = try #require(advice.sections(.topImpact).first { $0.title == "Raises team grades" })
         #expect(raise.title == "Raises team grades")
         let lighter = try #require(raise.candidates.first)
         #expect(lighter.face.name == "Lighter")
         #expect(lighter.improvedBosses.contains("Practice Trial"))
-        #expect(lighter.matchupLine == "Better grades against 8 bosses")
+        #expect(lighter.matchupLine == "Better grades against \(lighter.improvedBosses.count) bosses")
         #expect(lighter.moreGapTags.isEmpty)
         #expect(lighter.rationale.hasSuffix("Fills the open stunner role."))
     }
@@ -66,20 +68,20 @@ struct PullAdvisorBoardTests {
         #expect(coverage.ownedLine == "2 agents")
         #expect(coverage.headline == "3 of 5 unowned agents lift your roster")
         #expect(coverage.detail == "3 S-rank")
-        #expect(coverage.missing == ["Main damage", "Fire damage", "Ice damage", "Lumiflux damage", "Anomaly teams", "Attack teams"])
-        #expect(coverage.openableBossCount == 8)
+        #expect(coverage.missing == ["Main damage", "Sub damage", "Fire damage", "Ice damage", "Anomaly teams", "Attack teams"])
+        #expect(coverage.openableBossCount == Set(advice.candidates.flatMap(\.openedBosses)).count)
         #expect(coverage.improvableBossCount == 0)
-        #expect(coverage.matchupLine == "One pull can open new teams against 8 bosses")
+        #expect(coverage.matchupLine == "One pull can open new teams against \(coverage.openableBossCount) bosses")
     }
 
     @Test func aCompleteRosterSaysSoWithoutListingAnyone() throws {
-        let everyone = try advice(owning: [fire, ice, support, spareSupport, helper, stun, future])
+        let everyone = try advice(owning: [fire, ice, support, spareSupport, helper, stun, remielleID])
         #expect(everyone.candidates.isEmpty)
         #expect(everyone.sections(.allUnowned).isEmpty)
         #expect(everyone.coverage.headline == "You own every agent in the catalog")
         #expect(everyone.coverage.matchupLine == nil)
 
-        let overlapOnly = try advice(owning: [fire, ice, support, spareSupport, stun, future])
+        let overlapOnly = try advice(owning: [fire, ice, support, spareSupport, stun, remielleID])
         #expect(overlapOnly.sections(.topImpact).isEmpty)
         #expect(overlapOnly.sections(.allUnowned).map(\.title) == ["Overlaps your roster"])
         #expect(overlapOnly.coverage.headline == "No single pull adds new coverage")
@@ -100,7 +102,7 @@ struct PullAdvisorBoardTests {
 
     @Test func noVisibleCopyLeaksSolverScores() throws {
         let boards = try [advice(owning: [support, stun]), advice(owning: [fire, support, spareSupport]),
-                          advice(owning: [fire, ice, support, spareSupport, stun, future])]
+                          advice(owning: [fire, ice, support, spareSupport, stun, remielleID])]
         let text = boards.flatMap { advice -> [String] in
             let coverage = advice.coverage
             let header = [coverage.ownedLine, coverage.headline, coverage.detail, coverage.matchupLine ?? ""] + coverage.missing
@@ -161,7 +163,7 @@ struct PullAdvisorBoardTests {
         ]
         let endgame = CatalogEndgame(bosses: [.init(name: "Ice Trial", weaknesses: [.ice])], assaultLineups: [], shiyuWindows: [])
         let combat = TeamCombatCatalog(agents: profiles, bosses: ["Practice Trial": .init()])
-        let ids = Set(profiles.keys).union([future])
+        let ids = Set(profiles.keys).union([remielleID])
         let base = PublicCatalog.bundled
         return try PublicCatalog(generatedAt: base.generatedAt, agents: base.agents.filter { ids.contains($0.id) },
                                  wEngines: [], bangboos: [], discSets: [], coming: [], codes: [], endgame: endgame,

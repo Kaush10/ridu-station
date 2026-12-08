@@ -97,5 +97,6 @@ public struct Attribute: RawRepresentable, Hashable, Codable, Sendable {
     public static let ice = Attribute(rawValue: "Ice")
     public static let electric = Attribute(rawValue: "Electric")
     public static let ether = Attribute(rawValue: "Ether")
+    public static let lumiflux = Attribute(rawValue: "Lumiflux")
     public static let wind = Attribute(rawValue: "Wind")
 }

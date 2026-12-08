@@ -71,11 +71,16 @@ extension EndgameTeamAllocator {
 extension EndgameTeamAllocator.Result {
     public func assaultRecord(cycleID: String, lineup: [(id: String, bossName: String, pins: Set<AgentID>)],
                               mode: EndgameTeamAllocator.Mode, scannedAt: Date) -> EndgameScanRecord? {
-        guard !cycleID.isEmpty, !options.isEmpty else { return nil }
         let rooms = lineup.map { room in
             EndgameScanRecord.Room(id: room.id, bossID: TeamCombatCatalog.bossKey(room.bossName),
                                    bossName: room.bossName, pins: room.pins)
         }
+        return assaultRecord(cycleID: cycleID, rooms: rooms, mode: mode, scannedAt: scannedAt)
+    }
+
+    public func assaultRecord(cycleID: String, rooms: [EndgameScanRecord.Room], mode: EndgameTeamAllocator.Mode,
+                             scannedAt: Date) -> EndgameScanRecord? {
+        guard !cycleID.isEmpty, !options.isEmpty else { return nil }
         let cycle = EndgameScanRecord.Cycle(kind: .deadlyAssault, id: cycleID, patch: nil, frontier: nil)
         return record(cycle: cycle, rooms: rooms, mode: mode, scannedAt: scannedAt)
     }

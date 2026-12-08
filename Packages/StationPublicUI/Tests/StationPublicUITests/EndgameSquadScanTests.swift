@@ -4,6 +4,50 @@ import Testing
 @testable import StationPublicUI
 
 struct EndgameSquadScanTests {
+    @Test func maskedTrialKeepsItsCardLabelAndScansTheMatchingLiveStage() async throws {
+        var inputs = try await openScene(.endgame).inputs
+        let uid = try #require(inputs.uid)
+        inputs.catalog = .bundled
+        inputs.archive.endgame = EndgameArchive()
+        let opens = inputs.now.addingTimeInterval(-3600)
+        let closes = inputs.now.addingTimeInterval(86_400)
+        let runs = ["???", "Scorched Horizon", "Etheric Other - Truvia"].map {
+            AssaultCycle.Run(boss: $0, stars: 0, score: 0)
+        }
+        inputs.archive.endgame.recordAssaultRead([.init(id: 34, opens: opens, closes: closes, stars: 0,
+                                                        score: 0, runs: runs)], for: uid, readAt: inputs.now)
+        let brief = """
+        {"cycleId":"current","startsAt":\(opens.timeIntervalSinceReferenceDate),"endsAt":\(closes.timeIntervalSinceReferenceDate),
+         "selectableBuffs":[],"stages":[
+         {"mode":"adversity","bossName":"Miasma Priest","enemyLevel":70,"weaknesses":["Ether"],"resistances":[],
+          "stageMechanic":{"paragraphs":[]},"performanceRule":{"paragraphs":[]},"targetScores":[]},
+         {"mode":"trial","bossName":"Newborn Chain - Nameless Kelim","enemyLevel":70,"weaknesses":["Fire"],
+          "resistances":["Ice"],"suggestedSpecialty":"Armorer","stageMechanic":{"paragraphs":[]},
+          "performanceRule":{"paragraphs":[]},"targetScores":[]},
+         {"mode":"trial","bossName":"Phaethon of the Scorched Horizon","enemyLevel":70,"weaknesses":["Wind"],
+          "resistances":[],"stageMechanic":{"paragraphs":[]},"performanceRule":{"paragraphs":[]},"targetScores":[]}]}
+        """
+        inputs.companion.currentAssaultBrief = try JSONDecoder().decode(DeadlyAssaultCycleBrief.self, from: Data(brief.utf8))
+        let board = EndgameBoard(inputs)
+        let cards = EndgameSquadScanPlanner.primaryBossCards(from: board)
+        #expect(cards.map(\.rackLabel).first == "???")
+        #expect(cards.last?.rackLabel == "Blasphemer")
+        let bosses = EndgameSquadScanPlanner.defaultBosses(inputs: inputs, board: board)
+        let stages = try #require(inputs.companion.currentAssaultBrief?.stages)
+        let expected = TeamScoringEngine().boss(for: stages[1])
+        #expect(bosses.first?.profile == expected)
+        #expect(bosses.first?.weaknesses == [.fire])
+        #expect(bosses.dropFirst().first?.weaknesses == [.wind])
+        let context = EndgameSquadScanSolveContext(inputs: inputs, board: board)
+        let solved = await EndgameSquadScanPlanner.solve(bosses: bosses, pinsByEncounter: [:],
+                                                         mode: .ranked, context: context, limit: 1)
+        let record = try #require(solved.record)
+        let stored = try JSONDecoder().decode(EndgameScanRecord.self, from: JSONEncoder().encode(record))
+        let restored = EndgameSquadScanPlanner.restore(record: stored, context: context)
+        #expect(restored.bosses.map(\.profile) == bosses.map(\.profile))
+        #expect(restored.bosses.first?.rackLabel == "???")
+    }
+
     @Test func entryFoldsAtNineStarsAndStaysProminentUnderNine() async throws {
         let preBattleStation = try await openScene(.endgame)
         let preBattleBoard = EndgameBoard(preBattleStation.inputs)

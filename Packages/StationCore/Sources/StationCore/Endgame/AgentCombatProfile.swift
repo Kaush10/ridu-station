@@ -6,13 +6,14 @@ public struct AgentCombatProfile: Hashable, Codable, Sendable {
     }
 
     public enum Archetype: String, Codable, CodingKeyRepresentable, Sendable {
-        case attack, aftershock, stunBurst, anomaly, rupture
+        case attack, aftershock, stunBurst, anomaly, rupture, armorer
 
-        init?(specialty: Specialty) {
+        public init?(specialty: Specialty) {
             switch specialty {
             case .attack: self = .attack
             case .anomaly: self = .anomaly
             case .rupture: self = .rupture
+            case .armorer: self = .armorer
             default: return nil
             }
         }
@@ -124,6 +125,11 @@ public enum CombatEffect: String, CaseIterable, Codable, Sendable {
     case attack = "ATK"
     case crit = "CRIT"
     case damage = "DMG"
+    case defense = "DEF"
+    case electricDefenseIgnore = "Electric DEF ignore"
+    case laceration = "Laceration DMG"
+    case refringe = "Refringe"
+    case vortex = "Vortex"
     case defenseReduction = "DEF reduction"
     case penetration = "PEN"
     case sheerForce = "Sheer Force"
@@ -132,6 +138,7 @@ public enum CombatEffect: String, CaseIterable, Codable, Sendable {
     case fireDamage = "Fire DMG"
     case iceDamage = "Ice DMG"
     case etherDamage = "Ether DMG"
+    case windDamage = "Wind DMG"
     case energy = "energy"
     case decibels = "Decibels"
     case quickAssist = "Quick Assist"

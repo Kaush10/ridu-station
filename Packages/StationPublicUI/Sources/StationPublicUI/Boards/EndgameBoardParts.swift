@@ -133,6 +133,7 @@ public struct EndgameBossCard: Hashable, Identifiable, Sendable {
     public let stunDuration: TimeInterval?
     public let stunMultiplier: Double?
     public let suggestedSpecialty: Specialty?
+    var stage: DeadlyAssaultStageBrief? = nil
     public let hasCompanionIntel: Bool
 
     public var id: String { isAdversity ? "adversity:\(name)" : name }
@@ -204,21 +205,27 @@ struct EndgameLineups {
     }
 
     func bosses(of cycle: AssaultCycle, archive: EndgameArchiveRows) -> [EndgameBossCard] {
-        let ran = cycle.runs.map { run(run: $0, in: cycle, archive: archive, isAdversity: false) }
-        let fought = Set(cycle.runs.map { CodexKey.normalize($0.boss) })
-        let waiting = (catalog.endgame.assaultLineup(opening: cycle.opens)?.bosses ?? [])
-            .filter { !fought.contains(CodexKey.normalize($0)) }
-            .map { boss($0, archive: archive, isAdversity: false) }
-        let hard = cycle.hardChallenges.map { run(run: $0, in: cycle, archive: archive, isAdversity: true) }
-        let foughtHard = Set(cycle.hardChallenges.map { CodexKey.normalize($0.boss) })
-        let waitingHard: [EndgameBossCard] = if cycle.hasHard, let brief = matchingBrief(for: cycle) {
-            brief.stages
-                .filter { $0.mode == .adversity && !foughtHard.contains(CodexKey.normalize($0.bossName)) }
-                .map { boss($0.bossName, archive: archive, isAdversity: true, stageOverride: $0) }
-        } else {
-            []
+        let brief = matchingBrief(for: cycle)
+        func runs(_ entries: [AssaultCycle.Run], mode: DeadlyAssaultStageBrief.Mode) -> [EndgameBossCard] {
+            let cards = entries.map { (name: $0.boss, weaknesses: companion.bossIntel(named: $0.boss)?.weaknesses ?? []) }
+            let stages = brief?.matchingStages(cards, mode: mode, catalog: catalog.endgame)
+            return entries.enumerated().map { index, entry in
+                run(run: entry, in: cycle, archive: archive, isAdversity: mode == .adversity, stage: stages?[index])
+            }
         }
-        return ran + waiting + hard + waitingHard
+        let trial = runs(cycle.runs, mode: .trial)
+        let hard = runs(cycle.hardChallenges, mode: .adversity)
+        let trialStages = brief?.stages.filter { $0.mode == .trial } ?? []
+        let names = trialStages.isEmpty ? catalog.endgame.assaultLineup(opening: cycle.opens)?.bosses ?? [] : trialStages.map(\.bossName)
+        let fought = Set(trial.map { CodexKey.normalize($0.stage?.bossName ?? $0.name) })
+        let waiting = names.filter { !fought.contains(CodexKey.normalize($0)) }.prefix(max(0, 3 - trial.count)).map { name in
+            boss(name, archive: archive, stageOverride: trialStages.first { $0.bossName == name })
+        }
+        let foughtHard = Set(hard.map { CodexKey.normalize($0.stage?.bossName ?? $0.name) })
+        let waitingHard = cycle.hasHard ? (brief?.stages ?? [])
+            .filter { $0.mode == .adversity && !foughtHard.contains(CodexKey.normalize($0.bossName)) }
+            .map { boss($0.bossName, archive: archive, isAdversity: true, stageOverride: $0) } : []
+        return trial + waiting + hard + waitingHard
     }
 
     func boss(_ name: String, archive: EndgameArchiveRows?, isAdversity: Bool = false,
@@ -226,13 +233,13 @@ struct EndgameLineups {
         let known = catalog.endgame.boss(named: name)
         let intel = companion.bossIntel(named: name)
         let stage = stageOverride ?? companion.stageBrief(for: name)?.stage
-        let weaknesses = mergedAttributes(known?.weaknesses, stage?.weaknesses, intel?.weaknesses)
-        let resistances = mergedAttributes(stage?.resistances, intel?.resistances)
+        let weaknesses = stage?.weaknesses ?? mergedAttributes(known?.weaknesses, intel?.weaknesses)
+        let resistances = stage?.resistances ?? intel?.resistances ?? []
         let phase = intel?.phases.first
         let portrait = remoteArt ? catalog.bossPortrait(named: name, intel: intel) : nil
         return EndgameBossCard(
             name: name,
-            shortName: known?.shortName ?? name,
+            shortName: name.contains("???") ? name : known?.shortName ?? PublicCatalog.bundled.endgame.boss(named: name)?.shortName ?? name,
             weaknesses: weaknesses,
             resistances: resistances,
             buffs: [],
@@ -243,17 +250,16 @@ struct EndgameLineups {
             stunDuration: phase?.stunDuration,
             stunMultiplier: phase?.stunMultiplier,
             suggestedSpecialty: stage?.suggestedSpecialty,
-            hasCompanionIntel: intel != nil || stage != nil
+            stage: stage, hasCompanionIntel: intel != nil || stage != nil
         )
     }
 
     private func run(run: AssaultCycle.Run, in cycle: AssaultCycle, archive: EndgameArchiveRows,
-                     isAdversity: Bool) -> EndgameBossCard {
+                     isAdversity: Bool, stage: DeadlyAssaultStageBrief?) -> EndgameBossCard {
         let known = catalog.endgame.boss(named: run.boss)
         let intel = companion.bossIntel(named: run.boss)
-        let stage = companion.stageBrief(for: run.boss)?.stage
-        let weaknesses = mergedAttributes(known?.weaknesses, stage?.weaknesses, intel?.weaknesses)
-        let resistances = mergedAttributes(stage?.resistances, intel?.resistances)
+        let weaknesses = stage?.weaknesses ?? mergedAttributes(known?.weaknesses, intel?.weaknesses)
+        let resistances = stage?.resistances ?? intel?.resistances ?? []
         let phase = intel?.phases.first
         let earlier = archive.assaultCycles.lazy
             .filter { $0.opens < cycle.opens }
@@ -265,7 +271,7 @@ struct EndgameLineups {
         let portrait = remoteArt ? catalog.bossPortrait(named: run.boss, intel: intel) : nil
         return EndgameBossCard(
             name: run.boss,
-            shortName: known?.shortName ?? run.boss,
+            shortName: run.boss.contains("???") ? run.boss : known?.shortName ?? PublicCatalog.bundled.endgame.boss(named: run.boss)?.shortName ?? run.boss,
             weaknesses: weaknesses,
             resistances: resistances,
             buffs: run.buffs,
@@ -277,7 +283,7 @@ struct EndgameLineups {
             stunDuration: phase?.stunDuration,
             stunMultiplier: phase?.stunMultiplier,
             suggestedSpecialty: stage?.suggestedSpecialty,
-            hasCompanionIntel: intel != nil || stage != nil
+            stage: stage, hasCompanionIntel: intel != nil || stage != nil
         )
     }
 
