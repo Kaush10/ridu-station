@@ -123,6 +123,11 @@ struct TeamSlots: Comparable {
 
     var members: [Int] { [first, second, third].filter { $0 != 0 } }
 
+    func replacing(_ member: Int, with replacement: Int) -> Self {
+        Self(first == member ? replacement : first, second == member ? replacement : second,
+             third == member ? replacement : third)
+    }
+
     func overlaps(_ other: Self) -> Bool {
         contains(other.first) || contains(other.second) || contains(other.third)
     }
@@ -247,6 +252,9 @@ struct ScoringRoster {
                 && supplier.agent?.subAttribute == consumer.agent?.subAttribute
                 && !supplier.profile.canDisorderSameAttribute && !consumer.profile.canDisorderSameAttribute {
                 needs.remove(.disorder)
+            }
+            if (consumer.agent?.attribute == .fire || consumer.agent?.attribute == .ice), consumer.profile.role.dealsDamage {
+                needs.insert(.fireIceResistanceReduction)
             }
             if consumer.agent?.attribute == .electric, consumer.profile.role.dealsDamage {
                 needs.insert(.electricDefenseIgnore)

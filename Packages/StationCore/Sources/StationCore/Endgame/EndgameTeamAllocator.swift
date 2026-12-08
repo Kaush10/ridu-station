@@ -252,6 +252,32 @@ public struct EndgameTeamAllocator: Sendable {
             let used = teams[room].members
             remaining.removeAll(where: used.contains)
         }
+        // The first room can take another carry's only enabler. Trade unpinned agents while the total improves.
+        func total(_ plan: [TeamSlots]) -> Int {
+            plan.indices.reduce(0) { $0 + scoring.evaluate(plan[$1], against: stages[$1]).score }
+        }
+        var score = total(teams)
+        while !Task.isCancelled {
+            let movable = teams.indices.flatMap { room in
+                teams[room].members.filter { !pins[room].contains($0) }.map { (room: room, member: $0) }
+            }
+            var best = teams
+            let previous = score
+            for (offset, left) in movable.enumerated() {
+                for right in movable.dropFirst(offset + 1) where left.room != right.room {
+                    var trial = teams
+                    trial[left.room] = teams[left.room].replacing(left.member, with: right.member)
+                    trial[right.room] = teams[right.room].replacing(right.member, with: left.member)
+                    let value = total(trial)
+                    if value > score {
+                        best = trial
+                        score = value
+                    }
+                }
+            }
+            guard score > previous else { break }
+            teams = best
+        }
         return teams
     }
 

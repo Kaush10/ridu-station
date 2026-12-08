@@ -46,14 +46,19 @@ public struct RosterPullAdvisor: Sendable {
             return (boss.name, stage, best)
         }
 
-        return indices.compactMap { index -> PullRecommendation? in
+        let neutral = roster.prepare(BossMatchupProfile())
+        let ownedTeams = roster.bestScoresByCarry(against: neutral, owned: profiled)
+        let bestOwned = ownedTeams.values.max()
+        let ranked = indices.compactMap { index -> RankedPull? in
             let unit = roster.units[index]
             guard let id = unit.id, eligible.contains(id) else { return nil }
+            var gain = 0
             var opened: [String] = []
             var improved: [String] = []
             if unit.hasProfile, profiled.count >= 2 {
                 for matchup in matchups {
                     guard let score = roster.bestScore(against: matchup.stage, owned: profiled, adding: index) else { continue }
+                    gain += max(0, min(score, TeamScoreBreakdown.Grade.excellentMinimum) - (matchup.best ?? 0))
                     if let best = matchup.best {
                         if score > best, TeamScoreBreakdown.Grade(score: score) != TeamScoreBreakdown.Grade(score: best) {
                             improved.append(matchup.name)
@@ -63,20 +68,62 @@ public struct RosterPullAdvisor: Sendable {
                     }
                 }
             }
-            return PullRecommendation(agentID: id, gapsFilled: unit.coverage.filter { !coverage.contains($0) },
-                                      openedMatchups: opened, improvedMatchups: improved, hasCombatProfile: unit.hasProfile)
-        }.sorted(by: PullRecommendation.precedes)
+            let teams = unit.hasProfile ? roster.bestScoresByCarry(against: neutral, owned: profiled, adding: index) : [:]
+            let upgrades = teams.compactMap { carry, score -> Int? in
+                let before = ownedTeams[carry] ?? bestOwned
+                guard let before else { return nil }
+                return max(0, min(score, TeamScoreBreakdown.Grade.excellentMinimum) - before)
+            }
+            let gaps = unit.coverage.filter { !coverage.contains($0) }
+            let pick = PullRecommendation(agentID: id, gapsFilled: gaps, openedMatchups: opened,
+                                          improvedMatchups: improved, hasCombatProfile: unit.hasProfile)
+            // Average the partner gains across three carry slots and the boss gains across encounters.
+            let impact = upgrades.sorted(by: >).prefix(3).reduce(0, +) * bosses.count + gain * 3
+            return RankedPull(pick: pick, impact: impact, tier: unit.hasProfile ? unit.tier : 0)
+        }
+        return ranked.sorted { lhs, rhs in
+            lhs.priority == rhs.priority ? lhs.pick.agentID < rhs.pick.agentID : lhs.priority > rhs.priority
+        }.map(\.pick)
+    }
+}
+
+private struct RankedPull {
+    let pick: PullRecommendation
+    let impact: Int
+    let tier: Int
+
+    var priority: (Int, Int, Int, Int, Int, Int) {
+        let category = switch pick.lift {
+        case .opensMatchups: 4
+        case .improvesTeams: 3
+        case .fillsGap: 2
+        case .overlap: 1
+        case .awaitingProfile: 0
+        }
+        return (category, pick.openedMatchups.count, impact, pick.improvedMatchups.count, tier, pick.gapsFilled.count)
     }
 }
 
 private extension ScoringRoster {
-    func bestScore(against stage: Stage, owned: [Int], adding candidate: Int? = nil) -> Int? {
-        var best: Int?
-        TeamSlots.forEach(pins: candidate.map { [$0] } ?? [], available: owned, size: 3) { slots in
-            let result = evaluate(slots, against: stage, strictOnly: true)
-            if result.violations == 0 { best = max(best ?? result.score, result.score) }
+    func bestScoresByCarry(against stage: Stage, owned: [Int], adding candidate: Int? = nil) -> [Int: Int] {
+        var best: [Int: Int] = [:]
+        forEachLegalTeam(against: stage, owned: owned, adding: candidate) { result in
+            best[result.primary] = max(best[result.primary] ?? result.score, result.score)
         }
         return best
+    }
+
+    func bestScore(against stage: Stage, owned: [Int], adding candidate: Int? = nil) -> Int? {
+        var best: Int?
+        forEachLegalTeam(against: stage, owned: owned, adding: candidate) { best = max(best ?? $0.score, $0.score) }
+        return best
+    }
+
+    private func forEachLegalTeam(against stage: Stage, owned: [Int], adding candidate: Int?, _ visit: (Evaluation) -> Void) {
+        TeamSlots.forEach(pins: candidate.map { [$0] } ?? [], available: owned, size: 3) { slots in
+            let result = evaluate(slots, against: stage, strictOnly: true)
+            if result.violations == 0 { visit(result) }
+        }
     }
 }
 
