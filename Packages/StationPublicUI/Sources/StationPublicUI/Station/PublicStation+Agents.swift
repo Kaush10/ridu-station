@@ -3,9 +3,11 @@ import StationCore
 
 nonisolated public struct AgentReads: Equatable, Sendable {
     public var isReading = false
+    public var readingAgents: Set<AgentID> = []
     public var showcaseTriedAt: Date?
     public var showcaseError: EnkaError?
     public var buildsError: HoYoLABError?
+    public var agentBuildErrors: [AgentID: HoYoLABError] = [:]
 }
 
 extension PublicInputs {
@@ -26,6 +28,46 @@ extension PublicStation {
         async let showcase: Void = readShowcase(role, force: force, revision: revision)
         async let builds: Void = readBuilds(role, force: force, revision: revision)
         _ = await (showcase, builds)
+    }
+
+    /// Reads a single owned agent's build on demand when it is missing or stale, or now when `force`d.
+    public func readBuild(of agent: AgentID, force: Bool = false) async {
+        guard !Task.isCancelled, let role = inputs.account.role, let client else { return }
+        let now = services.now()
+        guard inputs.gate.allowsBackgroundRead(at: now) else { return }
+        let roster = inputs.archive.roster[role.uid]
+        let owned = roster.agents?.value.contains { $0.id == agent }
+            ?? roster.showcase?.agents.contains(agent)
+            ?? false
+        guard owned else { return }
+        if !force, let existing = roster.build(of: agent),
+           now.timeIntervalSince(existing.readAt) < Self.buildsReadAfter {
+            return
+        }
+        guard !inputs.agentReads.readingAgents.contains(agent) else { return }
+        let revision = accountRevision
+        inputs.agentReads.readingAgents.insert(agent)
+        inputs.agentReads.agentBuildErrors[agent] = nil
+        defer {
+            if accountRevision == revision {
+                inputs.agentReads.readingAgents.remove(agent)
+            }
+        }
+        do throws(HoYoLABError) {
+            let build = try await client.agentBuild(agent, for: role)
+            guard !Task.isCancelled, revision == accountRevision else { return }
+            await write { archive in
+                archive.recordBuilds([build], for: role.uid, readAt: now)
+            }
+            guard revision == accountRevision else { return }
+            inputs.agentReads.agentBuildErrors[agent] = nil
+        } catch {
+            guard !Task.isCancelled, error != .cancelled, revision == accountRevision else { return }
+            inputs.agentReads.agentBuildErrors[agent] = error
+            if error.isGlobalFailure {
+                setGate(inputs.gate.on(.readFailed(error, at: services.now())))
+            }
+        }
     }
 
     public func setStarred(_ starred: Bool, agent: AgentID) async {
@@ -72,30 +114,52 @@ extension PublicStation {
         let roster = inputs.archive.roster[role.uid]
         guard inputs.gate.allowsBackgroundRead(at: now) else { return }
         if !force, let readAt = roster.buildsReadAt, now.timeIntervalSince(readAt) < Self.buildsReadAfter { return }
-        do throws(HoYoLABError) {
-            let agents: [HoYoLABAgentSummary]
-            if let known = roster.agents?.value {
-                agents = known
-            } else {
+        let agents: [HoYoLABAgentSummary]
+        if let known = roster.agents?.value {
+            agents = known
+        } else {
+            do throws(HoYoLABError) {
                 agents = try await client.agents(for: role)
-                guard !Task.isCancelled, revision == accountRevision else { return }
-                await write { $0.roster.recordAgents(agents, for: role.uid, readAt: now) }
+            } catch {
+                guard !Task.isCancelled, error != .cancelled, revision == accountRevision else { return }
+                inputs.agentReads.buildsError = error
+                if error.isGlobalFailure {
+                    setGate(inputs.gate.on(.readFailed(error, at: services.now())))
+                }
+                return
             }
             guard !Task.isCancelled, revision == accountRevision else { return }
-            let builds = try await client.agentBuilds(agents.map(\.id), for: role)
-            guard !Task.isCancelled, revision == accountRevision else { return }
-            await write { archive in
-                archive.recordBuilds(builds, for: role.uid, readAt: now)
-                archive.recordHoYoLABBuildsRead(for: role.uid, at: now)
-            }
-            guard revision == accountRevision else { return }
-            inputs.agentReads.buildsError = nil
-        } catch {
-            guard !Task.isCancelled, error != .cancelled, revision == accountRevision else { return }
+            await write { $0.roster.recordAgents(agents, for: role.uid, readAt: now) }
+        }
+        guard !Task.isCancelled, revision == accountRevision else { return }
+        let result = await client.readAgentBuilds(agents.map(\.id), for: role) { [weak self] batch in
+            guard let self else { return }
+            await self.recordFetchedBuilds(batch, for: role.uid, readAt: now, revision: revision)
+        }
+        guard revision == accountRevision else { return }
+        if let error = result.error {
+            guard !Task.isCancelled, error != .cancelled else { return }
             inputs.agentReads.buildsError = error
             if error.isGlobalFailure {
                 setGate(inputs.gate.on(.readFailed(error, at: services.now())))
             }
+            return
+        }
+        guard !Task.isCancelled else { return }
+        await write { archive in
+            archive.recordHoYoLABBuildsRead(for: role.uid, at: now)
+        }
+        guard revision == accountRevision else { return }
+        inputs.agentReads.buildsError = nil
+    }
+
+    private func recordFetchedBuilds(_ builds: [AgentBuild], for uid: GameUID, readAt: Date, revision: UUID) async {
+        guard revision == accountRevision, !builds.isEmpty else { return }
+        for build in builds {
+            inputs.agentReads.agentBuildErrors[build.agentID] = nil
+        }
+        await write { archive in
+            archive.recordBuilds(builds, for: uid, readAt: readAt)
         }
     }
 }

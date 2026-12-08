@@ -12,15 +12,25 @@ struct BuildSheet: View {
 
     var body: some View {
         if let board = BuildBoard(station.inputs, agent: agent) {
+            let isReadingBuild = station.inputs.agentReads.readingAgents.contains(agent)
+            let buildError = station.inputs.agentReads.agentBuildErrors[agent]
             StationDrawer(.heroPeek, prefersFull: tab != .overview) {
                 if tab == .overview {
                     BuildHero(board: board,
                               onHistory: board.build != nil ? { navigation.present(.buildHistory(agent), on: .agents) } : nil,
                               onShare: board.build != nil ? { navigation.present(.shareBuild(agent), on: .agents) } : nil)
                         .stationHero()
-                    BuildEngineRow(engine: board.engine, hasBuild: board.build != nil)
+                    BuildEngineRow(engine: board.engine, hasBuild: board.build != nil, isReading: isReadingBuild)
                 } else {
                     StationDrawerHeader(board.agent.name)
+                }
+                if let buildError, board.build == nil {
+                    BuildReadErrorCard(
+                        error: buildError,
+                        isReading: isReadingBuild,
+                        retry: { Task { await station.readBuild(of: agent, force: true) } },
+                        present: { navigation.present($0, on: .agents) }
+                    )
                 }
                 Picker("Section", selection: $tab) {
                     Text("Overview").tag(BuildTab.overview)
@@ -33,12 +43,15 @@ struct BuildSheet: View {
                 switch tab {
                 case .overview: BuildOverview(board: board, region: station.inputs.region)
                 case .discs: BuildDiscs(board: board, picked: $picked)
-                case .stats: BuildStats(board: board)
+                case .stats: BuildStats(board: board, isReading: isReadingBuild)
                 case .kit: AgentKitDetails(name: station.inputs.catalog.agent(agent)?.fullName ?? board.agent.name)
                 }
             }
             .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: tab)
             .sensoryFeedback(PublicHaptics.segment, trigger: tab)
+            .task(id: agent) {
+                await station.readBuild(of: agent)
+            }
         }
     }
 }
@@ -186,6 +199,7 @@ struct BuildCells: View {
 struct BuildEngineRow: View {
     let engine: BuildBoard.Engine?
     let hasBuild: Bool
+    var isReading = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -208,7 +222,8 @@ struct BuildEngineRow: View {
                     BuildCells(lit: engine.refinement, of: 5).frame(width: 72)
                 } else {
                     Text("No W-Engine").publicText(AgentsStyle.rowTitle, color: PublicColor.detail)
-                    Text(hasBuild ? "Equip one in game, then refresh" : "Not read yet").publicText(AgentsStyle.rowDetail)
+                    Text(isReading ? "Reading build…" : hasBuild ? "Equip one in game, then refresh" : "Not read yet")
+                        .publicText(AgentsStyle.rowDetail)
                 }
             }
             Spacer(minLength: 0)
@@ -219,6 +234,36 @@ struct BuildEngineRow: View {
         .padding(EdgeInsets(top: 9, leading: 9, bottom: 9, trailing: 14))
         .publicSurface(AgentsStyle.card)
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct BuildReadErrorCard: View {
+    let error: HoYoLABError
+    let isReading: Bool
+    let retry: () -> Void
+    let present: (PublicSheetRoute) -> Void
+
+    var body: some View {
+        let copy = AgentsFormat.buildsError(error, singleAgent: true)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(copy.title).publicText(BuildStyle.title)
+            Text(copy.detail)
+                .publicText(BuildStyle.body)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(copy.actionTitle) {
+                switch copy.action {
+                case .retry: retry()
+                case .signIn: present(.accountPage(.signIn))
+                case .verify, .openHoYoLAB: present(.accountPage(.verify))
+                }
+            }
+            .buttonStyle(.publicKey(.metal, compact: true))
+            .disabled(copy.action == .retry && isReading)
+            .padding(.top, 4)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .publicSurface(BuildStyle.card)
     }
 }
 

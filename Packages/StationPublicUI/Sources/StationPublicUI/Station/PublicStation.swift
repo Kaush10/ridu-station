@@ -326,7 +326,8 @@ public final class PublicStation {
 
     var client: HoYoLABPublicClient? {
         guard inputs.account.isLinked, let jar else { return nil }
-        return HoYoLABPublicClient(session: services.session, jar: jar, now: services.now)
+        return HoYoLABPublicClient(session: services.session, jar: jar, now: services.now,
+                                   buildRequestPause: services.buildRequestPause)
     }
 
     func resolveAccount() {

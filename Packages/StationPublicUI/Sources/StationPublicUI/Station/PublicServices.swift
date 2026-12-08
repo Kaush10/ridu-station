@@ -27,6 +27,7 @@ nonisolated public struct PublicServices: Sendable {
     let saveNotify: @Sendable (PublicNotifySettings) -> Void
     let liveActivitiesAllowed: @Sendable () -> Bool
     let signInCookieDebounce: Duration
+    let buildRequestPause: Duration
     let webPages: PublicWebPages
     let cloudKit: CloudKitBackupAdapter.Capability
     /// Nil where no watch can pair, and in fixtures.
@@ -46,6 +47,7 @@ nonisolated public struct PublicServices: Sendable {
          saveFallbackRegion: @escaping @Sendable (ServerRegion) -> Void = { _ in },
          liveActivitiesAllowed: @escaping @Sendable () -> Bool = { true },
          signInCookieDebounce: Duration = .milliseconds(800),
+         buildRequestPause: Duration = .milliseconds(200),
          watchTransport: @escaping @MainActor @Sendable () -> (any WatchSessionTransport)? = { nil }) {
         self.storeFolder = storeFolder
         self.legacyFolders = legacyFolders
@@ -69,6 +71,7 @@ nonisolated public struct PublicServices: Sendable {
         self.saveNotify = saveNotify
         self.liveActivitiesAllowed = liveActivitiesAllowed
         self.signInCookieDebounce = signInCookieDebounce
+        self.buildRequestPause = buildRequestPause
         self.webPages = webPages
         self.cloudKit = cloudKit
         self.watchTransport = watchTransport
