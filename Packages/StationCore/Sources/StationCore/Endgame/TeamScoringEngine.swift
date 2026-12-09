@@ -146,8 +146,7 @@ struct ScoringAgent {
     let profile: AgentCombatProfile
     let hasProfile: Bool
     let archetype: AgentCombatProfile.Archetype?
-    let tier: Int
-    let carryQuality: Int
+    let strength: (rank: Int, carry: Int, partner: Int)
 
     var id: AgentID? { agent?.id }
     var name: String { agent?.name ?? "Empty slot" }
@@ -168,13 +167,8 @@ struct ScoringAgent {
         self.profile = resolved
         hasProfile = profile != nil
         archetype = resolved.archetype ?? (resolved.role.dealsDamage ? inferred : nil)
-        let tier: Int = switch resolved.scoringTier {
-        case .exceptional: 3
-        case .strong: 2
-        case .standard, nil: 1
-        }
-        self.tier = tier
-        carryQuality = 39 + (tier - 1) * 9 + (resolved.titledCarry == true ? 2 : 0)
+        let bundledTier = agent.flatMap { TeamCombatCatalog.bundled.agents[$0.id]?.metaTier }
+        strength = (resolved.metaTier ?? resolved.scoringTier ?? bundledTier ?? .standard).strength
     }
 
     func joins(with ally: ScoringAgent) -> Bool {
@@ -201,7 +195,8 @@ private struct EffectMask: OptionSet {
     }, uniquingKeysWith: { _, last in last })
     private static let weights = effects.map { effect in
         switch effect {
-        case .stunWindow, .disorder, .aftershock, .sheerForce, .defense, .refringe, .laceration, .vortex: 5
+        case .sheerForce: 9
+        case .stunWindow, .disorder, .aftershock, .defense, .refringe, .laceration, .vortex: 5
         case .attack, .crit, .anomalyProficiency, .anomalyBuildup, .damage, .decibels: 4
         case .daze, .health, .fireDamage, .iceDamage, .etherDamage, .windDamage, .defenseReduction, .penetration, .aftershockPenetration:
             3
@@ -305,9 +300,9 @@ struct ScoringRoster {
                     .neutral
                 }
                 let element = switch affinity {
-                case .resistance: -36
-                case .weakness: 12
-                case .neutral: boss.weaknesses.isEmpty ? 0 : -16
+                case .resistance: -46
+                case .weakness: 7
+                case .neutral: boss.weaknesses.isEmpty ? 0 : -6
                 }
                 return Matchup(shill: shill, affinity: affinity, points: element)
             }
@@ -406,7 +401,7 @@ struct ScoringRoster {
         let filled = (a == 0 ? 0 : 1) + (b == 0 ? 0 : 1) + (c == 0 ? 0 : 1)
         var result = Evaluation(reasons: explain ? [] : nil)
         var carries = 0
-        var primaryQuality = Int.min
+        var primaryQuality = (eligible: -1, points: Int.min)
         var defensive = 0
         var onField = 0
 
@@ -432,7 +427,8 @@ struct ScoringRoster {
                 result.add(-36, .antiArchetype, "The boss strongly counters \(unit.name)'s archetype.",
                            consumer: unit.id, violation: true)
             }
-            let quality = unit.carryQuality + matchup.points + Self.shillPoints(matchup.shill)
+            let quality = (eligible: matchup.affinity == .resistance ? 0 : 1,
+                           points: unit.strength.carry + matchup.points + Self.shillPoints(matchup.shill))
             if quality > primaryQuality {
                 primaryQuality = quality
                 result.primary = index
@@ -456,7 +452,7 @@ struct ScoringRoster {
 
         let primary = units[result.primary]
         if result.primary != 0 {
-            result.add(primary.carryQuality, .primaryCarry, "\(primary.name) leads the damage.", consumer: primary.id)
+            result.add(primary.strength.carry, .primaryCarry, "\(primary.name) leads the damage.", consumer: primary.id)
             let matchup = primaryMatchup
             if matchup.affinity != .resistance && matchup.points != 0 {
                 let kind: TeamScoreBreakdown.Reason.Kind = matchup.points > 0 ? .elementWeakness : .offElement
@@ -507,7 +503,8 @@ struct ScoringRoster {
                 let usefulPair = toPrimary.contains(.disorder) || toPrimary.contains(.of(.vortex))
                     || (unit.profile.fieldTime != .onField && !toPrimary.isEmpty)
                 pairedDamage = pairedDamage || usefulPair
-                let points = (unit.profile.fieldTime == .onField && onField > 1 ? 2 : 6) + unit.tier
+                let fieldTimePoints = unit.profile.fieldTime == .onField && onField > 1 ? 2 : 6
+                let points = fieldTimePoints + unit.strength.partner
                 result.add(points, .secondaryCarry, "\(unit.name) adds secondary damage.", consumer: unit.id)
                 if matchup(for: index).affinity == .resistance {
                     result.add(-points, .resistedCarry, "The boss resists \(unit.name)'s secondary damage.", consumer: unit.id)
@@ -531,7 +528,7 @@ struct ScoringRoster {
             }
         }
         if stage.parries && defensive > 0 {
-            result.add(defensive * 4, .bossOpening, "\(defensive) defensive assists can exploit the boss's parry openings.")
+            result.add(defensive * 2, .bossOpening, "\(defensive) defensive assists can exploit the boss's parry openings.")
         }
         let party = [first, second, third]
         if let refringer = party.first(where: { $0.profile.supplies.contains(.refringe) }),
@@ -544,7 +541,7 @@ struct ScoringRoster {
                 && $0.agent?.attribute != .lumiflux }
             if !partners.isEmpty && party.contains(where: { $0.profile.supplies.contains(.vortex) }) {
                 let hasDriver = partners.contains { $0.profile.fieldTime != .offField }
-                result.add(hasDriver ? 12 : 6, .bossOpening, "Wind and a second Anomaly can repeatedly trigger Vortex.")
+                result.add(hasDriver ? 18 : 6, .bossOpening, "Wind and a second Anomaly can repeatedly trigger Vortex.")
             } else if !partners.isEmpty && stage.windswept {
                 result.add(4, .bossOpening, "Anomaly can trigger Vortex during the boss's Windswept state.")
             }
@@ -553,7 +550,7 @@ struct ScoringRoster {
             result.add(7, .bossOpening, "The damage pair can exploit the boss's Disorder opening.")
         }
         if stage.stunWindows && primaryEffects.contains(.stunWindow) {
-            result.add(8, .bossOpening, "The team can exploit the boss's stun windows.")
+            result.add(6, .bossOpening, "The team can exploit the boss's stun windows.")
         }
         if stage.dazeSlowdown && family != nil && family != .anomaly {
             if primaryEffects.contains(.daze) {
@@ -577,7 +574,7 @@ struct ScoringRoster {
     }
 
     private static func shillPoints(_ shill: BossMatchupProfile.Shill) -> Int {
-        shill == .stronglyOpposes ? -36 : shill.rawValue * 9
+        shill == .stronglyOpposes ? -36 : shill.rawValue * 8
     }
 
     private func effects(_ pair: Pair, joined: Bool, stage: Stage) -> EffectMask {
@@ -590,8 +587,8 @@ struct ScoringRoster {
         if !firstEffects.isEmpty { credit(supplier, consumer: first, primary: primary, effects: firstEffects, result: &result) }
         if !secondEffects.isEmpty { credit(supplier, consumer: second, primary: primary, effects: secondEffects, result: &result) }
         let used = firstEffects.union(secondEffects)
-        if !supplier.profile.role.dealsDamage && !used.isEmpty {
-            let quality = min(2 * supplier.tier, used.points)
+        let quality = min(supplier.strength.partner, (used.points + 1) / 2)
+        if !supplier.profile.role.dealsDamage && quality > 0 {
             result.add(quality, .utilizedQuality, "\(supplier.name)'s utility is used by the team.",
                        supplier: supplier.id, effects: used)
         }
@@ -599,8 +596,17 @@ struct ScoringRoster {
 
     private func credit(_ supplier: ScoringAgent, consumer: ScoringAgent, primary: AgentID?, effects: EffectMask, result: inout Evaluation) {
         let points = min(14, effects.points)
-        result.add(consumer.id == primary ? points : (points + 1) / 2, .synergy,
+        let applied = consumer.profile.role.dealsDamage ? consumer.scaledSynergy(points) : points
+        result.add(consumer.id == primary ? applied : (applied + 1) / 2, .synergy,
                    "\(supplier.name) supplies \(effects.effects.map(\.rawValue).joined(separator: ", ")) that \(consumer.name) uses.",
                    supplier: supplier.id, consumer: consumer.id, effects: effects)
+    }
+}
+
+private extension ScoringAgent {
+    func scaledSynergy(_ points: Int) -> Int {
+        let fullStrength = AgentCombatProfile.Tier.t0_5.strength.carry
+        let potency = min(strength.carry, fullStrength)
+        return (points * (fullStrength + potency) + fullStrength) / (2 * fullStrength)
     }
 }

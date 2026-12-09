@@ -74,8 +74,8 @@ struct EndgameCalibrationTests {
         switch account {
         case .modern:
             #expect(Set(["Sunbringer", "Robin"]).isSubset(of: squads[0]))
-            #expect(Set(["Velina", "Remielle"]).isSubset(of: squads[1]))
-            #expect(pulls.contains("Claret") && !pulls.contains("Anton"))
+            #expect(Set(["Velina", "Remielle"]).isSubset(of: squads[2]))
+            #expect(pulls.contains("Cissia") && !pulls.contains("Anton"))
         case .legacy:
             #expect(allocation.source == .strict && squads[1].contains("Miyabi"))
             #expect(!Set(["Norma", "Remielle", "Velina", "Sunbringer", "Claret"]).isDisjoint(with: pulls.prefix(3)))
@@ -86,11 +86,11 @@ struct EndgameCalibrationTests {
         case .anomaly:
             #expect(allocation.source == .strict)
             #expect(squads.contains { Set(["Miyabi", "Vivian"]).isSubset(of: $0) })
-            #expect(Set(pulls.prefix(3)).intersection(["Remielle", "Velina", "Yuzuha", "Nangong Yu"]).count >= 2)
+            #expect(Set(pulls.prefix(3)).isSuperset(of: ["Sunbringer", "Claret"]))
         case .starter:
             #expect(allocation.source == .greedyFallback)
             #expect(!Set(["Sunbringer", "Phoenix", "Claret", "Severian", "Ye Shunguang"]).isDisjoint(with: pulls))
-            #expect(!Set(["Sunna", "Astra Yao", "Yuzuha"]).isDisjoint(with: pulls))
+            #expect(pulls.contains("Miyabi"))
         }
     }
 }

@@ -252,7 +252,7 @@ public struct EndgameTeamAllocator: Sendable {
             let used = teams[room].members
             remaining.removeAll(where: used.contains)
         }
-        // The first room can take another carry's only enabler. Trade unpinned agents while the total improves.
+        // Reassign unpinned agents or whole squads while the total improves.
         func total(_ plan: [TeamSlots]) -> Int {
             plan.indices.reduce(0) { $0 + scoring.evaluate(plan[$1], against: stages[$1]).score }
         }
@@ -263,6 +263,18 @@ public struct EndgameTeamAllocator: Sendable {
             }
             var best = teams
             let previous = score
+            for left in teams.indices where pins[left].isEmpty {
+                for right in teams.indices.dropFirst(left + 1)
+                    where pins[right].isEmpty && slotsByRoom[left] == slotsByRoom[right] {
+                    var trial = teams
+                    trial.swapAt(left, right)
+                    let value = total(trial)
+                    if value > score {
+                        best = trial
+                        score = value
+                    }
+                }
+            }
             for (offset, left) in movable.enumerated() {
                 for right in movable.dropFirst(offset + 1) where left.room != right.room {
                     var trial = teams

@@ -44,6 +44,18 @@ public struct AgentCombatProfile: Hashable, Codable, Sendable {
 
     public enum Tier: String, Codable, Sendable {
         case standard, strong, exceptional
+        case t0, t0_5 = "t0.5", t1, t1_5 = "t1.5", t2, t3
+
+        var strength: (rank: Int, carry: Int, partner: Int) {
+            switch self {
+            case .t0: (5, 78, 9)
+            case .t0_5, .exceptional: (4, 66, 7)
+            case .t1, .strong: (3, 44, 5)
+            case .t1_5, .standard: (2, 36, 3)
+            case .t2: (1, 27, 1)
+            case .t3: (0, 19, 0)
+            }
+        }
     }
 
     public let role: Role
