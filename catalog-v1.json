@@ -1,0 +1,2603 @@
+{
+  "agents": [
+    {
+      "attribute": "Electric",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle01.png",
+      "faction": "Cunning Hares",
+      "fullName": "Anby Demara",
+      "id": 1011,
+      "name": "Anby",
+      "portrait": "https://enka.network/ui/zzz/IconRole01.png",
+      "rarity": "A",
+      "specialty": "Stun"
+    },
+    {
+      "attribute": "Physical",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle11.png",
+      "faction": "Cunning Hares",
+      "fullName": "Nekomiya Mana",
+      "id": 1021,
+      "name": "Nekomata",
+      "portrait": "https://enka.network/ui/zzz/IconRole11.png",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "attribute": "Ether",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle12.png",
+      "faction": "Cunning Hares",
+      "fullName": "Nicole Demara",
+      "id": 1031,
+      "name": "Nicole",
+      "portrait": "https://enka.network/ui/zzz/IconRole12.png",
+      "rarity": "A",
+      "specialty": "Support"
+    },
+    {
+      "attribute": "Fire",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle05.png",
+      "faction": "Obol Squad",
+      "fullName": "Soldier 11",
+      "id": 1041,
+      "name": "Soldier 11",
+      "portrait": "https://enka.network/ui/zzz/IconRole05.png",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "attribute": "Ice",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle52.png",
+      "faction": "Spook Shack",
+      "fullName": "Yidhari Murphy",
+      "id": 1051,
+      "name": "Yidhari",
+      "portrait": "https://enka.network/ui/zzz/IconRole52.png",
+      "rarity": "S",
+      "specialty": "Rupture"
+    },
+    {
+      "attribute": "Physical",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle09.png",
+      "faction": "Victoria Housekeeping Co.",
+      "fullName": "Corin Wickes",
+      "id": 1061,
+      "name": "Corin",
+      "portrait": "https://enka.network/ui/zzz/IconRole09.png",
+      "rarity": "A",
+      "specialty": "Attack"
+    },
+    {
+      "attribute": "Physical",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle25.png",
+      "faction": "Sons of Calydon",
+      "fullName": "Caesar King",
+      "id": 1071,
+      "name": "Caesar",
+      "portrait": "https://enka.network/ui/zzz/IconRole25.png",
+      "rarity": "S",
+      "specialty": "Defense"
+    },
+    {
+      "attribute": "Physical",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle10.png",
+      "faction": "Cunning Hares",
+      "fullName": "Billy Kid",
+      "id": 1081,
+      "name": "Billy",
+      "portrait": "https://enka.network/ui/zzz/IconRole10.png",
+      "rarity": "A",
+      "specialty": "Attack"
+    },
+    {
+      "attribute": "Ice",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle13.png",
+      "faction": "Hollow Special Operations Section 6",
+      "fullName": "Hoshimi Miyabi",
+      "id": 1091,
+      "name": "Miyabi",
+      "portrait": "https://enka.network/ui/zzz/IconRole13.png",
+      "rarity": "S",
+      "specialty": "Anomaly",
+      "subAttribute": "Frost"
+    },
+    {
+      "attribute": "Fire",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle14.png",
+      "faction": "Belobog Heavy Industries",
+      "fullName": "Koleda Belobog",
+      "id": 1101,
+      "name": "Koleda",
+      "portrait": "https://enka.network/ui/zzz/IconRole14.png",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "attribute": "Electric",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle15.png",
+      "faction": "Belobog Heavy Industries",
+      "fullName": "Anton Ivanov",
+      "id": 1111,
+      "name": "Anton",
+      "portrait": "https://enka.network/ui/zzz/IconRole15.png",
+      "rarity": "A",
+      "specialty": "Attack"
+    },
+    {
+      "attribute": "Fire",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle16.png",
+      "faction": "Belobog Heavy Industries",
+      "fullName": "Ben Bigger",
+      "id": 1121,
+      "name": "Ben",
+      "portrait": "https://enka.network/ui/zzz/IconRole16.png",
+      "rarity": "A",
+      "specialty": "Defense"
+    },
+    {
+      "attribute": "Ice",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle17.png",
+      "faction": "Hollow Special Operations Section 6",
+      "fullName": "Soukaku",
+      "id": 1131,
+      "name": "Soukaku",
+      "portrait": "https://enka.network/ui/zzz/IconRole17.png",
+      "rarity": "A",
+      "specialty": "Support"
+    },
+    {
+      "attribute": "Ice",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle18.png",
+      "faction": "Victoria Housekeeping Co.",
+      "fullName": "Von Lycaon",
+      "id": 1141,
+      "name": "Lycaon",
+      "portrait": "https://enka.network/ui/zzz/IconRole18.png",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "attribute": "Fire",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle27.png",
+      "faction": "Sons of Calydon",
+      "fullName": "Luciana de Montefio",
+      "id": 1151,
+      "name": "Lucy",
+      "portrait": "https://enka.network/ui/zzz/IconRole27.png",
+      "rarity": "A",
+      "specialty": "Support"
+    },
+    {
+      "attribute": "Fire",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle26.png",
+      "faction": "Sons of Calydon",
+      "fullName": "Lighter",
+      "id": 1161,
+      "name": "Lighter",
+      "portrait": "https://enka.network/ui/zzz/IconRole26.png",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "attribute": "Fire",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle32.png",
+      "faction": "Sons of Calydon",
+      "fullName": "Burnice White",
+      "id": 1171,
+      "name": "Burnice",
+      "portrait": "https://enka.network/ui/zzz/IconRole32.png",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "attribute": "Electric",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle20.png",
+      "faction": "Belobog Heavy Industries",
+      "fullName": "Grace Howard",
+      "id": 1181,
+      "name": "Grace",
+      "portrait": "https://enka.network/ui/zzz/IconRole20.png",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "attribute": "Ice",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle21.png",
+      "faction": "Victoria Housekeeping Co.",
+      "fullName": "Ellen Joe",
+      "id": 1191,
+      "name": "Ellen",
+      "portrait": "https://enka.network/ui/zzz/IconRole21.png",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "attribute": "Electric",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle35.png",
+      "faction": "Hollow Special Operations Section 6",
+      "fullName": "Asaba Harumasa",
+      "id": 1201,
+      "name": "Harumasa",
+      "portrait": "https://enka.network/ui/zzz/IconRole35.png",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "attribute": "Electric",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle22.png",
+      "faction": "Victoria Housekeeping Co.",
+      "fullName": "Alexandrina Sebastiane",
+      "id": 1211,
+      "name": "Rina",
+      "portrait": "https://enka.network/ui/zzz/IconRole22.png",
+      "rarity": "S",
+      "specialty": "Support"
+    },
+    {
+      "attribute": "Electric",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle31.png",
+      "faction": "Hollow Special Operations Section 6",
+      "fullName": "Tsukishiro Yanagi",
+      "id": 1221,
+      "name": "Yanagi",
+      "portrait": "https://enka.network/ui/zzz/IconRole31.png",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "attribute": "Ether",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle23.png",
+      "faction": "Criminal Investigation Special Response Team",
+      "fullName": "Zhu Yuan",
+      "id": 1241,
+      "name": "Zhu Yuan",
+      "portrait": "https://enka.network/ui/zzz/IconRole23.png",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "attribute": "Electric",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle29.png",
+      "faction": "Criminal Investigation Special Response Team",
+      "fullName": "Qingyi",
+      "id": 1251,
+      "name": "Qingyi",
+      "portrait": "https://enka.network/ui/zzz/IconRole29.png",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "attribute": "Physical",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle24.png",
+      "faction": "Criminal Investigation Special Response Team",
+      "fullName": "Jane Doe",
+      "id": 1261,
+      "name": "Jane",
+      "portrait": "https://enka.network/ui/zzz/IconRole24.png",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "attribute": "Electric",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle30.png",
+      "faction": "Criminal Investigation Special Response Team",
+      "fullName": "Seth Lowell",
+      "id": 1271,
+      "name": "Seth",
+      "portrait": "https://enka.network/ui/zzz/IconRole30.png",
+      "rarity": "A",
+      "specialty": "Defense"
+    },
+    {
+      "attribute": "Physical",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle28.png",
+      "faction": "Sons of Calydon",
+      "fullName": "Piper Wheel",
+      "id": 1281,
+      "name": "Piper",
+      "portrait": "https://enka.network/ui/zzz/IconRole28.png",
+      "rarity": "A",
+      "specialty": "Anomaly"
+    },
+    {
+      "attribute": "Ice",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle42.png",
+      "faction": "Mockingbird",
+      "fullName": "Hugo Vlad",
+      "id": 1291,
+      "name": "Hugo",
+      "portrait": "https://enka.network/ui/zzz/IconRole42.png",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "attribute": "Fire",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle49.png",
+      "faction": "Obol Squad",
+      "fullName": "Orphie Magnusson & Magus",
+      "id": 1301,
+      "name": "Orphie & Magus",
+      "portrait": "https://enka.network/ui/zzz/IconRole49.png",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "attribute": "Ether",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle36.png",
+      "faction": "Stars of Lyra",
+      "fullName": "Astra Yao",
+      "id": 1311,
+      "name": "Astra Yao",
+      "portrait": "https://enka.network/ui/zzz/IconRole36.png",
+      "rarity": "S",
+      "specialty": "Support"
+    },
+    {
+      "attribute": "Fire",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle37.png",
+      "faction": "Stars of Lyra",
+      "fullName": "Evelyn Chevalier",
+      "id": 1321,
+      "name": "Evelyn",
+      "portrait": "https://enka.network/ui/zzz/IconRole37.png",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "attribute": "Ether",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle41.png",
+      "faction": "Mockingbird",
+      "fullName": "Vivian Banshee",
+      "id": 1331,
+      "name": "Vivian",
+      "portrait": "https://enka.network/ui/zzz/IconRole41.png",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "attribute": "Ice",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle56.png",
+      "faction": "Krampus Compliance Authority",
+      "fullName": "Zhao",
+      "id": 1341,
+      "name": "Zhao",
+      "portrait": "https://enka.network/ui/zzz/IconRole56.png",
+      "rarity": "S",
+      "specialty": "Defense"
+    },
+    {
+      "attribute": "Physical",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle38.png",
+      "faction": "Sons of Calydon",
+      "fullName": "Pulchra Fellini",
+      "id": 1351,
+      "name": "Pulchra",
+      "portrait": "https://enka.network/ui/zzz/IconRole38.png",
+      "rarity": "A",
+      "specialty": "Stun"
+    },
+    {
+      "attribute": "Electric",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle39.png",
+      "faction": "Obol Squad",
+      "fullName": "Trigger",
+      "id": 1361,
+      "name": "Trigger",
+      "portrait": "https://enka.network/ui/zzz/IconRole39.png",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "attribute": "Ether",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle44.png",
+      "faction": "Yunkui Summit",
+      "fullName": "Yixuan",
+      "id": 1371,
+      "name": "Yixuan",
+      "portrait": "https://enka.network/ui/zzz/IconRole44.png",
+      "rarity": "S",
+      "specialty": "Rupture",
+      "subAttribute": "Auric Ink"
+    },
+    {
+      "attribute": "Electric",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle40.png",
+      "faction": "Defense Force - Silver Squad",
+      "fullName": "Soldier 0 - Anby",
+      "id": 1381,
+      "name": "Soldier 0 - Anby",
+      "portrait": "https://enka.network/ui/zzz/IconRole40.png",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "attribute": "Fire",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle43.png",
+      "faction": "Yunkui Summit",
+      "fullName": "Ju Fufu",
+      "id": 1391,
+      "name": "Ju Fufu",
+      "portrait": "https://enka.network/ui/zzz/IconRole43.png",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "attribute": "Physical",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle46.png",
+      "faction": "Spook Shack",
+      "fullName": "Alice Thymefield",
+      "id": 1401,
+      "name": "Alice",
+      "portrait": "https://enka.network/ui/zzz/IconRole46.png",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "attribute": "Physical",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle47.png",
+      "faction": "Spook Shack",
+      "fullName": "Ukinami Yuzuha",
+      "id": 1411,
+      "name": "Yuzuha",
+      "portrait": "https://enka.network/ui/zzz/IconRole47.png",
+      "rarity": "S",
+      "specialty": "Support"
+    },
+    {
+      "attribute": "Physical",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle45.png",
+      "faction": "Yunkui Summit",
+      "fullName": "Pan Yinhu",
+      "id": 1421,
+      "name": "Pan Yinhu",
+      "portrait": "https://enka.network/ui/zzz/IconRole45.png",
+      "rarity": "A",
+      "specialty": "Defense"
+    },
+    {
+      "attribute": "Physical",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle55.png",
+      "faction": "Yunkui Summit",
+      "fullName": "Ye Shunguang",
+      "id": 1431,
+      "name": "Ye Shunguang",
+      "portrait": "https://enka.network/ui/zzz/IconRole55.png",
+      "rarity": "S",
+      "specialty": "Attack",
+      "subAttribute": "Honed Edge"
+    },
+    {
+      "attribute": "Fire",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle51.png",
+      "faction": "Spook Shack",
+      "fullName": "Komano Manato",
+      "id": 1441,
+      "name": "Manato",
+      "portrait": "https://enka.network/ui/zzz/IconRole51.png",
+      "rarity": "A",
+      "specialty": "Rupture"
+    },
+    {
+      "attribute": "Ether",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle50.png",
+      "faction": "Spook Shack",
+      "fullName": "Lucia Elowen",
+      "id": 1451,
+      "name": "Lucia",
+      "portrait": "https://enka.network/ui/zzz/IconRole50.png",
+      "rarity": "S",
+      "specialty": "Support"
+    },
+    {
+      "attribute": "Electric",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle48.png",
+      "faction": "Obol Squad",
+      "fullName": "Seed",
+      "id": 1461,
+      "name": "Seed",
+      "portrait": "https://enka.network/ui/zzz/IconRole48.png",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "attribute": "Fire",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle53.png",
+      "faction": "Krampus Compliance Authority",
+      "fullName": "Banyue",
+      "id": 1471,
+      "name": "Banyue",
+      "portrait": "https://enka.network/ui/zzz/IconRole53.png",
+      "rarity": "S",
+      "specialty": "Rupture"
+    },
+    {
+      "attribute": "Physical",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle54.png",
+      "faction": "Krampus Compliance Authority",
+      "fullName": "Dialyn",
+      "id": 1481,
+      "name": "Dialyn",
+      "portrait": "https://enka.network/ui/zzz/IconRole54.png",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "attribute": "Physical",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle58.png",
+      "faction": "Angels of Delusion",
+      "fullName": "Sunna",
+      "id": 1491,
+      "name": "Sunna",
+      "portrait": "https://enka.network/ui/zzz/IconRole58.png",
+      "rarity": "S",
+      "specialty": "Support"
+    },
+    {
+      "attribute": "Ether",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle57.png",
+      "faction": "Angels of Delusion",
+      "fullName": "Aria",
+      "id": 1501,
+      "name": "Aria",
+      "portrait": "https://enka.network/ui/zzz/IconRole57.png",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "attribute": "Ether",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle59.png",
+      "faction": "Angels of Delusion",
+      "fullName": "Nangong Yu",
+      "id": 1511,
+      "name": "Nangong Yu",
+      "portrait": "https://enka.network/ui/zzz/IconRole59.png",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "attribute": "Electric",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle60.png",
+      "faction": "Metropolitan Order Division",
+      "fullName": "Cissia",
+      "id": 1521,
+      "name": "Cissia",
+      "portrait": "https://enka.network/ui/zzz/IconRole60.png",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "attribute": "Physical",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle62.png",
+      "faction": "Cunning Hares",
+      "fullName": "Starlight - Billy Kid",
+      "id": 1531,
+      "name": "Starlight - Billy",
+      "portrait": "https://enka.network/ui/zzz/IconRole62.png",
+      "rarity": "S",
+      "specialty": "Rupture"
+    },
+    {
+      "attribute": "Ice",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle61.png",
+      "faction": "Krampus Compliance Authority",
+      "fullName": "Promeia",
+      "id": 1541,
+      "name": "Promeia",
+      "portrait": "https://enka.network/ui/zzz/IconRole61.png",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "attribute": "Ether",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle63.png",
+      "faction": "Phaethon",
+      "fullName": "Pyrois",
+      "id": 1551,
+      "name": "Pyrois",
+      "portrait": "https://enka.network/ui/zzz/IconRole63.png",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "attribute": "Wind",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle64.png",
+      "faction": "External Strategy Department",
+      "fullName": "Velina Airgid",
+      "id": 1561,
+      "name": "Velina",
+      "portrait": "https://enka.network/ui/zzz/IconRole64.png",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "attribute": "Fire",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle65.png",
+      "faction": "External Strategy Department",
+      "fullName": "Norma Hollowell",
+      "id": 1571,
+      "name": "Norma",
+      "portrait": "https://enka.network/ui/zzz/IconRole65.png",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "attribute": "Lumiflux",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle67.png",
+      "faction": "Covenant of Dayat",
+      "fullName": "Remielle Dan",
+      "id": 1581,
+      "name": "Remielle",
+      "portrait": "https://enka.network/ui/zzz/IconRole67.png",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "attribute": "Ice",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle66.png",
+      "faction": "Airspace Patrol Department",
+      "fullName": "Sigrid de L'Azur",
+      "id": 1591,
+      "name": "Sigrid",
+      "portrait": "https://enka.network/ui/zzz/IconRole66.png",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "attribute": "Fire",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle1601.png",
+      "faction": "Roscaelifer",
+      "fullName": "Sunbringer",
+      "id": 1601,
+      "name": "Sunbringer",
+      "portrait": "https://enka.network/ui/zzz/IconRole1601.png",
+      "rarity": "S",
+      "specialty": "Armorer",
+      "subAttribute": "Genesis Flare"
+    },
+    {
+      "attribute": "Electric",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle1611.png",
+      "faction": "Flint Workshop",
+      "fullName": "Claret Flint",
+      "id": 1611,
+      "name": "Claret",
+      "portrait": "https://enka.network/ui/zzz/IconRole1611.png",
+      "rarity": "S",
+      "specialty": "Armorer"
+    },
+    {
+      "attribute": "Wind",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle68.png",
+      "faction": "Flint Workshop",
+      "fullName": "Roxy Ifrita Pryce",
+      "id": 1621,
+      "name": "Roxy",
+      "portrait": "https://enka.network/ui/zzz/IconRole68.png",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "attribute": "Wind",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle1631.png",
+      "faction": "Metropolitan Order Division",
+      "fullName": "Severian Lowell",
+      "id": 1631,
+      "name": "Severian",
+      "portrait": "https://enka.network/ui/zzz/IconRole1631.png",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "attribute": "Fire",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle1641.png",
+      "faction": "Krampus Compliance Authority",
+      "fullName": "Phoenix Reffaella",
+      "id": 1641,
+      "name": "Phoenix",
+      "portrait": "https://enka.network/ui/zzz/IconRole1641.png",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "attribute": "Electric",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle1651.png",
+      "faction": "Unknown Realm",
+      "fullName": "Kafka",
+      "id": 1651,
+      "name": "Kafka",
+      "portrait": "https://enka.network/ui/zzz/IconRole1651.png",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "attribute": "Ether",
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle1661.png",
+      "faction": "Unknown Realm",
+      "fullName": "Robin",
+      "id": 1661,
+      "name": "Robin",
+      "portrait": "https://enka.network/ui/zzz/IconRole1661.png",
+      "rarity": "S",
+      "specialty": "Defense"
+    }
+  ],
+  "bangboos": [
+    {
+      "attribute": "Ice",
+      "id": 53001,
+      "name": "Penguinboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Penguinboo%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "attribute": "Physical",
+      "id": 53002,
+      "name": "Luckyboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Luckyboo%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "id": 53003,
+      "name": "Exploreboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Exploreboo%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "attribute": "Physical",
+      "id": 53004,
+      "name": "Sumoboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Sumoboo%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "attribute": "Physical",
+      "id": 53005,
+      "name": "Paperboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Paperboo%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "attribute": "Physical",
+      "id": 53006,
+      "name": "Bagboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Bagboo%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "attribute": "Fire",
+      "id": 53007,
+      "name": "Cryboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Cryboo%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "id": 53008,
+      "name": "Avocaboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Avocaboo%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "attribute": "Physical",
+      "id": 53009,
+      "name": "Boollseye",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Boollseye%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "attribute": "Electric",
+      "id": 53010,
+      "name": "Electroboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Electroboo%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "attribute": "Physical",
+      "id": 53011,
+      "name": "Magnetiboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Magnetiboo%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "id": 53012,
+      "name": "Booressure",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Booressure%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "attribute": "Fire",
+      "id": 53013,
+      "name": "Baddieboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Baddieboo%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "attribute": "Physical",
+      "id": 53014,
+      "name": "Overtimeboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Overtimeboo%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "attribute": "Fire",
+      "id": 53015,
+      "name": "Brawlerboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Brawlerboo%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "attribute": "Physical",
+      "id": 53016,
+      "name": "Excaliboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Excaliboo%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "attribute": "Ether",
+      "id": 53017,
+      "name": "Knightboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Knightboo%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "attribute": "Physical",
+      "id": 53019,
+      "name": "Bild N. Boolok",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Bild%20N.%20Boolok%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "attribute": "Ether",
+      "id": 53021,
+      "name": "Booltergeist",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Booltergeist%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "attribute": "Ice",
+      "id": 54001,
+      "name": "Sharkboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Sharkboo%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Physical",
+      "faction": "Belobog Heavy Industries",
+      "id": 54002,
+      "name": "Safety",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Safety%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Ether",
+      "id": 54003,
+      "name": "Devilboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Devilboo%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "attribute": "Physical",
+      "faction": "Victoria Housekeeping Co.",
+      "id": 54004,
+      "name": "Butler",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Butler%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Physical",
+      "faction": "Cunning Hares",
+      "id": 54005,
+      "name": "Amillion",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Amillion%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Fire",
+      "id": 54006,
+      "name": "Rocketboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Rocketboo%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Electric",
+      "id": 54008,
+      "name": "Plugboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Plugboo%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Ether",
+      "id": 54009,
+      "name": "Resonaboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Resonaboo%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Ether",
+      "faction": "Angels of Delusion",
+      "id": 54010,
+      "name": "Biggest Fan",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Biggest%20Fan%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Physical",
+      "faction": "Sons of Calydon",
+      "id": 54011,
+      "name": "Red Moccus",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Red%20Moccus%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Physical",
+      "faction": "New Eridu Public Security",
+      "id": 54012,
+      "name": "Officer Cui",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Officer%20Cui%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Physical",
+      "id": 54013,
+      "name": "Bangvolver",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Bangvolver%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Ether",
+      "faction": "Stars of Lyra",
+      "id": 54015,
+      "name": "Snap",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Snap%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Ether",
+      "faction": "Mockingbird",
+      "id": 54016,
+      "name": "Robin",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Robin%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Physical",
+      "faction": "Yunkui Summit",
+      "id": 54017,
+      "name": "Belion",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Belion%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Physical",
+      "faction": "Spook Shack",
+      "id": 54018,
+      "name": "Miss Esme",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Miss%20Esme%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Fire",
+      "faction": "New Eridu Defense Force",
+      "id": 54019,
+      "name": "Mercury",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Mercury%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Physical",
+      "faction": "Krampus Compliance Authority",
+      "id": 54020,
+      "name": "Birkblick",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Birkblick%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Physical",
+      "faction": "Yunkui Summit",
+      "id": 54021,
+      "name": "Sprout",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Sprout%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Fire",
+      "faction": "Roscaelifer",
+      "id": 54022,
+      "name": "Ultra Jake",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Ultra%20Jake%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Ether",
+      "id": 54023,
+      "name": "Ariel",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Ariel%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Electric",
+      "faction": "Hollow Special Operations Section 6",
+      "name": "Agent Gulliver",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Agent%20Gulliver%20Portrait.png",
+      "rarity": "S"
+    },
+    {
+      "attribute": "Physical",
+      "faction": "Unknown Realm",
+      "name": "Pom-Pom",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Pom-Pom%20Portrait.png",
+      "rarity": "A"
+    },
+    {
+      "attribute": "Physical",
+      "name": "Sleepwalkerboo",
+      "portrait": "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Sleepwalkerboo%20Portrait.png",
+      "rarity": "S"
+    }
+  ],
+  "codes": [
+    {
+      "code": "HOLLOWRUN34",
+      "firstSeen": "2026-11-21T00:00:00Z",
+      "regions": [
+        "prod_gf_eu",
+        "prod_gf_jp",
+        "prod_gf_sg",
+        "prod_gf_us"
+      ],
+      "rewards": [
+        "Polychrome ×20",
+        "Denny ×2,222"
+      ],
+      "source": "https://zenless-zone-zero.fandom.com/wiki/Redemption_Code"
+    },
+    {
+      "code": "INKSHIFT34",
+      "firstSeen": "2026-11-21T00:00:00Z",
+      "regions": [
+        "prod_gf_eu",
+        "prod_gf_jp",
+        "prod_gf_sg",
+        "prod_gf_us"
+      ],
+      "rewards": [
+        "Polychrome ×20",
+        "Denny ×2,222"
+      ],
+      "source": "https://zenless-zone-zero.fandom.com/wiki/Redemption_Code"
+    },
+    {
+      "code": "LEVELUP34",
+      "firstSeen": "2026-11-21T00:00:00Z",
+      "regions": [
+        "prod_gf_eu",
+        "prod_gf_jp",
+        "prod_gf_sg",
+        "prod_gf_us"
+      ],
+      "rewards": [
+        "Polychrome ×20",
+        "Denny ×2,222"
+      ],
+      "source": "https://zenless-zone-zero.fandom.com/wiki/Redemption_Code"
+    },
+    {
+      "code": "RETURN2ZZZ",
+      "firstSeen": "2026-12-04T00:00:00Z",
+      "regions": [
+        "prod_gf_eu",
+        "prod_gf_jp",
+        "prod_gf_sg",
+        "prod_gf_us"
+      ],
+      "rewards": [
+        "Polychrome ×60",
+        "Denny ×6,666"
+      ],
+      "source": "https://zenless-zone-zero.fandom.com/wiki/Redemption_Code"
+    },
+    {
+      "code": "SUNBRINGERCOMBAT34",
+      "firstSeen": "2026-12-05T00:00:00Z",
+      "regions": [
+        "prod_gf_us"
+      ],
+      "rewards": [
+        "Polychrome ×50"
+      ],
+      "source": "https://zenless-zone-zero.fandom.com/wiki/Redemption_Code"
+    },
+    {
+      "code": "ZENLESSGIFT",
+      "firstSeen": "2024-07-04T00:00:00Z",
+      "regions": [
+        "prod_gf_eu",
+        "prod_gf_jp",
+        "prod_gf_sg",
+        "prod_gf_us"
+      ],
+      "rewards": [
+        "Polychrome ×50",
+        "Official Investigator Log ×2",
+        "W-Engine Power Supply ×3",
+        "Bangboo Algorithm Module ×1"
+      ],
+      "source": "https://zenless-zone-zero.fandom.com/wiki/Redemption_Code"
+    },
+    {
+      "code": "ZZZ34SUNBRINGER",
+      "firstSeen": "2026-11-20T00:00:00Z",
+      "regions": [
+        "prod_gf_eu",
+        "prod_gf_jp",
+        "prod_gf_sg",
+        "prod_gf_us"
+      ],
+      "rewards": [
+        "Polychrome ×60",
+        "Denny ×6,666"
+      ],
+      "source": "https://zenless-zone-zero.fandom.com/wiki/Redemption_Code"
+    },
+    {
+      "code": "ZZZHSRCOLLAB",
+      "firstSeen": "2026-11-20T00:00:00Z",
+      "regions": [
+        "prod_gf_eu",
+        "prod_gf_jp",
+        "prod_gf_sg",
+        "prod_gf_us"
+      ],
+      "rewards": [
+        "Polychrome ×50"
+      ],
+      "source": "https://zenless-zone-zero.fandom.com/wiki/Redemption_Code"
+    }
+  ],
+  "coming": [
+    {
+      "attribute": "Wind",
+      "faction": "Angels of Delusion",
+      "name": "Cecilia Lorei",
+      "rarity": "S",
+      "specialty": "Support"
+    },
+    {
+      "attribute": "Ice",
+      "faction": "Ridu Times",
+      "name": "Hugie Hermond",
+      "rarity": "S",
+      "specialty": "Rupture"
+    },
+    {
+      "agentID": 1651,
+      "attribute": "Electric",
+      "faction": "Unknown Realm",
+      "name": "Kafka",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    }
+  ],
+  "discSets": [
+    {
+      "fourPiece": "Landing a critical hit on an enemy with a Basic Attack, Dodge Counter, or EX Special Attack increases the equipper's ATK by 9% for 6s. The buff duration for different skills are calculated separately.",
+      "id": 31000,
+      "name": "Woodpecker Electro",
+      "routineCleanup": "Tower and Cannon",
+      "twoPiece": {
+        "stat": {
+          "stat": "critRate",
+          "value": 8.0
+        },
+        "text": "Increases CRIT Rate by 8%."
+      }
+    },
+    {
+      "fourPiece": "Ultimate DMG increases by 20%. Launching an Ultimate increases the equipper's ATK by 15% for 12s.",
+      "id": 31100,
+      "name": "Puffer Electro",
+      "routineCleanup": "Madman and Follower",
+      "twoPiece": {
+        "stat": {
+          "stat": "penRatio",
+          "value": 8.0
+        },
+        "text": "Increases PEN Ratio by 8%."
+      }
+    },
+    {
+      "fourPiece": "Basic Attacks, Dash Attacks, and Dodge Counters inflict 20% more Daze to the main target.",
+      "id": 31200,
+      "name": "Shockstar Disco",
+      "routineCleanup": "Hunter and Hound",
+      "twoPiece": {
+        "stat": {
+          "stat": "impactPercent",
+          "value": 6.0
+        },
+        "text": "Increases Impact by 6%."
+      }
+    },
+    {
+      "fourPiece": "When an EX Special Attack hits an enemy, reduce the target's Anomaly Buildup RES to the equipper's Attribute by 20% for 8s. This effect does not stack with others of the same attribute.",
+      "id": 31300,
+      "name": "Freedom Blues",
+      "routineCleanup": "Sharp Fang and Blunt Axe",
+      "twoPiece": {
+        "stat": {
+          "stat": "anomalyProficiency",
+          "value": 30
+        },
+        "text": "Increases Anomaly Proficiency by 30."
+      }
+    },
+    {
+      "fourPiece": "Upon entering combat or switching in, its user's ATK increases by 25% for 10s. This effect can trigger once every 20s.",
+      "id": 31400,
+      "name": "Hormone Punk",
+      "routineCleanup": "Fist and Gun",
+      "twoPiece": {
+        "stat": {
+          "stat": "atkPercent",
+          "value": 10.0
+        },
+        "text": "Increases ATK by 10%."
+      }
+    },
+    {
+      "fourPiece": "Upon receiving an enemy attack and losing HP, the equipper takes 40% less DMG for 2.5s. This effect can trigger once every 15s.",
+      "id": 31500,
+      "name": "Soul Rock",
+      "routineCleanup": "Tower and Cannon",
+      "twoPiece": {
+        "stat": {
+          "stat": "defPercent",
+          "value": 16.0
+        },
+        "text": "Increases DEF by 16%."
+      }
+    },
+    {
+      "fourPiece": "Launching a Chain Attack or Ultimate increases all squad members' DMG by 15% for 12s. Passive effects of the same name do not stack.",
+      "id": 31600,
+      "name": "Swing Jazz",
+      "routineCleanup": "Monster and Weirdo",
+      "twoPiece": {
+        "stat": {
+          "stat": "energyRegenPercent",
+          "value": 20.0
+        },
+        "text": "Energy Regen increases by 20%."
+      }
+    },
+    {
+      "fourPiece": "Fire DMG and Electric DMG increases by 15%. While off-field, EX Special Attack and Assist Attack DMG increases by 20%. When switching on-field, this buff continues for 5s, and this continuation effect can trigger once every 7.5s.",
+      "id": 31800,
+      "name": "Chaos Jazz",
+      "routineCleanup": "Hunter and Beast",
+      "twoPiece": {
+        "stat": {
+          "stat": "anomalyProficiency",
+          "value": 30
+        },
+        "text": "Anomaly Proficiency +30"
+      }
+    },
+    {
+      "fourPiece": "When any squad member triggers a Defensive Assist or Evasive Assist, all squad members deal 15% increased DMG, lasting 10s. Passive effects of the same name do not stack.",
+      "id": 31900,
+      "name": "Proto Punk",
+      "routineCleanup": "Hunter and Beast",
+      "twoPiece": {
+        "text": "Increases Shield effect by 15%"
+      }
+    },
+    {
+      "fourPiece": "Upon hitting a Burning enemy, the equipper's CRIT Rate is increased by 28% for 8s.",
+      "id": 32200,
+      "name": "Inferno Metal",
+      "routineCleanup": "Madman and Follower",
+      "twoPiece": {
+        "stat": {
+          "stat": "fireDMG",
+          "value": 10.0
+        },
+        "text": "Increases Fire DMG by 10%."
+      }
+    },
+    {
+      "fourPiece": "The equipper's CRIT DMG increases by 20%. When any character in the squad triggers Corruption's additional DMG, this effect further increases by 5.5% for 8s, stacking up to 6 times. Repeated triggers reset the duration.",
+      "id": 32300,
+      "name": "Chaotic Metal",
+      "routineCleanup": "Monster and Weirdo",
+      "twoPiece": {
+        "stat": {
+          "stat": "etherDMG",
+          "value": 10.0
+        },
+        "text": "Increases Ether DMG by 10%."
+      }
+    },
+    {
+      "fourPiece": "As long as an enemy in combat is Shocked, the equipper's ATK is increased by 28%.",
+      "id": 32400,
+      "name": "Thunder Metal",
+      "routineCleanup": "Hunter and Hound",
+      "twoPiece": {
+        "stat": {
+          "stat": "electricDMG",
+          "value": 10.0
+        },
+        "text": "Increases Electric DMG by 10%."
+      }
+    },
+    {
+      "fourPiece": "Increase the DMG of Basic Attack and Dash Attack by 20%. When any squad member inflicts Freeze or Shatter, this effect increases by an additional 20% for 12s.",
+      "id": 32500,
+      "name": "Polar Metal",
+      "routineCleanup": "Sharp Fang and Blunt Axe",
+      "twoPiece": {
+        "stat": {
+          "stat": "iceDMG",
+          "value": 10.0
+        },
+        "text": "Increases Ice DMG by 10%."
+      }
+    },
+    {
+      "fourPiece": "Whenever a squad member inflicts Assault on an enemy, the equipper deals 35% additional DMG to the target for 12s.",
+      "id": 32600,
+      "name": "Fanged Metal",
+      "routineCleanup": "Fist and Gun",
+      "twoPiece": {
+        "stat": {
+          "stat": "physicalDMG",
+          "value": 10.0
+        },
+        "text": "Increases Physical DMG by 10%."
+      }
+    },
+    {
+      "fourPiece": "When Anomaly Mastery exceeds or equals 115 points, the equipper's CRIT DMG increases by 30%. When any squad member applies Freeze or triggers the Shatter effect on an enemy, the equipper's CRIT Rate increases by 12%, lasting 15s.",
+      "id": 32700,
+      "name": "Branch & Blade Song",
+      "routineCleanup": "Monster Duet",
+      "twoPiece": {
+        "stat": {
+          "stat": "critDMG",
+          "value": 16.0
+        },
+        "text": "CRIT DMG +16%"
+      }
+    },
+    {
+      "fourPiece": "Whenever any squad member enters the field using a Quick Assist, all squad members gain 1 stack of Astral, up to a maximum of 3 stacks, and lasting 15s. Repeated triggers reset the duration. Each stack of Astral increases the DMG dealt by the character entering the field using a Quick Assist by 8%. Only one instance of this effect can exist in the same squad.",
+      "id": 32800,
+      "name": "Astral Voice",
+      "routineCleanup": "Monster Duet",
+      "twoPiece": {
+        "stat": {
+          "stat": "atkPercent",
+          "value": 10.0
+        },
+        "text": "ATK +10%"
+      }
+    },
+    {
+      "fourPiece": "Upon hitting an enemy with an Aftershock or Dash Attack, if the DMG dealt aligns with the equipper's attribute, the equipper gains 1 stack of a buff effect, at most once per use of a skill. For each stack, the equipper's ATK increases by 4%, and CRIT Rate increases by 4%. The effect can stack up to 3 times and lasts for 15s. Repeated triggers reset the duration.",
+      "id": 32900,
+      "name": "Shadow Harmony",
+      "routineCleanup": "Gunslinger vs Guardian",
+      "twoPiece": {
+        "text": "The DMG of Aftershocks and Dash Attacks is increased by 15%."
+      }
+    },
+    {
+      "fourPiece": "When any squad member uses an EX Special Attack, the equipper's Anomaly Proficiency increases by 45 for 8s. If the character using the EX Special Attack is not the equipper, the equipper's Ether DMG is increased by 25%.",
+      "id": 33000,
+      "name": "Phaethon's Melody",
+      "routineCleanup": "Gunslinger vs Guardian",
+      "twoPiece": {
+        "stat": {
+          "stat": "anomalyMasteryPercent",
+          "value": 8.0
+        },
+        "text": "Anomaly Mastery +8%."
+      }
+    },
+    {
+      "fourPiece": "When using EX Special Attack, Chain Attack, or Ultimate, CRIT Rate increases by 4%, stacking up to 3 times and lasting 15s. Repeated triggers reset the duration. When having 3 stacks of this effect, Sheer DMG increases by 10%.",
+      "id": 33100,
+      "name": "Yunkui Tales",
+      "routineCleanup": "Words and Weapons",
+      "twoPiece": {
+        "stat": {
+          "stat": "hpPercent",
+          "value": 10.0
+        },
+        "text": "HP +10%"
+      }
+    },
+    {
+      "fourPiece": "When the equipper is a Stun character and uses an EX Special Attack or Chain Attack, increases CRIT DMG of all squad members by 15%, and when the equipper's CRIT Rate is more than or equal to 50%, further increases CRIT DMG by 15%, lasting 15s. Repeated triggers reset the duration. Passive effects of the same name do not stack.",
+      "id": 33200,
+      "name": "King of the Summit",
+      "routineCleanup": "Words and Weapons",
+      "twoPiece": {
+        "text": "Increases Daze of attacks by 6%"
+      }
+    },
+    {
+      "fourPiece": "Increases Basic Attack DMG by 20%. When equipped by an Attack character, using an EX Special Attack or Ultimate will further increase Basic Attack DMG by 20% for 25s. Repeated triggers reset the duration.",
+      "id": 33300,
+      "name": "Dawn's Bloom",
+      "routineCleanup": "Iron Law and Outlaws",
+      "twoPiece": {
+        "text": "Increases Basic Attack DMG by 15%."
+      }
+    },
+    {
+      "fourPiece": "When the equipper is a Support character and uses an EX Special Attack or Ultimate, the DMG dealt by all squad members increases by 18% for 25s. Repeated triggers reset the duration. Passive effects of the same name do not stack.",
+      "id": 33400,
+      "name": "Moonlight Lullaby",
+      "routineCleanup": "Iron Law and Outlaws",
+      "twoPiece": {
+        "stat": {
+          "stat": "energyRegenPercent",
+          "value": 20.0
+        },
+        "text": "Increases Energy Regen by 20%"
+      }
+    },
+    {
+      "fourPiece": "When the equipper is within any Ether Veil, their CRIT Rate increases by 10%. After leaving Ether Veil, this bonus remains for 15s. If the equipper is an Attack character, activating an Ether Veil or extending an Ether Veil grants an additional 10% CRIT Rate and 10% ATK for 30s. Repeated triggers reset the duration.",
+      "id": 33500,
+      "name": "White Water Ballad",
+      "routineCleanup": "Deceits and Bulwarks",
+      "twoPiece": {
+        "stat": {
+          "stat": "physicalDMG",
+          "value": 10.0
+        },
+        "text": "Increases Physical DMG by 10%."
+      }
+    },
+    {
+      "fourPiece": "When the equipper's Basic Attack hits an enemy, their Anomaly Proficiency Increases by 36, lasting 8s. Repeated triggers reset the duration. When any enemy on the field is stunned, the equipper's DMG increases by 25% for 18s. Repeated triggers reset the duration.",
+      "id": 33600,
+      "name": "Shining Aria",
+      "routineCleanup": "Deceits and Bulwarks",
+      "twoPiece": {
+        "stat": {
+          "stat": "etherDMG",
+          "value": 10.0
+        },
+        "text": "Increases Ether DMG by 10%."
+      }
+    },
+    {
+      "fourPiece": "When the equipper is a Defense character: When the equipper launches an EX Special Attack or any squad member triggers a Defensive Assist or Evasive Assist, all squad members' DMG increases by 6%, stacking up to 3 times, lasting 25s. Stacks decay one at a time, and duration refreshes when gained or decayed. Passive effects of the same name do not stack.",
+      "id": 33700,
+      "name": "Bunny in Wonderland",
+      "routineCleanup": "Dragon Taming Chariot",
+      "twoPiece": {
+        "stat": {
+          "stat": "hpPercent",
+          "value": 10.0
+        },
+        "text": "HP +10%"
+      }
+    },
+    {
+      "fourPiece": "When the equipper triggers Abloom, their Anomaly Proficiency increases by 48 for 30s; repeated triggers reset the duration. When the equipper triggers a Freeze effect, their All-Attribute Anomaly DMG and Disorder DMG increase by 16% for 30s; repeated triggers reset the duration.",
+      "id": 33800,
+      "name": "Notes From the Chained",
+      "routineCleanup": "Dragon Taming Chariot",
+      "twoPiece": {
+        "stat": {
+          "stat": "iceDMG",
+          "value": 10.0
+        },
+        "text": "Ice DMG +10%"
+      }
+    },
+    {
+      "fourPiece": "When the equipper uses an EX Special Attack, their Anomaly Proficiency increases by 25 for 40s, stacking up to 2 times. Repeated triggers reset the duration. When the equipper triggers Windswept, their DMG increases by 18% for 40s. Repeated triggers reset the duration.",
+      "id": 33900,
+      "name": "Wuthering Salon",
+      "routineCleanup": "Pilot and the Rebel Mech",
+      "twoPiece": {
+        "text": "Wind DMG +10%"
+      }
+    },
+    {
+      "fourPiece": "When the equipper is an Ether attribute Agent, their CRIT DMG increases by 30%. When the equipper uses an EX Special Attack or Ultimate, their ATK increases by 10% for 30s. Repeated triggers reset the duration.",
+      "id": 34000,
+      "name": "The Sky Ablaze",
+      "routineCleanup": "Pilot and the Rebel Mech",
+      "twoPiece": {
+        "stat": {
+          "stat": "etherDMG",
+          "value": 10.0
+        },
+        "text": "Ether DMG +10%"
+      }
+    },
+    {
+      "fourPiece": "When the equipper enters the battlefield or is switched in as the active character, they gain the following buff: Anomaly Proficiency increases by 50. If the equipper is a Lumiflux character, Attribute Anomaly DMG increases by 15%, lasting 15s. This buff remains active while the equipper is off-field.",
+      "id": 34100,
+      "name": "Feathered Fate",
+      "routineCleanup": "Swiftspine and Splitclaw",
+      "twoPiece": {
+        "stat": {
+          "stat": "anomalyProficiency",
+          "value": 30
+        },
+        "text": "Anomaly Proficiency +30"
+      }
+    },
+    {
+      "fourPiece": "The equipper's DMG increases by 15%. When the equipper's initial DEF is at least 1,000/1,800, CRIT Rate increases by 8/16%.",
+      "id": 34200,
+      "name": "Thorned Rose",
+      "routineCleanup": "Swiftspine and Splitclaw",
+      "twoPiece": {
+        "stat": {
+          "stat": "defPercent",
+          "value": 16.0
+        },
+        "text": "DEF +16%"
+      }
+    },
+    {
+      "fourPiece": "The equipper's CRIT Rate increases by 12%. When the equipper deals Fire Sharp DMG, they ignore 20% of the enemy's DEF.",
+      "id": 34300,
+      "name": "Monument of the Star",
+      "routineCleanup": "Attendant and Bodyguard",
+      "twoPiece": {
+        "stat": {
+          "stat": "defPercent",
+          "value": 16.0
+        },
+        "text": "DEF +16%"
+      }
+    },
+    {
+      "fourPiece": "The equipper's CRIT DMG increases by 30%, and Daze dealt by attacks increases by 5%. If the equipper is a Stun character, using an EX Special Attack or Chain Attack while their CRIT Rate is greater than or equal to 50% increases all squad members' Sharp DMG dealt by 8% for 25s. Repeated triggers reset the duration. Only one instance of this effect can exist in the same squad.",
+      "id": 34400,
+      "name": "Bloodwing Nocturne",
+      "routineCleanup": "Attendant and Bodyguard",
+      "twoPiece": {
+        "stat": {
+          "stat": "energyRegenPercent",
+          "value": 20.0
+        },
+        "text": "Energy Regen +20%"
+      }
+    }
+  ],
+  "endgame": {
+    "assaultLineups": [],
+    "bosses": [
+      {
+        "aliases": [
+          "Typhon Destroyer"
+        ],
+        "name": "Autonomous Assault Unit - Typhon Destroyer",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/c/c3/Enemy_Autonomous_Assault_Unit_-_Typhon_Destroyer.png/revision/latest?cb=20250115211600&format=original",
+        "shortName": "Typhon",
+        "weaknesses": [
+          "Electric",
+          "Wind"
+        ]
+      },
+      {
+        "name": "Dead End Butcher",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/5/56/Enemy_Dead_End_Butcher.png/revision/latest?cb=20240725155137&format=original",
+        "shortName": "Butcher",
+        "weaknesses": [
+          "Ice",
+          "Ether"
+        ]
+      },
+      {
+        "aliases": [
+          "Vesper"
+        ],
+        "name": "Discordant Solo - Vesper",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/3/30/Enemy_Discordant_Solo_-_Vesper.png/revision/latest?cb=20260208185223&format=original",
+        "shortName": "Vesper",
+        "weaknesses": [
+          "Ether",
+          "Wind"
+        ]
+      },
+      {
+        "aliases": [
+          "Blasphemer",
+          "Etheric Other - Travis",
+          "Truvia"
+        ],
+        "name": "Etheric Other - Truvia",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/4/45/Enemy_Etheric_Other_-_Truvia.png/revision/latest?cb=20261021224352&format=original",
+        "shortName": "Blasphemer",
+        "weaknesses": [
+          "Fire"
+        ]
+      },
+      {
+        "name": "Girtablullu",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/3/37/Enemy_Girtablullu.png/revision/latest?cb=20260618093736&format=original",
+        "shortName": "Girtablullu",
+        "weaknesses": [
+          "Wind"
+        ]
+      },
+      {
+        "name": "Infernal Revenant",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/1/12/Enemy_Infernal_Revenant.png/revision/latest?cb=20260803005415&format=original",
+        "shortName": "Revenant",
+        "weaknesses": [
+          "Wind",
+          "Ice"
+        ]
+      },
+      {
+        "name": "Integrated - Girtablullu",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/5/50/Enemy_Integrated_-_Girtablullu.png/revision/latest?cb=20260803005102&format=original",
+        "shortName": "Integrated Girtablullu",
+        "weaknesses": [
+          "Wind",
+          "Fire"
+        ]
+      },
+      {
+        "aliases": [
+          "Integrated - Stagnant Aberrant"
+        ],
+        "name": "Integrated - Girtablullu - Stagnant Aberrant",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/3/3f/Enemy_Integrated_-_Girtablullu_-_Stagnant_Aberrant.png/revision/latest?cb=20261021224355&format=original",
+        "shortName": "Stagnant Aberrant",
+        "weaknesses": [
+          "Fire"
+        ]
+      },
+      {
+        "name": "Integrated - Phaethon of the Scorched Horizon",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/7/72/Enemy_Integrated_-_Phaethon_of_the_Scorched_Horizon.png/revision/latest?cb=20260909034233&format=original",
+        "shortName": "Integrated Horizon",
+        "weaknesses": [
+          "Electric"
+        ]
+      },
+      {
+        "name": "Kusarikku",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/d/d2/Enemy_Kusarikku.png/revision/latest?cb=20260909034235&format=original",
+        "shortName": "Kusarikku",
+        "weaknesses": [
+          "Fire",
+          "Electric"
+        ]
+      },
+      {
+        "name": "Miasma Priest",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/3/31/Enemy_Miasma_Priest.png/revision/latest?cb=20250607225806&format=original",
+        "shortName": "Miasma Priest",
+        "weaknesses": [
+          "Ether"
+        ]
+      },
+      {
+        "name": "Miasmic Fiend - Unfathomable",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/5/5d/Enemy_Miasmic_Fiend_-_Unfathomable.png/revision/latest?cb=20250716183016&format=original",
+        "shortName": "Unfathomable",
+        "weaknesses": [
+          "Physical",
+          "Ether"
+        ]
+      },
+      {
+        "aliases": [
+          "Nameless Kelim",
+          "Newborn Chain - ???",
+          "Newborn Chain"
+        ],
+        "name": "Newborn Chain - Nameless Kelim",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/c/c7/Enemy_Newborn_Chain_-_Nameless_Kelim.png/revision/latest?cb=20261203100915&format=original",
+        "shortName": "Newborn Chain",
+        "weaknesses": [
+          "Fire"
+        ]
+      },
+      {
+        "name": "Notorious - Dead End Butcher",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/3/35/Enemy_Notorious_-_Dead_End_Butcher.png/revision/latest?cb=20250126004610&format=original",
+        "shortName": "Notorious Butcher",
+        "weaknesses": [
+          "Ice",
+          "Ether"
+        ]
+      },
+      {
+        "aliases": [
+          "Twin Marionettes",
+          "Notorious Marionettes"
+        ],
+        "name": "Notorious - Marionette",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/4/44/Enemy_Notorious_-_Marionette.png/revision/latest?cb=20241218022004&format=original",
+        "shortName": "Marionette",
+        "weaknesses": [
+          "Ice",
+          "Ether"
+        ]
+      },
+      {
+        "aliases": [
+          "Corrupted Overlord Pompey"
+        ],
+        "name": "Notorious - Pompey",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/b/b2/Enemy_Notorious_-_Pompey.png/revision/latest?cb=20241218022006&format=original",
+        "shortName": "Pompey",
+        "weaknesses": [
+          "Fire"
+        ]
+      },
+      {
+        "aliases": [
+          "Phaethon of the Scorched Horizon",
+          "Scorched Horizon"
+        ],
+        "name": "Phaethon of the Scorched Horizon",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/7/77/Enemy_Phaethon_of_the_Scorched_Horizon.png/revision/latest?cb=20260506204905&format=original",
+        "shortName": "Scorched Horizon",
+        "weaknesses": [
+          "Wind",
+          "Ice"
+        ]
+      },
+      {
+        "name": "Primordial Nightmare - \"The Creator\"",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/5/5b/Enemy_Primordial_Nightmare_-_%22The_Creator%22.png/revision/latest?cb=20260101153418&format=original",
+        "shortName": "The Creator",
+        "weaknesses": [
+          "Physical"
+        ]
+      },
+      {
+        "name": "Rewritten - Sanguine Sweeper",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/2/2c/Enemy_Rewritten_-_Sanguine_Sweeper.png/revision/latest?cb=20260506205432&format=original",
+        "shortName": "Sweeper",
+        "weaknesses": [
+          "Wind",
+          "Fire"
+        ]
+      },
+      {
+        "aliases": [
+          "Sacrifice Bringer"
+        ],
+        "name": "Sacrifice - Bringer",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/6/66/Enemy_Sacrifice_-_Bringer.png/revision/latest?cb=20241218022008&format=original",
+        "shortName": "Bringer",
+        "weaknesses": [
+          "Ice"
+        ]
+      },
+      {
+        "name": "The Defiler",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/2/2d/Enemy_The_Defiler.png/revision/latest?cb=20250906190411&format=original",
+        "shortName": "Defiler",
+        "weaknesses": [
+          "Physical",
+          "Electric"
+        ]
+      },
+      {
+        "aliases": [
+          "Autonomous Tactical Unit - Typhon Slugger"
+        ],
+        "name": "Typhon Slugger",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/7/7a/Enemy_Autonomous_Tactical_Unit_-_Typhon_Slugger.png/revision/latest?cb=20240726161003&format=original",
+        "shortName": "Typhon Slugger",
+        "weaknesses": [
+          "Electric"
+        ]
+      },
+      {
+        "name": "Unknown Corruption Complex",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/1/15/Enemy_Unknown_Corruption_Complex.png/revision/latest?cb=20240725120604&format=original",
+        "shortName": "Corruption Complex",
+        "weaknesses": [
+          "Electric",
+          "Ether"
+        ]
+      },
+      {
+        "name": "Wandering Hunter",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/5/57/Enemy_Wandering_Hunter.png/revision/latest?cb=20260810144604&format=original",
+        "shortName": "Hunter",
+        "weaknesses": [
+          "Ice",
+          "Fire"
+        ]
+      },
+      {
+        "aliases": [
+          "The Thrall and Sobek",
+          "Sobek and the Thrall"
+        ],
+        "name": "Ye Shiyuan the Thrall",
+        "portraitURL": "https://static.wikia.nocookie.net/zenless-zone-zero/images/5/57/Enemy_Ye_Shiyuan_the_Thrall.png/revision/latest?cb=20251126232024&format=original",
+        "shortName": "Thrall & Sobek",
+        "weaknesses": [
+          "Ice",
+          "Physical",
+          "Wind"
+        ]
+      }
+    ],
+    "shiyuWindows": []
+  },
+  "generatedAt": "2026-12-09T03:46:01Z",
+  "schemaVersion": 1,
+  "standardPool": {
+    "agents": [
+      1021,
+      1041,
+      1101,
+      1141,
+      1181,
+      1211
+    ],
+    "wEngines": [
+      14102,
+      14104,
+      14110,
+      14114,
+      14118,
+      14121
+    ]
+  },
+  "wEngines": [
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_B_Common_01.png",
+      "id": 12001,
+      "name": "[Lunar] Pleniluna",
+      "rarity": "B",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_B_Common_02.png",
+      "id": 12002,
+      "name": "[Lunar] Decrescent",
+      "rarity": "B",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_B_Common_03.png",
+      "id": 12003,
+      "name": "[Lunar] Noviluna",
+      "rarity": "B",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_B_Common_04.png",
+      "id": 12004,
+      "name": "[Reverb] Mark I",
+      "rarity": "B",
+      "specialty": "Support"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_B_Common_05.png",
+      "id": 12005,
+      "name": "[Reverb] Mark II",
+      "rarity": "B",
+      "specialty": "Support"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_B_Common_06.png",
+      "id": 12006,
+      "name": "[Reverb] Mark III",
+      "rarity": "B",
+      "specialty": "Support"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_B_Common_07.png",
+      "id": 12007,
+      "name": "[Vortex] Revolver",
+      "rarity": "B",
+      "specialty": "Stun"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_B_Common_08.png",
+      "id": 12008,
+      "name": "[Vortex] Arrow",
+      "rarity": "B",
+      "specialty": "Stun"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_B_Common_09.png",
+      "id": 12009,
+      "name": "[Vortex] Hatchet",
+      "rarity": "B",
+      "specialty": "Stun"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_B_Common_10.png",
+      "id": 12010,
+      "name": "[Magnetic Storm] Alpha",
+      "rarity": "B",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_B_Common_11.png",
+      "id": 12011,
+      "name": "[Magnetic Storm] Bravo",
+      "rarity": "B",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_B_Common_12.png",
+      "id": 12012,
+      "name": "[Magnetic Storm] Charlie",
+      "rarity": "B",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_B_Common_13.png",
+      "id": 12013,
+      "name": "[Identity] Base",
+      "rarity": "B",
+      "specialty": "Defense"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_B_Common_14.png",
+      "id": 12014,
+      "name": "[Identity] Inflection",
+      "rarity": "B",
+      "specialty": "Defense"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_B_Common_15.png",
+      "id": 12015,
+      "name": "[Cinder] Cobalt",
+      "rarity": "B",
+      "specialty": "Rupture"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_B_Common_16.png",
+      "id": 12016,
+      "name": "[Lunar] Semiluna",
+      "rarity": "B",
+      "specialty": "Armorer"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_01.png",
+      "id": 13001,
+      "name": "Street Superstar",
+      "rarity": "A",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_02.png",
+      "id": 13002,
+      "name": "Slice of Time",
+      "rarity": "A",
+      "specialty": "Support"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_03.png",
+      "id": 13003,
+      "name": "Rainforest Gourmet",
+      "rarity": "A",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_04.png",
+      "id": 13004,
+      "name": "Starlight Engine",
+      "rarity": "A",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_05.png",
+      "id": 13005,
+      "name": "Steam Oven",
+      "rarity": "A",
+      "specialty": "Stun"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_06.png",
+      "id": 13006,
+      "name": "Precious Fossilized Core",
+      "rarity": "A",
+      "specialty": "Stun"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_07.png",
+      "id": 13007,
+      "name": "Original Transmorpher",
+      "rarity": "A",
+      "specialty": "Defense"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_08.png",
+      "id": 13008,
+      "name": "Weeping Gemini",
+      "rarity": "A",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_09.png",
+      "id": 13009,
+      "name": "Electro-Lip Gloss",
+      "rarity": "A",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_10.png",
+      "id": 13010,
+      "name": "Bunny Band",
+      "rarity": "A",
+      "specialty": "Defense"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_11.png",
+      "id": 13011,
+      "name": "Spring Embrace",
+      "rarity": "A",
+      "specialty": "Defense"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_12.png",
+      "id": 13012,
+      "name": "Puzzle Sphere",
+      "rarity": "A",
+      "specialty": "Rupture"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_13.png",
+      "id": 13013,
+      "name": "Gilded Blossom",
+      "rarity": "A",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_14.png",
+      "id": 13014,
+      "name": "Radiowave Journey",
+      "rarity": "A",
+      "specialty": "Rupture"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_15.png",
+      "id": 13015,
+      "name": "Marcato Desire",
+      "rarity": "A",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_16.png",
+      "id": 13016,
+      "name": "Reel Projector",
+      "rarity": "A",
+      "specialty": "Defense"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_17.png",
+      "id": 13017,
+      "name": "Catty Luck",
+      "rarity": "A",
+      "specialty": "Armorer"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_18.png",
+      "id": 13018,
+      "name": "Boisterous Echoes",
+      "rarity": "A",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_19.png",
+      "id": 13019,
+      "name": "Cauldron of Clarity",
+      "rarity": "A",
+      "specialty": "Rupture"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_20.png",
+      "id": 13020,
+      "name": "The Simmering Pot",
+      "rarity": "A",
+      "specialty": "Stun"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_21.png",
+      "id": 13021,
+      "name": "Bloodmarrow Coffer",
+      "rarity": "A",
+      "specialty": "Armorer"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_Common_22.png",
+      "id": 13022,
+      "name": "Candlelit Scheme",
+      "rarity": "A",
+      "specialty": "Armorer"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_1011.png",
+      "id": 13101,
+      "name": "Demara Battery Mark II",
+      "rarity": "A",
+      "specialty": "Stun"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_1031.png",
+      "id": 13103,
+      "name": "The Vault",
+      "rarity": "A",
+      "specialty": "Support"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_1061.png",
+      "id": 13106,
+      "name": "Housekeeper",
+      "rarity": "A",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_1081.png",
+      "id": 13108,
+      "name": "Starlight Engine Replica",
+      "rarity": "A",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_1111.png",
+      "id": 13111,
+      "name": "Drill Rig - Red Axis",
+      "rarity": "A",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_1121.png",
+      "id": 13112,
+      "name": "Big Cylinder",
+      "rarity": "A",
+      "specialty": "Defense"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_1131.png",
+      "id": 13113,
+      "name": "Bashful Demon",
+      "rarity": "A",
+      "specialty": "Support"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_1151.png",
+      "id": 13115,
+      "name": "Kaboom the Cannon",
+      "rarity": "A",
+      "specialty": "Support"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_1271.png",
+      "id": 13127,
+      "name": "Peacekeeper - Specialized",
+      "rarity": "A",
+      "specialty": "Defense"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_1281.png",
+      "id": 13128,
+      "name": "Roaring Ride",
+      "rarity": "A",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_1351.png",
+      "id": 13135,
+      "name": "Box Cutter",
+      "rarity": "A",
+      "specialty": "Stun"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_1421.png",
+      "id": 13142,
+      "name": "Tremor Trigram Vessel",
+      "rarity": "A",
+      "specialty": "Defense"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_A_1441.png",
+      "id": 13144,
+      "name": "Grill O'Wisp",
+      "rarity": "A",
+      "specialty": "Rupture"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_Common_01.png",
+      "id": 14001,
+      "name": "Cannon Rotor",
+      "rarity": "A",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_Common_02.png",
+      "id": 14002,
+      "name": "Unfettered Game Ball",
+      "rarity": "A",
+      "specialty": "Support"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_Common_03.png",
+      "id": 14003,
+      "name": "Six Shooter",
+      "rarity": "A",
+      "specialty": "Stun"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1021.png",
+      "id": 14102,
+      "name": "Steel Cushion",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1041.png",
+      "id": 14104,
+      "name": "The Brimstone",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1051.png",
+      "id": 14105,
+      "name": "Kraken's Cradle",
+      "rarity": "S",
+      "specialty": "Rupture"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1071.png",
+      "id": 14107,
+      "name": "Tusks of Fury",
+      "rarity": "S",
+      "specialty": "Defense"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1091.png",
+      "id": 14109,
+      "name": "Hailstorm Shrine",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1101.png",
+      "id": 14110,
+      "name": "Hellfire Gears",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1141.png",
+      "id": 14114,
+      "name": "The Restrained",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1161.png",
+      "id": 14116,
+      "name": "Blazing Laurel",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1171.png",
+      "id": 14117,
+      "name": "Flamemaker Shaker",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1181.png",
+      "id": 14118,
+      "name": "Fusion Compiler",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1191.png",
+      "id": 14119,
+      "name": "Deep Sea Visitor",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1201.png",
+      "id": 14120,
+      "name": "Zanshin Herb Case",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1211.png",
+      "id": 14121,
+      "name": "Weeping Cradle",
+      "rarity": "S",
+      "specialty": "Support"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1221.png",
+      "id": 14122,
+      "name": "Timeweaver",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1241.png",
+      "id": 14124,
+      "name": "Riot Suppressor Mark VI",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1251.png",
+      "id": 14125,
+      "name": "Ice-Jade Teapot",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1261.png",
+      "id": 14126,
+      "name": "Sharpened Stinger",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1291.png",
+      "id": 14129,
+      "name": "Myriad Eclipse",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1301.png",
+      "id": 14130,
+      "name": "Bellicose Blaze",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1311.png",
+      "id": 14131,
+      "name": "Elegant Vanity",
+      "rarity": "S",
+      "specialty": "Support"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1321.png",
+      "id": 14132,
+      "name": "Heartstring Nocturne",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1331.png",
+      "id": 14133,
+      "name": "Flight of Fancy",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1341.png",
+      "id": 14134,
+      "name": "Half-Sugar Bunny",
+      "rarity": "S",
+      "specialty": "Defense"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1361.png",
+      "id": 14136,
+      "name": "Spectral Gaze",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1371.png",
+      "id": 14137,
+      "name": "Qingming Birdcage",
+      "rarity": "S",
+      "specialty": "Rupture"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1381.png",
+      "id": 14138,
+      "name": "Severed Innocence",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1391.png",
+      "id": 14139,
+      "name": "Roaring Fur-nace",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1401.png",
+      "id": 14140,
+      "name": "Practiced Perfection",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1411.png",
+      "id": 14141,
+      "name": "Metanukimorphosis",
+      "rarity": "S",
+      "specialty": "Support"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1431.png",
+      "id": 14143,
+      "name": "Cloudcleave Radiance",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1451.png",
+      "id": 14145,
+      "name": "Dreamlit Hearth",
+      "rarity": "S",
+      "specialty": "Support"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1461.png",
+      "id": 14146,
+      "name": "Cordis Germina",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1471.png",
+      "id": 14147,
+      "name": "Wrathful Vajra",
+      "rarity": "S",
+      "specialty": "Rupture"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1481.png",
+      "id": 14148,
+      "name": "Yesterday Calls",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1491.png",
+      "id": 14149,
+      "name": "Thoughtbop",
+      "rarity": "S",
+      "specialty": "Support"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1501.png",
+      "id": 14150,
+      "name": "Angel in the Shell",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1511.png",
+      "id": 14151,
+      "name": "Neon Fantasies",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1521.png",
+      "id": 14152,
+      "name": "Serpentine Seeker",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1531.png",
+      "id": 14153,
+      "name": "Starlight Rider Faceplate",
+      "rarity": "S",
+      "specialty": "Rupture"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1541.png",
+      "id": 14154,
+      "name": "Frostfall Sickle",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_Common_04.png",
+      "id": 14155,
+      "name": "Sol Exuvia",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1561.png",
+      "id": 14156,
+      "name": "Joyau Dore",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1571.png",
+      "id": 14157,
+      "name": "Chief Sidekick",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1581.png",
+      "id": 14158,
+      "name": "Ode of Resurrected Wings",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1591.png",
+      "id": 14159,
+      "name": "Knight's Extolment",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1601.png",
+      "id": 14160,
+      "name": "Dragonfire Mirage",
+      "rarity": "S",
+      "specialty": "Armorer"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1611.png",
+      "id": 14161,
+      "name": "Crimson Thirst",
+      "rarity": "S",
+      "specialty": "Armorer"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1621.png",
+      "id": 14162,
+      "name": "Crimson Moon Casket",
+      "rarity": "S",
+      "specialty": "Stun"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1631.png",
+      "id": 14163,
+      "name": "Incarcerating Grip",
+      "rarity": "S",
+      "specialty": "Attack"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1641.png",
+      "id": 14164,
+      "name": "Plume of Rebirth",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1651.png",
+      "id": 14165,
+      "name": "Requiem Araneae",
+      "rarity": "S",
+      "specialty": "Anomaly"
+    },
+    {
+      "icon": "https://enka.network/ui/zzz/Weapon_S_1661.png",
+      "id": 14166,
+      "name": "Iridescent Starsong",
+      "rarity": "S",
+      "specialty": "Defense"
+    }
+  ]
+}
