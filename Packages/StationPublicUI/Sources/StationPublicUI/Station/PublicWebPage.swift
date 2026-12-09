@@ -34,11 +34,12 @@ nonisolated public struct PublicWebPage: Hashable, Sendable {
         }
     }
 
-    /// The `Cookie` header made of the cookies in `cookieDomains`, for `HoYoLABCookieJar`.
-    public func cookieHeader(from cookies: [HTTPCookie]) -> String {
-        cookies.filter { cookie in
+    /// Verification merges into the jar that seeded the page. Omit unchanged seeds so they can't overwrite a refresh.
+    public func cookieHeader(from webCookies: [HTTPCookie]) -> String {
+        webCookies.filter { cookie in
             let domain = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
             return cookieDomains.contains { domain == $0 || domain.hasSuffix("." + $0) }
+                && !cookies.contains { $0.name == cookie.name && $0.value == cookie.value }
         }
         .map { "\($0.name)=\($0.value)" }
         .joined(separator: "; ")

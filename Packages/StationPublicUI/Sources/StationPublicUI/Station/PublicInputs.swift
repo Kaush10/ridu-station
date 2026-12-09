@@ -13,6 +13,7 @@ nonisolated public struct PublicInputs: Equatable, Sendable {
     public var catalog: PublicCatalog
     public var catalogCheckedAt: Date?
     public var redemptions: [CodeRedemption.Code: CodeRedemption]
+    public internal(set) var canRedeemCodes = false
     public var fallbackRegion: ServerRegion
     public var agentReads = AgentReads()
     public var companion = PublicCompanionState()
@@ -51,6 +52,6 @@ nonisolated public struct PublicInputs: Equatable, Sendable {
     public var stats: HoYoLABAccountStats? { uid.flatMap { archive.roster[$0].stats?.value } }
 
     public func redemption(of code: CodeRedemption.Code) -> CodeRedemption {
-        redemptions[code] ?? CodeRedemption(accountLinked: account.isLinked)
+        redemptions[code] ?? CodeRedemption(accountLinked: canRedeemCodes)
     }
 }

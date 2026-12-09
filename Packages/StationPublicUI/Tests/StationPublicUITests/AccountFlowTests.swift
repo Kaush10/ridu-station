@@ -44,22 +44,44 @@ struct AccountFlowTests {
         let full = try #require(HoYoLABCookieJar(
             cookieHeader: "ltoken_v2=tok; ltuid_v2=200000042; cookie_token_v2=ct; account_mid_v2=mid"
         ))
-        let loginURL = URL(string: "https://account.hoyolab.com/login-platform/index.html")!
         let chronicleURL = URL(string: "https://act.hoyolab.com/app/zzz-game-record/m.html")!
 
-        #expect(gate.receive(partial, attempt: first, pageURL: loginURL) == .wait)
+        #expect(gate.receive(partial.headerValue, attempt: first) == .wait)
         #expect(gate.navigated(to: chronicleURL, attempt: first) == .scheduleDebounce(first))
-        #expect(gate.receive(full, attempt: first, pageURL: chronicleURL) == .commit(first, full))
+        #expect(gate.receive("cookie_token_v2=ct; account_mid_v2=mid", attempt: first) == .commit(first, full))
         #expect(gate.debounceFired(attempt: first) == .wait)
 
         gate.reset(attempt: reload)
-        #expect(gate.receive(partial, attempt: reload, pageURL: loginURL) == .wait)
+        #expect(gate.receive(partial.headerValue, attempt: reload) == .wait)
         #expect(gate.navigated(to: chronicleURL, attempt: reload) == .scheduleDebounce(reload))
         #expect(gate.debounceFired(attempt: reload) == .commit(reload, partial))
 
         gate.reset(attempt: first)
-        #expect(gate.receive(partial, attempt: first, pageURL: loginURL) == .wait)
-        #expect(gate.manualCheck(partial, attempt: first) == .commit(first, partial))
+        #expect(gate.receive(partial.headerValue, attempt: first) == .wait)
+        #expect(gate.manualCheck(partial.headerValue, attempt: first) == .commit(first, partial))
+    }
+
+    @Test func theWebPageCanBeReloadedIfItDiesDuringRoleLookup() {
+        let failed = reading(first).on(.pageFailed(first, offline: false))
+        #expect(failed == .failed(.page))
+        #expect(failed.canReload)
+        #expect(failed.on(.rolesRead(first, [fixtureRole])) == .failed(.page))
+        #expect(failed.on(.youOpen(reload)).on(.pageLoaded(reload)) == .waiting(reload))
+    }
+
+    @Test func partialCookiesWaitForNavigationToFinish() throws {
+        let partial = try #require(HoYoLABCookieJar(cookieHeader: "ltoken_v2=tok; ltuid_v2=200000042"))
+        let chronicle = URL(string: "https://act.hoyolab.com/app/zzz-game-record/m.html")!
+        var gate = PublicSignInCookieGate()
+        gate.reset(attempt: first)
+
+        #expect(gate.receive(partial.headerValue, attempt: first) == .wait)
+        #expect(gate.debounceFired(attempt: first) == .wait)
+        #expect(gate.navigated(to: chronicle, attempt: first) == .scheduleDebounce(first))
+        gate.navigationStarted(attempt: first)
+        #expect(gate.debounceFired(attempt: first) == .wait)
+        #expect(gate.navigated(to: chronicle, attempt: first) == .scheduleDebounce(first))
+        #expect(gate.debounceFired(attempt: first) == .commit(first, partial))
     }
 
     @Test func answersForAPageYouReloadedNeverLand() {

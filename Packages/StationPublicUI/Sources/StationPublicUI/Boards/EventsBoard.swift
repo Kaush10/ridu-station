@@ -7,7 +7,7 @@ public struct EventsBoard: Hashable, Sendable {
         let now: Date
         let uid: GameUID?
         let region: ServerRegion
-        let isLinked: Bool
+        let canRedeemCodes: Bool
         let snapshot: PublicEventsFeedClient.Snapshot?
         let banners: [SignalBanner]?
         let catalog: PublicCatalog
@@ -22,7 +22,7 @@ public struct EventsBoard: Hashable, Sendable {
             now = inputs.now
             uid = inputs.uid
             region = inputs.region
-            isLinked = inputs.account.isLinked
+            canRedeemCodes = inputs.canRedeemCodes
             snapshot = inputs.events?.content
             banners = inputs.banners?.content
             catalog = inputs.catalog
@@ -292,7 +292,7 @@ public struct EventsBoard: Hashable, Sendable {
         return Codes(new: new, redeemed: redeemed, expired: expired,
                      newPolychromes: new.flatMap(\.rewards).map(\.polychromes).reduce(0, +),
                      checkedAt: inputs.catalogCheckedAt ?? inputs.catalog.generatedAt,
-                     uid: inputs.uid, region: region, canRedeem: inputs.account.isLinked)
+                     uid: inputs.uid, region: region, canRedeem: inputs.canRedeemCodes)
     }
 
     static func coming(_ inputs: PublicInputs, upcoming: [PublicEventRow], versionEnd: Date?,

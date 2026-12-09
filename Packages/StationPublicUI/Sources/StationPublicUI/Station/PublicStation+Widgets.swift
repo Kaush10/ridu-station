@@ -12,6 +12,8 @@ extension PublicStation {
         }
         let assaultWindow = inputs.activeAssaultBrief.map {
             CatalogEndgame.Window(opens: $0.startsAt, closes: $0.endsAt)
+        } ?? inputs.activeAssaultLineup.map {
+            CatalogEndgame.Window(opens: $0.opens, closes: $0.closes)
         }
         let pausedUIDs = inputs.archive.profiles.all.compactMap { profile -> GameUID? in
             guard let account = profile.linkedAccount, authenticatedUIDs.contains(profile.uid) else { return nil }

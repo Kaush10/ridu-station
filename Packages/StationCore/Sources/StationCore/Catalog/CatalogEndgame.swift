@@ -83,6 +83,10 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
         assaultLineups.first { $0.opens == opens }
     }
 
+    public func assaultLineup(at now: Date) -> AssaultLineup? {
+        assaultLineups.first { $0.opens <= now && now < $0.closes }
+    }
+
     public func nextAssaultLineup(after now: Date) -> AssaultLineup? {
         assaultLineups.first { $0.opens > now }
     }

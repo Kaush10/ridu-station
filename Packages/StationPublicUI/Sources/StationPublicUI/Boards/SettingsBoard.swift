@@ -63,6 +63,12 @@ struct SettingsBoard: Equatable {
         notification == .liveActivity ? liveActivitiesAllowed : notifyPermission != .denied
     }
 
+    func isEnabled(_ notification: Notification) -> Bool {
+        canChange(notification) && notify[keyPath: notification.preference]
+    }
+
+    var needsSystemSettings: Bool { notifyPermission == .denied || !liveActivitiesAllowed }
+
     var notificationStatus: String {
         switch notifyPermission {
         case .allowed: "Allowed"

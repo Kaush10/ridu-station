@@ -182,6 +182,9 @@ struct PullsImportBoard: Hashable, Sendable {
             case .rateLimited:
                 title = "HoYo asked to slow down"
                 message = "Wait a minute, then paste the link again."
+            case .unsupportedServer:
+                title = "Unsupported UID"
+                message = GameUID.globalServerErrorMessage
             case .network:
                 title = "The connection dropped"
                 message = "Nothing was read. Paste the link again to retry."

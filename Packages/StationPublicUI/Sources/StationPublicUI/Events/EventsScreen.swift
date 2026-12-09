@@ -101,7 +101,7 @@ struct EventsScreen: View {
                     now: inputs.now,
                     format: format,
                     onOpen: { navigation.present(.codes, on: .events) },
-                    onLink: { navigation.present(.account, on: .events) }
+                    onLink: { navigation.present(.accountPage(.signIn), on: .events) }
                 )
 
                 if !board.runningNow.isEmpty {

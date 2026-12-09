@@ -31,6 +31,22 @@ struct WidgetFactsTests {
         #expect(proxy.battery?.estimated(at: america(12, 4, 12, 53)).current == 214)
     }
 
+    @Test func guestPublishesTheCatalogAssaultWindowWhenTheWikiHasNoRotation() async throws {
+        let station = try await openScene(.endgameUnlinked)
+        station.inputs.companion.currentAssaultBrief = nil
+        station.inputs.companion.recentAssaultBriefs = []
+        await station.publishWidgetFacts()
+
+        let snapshot = try #require(PublicWidgetSnapshot.read(from: station.services.storeFolder))
+        #expect(snapshot.assaultWindow == .init(opens: america(11, 21, 4, 0), closes: america(12, 5, 4, 0)))
+        let board = EndgameBoard(station.inputs)
+        guard case .unlinked(_, _, let bosses) = board.assault else {
+            Issue.record("Expected the catalog's guest lineup")
+            return
+        }
+        #expect(bosses.map(\.name) == ["Corrupted Overlord Pompey", "Dead End Butcher", "Typhon Destroyer"])
+    }
+
     @Test func factsChangeWhenTheGameDayTurns() async throws {
         let station = try await openScene(.todayCalm)
         let morning = station.widgetFacts

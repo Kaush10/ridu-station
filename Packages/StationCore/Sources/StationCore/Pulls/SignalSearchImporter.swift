@@ -11,6 +11,7 @@ public struct SignalSearchImporter: Sendable {
 
     public enum ImportError: Error, Hashable, Sendable {
         case invalidURL
+        case unsupportedServer
         case expiredAuthkey
         case rateLimited
         case emptyHistory
@@ -147,8 +148,19 @@ public struct SignalSearchImporter: Sendable {
         guard let rows = wire.data?.list,
               let records = try? rows.map({ try $0.record(on: channel, region: region) })
         else { return .refused(.unexpectedResponse(retcode: wire.retcode)) }
-        let uid = rows.first.flatMap { GameUID(rawValue: $0.uid) }
-        guard rows.allSatisfy({ $0.uid == uid?.rawValue }) else { return .refused(.unexpectedResponse(retcode: 0)) }
+        guard let first = rows.first else { return .page(SignalLogPage(uid: nil, records: [], receivedAt: now())) }
+        let uid: GameUID
+        switch GameUID.validateGlobal(first.uid) {
+        case .success(let global):
+            uid = global
+        case .failure(.unsupportedServer):
+            return .refused(.unsupportedServer)
+        case .failure(.malformed):
+            return .refused(.unexpectedResponse(retcode: 0))
+        }
+        guard uid.region == region, rows.allSatisfy({ $0.uid == uid.rawValue }) else {
+            return .refused(.unexpectedResponse(retcode: 0))
+        }
         return .page(SignalLogPage(uid: uid, records: records, receivedAt: now()))
     }
 }

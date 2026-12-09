@@ -79,10 +79,7 @@ struct RiduStationApp: App {
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
-                    Task {
-                        await station.resumed()
-                        await station.refreshSystemPermissions()
-                    }
+                    Task { await station.resumed() }
                 } else if phase == .background {
                     Task { await Self.backgroundRefresh.scheduleNextRefresh() }
                 }

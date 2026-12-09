@@ -111,6 +111,10 @@ extension PublicInputs {
         return candidates.first { $0.startsAt <= now && now < $0.endsAt && !$0.stages.isEmpty }
     }
 
+    var activeAssaultLineup: CatalogEndgame.AssaultLineup? {
+        catalog.endgame.assaultLineup(at: now) ?? PublicCatalog.bundled.endgame.assaultLineup(at: now)
+    }
+
     var nextAssaultBrief: DeadlyAssaultCycleBrief? {
         let candidates = [companion.currentAssaultBrief].compactMap { $0 } + companion.recentAssaultBriefs
         return candidates.filter { $0.startsAt > now && !$0.stages.isEmpty }.min { $0.startsAt < $1.startsAt }
@@ -136,7 +140,7 @@ extension PublicInputs {
                 if let brief = activeAssaultBrief {
                     assault = [PublicEndgameDeadline(mode: .deadlyAssault(stars: 0, score: 0), opens: brief.startsAt,
                                                      closes: brief.endsAt, isComplete: false, isTracked: false)]
-                } else if let lineup = catalog.endgame.assaultLineups.first(where: { $0.opens <= now && now < $0.closes }) {
+                } else if let lineup = activeAssaultLineup {
                     assault = [PublicEndgameDeadline(mode: .deadlyAssault(stars: 0, score: 0), opens: lineup.opens,
                                                      closes: lineup.closes, isComplete: false, isTracked: false)]
                 }

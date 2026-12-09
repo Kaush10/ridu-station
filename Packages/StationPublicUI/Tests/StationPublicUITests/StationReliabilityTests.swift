@@ -113,7 +113,7 @@ struct StationReliabilityTests {
         response.withLock { $0 = .file("note.json") }
         let attempt = station.openSignIn()
         station.advanceSignIn(.pageLoaded(attempt))
-        station.signInCookies("ltoken_v2=fixture-relinked; ltuid_v2=200000042", attempt: attempt)
+        #expect(station.checkSignIn("ltoken_v2=fixture-relinked; ltuid_v2=200000042", attempt: attempt))
         try await until { station.inputs.today?.readAt == america(12, 4, 9, 41) && !station.inputs.isReading }
         #expect(station.signIn == .signedIn(fixtureRole))
         #expect(station.inputs.gate == .open)
@@ -484,7 +484,7 @@ struct StationReliabilityTests {
 
         let attempt = station.openSignIn()
         station.advanceSignIn(.pageLoaded(attempt))
-        station.signInCookies("ltoken_v2=fixture-ltoken; ltuid_v2=200000042; cookie_token_v2=fixture-cookie-token",
+        station.signInCookies("ltoken_v2=fixture-ltoken; ltuid_v2=200000042; cookie_token_v2=fixture-cookie-token; account_mid_v2=fixture-mid",
                               attempt: attempt)
         try await until { station.inputs.today != nil && !station.inputs.isReading }
 

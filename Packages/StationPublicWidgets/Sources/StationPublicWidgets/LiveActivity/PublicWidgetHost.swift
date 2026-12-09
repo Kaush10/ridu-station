@@ -11,6 +11,7 @@ public struct PublicWidgetHost: View {
     public init() {}
 
     public var body: some View {
+        let liveActivityOn = station.inputs.notify.liveActivity && station.liveActivitySystemAllowed
         Color.clear
             .task(id: station.widgetSnapshot) {
                 if station.widgetSnapshot != nil { PublicWidgetReloader.reload() }
@@ -18,10 +19,10 @@ public struct PublicWidgetHost: View {
             .onChange(of: station.inputs.fallbackRegion) {
                 if station.inputs.uid == nil { PublicWidgetReloader.reload() }
             }
-            .task(id: Moment(snapshot: station.widgetSnapshot, minute: station.inputs.now, isOn: station.inputs.notify.liveActivity,
+            .task(id: Moment(snapshot: station.widgetSnapshot, minute: station.inputs.now, isOn: liveActivityOn,
                              isActive: scenePhase == .active, isReading: station.inputs.isReading)) {
                 guard scenePhase == .active, !station.inputs.isReading, let snapshot = station.widgetSnapshot else { return }
-                await liveActivity.sync(snapshot, at: station.now(), isOn: station.inputs.notify.liveActivity)
+                await liveActivity.sync(snapshot, at: station.now(), isOn: liveActivityOn)
             }
     }
 

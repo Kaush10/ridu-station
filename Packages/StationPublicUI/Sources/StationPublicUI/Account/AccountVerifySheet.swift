@@ -52,14 +52,16 @@ struct AccountVerifySheet: View {
             }
             .padding(.horizontal, 4)
         }
+        .task { await station.openArchiveIfNeeded() }
         .sheet(item: $page) { page in
             AccountVerifyPage(
                 page: page,
                 title: isPrivate ? "Battle Chronicle" : "Quick check",
                 onCookies: { header in
-                    guard accountRevision == station.accountRevision else { return }
-                    station.mergeVerifyCookies(header)
+                    guard accountRevision == station.accountRevision else { return true }
+                    guard station.mergeVerifyCookies(header) else { return false }
                     accountRevision = station.accountRevision
+                    return true
                 },
                 done: {
                     Task {

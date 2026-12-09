@@ -41,8 +41,10 @@ public struct PublicRootView: View {
         content
             .sheet(item: shellDrawer) { drawer in
                 switch drawer {
-                case .account(let page):
-                    PublicAccountSheet(page: page)
+                case .account(let page?):
+                    PublicAccountPageView(page: page)
+                case .account(nil):
+                    PublicAccountSheet()
                 case .settings:
                     #if DEBUG
                     SidebarSettingsSheet(openCeremonyLab: { navigation.presentCeremonyLab(on: root) })

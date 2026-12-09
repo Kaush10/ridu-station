@@ -83,7 +83,7 @@ struct EventsCodesSheet: View {
         } message: {
             Text("HoYoLAB sends its rewards to \(EventsFormat.uidLine(codes.uid, region: codes.region)).")
         }
-        .sheet(isPresented: $showsAccount) { PublicAccountSheet() }
+        .sheet(isPresented: $showsAccount) { AccountSignInSheet() }
         .sensoryFeedback(PublicHaptics.ceremonyStamp, trigger: queue.stampPulse)
         .sensoryFeedback(PublicHaptics.ceremonySkipped, trigger: queue.skippedPulse)
         .sensoryFeedback(PublicHaptics.selection, trigger: queue.cooldownWarnPulse)
