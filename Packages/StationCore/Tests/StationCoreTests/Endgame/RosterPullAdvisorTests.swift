@@ -142,12 +142,12 @@ struct RosterPullAdvisorTests {
     }
 
     private func catalog(futureProfile: AgentCombatProfile? = nil) throws -> PublicCatalog {
-        let helper = AgentCombatProfile(role: .support, fieldTime: .offField, supplies: [.damage])
+        let helper = AgentCombatProfile(role: .support, fieldTime: .offField, supplies: [.damage], scoringTier: .standard)
         var profiles: [AgentID: AgentCombatProfile] = [
-            fire: .init(role: .carry, archetype: .attack, fieldTime: .onField, needs: [.damage, .stunWindow, .daze]),
-            ice: .init(role: .carry, archetype: .anomaly, fieldTime: .onField, needs: [.damage]),
+            fire: .init(role: .carry, archetype: .attack, fieldTime: .onField, needs: [.damage, .stunWindow, .daze], scoringTier: .standard),
+            ice: .init(role: .carry, archetype: .anomaly, fieldTime: .onField, needs: [.damage], scoringTier: .standard),
             support: helper, spareSupport: helper, AgentID(1131): helper,
-            stun: .init(role: .stunner, fieldTime: .quickSwap, supplies: [.stunWindow, .daze]),
+            stun: .init(role: .stunner, fieldTime: .quickSwap, supplies: [.stunWindow, .daze], scoringTier: .standard),
         ]
         profiles[future] = futureProfile
         let endgame = CatalogEndgame(bosses: [.init(name: "Ice Trial", weaknesses: [.ice], aliases: ["Trial Alias"])],

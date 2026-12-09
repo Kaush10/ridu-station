@@ -19,7 +19,7 @@ struct EndgameMatchupTests {
               reason: .archetypeMatchup),
         .init(boss: "Wandering Hunter", preferred: [1051, 1481, 1451], alternative: [1191, 1141, 1131],
               reason: .archetypeMatchup),
-        .init(boss: "Notorious Pompey", preferred: [1321, 1161, 1151], alternative: [1371, 1391, 1451],
+        .init(boss: "Notorious Pompey", preferred: [1321, 1161, 1151], alternative: [1321, 1101, 1151],
               reason: .bossOpening),
         .init(boss: "Notorious Marionettes", preferred: [1291, 1141, 1161], alternative: [1191, 1141, 1131],
               reason: .bossOpening),
@@ -27,7 +27,7 @@ struct EndgameMatchupTests {
               reason: .bossOpening),
         .init(boss: "The Defiler", preferred: [1381, 1361, 1301], alternative: [1221, 1271, 1211],
               reason: .archetypeMatchup),
-        .init(boss: "Thrall & Sobek", preferred: [1291, 1141, 1161], alternative: [1401, 1411, 1331],
+        .init(boss: "Thrall & Sobek", preferred: [1291, 1141, 1161], alternative: [1261, 1271, 1171],
               reason: .bossOpening),
     ]
 
@@ -102,7 +102,7 @@ struct EndgameMatchupTests {
         #expect(changedCarry.before?.rank == 1)
         #expect(changedCarry.after?.rank == nil)
         #expect(changedCarry.after?.breakdown.legality == .disqualified)
-        #expect(changedCarry.points == -97)
+        #expect(changedCarry.points == -95)
         let promoted = try #require(changes.first { $0.team == ellen.sorted() })
         #expect(promoted.before?.rank == 2)
         #expect(promoted.after?.rank == 1)

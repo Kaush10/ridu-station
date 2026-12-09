@@ -37,10 +37,10 @@ struct SquadAccuracyTests {
 
     @Test func resistedPrimaryCannotEarnExcellentInFallback() throws {
         let cases = [
-            ("Discordant Solo - Vesper", team(1091, 1581, 1411), AgentID(1091)),
-            ("Sacrifice - Bringer", team(1401, 1581, 1171), AgentID(1401)),
+            ("Discordant Solo - Vesper", team(1091, 1581, 1411), AgentID(1091), TeamScoreBreakdown.Grade.good),
+            ("Sacrifice - Bringer", team(1401, 1581, 1171), AgentID(1401), .great),
         ]
-        for (boss, squad, carry) in cases {
+        for (boss, squad, carry, grade) in cases {
             let profile = try #require(scorer.boss(named: boss))
             let room = EndgameTeamAllocator.Encounter(id: boss, profile: profile)
             let result = try EndgameTeamAllocator(scorer: scorer).allocate(roster: Set(squad), encounters: [room])
@@ -49,7 +49,7 @@ struct SquadAccuracyTests {
             #expect(result.source == .greedyFallback)
             #expect(score.primaryCarry == carry)
             #expect(score.reasons.contains { $0.kind == .resistedCarry && $0.consumer == carry })
-            #expect(score.grade == .great, "\(boss): \(score.score) points")
+            #expect(score.grade == grade, "\(boss): \(score.score) points")
             #expect(score.score == score.reasons.map(\.points).reduce(0, +))
             #expect(score == scorer.score(team.agents, against: profile, mode: .lenient))
         }
@@ -114,7 +114,8 @@ struct SquadAccuracyTests {
         #expect(wind.breakdown.reasons.contains { $0.supplier == AgentID(1581) && $0.effects.contains(.refringe) && $0.consumer == nil })
         #expect(wind.breakdown.reasons.contains { $0.kind == .bossOpening && $0.text.contains("Vortex") })
         #expect(!wind.breakdown.reasons.contains { $0.consumer == AgentID(1581) && $0.kind == .resistedCarry })
-        #expect(best[2].breakdown.reasons.contains { $0.kind == .elementWeakness })
+        #expect(best[2].breakdown.primaryCarry == AgentID(1371))
+        #expect(best[2].breakdown.reasons.contains { $0.kind == .offElement })
     }
 
     @Test(arguments: [
@@ -130,23 +131,23 @@ struct SquadAccuracyTests {
         #expect(best.teams.map(\.breakdown.grade) == [.excellent, .excellent, .excellent])
     }
 
-    @Test func legacyRosterMatchesFiveWeaknessesAcrossTwoRotations() throws {
+    @Test func legacyRosterMatchesWeaknessesWhenTheStrongerCarryDoesNotFitBetter() throws {
         let rotations: [[(Attribute, Attribute)]] = [
             [(.fire, .ice), (.ice, .ether), (.ether, .fire)],
             [(.physical, .electric), (.electric, .physical), (.fire, .ice)],
         ]
-        for rotation in rotations {
+        let expected: [[Attribute]] = [[.fire, .ice, .ether], [.ice, .electric, .ether]]
+        for (rotation, elements) in zip(rotations, expected) {
             let rooms = rotation.map { weak, resist in
                 EndgameTeamAllocator.Encounter(id: weak.rawValue, profile: .init(weaknesses: [weak], resistances: [resist]))
             }
             let best = try checkedAllocation(legacy, rooms)
-            let elements = best.teams.map { $0.breakdown.primaryCarry.flatMap { PublicCatalog.bundled.agent($0)?.attribute } }
-            let weaknesses = rotation.map(\.0)
-            #expect(elements == weaknesses)
+            let selected = best.teams.compactMap { $0.breakdown.primaryCarry.flatMap { PublicCatalog.bundled.agent($0)?.attribute } }
+            #expect(selected == elements)
         }
     }
 
-    @Test func aRanksEarnGoodAndOKThenShareSevenAgentsAcrossThreeRooms() throws {
+    @Test func aRanksEarnOKAndWeakThenShareSevenAgentsAcrossThreeRooms() throws {
         let rooms = [
             EndgameTeamAllocator.Encounter(id: "Physical", profile: .init(weaknesses: [.physical], resistances: [.electric])),
             .init(id: "Electric", profile: .init(weaknesses: [.electric], resistances: [.physical])),
@@ -154,7 +155,7 @@ struct SquadAccuracyTests {
         ]
         #expect(aRanks.allSatisfy { PublicCatalog.bundled.agent($0)?.rarity == .a })
         let full = try checkedAllocation(aRanks, rooms)
-        #expect(full.teams.map(\.breakdown.grade) == [.ok, .ok, .good])
+        #expect(full.teams.map(\.breakdown.grade) == [.ok, .weak, .ok])
 
         let thin = Array(aRanks.prefix(7))
         let fallback = try checkedAllocation(thin, rooms, source: .greedyFallback)

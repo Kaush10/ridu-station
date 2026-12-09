@@ -2,9 +2,11 @@ import Testing
 @testable import StationCore
 
 struct ThreeRoomRankingTests {
-    @Test func rankedTotalsMatchEveryDisjointAssignmentIncludingTiesAndLumifluxOrder() throws {
+    @Test(arguments: [false, true])
+    func rankedTotalsMatchEveryDisjointAssignmentIncludingTiesAndLumifluxOrder(reserveCarry: Bool) throws {
         let scorer = TeamScoringEngine()
-        let ids = [1601, 1661, 1101, 1561, 1581, 1261, 1371, 1451, 1481].map(AgentID.init(_:))
+        var ids = [1601, 1661, 1101, 1561, 1581, 1261, 1371, 1451, 1481].map(AgentID.init(_:))
+        if reserveCarry { ids.append(AgentID(1321)) }
         let fire = try #require(scorer.boss(named: "Newborn Chain"))
         let rooms: [EndgameTeamAllocator.Encounter] = [
             .init(id: "first", profile: fire),
@@ -40,6 +42,9 @@ struct ThreeRoomRankingTests {
         #expect(ranked.source == .strict)
         #expect(ranked.options.map(\.rank) == Array(1...6))
         #expect(ranked.options.map(\.score) == Array(totals.sorted(by: >).prefix(6)))
+        for option in ranked.options {
+            #expect(option.score == option.teams.flatMap(\.breakdown.reasons).reduce(0) { $0 + $1.points })
+        }
         let tied = try #require(ranked.options.first?.score)
         #expect(ranked.options.prefix(2).map(\.score) == [tied, tied])
         #expect(Set(ranked.options.map { $0.teams.map { Set($0.agents) } }).count == 6)

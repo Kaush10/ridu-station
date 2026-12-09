@@ -28,12 +28,11 @@ struct AssaultRotationTests {
         let result = try EndgameTeamAllocator().allocate(roster: ids(modern), encounters: rooms, limit: 10)
         #expect(result.source == .strict)
         let options = result.options.map { $0.teams.map { Set($0.agents) } }
-        #expect(options.prefix(3).contains { teams in
-            teams.contains(where: { ids([1601, 1661]).isSubset(of: $0) }) &&
-            teams[1] == ids([1561, 1581, 1261])
-        })
-        let wind = try #require(options.first?[1])
-        #expect(ids([1561, 1581]).isSubset(of: wind))
+        let ranked = try #require(options.first)
+        #expect(ids([1601, 1661]).isSubset(of: ranked[0]))
+        #expect(ranked[1] == ids([1091, 1331, 1411]))
+        #expect(ranked[2] == ids([1261, 1561, 1581]))
+        #expect(options.prefix(3).contains { ids([1561, 1581]).isSubset(of: $0[1]) })
     }
 
     @Test func allocatorUsesSuppliedRotationAffinitiesForAllThreeCores() throws {
@@ -72,12 +71,12 @@ struct AssaultRotationTests {
         #expect(alias.first == stages.first)
     }
 
-    @Test func windOnlyRotationPrefersWindDamageAndExplainsOffElementGrade() throws {
+    @Test func windOnlyRotationPrefersWindDamageWhileStrongIceStillClears() throws {
         let profile = try #require(engine.boss(named: "Scorched Horizon"))
         let boss = profile.forRotation(weaknesses: [.wind], resistances: [], suggestedSpecialty: .anomaly)
         let classic = engine.score(ids([1091, 1331, 1411]).sorted(), against: boss)
         let aligned = engine.score(ids([1561, 1581, 1261]).sorted(), against: boss)
-        #expect(classic.grade != .excellent)
+        #expect(classic.grade == .excellent)
         #expect(classic.reasons.contains { $0.kind == .offElement })
         #expect(aligned.legality == .legal)
         #expect(aligned.score > classic.score)

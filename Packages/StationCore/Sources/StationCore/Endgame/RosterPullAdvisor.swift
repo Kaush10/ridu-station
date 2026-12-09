@@ -48,7 +48,16 @@ public struct RosterPullAdvisor: Sendable {
 
         let neutral = roster.prepare(BossMatchupProfile())
         let ownedTeams = roster.bestScoresByCarry(against: neutral, owned: profiled)
-        let bestOwned = ownedTeams.values.max()
+        var bestByFamily: [AgentCombatProfile.Archetype: Int] = [:]
+        var bestByElement: [Attribute: Int] = [:]
+        for (carry, score) in ownedTeams {
+            if let family = roster.units[carry].archetype?.family {
+                bestByFamily[family] = max(bestByFamily[family] ?? score, score)
+            }
+            if let element = roster.units[carry].agent?.attribute {
+                bestByElement[element] = max(bestByElement[element] ?? score, score)
+            }
+        }
         let ranked = indices.compactMap { index -> RankedPull? in
             let unit = roster.units[index]
             guard let id = unit.id, eligible.contains(id) else { return nil }
@@ -58,7 +67,8 @@ public struct RosterPullAdvisor: Sendable {
             if unit.hasProfile, profiled.count >= 2 {
                 for matchup in matchups {
                     guard let score = roster.bestScore(against: matchup.stage, owned: profiled, adding: index) else { continue }
-                    gain += max(0, min(score, TeamScoreBreakdown.Grade.excellentMinimum) - (matchup.best ?? 0))
+                    let baseline = max(matchup.best ?? 0, TeamScoreBreakdown.Grade.okMinimum)
+                    gain += max(0, min(score, TeamScoreBreakdown.Grade.excellentMinimum) - baseline)
                     if let best = matchup.best {
                         if score > best, TeamScoreBreakdown.Grade(score: score) != TeamScoreBreakdown.Grade(score: best) {
                             improved.append(matchup.name)
@@ -70,16 +80,27 @@ public struct RosterPullAdvisor: Sendable {
             }
             let teams = unit.hasProfile ? roster.bestScoresByCarry(against: neutral, owned: profiled, adding: index) : [:]
             let upgrades = teams.compactMap { carry, score -> Int? in
-                let before = ownedTeams[carry] ?? bestOwned
-                guard let before else { return nil }
+                guard carry != index else { return nil }
+                let before = max(TeamScoreBreakdown.Grade.okMinimum, ownedTeams[carry] ?? 0)
                 return max(0, min(score, TeamScoreBreakdown.Grade.excellentMinimum) - before)
+            }
+            let breadth: Int
+            if let score = teams[index], let family = unit.archetype?.family, let element = unit.agent?.attribute {
+                let ceiling = min(score, TeamScoreBreakdown.Grade.excellentMinimum)
+                let floor = TeamScoreBreakdown.Grade.okMinimum
+                let familyGain = max(0, ceiling - max(floor, bestByFamily[family] ?? floor))
+                let elementGain = max(0, ceiling - max(floor, bestByElement[element] ?? floor))
+                breadth = familyGain + elementGain / 2
+            } else {
+                breadth = 0
             }
             let gaps = unit.coverage.filter { !coverage.contains($0) }
             let pick = PullRecommendation(agentID: id, gapsFilled: gaps, openedMatchups: opened,
                                           improvedMatchups: improved, hasCombatProfile: unit.hasProfile)
-            // Average the partner gains across three carry slots and the boss gains across encounters.
-            let impact = upgrades.sorted(by: >).prefix(3).reduce(0, +) * bosses.count + gain * 3
-            return RankedPull(pick: pick, impact: impact, tier: unit.hasProfile ? unit.tier : 0)
+            // A new carry can add a team even when an owned carry already clears the same bosses.
+            let partnerGain = upgrades.sorted(by: >).prefix(2).reduce(0, +)
+            let impact = (partnerGain + breadth) * bosses.count + gain
+            return RankedPull(pick: pick, impact: impact, tier: unit.hasProfile ? unit.strength.rank : 0)
         }
         return ranked.sorted { lhs, rhs in
             lhs.priority == rhs.priority ? lhs.pick.agentID < rhs.pick.agentID : lhs.priority > rhs.priority
@@ -100,7 +121,7 @@ private struct RankedPull {
         case .overlap: 1
         case .awaitingProfile: 0
         }
-        return (category, pick.openedMatchups.count, impact, pick.improvedMatchups.count, tier, pick.gapsFilled.count)
+        return (impact, category, tier, pick.openedMatchups.count, pick.improvedMatchups.count, pick.gapsFilled.count)
     }
 }
 

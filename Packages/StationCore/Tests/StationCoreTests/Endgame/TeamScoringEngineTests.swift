@@ -12,9 +12,9 @@ struct TeamScoringEngineTests {
     @Test func unusedBuffCannotRaiseTheSupportQuality() {
         let team = [ellen, lycaon, yuzuha]
         let better = AgentCombatProfile(role: .support, fieldTime: .offField,
-                                        supplies: [.anomalyProficiency], scoringTier: .exceptional)
+                                        supplies: [.anomalyProficiency, .anomalyBuildup], scoringTier: .exceptional)
         let ordinary = AgentCombatProfile(role: .support, fieldTime: .offField,
-                                          supplies: [.anomalyProficiency], scoringTier: .standard)
+                                          supplies: [.anomalyProficiency, .anomalyBuildup], scoringTier: .standard)
         let boss = BossMatchupProfile()
         let stronger = TeamScoringEngine(overrides: .init(agents: [yuzuha: better]))
         let weaker = TeamScoringEngine(overrides: .init(agents: [yuzuha: ordinary]))
