@@ -26,10 +26,12 @@ struct PullAdvisorBoardTests {
         let advice = try advice(owning: [support, stun])
         let top = advice.sections(.topImpact)
         #expect(top.map(\.title) == ["Opens new boss teams", "Fills a roster gap"])
-        #expect(top.map { $0.candidates.map(\.face.name) } == [["Soldier 11", "Miyabi"], ["Remielle"]])
+        // Miyabi's S-rank Ice team opens fewer bosses than Soldier 11 but at higher grades.
+        #expect(top.map { $0.candidates.map(\.face.name) } == [["Miyabi", "Soldier 11"], ["Remielle"]])
         let all = advice.sections(.allUnowned)
         #expect(all.map(\.title) == ["Opens new boss teams", "Fills a roster gap", "Overlaps your roster"])
-        #expect(all.last?.candidates.map(\.face.name) == ["Soukaku", "Astra Yao"])
+        // Equal-impact overlaps fall back to meta tier.
+        #expect(all.last?.candidates.map(\.face.name) == ["Astra Yao", "Soukaku"])
     }
 
     @Test func candidatesCarryCalmGapTagsMatchupsAndRationale() throws {

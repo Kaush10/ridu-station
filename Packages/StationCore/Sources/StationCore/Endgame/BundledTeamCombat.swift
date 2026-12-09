@@ -16,12 +16,14 @@ extension TeamCombatCatalog {
                                                             openings: [.parries, .stunWindows]),
         "The Defiler": .init(weaknesses: [.electric, .physical], resistances: [.ice],
                              shill: [.aftershock: .favors], minimumDefensiveAssists: 1, openings: [.parries]),
+        // 3.4 Phase I stage buffs: Temper (Armorer DEF, Fire DMG) and Encircle (Anomaly ATK, Ice and Ether DMG).
         "Newborn Chain - Nameless Kelim": .init(weaknesses: [.fire], resistances: [.ice], shill: [.armorer: .favors],
-            minimumDefensiveAssists: 1, openings: [.parries]),
+            minimumDefensiveAssists: 1, openings: [.parries], buffedAttributes: [.fire]),
         "Phaethon of the Scorched Horizon": .init(weaknesses: [.wind, .ice], resistances: [.physical],
-            shill: [.anomaly: .favors], openings: [.vortex], elementalStates: [.windswept]),
+            shill: [.anomaly: .favors], openings: [.vortex], elementalStates: [.windswept], buffedAttributes: [.ice, .ether]),
         "Etheric Other - Truvia": .init(weaknesses: [.fire], resistances: [.ice],
-            shill: [.anomaly: .favors], minimumDefensiveAssists: 1, openings: [.parries, .stunWindows]),
+            shill: [.anomaly: .favors], minimumDefensiveAssists: 1, openings: [.parries, .stunWindows],
+            buffedAttributes: [.ice, .ether]),
         "Discordant Solo - Vesper": .init(weaknesses: [.ether, .wind], resistances: [.ice, .fire],
             shill: [.anomaly: .stronglyFavors], openings: [.parries, .stunWindows]),
         "Girtablullu": .init(weaknesses: [.wind], shill: [.anomaly: .stronglyFavors],
@@ -118,7 +120,8 @@ extension TeamCombatCatalog {
                        tier: .t0)),
         (1421, support([.sameFaction, .specialty(.rupture)], [.sheerForce, .quickAssist, .healing],
                        tier: .t1_5, role: .defense, time: .quickSwap)),
-        (1431, carry(.attack, .onField, stunOrSupport, tier: .t0, needs: [.decibels, .etherVeil], titled: true)),
+        (1431, carry(.attack, .onField, [.specialty(.support), .specialty(.defense)], tier: .t0, needs: [.decibels],
+                     requires: [.etherVeil], titled: true)),
         (1441, carry(.rupture, .onField, stunOrSupport, tier: .t1_5, needs: [.fireDamage, .healing])),
         (1451, support([.specialty(.rupture), .specialty(.stun)], [.health, .sheerForce, .crit, .quickAssist, .etherVeil],
                        tier: .t0_5)),
@@ -161,8 +164,8 @@ extension TeamCombatCatalog {
                               _ join: [AgentCombatProfile.JoinCondition], role: AgentCombatProfile.Role = .carry,
                               tier: AgentCombatProfile.Tier, assist: AgentCombatProfile.Assist? = .defensive,
                               supplies: Set<CombatEffect> = [], joined: Set<CombatEffect> = [],
-                              needs: Set<CombatEffect> = [], sameAttributeDisorder: Bool = false,
-                              titled: Bool? = nil) -> AgentCombatProfile {
+                              needs: Set<CombatEffect> = [], requires: Set<CombatEffect> = [],
+                              sameAttributeDisorder: Bool = false, titled: Bool? = nil) -> AgentCombatProfile {
         let shared: Set<CombatEffect> = archetype == .aftershock ? [.damage, .aftershockPenetration] : [.damage]
         let scaling: Set<CombatEffect> = switch archetype.family {
         case .anomaly: [.attack, .catsGaze, .anomalyCrit, .anomalyDamage, .anomalyProficiency, .anomalyBuildup,
@@ -173,7 +176,7 @@ extension TeamCombatCatalog {
         }
         return AgentCombatProfile(role: role, archetype: archetype, fieldTime: time, join: join, assist: assist,
                                   supplies: supplies, joinedSupplies: joined, needs: shared.union(scaling).union(needs),
-                                  canDisorderSameAttribute: sameAttributeDisorder,
+                                  requires: requires, canDisorderSameAttribute: sameAttributeDisorder,
                                   metaTier: tier, titledCarry: titled)
     }
 
