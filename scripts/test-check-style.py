@@ -676,6 +676,27 @@ func draw(context: inout GraphicsContext) {
         self.assertEqual(result.returncode, 1)
         self.assertIn(f"{path}:3: no-path-subtracting", result.stderr)
 
+    def test_today_page_menus_hang_off_uikit_on_ios(self):
+        body = PUBLIC_UI + "Today/TodayBody.swift"
+        result = self.run_check({
+            body: """var hunt: some View {
+    #if os(iOS)
+    row.overlay { TodayCountMenu(max: 3, selection: clears) }
+    #else
+    Menu { picker } label: { row }
+    #endif
+}
+var roster: some View {
+    Menu("Agents") { list }
+}
+""",
+            PUBLIC_UI + "Today/TodayScreen.swift": 'Menu("Actions", systemImage: "bolt.fill") { actions }',
+            PUBLIC_UI + "Pulls/PullsBody.swift": "Menu { picker } label: { chip }",
+        })
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{body}:9: no-today-swiftui-menu (1 > ceiling 0)", result.stderr)
+        self.assertEqual(result.stderr.count("no-today-swiftui-menu"), 1, result.stderr)
+
     def test_per_file_ceilings_accept_current_debt_and_report_shrinks(self):
         path = PUBLIC_UI + "Events/EventsCodes.swift"
         for count in (0, 1, 2):
