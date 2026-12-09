@@ -28,7 +28,7 @@ public struct TeamScoreBreakdown: Hashable, Sendable {
         public enum Kind: String, Sendable {
             case invalidTeam, incompleteTeam, unprofiledAgent, inactiveAdditionalAbility, missingCarry, threeCarries
             case resistedCarry, antiArchetype, defensiveAssistShortfall, primaryCarry, secondaryCarry
-            case elementWeakness, offElement, archetypeMatchup, soloFieldTime, fieldTimeCompetition
+            case elementWeakness, offElement, archetypeMatchup, attributeBuff, missingEnabler, soloFieldTime, fieldTimeCompetition
             case supportless, stunnerless, synergy, utilizedQuality, bossOpening, bossDebuff, bossDebuffMitigated
         }
 

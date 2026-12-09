@@ -86,7 +86,8 @@ struct PrydwenCalibrationTests {
         switch account {
         case .modern:
             #expect(carries == [1601, 1091, 1371].map(AgentID.init(_:)))
-            #expect(grades == [.excellent, .excellent, .great])
+            #expect(grades == [.excellent, .excellent, .excellent])
+            #expect(best.teams[2].breakdown.reasons.contains { $0.kind == .attributeBuff && $0.consumer == AgentID(1371) })
             #expect(best.teams[1].agents.contains(AgentID(1031)))
             #expect(pulls.first == AgentID(1631))
         case .legacy:

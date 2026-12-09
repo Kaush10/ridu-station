@@ -147,6 +147,7 @@ struct ScoringAgent {
     let hasProfile: Bool
     let archetype: AgentCombatProfile.Archetype?
     let strength: (rank: Int, carry: Int, partner: Int)
+    fileprivate let requires: EffectMask
 
     var id: AgentID? { agent?.id }
     var name: String { agent?.name ?? "Empty slot" }
@@ -169,6 +170,7 @@ struct ScoringAgent {
         archetype = resolved.archetype ?? (resolved.role.dealsDamage ? inferred : nil)
         let bundledTier = agent.flatMap { TeamCombatCatalog.bundled.agents[$0.id]?.metaTier }
         strength = (resolved.metaTier ?? resolved.scoringTier ?? bundledTier ?? .standard).strength
+        requires = EffectMask(resolved.requires)
     }
 
     func joins(with ally: ScoringAgent) -> Bool {
@@ -218,6 +220,8 @@ private struct EffectMask: OptionSet {
     static let buildup = of(.anomalyBuildup)
     static let freeze = of(.freeze)
     static let frostbite = of(.frostbite)
+    /// A second supplier adds nothing to these: one source of stun windows, Ether Veil, Quick Assist, shields, or healing is enough.
+    static let nonStacking = Self([.stunWindow, .etherVeil, .quickAssist, .shield, .healing])
 
     var points: Int {
         var bits = rawValue
@@ -278,6 +282,7 @@ struct ScoringRoster {
             let shill: BossMatchupProfile.Shill
             let affinity: ElementalAffinity
             let points: Int
+            let buff: Int
         }
 
         fileprivate let matchups: [Matchup]
@@ -304,7 +309,8 @@ struct ScoringRoster {
                 case .weakness: 7
                 case .neutral: boss.weaknesses.isEmpty ? 0 : -6
                 }
-                return Matchup(shill: shill, affinity: affinity, points: element)
+                let buffed = unit.agent.map { affinity != .resistance && boss.buffedAttributes.contains($0.attribute) } ?? false
+                return Matchup(shill: shill, affinity: affinity, points: element, buff: buffed ? 8 : 0)
             }
             var suppressed: EffectMask = []
             if !boss.freezable { suppressed.insert(.freeze) }
@@ -393,7 +399,7 @@ struct ScoringRoster {
             let order = deployment ?? deploymentOrder(team, against: stage)
             guard order.count > 1, let position = order.firstIndex(of: index) else { return base }
             let next = stage.matchups[order[(position + 1) % order.count]]
-            return .init(shill: base.shill, affinity: next.affinity, points: next.points)
+            return .init(shill: base.shill, affinity: next.affinity, points: next.points, buff: next.buff)
         }
         let firstJoined = first.profile.join.isEmpty || ab.joins || ac.joins
         let secondJoined = second.profile.join.isEmpty || ba.joins || bc.joins
@@ -428,7 +434,7 @@ struct ScoringRoster {
                            consumer: unit.id, violation: true)
             }
             let quality = (eligible: matchup.affinity == .resistance ? 0 : 1,
-                           points: unit.strength.carry + matchup.points + Self.shillPoints(matchup.shill))
+                           points: unit.strength.carry + matchup.points + matchup.buff + Self.shillPoints(matchup.shill))
             if quality > primaryQuality {
                 primaryQuality = quality
                 result.primary = index
@@ -459,6 +465,9 @@ struct ScoringRoster {
                 result.add(matchup.points, kind, matchup.points > 0
                            ? "\(primary.name) hits an elemental weakness." : "\(primary.name) is off-element.", consumer: primary.id)
             }
+            if matchup.buff != 0 {
+                result.add(matchup.buff, .attributeBuff, "The stage buff boosts \(primary.name)'s attribute.", consumer: primary.id)
+            }
             let shillPoints = Self.shillPoints(matchup.shill)
             if shillPoints != 0 && matchup.shill != .stronglyOpposes {
                 result.add(shillPoints, .archetypeMatchup, shillPoints > 0
@@ -467,12 +476,15 @@ struct ScoringRoster {
             }
         }
 
-        let firstToSecond = effects(ab, joined: firstJoined, stage: stage)
-        let firstToThird = effects(ac, joined: firstJoined, stage: stage)
-        let secondToFirst = effects(ba, joined: secondJoined, stage: stage)
-        let secondToThird = effects(bc, joined: secondJoined, stage: stage)
-        let thirdToFirst = effects(ca, joined: thirdJoined, stage: stage)
-        let thirdToSecond = effects(cb, joined: thirdJoined, stage: stage)
+        var firstToSecond = effects(ab, joined: firstJoined, stage: stage)
+        var firstToThird = effects(ac, joined: firstJoined, stage: stage)
+        var secondToFirst = effects(ba, joined: secondJoined, stage: stage)
+        var secondToThird = effects(bc, joined: secondJoined, stage: stage)
+        var thirdToFirst = effects(ca, joined: thirdJoined, stage: stage)
+        var thirdToSecond = effects(cb, joined: thirdJoined, stage: stage)
+        creditOnce(&secondToFirst, from: second, &thirdToFirst, from: third, to: first)
+        creditOnce(&firstToSecond, from: first, &thirdToSecond, from: third, to: second)
+        creditOnce(&firstToThird, from: first, &secondToThird, from: second, to: third)
 
         credit(first, against: second, effects: firstToSecond, and: third, effects: firstToThird, primary: primary.id, result: &result)
         credit(second, against: first, effects: secondToFirst, and: third, effects: secondToThird, primary: primary.id, result: &result)
@@ -527,6 +539,12 @@ struct ScoringRoster {
                 result.add(-5, .stunnerless, "The Rupture carry has no teammate setting up stun windows.", consumer: primary.id)
             }
         }
+        let missing = primary.requires.subtracting(primaryEffects).subtracting(stage.suppressedEffects)
+        if !missing.isEmpty {
+            result.add(-10 * missing.effects.count, .missingEnabler,
+                       "No teammate supplies the \(missing.effects.map(\.rawValue).joined(separator: ", ")) \(primary.name)'s kit is built on.",
+                       consumer: primary.id, effects: missing)
+        }
         if stage.parries && defensive > 0 {
             result.add(defensive * 2, .bossOpening, "\(defensive) defensive assists can exploit the boss's parry openings.")
         }
@@ -575,6 +593,20 @@ struct ScoringRoster {
 
     private static func shillPoints(_ shill: BossMatchupProfile.Shill) -> Int {
         shill == .stronglyOpposes ? -36 : shill.rawValue * 8
+    }
+
+    /// Leaves a non-stacking effect two teammates both supply with the stronger supplier.
+    /// A Stun-burst carry cashes in every stun, so its stunners' windows stack.
+    private func creditOnce(_ left: inout EffectMask, from leftSupplier: ScoringAgent,
+                            _ right: inout EffectMask, from rightSupplier: ScoringAgent, to consumer: ScoringAgent) {
+        let exclusive = consumer.archetype == .stunBurst ? EffectMask.nonStacking.subtracting(.stunWindow) : .nonStacking
+        let shared = left.intersection(right).intersection(exclusive)
+        guard !shared.isEmpty else { return }
+        if leftSupplier.strength.partner >= rightSupplier.strength.partner {
+            right.subtract(shared)
+        } else {
+            left.subtract(shared)
+        }
     }
 
     private func effects(_ pair: Pair, joined: Bool, stage: Stage) -> EffectMask {

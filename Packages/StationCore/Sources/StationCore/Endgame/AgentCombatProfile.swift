@@ -66,6 +66,8 @@ public struct AgentCombatProfile: Hashable, Codable, Sendable {
     public let supplies: Set<CombatEffect>
     public let joinedSupplies: Set<CombatEffect>
     public let needs: Set<CombatEffect>
+    /// Kit-defining effects the carry must get from a teammate. Each one is also a need.
+    public let requires: Set<CombatEffect>
     public let canDisorderSameAttribute: Bool
     public let metaTier: Tier?
     public let scoringTier: Tier?
@@ -73,7 +75,7 @@ public struct AgentCombatProfile: Hashable, Codable, Sendable {
 
     public init(role: Role, archetype: Archetype? = nil, fieldTime: FieldTime, join: [JoinCondition] = [],
                 assist: Assist? = nil, supplies: Set<CombatEffect> = [], joinedSupplies: Set<CombatEffect> = [],
-                needs: Set<CombatEffect> = [], canDisorderSameAttribute: Bool = false,
+                needs: Set<CombatEffect> = [], requires: Set<CombatEffect> = [], canDisorderSameAttribute: Bool = false,
                 metaTier: Tier? = nil, scoringTier: Tier? = nil,
                 titledCarry: Bool? = nil) {
         self.role = role
@@ -83,7 +85,8 @@ public struct AgentCombatProfile: Hashable, Codable, Sendable {
         self.assist = assist
         self.supplies = supplies
         self.joinedSupplies = joinedSupplies
-        self.needs = needs
+        self.needs = needs.union(requires)
+        self.requires = requires
         self.canDisorderSameAttribute = canDisorderSameAttribute
         self.metaTier = metaTier
         self.scoringTier = scoringTier
@@ -91,7 +94,7 @@ public struct AgentCombatProfile: Hashable, Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case role, archetype, fieldTime, join, assist, supplies, joinedSupplies, needs, canDisorderSameAttribute
+        case role, archetype, fieldTime, join, assist, supplies, joinedSupplies, needs, requires, canDisorderSameAttribute
         case metaTier, scoringTier, titledCarry
     }
 
@@ -105,6 +108,7 @@ public struct AgentCombatProfile: Hashable, Codable, Sendable {
                   supplies: try c.knownSet(CombatEffect.self, forKey: .supplies),
                   joinedSupplies: try c.knownSet(CombatEffect.self, forKey: .joinedSupplies),
                   needs: try c.knownSet(CombatEffect.self, forKey: .needs),
+                  requires: try c.knownSet(CombatEffect.self, forKey: .requires),
                   canDisorderSameAttribute: try c.decodeIfPresent(Bool.self, forKey: .canDisorderSameAttribute) ?? false,
                   metaTier: try c.knownValue(Tier.self, forKey: .metaTier),
                   scoringTier: try c.knownValue(Tier.self, forKey: .scoringTier),
