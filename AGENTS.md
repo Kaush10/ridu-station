@@ -10,7 +10,7 @@ Run `python3 scripts/check-style.py` and `python3 scripts/test-check-style.py` b
 | Keep Top Drawers for overview and navigation | `top-drawer-overview-only` |
 | Draw every `PublicHead` wordmark with `BrushWordmark` | `public-head-brush-wordmark` |
 | Wire public clients and feature entry points to UI or widgets | `anti-void-unwired-client` |
-| Enable 120 Hz on iPhone and enforce render-path ceilings | `promotion-120hz-plist`, `no-sync-snapshot-blur`, `no-view-layer-shadow`, `no-live-blur-or-mask`, `no-inline-formatter`, `no-mainactor-image-decode`, `no-path-subtracting`, `no-filtered-canvas-loop`, `no-motion-surface-style` |
+| Enable 120 Hz on iPhone and enforce render-path ceilings | `promotion-120hz-plist`, `no-sync-snapshot-blur`, `no-view-layer-shadow`, `no-live-blur-or-mask`, `no-inline-formatter`, `no-mainactor-image-decode`, `no-path-subtracting`, `no-filtered-canvas-loop`, `no-motion-surface-style`, `no-today-swiftui-menu` |
 | Hide both scroll indicators directly on `ScrollView` | `hidden-scroll-indicators` |
 | Use `StationDrawer` or `StationModal` for presentation | `retired sheet wrapper`, `raw presentation modifier` |
 | Keep regular drawers free of close chrome, navigation bars, stacks, and opaque boxes | `drawer close chrome`, `drawer title bar`, `drawer in a NavigationStack`, `opaque PublicColor box in a drawer` |

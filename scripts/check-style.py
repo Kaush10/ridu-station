@@ -100,6 +100,10 @@ promotion_ceilings = {
         # The claimed ticket's zoom from nowhere carries motion blur for its first 200 ms, once a day.
         public_ui + "Today/TodayClaimCeremony.swift": 1,
     },
+    "no-today-swiftui-menu": {
+        # The Actions menu sits in the toolbar, outside the scrolling page.
+        public_ui + "Today/TodayScreen.swift": 1,
+    },
     "no-view-layer-shadow": {
         # These shadows follow the transparent artwork's silhouette.
         public_ui + "Endgame/EndgameParts.swift": 1,
@@ -121,6 +125,8 @@ public_head_call = re.compile(r"\bPublicHead\s*\(")
 brush_wordmark_call = re.compile(r"\bBrushWordmark\s*\(")
 canvas_filter = re.compile(r'\.\s*addFilter\s*\(\s*\.\s*(?:shadow|blur)\s*\(')
 filtered_receiver = re.compile(r'(?P<receiver>\b\w+)' + canvas_filter.pattern)
+swiftui_menu = re.compile(r'\bMenu\s*(?=\(|\{)')
+ios_condition = re.compile(r'^\s*os\s*\(\s*iOS\s*\)\s*$')
 canvas_block = re.compile(r'\bCanvas\s*(?=\(|\{)')
 swift_loop = re.compile(r'\b(?:for\s+(?:case\s+)?[\w(][^{};]*?\bin\b|while\s+(?!\{))[^{};]*\{')
 canvas_draw = re.compile(r'\b(?P<receiver>\w+)\s*\.\s*(?:fill|stroke|draw|drawLayer)\s*(?=\(|\{)')
@@ -468,11 +474,33 @@ def motion_surface_lines(source):
             yield source.count('\n', 0, call.start()) + 1
 
 
+def today_menu_lines(source):
+    """SwiftUI `Menu` calls outside the non-iOS branch of an `#if os(iOS)`. On iOS a SwiftUI `Menu` in the scrolling
+    Today page redraws the slab around it on every frame of a scroll, so the page hangs its menus off UIKit."""
+    branches = []
+    for number, line in enumerate(source.splitlines(), 1):
+        directive = cond_directive.match(line)
+        if directive:
+            kind, rest = directive.group(1), directive.group(2)
+            if kind == "if":
+                branches.append([bool(ios_condition.match(rest)), False])
+            elif kind in ("elseif", "else") and branches:
+                branches[-1][1] = branches[-1][0]
+            elif kind == "endif" and branches:
+                branches.pop()
+            continue
+        if any(skip for _, skip in branches):
+            continue
+        yield from (number for _ in swiftui_menu.finditer(line))
+
+
 def promotion_matches(filename, source):
     if not filename.startswith(ui_roots):
         return
     yield "no-filtered-canvas-loop", list(filtered_canvas_loop_lines(source))
     yield "no-motion-surface-style", list(motion_surface_lines(source))
+    if filename.startswith(public_ui + "Today/"):
+        yield "no-today-swiftui-menu", list(today_menu_lines(source))
     source = canvas_filter.sub(lambda match: blank_noncode(match[0]), source)
     cache_ranges = list(formatter_cache_ranges(source))
     for rule, pattern in promotion_rules.items():

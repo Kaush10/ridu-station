@@ -31,6 +31,26 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
         }
     }
 
+    /// Flings the whole page to its foot and back, so every section leaves the viewport and returns.
+    @MainActor func testTodayFullPageScroll() throws {
+        let app = launchToday()
+        let scroll = app.scrollViews["today.scroll"]
+        XCTAssertTrue(scroll.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(scroll.descendants(matching: .any)["today.interKnotPass"].waitForExistence(timeout: 5))
+        let top = try XCTUnwrap(scroll.value as? String, "Today scroll did not expose its offset")
+        let upper = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.25))
+        let lower = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.9))
+
+        measure(metrics: [XCTOSSignpostMetric.scrollingAndDecelerationMetric, XCTHitchMetric(application: app)]) {
+            for _ in 0..<3 { lower.press(forDuration: 0.01, thenDragTo: upper, withVelocity: .fast, thenHoldForDuration: 0) }
+            XCTAssertNotEqual(scroll.value as? String, top, "Flinging up did not move the Today scroll view")
+            for _ in 0..<3 { upper.press(forDuration: 0.01, thenDragTo: lower, withVelocity: .fast, thenHoldForDuration: 0) }
+            let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", top), object: scroll)
+            XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 5), .completed,
+                           "Today scroll did not return to \(top). Current offset \(scroll.value ?? "missing")")
+        }
+    }
+
     @MainActor func testPassTabTugAndTapsSwitchTheDeck() {
         let app = launchToday()
         let scroll = app.scrollViews["today.scroll"]

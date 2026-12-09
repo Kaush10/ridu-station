@@ -1,6 +1,9 @@
 import StationCore
 import StationDesignKit
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 struct TodayAccountCards {
     /// Any active pass, its last day included. An expired or missing pass hides the tab.
@@ -319,24 +322,16 @@ private struct TodayCalmLine: View {
 private struct TodayThisWeek: View {
     let week: TodayBoard.ThisWeek
     @Environment(PublicStation.self) private var station
+    #if os(iOS)
+    @State private var menuPressed = false
+    #endif
 
     var body: some View {
         let format = TodayFormat()
         VStack(alignment: .leading, spacing: 10) {
             TodaySectionHeader("This week", trailing: trailing(format))
             VStack(spacing: 0) {
-                Menu {
-                    Picker("Free clears this week", selection: clears) {
-                        ForEach((0...week.notoriousHunt.max).reversed(), id: \.self) { count in
-                            Text("\(count) of \(week.notoriousHunt.max)").tag(count)
-                        }
-                    }
-                } label: {
-                    TodayWeekRow(title: "Notorious Hunt", detail: "\(week.notoriousHunt.max) free clears a week",
-                                 value: week.notoriousHunt.current, max: week.notoriousHunt.max, meter: .segments)
-                }
-                .buttonStyle(TodayRowButtonStyle())
-                .accessibilityHint("Sets this week's free clears")
+                notoriousHunt
                 if let ridu = week.ridu {
                     TodayHairline(inset: 16)
                     TodayWeekRow(title: "Ridu Weekly",
@@ -353,6 +348,39 @@ private struct TodayThisWeek: View {
         }
     }
 
+    /// Picks this week's free clears from a pop-up menu. On iOS the menu hangs off a clear UIKit button over the row,
+    /// because a SwiftUI `Menu` in the page redraws this slab and its header on every frame of a scroll.
+    @ViewBuilder private var notoriousHunt: some View {
+        let hunt = week.notoriousHunt
+        let detail = "\(hunt.max) free clears a week"
+        let row = TodayWeekRow(title: "Notorious Hunt", detail: detail, value: hunt.current, max: hunt.max,
+                               meter: .segments)
+        #if os(iOS)
+        row
+            .background(PublicColor.white.opacity(menuPressed ? 0.04 : 0))
+            .animation(PublicMotion.press, value: menuPressed)
+            .accessibilityHidden(true)
+            .overlay {
+                TodayCountMenu(max: hunt.max, pressed: $menuPressed,
+                               accessibilityLabel: "Notorious Hunt",
+                               accessibilityValue: "\(hunt.current) of \(hunt.max). \(detail)",
+                               accessibilityHint: "Sets this week's free clears", selection: clears)
+            }
+        #else
+        Menu {
+            Picker("Free clears this week", selection: clears) {
+                ForEach((0...hunt.max).reversed(), id: \.self) { count in
+                    Text("\(count) of \(hunt.max)").tag(count)
+                }
+            }
+        } label: {
+            row
+        }
+        .buttonStyle(TodayRowButtonStyle())
+        .accessibilityHint("Sets this week's free clears")
+        #endif
+    }
+
     private func trailing(_ format: TodayFormat) -> Text {
         if let asOf = week.asOf { return Text("As of \(format.time(asOf))") }
         let span = TodayFormat.span(week.resetsAt.timeIntervalSince(station.inputs.now))
@@ -364,6 +392,45 @@ private struct TodayThisWeek: View {
                 set: { count in Task { await station.setNotoriousHuntClears(count) } })
     }
 }
+
+#if os(iOS)
+/// A clear button that opens a single-choice menu of counts, highest first, and reports when it is held.
+private struct TodayCountMenu: UIViewRepresentable {
+    let max: Int
+    @Binding var pressed: Bool
+    let accessibilityLabel: String
+    let accessibilityValue: String
+    let accessibilityHint: String
+    @Binding var selection: Int
+
+    func makeUIView(context: Context) -> Button {
+        let button = Button(type: .custom)
+        button.showsMenuAsPrimaryAction = true
+        return button
+    }
+
+    func updateUIView(_ button: Button, context: Context) {
+        button.onHighlight = { highlighted in
+            if pressed != highlighted { pressed = highlighted }
+        }
+        let options = (0...max).reversed().map { count in
+            UIAction(title: "\(count) of \(max)", state: count == selection ? .on : .off) { _ in selection = count }
+        }
+        button.menu = UIMenu(options: [.displayInline, .singleSelection], children: options)
+        button.accessibilityLabel = accessibilityLabel
+        button.accessibilityValue = accessibilityValue
+        button.accessibilityHint = accessibilityHint
+    }
+
+    final class Button: UIButton {
+        var onHighlight: (Bool) -> Void = { _ in }
+
+        override var isHighlighted: Bool {
+            didSet { if isHighlighted != oldValue { onHighlight(isHighlighted) } }
+        }
+    }
+}
+#endif
 
 private struct TodayWeekRow: View {
     enum Meter { case segments, bar }
