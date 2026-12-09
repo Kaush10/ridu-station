@@ -224,7 +224,7 @@ private struct TodayCodesSlab: View {
         case .retry:
             LitKey("Try again", compact: true, fillsWidth: true, action: redeem).transition(.opacity)
         case .signIn:
-            LitKey("Sign in", compact: true, fillsWidth: true) { navigation.present(.account, on: .today) }
+            LitKey("Sign in", compact: true, fillsWidth: true) { navigation.present(.accountPage(.signIn), on: .today) }
                 .transition(.opacity)
         case .redeeming:
             Button {} label: { ProgressView().tint(PublicColor.onLit) }
@@ -254,7 +254,7 @@ private struct TodayCodesSlab: View {
     }
 
     private func redeem() {
-        guard station.inputs.account.isLinked else { return navigation.present(.codes, on: .today) }
+        guard station.inputs.canRedeemCodes else { return navigation.present(.codes, on: .today) }
         let codes = card.sendable
         Task {
             for code in codes {

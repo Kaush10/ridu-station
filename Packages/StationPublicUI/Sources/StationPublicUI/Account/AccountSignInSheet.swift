@@ -20,9 +20,10 @@ struct AccountSignInSheet: View {
                     if let attempt {
                         PublicWebView(page: station.signInPage, attempt: attempt, checks: checks,
                                       onLoaded: { station.advanceSignIn(.pageLoaded($0)) },
+                                      onNavigating: { station.signInNavigationStarted(attempt: $0) },
                                       onNavigate: { station.signInNavigated(to: $1, attempt: $0) },
                                       onFailed: { station.advanceSignIn(.pageFailed($0, offline: $1)) },
-                                      onCookies: { station.signInCookies($1, attempt: $0, pageURL: $2) },
+                                      onCookies: { station.signInCookies($1, attempt: $0) },
                                       onChecked: { if !station.checkSignIn($1, attempt: $0) { misses += 1 } })
                         .id(attempt)
                     }
@@ -55,8 +56,13 @@ struct AccountSignInSheet: View {
         .sheet(item: $verifyPage) { page in
             AccountVerifyPage(
                 page: page,
-                onCookies: { station.mergeSignInVerifyCookies($0) },
-                done: { station.retrySignInAfterVerify() }
+                onCookies: {
+                    station.mergeSignInVerifyCookies($0)
+                    return true
+                },
+                done: {
+                    if let retry = station.retrySignInAfterVerify() { attempt = retry }
+                }
             )
         }
         .sensoryFeedback(PublicHaptics.warning, trigger: misses)
@@ -217,13 +223,14 @@ private struct AccountSignInCard: View {
 struct AccountVerifyPage: View {
     let page: PublicWebPage
     var title: String = "Quick check"
-    let onCookies: (String) -> Void
+    let onCookies: (String) -> Bool
     let done: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var attempt = UUID()
     @State private var checks = 0
     @State private var finishing = false
     @State private var loadFailed = false
+    @State private var saveFailed = false
 
     var body: some View {
         StationModal(title, isDirty: finishing) {
@@ -233,12 +240,16 @@ struct AccountVerifyPage: View {
                     attempt: attempt,
                     checks: checks,
                     onLoaded: { _ in loadFailed = false },
-                    onFailed: { _, _ in loadFailed = true },
-                    onCookies: { _, header, _ in onCookies(header) },
+                    onFailed: { _, _ in
+                        finishing = false
+                        loadFailed = true
+                    },
+                    onCookies: { _, header in _ = onCookies(header) },
                     onChecked: { _, header in
-                        onCookies(header)
-                        if finishing {
-                            finishing = false
+                        guard finishing else { return }
+                        finishing = false
+                        saveFailed = !onCookies(header)
+                        if !saveFailed {
                             dismiss()
                             done()
                         }
@@ -261,6 +272,12 @@ struct AccountVerifyPage: View {
                         }
                     }
                     .padding(EdgeInsets(top: 0, leading: PublicMetric.gutter, bottom: 24, trailing: PublicMetric.gutter))
+                } else if saveFailed {
+                    PublicSlab {
+                        Text("Couldn't save the session. Tap Done to try again.")
+                            .publicText(PublicTextStyle(14, color: PublicColor.detail))
+                    }
+                    .padding(EdgeInsets(top: 0, leading: PublicMetric.gutter, bottom: 24, trailing: PublicMetric.gutter))
                 }
             }
         } leading: {
@@ -275,7 +292,7 @@ struct AccountVerifyPage: View {
                 done()
                 #endif
             }
-            .disabled(finishing)
+            .disabled(finishing || loadFailed)
         }
     }
 }

@@ -8,28 +8,24 @@ extension PublicStation {
     /// You tap Sign in or reload the page: a new attempt, so answers for the page you left never land.
     public func openSignIn() -> UUID {
         let attempt = UUID()
-        cancelSignInCookieDebounce()
-        cookieGate.reset(attempt: attempt)
-        pendingVerifyJar = nil
         advanceSignIn(.youOpen(attempt))
         return attempt
     }
 
     /// The page set cookies. Holds partial sessions (`ltoken_v2` without `cookie_token_v2`) until `canRedeemCodes`,
     /// navigation to `act.hoyolab.com` + short debounce, or manual confirmation.
-    public func signInCookies(_ header: String, attempt: UUID, pageURL: URL? = nil) {
-        guard let jar = HoYoLABCookieJar(cookieHeader: header) else { return }
-        if cookieGate.attempt != attempt, signIn.attempt == attempt {
-            cookieGate.reset(attempt: attempt)
-        }
-        applySignInCookieDecision(cookieGate.receive(jar, attempt: attempt, pageURL: pageURL))
+    public func signInCookies(_ header: String, attempt: UUID) {
+        applySignInCookieDecision(cookieGate.receive(header, attempt: attempt))
+    }
+
+    func signInNavigationStarted(attempt: UUID) {
+        guard cookieGate.attempt == attempt else { return }
+        cookieGate.navigationStarted(attempt: attempt)
+        cancelSignInCookieDebounce()
     }
 
     /// The sign-in web view finished navigating to `url`.
     public func signInNavigated(to url: URL?, attempt: UUID) {
-        if cookieGate.attempt != attempt, signIn.attempt == attempt {
-            cookieGate.reset(attempt: attempt)
-        }
         applySignInCookieDecision(cookieGate.navigated(to: url, attempt: attempt))
     }
 
@@ -37,17 +33,10 @@ extension PublicStation {
     /// False when it held no session to read.
     @discardableResult
     public func checkSignIn(_ header: String, attempt: UUID) -> Bool {
-        if let jar = HoYoLABCookieJar(cookieHeader: header) {
-            if cookieGate.attempt != attempt, signIn.attempt == attempt {
-                cookieGate.reset(attempt: attempt)
-            }
-            cancelSignInCookieDebounce()
-            applySignInCookieDecision(cookieGate.manualCheck(jar, attempt: attempt))
-            return true
-        }
-        if cookieGate.attempt == attempt, let pending = cookieGate.pending {
-            cancelSignInCookieDebounce()
-            applySignInCookieDecision(cookieGate.manualCheck(pending, attempt: attempt))
+        guard signIn.attempt == attempt, signIn.canCheck else { return false }
+        let decision = cookieGate.manualCheck(header, attempt: attempt)
+        if case .commit = decision {
+            applySignInCookieDecision(decision)
             return true
         }
         advanceSignIn(HoYoLABCookieJar.isAccountOnly(cookieHeader: header) ? .accountOnly(attempt) : .noSession(attempt))
@@ -84,12 +73,20 @@ extension PublicStation {
         signIn = signIn.on(event)
         guard signIn != before else { return }
         switch (before, signIn) {
-        case (.reading(_, let jar), .failed(.roles(.captchaRequired))):
-            pendingVerifyJar = jar
-        case (_, .idle), (_, .loading), (_, .signedIn):
+        case (_, .loading(let attempt)):
             cancelSignInCookieDebounce()
-            if case .loading = signIn {} else { cookieGate.reset(attempt: nil) }
+            cookieGate.reset(attempt: attempt)
             pendingVerifyJar = nil
+        case (.choosing(let attempt, let jar, _), .waiting):
+            cookieGate.reset(attempt: attempt, pending: jar)
+        case (_, .idle), (_, .reading), (_, .failed):
+            cancelSignInCookieDebounce()
+            cookieGate.reset(attempt: nil)
+            if case .reading(_, let jar) = before, case .failed(.roles(.captchaRequired)) = signIn {
+                pendingVerifyJar = jar
+            } else {
+                pendingVerifyJar = nil
+            }
         default:
             break
         }
@@ -115,10 +112,12 @@ extension PublicStation {
     }
 
     /// Retries role lookup after solving a CAPTCHA during sign-in without asking the player to sign in again.
-    public func retrySignInAfterVerify() {
-        guard let jar = pendingVerifyJar else { return }
+    @discardableResult
+    public func retrySignInAfterVerify() -> UUID? {
+        guard let jar = pendingVerifyJar else { return nil }
         let attempt = openSignIn()
         advanceSignIn(.cookies(attempt, jar))
+        return attempt
     }
 
     private func readRoles(_ jar: HoYoLABCookieJar, attempt: UUID) async {
@@ -170,19 +169,21 @@ extension PublicStation {
     }
 
     /// Merges refreshed cookies observed in the Battle Chronicle verification sheet back into Keychain and active session.
-    public func mergeVerifyCookies(_ header: String) {
+    @discardableResult
+    public func mergeVerifyCookies(_ header: String) -> Bool {
         guard !isChangingAccount, case .hoyolab(_, let account) = inputs.account,
               let existing = try? services.vault.load(account)
-        else { return }
+        else { return false }
         let merged = existing.merging(cookieHeader: header)
-        guard merged != existing else { return }
+        guard merged != existing else { return true }
         do throws(HoYoLABVaultError) {
             try services.vault.save(merged)
         } catch {
             StationLog.record(.auth(.verifiedSessionSaveFailed))
-            return
+            return false
         }
         resolveAccount()
+        return true
     }
 
     @discardableResult

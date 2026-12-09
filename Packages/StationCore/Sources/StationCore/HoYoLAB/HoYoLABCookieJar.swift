@@ -36,7 +36,7 @@ public struct HoYoLABCookieJar: Equatable, Sendable {
     private let cookies: [String: String]
 
     public init?(cookieHeader: String) {
-        let kept = Self.allowlisted(cookieHeader)
+        var kept = Self.allowlisted(cookieHeader)
         let loginUID: String? = if kept["ltoken_v2"] != nil, let uid = kept["ltuid_v2"] {
             uid
         } else if kept["ltoken"] != nil, let uid = kept["ltuid"] {
@@ -45,6 +45,13 @@ public struct HoYoLABCookieJar: Equatable, Sendable {
             nil
         }
         guard let loginUID, let accountID = HoYoLABAccountID(rawValue: loginUID) else { return nil }
+        for suffix in ["_v2", ""] {
+            if let redeemUID = kept["account_id\(suffix)"], redeemUID != loginUID {
+                kept["account_id\(suffix)"] = nil
+                kept["account_mid\(suffix)"] = nil
+                kept["cookie_token\(suffix)"] = nil
+            }
+        }
         self.accountID = accountID
         cookies = kept
     }
@@ -83,9 +90,8 @@ public struct HoYoLABCookieJar: Equatable, Sendable {
     public func merging(cookieHeader: String) -> HoYoLABCookieJar {
         let incoming = Self.allowlisted(cookieHeader)
         guard !incoming.isEmpty else { return self }
-        if let incomingUID = incoming["ltuid_v2"] ?? incoming["ltuid"], incomingUID != accountID.rawValue {
-            return self
-        }
+        let identifiers = ["ltuid_v2", "ltuid", "account_id_v2", "account_id"]
+        guard identifiers.compactMap({ incoming[$0] }).allSatisfy({ $0 == accountID.rawValue }) else { return self }
         var merged = cookies
         for (name, value) in incoming {
             merged[name] = value

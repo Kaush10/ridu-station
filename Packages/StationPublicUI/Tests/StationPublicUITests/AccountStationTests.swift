@@ -6,7 +6,7 @@ import Testing
 
 struct AccountStationTests {
     let asiaUID = GameUID(rawValue: "1300002186")!
-    let session = "ltoken_v2=fixture-ltoken; ltuid_v2=200000042; cookie_token_v2=fixture-cookie-token"
+    let session = "ltoken_v2=fixture-ltoken; ltuid_v2=200000042; cookie_token_v2=fixture-cookie-token; account_mid_v2=fixture-mid"
 
     private func settle(_ station: PublicStation, until done: () -> Bool) async throws {
         for _ in 0..<400 where !done() {
@@ -332,18 +332,36 @@ struct AccountStationTests {
         #expect(AccountBoard(station.inputs).hoyolab?.status.detail == "Signed in · read 9:41 AM")
     }
 
+    @Test func aReadOnlySessionCanReadButCopiesCodesUntilVerificationAddsTheRedeemToken() async throws {
+        let station = try await openScene(.accountSignIn)
+        let attempt = station.openSignIn()
+        station.advanceSignIn(.pageLoaded(attempt))
+        #expect(station.checkSignIn("ltoken_v2=fixture-ltoken; ltuid_v2=200000042", attempt: attempt))
+        try await settle(station) { station.signIn == .signedIn(fixtureRole) && station.inputs.today != nil }
+        let code = try #require(CodeRedemption.Code(rawValue: "FINALITY34"))
+
+        #expect(!EventsBoard(station.inputs).codes.canRedeem)
+        #expect(station.inputs.redemption(of: code).phase == .unlinkedCopyOnly)
+        await station.redeem(code)
+        #expect(station.inputs.archive.claims.redemptions(of: fixtureRole.uid).isEmpty)
+
+        station.mergeVerifyCookies("cookie_token_v2=refreshed-ct; account_mid_v2=fixture-mid")
+        #expect(EventsBoard(station.inputs).codes.canRedeem)
+        #expect(station.inputs.redemption(of: code).phase == .ready)
+        #expect(try station.services.vault.load(fixtureAccount)?.canRedeemCodes == true)
+    }
+
     @Test func signInHoldsPartialCookiesUntilRedeemTokenArrivesOnLoginHost() async throws {
         let station = try await openScene(.accountSignIn)
         let attempt = station.openSignIn()
         station.advanceSignIn(.pageLoaded(attempt))
-        let loginURL = URL(string: "https://account.hoyolab.com/login-platform/index.html")!
 
-        station.signInCookies("ltoken_v2=fixture-ltoken; ltuid_v2=200000042", attempt: attempt, pageURL: loginURL)
+        station.signInCookies("ltoken_v2=fixture-ltoken; ltuid_v2=200000042", attempt: attempt)
         #expect(station.signIn == .waiting(attempt))
 
         station.signInCookies(
             "ltoken_v2=fixture-ltoken; ltuid_v2=200000042; cookie_token_v2=fixture-ct; account_mid_v2=fixture-mid",
-            attempt: attempt, pageURL: loginURL
+            attempt: attempt
         )
         try await settle(station) { station.signIn == .signedIn(fixtureRole) }
         let saved = try #require(try station.services.vault.load(fixtureAccount))
@@ -364,10 +382,9 @@ struct AccountStationTests {
 
         let attempt = station.openSignIn()
         station.advanceSignIn(.pageLoaded(attempt))
-        let loginURL = URL(string: "https://account.hoyolab.com/login-platform/index.html")!
         let chronicleURL = URL(string: "https://act.hoyolab.com/app/zzz-game-record/m.html")!
 
-        station.signInCookies("ltoken_v2=fixture-ltoken; ltuid_v2=200000042", attempt: attempt, pageURL: loginURL)
+        station.signInCookies("ltoken_v2=fixture-ltoken; ltuid_v2=200000042", attempt: attempt)
         #expect(station.signIn == .waiting(attempt))
 
         station.signInNavigated(to: chronicleURL, attempt: attempt)
@@ -377,13 +394,22 @@ struct AccountStationTests {
         #expect(try station.services.vault.load(fixtureAccount) != nil)
     }
 
-    @Test func signInRoleCaptchaRecoversViaVerifyPageAndMergedCookies() async throws {
+    @Test(arguments: [1034, 10035])
+    func signInRoleCaptchaRecoversViaVerifyPageAndMergedCookies(retcode: Int) async throws {
         let base = try PublicFixture.services(for: .accountSignIn)
         let fixture = PublicFixture.accountRouter(PublicFixtureScene.accountSignIn.setup)
         let captcha = Mutex(true)
         let session = PublicFixtureProtocol.session { request in
-            if request.url?.host() == "api-account-os.hoyolab.com", captcha.withLock({ $0 }) {
-                return .data(Data(#"{"retcode":1034,"message":"captcha"}"#.utf8))
+            if request.url?.host() == "api-account-os.hoyolab.com" {
+                if captcha.withLock({ $0 }) {
+                    return .data(Data(#"{"retcode":\#(retcode),"message":"captcha"}"#.utf8))
+                }
+                return .data(Data("""
+                {"retcode":0,"data":{"list":[
+                    {"game_biz":"nap_global","region":"prod_gf_us","game_uid":"1000000042","nickname":"Proxy","level":60},
+                    {"game_biz":"nap_global","region":"prod_gf_jp","game_uid":"1300002186","nickname":"Asia","level":38}
+                ]}}
+                """.utf8))
             }
             return fixture(request)
         }
@@ -402,12 +428,26 @@ struct AccountStationTests {
             "ltoken_v2=fixture-ltoken; ltuid_v2=200000042; cookie_token_v2=fixture-ct; account_mid_v2=fixture-mid",
             attempt: attempt
         )
-        try await settle(station) { station.signIn == .failed(.roles(.captchaRequired(retcode: 1034))) }
+        try await settle(station) { station.signIn == .failed(.roles(.captchaRequired(retcode: retcode))) }
         #expect(station.signInVerifyPage() != nil)
 
         captcha.withLock { $0 = false }
         station.mergeSignInVerifyCookies("e_nap_token=post-captcha")
-        station.retrySignInAfterVerify()
+        let retry = try #require(station.retrySignInAfterVerify())
+        try await settle(station) {
+            if case .choosing(retry, _, _) = station.signIn { return true }
+            return false
+        }
+        station.advanceSignIn(.youCancelChoosing)
+        #expect(station.signIn == .waiting(retry))
+        #expect(station.signIn.canReload && station.signIn.canCheck)
+        #expect(!station.checkSignIn("", attempt: attempt))
+        #expect(station.checkSignIn("", attempt: retry))
+        try await settle(station) {
+            if case .choosing(retry, _, _) = station.signIn { return true }
+            return false
+        }
+        station.advanceSignIn(.youChoose(fixtureRole))
         try await settle(station) {
             station.signIn == .signedIn(fixtureRole)
                 && station.inputs.today != nil
@@ -451,15 +491,28 @@ struct AccountStationTests {
                                       liveActivitiesAllowed: allowed.get)
         let station = PublicStation(services: services)
         await station.start()
-        await station.refreshSystemPermissions()
+        await station.resumed()
         #expect(station.notifyPermission == .denied)
         #expect(!station.liveActivitySystemAllowed)
+        #expect(station.settingsBoard.needsSystemSettings)
+        #expect(!station.settingsBoard.canChange(.liveActivity))
+        #expect(!station.settingsBoard.canChange(.doubleDrops))
 
         notifier.set(.allowed)
         allowed.set(true)
-        await station.refreshSystemPermissions()
+        await station.resumed()
         #expect(station.notifyPermission == .allowed)
         #expect(station.liveActivitySystemAllowed)
+        #expect(!station.settingsBoard.needsSystemSettings)
+        #expect(station.settingsBoard.canChange(.liveActivity))
+        #expect(station.settingsBoard.canChange(.doubleDrops))
+        try await settle(station) { notifier.scheduled.count == 2 }
+        #expect(notifier.scheduled.map(\.title) == ["Battery 220/240", "Shiyu Defense closes in 24 h"])
+
+        notifier.set(.denied)
+        await station.resumed()
+        try await settle(station) { notifier.scheduled.isEmpty }
+        #expect(station.settingsBoard.notify.batteryBeforeCap)
     }
 
     @Test func theLiveSignInPageAsksHoYoLABForTheChronicleSession() throws {
@@ -475,6 +528,25 @@ struct AccountStationTests {
         #expect(query["ux_mode"] == "redirect")
         #expect(query["redirect_url"] == "https://act.hoyolab.com/app/zzz-game-record/m.html")
         #expect(page.cookies.isEmpty)
+    }
+
+    @Test func verificationPrefersTheRefreshedCookieOverTheSeededCopy() async throws {
+        let station = try await openScene(.accountVerify)
+        let existing = try #require(try station.services.vault.load(fixtureAccount))
+        let page = PublicWebPages.hoyolab.verify(existing)
+        let cookieName = "ltoken_v2"
+        let seed = try #require(page.cookies.first { $0.name == cookieName })
+        let old = try #require(HTTPCookie(properties: [
+            .name: cookieName, .value: seed.value, .domain: seed.domain, .path: "/",
+        ]))
+        let fresh = try #require(HTTPCookie(properties: [
+            .name: cookieName, .value: "fixture-rotated", .domain: "act.hoyolab.com", .path: "/",
+        ]))
+
+        #expect(station.mergeVerifyCookies(page.cookieHeader(from: [old, fresh])))
+        let saved = try #require(try station.services.vault.load(fixtureAccount))
+        #expect(saved.headerValue.contains("ltoken_v2=fixture-rotated"))
+        #expect(saved.canRedeemCodes)
     }
 
     @Test func theVerifyPageCarriesOnlyThisSession() {
@@ -508,9 +580,13 @@ nonisolated private final class FixtureBoolFlag: Sendable {
 
 nonisolated private final class FixtureMutableNotifier: PublicNotifier {
     private let value: Mutex<PublicNotifyPermission>
+    private let requests = Mutex<[PublicNotification]>([])
+    var scheduled: [PublicNotification] { requests.withLock { $0 } }
     init(permission: PublicNotifyPermission) { value = Mutex(permission) }
     func set(_ next: PublicNotifyPermission) { value.withLock { $0 = next } }
     func permission() async -> PublicNotifyPermission { value.withLock { $0 } }
     func requestPermission() async -> PublicNotifyPermission { value.withLock { $0 } }
-    func replace(with requests: [PublicNotification]) async {}
+    func replace(with requests: [PublicNotification]) async {
+        self.requests.withLock { $0 = requests }
+    }
 }

@@ -247,7 +247,7 @@ nonisolated public enum PublicWidgetBoard {
             .init(mode: .deadlyAssault(stars: nil, maxStars: AssaultCycle.maxStars, score: nil),
                   closes: window.closes, isComplete: false)
         } else {
-            catalog.assaultLineups.first { $0.opens <= date && date < $0.closes }.map {
+            catalog.assaultLineup(at: date).map {
                 .init(mode: .deadlyAssault(stars: nil, maxStars: AssaultCycle.maxStars, score: nil), closes: $0.closes,
                       isComplete: false)
             }
@@ -270,11 +270,10 @@ nonisolated public enum PublicWidgetBoard {
             return .init(toClaim: toClaim.count, running: running,
                          nextEnds: toClaim.first.map { $0.window.interval(on: region).end })
         }
-        let running = feed.filter { event in
-            if case .doubleDrop = event.kind { return false }
-            return event.window.status(at: date, on: region) == .active
-        }.map { $0.window.interval(on: region).end }.sorted()
-        return .init(toClaim: nil, running: running.count, nextEnds: running.first)
+        let windows = snapshot?.events?.map(\.window)
+            ?? feed.filter { if case .doubleDrop = $0.kind { false } else { true } }.map(\.window)
+        let running = windows.filter { $0.status(at: date, on: region) == .active }
+        return .init(toClaim: nil, running: running.count, nextEnds: running.map { $0.interval(on: region).end }.min())
     }
 
     static func doubleDrop(_ snapshot: PublicWidgetSnapshot?, feed: [GameEvent], region: ServerRegion,

@@ -40,7 +40,7 @@ extension PublicStation {
         Task { [weak self] in
             let plans = Observations<[PublicNotification], Never>.untilFinished { [weak self] in
                 guard let self else { return .finish }
-                return .next(PublicNotifyPlan.requests(inputs))
+                return .next(notifyPermission == .allowed ? PublicNotifyPlan.requests(inputs) : [])
             }
             for await plan in plans {
                 await self?.schedule(plan)

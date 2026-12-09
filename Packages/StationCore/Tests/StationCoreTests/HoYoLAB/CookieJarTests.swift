@@ -54,6 +54,14 @@ struct CookieJarTests {
         #expect(otherAccount == refreshed)
     }
 
+    @Test func redemptionCookiesForAnotherAccountCannotChangeTheSession() throws {
+        let session = try #require(HoYoLABCookieJar(cookieHeader: "ltoken_v2=tok; ltuid_v2=200000042"))
+        let refresh = "cookie_token_v2=other; account_id_v2=999999999; account_mid_v2=other-mid"
+        #expect(session.merging(cookieHeader: refresh) == session)
+        let mixed = try #require(HoYoLABCookieJar(cookieHeader: session.headerValue + "; " + refresh))
+        #expect(!mixed.canRedeemCodes)
+    }
+
     @Test func neverPrintsCookieValues() throws {
         let jar = try #require(HoYoLABCookieJar(cookieHeader: Self.pasted))
         let printed = [String(describing: jar), String(reflecting: jar), "\(jar)", dumped(jar)]

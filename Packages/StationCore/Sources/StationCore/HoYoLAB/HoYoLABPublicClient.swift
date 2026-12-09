@@ -18,7 +18,7 @@ public struct HoYoLABPublicClient: Sendable {
         try await transport.readRoles().payload(WireRoles.self).list.compactMap { wire in
             guard wire.gameBiz == HoYoLABEndpoint.gameBiz,
                   let uid = GameUID(rawValue: wire.gameUid),
-                  let region = ServerRegion(rawValue: wire.region)
+                  let region = uid.region, region.serverID == wire.region
             else { return nil }
             return GameRole(uid: uid, region: region, nickname: wire.nickname, level: wire.level)
         }

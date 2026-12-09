@@ -158,7 +158,7 @@ public struct EndgameBoard: Hashable, Sendable {
                                     lineups.boss($0.bossName, archive: nil, isAdversity: $0.mode == .adversity,
                                                  stageOverride: $0)
                                 })
-        } else if !isLinked, let lineup = catalog.assaultLineups.first(where: { $0.opens <= now && now < $0.closes }) {
+        } else if !isLinked, let lineup = inputs.activeAssaultLineup {
             assault = .unlinked(opens: lineup.opens, closes: lineup.closes,
                                 bosses: lineup.bosses.map { lineups.boss($0, archive: nil) })
         } else {

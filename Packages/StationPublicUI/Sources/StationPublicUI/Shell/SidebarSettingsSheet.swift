@@ -10,7 +10,6 @@ struct SidebarSettingsSheet: View {
     var openCeremonyLab: (() -> Void)? = nil
     #endif
     @Environment(PublicStation.self) private var station
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var exporting = false
     @State private var importing = false
@@ -40,9 +39,6 @@ struct SidebarSettingsSheet: View {
         }
         .backupTransfer(exporting: $exporting, importing: $importing)
         .task { await station.loadSettings() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await station.refreshSystemPermissions() } }
-        }
         #if DEBUG
         .sheet(isPresented: $showsCeremonyLab) { CeremonyLab() }
         #endif
@@ -54,7 +50,7 @@ struct SidebarSettingsSheet: View {
         SettingsWell {
             ForEach(SettingsBoard.Notification.allCases) { row in
                 let enabled = board.canChange(row)
-                Toggle(isOn: Binding(get: { board.notify[keyPath: row.preference] }, set: { value in
+                Toggle(isOn: Binding(get: { board.isEnabled(row) }, set: { value in
                     Task {
                         var settings = station.inputs.notify
                         settings[keyPath: row.preference] = value
@@ -74,7 +70,7 @@ struct SidebarSettingsSheet: View {
                 .padding(.vertical, 11)
             }
             #if os(iOS)
-            if board.notifyPermission == .denied || !board.liveActivitiesAllowed,
+            if board.needsSystemSettings,
                let url = URL(string: UIApplication.openSettingsURLString) {
                 SettingsLinkRow(title: "Open iOS Settings", destination: url)
             }

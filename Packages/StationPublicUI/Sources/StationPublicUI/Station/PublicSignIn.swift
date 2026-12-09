@@ -78,7 +78,9 @@ nonisolated public enum PublicSignIn: Equatable, Sendable {
             return .waiting(id)
         case (.loading(let id), .pageFailed(let page, let offline)) where id == page,
              (.waiting(let id), .pageFailed(let page, let offline)) where id == page,
-             (.notSignedIn(let id), .pageFailed(let page, let offline)) where id == page:
+             (.notSignedIn(let id), .pageFailed(let page, let offline)) where id == page,
+             (.reading(let id, _), .pageFailed(let page, let offline)) where id == page,
+             (.choosing(let id, _, _), .pageFailed(let page, let offline)) where id == page:
             return .failed(offline ? .offline : .page)
         case (.loading(let id), .cookies(let page, let jar)) where id == page,
              (.waiting(let id), .cookies(let page, let jar)) where id == page,
@@ -126,74 +128,57 @@ nonisolated public struct PublicSignInCookieGate: Equatable, Sendable {
 
     public private(set) var attempt: UUID?
     public private(set) var pending: HoYoLABCookieJar?
-    public private(set) var reachedChronicle = false
-    private var debounceScheduled = false
+    private var settledOnChronicle = false
 
     public init() {}
 
-    public static func isChronicleHost(_ url: URL?) -> Bool {
+    private static func isChronicleHost(_ url: URL?) -> Bool {
         guard let host = url?.host()?.lowercased() else { return false }
         return host == "act.hoyolab.com" || host.hasSuffix(".act.hoyolab.com")
     }
 
-    public mutating func reset(attempt: UUID?) {
+    public mutating func reset(attempt: UUID?, pending: HoYoLABCookieJar? = nil) {
         self.attempt = attempt
-        pending = nil
-        reachedChronicle = false
-        debounceScheduled = false
+        self.pending = pending
+        settledOnChronicle = false
     }
 
-    public mutating func receive(_ jar: HoYoLABCookieJar, attempt: UUID, pageURL: URL?) -> Decision {
-        guard self.attempt == attempt else { return .wait }
-        let combined = merge(jar)
+    public mutating func receive(_ header: String, attempt: UUID) -> Decision {
+        guard self.attempt == attempt, let combined = merge(header), combined != pending else { return .wait }
         if combined.canRedeemCodes {
-            clearPending()
+            reset(attempt: nil)
             return .commit(attempt, combined)
         }
         pending = combined
-        if Self.isChronicleHost(pageURL) {
-            reachedChronicle = true
-        }
-        if (reachedChronicle || pageURL == nil) && !debounceScheduled {
-            debounceScheduled = true
-            return .scheduleDebounce(attempt)
-        }
-        return .wait
+        return settledOnChronicle ? .scheduleDebounce(attempt) : .wait
+    }
+
+    public mutating func navigationStarted(attempt: UUID) {
+        if self.attempt == attempt { settledOnChronicle = false }
     }
 
     public mutating func navigated(to url: URL?, attempt: UUID) -> Decision {
         guard self.attempt == attempt else { return .wait }
-        if Self.isChronicleHost(url) {
-            reachedChronicle = true
-            if pending != nil && !debounceScheduled {
-                debounceScheduled = true
-                return .scheduleDebounce(attempt)
-            }
-        }
-        return .wait
+        settledOnChronicle = Self.isChronicleHost(url)
+        return settledOnChronicle && pending != nil ? .scheduleDebounce(attempt) : .wait
     }
 
     public mutating func debounceFired(attempt: UUID) -> Decision {
-        guard self.attempt == attempt, let jar = pending else { return .wait }
-        clearPending()
+        guard self.attempt == attempt, settledOnChronicle, let jar = pending else { return .wait }
+        reset(attempt: nil)
         return .commit(attempt, jar)
     }
 
-    public mutating func manualCheck(_ jar: HoYoLABCookieJar, attempt: UUID) -> Decision {
-        guard self.attempt == attempt else { return .wait }
-        let combined = merge(jar)
-        clearPending()
+    public mutating func manualCheck(_ header: String, attempt: UUID) -> Decision {
+        guard self.attempt == attempt, let combined = merge(header) else { return .wait }
+        reset(attempt: nil)
         return .commit(attempt, combined)
     }
 
-    private func merge(_ incoming: HoYoLABCookieJar) -> HoYoLABCookieJar {
-        guard let existing = pending, existing.accountID == incoming.accountID else { return incoming }
-        return existing.merging(cookieHeader: incoming.headerValue)
-    }
-
-    private mutating func clearPending() {
-        pending = nil
-        debounceScheduled = false
+    private func merge(_ header: String) -> HoYoLABCookieJar? {
+        let incoming = HoYoLABCookieJar(cookieHeader: header)
+        if let incoming, incoming.accountID != pending?.accountID { return incoming }
+        return pending?.merging(cookieHeader: header)
     }
 }
 

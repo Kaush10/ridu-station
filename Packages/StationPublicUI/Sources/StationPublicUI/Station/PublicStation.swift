@@ -146,7 +146,8 @@ public final class PublicStation {
         }
         async let feeds: Void = refreshFeeds()
         async let reads: Void = refreshHoYoLAB()
-        _ = await (feeds, reads)
+        async let permissions: Void = refreshSystemPermissions()
+        _ = await (feeds, reads, permissions)
     }
 
     nonisolated private static func openArchive(_ services: PublicServices)
@@ -236,9 +237,12 @@ public final class PublicStation {
 
     /// The app came back to the foreground: the clock catches up, and the reads run again once they are stale.
     public func resumed() async {
+        async let permissions: Void = refreshSystemPermissions()
         tick()
-        guard let refreshedAt, services.now().timeIntervalSince(refreshedAt) >= Self.resumeAfter else { return }
-        await refresh()
+        if let refreshedAt, services.now().timeIntervalSince(refreshedAt) >= Self.resumeAfter {
+            await refresh()
+        }
+        await permissions
     }
 
     /// The player asked to read again after a pause (verify, sign in again, private chronicle).
@@ -291,7 +295,7 @@ public final class PublicStation {
     }
 
     public func redeem(_ code: CodeRedemption.Code) async {
-        guard !Task.isCancelled, !isChangingAccount, let client,
+        guard !Task.isCancelled, !isChangingAccount, inputs.canRedeemCodes, let client,
               case .hoyolab(let role, let account) = inputs.account else { return }
         let revision = accountRevision
         let state = inputs.redemption(of: code)
@@ -409,6 +413,7 @@ public final class PublicStation {
         }
         jar = session
         inputs.account = account
+        inputs.canRedeemCodes = session?.canRedeemCodes == true
         inputs.gate = session.map { services.loadGate($0.accountID) } ?? .open
         if (wasLinked && !account.isLinked) || !inputs.gate.allowsBackgroundRead(at: services.now()) {
             cancelPendingBackgroundRefresh?()

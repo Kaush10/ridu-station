@@ -8,6 +8,18 @@ public enum PublicAccountPage: String, CaseIterable, Hashable, Identifiable, Sen
     public var id: String { rawValue }
 }
 
+struct PublicAccountPageView: View {
+    let page: PublicAccountPage
+
+    var body: some View {
+        switch page {
+        case .signIn: AccountSignInSheet()
+        case .uid: AccountUIDSheet()
+        case .verify: AccountVerifySheet()
+        }
+    }
+}
+
 extension PublicSheetRoute {
     var isAccount: Bool { self == .account || accountPage != nil }
 
@@ -17,7 +29,6 @@ extension PublicSheetRoute {
 }
 
 struct PublicAccountSheet: View {
-    var page: PublicAccountPage? = nil
     @Environment(PublicStation.self) private var station
     @State private var open: PublicAccountPage?
 
@@ -34,16 +45,9 @@ struct PublicAccountSheet: View {
                 }
             }
         }
-        .task(id: page) {
-            open = page
-            await station.openArchiveIfNeeded()
-        }
+        .task { await station.openArchiveIfNeeded() }
         .sheet(item: $open) { page in
-            switch page {
-            case .signIn: AccountSignInSheet()
-            case .uid: AccountUIDSheet()
-            case .verify: AccountVerifySheet()
-            }
+            PublicAccountPageView(page: page)
         }
         .accessibilityIdentifier("public.account")
     }

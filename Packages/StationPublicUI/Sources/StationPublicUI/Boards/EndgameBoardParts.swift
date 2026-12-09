@@ -230,16 +230,17 @@ struct EndgameLineups {
 
     func boss(_ name: String, archive: EndgameArchiveRows?, isAdversity: Bool = false,
               stageOverride: DeadlyAssaultStageBrief? = nil) -> EndgameBossCard {
+        let bundled = PublicCatalog.bundled.endgame.boss(named: name)
         let known = catalog.endgame.boss(named: name)
         let intel = companion.bossIntel(named: name)
         let stage = stageOverride ?? companion.stageBrief(for: name)?.stage
-        let weaknesses = stage?.weaknesses ?? mergedAttributes(known?.weaknesses, intel?.weaknesses)
+        let weaknesses = stage?.weaknesses ?? mergedAttributes(known?.weaknesses, intel?.weaknesses, bundled?.weaknesses)
         let resistances = stage?.resistances ?? intel?.resistances ?? []
         let phase = intel?.phases.first
         let portrait = remoteArt ? catalog.bossPortrait(named: name, intel: intel) : nil
         return EndgameBossCard(
             name: name,
-            shortName: name.contains("???") ? name : known?.shortName ?? PublicCatalog.bundled.endgame.boss(named: name)?.shortName ?? name,
+            shortName: name.contains("???") ? name : known?.shortName ?? bundled?.shortName ?? name,
             weaknesses: weaknesses,
             resistances: resistances,
             buffs: [],

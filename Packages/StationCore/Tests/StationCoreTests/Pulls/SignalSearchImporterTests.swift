@@ -198,6 +198,19 @@ struct SignalSearchImporterTests {
         #expect(probe.server.requests.count == 5)
     }
 
+    @Test func mainlandUIDCannotBeImportedThroughAGlobalLink() async {
+        let probe = ImportProbe { _ in
+            .json(200, Data("""
+            {"retcode":0,"data":{"list":[
+                {"uid":"10000042","id":"1732150931000089742","item_id":"1091",
+                 "name":"Miyabi","rank_type":"4","time":"2026-11-20 18:48:11"}
+            ]}}
+            """.utf8))
+        }
+        #expect(await probe.run() == .failed(.unsupportedServer))
+        #expect(probe.server.requests.count == 1)
+    }
+
     @Test func expiredAuthkeyFailsDuringValidation() async {
         let probe = ImportProbe { _ in SignalFixtures.reply("retcode-authkey-timeout") }
         #expect(await probe.run() == .failed(.expiredAuthkey))

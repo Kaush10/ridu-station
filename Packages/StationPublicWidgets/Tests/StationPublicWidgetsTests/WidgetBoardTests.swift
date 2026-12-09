@@ -59,6 +59,20 @@ struct WidgetBoardTests {
         #expect(activity.months == ["Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"])
     }
 
+    @Test func guestWidgetUsesThePublishedEventsAndAssaultWithoutBundledData() async throws {
+        let snapshot = try await fixtureSnapshot(.todayColdStart)
+        let at = america(12, 4, 9, 41)
+        let face = PublicWidgetBoard.face(
+            PublicWidgetSource(snapshot: snapshot, feed: [], endgame: .none, fallbackRegion: .america), at: at
+        )
+
+        #expect(face.events.running == 6)
+        #expect(face.events.nextEnds == america(12, 9, 2, 59, 59))
+        #expect(face.events.toClaim == nil)
+        #expect(face.endgame.assault?.mode == .deadlyAssault(stars: nil, maxStars: 9, score: nil))
+        #expect(face.endgame.shiyu?.closes == america(12, 11, 3, 59, 59))
+    }
+
     @Test func aPausedReadShowsAnEstimateThatKeepsCharging() async throws {
         let face = PublicWidgetBoard.face(source(try await fixtureSnapshot(.widgetsPaused)), at: america(12, 4, 12, 53))
 
