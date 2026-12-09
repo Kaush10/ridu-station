@@ -54,6 +54,9 @@ struct PublicBoundaryTests {
               caught: ["Probe.swift:1 compiles on PRIVATE", "Probe.swift:2 compiles on PERSONAL",
                        "Probe.swift:3 mentions \u{4b}aushKit", "Probe.swift:3 compiles on canImport(\u{4b}aushKit)"],
               legal: "#if DEBUG\n#elseif os(iOS) || targetEnvironment(simulator)\n#elseif canImport(Security) // keychain\n#endif"),
+        Probe(rule: "Ceremony Lab compile branch", file: "Probe.swift",
+              bad: "#if TESTFLIGHT\n#endif", caught: ["Probe.swift:1 compiles on TESTFLIGHT"],
+              legal: "#if DEBUG || TESTFLIGHT\n#endif"),
     ]
 
     @Test(arguments: probes) func eachRuleCatchesTheBadCaseAndPassesTheLegalOne(_ probe: Probe) {

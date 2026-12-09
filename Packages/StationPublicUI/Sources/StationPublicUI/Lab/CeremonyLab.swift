@@ -1,4 +1,4 @@
-#if DEBUG
+#if DEBUG || TESTFLIGHT
 import Foundation
 import StationCore
 import StationDesignKit
@@ -79,7 +79,7 @@ struct CeremonyLab: View {
                 CeremonyLabRedemption(replay: CeremonyLabRedeemReplay(now: now, alreadyUsed: alreadyUsed))
             case .endgame:
                 EndgameAfterglowSheet(plan: CeremonyLabSamples.endgame(now: now), initialBossName: nil,
-                                      format: EndgameFormat(region: .america), mode: .replay)
+                                      format: EndgameFormat(region: .america), mode: .ceremonyLabReplay)
             case .checkIn:
                 CeremonyLabCheckIn(inputs: CeremonyLabSamples.inputs(now: now))
             }

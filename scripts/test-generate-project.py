@@ -77,6 +77,28 @@ class GenerateProjectTests(unittest.TestCase):
                               and 'XCBuildConfiguration;' in line)
                 self.assertIn('MARKETING_VERSION = 1.0.0;', config)
 
+    def test_testflight_uses_release_settings_with_the_ceremony_lab_flag(self):
+        directory, root, _ = self.generate_in_temp()
+        with directory:
+            project_file = root / 'RiduStation.xcodeproj/project.pbxproj'
+            project = plistlib.loads(subprocess.check_output(
+                ['plutil', '-convert', 'xml1', '-o', '-', project_file]
+            ))
+            objects = project['objects']
+            project_root = objects[project['rootObject']]
+            for owner in (project_root, *(objects[key] for key in project_root['targets'])):
+                keys = objects[owner['buildConfigurationList']]['buildConfigurations']
+                configurations = {objects[key]['name']: objects[key]['buildSettings'] for key in keys}
+                expected = dict(configurations['Release'])
+                if owner is project_root:
+                    self.assertEqual(expected['SWIFT_OPTIMIZATION_LEVEL'], '-O')
+                    self.assertEqual(expected['SWIFT_COMPILATION_MODE'], 'wholemodule')
+                    expected['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = '$(inherited) TESTFLIGHT'
+                if owner.get('name') == 'RiduStation':
+                    self.assertEqual(expected['EXCLUDED_SOURCE_FILE_NAMES'], 'Fixture')
+                self.assertIn('TestFlight', configurations, owner.get('name', 'project'))
+                self.assertEqual(configurations['TestFlight'], expected)
+
     def test_check_detects_plist_drift_without_writing(self):
         directory, root, command = self.generate_in_temp()
         with directory:
@@ -152,10 +174,10 @@ class GenerateProjectTests(unittest.TestCase):
             expected = {'RiduStation': '1', 'RiduStationWidgets': '1', 'RiduStationTests': '1',
                         'RiduStationPerfUITests': '1', 'RiduStationWatch': '4', 'RiduStationWatchWidgets': '4'}
             for target, family in expected.items():
-                for mode in ('Debug', 'Release'):
+                for mode in ('Debug', 'Release', 'TestFlight'):
                     config = self.object_line(pbxproj, target + mode)
                     self.assertIn(f'TARGETED_DEVICE_FAMILY = {family};', config, target + mode)
-            self.assertEqual(pbxproj.count('TARGETED_DEVICE_FAMILY'), 2 * len(expected))
+            self.assertEqual(pbxproj.count('TARGETED_DEVICE_FAMILY'), 3 * len(expected))
 
             app_plist = plistlib.loads((root / 'Apps/RiduStation/Info.plist').read_bytes())
             self.assertNotIn('UISupportedInterfaceOrientations~ipad', app_plist)

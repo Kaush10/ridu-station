@@ -6,7 +6,7 @@ import UIKit
 #endif
 
 struct SidebarSettingsSheet: View {
-    #if DEBUG
+    #if DEBUG || TESTFLIGHT
     var openCeremonyLab: (() -> Void)? = nil
     #endif
     @Environment(PublicStation.self) private var station
@@ -14,7 +14,7 @@ struct SidebarSettingsSheet: View {
     @State private var exporting = false
     @State private var importing = false
     @State private var regionPicks = 0
-    #if DEBUG
+    #if DEBUG || TESTFLIGHT
     @State private var showsCeremonyLab = false
     #endif
 
@@ -31,7 +31,7 @@ struct SidebarSettingsSheet: View {
                 storage(board)
                 watch
                 about
-                #if DEBUG
+                #if DEBUG || TESTFLIGHT
                 developer
                 #endif
             }
@@ -39,7 +39,7 @@ struct SidebarSettingsSheet: View {
         }
         .backupTransfer(exporting: $exporting, importing: $importing)
         .task { await station.loadSettings() }
-        #if DEBUG
+        #if DEBUG || TESTFLIGHT
         .sheet(isPresented: $showsCeremonyLab) { CeremonyLab() }
         #endif
         .accessibilityIdentifier("public.settings")
@@ -261,7 +261,7 @@ struct SidebarSettingsSheet: View {
         .padding(EdgeInsets(top: 8, leading: 4, bottom: 0, trailing: 4))
     }
 
-    #if DEBUG
+    #if DEBUG || TESTFLIGHT
     @ViewBuilder private var developer: some View {
         SettingsSection("Developer")
         SettingsWell {
@@ -273,7 +273,7 @@ struct SidebarSettingsSheet: View {
                 }
             }
         }
-        SettingsFooter("Debug builds only. Replay ceremonies with sample data.")
+        SettingsFooter("Replay ceremonies with sample data.")
     }
     #endif
 }

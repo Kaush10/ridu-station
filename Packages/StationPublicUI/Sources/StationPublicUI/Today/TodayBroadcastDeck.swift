@@ -200,8 +200,7 @@ struct TodayBroadcastDeck: View {
     /// Pass mode is showing with nothing over Today, and today's claimed ticket hasn't had its ceremony. The stage
     /// draws under sheets, so a ceremony waits for them to close.
     private var awaitsClaim: Bool {
-        guard let pass, let claim, stage != nil, shown == .pass, navigation.sheet(of: .today) == nil,
-              navigation.codexSheet(of: .today) == nil else { return false }
+        guard let pass, let claim, stage != nil, shown == .pass, !navigation.hasSheet(on: .today) else { return false }
         return claim.isDue(pass)
     }
 
@@ -433,7 +432,9 @@ struct TodayBroadcastDeck: View {
     private func tuck(flight: Int) {
         mode = .battery
         tuckCount += 1
+        #if DEBUG || TESTFLIGHT
         claim?.rearm()
+        #endif
         if reduceMotion { return crossfade(to: .battery, flight: flight) }
         deck.clipTicket()
         withAnimation(TodayMotion.pace(PublicMotion.tabSnap)) { deck.tuckBatteryTab() }

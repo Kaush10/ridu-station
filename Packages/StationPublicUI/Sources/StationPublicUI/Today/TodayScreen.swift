@@ -51,7 +51,9 @@ struct TodayScreen: View {
         // Leaving Today mid-ceremony puts the ticket straight into its slot, so the stage never outlives the page.
         .onDisappear {
             claim.land()
+            #if DEBUG || TESTFLIGHT
             claim.rearm()
+            #endif
         }
     }
 

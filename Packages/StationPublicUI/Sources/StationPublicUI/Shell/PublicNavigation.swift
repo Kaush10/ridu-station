@@ -8,7 +8,7 @@ public final class PublicNavigation {
         case publicRoute(PublicSheetRoute)
         case companion(CodexSheetRoute)
         case settings
-        #if DEBUG
+        #if DEBUG || TESTFLIGHT
         case ceremonyLab
         #endif
     }
@@ -46,6 +46,10 @@ public final class PublicNavigation {
         Binding(get: { self.detent(of: root) }, set: { self.setDetent($0, of: root) })
     }
 
+    func hasSheet(on root: PublicRoot) -> Bool {
+        slots[root] != nil
+    }
+
     public func sheet(of root: PublicRoot) -> PublicSheetRoute? {
         if case .publicRoute(let route)? = slots[root] { return route }
         return nil
@@ -72,7 +76,7 @@ public final class PublicNavigation {
         slots[root] = .settings
     }
 
-    #if DEBUG
+    #if DEBUG || TESTFLIGHT
     func isShowingCeremonyLab(of root: PublicRoot) -> Bool {
         slots[root] == .ceremonyLab
     }
@@ -88,7 +92,7 @@ public final class PublicNavigation {
             slots[root] = nil
         case .publicRoute(let route) where route.isAccount:
             slots[root] = nil
-        #if DEBUG
+        #if DEBUG || TESTFLIGHT
         case .ceremonyLab:
             slots[root] = nil
         #endif

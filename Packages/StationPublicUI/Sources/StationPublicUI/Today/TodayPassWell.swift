@@ -31,14 +31,14 @@ struct TodayPassWell: View {
     @State private var landings = 0
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    #if DEBUG
+    #if DEBUG || TESTFLIGHT
     @AppStorage(TodayPass.showcaseKey) private var showcaseExtra = 0
     #endif
 
-    /// The pass as drawn: with Ceremony Lab's showcase Polychromes added in debug builds.
+    /// The pass as drawn, including any extra Polychromes set in Ceremony Lab.
     private var pass: TodayPass {
         var pass = figures
-        #if DEBUG
+        #if DEBUG || TESTFLIGHT
         pass.showcaseExtra = showcaseExtra
         #endif
         return pass

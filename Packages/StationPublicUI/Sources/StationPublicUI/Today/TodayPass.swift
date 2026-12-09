@@ -40,13 +40,19 @@ struct TodayPass: Equatable {
     var daysLeftSpoken: String { daysLeft == 0 ? "last day" : "\(daysLeft)\(daysLeftUnit.lowercased())" }
     var endsStamp: String { TodayFormat.stamp(of: endsOn) }
 
-    #if DEBUG
+    #if DEBUG || TESTFLIGHT
     /// Ceremony Lab's on-screen-only Polychromes, added to TOTAL COLLECTED for screen recordings.
     static let showcaseKey = "TodayShowcasePolychromes"
-    #endif
-    /// Polychromes added to the figures on screen only. Ceremony Lab sets it in debug builds; release leaves it 0.
     var showcaseExtra = 0
-    private var shownTotal: Int { projection.totalCollectedPolychromes + showcaseExtra }
+    #endif
+
+    private var shownTotal: Int {
+        #if DEBUG || TESTFLIGHT
+        projection.totalCollectedPolychromes + showcaseExtra
+        #else
+        projection.totalCollectedPolychromes
+        #endif
+    }
 
     var hero: String { TodayFormat.number(shownTotal) }
 

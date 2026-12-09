@@ -190,6 +190,22 @@ paper_doc_comment = re.compile(r'///\s*Paper\b|///.*\bPaper\s+`')
 unique_keys_dict = re.compile(r'\bDictionary\s*\(\s*uniqueKeysWithValues\s*:')
 unique_keys_justification = re.compile(r'//\s*(?:style:\s*allow\s*[:\-—]|unique-keys\s*:)\s*\S')
 cond_directive = re.compile(r'^\s*#(if|elseif|else|endif)\b(.*)$')
+testflight_condition = re.compile(r'\bTESTFLIGHT\b')
+testflight_gate_error = "TESTFLIGHT is reserved for Ceremony Lab and requires #if DEBUG || TESTFLIGHT"
+ceremony_lab_files = {public_ui + path for path in (
+    "Endgame/EndgameAfterglowSheet.swift",
+    "Events/EventsCodesSheet.swift",
+    "Lab/CeremonyLab.swift",
+    "Shell/PublicNavigation.swift",
+    "Shell/PublicRoot.swift",
+    "Shell/SidebarSettingsSheet.swift",
+    "Today/TodayBroadcastDeck.swift",
+    "Today/TodayClaimStage.swift",
+    "Today/TodayEngagementRow.swift",
+    "Today/TodayPass.swift",
+    "Today/TodayPassWell.swift",
+    "Today/TodayScreen.swift",
+)}
 
 package_source_prefixes = (
     core_sources,
@@ -212,6 +228,10 @@ def is_debug_only(condition):
         return False
     terms = [term.strip().strip('()') for term in expr.split('&&')]
     return any(term == 'DEBUG' for term in terms)
+
+
+def is_ceremony_lab_gate(filename, condition):
+    return filename in ceremony_lab_files and re.fullmatch(r'\s*DEBUG\s*\|\|\s*TESTFLIGHT\s*', condition) is not None
 
 
 def tied_to_selection(lines, index):
@@ -561,10 +581,12 @@ def check_repo(repo_root=root):
                 or path.name == "AccountColdStart.swift"
             )
             debug_stack = []
-            for index, line in enumerate(lines):
-                directive = cond_directive.match(line)
+            for index, (line, cleaned) in enumerate(zip(lines, swift_code.splitlines())):
+                directive = cond_directive.match(cleaned)
                 if directive:
                     kind, rest = directive.group(1), directive.group(2)
+                    if testflight_condition.search(rest) and not is_ceremony_lab_gate(filename, rest):
+                        problems.append(f"{filename}:{index + 1}: {testflight_gate_error}")
                     if kind == "if":
                         debug_stack.append(is_debug_only(rest))
                     elif kind == "elseif" and debug_stack:

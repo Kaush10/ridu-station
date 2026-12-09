@@ -31,12 +31,20 @@ SOURCE_ROOTS = (
 )
 STATION_LOGGER = Path("Packages/StationCore/Sources/StationCore/StationLog.swift")
 STYLE = runpy.run_path(str(ROOT / "scripts/check-style.py"))
-DEBUG_NAMES = (
+OTHER_DEBUG_NAMES = (
     r"RIDU_WATCH_(?:FIXTURE|PAGE)|PublicFixture\w*|WatchFixture\w*|"
-    r"CeremonyLab\w*|Public(?:Kit|Head|Widget)Lab\w*|PublicKitSamples|Lab(?:Moment|Page|Section)|StationPerfHUD"
+    r"Public(?:Kit|Head|Widget)Lab\w*|PublicKitSamples|Lab(?:Moment|Page|Section)|StationPerfHUD|"
+    r"EventsCeremonyDebugStage|EndgameAfterglowDebugStage"
 )
-DEBUG_SYMBOL = re.compile(rf"\b(?:{DEBUG_NAMES})\b")
-DEBUG_SETTING = re.compile(r"(?<!\w)(?:-D\s*)?(?:DEBUG|RIDU_WATCH_FIXTURE|PublicFixture)(?!\w)")
+CEREMONY_LAB_NAMES = (
+    r"(?i:ceremony ?lab)|LABFIRST|LABSECOND|"
+    r"TodayClaimCeremony(?:Replays|Once)|TodayEngagementReplayOnce|TodayShowcasePolychromes|replaySpent|showcaseExtra"
+)
+DEBUG_NAMES = f"{OTHER_DEBUG_NAMES}|{CEREMONY_LAB_NAMES}"
+OTHER_DEBUG_SYMBOL = re.compile(rf"\b(?:{OTHER_DEBUG_NAMES})\b")
+OTHER_DEBUG_LITERAL = re.compile(rf'"(?:{OTHER_DEBUG_NAMES})"')
+LAB_SYMBOL = re.compile(CEREMONY_LAB_NAMES)
+DEBUG_SETTING = re.compile(r"(?<!\w)(?:-D\s*)?(?:DEBUG|TESTFLIGHT|RIDU_WATCH_FIXTURE|PublicFixture)(?!\w)")
 RAW_OUTPUT = re.compile(r"\b(?:print|debugPrint|dump|NSLog|NSLogv|os_log(?:_with_type)?|"
                         r"fputs|fprintf|puts|standardOutput|standardError)\b")
 TICKET = re.compile(r"ticket|inter[-_ ]?knot[-_ ]?membership", re.IGNORECASE)
@@ -99,7 +107,7 @@ def project_problems(project):
                     and "Fixture" not in flag_text(release.get("EXCLUDED_SOURCE_FILE_NAMES", "")).split()):
                 yield f"{name}: Release must exclude the Debug Fixture resource"
         for key in target.get("packageProductDependencies", []):
-            if DEBUG_SYMBOL.search(objects[key]["productName"]):
+            if re.search(DEBUG_NAMES, objects[key]["productName"]):
                 yield f"{name}: Debug fixture product linked to a shipping target"
 
     archive_action = ElementTree.parse(SCHEME).getroot().find("ArchiveAction")
@@ -133,24 +141,35 @@ def swift_problems(path, source):
             line = code.count("\n", 0, match.start()) + 1
             yield f"{path}:{line}: only StationLog may use Logger"
 
-    debug_stack = []
+    gates = []
     for line, (raw, cleaned) in enumerate(zip(source.splitlines(), code.splitlines()), 1):
         directive = STYLE["cond_directive"].match(cleaned)
         if directive:
             kind, condition = directive.groups()
+            debug_only = STYLE["is_debug_only"](condition)
+            ceremony_lab = STYLE["is_ceremony_lab_gate"](path.as_posix(), condition)
+            if STYLE["testflight_condition"].search(condition) and not ceremony_lab:
+                yield f"{path}:{line}: {STYLE['testflight_gate_error']}"
             if kind == "if":
-                debug_stack.append(STYLE["is_debug_only"](condition))
+                gates.append((debug_only, ceremony_lab))
             elif kind == "endif":
-                debug_stack.pop()
+                gates.pop()
             elif kind == "elseif":
-                debug_stack[-1] = STYLE["is_debug_only"](condition)
+                gates[-1] = (debug_only, ceremony_lab)
             else:
-                debug_stack[-1] = False
-        elif cleaned.strip() and not any(debug_stack):
-            marker = DEBUG_SYMBOL.search(cleaned) or re.search(rf'"(?:{DEBUG_NAMES})"', raw)
-            if marker or "Lab" in path.parts:
-                yield f"{path}:{line}: Debug fixture or Lab code is reachable in Release"
+                gates[-1] = (False, False)
+            continue
+        if any(debug_only for debug_only, _ in gates):
+            continue
+        other_debug = OTHER_DEBUG_SYMBOL.search(cleaned) or OTHER_DEBUG_LITERAL.search(raw)
+        if any(ceremony_lab for _, ceremony_lab in gates):
+            if other_debug:
+                yield f"{path}:{line}: Debug fixture or unrelated Lab code is reachable in TestFlight"
                 break
+        elif (other_debug or LAB_SYMBOL.search(cleaned) or re.search(rf'"(?:{CEREMONY_LAB_NAMES})"', raw)
+              or (cleaned.strip() and "Lab" in path.parts)):
+            yield f"{path}:{line}: Debug fixture or Lab code is reachable in Release"
+            break
 
 
 def source_problems():

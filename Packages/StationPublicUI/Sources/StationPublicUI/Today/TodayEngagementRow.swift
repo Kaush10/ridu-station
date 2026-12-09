@@ -17,7 +17,7 @@ struct TodayEngagementRow: View {
     @State private var target: Int?
     @State private var reached = Array(repeating: 0, count: TodayBoard.Engagement.checkpointCount)
     @State private var finishes = 0
-    #if DEBUG
+    #if DEBUG || TESTFLIGHT
     /// Ceremony Lab's Replay Once: the next rise starts from empty, as if today's had never played.
     static let replayKey = "TodayEngagementReplayOnce"
     @AppStorage(Self.replayKey) private var replayArmed = false
@@ -26,12 +26,12 @@ struct TodayEngagementRow: View {
     private struct Cause: Equatable {
         let current: Int
         let isLive: Bool
-        /// Debug builds also rise again when Today is uncovered, so an armed replay plays once the Lab closes.
+        /// An armed replay waits until the Lab closes.
         let isUncovered: Bool
     }
 
     private var cause: Cause {
-        #if DEBUG
+        #if DEBUG || TESTFLIGHT
         let uncovered = isUncovered
         #else
         let uncovered = true
@@ -64,7 +64,7 @@ struct TodayEngagementRow: View {
             return
         }
         var replays = false
-        #if DEBUG
+        #if DEBUG || TESTFLIGHT
         if replayArmed && isUncovered {
             replayArmed = false
             replays = true

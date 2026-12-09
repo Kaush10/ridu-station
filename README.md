@@ -23,7 +23,18 @@ python3 scripts/generate-project.py --check
 
 Run `python3 scripts/generate-project.py` after editing project settings in the generator.
 
-Before distributing a TestFlight or App Store build, check the Release archive and source with
+To archive TestFlight build 17 with **Settings → Developer → Ceremony Lab**, run:
+
+```sh
+xcodebuild archive -workspace RiduStation.xcworkspace -scheme RiduStation \
+  -configuration TestFlight -xcconfig RiduStation.xcodeproj/TestFlight.xcconfig \
+  -destination 'generic/platform=iOS' -archivePath /tmp/RiduStation-1.0.0-17.xcarchive \
+  MARKETING_VERSION=1.0.0 CURRENT_PROJECT_VERSION=17
+```
+
+The `-xcconfig` flag passes `TESTFLIGHT` to the `StationPublicUI` package.
+
+For the App Store, archive with `Release` and check the archive and source with
 `python3 scripts/check-release-hygiene.py --archive /path/to/RiduStation.xcarchive`.
 
 Ridu Station source code is licensed under the [GNU General Public License v3.0 only](LICENSE). Game names and trademarks belong to their respective owners. [Third-party notices](THIRD_PARTY_NOTICES.md)

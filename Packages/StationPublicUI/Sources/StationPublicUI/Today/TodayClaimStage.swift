@@ -32,13 +32,13 @@ import SwiftUI
     @ObservationIgnored private var scene: UUID?
     @ObservationIgnored private weak var stage: PublicStage?
     @ObservationIgnored private let defaults: UserDefaults
-    // Debug overrides, which stay false in release. Both are observed: once spent, the deck redraws and shows its
-    // ticket again, even when the ceremony couldn't start.
+    #if DEBUG
     /// `-TodayClaimCeremony YES` plays the ceremony once per launch, whatever today's claim says.
     private var forced = false
+    #endif
+    #if DEBUG || TESTFLIGHT
     /// With Ceremony Lab's replay switch on, the ceremony has played on this visit to pass mode.
     private var replaySpent = false
-    #if DEBUG
     /// Ceremony Lab's switch: play the ceremony on every visit to pass mode, whatever today's claim says.
     static let replayKey = "TodayClaimCeremonyReplays"
     /// Ceremony Lab's Replay Once button: play the ceremony on the next visit to pass mode, then go back to normal.
@@ -58,9 +58,12 @@ import SwiftUI
     /// Today's pass is claimed in game and its ceremony hasn't played yet.
     func isDue(_ pass: TodayPass) -> Bool {
         guard !holdsTicket else { return false }
-        #if DEBUG
+        #if DEBUG || TESTFLIGHT
         if defaults.bool(forKey: Self.replayKey) { return !replaySpent }
-        if forced || defaults.bool(forKey: Self.onceKey) { return true }
+        if defaults.bool(forKey: Self.onceKey) { return true }
+        #endif
+        #if DEBUG
+        if forced { return true }
         #endif
         return pass.projection.claimToday == .claimed && playedDay != pass.projection.today.index
     }
@@ -93,16 +96,18 @@ import SwiftUI
         scene = nil
     }
 
+    #if DEBUG || TESTFLIGHT
     /// The deck went back to battery or Today closed: with the replay switch on, the next visit plays again.
     func rearm() {
-        #if DEBUG
         replaySpent = false
-        #endif
     }
+    #endif
 
     private func markPlayed(_ pass: TodayPass) {
         #if DEBUG
         forced = false
+        #endif
+        #if DEBUG || TESTFLIGHT
         replaySpent = true
         defaults.removeObject(forKey: Self.onceKey)
         #endif

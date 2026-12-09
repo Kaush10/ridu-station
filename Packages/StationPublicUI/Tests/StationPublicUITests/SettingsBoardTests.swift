@@ -78,6 +78,21 @@ struct SettingsBoardTests {
         #expect(!navigation.isShowingSettings(of: .today))
     }
 
+    #if DEBUG || TESTFLIGHT
+    @Test func todayReplaysStayCoveredUntilCeremonyLabCloses() {
+        let navigation = PublicNavigation()
+        navigation.presentSettings(on: .today)
+        #expect(navigation.hasSheet(on: .today))
+
+        navigation.presentCeremonyLab(on: .today)
+        #expect(navigation.isShowingCeremonyLab(of: .today))
+        #expect(navigation.hasSheet(on: .today))
+
+        navigation.dismissShellDrawer(on: .today)
+        #expect(!navigation.hasSheet(on: .today))
+    }
+    #endif
+
     @Test func guestRegionAndDeviceStorageAreAvailableWithoutAnAccount() async throws {
         let station = try PublicStation(services: PublicFixture.services(for: .accountColdStart))
         let cache = station.services.companionCacheDirectory

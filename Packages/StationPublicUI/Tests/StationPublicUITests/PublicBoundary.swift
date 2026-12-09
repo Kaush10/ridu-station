@@ -144,6 +144,7 @@ public struct PublicBoundary: Sendable {
         guard let start = code.range(of: directive) else { return [] }
         var condition = String(code[start.upperBound...])
         if let comment = condition.range(of: "//") { condition = String(condition[..<comment.lowerBound]) }
+        if condition.wholeMatch(of: /\s*DEBUG\s*\|\|\s*TESTFLIGHT\s*/) != nil { return [] }
         var flags: [String] = []
         for call in condition.matches(of: /([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)/)
         where Self.conditionFunctions.contains(String(call.1)) {

@@ -444,6 +444,26 @@ struct AccountSignInSheet {
         result = self.run_check({PUBLIC_UI + "Lab/PublicHeadLab.swift": head % 'Text("CODEX")'})
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_testflight_gate_does_not_allow_paper_links(self):
+        path = PUBLIC_UI + "Lab/CeremonyLab.swift"
+        result = self.run_check({path: '''
+#if DEBUG || TESTFLIGHT
+let url = "https://app.paper.design"
+#endif
+'''})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{path}:3: Paper URL in non-DEBUG source", result.stderr)
+
+    def test_testflight_gate_is_reserved_for_ceremony_lab(self):
+        source = "#if DEBUG || TESTFLIGHT\nlet sample = true\n#endif"
+        path = PUBLIC_UI + "Lab/CeremonyLab.swift"
+        result = self.run_check({path: source})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        path = PUBLIC_UI + "Lab/PublicKitLab.swift"
+        result = self.run_check({path: source})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{path}:1: TESTFLIGHT is reserved for Ceremony Lab", result.stderr)
+
     def test_scroll_views_with_hidden_indicators_pass(self):
         result = self.run_check({DESIGN_KIT + "Sample.swift": '''
 let help = #"ScrollView { EmptyView() }.scrollIndicators(.visible)"#
