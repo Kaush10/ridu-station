@@ -74,6 +74,40 @@ nonisolated struct OLEDChromaMotionLifecycle: Sendable {
     }
 }
 
+enum OLEDChromaActivity: Equatable {
+    case still
+    case paused
+    case running
+
+    init(visible: Bool, lowPower: Bool, scrolling: Bool) {
+        self = if !visible || lowPower { .still } else if scrolling { .paused } else { .running }
+    }
+}
+
+private extension EnvironmentValues {
+    @Entry var oledChromaScrolling = false
+}
+
+private struct OLEDChromaScrollActivity: ViewModifier {
+    @Environment(\.oledChromaScrolling) private var ancestorScrolling
+    @State private var scrolling = false
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.oledChromaScrolling, ancestorScrolling || scrolling)
+            .onScrollPhaseChange { _, phase in
+                let active = phase != .idle
+                if scrolling != active { scrolling = active }
+            }
+    }
+}
+
+public extension View {
+    func pausesOLEDChromaWhileScrolling() -> some View {
+        modifier(OLEDChromaScrollActivity())
+    }
+}
+
 @Observable final class OLEDChromaMotion {
     static let shared = OLEDChromaMotion()
 
@@ -84,22 +118,18 @@ nonisolated struct OLEDChromaMotionLifecycle: Sendable {
     @ObservationIgnored private let manager = CMMotionManager()
     #endif
 
-    private init() {}
+    var hasActiveFaces: Bool { lifecycle.isRunning }
 
-    func acquire(_ token: UUID) {
-        if lifecycle.acquire(token) { applyRunningState() }
+    func setActivity(_ activity: OLEDChromaActivity, for token: UUID) {
+        if activity == .running {
+            if lifecycle.acquire(token) { startUpdates() }
+        } else {
+            release(token)
+        }
     }
 
     func release(_ token: UUID) {
-        if lifecycle.release(token) { applyRunningState() }
-    }
-
-    private func applyRunningState() {
-        if lifecycle.isRunning {
-            startUpdates()
-        } else {
-            stopUpdates()
-        }
+        if lifecycle.release(token) { stopUpdates() }
     }
 
     private func startUpdates() {
@@ -111,7 +141,7 @@ nonisolated struct OLEDChromaMotionLifecycle: Sendable {
         manager.deviceMotionUpdateInterval = 1.0 / 30.0
         isHardwareRunning = true
         manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
-            guard let self, let attitude = motion?.attitude else { return }
+            guard let self, self.hasActiveFaces, let attitude = motion?.attitude else { return }
             let target = OLEDChromaTilt.fromRadians(roll: attitude.roll, pitch: attitude.pitch)
             self.tilt = self.tilt.smoothed(toward: target)
         }
@@ -176,56 +206,20 @@ public struct OLEDChromaSeal: View {
     }
 
     private let variant: Variant
-    @State private var token = UUID()
-    @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-    @Environment(\.scenePhase) private var scenePhase
 
     public init(_ variant: Variant) {
         self.variant = variant
     }
 
-    static func animationSchedule(for phase: ScenePhase) -> AnimationTimelineSchedule {
-        .animation(minimumInterval: 1.0 / 30, paused: phase != .active)
+    static func animationSchedule(for phase: ScenePhase, activity: OLEDChromaActivity = .running) -> AnimationTimelineSchedule {
+        .animation(minimumInterval: 1.0 / 30, paused: phase != .active || activity != .running)
     }
 
     public var body: some View {
-        let motion = OLEDChromaMotion.shared
-        VisibleActivity { running in
-            Group {
-                if !running || isLowPower {
-                    face(tilt: .rest, sparkTurn: 0)
-                } else if motion.isHardwareRunning {
-                    if variant.isSealed {
-                        TimelineView(Self.animationSchedule(for: scenePhase)) { context in
-                            let sparkPeriod: Double = 3.2
-                            let sparkTurn = context.date.timeIntervalSinceReferenceDate
-                                .truncatingRemainder(dividingBy: sparkPeriod) / sparkPeriod
-                            face(tilt: motion.tilt, sparkTurn: sparkTurn)
-                        }
-                    } else {
-                        face(tilt: motion.tilt, sparkTurn: 0)
-                    }
-                } else {
-                    TimelineView(Self.animationSchedule(for: scenePhase)) { context in
-                        let now = context.date.timeIntervalSinceReferenceDate
-                        let driftPeriod: Double = 12
-                        let driftPhase = now.truncatingRemainder(dividingBy: driftPeriod) / driftPeriod
-                        let sparkPeriod: Double = 3.2
-                        let sparkTurn = now.truncatingRemainder(dividingBy: sparkPeriod) / sparkPeriod
-                        face(tilt: .idleDrift(phase: driftPhase), sparkTurn: sparkTurn)
-                    }
-                }
-            }
-            .frame(width: variant.diameter, height: variant.diameter)
-            .onChange(of: running && !isLowPower, initial: true) { _, enabled in
-                if enabled { motion.acquire(token) } else { motion.release(token) }
-            }
+        VisibleActivity(checksBothScrollAxes: true) { visible in
+            OLEDChromaFace(variant: variant, visible: visible)
         }
-        .onDisappear { motion.release(token) }
         .background { rimGlow }
-        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
-            isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(variant.label)
     }
@@ -265,6 +259,62 @@ public struct OLEDChromaSeal: View {
                 .frame(width: violetOuter * 2, height: violetOuter * 2)
         }
         .allowsHitTesting(false)
+    }
+}
+
+private struct OLEDChromaFace: View {
+    let variant: OLEDChromaSeal.Variant
+    let visible: Bool
+    @State private var token = UUID()
+    @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @State private var frozen = Pose.rest
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.oledChromaScrolling) private var scrolling
+
+    var body: some View {
+        let motion = OLEDChromaMotion.shared
+        let activity = OLEDChromaActivity(visible: visible, lowPower: isLowPower, scrolling: scrolling)
+        Group {
+            if activity == .running {
+                if motion.isHardwareRunning && !variant.isSealed {
+                    face(tilt: motion.tilt, sparkTurn: 0)
+                } else {
+                    TimelineView(OLEDChromaSeal.animationSchedule(for: scenePhase, activity: activity)) { context in
+                        let pose = Pose.sample(at: context.date, tilt: motion.isHardwareRunning ? motion.tilt : nil)
+                        face(tilt: pose.tilt, sparkTurn: pose.sparkTurn)
+                    }
+                }
+            } else {
+                let pose = activity == .paused ? frozen : .rest
+                face(tilt: pose.tilt, sparkTurn: pose.sparkTurn)
+            }
+        }
+        .frame(width: variant.diameter, height: variant.diameter)
+        .onChange(of: activity, initial: true) { old, new in
+            if old == .running && new == .paused {
+                frozen = Pose.sample(at: .now, tilt: motion.isHardwareRunning ? motion.tilt : nil)
+            } else {
+                frozen = .rest
+            }
+            motion.setActivity(new, for: token)
+        }
+        .onDisappear { motion.release(token) }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+            isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
+    }
+
+    private struct Pose {
+        let tilt: OLEDChromaTilt
+        let sparkTurn: Double
+
+        static let rest = Pose(tilt: .rest, sparkTurn: 0)
+
+        static func sample(at date: Date, tilt: OLEDChromaTilt?) -> Pose {
+            let now = date.timeIntervalSinceReferenceDate
+            return Pose(tilt: tilt ?? .idleDrift(phase: now.truncatingRemainder(dividingBy: 12) / 12),
+                        sparkTurn: now.truncatingRemainder(dividingBy: 3.2) / 3.2)
+        }
     }
 
     private func face(tilt: OLEDChromaTilt, sparkTurn: Double) -> some View {

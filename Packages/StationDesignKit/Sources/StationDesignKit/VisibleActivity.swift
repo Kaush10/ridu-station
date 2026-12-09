@@ -7,18 +7,30 @@ public struct VisibleActivity<Content: View>: View {
     @State private var appeared = false
     @State private var inViewport = false
     private let respectsReduceMotion: Bool
+    private let checksBothScrollAxes: Bool
     private let content: (Bool) -> Content
 
     public init(respectsReduceMotion: Bool = true, @ViewBuilder content: @escaping (Bool) -> Content) {
+        self.init(respectsReduceMotion: respectsReduceMotion, checksBothScrollAxes: false, content: content)
+    }
+
+    init(respectsReduceMotion: Bool = true, checksBothScrollAxes: Bool, @ViewBuilder content: @escaping (Bool) -> Content) {
         self.respectsReduceMotion = respectsReduceMotion
+        self.checksBothScrollAxes = checksBothScrollAxes
         self.content = content
     }
 
     public var body: some View {
-        content(Self.runs(appeared: appeared, inViewport: inViewport, phase: phase, reduceMotion: reduceMotion,
+        let checksBothScrollAxes = checksBothScrollAxes
+        return content(Self.runs(appeared: appeared, inViewport: inViewport, phase: phase, reduceMotion: reduceMotion,
                           respectsReduceMotion: respectsReduceMotion))
             .onGeometryChange(for: Bool.self) { proxy in
-                VisibleActivityGeometry.intersectsViewport(proxy.bounds(of: .scrollView), size: proxy.size)
+                if checksBothScrollAxes {
+                    VisibleActivityGeometry.intersectsViewport(proxy.bounds(of: .scrollView(axis: .vertical)), size: proxy.size)
+                        && VisibleActivityGeometry.intersectsViewport(proxy.bounds(of: .scrollView(axis: .horizontal)), size: proxy.size)
+                } else {
+                    VisibleActivityGeometry.intersectsViewport(proxy.bounds(of: .scrollView), size: proxy.size)
+                }
             } action: { inViewport = $0 }
             .onAppear { appeared = true }
             .onDisappear { appeared = false }

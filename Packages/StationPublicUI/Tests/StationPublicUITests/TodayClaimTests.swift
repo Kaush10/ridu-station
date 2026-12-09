@@ -25,6 +25,28 @@ struct TodayClaimTests {
         #expect(!TodayClaimStage(defaults: defaults).isDue(claimed))
     }
 
+    @Test func deckReportsFramesOnlyForAPendingClaimWithAStage() throws {
+        let defaults = try #require(UserDefaults(suiteName: "TodayClaimTests.\(UUID().uuidString)"))
+        let claim = TodayClaimStage(defaults: defaults)
+        let stage = PublicStage()
+        let claimed = try pass(claimed: true)
+
+        #expect(claim.frameReporter(for: nil, on: stage) == nil)
+        #expect(claim.frameReporter(for: claimed, on: nil) == nil)
+        #expect(claim.frameReporter(for: try pass(claimed: false), on: stage) == nil)
+        let reporter = try #require(claim.frameReporter(for: claimed, on: stage))
+        reporter.frames.stub = CGRect(x: 40, y: 480, width: 180, height: 80)
+        reporter.frames.slot = CGRect(x: 25, y: 120, width: 320, height: 222)
+        reporter.frames.slab = CGRect(x: 20, y: 110, width: 340, height: 420)
+
+        claim.begin(.drawn, pass: claimed, art: nil, typography: SystemTypography(), reduceMotion: false, on: stage)
+        #expect(claim.holdsTicket)
+        #expect(claim.frameReporter(for: claimed, on: stage) == nil)
+        claim.land()
+        #expect(claim.landings == 1)
+        #expect(claim.frameReporter(for: claimed, on: stage) == nil)
+    }
+
     /// Ceremony Lab's replay switch plays the ceremony once per visit to pass mode, claimed or not, and arms again
     /// when the deck goes back to battery or Today closes.
     @Test func theReplaySwitchPlaysOncePerVisit() throws {

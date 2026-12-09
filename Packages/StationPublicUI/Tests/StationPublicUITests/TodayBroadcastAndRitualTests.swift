@@ -2,6 +2,9 @@ import Foundation
 import StationCore
 import SwiftUI
 import Testing
+#if os(macOS)
+import AppKit
+#endif
 @testable import StationDesignKit
 @testable import StationPublicUI
 
@@ -120,6 +123,40 @@ struct TodayAccountCardsTests {
 }
 
 struct TodayCheckInWindowTests {
+    #if os(macOS)
+    @Test(arguments: [(viewport: 346.0, expected: 346.0), (viewport: 280.0, expected: 306.0)])
+    func theHostedCheckInRowExpandsToFitOrKeepsItsIdealWidth(viewport: CGFloat, expected: CGFloat) {
+        let row = TodayCheckInStripLayout(viewportWidth: viewport) {
+            HStack(spacing: 5) {
+                Color.clear.frame(width: 60, height: 84)
+                ForEach(0..<6) { _ in
+                    Color.clear.frame(width: 34, height: 84)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(TodayCheckInStripLayout.padding)
+        }
+        let host = NSHostingView(rootView: row)
+        #expect(host.fittingSize == CGSize(width: expected, height: 96))
+    }
+    #endif
+
+    @Test func checkInStripPreservesFittedAndOverflowWidths() {
+        let fitted = TodayCheckInStripLayout.rowProposal(idealWidth: 306, viewportWidth: 346)
+        let exactFit = TodayCheckInStripLayout.rowProposal(idealWidth: 306, viewportWidth: 306)
+        let overflow = TodayCheckInStripLayout.rowProposal(idealWidth: 306, viewportWidth: 280)
+        #expect(fitted.width == 346)
+        #expect(exactFit.width == 306)
+        #expect(overflow == .unspecified)
+
+        let inputs = PublicInputs(now: america(2, 29, 8, 0, year: 2028))
+        let open = TodayCheckInWindow(.init(signedToday: false, totalDays: 28, rewards: []), in: inputs)
+        let signed = TodayCheckInWindow(.init(signedToday: true, totalDays: 29, rewards: []), in: inputs)
+        #expect(TodayCheckInStripLayout.maximumViewportWidth(days: open.days, tileFlipped: false) == 72)
+        #expect(TodayCheckInStripLayout.maximumViewportWidth(days: signed.days, tileFlipped: false) == 72)
+        #expect(TodayCheckInStripLayout.maximumViewportWidth(days: signed.days, tileFlipped: true) == nil)
+    }
+
     @Test func onlyUnsignedSealedTilesBreatheAndRetryRestartsTheHalo() {
         var phase = TodayCheckInRitualPhase.initial(signedToday: false)
         #expect(phase.showsHalo(signedToday: false))

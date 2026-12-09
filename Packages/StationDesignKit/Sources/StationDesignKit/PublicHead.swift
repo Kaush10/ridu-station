@@ -86,6 +86,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     private let pips: PublicReadoutPips?
     private let title: String
     private let pageScrollIdentifier: String?
+    private let pageContentOwnsLayout: Bool
     private let recedeProgress: CGFloat
     private let titleFace: Title
     private let trailingItems: Int
@@ -99,7 +100,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
 
     public init(detent: Binding<HeadDetent>, lip: LipTone, readout: String, pips: PublicReadoutPips? = nil,
                 title: String, trailingItems: Int = 1, pageScrollIdentifier: String? = nil,
-                recedeProgress: CGFloat = 0,
+                recedeProgress: CGFloat = 0, pageContentOwnsLayout: Bool = false,
                 @ViewBuilder titleFace: () -> Title, @ViewBuilder medium: () -> Medium,
                 @ViewBuilder expanded: () -> Expanded, @ViewBuilder content: () -> Content) {
         self._detent = detent
@@ -108,6 +109,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         self.pips = pips
         self.title = title
         self.pageScrollIdentifier = pageScrollIdentifier
+        self.pageContentOwnsLayout = pageContentOwnsLayout
         self.recedeProgress = recedeProgress
         self.titleFace = titleFace()
         self.trailingItems = trailingItems
@@ -197,12 +199,17 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
 
     @ViewBuilder private func page(reachFloor: CGFloat) -> some View {
         let scroll = ScrollView {
-            LazyVStack(spacing: 0) {
-                content
+            Group {
+                if pageContentOwnsLayout {
+                    content
+                } else {
+                    LazyVStack(spacing: 0) { content }
+                }
             }
             .modifier(PublicHeadTrack(model: model, part: .recede))
         }
         .scrollIndicators(.hidden)
+        .pausesOLEDChromaWhileScrolling()
         .contentMargins(.top, PublicHeadGeometry.lipRow, for: .scrollContent)
         .scrollEdgeEffectHidden(true, for: .top)
         .modifier(PublicHeadPageIdentifier(identifier: pageScrollIdentifier))
