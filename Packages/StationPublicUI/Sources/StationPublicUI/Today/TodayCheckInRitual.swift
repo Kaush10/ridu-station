@@ -28,7 +28,7 @@ nonisolated enum TodayCheckInRitualPhase: Equatable, Sendable {
 }
 
 struct TodayCheckInWindow {
-    struct Day: Identifiable, Equatable {
+    nonisolated struct Day: Identifiable, Equatable {
         enum State: Equatable {
             case complete
             case today(signed: Bool)
@@ -92,6 +92,8 @@ struct TodayCheckInRitual: View {
     @State private var stampPulse = 0
     @State private var successPulse = 0
     @State private var ritualTask: Task<Void, Never>?
+    @State private var viewportWidth: CGFloat?
+    @State private var stripOverflows = false
 
     init(window: TodayCheckInWindow, inputs: PublicInputs, action: CheckInAction = .idle,
          debugStage: String? = nil, onSign: @escaping () async -> Void) {
@@ -109,12 +111,7 @@ struct TodayCheckInRitual: View {
         let format = EventsFormat(region: inputs.region)
         let stampDate = format.dayCaps(inputs.now)
         VStack(alignment: .leading, spacing: 12) {
-            ViewThatFits(in: .horizontal) {
-                tiles(stampDate: stampDate)
-                ScrollView(.horizontal) { tiles(stampDate: stampDate) }
-                    .scrollIndicators(.hidden)
-            }
-            .publicSurface(.well(radius: 16))
+            strip(stampDate: stampDate)
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("HoYoLAB check-in").publicText(PublicType.rowTitleLarge)
@@ -150,6 +147,10 @@ struct TodayCheckInRitual: View {
         .onDisappear {
             ritualTask?.cancel()
             ritualTask = nil
+            if phase == .stamping {
+                phase = phase.onStampSettled()
+                tileFlipped = window.signedToday
+            }
         }
         .onChange(of: window.signedToday) { old, new in
             if !old, new {
@@ -185,22 +186,38 @@ struct TodayCheckInRitual: View {
             .contentTransition(reduceMotion ? .identity : .numericText())
     }
 
-    private func tiles(stampDate: String) -> some View {
-        HStack(spacing: 5) {
-            ForEach(window.days) { day in
-                let isToday = if case .today = day.state { true } else { false }
-                let signedFace = isToday ? (day.isSigned && tileFlipped) : day.isSigned
-                TodayCheckInTile(
-                    day: day,
-                    signedFace: signedFace,
-                    stamping: isToday && phase == .stamping,
-                    stampLanded: stampLanded,
-                    stampDate: stampDate,
-                    showHalo: isToday && phase.showsHalo(signedToday: window.signedToday)
-                )
+    private func strip(stampDate: String) -> some View {
+        ScrollView(.horizontal) {
+            TodayCheckInStripLayout(viewportWidth: viewportWidth) {
+                HStack(spacing: 5) {
+                    ForEach(window.days) { day in
+                        let isToday = if case .today = day.state { true } else { false }
+                        let stamping = isToday && phase == .stamping
+                        TodayCheckInTile(
+                            day: day,
+                            signedFace: day.isSigned && (!isToday || tileFlipped),
+                            stamping: stamping,
+                            stampLanded: stamping && stampLanded,
+                            stampDate: stampDate,
+                            showHalo: isToday && phase.showsHalo(signedToday: window.signedToday)
+                        )
+                        .equatable()
+                    }
+                }
+                .padding(TodayCheckInStripLayout.padding)
             }
         }
-        .padding(6)
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .scrollClipDisabled(!stripOverflows)
+        .scrollDisabled(!stripOverflows)
+        .pausesOLEDChromaWhileScrolling()
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
+        .onScrollGeometryChange(for: Bool.self) { $0.contentSize.width > $0.containerSize.width } action: { _, overflows in
+            stripOverflows = overflows
+        }
+        .frame(maxWidth: TodayCheckInStripLayout.maximumViewportWidth(days: window.days, tileFlipped: tileFlipped))
+        .publicSurface(.well(radius: 16))
     }
 
     @ViewBuilder private var signControl: some View {
@@ -273,7 +290,38 @@ struct TodayCheckInRitual: View {
     }
 }
 
-private struct TodayCheckInTile: View {
+struct TodayCheckInStripLayout: Layout {
+    static let padding: CGFloat = 6
+    let viewportWidth: CGFloat?
+
+    static func maximumViewportWidth(days: [TodayCheckInWindow.Day], tileFlipped: Bool) -> CGFloat? {
+        guard days.count == 1, let day = days.first, case .today = day.state, !day.isSigned || !tileFlipped else {
+            return nil
+        }
+        return TodayCheckInTile.unsignedWidth + 2 * padding
+    }
+
+    static func rowProposal(idealWidth: CGFloat, viewportWidth: CGFloat?) -> ProposedViewSize {
+        guard let viewportWidth, idealWidth <= viewportWidth else { return .unspecified }
+        return ProposedViewSize(width: viewportWidth, height: nil)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let row = subviews.first else { return .zero }
+        let ideal = row.sizeThatFits(.unspecified)
+        let fit = Self.rowProposal(idealWidth: ideal.width, viewportWidth: viewportWidth)
+        // The tiles have a fixed height. Subpixel rounding inside the row must not enable scrolling when it fits.
+        return CGSize(width: fit.width ?? ideal.width, height: ideal.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let fit = Self.rowProposal(idealWidth: bounds.width, viewportWidth: viewportWidth)
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: fit)
+    }
+}
+
+private struct TodayCheckInTile: View, Equatable {
+    nonisolated static let unsignedWidth: CGFloat = 60
     let day: TodayCheckInWindow.Day
     let signedFace: Bool
     let stamping: Bool
@@ -281,6 +329,11 @@ private struct TodayCheckInTile: View {
     let stampDate: String
     let showHalo: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.day == rhs.day && lhs.signedFace == rhs.signedFace && lhs.stamping == rhs.stamping
+            && lhs.stampLanded == rhs.stampLanded && lhs.stampDate == rhs.stampDate && lhs.showHalo == rhs.showHalo
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -293,15 +346,16 @@ private struct TodayCheckInTile: View {
         }
         .padding(.top, 9)
         .padding(.bottom, isToday && !signedFace ? 9 : 12)
-        .frame(width: isToday && !signedFace ? 60 : nil)
-        .frame(minWidth: isToday && !signedFace ? 60 : 34, maxWidth: isToday && !signedFace ? 60 : .infinity)
+        .frame(width: isToday && !signedFace ? Self.unsignedWidth : nil)
+        .frame(minWidth: isToday && !signedFace ? Self.unsignedWidth : 34,
+               maxWidth: isToday && !signedFace ? Self.unsignedWidth : .infinity)
         .frame(height: 84)
         .overlay(alignment: .bottom) {
             if showRankAccent {
                 Rectangle()
                     .fill(PublicColor.checkInRankAccent)
                     .frame(height: 3)
-                    .publicCastShadow(PublicColor.checkInRankAccent.opacity(0.5), radius: 4, shape: .rounded(0))
+                    .background { Self.rankShadow.equatable() }
             }
         }
         .clipShape(.rect(cornerRadius: 10))
@@ -378,7 +432,7 @@ private struct TodayCheckInTile: View {
                         .fixedPublicFont(.symbol(10.5, .bold))
                         .foregroundStyle(PublicColor.checkInCheckInk)
                 }
-                .publicCastShadow(PublicColor.up.opacity(0.35), radius: 4, shape: .capsule)
+                .background { Self.checkShadow.equatable() }
         } else if let reward = day.reward {
             if isToday && isPolychrome {
                 OLEDChromaSeal(.checkInReward(amount: reward.count))
@@ -456,6 +510,14 @@ private struct TodayCheckInTile: View {
         shape: .rounded(10),
         paints: [.vertical([(0x23252AFF, 0), (0x1B1D20FF, 1)])],
         shadows: [.inset(0, 1, 0, 0, 0xFFFFFF14), .outer(0, 0, 0, 1, 0x000000FF)]
+    )
+
+    private static let checkShadow = PublicSurface(
+        shape: .capsule, paints: [], shadows: [.outer(0, 0, 8, 0, PublicColor.up.opacity(0.35))]
+    )
+
+    private static let rankShadow = PublicSurface(
+        shape: .rounded(0), paints: [], shadows: [.outer(0, 0, 8, 0, PublicColor.checkInRankAccent.opacity(0.5))]
     )
 
     private static let todaySurface = PublicSurface(

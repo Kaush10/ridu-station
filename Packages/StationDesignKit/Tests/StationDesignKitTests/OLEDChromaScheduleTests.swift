@@ -18,4 +18,37 @@ struct OLEDChromaScheduleTests {
             #expect(entries.next() == nil)
         }
     }
+
+    @Test func scrollingPausesOnlyTheAffectedFaceAndDisappearanceReleasesTheLastFace() {
+        let motion = OLEDChromaMotion()
+        let first = UUID()
+        let second = UUID()
+        let idle = OLEDChromaActivity(visible: true, lowPower: false, scrolling: false)
+        let scrolling = OLEDChromaActivity(visible: true, lowPower: false, scrolling: true)
+        let lowPower = OLEDChromaActivity(visible: true, lowPower: true, scrolling: false)
+        let offscreen = OLEDChromaActivity(visible: false, lowPower: false, scrolling: false)
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+
+        for suspended in [scrolling, lowPower, offscreen] {
+            var frames = OLEDChromaSeal.animationSchedule(for: .active, activity: suspended)
+                .entries(from: start, mode: .normal)
+            #expect(frames.next() == nil)
+            motion.setActivity(suspended, for: first)
+            #expect(!motion.hasActiveFaces)
+        }
+
+        motion.setActivity(idle, for: first)
+        motion.setActivity(idle, for: second)
+        motion.setActivity(scrolling, for: first)
+        #expect(motion.hasActiveFaces)
+        motion.release(second)
+        #expect(!motion.hasActiveFaces)
+
+        motion.setActivity(idle, for: first)
+        #expect(motion.hasActiveFaces)
+        var resumed = OLEDChromaSeal.animationSchedule(for: .active, activity: idle).entries(from: start, mode: .normal)
+        #expect(resumed.next() == start)
+        motion.setActivity(offscreen, for: first)
+        #expect(!motion.hasActiveFaces)
+    }
 }

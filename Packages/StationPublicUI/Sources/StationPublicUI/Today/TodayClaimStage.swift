@@ -65,6 +65,11 @@ import SwiftUI
         return pass.projection.claimToday == .claimed && playedDay != pass.projection.today.index
     }
 
+    func frameReporter(for pass: TodayPass?, on stage: PublicStage?) -> TodayClaimStage? {
+        guard let pass, stage != nil, isDue(pass) else { return nil }
+        return self
+    }
+
     /// Puts the ceremony on `stage`, marking today played so it can't repeat. Without a stage, or with no deck frames
     /// to fly between, it only marks the day.
     func begin(_ entry: Entry, pass: TodayPass, art: CGImage?, typography: any StationTypography,

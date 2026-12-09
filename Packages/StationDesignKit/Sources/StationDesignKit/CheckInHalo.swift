@@ -11,7 +11,7 @@ public struct CheckInHalo: View {
     public init() {}
 
     public var body: some View {
-        VisibleActivity { running in
+        VisibleActivity(checksBothScrollAxes: true) { running in
             #if os(iOS)
             GeometryReader { box in
                 let scale = environment.displayScale

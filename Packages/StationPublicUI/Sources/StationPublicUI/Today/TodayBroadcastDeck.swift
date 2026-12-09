@@ -212,7 +212,7 @@ struct TodayBroadcastDeck: View {
 
     /// Reports a part's place on screen to the ceremony, which flies between them.
     private func report(_ part: WritableKeyPath<TodayClaimStage.Frames, CGRect>) -> some ViewModifier {
-        TodayClaimFrame(claim: claim, part: part)
+        TodayClaimFrame(claim: claim?.frameReporter(for: pass, on: stage), part: part)
     }
 
     // MARK: Slab
@@ -681,10 +681,13 @@ private struct TodayClaimFrame: ViewModifier {
     let part: WritableKeyPath<TodayClaimStage.Frames, CGRect>
 
     func body(content: Content) -> some View {
-        if let claim {
-            content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { claim.frames[keyPath: part] = $0 }
-        } else {
-            content
+        content.background {
+            if let claim {
+                Color.clear
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { claim.frames[keyPath: part] = $0 }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
     }
 }
