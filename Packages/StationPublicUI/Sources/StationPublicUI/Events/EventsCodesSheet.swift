@@ -4,10 +4,12 @@ import StationDesignKit
 import SwiftUI
 
 struct EventsCodesSheet: View {
-    #if DEBUG
+    #if DEBUG || TESTFLIGHT
     var replay: CeremonyLabRedeemReplay? = nil
-    @Environment(PublicNavigation.self) private var navigation
     @State private var replayRequested = false
+    #endif
+    #if DEBUG
+    @Environment(PublicNavigation.self) private var navigation
     #endif
     @Environment(PublicStation.self) private var station
     @Environment(EventsRedeemQueue.self) private var queue
@@ -24,7 +26,7 @@ struct EventsCodesSheet: View {
     @State private var afterglowSticker: (url: URL, image: CGImage)?
 
     private var isReplaying: Bool {
-        #if DEBUG
+        #if DEBUG || TESTFLIGHT
         replay != nil
         #else
         false
@@ -32,14 +34,14 @@ struct EventsCodesSheet: View {
     }
 
     private var inputs: PublicInputs {
-        #if DEBUG
+        #if DEBUG || TESTFLIGHT
         if let replay { return replay.inputs }
         #endif
         return station.inputs
     }
 
     private var board: EventsBoard {
-        #if DEBUG
+        #if DEBUG || TESTFLIGHT
         if let replay { return EventsBoard(replay.inputs) }
         #endif
         return station.eventsBoard
@@ -47,7 +49,7 @@ struct EventsCodesSheet: View {
 
     var body: some View {
         let board = self.board
-        #if DEBUG
+        #if DEBUG || TESTFLIGHT
         let codes = replay?.codes ?? board.codes
         #else
         let codes = board.codes
@@ -104,7 +106,7 @@ struct EventsCodesSheet: View {
                 }
             }
         }
-        #if DEBUG
+        #if DEBUG || TESTFLIGHT
         .task(id: replayRequested) {
             if let replay, replayRequested {
                 await replay.run(on: queue, reduceMotion: reduceMotion)
@@ -159,17 +161,17 @@ struct EventsCodesSheet: View {
         let bonusCount = Set(model.tickets.flatMap(\.rewards).filter { $0.polychromes == 0 }.map(\.name)).count
         let count = model.tickets.count
         let versionArt = EventsArt.version(board)
-        let kicker = if isReplaying {
-            "CEREMONY LAB"
-        } else {
-            board.version.map { "FROM THE v\($0.number) SPECIAL PROGRAM" } ?? "FROM THE PUBLIC CODES LIST"
-        }
-        let holdTitle = if isReplaying {
-            "Hold to replay"
-        } else {
-            count == 1 ? "Hold to redeem" : "Hold to redeem all \(count)"
-        }
+        let liveKicker = board.version.map { "FROM THE v\($0.number) SPECIAL PROGRAM" } ?? "FROM THE PUBLIC CODES LIST"
+        let redeemTitle = count == 1 ? "Hold to redeem" : "Hold to redeem all \(count)"
+        #if DEBUG || TESTFLIGHT
+        let kicker = isReplaying ? "CEREMONY LAB" : liveKicker
+        let holdTitle = isReplaying ? "Hold to replay" : redeemTitle
         let destination = isReplaying ? "Offline replay" : EventsFormat.uidLine(codes.uid, region: codes.region)
+        #else
+        let kicker = liveKicker
+        let holdTitle = redeemTitle
+        let destination = EventsFormat.uidLine(codes.uid, region: codes.region)
+        #endif
 
         VStack(spacing: 0) {
             ZStack(alignment: .bottomLeading) {
@@ -234,7 +236,7 @@ struct EventsCodesSheet: View {
                         progress: $holdProgress,
                         enabled: !breaking && !queue.isRunning
                     ) {
-                        #if DEBUG
+                        #if DEBUG || TESTFLIGHT
                         if isReplaying {
                             replayRequested = true
                             return

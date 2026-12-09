@@ -46,12 +46,12 @@ public struct PublicRootView: View {
                 case .account(nil):
                     PublicAccountSheet()
                 case .settings:
-                    #if DEBUG
+                    #if DEBUG || TESTFLIGHT
                     SidebarSettingsSheet(openCeremonyLab: { navigation.presentCeremonyLab(on: root) })
                     #else
                     SidebarSettingsSheet()
                     #endif
-                #if DEBUG
+                #if DEBUG || TESTFLIGHT
                 case .ceremonyLab:
                     CeremonyLab()
                 #endif
@@ -62,7 +62,7 @@ public struct PublicRootView: View {
     private enum ShellDrawer: Hashable, Identifiable {
         case account(PublicAccountPage?)
         case settings
-        #if DEBUG
+        #if DEBUG || TESTFLIGHT
         case ceremonyLab
         #endif
 
@@ -70,7 +70,7 @@ public struct PublicRootView: View {
             switch self {
             case .account(let page): "account:\(page?.rawValue ?? "")"
             case .settings: "settings"
-            #if DEBUG
+            #if DEBUG || TESTFLIGHT
             case .ceremonyLab: "ceremonyLab"
             #endif
             }
@@ -83,7 +83,7 @@ public struct PublicRootView: View {
                 if navigation.isShowingSettings(of: root) {
                     return .settings
                 }
-                #if DEBUG
+                #if DEBUG || TESTFLIGHT
                 if navigation.isShowingCeremonyLab(of: root) {
                     return .ceremonyLab
                 }
@@ -99,7 +99,7 @@ public struct PublicRootView: View {
                     navigation.present(page.map(PublicSheetRoute.accountPage) ?? .account, on: root)
                 case .settings:
                     navigation.presentSettings(on: root)
-                #if DEBUG
+                #if DEBUG || TESTFLIGHT
                 case .ceremonyLab:
                     navigation.presentCeremonyLab(on: root)
                 #endif

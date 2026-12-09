@@ -31,8 +31,7 @@ struct TodayInstrument: View {
             if let activity = board.activity { TodayStats(activity: activity) }
         } else if let engagement = board.engagement {
             TodayEngagementRow(engagement: engagement, isShown: navigation.detent(of: .today) == .medium,
-                               isUncovered: navigation.sheet(of: .today) == nil
-                                   && navigation.codexSheet(of: .today) == nil)
+                               isUncovered: !navigation.hasSheet(on: .today))
         } else {
             TodayDarkMessage(connection: board.connection)
         }

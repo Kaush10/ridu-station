@@ -1,0 +1,3 @@
+// Pass with xcodebuild -xcconfig to apply the condition to local Swift packages.
+RIDU_STATION_SWIFT_CONDITIONS_TestFlight = TESTFLIGHT
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(RIDU_STATION_SWIFT_CONDITIONS_$(CONFIGURATION))

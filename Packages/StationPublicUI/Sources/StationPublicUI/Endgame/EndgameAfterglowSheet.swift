@@ -17,7 +17,9 @@ struct EndgameAfterglowSheet: View {
 
     enum Mode {
         case live(onShare: (EndgameCycleRef) -> Void)
-        case replay
+        #if DEBUG || TESTFLIGHT
+        case ceremonyLabReplay
+        #endif
     }
     #if DEBUG
     var debugStage: EndgameAfterglowDebugStage?
@@ -68,7 +70,9 @@ struct EndgameAfterglowSheet: View {
     var body: some View {
         let (companion, remoteArt) = switch mode {
         case .live: (station.inputs.companion, station.inputs.remoteArt)
-        case .replay: (PublicCompanionState(), false)
+        #if DEBUG || TESTFLIGHT
+        case .ceremonyLabReplay: (PublicCompanionState(), false)
+        #endif
         }
         StationDrawer(.workspace, layout: .plain) {
             GeometryReader { box in

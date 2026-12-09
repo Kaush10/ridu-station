@@ -25,6 +25,7 @@ WATCH_BUNDLE = f"{BUNDLE}.watchkitapp"
 GROUP = f"group.{BUNDLE}"
 TEAM = "AAL2CHQQFH"
 PACKAGES = ("StationCore", "StationDesignKit", "StationPublicUI", "StationPublicWidgets")
+TESTFLIGHT_CONDITIONS = "$(inherited) TESTFLIGHT"
 
 
 def ident(key):
@@ -53,8 +54,14 @@ class Project:
 
     def configs(self, key, common, **overrides):
         ids = []
-        for mode in ("Debug", "Release"):
-            settings = {**common, **overrides.get(mode, {})}
+        release = overrides.get("Release", {})
+        configurations = {
+            "Debug": overrides.get("Debug", {}),
+            "Release": release,
+            "TestFlight": release | overrides.get("TestFlight", {}),
+        }
+        for mode, settings in configurations.items():
+            settings = common | settings
             build_settings = " ".join(f"{k} = {v};" for k, v in settings.items())
             ids.append(self.object(key + mode, "XCBuildConfiguration", name=mode,
                                    buildSettings=f"{{ {build_settings} }}"))
@@ -193,7 +200,11 @@ class Project:
         }, Debug={
             "ENABLE_TESTABILITY": "YES", "ONLY_ACTIVE_ARCH": "YES",
             "SWIFT_ACTIVE_COMPILATION_CONDITIONS": '"DEBUG $(inherited)"', "SWIFT_OPTIMIZATION_LEVEL": '"-Onone"',
-        }, Release={"SWIFT_OPTIMIZATION_LEVEL": '"-O"', "SWIFT_COMPILATION_MODE": "wholemodule"})
+        }, Release={
+            "SWIFT_OPTIMIZATION_LEVEL": '"-O"', "SWIFT_COMPILATION_MODE": "wholemodule",
+        }, TestFlight={
+            "SWIFT_ACTIVE_COMPILATION_CONDITIONS": f'"{TESTFLIGHT_CONDITIONS}"',
+        })
         project = self.object("project", "PBXProject", mainGroup=root, productRefGroup=products,
                               buildConfigurationList=configs, compatibilityVersion='"Xcode 16.0"',
                               packageReferences=array(self.packages.values()), projectDirPath='""', projectRoot='""',
@@ -329,6 +340,11 @@ def outputs():
              "WKCompanionAppBundleIdentifier": BUNDLE}
     return {
         f"{PROJECT}/project.pbxproj": Project().render(),
+        f"{PROJECT}/TestFlight.xcconfig": (
+            "// Pass with xcodebuild -xcconfig to apply the condition to local Swift packages.\n"
+            "RIDU_STATION_SWIFT_CONDITIONS_TestFlight = TESTFLIGHT\n"
+            "SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(RIDU_STATION_SWIFT_CONDITIONS_$(CONFIGURATION))\n"
+        ).encode(),
         f"{PROJECT}/xcshareddata/xcschemes/{PERF_TESTS}.xcscheme": perf_scheme(),
         f"{WORKSPACE}/xcshareddata/xcschemes/{NAME}.xcscheme": scheme(),
         f"{WORKSPACE}/xcshareddata/xcschemes/{WATCH}.xcscheme": watch_scheme(),
