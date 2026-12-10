@@ -23,6 +23,36 @@ struct PublicBackupCodecTests {
             == "StationPublic-2026-12-05.stationpublic.json")
     }
 
+    @Test func everyUserOwnedDomainSurvivesTheBackup() throws {
+        let uid = StoreFixtures.uid
+        var archive = try StoreFixtures.fullArchive()
+        archive.roster.setStarred(true, agent: AgentID(1371), for: uid)
+        archive.roster.setStarred(true, agent: AgentID(1091), for: uid)
+        try archive.recordEngagementPresented(320, for: uid, at: now)
+        let scan = try StoreFiles.decoder().decode(EndgameScanRecord.self, from: Data("""
+        {"cycle": {"kind": "shiyu", "id": "62031", "frontier": 7}, "scannedAt": 800000000, "mode": "ranked",
+         "rooms": [{"id": "1", "bossID": "clockworksentinel", "bossName": "Clockwork Sentinel", "pins": [1091, 1371]}],
+         "options": [{"rank": 1, "grade": "good", "teams": [{"encounterID": "1", "agents": [1091, 1371, 1251]}]}]}
+        """.utf8))
+        archive.recordScan(scan, for: uid)
+
+        let restored = try PublicBackupCodec.decode(
+            PublicBackupCodec.export(archive, exportedAt: now, timeZone: .gmt).data).archive
+
+        #expect(restored == archive)
+        #expect(restored.profiles.all.map(\.uid) == [uid, StoreFixtures.otherUID])
+        #expect(restored.profiles[uid]?.linkedAccount == StoreFixtures.account)
+        #expect(restored.plans.planner(of: uid).queue == [try #require(PullTarget(agent: AgentID(1371), copy: .mindscape(1)))])
+        #expect(restored.pulls.history(of: uid).records.count == 2)
+        #expect(restored.claims.claimedEventIDs(of: uid) == ["Special Visitor@2026-12-02T11:00:00"])
+        #expect(restored.scanHistory?.records(for: uid) == [scan])
+        #expect(restored.roster[uid].starred == [AgentID(1371), AgentID(1091)])
+        #expect(restored.builds.snapshots(of: AgentID(1371), for: uid).count == 2)
+        #expect(restored.engagementLastPresented(for: uid, at: now) == 320)
+        #expect(restored.membership == archive.membership)
+        #expect(restored.membership != InterKnotMembershipHistory())
+    }
+
     @Test func importRejectsForeignNewerAndBrokenFiles() throws {
         #expect(throws: PublicBackupError.notAStationPublicBackup) {
             try PublicBackupCodec.decode(Data(#"{"schemaVersion": 1, "archive": {}}"#.utf8))

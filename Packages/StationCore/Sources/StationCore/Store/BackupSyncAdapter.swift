@@ -24,12 +24,28 @@ public enum BackupAvailability: Hashable, Sendable {
     case unavailable(BackupUnavailableReason)
 }
 
+/// Why an iCloud private-database call failed, in the terms the Account screen shows.
+public enum CloudSyncFailure: Hashable, Sendable {
+    /// No iCloud account on the device, or it is restricted or needs to sign in again.
+    case notAuthenticated
+    /// Offline. The next sync retries.
+    case networkUnavailable
+    /// iCloud is busy or rate limiting. The next sync retries.
+    case serviceUnavailable
+    case quotaExceeded
+    /// Another device saved first. The coordinator refetches and merges.
+    case serverConflict
+    case rejected(code: Int)
+}
+
 public enum BackupSyncError: Error, Hashable, Sendable {
     case unavailable(BackupUnavailableReason)
     case fileSystem(StoreFileError)
     case unreadableBackup(PublicBackupError)
     case unreadableExportLedger
     case unencodable
+    case cloud(CloudSyncFailure)
+    case localStore(StationPublicStoreError)
 }
 
 public struct BackupRecord: Hashable, Codable, Sendable {

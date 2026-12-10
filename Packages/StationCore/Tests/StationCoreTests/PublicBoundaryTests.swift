@@ -22,6 +22,10 @@ struct PublicBoundaryTests {
         "Sources/StationCore/Companion/StraightPNG.swift",
         "Tests/StationCoreTests/Companion/InterKnotTicketTests.swift",
     ]
+    private static let cloudKitFiles: Set<String> = [
+        "Sources/StationCore/Store/CloudKitPrivateDatabase.swift",
+        "Tests/StationCoreTests/Store/CloudKitPrivateDatabaseTests.swift",
+    ]
 
     @Test func packageContainsOnlyPortableSourceAndData() throws {
         let entries = try #require(FileManager.default.enumerator(at: Self.packageRoot,
@@ -73,7 +77,8 @@ struct PublicBoundaryTests {
         if path == "Package.swift", source.contains(/\.package\s*\(/) { return "package dependency" }
         if ext == "swift" {
             let imports = source.matches(of: /(?m)^\h*(?:@\w+\h+)*(?:(?:public|package|internal|private|fileprivate)\h+)?import\h+(?:(?:struct|class|enum|func|protocol|typealias|var|let)\h+)?(\w+)/)
-            let allowed = ticketImageFiles.contains(path) ? allowedImports.union(ticketImageImports) : allowedImports
+            var allowed = ticketImageFiles.contains(path) ? allowedImports.union(ticketImageImports) : allowedImports
+            if cloudKitFiles.contains(path) { allowed.insert("CloudKit") }
             for imported in imports where !allowed.contains(String(imported.1)) {
                 return "unexpected import of \(imported.1)"
             }
@@ -102,6 +107,13 @@ struct PublicBoundaryTests {
         let privatePrefix = Data("public struct ArchivedPlanReceiptStore {}".utf8)
         #expect(try Self.violation(in: Data(source.utf8), at: "Sources/Probe.swift") == nil)
         #expect(try Self.violation(in: privatePrefix, at: "Sources/Probe.swift") == "private name or address")
+    }
+
+    @Test func cloudKitStaysInsideThePrivateDatabaseBoundary() throws {
+        let source = Data("#if canImport(CloudKit)\nimport CloudKit\n#endif".utf8)
+        #expect(try Self.violation(in: source, at: "Sources/StationCore/Store/CloudKitPrivateDatabase.swift") == nil)
+        #expect(try Self.violation(in: source, at: "Sources/StationCore/Store/CloudKitBackupAdapter.swift")
+            == "unexpected import of CloudKit")
     }
 
     @Test(arguments: ["face.OTF", "face.ttf", "face.ttc", "face.woff", "face.woff2", "art.png", "art.webp", "blob", "blob.txt"])
