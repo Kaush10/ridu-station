@@ -210,7 +210,13 @@ struct RealRosterSquadTests {
         let yixuan = scorer.score([Self.yixuan, Self.juFufu, Self.lucia], against: blasphemer)
         #expect(yixuan.legality == .legal && yixuan.primaryCarry == Self.yixuan)
         #expect(yixuan.reasons.contains { $0.kind == .offElement && $0.consumer == Self.yixuan })
-        #expect(yixuan.score >= TeamScoreBreakdown.Grade.excellentMinimum && yixuan.grade == .great)
+        #expect(yixuan.reasons.contains { $0.kind == .attributeBuff && $0.consumer == Self.yixuan })
+        #expect(yixuan.grade == .excellent)
+
+        let unbuffed = scorer.score([Self.ye, Self.zhao, Self.dialyn], against: blasphemer)
+        #expect(unbuffed.legality == .legal && unbuffed.primaryCarry == Self.ye)
+        #expect(!unbuffed.reasons.contains { $0.kind == .attributeBuff || $0.kind == .archetypeMatchup })
+        #expect(unbuffed.score >= TeamScoreBreakdown.Grade.excellentMinimum && unbuffed.grade == .great)
 
         let miyabi = scorer.score([1031, 1091, 1331].map(AgentID.init(_:)), against: scorer.boss(for: Self.live[1]))
         #expect(miyabi.primaryCarry == AgentID(1091))
@@ -218,6 +224,31 @@ struct RealRosterSquadTests {
 
         let ye = scorer.score([Self.ye, Self.zhao, Self.dialyn], against: try defiler())
         #expect(ye.reasons.contains { $0.kind == .elementWeakness } && ye.grade == .excellent)
+    }
+
+    @Test func aDisorderSubCarryWithNoAnomalyPartnerTopsOutAtGreat() throws {
+        let newborn = scorer.boss(for: Self.live[0])
+        let sunbringer = AgentID(1601), robin = AgentID(1661), vivian = AgentID(1331)
+        let stranded = scorer.score([vivian, sunbringer, robin], against: newborn)
+        #expect(stranded.legality == .legal && stranded.primaryCarry == sunbringer)
+        #expect(stranded.grade == .great)
+        let claret = scorer.score([AgentID(1611), sunbringer, robin], against: newborn)
+        #expect(claret.grade == .excellent && claret.score > stranded.score, "\(claret.score) vs \(stranded.score)")
+
+        let paired = scorer.score([AgentID(1561), vivian, AgentID(1581)], against: scorer.boss(for: Self.live[1]))
+        #expect(paired.legality == .legal && paired.grade == .excellent)
+
+        let disorder = TeamCombatCatalog.bundled.agents.filter { $0.value.supplies.contains(.disorder) }.keys
+        for supplier in disorder.sorted() {
+            let team = scorer.score([supplier, sunbringer, robin], against: newborn)
+            guard team.legality == .legal, team.primaryCarry == sunbringer else { continue }
+            #expect(team.grade != .excellent, "\(supplier)")
+        }
+
+        let rooms = Self.live.map { EndgameTeamAllocator.Encounter(id: $0.bossName, profile: scorer.boss(for: $0)) }
+        let result = try EndgameTeamAllocator(scorer: scorer).allocate(roster: Self.kaush, encounters: rooms, limit: 10)
+        #expect(Set(try #require(result.options.first).teams[0].agents) == [AgentID(1611), sunbringer, robin])
+        #expect(!result.options.flatMap(\.teams).contains { $0.agents.contains(vivian) && $0.agents.contains(sunbringer) && $0.breakdown.grade == .excellent })
     }
 
     @Test func defilerGivesYeShunguangZhaoAndOneStunner() throws {
