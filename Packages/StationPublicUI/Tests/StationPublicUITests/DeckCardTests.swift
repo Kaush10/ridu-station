@@ -177,7 +177,7 @@ struct DeckCardTests {
         let codex = station.codexBoard
         let agents = station.agentsBoard
         let rows: [(DeckKind, [DeckCard])] = [
-            (.agents, agents.agents.map(DeckCard.init(agent:)) + agents.coming.map(DeckCard.init(coming:))),
+            (.agents, agents.agents.map(DeckCard.init(agent:)) + agents.coming.map { DeckCard(coming: $0) }),
             (.bangboos, agents.bangboos.map { DeckCard(bangboo: $0, catalog: nil) }),
             (.bosses, codex.bosses.map(DeckCard.init(boss:))),
             (.wEngines, codex.wEngines.map(DeckCard.init(wEngine:))),
