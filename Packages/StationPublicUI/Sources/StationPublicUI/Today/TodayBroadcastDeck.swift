@@ -272,7 +272,7 @@ struct TodayBroadcastDeck: View {
         .frame(maxWidth: .infinity)
         .frame(height: screen)
         .padding(screen > 0 ? 6 : 0)
-        .background { PublicMorphSurface(Self.tvBezel) }
+        .background { PublicMorphSurface(.tvBezel) }
         .opacity(screen > 0 ? 1 : 0)
     }
 
@@ -659,11 +659,6 @@ struct TodayBroadcastDeck: View {
     private static let selectedChannelLift = PublicSurface(
         shape: .rounded(10), paints: [],
         shadows: [.outer(0, 6, 12, -4, 0x000000E6), .outer(0, 0, 14, 0, 0xFFFFFF1F)]
-    )
-    static let tvBezel = PublicSurface(
-        shape: .rounded(16),
-        paints: [.vertical([(0x1C1D20FF, 0), (0x111214FF, 0.6), (0x0D0E10FF, 1)])],
-        shadows: [.inset(0, 0, 0, 1, 0x000000CC), .outer(0, 1, 0, 0, 0xFFFFFF12)]
     )
 
     /// The pass screen behind the ticket, #050608.

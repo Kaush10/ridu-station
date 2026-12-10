@@ -6,8 +6,10 @@ import SwiftUI
 
 nonisolated public enum CRTDepth: Hashable, Sendable {
     case strip, tile, card, hero
+    /// The Agents On Deck screen: a 36 pt vignette under the hero's sheen.
+    case deck
 
-    var sheen: UInt32 { self == .hero ? 0xFFFFFF1F : 0xFFFFFF24 }
+    var sheen: UInt32 { self == .hero || self == .deck ? 0xFFFFFF1F : 0xFFFFFF24 }
     var sheenEnd: CGFloat { self == .hero ? 0.30 : 0.32 }
 
     var shadows: [PublicShadow] {
@@ -16,6 +18,7 @@ nonisolated public enum CRTDepth: Hashable, Sendable {
         case .tile: [.inset(0, 0, 18, 0, 0x00000080), .inset(0, 0, 0, 1, 0x00000099), .inset(0, 1, 0, 0, 0xFFFFFF1F)]
         case .card: [.inset(0, 0, 24, 0, 0x00000080), .inset(0, 0, 0, 1, 0x00000099), .inset(0, 1, 0, 0, 0xFFFFFF1F)]
         case .hero: [.inset(0, 0, 40, 0, 0x000000A6), .inset(0, 2, 6, 0, 0x000000CC), .inset(0, 1, 0, 0, 0xFFFFFF1F)]
+        case .deck: [.inset(0, 0, 36, 0, 0x000000B3), .inset(0, 0, 0, 1, 0x00000099), .inset(0, 1, 0, 0, 0xFFFFFF1F)]
         }
     }
 }

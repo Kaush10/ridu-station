@@ -90,6 +90,13 @@ public extension PublicSurface {
                       shadows: [PublicShadow(inset: true, x: 0, y: 0, blur: 0, spread: 1, color: PublicColor.slotEdge)])
     }
 
+    /// The TV bezel around a deck's CRT screen, shared by the Today deck and the Agents On Deck slab.
+    static let tvBezel = PublicSurface(
+        shape: .rounded(16),
+        paints: [.vertical([(0x1C1D20FF, 0), (0x111214FF, 0.6), (0x0D0E10FF, 1)])],
+        shadows: [.inset(0, 0, 0, 1, 0x000000CC), .outer(0, 1, 0, 0, 0xFFFFFF12)]
+    )
+
     /// The dark battery tab's frame, square on top and 16 at the foot.
     static let batteryTabFrame = PublicSurface(
         shape: .corners(0, 0, 16, 16),

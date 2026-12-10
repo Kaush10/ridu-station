@@ -72,6 +72,10 @@ nonisolated public enum PublicMotion {
     public static let todayScreenOut = Animation.easeIn(duration: 0.18)
     public static let crtOff = Animation.timingCurve(0.55, 0, 0.85, 0.4, duration: 0.15)
     public static let crtOn = Animation.timingCurve(0.12, 0.75, 0.3, 1, duration: 0.36)
+    /// `crtOn`'s curve and length, for keyframes that finish a power-on on it.
+    public static let crtOnCurve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.12, y: 0.75),
+                                                    endControlPoint: UnitPoint(x: 0.3, y: 1))
+    public static let crtOnDuration = 0.36
     public static let crtHeadingSink = Animation.linear(duration: 0.5)
     public static let crtTextOut = Animation.easeIn(duration: 0.08)
     public static let bayIgnite = Animation.spring(response: 0.36, dampingFraction: 0.84)
