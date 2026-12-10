@@ -29,28 +29,66 @@ public struct CloudKitBackupAdapter: BackupSyncAdapter {
         }
     }
 
-    public let capability: Capability
+    private enum Backend: Sendable {
+        case unavailable(BackupUnavailableReason)
+        case records(any CloudKitPrivateRecordStore)
+    }
 
+    private let backend: Backend
+
+    /// Builds without the iCloud entitlement never touch CloudKit, so `CKContainer` cannot trap.
     public init(capability: Capability = .current) {
-        self.capability = capability
+        switch capability {
+        case .noEntitlement:
+            backend = .unavailable(.entitlementMissing)
+        case .entitledBuild:
+            #if canImport(CloudKit)
+            backend = .records(CloudKitPrivateDatabase())
+            #else
+            backend = .unavailable(.notBuilt)
+            #endif
+        }
+    }
+
+    public init(records: any CloudKitPrivateRecordStore) {
+        backend = .records(records)
     }
 
     public var destination: BackupDestination { .cloudKit }
 
-    public var availability: BackupAvailability { .unavailable(reason) }
+    public var availability: BackupAvailability {
+        switch backend {
+        case .unavailable(let reason): .unavailable(reason)
+        case .records: .available
+        }
+    }
 
+    /// A manual backup replaces whatever the private database holds.
     public func deliver(_ file: PublicBackupFile) async throws(BackupSyncError) -> BackupDelivery {
-        throw .unavailable(reason)
+        let records = try records()
+        let current = try await records.header()
+        let saved = try await records.save(CloudBackupRecord(file: file), replacing: current?.version)
+        return .stored(Self.backupRecord(saved.value))
     }
 
     public func lastBackup() async throws(BackupSyncError) -> BackupRecord? {
-        throw .unavailable(reason)
+        try await records().header().map { Self.backupRecord($0.value) }
     }
 
-    private var reason: BackupUnavailableReason {
-        switch capability {
-        case .noEntitlement: .entitlementMissing
-        case .entitledBuild: .notBuilt
+    /// The newest backup in iCloud, checksum-verified. Apply it with `PublicBackupCodec.applying(_:to:mode:)`.
+    public func fetchLatestBackup() async throws(BackupSyncError) -> PublicBackup? {
+        try await records().record()?.value.backup()
+    }
+
+    func records() throws(BackupSyncError) -> any CloudKitPrivateRecordStore {
+        switch backend {
+        case .unavailable(let reason): throw .unavailable(reason)
+        case .records(let records): records
         }
+    }
+
+    private static func backupRecord(_ header: CloudBackupHeader) -> BackupRecord {
+        BackupRecord(destination: .cloudKit, fileName: header.fileName, at: header.exportedAt,
+                     place: .iCloudDrive(folder: ""))
     }
 }

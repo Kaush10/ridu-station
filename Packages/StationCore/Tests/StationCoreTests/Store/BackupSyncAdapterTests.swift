@@ -93,10 +93,7 @@ struct BackupSyncAdapterTests {
         #expect(unsigned.availability == .unavailable(.entitlementMissing))
         await #expect(throws: BackupSyncError.unavailable(.entitlementMissing)) { try await unsigned.deliver(try file(on: "2026-12-04")) }
         await #expect(throws: BackupSyncError.unavailable(.entitlementMissing)) { try await unsigned.lastBackup() }
-
-        let entitled = CloudKitBackupAdapter(capability: .entitledBuild)
-        #expect(entitled.availability == .unavailable(.notBuilt))
-        await #expect(throws: BackupSyncError.unavailable(.notBuilt)) { try await entitled.lastBackup() }
+        await #expect(throws: BackupSyncError.unavailable(.entitlementMissing)) { try await unsigned.fetchLatestBackup() }
     }
 
     @Test func theCapabilityComesFromTheEmbeddedProvisioningProfile() {
