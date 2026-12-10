@@ -2,26 +2,21 @@ import Foundation
 import Observation
 import StationCore
 
-/// How far the first launch has come. The launch hatch waits on it, and opens on any ready state.
+/// How far the first launch has come. The launch hatch opens only once Today's first screen has settled: the feeds
+/// and the linked account's first HoYoLAB read (the pass, the battery and the check-in card) have landed or failed, so
+/// the screen it opens onto never rearranges under the user.
 nonisolated public enum PublicLaunchReadiness: Hashable, Sendable {
-    /// The archive is still opening.
+    /// The archive is opening or the launch reads are still out.
     case booting
-    /// The archive opened with data from an earlier session: Today can draw from it now.
-    case cachedReady
-    /// The first feed refresh landed.
+    /// Every launch read landed.
     case liveReady
-    /// The first feed refresh ran without a network: Today draws from cached and bundled data.
+    /// The launch reads ran without a network: Today draws from cached and bundled data.
     case offlineReady
 
     public var isReady: Bool { self != .booting }
 
-    /// After the archive opens: ready at once when it holds an earlier session, otherwise still booting.
-    func archiveOpened(holdingCache: Bool) -> PublicLaunchReadiness {
-        self == .booting && holdingCache ? .cachedReady : self
-    }
-
-    /// After the first feed refresh.
-    func feedsRefreshed(offline: Bool) -> PublicLaunchReadiness {
+    /// Once every launch read has landed or failed.
+    static func settled(offline: Bool) -> PublicLaunchReadiness {
         offline ? .offlineReady : .liveReady
     }
 }
@@ -164,16 +159,17 @@ public final class PublicStation {
             inputs.catalogCheckedAt = fetchedAt
         }
         await openArchiveIfNeeded()
-        launchReadiness = launchReadiness.archiveOpened(holdingCache: store != nil && inputs.archive != PublicArchive())
         startNotifications()
         publishWidgetFactsWhenTheyChange()
         if let prepare = services.prepareCompanionCache {
             await prepare(services.companionCacheDirectory)
         }
-        async let feeds: Void = refreshLaunchFeeds()
+        async let feeds: Void = refreshFeeds()
         async let reads: Void = refreshHoYoLAB()
         async let permissions: Void = refreshSystemPermissions()
-        _ = await (feeds, reads, permissions)
+        _ = await (feeds, reads)
+        launchReadiness = .settled(offline: inputs.isOffline)
+        await permissions
     }
 
     nonisolated private static func openArchive(_ services: PublicServices)
@@ -465,11 +461,6 @@ public final class PublicStation {
             inputs.companion.currentAssaultBrief = nil
             inputs.banners = nil
         }
-    }
-
-    private func refreshLaunchFeeds() async {
-        await refreshFeeds()
-        launchReadiness = launchReadiness.feedsRefreshed(offline: inputs.isOffline)
     }
 
     private func refreshFeeds() async {

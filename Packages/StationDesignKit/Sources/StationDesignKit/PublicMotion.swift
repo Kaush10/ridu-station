@@ -28,6 +28,7 @@ nonisolated public enum PublicMotion {
     public static let deckMorph = Animation.spring(response: 0.28, dampingFraction: 0.84)
     public static let passLatchSpring = Spring(response: 0.34, dampingRatio: 0.66)
     public static let hatchSwingSpring = Spring(response: 0.34, dampingRatio: 0.55)
+    public static let hatchPushSpring = Spring(response: 0.69, dampingRatio: 0.75)
     public static let passLatch = Animation.spring(response: 0.34, dampingFraction: 0.66)
     /// Today mode switch: the pass deck shooting in, and the battery tab snapping to its tuck.
     public static let passShootSpring = Spring(response: 0.30, dampingRatio: 0.80)

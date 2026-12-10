@@ -29,49 +29,64 @@ struct VisorHatchScriptTests {
             .max { $0.1 < $1.1 } ?? (from, 0)
     }
 
-    // Build 22 on device: the door's bounce was hidden by the camera already pushing through, and the frost was gone
-    // in 60 ms. Now each beat lands before the next, all inside about a second.
-    @Test func theUnlockLandsEachBeatBeforeTheNext() throws {
+    /// Every 120 Hz frame from `from` to `to` moves the hardware: the clip, the squash, the door or the camera.
+    /// Returns the smallest movement found.
+    private func stillestStep(in script: VisorScript, from: Double, to: Double) -> Double {
+        let poses = stride(from: from, through: to, by: 1.0 / 120).map { script.pose(at: $0) }
+        return zip(poses, poses.dropFirst()).map { a, b in
+            abs(b.pop - a.pop) + abs(b.scale - a.scale) * 10 + abs(b.swing - a.swing) / 105 + abs(b.zoom - a.zoom)
+        }.min() ?? 0
+    }
+
+    // Kaush on 001efd1: a dead hold with the door edge-on at 118° for a third of a second, then a three-frame zoom.
+    // Now the hatch squashes into the snick and springs past full, the camera starts pushing at 70% of the door's
+    // travel, and the push lands on a soft spring in about 0.4 s while the lens racks across.
+    @Test func theUnlockSquashesSwingsAndPushesWithoutAHold() throws {
         let script = VisorScript.unlock
-        #expect((1.0...1.1).contains(script.duration))
+        let click = try #require(script.click)
         // 1. Notice: the eyes reach the clip by 0.24 s with a chip-sized pop.
         #expect(script.pose(at: 0.24).glance > 0.99)
-        let widest = stride(from: 0.0, through: 0.4, by: 0.001).map { script.pose(at: $0).widen }.max() ?? 0
+        let widest = stride(from: 0.0, through: 0.2, by: 0.001).map { script.pose(at: $0).widen }.max() ?? 0
         #expect(abs(widest - PublicImpulse.chipPop.peak) < 1e-3)
-        // 2. The clip presses in for 45 ms, snicks, then pops past 1 on the chrome release before the door moves.
-        let click = try #require(script.click)
-        #expect(script.pose(at: 0.22).pop == 0)
+        // 2. The clip presses in and the whole hatch squashes to 0.94 on the snick, then grows back past full.
+        #expect(script.pose(at: 0.22).pop == 0 && script.pose(at: 0.16).scale == 1)
         #expect(script.pose(at: click).pop < -0.15)
-        let pop = peak(of: \.pop, in: script, from: click, to: 0.4)
-        #expect(pop.value > 1.08 && pop.at < 0.4)
-        // 3. The door leaves from rest after the pop and swings about 13% past open, peaking near 118°.
-        #expect(script.pose(at: 0.4).swing == 0)
-        let door = peak(of: \.swing, in: script, from: 0.4, to: script.duration)
+        #expect(abs(script.pose(at: click).scale - VisorScript.squash) < 1e-9)
+        let pop = peak(of: \.pop, in: script, from: click, to: 0.5)
+        #expect(pop.value > 1.08)
+        let grow = peak(of: \.scale, in: script, from: click, to: script.duration)
+        #expect((1.02...1.06).contains(grow.value))
+        // 3. The door leaves from rest as the clip lets go and swings about 13% past open.
+        let doorAt = script.time(where: \.swing, reaches: 0.001)
+        #expect(doorAt > click && doorAt - click < 0.1)
+        #expect(grow.at > doorAt)
+        let door = peak(of: \.swing, in: script, from: doorAt, to: script.duration)
         #expect((117...120).contains(door.value))
-        let swings = stride(from: 0.4, through: door.at, by: 1.0 / 120).map { script.pose(at: $0).swing }
-        let steps = zip(swings, swings.dropFirst()).map { $1 - $0 }
-        #expect(try #require(steps.first) < (steps.max() ?? 0) * 0.5)
-        // 4. The camera waits until the bounce has read and the door is within 2° of open, then lands on a spring.
-        let pushes = script.time(where: \.zoom, reaches: 1.001)
-        #expect(pushes - door.at >= 0.2 && pushes - door.at <= 0.26)
-        #expect(abs(script.pose(at: pushes).swing - 105) < 2)
-        let zooms = stride(from: pushes, through: script.duration, by: 1.0 / 120).map { script.pose(at: $0).zoom }
-        let zoomSteps = zip(zooms, zooms.dropFirst()).map { $1 - $0 }
-        #expect(try #require(zoomSteps.first) < (zoomSteps.max() ?? 0) * 0.5)
+        // 4. The camera pushes at 70% of the door's travel, before the overshoot peaks, and lands in 0.35–0.45 s.
+        let pushes = script.time(where: \.zoom, reaches: 1.0001)
+        #expect(abs(script.pose(at: pushes).swing - 105 * VisorScript.pushAtDoorTravel) < 3)
+        #expect(pushes < door.at)
+        let lands = script.time(where: \.zoom, reaches: VisorScript.fullZoom)
+        #expect((0.35...0.45).contains(lands - pushes))
         #expect(script.pose(at: script.duration).arrival == 1)
-        // 5. The app is fully out of focus while the door is open, then the lens racks sharp in 0.4 s as it lands.
-        let veil = script.veil
-        #expect(veil.start > door.at)
-        #expect(abs(veil.end - veil.start - VisorScript.rack) < 0.002)
-        #expect(abs(veil.end - script.time(where: \.zoom, reaches: VisorScript.fullZoom)) < 0.002)
-        #expect(script.pose(at: door.at).focus == 0)
-        #expect(script.pose(at: script.duration).focus == 1)
+        // 5. No dead frames from the snick to the landing.
+        #expect(stillestStep(in: script, from: click, to: lands) > 1e-3)
+        // 6. The crossing focus pull rides the push: the hardware goes soft and fades as the app comes sharp.
+        #expect(abs(script.time(where: \.focus, reaches: 0.001) - pushes) < 0.005)
+        #expect(abs(script.time(where: \.focus, reaches: 1) - lands) < 0.002)
+        let middle = script.pose(at: (pushes + lands) / 2)
+        #expect(middle.hatchBlur > 0.5 && (0.25...0.8).contains(middle.hatchOpacity))
+        #expect(script.pose(at: door.at).hatchBlur > 0 && script.pose(at: pushes - 0.01).hatchBlur == 0)
+        #expect(script.pose(at: script.duration).hatchOpacity == 0)
+        // 7. Snick to an interactive app well inside 1.2 s.
+        #expect(script.duration - click <= 1.2)
+        #expect(script.duration < 0.9)
     }
 
     // Option A: a cached launch speaks the same language, tighter.
-    @Test func theCachedSnapPlaysTheSameBeatsInUnderEightTenths() throws {
+    @Test func theCachedSnapPlaysTheSameBeatsInUnderSevenTenths() throws {
         let snap = VisorScript.snap
-        #expect(snap.duration < 0.8)
+        #expect(snap.duration < 0.7)
         // A bright wake pulse, then back to the resting glow.
         let brightest = stride(from: 0.0, through: 0.2, by: 0.001).map { snap.pose(at: $0).level }.max() ?? 0
         #expect(brightest > 1.25)
@@ -79,30 +94,33 @@ struct VisorHatchScriptTests {
         // The eyes pop on the medal impulse as they wake.
         let widest = stride(from: 0.0, through: 0.1, by: 0.001).map { snap.pose(at: $0).widen }.max() ?? 0
         #expect(widest > PublicImpulse.medalPop.peak * 0.95)
-        // The clip presses 45 ms, then pops elastically past 1 on the chrome release spring.
+        // The squash and snick, then the grow past full and the clip's elastic pop.
         let click = try #require(snap.click)
-        #expect(snap.pose(at: click).pop < -0.15)
+        #expect(snap.pose(at: click).pop < -0.15 && abs(snap.pose(at: click).scale - VisorScript.squash) < 1e-9)
         #expect((1.05...1.15).contains(peak(of: \.pop, in: snap, from: click, to: snap.duration).value))
-        // The door bounces past open, then the camera pushes and lands as the lens racks sharp.
+        #expect((1.02...1.06).contains(peak(of: \.scale, in: snap, from: click, to: snap.duration).value))
+        // The door bounces past open while the camera is already pushing, landing as the lens racks.
         let door = peak(of: \.swing, in: snap, from: 0.15, to: snap.duration)
         #expect((117...120).contains(door.value))
-        #expect(snap.time(where: \.zoom, reaches: 1.001) - door.at >= 0.2)
+        let pushes = snap.time(where: \.zoom, reaches: 1.0001)
+        #expect(pushes < door.at)
+        #expect(stillestStep(in: snap, from: click, to: snap.duration - 0.01) > 1e-3)
         #expect(snap.pose(at: snap.duration).arrival == 1)
-        let veil = snap.veil
-        #expect(veil.start > door.at && abs(veil.end - veil.start - VisorScript.rack) < 0.002)
+        #expect(abs(snap.time(where: \.focus, reaches: 0.001) - pushes) < 0.005)
     }
 
     @Test func theHatchSpringsAreTheAppsOwn() {
         #expect(VisorSpringSpec.passLatch == VisorSpringSpec(PublicMotion.passLatchSpring))
         #expect(VisorSpringSpec.hatchSwing == VisorSpringSpec(PublicMotion.hatchSwingSpring))
-        #expect(VisorSpringSpec.passSnap == VisorSpringSpec(PublicMotion.passSnapSpring))
+        #expect(VisorSpringSpec.hatchPush == VisorSpringSpec(PublicMotion.hatchPushSpring))
         #expect(VisorSpringSpec.chromeRelease == VisorSpringSpec(PublicMotion.chromeReleaseSpring))
         // Every hatch spring is underdamped, and its analytic crossing and peak match the motion itself.
-        for spring in [VisorSpringSpec.passLatch, .hatchSwing, .passSnap, .chromeRelease] {
+        for spring in [VisorSpringSpec.passLatch, .hatchSwing, .hatchPush, .chromeRelease] {
             #expect(spring.damping < 1)
             #expect(abs(spring.step(spring.arrives) - 1) < 1e-9)
             #expect(spring.step(spring.peaks) >= spring.step(spring.peaks - 0.002))
             #expect(spring.step(spring.peaks) >= spring.step(spring.peaks + 0.002))
+            #expect(abs(spring.step(spring.reaches(0.7)) - 0.7) < 0.02)
         }
         // Each impulse tops out at exactly its peak, then rings back to rest.
         for impulse in [VisorImpulse.medalPop, .chipPop] {
@@ -413,14 +431,15 @@ struct VisorBootChoreographyTests {
         }
     }
 
-    // Build 22: a slow network turned the eyes drowsy and amber. A wait is now just a calm wait, and the ceiling
-    // still opens onto cached or offline data.
+    // Build 22: a slow network turned the eyes drowsy and amber. A wait is now just a calm wait. The hatch waits for
+    // Today's first screen to settle, and the 8 s safety cap still opens onto cached or offline data.
     @Test func aLongWaitStaysCalmThenTheCeilingOpensOntoOfflineData() throws {
         let boot = VisorBootChoreography(start: 0, wake: .bounce)
-        #expect(boot.phase(at: 1.2) == .waiting && boot.phase(at: 2.0) == .waiting)
+        #expect(boot.phase(at: 1.2) == .waiting && boot.phase(at: 7.9) == .waiting)
         let opening = try #require(boot.opening)
+        #expect(VisorBootChoreography.ceiling == 8)
         #expect(opening.kind == .unlock && opening.at == VisorBootChoreography.ceiling)
-        #expect(try #require(boot.end) < 3.5)
+        #expect(try #require(boot.end) < 9)
         let patient = VisorBootChoreography(start: 0, wake: .cozy, hasCeiling: false)
         #expect(patient.opening == nil && patient.phase(at: 18) == .waiting)
         #expect(patient.frame(at: 18, rig: rig).face.settle == 1)
@@ -860,6 +879,38 @@ struct VisorRenderThreadTests {
     }
 }
 
+/// The phases the render thread reported, in order.
+nonisolated private final class PhaseLog: Sendable {
+    private let phases = Mutex<[VisorStage.HostPhase]>([])
+    func record(_ phase: VisorStage.HostPhase) { phases.withLock { $0.append(phase) } }
+    var value: [VisorStage.HostPhase] { phases.withLock { $0 } }
+}
+
+@Suite(.serialized)
+struct VisorRenderPathTests {
+    // P0 on 001efd1: `didDraw` set the phase event in a `defer`, after `return events` had copied it, so the render
+    // thread never told the host the door was swinging or open. The veil never armed and the hatch never left: taps
+    // were dead. Here only the render thread steps the stage, the way the device does.
+    @Test func theRenderThreadTellsTheHostEveryPhase() {
+        let engine = VisorEngine()
+        let log = PhaseLog()
+        engine.connect(phase: { [engine] in log.record(engine.hostPhase) }, sample: nil)
+        engine.stage.withLock {
+            $0.boot(wake: .scan, seed: 7, readyAfter: nil, ceiling: true)
+            $0.ready()
+        }
+        let loop = VisorRenderThread(ticker: .timer(1.0 / 120)) { time, _ in engine.render(at: time).done ? .stop : .draw }
+        let started = CACurrentMediaTime()
+        loop.start()
+        while loop.isRunning, CACurrentMediaTime() - started < 4 {
+            engine.mainBeat(at: CACurrentMediaTime(), interval: 1.0 / 60)
+            Thread.sleep(forTimeInterval: 1.0 / 120)
+        }
+        #expect(!loop.isRunning)
+        #expect(log.value == [.revealing, .open])
+    }
+}
+
 struct VisorFinishTests {
     private static let size = CGSize(width: 402, height: 874)
     private static let scale = 2.0
@@ -884,11 +935,41 @@ struct VisorFinishTests {
         return sum / Double(side * side)
     }
 
-    private func render(_ frame: VisorFrame, finish: VisorFinish) throws -> (pixels: [UInt8], width: Int) {
+    private func render(_ frame: VisorFrame, finish: VisorFinish, glare: Double = VisorFinish.defaultGlare,
+                        blur: Double = 0) throws -> (pixels: [UInt8], width: Int) {
         let core = try #require(VisorRenderCore(colorFormat: .bgra8Unorm_srgb))
         let width = Int(Self.size.width * Self.scale), height = Int(Self.size.height * Self.scale)
-        let uniforms = VisorUniforms(frame, size: Self.size, scale: Self.scale, finish: finish, tilt: .zero, time: 1)
-        return (try #require(core.snapshot(uniforms, width: width, height: height)), width)
+        let uniforms = VisorUniforms(frame, size: Self.size, scale: Self.scale, finish: finish, glare: glare,
+                                     tilt: .zero, time: 1)
+        return (try #require(core.snapshot(uniforms, blur: blur, width: width, height: height)), width)
+    }
+
+    /// The variance of the green channel's Laplacian over the whole image: high when sharp, low when soft.
+    private static func sharpness(_ image: (pixels: [UInt8], width: Int)) -> Double {
+        let height = image.pixels.count / 4 / image.width
+        func green(_ x: Int, _ y: Int) -> Double { Double(image.pixels[(y * image.width + x) * 4 + 1]) }
+        var values: [Double] = []
+        for y in stride(from: 1, to: height - 1, by: 2) {
+            for x in stride(from: 1, to: image.width - 1, by: 2) {
+                values.append(4 * green(x, y) - green(x - 1, y) - green(x + 1, y) - green(x, y - 1) - green(x, y + 1))
+            }
+        }
+        let mean = values.reduce(0, +) / Double(values.count)
+        return values.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(values.count)
+    }
+
+    // The crossing focus pull: halfway through the push the hardware itself is soft, not just fading.
+    @Test func theHatchGoesSoftAsTheLensRacksOntoTheApp() throws {
+        let core = try #require(VisorRenderCore(colorFormat: .bgra8Unorm_srgb))
+        try #require(core.blurs)
+        let script = VisorScript.unlock
+        let pushes = script.time(where: \.zoom, reaches: 1.0001)
+        let pose = script.pose(at: pushes + 0.12)
+        let frame = VisorFrame(pose: pose)
+        let sharp = try render(frame, finish: .dark)
+        let soft = try render(frame, finish: .dark, blur: pose.hatchBlur * VisorPose.hatchBlurRadius * Self.scale)
+        #expect(pose.hatchBlur > 0.3)
+        #expect(Self.sharpness(soft) < Self.sharpness(sharp) * 0.3, "\(Self.sharpness(soft)) vs \(Self.sharpness(sharp))")
     }
 
     /// sRGB colours of the pixels between `inner` and `outer`, as fractions of the bezel's radius.
@@ -931,16 +1012,24 @@ struct VisorFinishTests {
         #expect(glass.contains { $0.y > 180 && $0.y > $0.x * 1.1 }, "the eyes are lit lime")
     }
 
-    // The dark glass reflects the studio as a faint smoke just above the chassis tone, never a bright highlight.
-    @Test func theDarkGlassGlareSitsJustAboveTheChassis() throws {
-        // The phosphor off, so only the glass's reflections are left to measure.
+    /// The dark glass's brightest neutral reflection over the chassis tone around it, with the phosphor off.
+    private func glareRatio(_ glare: Double) throws -> Double {
         let dark = VisorFrame(pose: VisorPose(level: 0))
-        let image = try render(dark, finish: .dark)
+        let image = try render(dark, finish: .dark, glare: glare)
         let neutral = ring(image, from: 0, to: 0.86).filter { max($0.x, $0.y, $0.z) - min($0.x, $0.y, $0.z) < 28 }
         let peak = neutral.map(Self.luminance).max() ?? 1
         let plate = ring(image, from: 1.06, to: 1.25).map(Self.luminance).sorted()
-        let chassis = plate[plate.count / 2]
-        #expect(peak < chassis * 4, "glare \(peak) vs chassis \(chassis)")
+        return peak / plate[plate.count / 2]
+    }
+
+    // Kaush on 001efd1: 39× the chassis was too bright and 4.5× looked flat and dead. The default sits near 14×, and
+    // the lab's Glare slider runs the whole range with the same highlight.
+    @Test func theDarkGlassGlareSitsNearFourteenTimesTheChassis() throws {
+        let standard = try glareRatio(VisorFinish.defaultGlare)
+        #expect((12...16).contains(standard), "default glare \(standard)× chassis")
+        let none = try glareRatio(0), full = try glareRatio(1)
+        #expect(none < standard && standard < full, "\(none) < \(standard) < \(full)")
+        let dark = VisorFrame(pose: VisorPose(level: 0))
         let light = try render(dark, finish: .light)
         let lightPeak = ring(light, from: 0, to: 0.86).map(Self.luminance).max() ?? 0
         #expect(lightPeak > 0.4, "light keeps its crisp glare")
@@ -977,13 +1066,29 @@ struct VisorFinishTests {
 #endif
 
 struct PublicLaunchReadinessTests {
-    @Test func readinessMovesThroughTheLaunchMilestones() {
+    @Test func readinessSettlesOnceEveryLaunchReadIsIn() {
         #expect(!PublicLaunchReadiness.booting.isReady)
-        #expect(PublicLaunchReadiness.booting.archiveOpened(holdingCache: true) == .cachedReady)
-        #expect(PublicLaunchReadiness.booting.archiveOpened(holdingCache: false) == .booting)
-        #expect(PublicLaunchReadiness.cachedReady.feedsRefreshed(offline: false) == .liveReady)
-        #expect(PublicLaunchReadiness.booting.feedsRefreshed(offline: true) == .offlineReady)
-        #expect(PublicLaunchReadiness.offlineReady.isReady)
+        #expect(PublicLaunchReadiness.settled(offline: false) == .liveReady)
+        #expect(PublicLaunchReadiness.settled(offline: true) == .offlineReady)
+        #expect(PublicLaunchReadiness.liveReady.isReady && PublicLaunchReadiness.offlineReady.isReady)
+    }
+
+    // Kaush on 001efd1: the check-in card snapped in after the hatch had let him in, because the hatch opened as soon
+    // as the archive did. Here the check-in read takes 1.2 s: the hatch's ready signal waits for it, and the first
+    // screen at that moment is the first screen three seconds later.
+    @Test @MainActor func theFirstScreenAtReadyIsTheFirstScreenThreeSecondsLater() async throws {
+        let station = PublicStation(services: try PublicFixture.services(for: .today, checkInLatency: 1.2))
+        let launched = ContinuousClock.now
+        let start = Task { await station.start() }
+        while !station.launchReadiness.isReady { try await Task.sleep(for: .milliseconds(5)) }
+        let readyAfter = ContinuousClock.now - launched
+        let atReady = (board: TodayBoard(station.inputs), cards: TodayAccountCards(in: station.inputs))
+        #expect(readyAfter >= .seconds(1.2), "ready only once the check-in read is in")
+        #expect(atReady.cards.checkIn != nil, "the check-in card is on the first screen")
+        try await Task.sleep(for: .seconds(3))
+        #expect(TodayBoard(station.inputs) == atReady.board)
+        #expect(TodayAccountCards(in: station.inputs) == atReady.cards)
+        await start.value
     }
 
     @Test @MainActor func aStationIsReadyOnceItStarts() async throws {

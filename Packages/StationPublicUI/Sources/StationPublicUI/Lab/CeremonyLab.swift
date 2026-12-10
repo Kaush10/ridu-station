@@ -14,6 +14,7 @@ struct CeremonyLab: View {
     @AppStorage(TodayClaimStage.onceKey) private var passClaimOnce = false
     @AppStorage(TodayEngagementRow.replayKey) private var engagementOnce = false
     @AppStorage(TodayPass.showcaseKey) private var showcasePolychromes = 0
+    @AppStorage(VisorColdLaunch.glareKey) private var visorGlare = VisorFinish.defaultGlare
     @FocusState private var editsPolychromes: Bool
 
     private enum Replay: String, Identifiable {
@@ -67,6 +68,7 @@ struct CeremonyLab: View {
                     .buttonStyle(.publicKey(.metal, fillsWidth: true))
                 Button("Check-In Stamp Ritual") { replay = .checkIn }
                     .buttonStyle(.publicKey(.metal, fillsWidth: true))
+                VisorGlareSlider(glare: $visorGlare)
                 Button("Visor Hatch 3D Prototype") { showsVisorHatch = true }
                     .buttonStyle(.publicKey(.metal, fillsWidth: true))
                 #if DEBUG
@@ -196,6 +198,19 @@ enum CeremonyLabSamples {
             "dullahan": .init(stars: 3, score: 28_140),
         ])
         return EndgameAfterglowPlan.detect(cycle: cycle, bosses: bosses, last: nil, archivedAssault: [], record: record)
+    }
+}
+
+/// The dark glass's studio reflection, 0 to 1, saved for the cold launch. In the Ceremony Lab and the hatch's HUD.
+struct VisorGlareSlider: View {
+    @Binding var glare: Double
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Glare \(Int((glare * 100).rounded()))%").publicText(PublicType.detail)
+            Slider(value: $glare, in: 0...1)
+                .tint(PublicColor.liveGreen)
+        }
     }
 }
 #endif

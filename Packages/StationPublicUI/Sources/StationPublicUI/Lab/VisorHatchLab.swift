@@ -14,6 +14,10 @@ final class VisorHatchController {
     let engine: VisorEngine
     let meter = VisorFrameMeter()
     var onHostPhase: ((HostPhase) -> Void)?
+    #if os(iOS)
+    /// The hatch on screen: it hears each phase change before SwiftUI does.
+    weak var view: VisorHatchView?
+    #endif
     private(set) var hostPhase: HostPhase
     /// Where the last wake is remembered, so the next launch opens differently.
     var wakeStore = UserDefaults.standard
@@ -40,6 +44,11 @@ final class VisorHatchController {
         set { engine.stage.withLock { $0.texture = newValue } }
     }
 
+    var glare: Double {
+        get { engine.stage.withLock { $0.glare } }
+        set { engine.stage.withLock { $0.glare = newValue } }
+    }
+
     var reduceMotion: Bool {
         get { engine.stage.withLock { $0.reduceMotion } }
         set { engine.stage.withLock { $0.reduceMotion = newValue } }
@@ -58,7 +67,6 @@ final class VisorHatchController {
     var isStill: Bool { engine.isStill }
     var expression: VisorExpression { engine.stage.withLock { $0.expression } }
     var lastFrame: VisorFrame { engine.stage.withLock { $0.lastFrame } }
-    var veilPlan: (delay: Double, duration: Double)? { engine.stage.withLock { $0.veilPlan } }
 
     // MARK: Playback
 
@@ -132,6 +140,9 @@ final class VisorHatchController {
         let phase = engine.stage.withLock { $0.hostPhase }
         guard phase != hostPhase else { return }
         hostPhase = phase
+        #if os(iOS)
+        view?.apply(phase: phase)
+        #endif
         onHostPhase?(phase)
     }
 }
@@ -139,9 +150,9 @@ final class VisorHatchController {
 #if os(iOS)
 /// Puts the hatch over `content`, which lays out underneath at full size and shows through as the camera pushes in.
 /// The app itself never animates during the reveal: scaling a glass-heavy screen re-renders every blur each frame
-/// and starved the hatch's drawable on device (50–58 ms frames through the zoom). The depth of field is the shader's
-/// haze plus one system blur faded by Core Animation, never a per-frame SwiftUI blur.
-/// Once the hatch has opened, its render thread and view are torn down and cost nothing.
+/// and starved the hatch's drawable on device (50–58 ms frames through the zoom). The app's depth of field is one
+/// system blur racked by Core Animation, never a per-frame SwiftUI blur. The hatch view takes every touch until the
+/// stage opens; then it lets them through and is torn down, costing nothing.
 struct VisorHatchHost<Content: View>: View {
     let controller: VisorHatchController
     var revision = 0
@@ -151,33 +162,16 @@ struct VisorHatchHost<Content: View>: View {
     var body: some View {
         let phase = phase ?? controller.hostPhase
         content
-            .allowsHitTesting(phase == .open)
             .overlay {
                 if phase != .open {
-                    GeometryReader { proxy in
-                        VisorMetalView(controller: controller, phase: phase, revision: revision)
-                            .contentShape(Rectangle())
-                            .gesture(poke(in: proxy.size))
-                    }
-                    .ignoresSafeArea()
+                    VisorMetalView(controller: controller, revision: revision)
+                        .ignoresSafeArea()
                 }
             }
             .onAppear {
                 self.phase = controller.hostPhase
                 controller.onHostPhase = { self.phase = $0 }
             }
-    }
-
-    /// Tap or drag anywhere on the visor: the eyes blink at the finger, perk up and follow it.
-    private func poke(in size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { drag in
-                let (center, radius) = VisorUniforms.geometry(for: size)
-                let offset = (SIMD2(drag.location.x, drag.location.y) - center) / (radius * 1.1)
-                let point = pointwiseMin(pointwiseMax(offset, SIMD2(-1, -1)), SIMD2(1, 1))
-                controller.poke(at: point, began: drag.translation == .zero)
-            }
-            .onEnded { _ in controller.release() }
     }
 }
 
@@ -200,6 +194,7 @@ private struct VisorColdLaunchModifier: ViewModifier {
         controller.finish = defaults.string(forKey: VisorColdLaunch.finishKey).flatMap(VisorFinish.init(rawValue:)) ?? .dark
         controller.texture = defaults.string(forKey: VisorColdLaunch.textureKey).flatMap(VisorTexture.init(rawValue:))
             ?? .beadBlasted
+        controller.glare = defaults.object(forKey: VisorColdLaunch.glareKey) as? Double ?? VisorFinish.defaultGlare
         _controller = State(initialValue: controller)
     }
 
@@ -237,6 +232,7 @@ struct VisorHatchLab: View {
     @AppStorage(VisorColdLaunch.enabledKey) private var coldLaunch = true
     @AppStorage(VisorColdLaunch.finishKey) private var savedFinish = VisorFinish.dark.rawValue
     @AppStorage(VisorColdLaunch.textureKey) private var savedTexture = VisorTexture.beadBlasted.rawValue
+    @AppStorage(VisorColdLaunch.glareKey) private var glare = VisorFinish.defaultGlare
 
     var body: some View {
         VisorHatchHost(controller: controller, revision: revision) {
@@ -264,6 +260,7 @@ struct VisorHatchLab: View {
         texture = launch.texture ?? VisorTexture(rawValue: savedTexture) ?? .beadBlasted
         controller.finish = finish
         controller.texture = texture
+        controller.glare = glare
         controller.reduceMotion = reduceMotion
         hidesHUD = launch.hidesHUD
         if launch.logsPerf { logPerf() }
@@ -275,7 +272,7 @@ struct VisorHatchLab: View {
                 try? await Task.sleep(for: .seconds(0.4))
                 controller.release()
                 try? await Task.sleep(for: .seconds(1))
-                dump()
+                saveFrame()
             }
         }
         if let phase = launch.phase {
@@ -305,7 +302,7 @@ struct VisorHatchLab: View {
     }
 
     /// Lab `-visorDump`: the live frame, rendered on this device's GPU, plus the uniforms that drew it.
-    private func dump() {
+    private func saveFrame() {
         guard let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
               let core = VisorRenderCore(colorFormat: .bgra8Unorm_srgb),
               let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
@@ -356,6 +353,11 @@ struct VisorHatchLab: View {
                     savedTexture = texture.rawValue
                     revision += 1
                 }
+                VisorGlareSlider(glare: $glare)
+                    .onChange(of: glare) { _, glare in
+                        controller.glare = glare
+                        revision += 1
+                    }
                 keys([
                     ("Cached Fast", { boot(readyAfter: 0.05) }),
                     ("Slow Net", { boot(readyAfter: 20, ceiling: false) }),

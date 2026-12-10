@@ -10,8 +10,9 @@ struct IsolationBoundaryTests {
         allowedImports: ["StationCore", "StationDesignKit", "SwiftUI", "UIKit", "Foundation", "Observation", "CoreGraphics",
                          "CoreImage", "Synchronization", "WebKit", "UniformTypeIdentifiers", "UserNotifications", "ActivityKit",
                          "WatchConnectivity", "CoreHaptics", "CoreMotion", "Speech", "AVFAudio",
-                         // The Visor Hatch renders on its own MTKView, off the SwiftUI frame loop.
-                         "Metal", "MetalKit", "QuartzCore"],
+                         // The Visor Hatch renders on its own Metal layer, off the SwiftUI frame loop, and blurs itself
+                         // with Metal Performance Shaders for the focus pull.
+                         "Metal", "MetalKit", "MetalPerformanceShaders", "QuartzCore"],
         allowedMedia: Set(wordmarks.map { "StationPublicUI/Bundled/Wordmarks/\($0).png" }))
     static let repository = packageRoot.deletingLastPathComponent().deletingLastPathComponent()
     static let widgetsPackage = repository.appending(path: "Packages/StationPublicWidgets")

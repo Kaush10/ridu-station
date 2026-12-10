@@ -12,6 +12,8 @@ nonisolated enum FixtureReply: Sendable {
     case failure(URLError.Code)
     /// Fetched from the real network, for remote art a scene opts into.
     case network
+    /// Answers with the reply after that many seconds, like a slow network. The loading thread stays free meanwhile.
+    indirect case late(Double, FixtureReply)
 }
 
 nonisolated final class PublicFixtureProtocol: URLProtocol, @unchecked Sendable {
@@ -33,11 +35,22 @@ nonisolated final class PublicFixtureProtocol: URLProtocol, @unchecked Sendable 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     private var passthrough: URLSessionDataTask?
+    private var delay: Timer?
 
     override func startLoading() {
         let id = request.value(forHTTPHeaderField: Self.header) ?? ""
-        let routed = Self.routers.withLock({ $0[id] }).flatMap { $0(request) }
+        answer(Self.routers.withLock({ $0[id] }).flatMap { $0(request) })
+    }
+
+    private func answer(_ routed: FixtureReply?) {
         if case .hold = routed { return }
+        if case .late(let seconds, let reply) = routed {
+            // A timer on this loading thread's run loop, so the client hears back on the thread that started loading.
+            let timer = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in self?.answer(reply) }
+            RunLoop.current.add(timer, forMode: .common)
+            delay = timer
+            return
+        }
         if case .network = routed {
             var live = request
             live.setValue(nil, forHTTPHeaderField: Self.header)
@@ -63,14 +76,17 @@ nonisolated final class PublicFixtureProtocol: URLProtocol, @unchecked Sendable 
         client?.urlProtocolDidFinishLoading(self)
     }
 
-    override func stopLoading() { passthrough?.cancel() }
+    override func stopLoading() {
+        passthrough?.cancel()
+        delay?.invalidate()
+    }
 
     private static func data(for reply: FixtureReply) -> Data? {
         switch reply {
         case .data(let data): data
         case .file(let name): FixtureFiles.data(name)
         case .status: Data()
-        case .hold, .failure, .network: nil
+        case .hold, .failure, .network, .late: nil
         }
     }
 }

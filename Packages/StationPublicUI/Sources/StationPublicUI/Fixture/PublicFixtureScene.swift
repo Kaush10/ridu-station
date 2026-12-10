@@ -282,8 +282,10 @@ public enum PublicFixture {
     }
 
     /// A fixture scene's services. Pins the default time zone to the scene's server so times read consistently on
-    /// any Mac, and writes the scene's archive into a fresh temporary store.
-    public static func services(for scene: PublicFixtureScene, remoteArt: Bool = false) throws -> PublicServices {
+    /// any Mac, and writes the scene's archive into a fresh temporary store. `checkInLatency` holds each HoYoLAB
+    /// check-in reply that many seconds, like a slow network on launch.
+    public static func services(for scene: PublicFixtureScene, remoteArt: Bool = false,
+                                checkInLatency: Double = 0) throws -> PublicServices {
         NSTimeZone.default = region.timeZone
         var setup = scene.setup
         setup.remoteArt = remoteArt
@@ -306,6 +308,13 @@ public enum PublicFixture {
         let requestRouter: @Sendable (URLRequest) -> FixtureReply?
         if setup.codexOffline {
             requestRouter = { _ in .failure(.notConnectedToInternet) }
+        } else if checkInLatency > 0 {
+            let router = accountRouter(setup)
+            requestRouter = { request in
+                let reply = router(request)
+                guard request.url?.host() == "sg-public-api.hoyolab.com", let reply else { return reply }
+                return .late(checkInLatency, reply)
+            }
         } else {
             requestRouter = accountRouter(setup)
         }

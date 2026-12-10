@@ -486,8 +486,8 @@ nonisolated struct VisorCharacterRig {
 /// The boot: a wake, the living loop while the app gets ready, then the unlock steering out of whatever the eyes are
 /// doing. A pure function of time and the ready signal, so the renderer evaluates it per frame and tests can scrub it.
 nonisolated struct VisorBootChoreography {
-    /// Never hold anyone longer than this: open onto cached or offline data.
-    static let ceiling = 2.2
+    /// The safety cap: the hatch waits for Today's first screen to settle, but never longer than this.
+    static let ceiling = 8.0
     /// The wake crossfades into the living loop over this long.
     static let handoff = 0.15
     /// The live face fades out across the latch glance as the unlock takes the eyes.
@@ -664,11 +664,15 @@ enum VisorColdLaunch {
     static let enabledKey = "visorColdLaunchEnabled"
     static let finishKey = "visorFinish"
     static let textureKey = "visorTexture"
+    static let glareKey = "visorGlare"
     /// Labs, fixtures and tests own the screen at launch: the hatch stays out of their way.
     static let bypassArguments: Set<String> = ["-artLab", "-visorHatchLab", "-PublicFixture"]
+    /// Plays the hatch anyway, over a fixture: the UI tests that drive the real cold launch.
+    static let forceArgument = "-visorColdLaunch"
 
     static func runs(arguments: [String], environment: [String: String], enabled: Bool) -> Bool {
-        enabled
+        if arguments.contains(forceArgument) { return true }
+        return enabled
             && !arguments.contains(where: bypassArguments.contains)
             && environment["XCTestConfigurationFilePath"] == nil
     }

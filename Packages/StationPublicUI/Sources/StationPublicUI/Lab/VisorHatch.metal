@@ -16,9 +16,9 @@ inline float smoothfall(float a, float b, float x) { return 1.0 - smoothstep(b, 
 // Layout matches `VisorUniforms` in VisorHatchRenderer.swift: twelve float4s, no padding.
 struct VisorUniforms {
     float4 frame;     // aperture center (pt), bezel radius (pt), pixels per point
-    float4 camera;    // zoom, door angle (degrees), clip pop, finish (0 dark, 1 light)
-    float4 power;     // texture (0 bead-blasted, 1 fine brushed), depth-of-field focus 0...1, level, _
-    float4 light;     // gyro light x, y, _, dissolve into the app ground
+    float4 camera;    // zoom (with the squash), door angle (degrees), clip pop, finish (0 dark, 1 light)
+    float4 power;     // texture (0 bead-blasted, 1 fine brushed), depth-of-field focus 0...1, level, glare
+    float4 light;     // gyro light x, y, _, how far the aperture's shade has cleared as the camera pushes through
     float4 eyeL0;     // left eye center xy, radii xy (glass units)
     float4 eyeL1;     // bow, arc (happy), tilt, comet
     float4 eyeR0;
@@ -54,7 +54,7 @@ constant float eyeStroke = 0.056;
 // Pocket display matrix in glass units: rows about 4.8 pt and cells about 4.3 pt on a 402 pt wide phone.
 constant float rowPitch = 0.0373;
 constant float cellPitch = 0.0334;
-// PublicColor.ground (#0B0C0E) in linear light: where the hatch dissolves into the app.
+// PublicColor.ground (#0B0C0E) in linear light: the smoke over the out-of-focus app.
 constant half3 groundLinear = half3(0.00334, 0.00364, 0.00438);
 
 float hash(float2 p) {
@@ -394,8 +394,8 @@ half3 shadeGlass(DoorHit hit, float3 view, Door door, Studio studio, constant Vi
     // Cavity glow: the eyes light the recessed gasket wall from inside.
     color += half3(0.02h, 0.3h, 0.08h) * half(cavityLight * exp(-(1.0 - r) / 0.07) * 0.06);
 
-    // Dark: the studio is a faint reflection sitting just above the chassis tone, never a highlight. Light stays crisp.
-    float glare = studio.finish > 0.5 ? 1.0 : 0.04;
+    // Dark: the studio reflection at the lab's Glare strength, a soft sheen over the chassis tone. Light stays crisp.
+    float glare = u.power.w;
     color = color * half(1.0 - f) + half3(environment(refl, studio, 2.4) * f * 0.8 * glare);
 
     // Two concentric Fresnel rims where the dome's step catches the softbox.
@@ -541,7 +541,8 @@ fragment half4 visorBakePlate(VisorVertexOut in [[stage_in]], constant VisorUnif
 
 fragment half4 visorFragment(VisorVertexOut in [[stage_in]], constant VisorUniforms& u [[buffer(0)]],
                              texture2d<half> plate [[texture(0)]]) {
-    constexpr sampler linear(filter::linear, address::clamp_to_edge);
+    // Mirrored: the squash pulls the screen's edge past the baked plate, and the grain reflects seamlessly there.
+    constexpr sampler linear(filter::linear, address::mirrored_repeat);
     float scale = u.frame.w;
     float2 position = in.position.xy / scale;
     float2 center = u.frame.xy;
@@ -702,8 +703,13 @@ fragment half4 visorFragment(VisorVertexOut in [[stage_in]], constant VisorUnifo
         }
     }
 
-    // The reveal: the hardware dissolves into the app's ground before it leaves the screen.
-    color = mix(color, groundLinear, half(dissolve));
     color = shoulder(color);
     return half4(color * half(alpha), half(alpha));
+}
+
+// The focus pull: the hatch, blurred at half size, laid back over the screen. Already premultiplied.
+fragment half4 visorComposite(VisorVertexOut in [[stage_in]], constant float2& size [[buffer(0)]],
+                              texture2d<half> blurred [[texture(0)]]) {
+    constexpr sampler linear(filter::linear, address::clamp_to_edge);
+    return blurred.sample(linear, in.position.xy / size);
 }

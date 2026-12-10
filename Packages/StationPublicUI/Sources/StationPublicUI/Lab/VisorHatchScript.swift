@@ -7,6 +7,9 @@ nonisolated enum VisorFinish: String, CaseIterable {
     case dark, light
 
     var title: String { self == .dark ? "Dark Anodized" : "Light Anodized" }
+
+    /// How much studio the dark glass reflects by default, on the lab's 0...1 Glare slider.
+    static let defaultGlare = 0.2
 }
 
 /// The faceplate's machining, baked into the plate texture.
@@ -52,13 +55,27 @@ nonisolated struct VisorPose: Equatable {
     var zoom = 1.0
     /// Hatch opacity. Only the reduce-motion crossfade moves it.
     var fade = 1.0
-    /// Depth of field on the app through the aperture: 0 out of focus, 1 sharp. The lens racks it as the camera lands.
+    /// The lens: 0 focused on the hardware with the app soft behind it, 1 racked onto the app with the hardware soft
+    /// and gone. One value drives both sides of the crossing focus pull.
     var focus = 0.0
+    /// The whole hatch's size: it squashes under the clip's press and springs back past full as the door lets go.
+    var scale = 1.0
 
     static let awake = VisorPose()
+    /// How soft the hardware goes at the end of the focus pull, as a blur radius in points.
+    static let hatchBlurRadius = 14.0
 
     /// How far the camera has pushed through, 0 at rest and 1 fully inside the app.
     var arrival: Double { max(min(max((zoom - 1) / (VisorScript.fullZoom - 1), 0), 1), 1 - fade) }
+
+    /// The hardware's own blur as the lens racks off it, 0 sharp to 1 at `hatchBlurRadius`. It leads the fade, so the
+    /// hatch visibly goes soft before it goes.
+    var hatchBlur: Double { VisorSpring.smooth(focus / 0.75) }
+
+    /// The hardware's opacity: the reduce-motion fade, the focus pull, and a last guard as the camera arrives.
+    var hatchOpacity: Double {
+        fade * (1 - VisorSpring.smooth((focus - 0.15) / 0.85)) * (1 - VisorSpring.smooth((arrival - 0.86) / 0.14))
+    }
 }
 
 /// The app's own springs (StationDesignKit `PublicMotion`), as analytic damped harmonic oscillators.
@@ -72,8 +89,8 @@ nonisolated struct VisorSpringSpec: Equatable {
     static let passLatch = VisorSpringSpec(PublicMotion.passLatchSpring)
     /// The door: `PublicMotion.hatchSwingSpring`, about 13% past open and back.
     static let hatchSwing = VisorSpringSpec(PublicMotion.hatchSwingSpring)
-    /// The camera push: `PublicMotion.passSnapSpring`, launching from rest and arriving at speed.
-    static let passSnap = VisorSpringSpec(PublicMotion.passSnapSpring)
+    /// The camera push: `PublicMotion.hatchPushSpring`, launching from rest and arriving at speed in about 0.4 s.
+    static let hatchPush = VisorSpringSpec(PublicMotion.hatchPushSpring)
 
     init(response: Double, damping: Double) {
         self.response = response
@@ -94,6 +111,11 @@ nonisolated struct VisorSpringSpec: Equatable {
 
     /// Seconds from release until its overshoot peaks.
     var peaks: Double { .pi / damped }
+
+    /// Seconds from release until the spring first covers `fraction` of its travel, at 1 ms steps.
+    func reaches(_ fraction: Double) -> Double {
+        stride(from: 0, through: arrives, by: 0.001).first { step($0) >= fraction } ?? arrives
+    }
 }
 
 /// A one-shot kick that springs back to rest, peaking at exactly `peak`: `PublicImpulse` evaluated per frame.
@@ -168,6 +190,10 @@ nonisolated struct VisorTrack {
     let kick: (at: Double, impulse: VisorImpulse)?
 
     init(_ part: WritableKeyPath<VisorPose, Double> & Sendable, _ keys: VisorKey...) {
+        self.init(part, keys: keys)
+    }
+
+    init(_ part: WritableKeyPath<VisorPose, Double> & Sendable, keys: [VisorKey]) {
         self.part = part
         self.keys = keys
         kick = nil
@@ -217,49 +243,52 @@ nonisolated struct VisorScript {
         stride(from: 0, through: duration, by: 0.001).first { pose(at: $0)[keyPath: part] >= value } ?? duration
     }
 
-    /// The lens racks focus onto the app over this long, landing as the camera does.
-    static let rack = 0.4
-    /// The camera waits this long after the door's overshoot peaks, so the bounce reads before the push.
-    static let doorBeat = 0.22
+    /// The camera starts pushing once the door has swung this share of the way, so the push overlaps the door's
+    /// settle and no frame holds still between them.
+    static let pushAtDoorTravel = 0.7
+    /// The squash under the clip's press.
+    static let squash = 0.94
 
-    /// The full ceremony, about a second, steering out of whatever the live eyes are doing. Each beat lands before the
-    /// next: the eyes notice the clip with a little pop, it presses in and springs out with the snick, the door swings
-    /// past open and settles back, then the camera pushes through as the lens racks focus onto the app.
-    static let unlock: VisorScript = {
-        let doorAt = 0.4
-        let zoomAt = doorAt + VisorSpringSpec.hatchSwing.peaks + doorBeat
-        let lands = zoomAt + VisorSpringSpec.passSnap.arrives
-        return VisorScript(base: .awake, duration: lands + 0.005, click: 0.265, tracks: [
-            VisorTrack(\.glance, VisorKey(0.0, 0), VisorKey(0.24, 1, .launch), VisorKey(0.66, 1), VisorKey(0.8, 0)),
-            VisorTrack(\.widen, kick: .chipPop, at: 0.04),
-            VisorTrack(\.pop, VisorKey(0.22, 0), VisorKey(0.265, -0.16, .press),
-                       VisorKey(0.5, 1, .sprung(.chromeRelease))),
-            VisorTrack(\.swing, VisorKey(doorAt, 0), VisorKey(zoomAt, 105, .sprung(.hatchSwing))),
-            VisorTrack(\.focus, VisorKey(lands - rack, 0), VisorKey(lands, 1, .launch)),
-            VisorTrack(\.zoom, VisorKey(zoomAt, 1), VisorKey(lands, fullZoom, .sprung(.passSnap))),
-            VisorTrack(\.level, VisorKey(zoomAt, 1), VisorKey(lands, 0.35)),
-        ])
-    }()
+    /// The full ceremony, about 0.8 s. The eyes notice the clip with a little pop, the hatch squashes as the clip
+    /// presses in and snicks, then springs back past full as the door swings. At 70% of the door's travel the camera
+    /// pushes through on a soft spring while the lens racks: the hardware blurs and fades as the app comes sharp.
+    static let unlock = opening(click: 0.265, doorAt: 0.33, lead: [
+        VisorTrack(\.glance, VisorKey(0.0, 0), VisorKey(0.24, 1, .launch), VisorKey(0.5, 1), VisorKey(0.64, 0)),
+        VisorTrack(\.widen, kick: .chipPop, at: 0.04),
+        VisorTrack(\.pop, VisorKey(0.22, 0), VisorKey(0.265, -0.16, .press), VisorKey(0.5, 1, .sprung(.chromeRelease))),
+        VisorTrack(\.scale, VisorKey(0.16, 1), VisorKey(0.265, squash, .press), VisorKey(0.6, 1, .sprung(.hatchSwing))),
+    ])
 
-    /// Option A, a cached launch: the same beats, tighter. A bright wake pulse as the eyes blink on, the clip pop, the
-    /// door's bounce, then the camera through on the same focus rack.
-    static let snap: VisorScript = {
-        let doorAt = 0.15
-        let zoomAt = doorAt + VisorSpringSpec.hatchSwing.peaks + doorBeat
-        let lands = zoomAt + VisorSpringSpec.passSnap.arrives
-        return VisorScript(base: .awake, duration: lands + 0.005, click: 0.125, tracks: [
-            VisorTrack(\.level, VisorKey(0.0, 1), VisorKey(0.05, 1.3, .launch), VisorKey(0.14, 1), VisorKey(zoomAt, 1),
-                       VisorKey(lands, 0.35)),
-            VisorTrack(\.widen, kick: .medalPop, at: 0.0),
-            VisorTrack(\.glance, VisorKey(0.04, 0), VisorKey(0.1, 1, .launch), VisorKey(0.26, 1), VisorKey(0.34, 0)),
-            VisorTrack(\.widen, kick: .chipPop, at: 0.08),
-            VisorTrack(\.pop, VisorKey(0.08, 0), VisorKey(0.125, -0.16, .press),
-                       VisorKey(0.3, 1, .sprung(.chromeRelease))),
-            VisorTrack(\.swing, VisorKey(doorAt, 0), VisorKey(zoomAt, 105, .sprung(.hatchSwing))),
-            VisorTrack(\.focus, VisorKey(lands - rack, 0), VisorKey(lands, 1, .launch)),
-            VisorTrack(\.zoom, VisorKey(zoomAt, 1), VisorKey(lands, fullZoom, .sprung(.passSnap))),
-        ])
-    }()
+    /// Option A, a cached launch: the same beats, tighter. A bright wake pulse as the eyes blink on, the squash and
+    /// snick, the door, then the camera through on the same focus pull.
+    static let snap = opening(click: 0.125, doorAt: 0.19, lead: [
+        VisorTrack(\.level, VisorKey(0.0, 1), VisorKey(0.05, 1.3, .launch), VisorKey(0.14, 1)),
+        VisorTrack(\.widen, kick: .medalPop, at: 0.0),
+        VisorTrack(\.glance, VisorKey(0.04, 0), VisorKey(0.1, 1, .launch), VisorKey(0.26, 1), VisorKey(0.34, 0)),
+        VisorTrack(\.widen, kick: .chipPop, at: 0.08),
+        VisorTrack(\.pop, VisorKey(0.08, 0), VisorKey(0.125, -0.16, .press), VisorKey(0.3, 1, .sprung(.chromeRelease))),
+        VisorTrack(\.scale, VisorKey(0.05, 1), VisorKey(0.125, squash, .press), VisorKey(0.45, 1, .sprung(.hatchSwing))),
+    ])
+
+    /// The beats every opening shares after its lead: the grow past full as the clip lets go, the door, the push and
+    /// the focus pull, all timed off the snick and the door.
+    private static func opening(click: Double, doorAt: Double, lead: [VisorTrack]) -> VisorScript {
+        let pushAt = doorAt + VisorSpringSpec.hatchSwing.reaches(pushAtDoorTravel)
+        let lands = pushAt + VisorSpringSpec.hatchPush.arrives
+        let shared = [
+            VisorTrack(\.scale, kick: .chipPop, at: click + 0.015),
+            VisorTrack(\.swing, VisorKey(doorAt, 0), VisorKey(pushAt, 105, .sprung(.hatchSwing))),
+            VisorTrack(\.zoom, VisorKey(pushAt, 1), VisorKey(lands, fullZoom, .sprung(.hatchPush))),
+            VisorTrack(\.focus, VisorKey(pushAt, 0), VisorKey(lands, 1, .linear)),
+        ]
+        let dim = VisorTrack(\.level, VisorKey(pushAt, 1), VisorKey(lands, 0.35))
+        // A lead that keys the level (the snap's wake pulse) hands it to the dim; otherwise the dim alone sets it.
+        let tracks = lead.map { track in
+            guard track.part == \VisorPose.level else { return track }
+            return VisorTrack(\.level, keys: track.keys + dim.keys)
+        } + shared + (lead.contains { $0.part == \VisorPose.level } ? [] : [dim])
+        return VisorScript(base: .awake, duration: lands + 0.005, click: click, tracks: tracks)
+    }
 
     /// Lab: a slow blink that holds shut, to inspect the closed lids.
     static let blinkCheck = VisorScript(base: .awake, duration: 1.6, click: nil, tracks: [
@@ -270,11 +299,6 @@ nonisolated struct VisorScript {
     static let crossfade = VisorScript(base: .awake, duration: 0.35, click: nil, tracks: [
         VisorTrack(\.fade, VisorKey(0.0, 1), VisorKey(0.35, 0, .linear)),
     ])
-
-    /// When the blur over the app racks to sharp.
-    var veil: (start: Double, end: Double) {
-        (time(where: \.focus, reaches: 0.001), time(where: \.focus, reaches: 1))
-    }
 }
 
 /// Deterministic stills for screenshots, reachable from launch arguments.

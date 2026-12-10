@@ -43,6 +43,8 @@ nonisolated struct VisorStage {
 
     var finish = VisorFinish.dark
     var texture = VisorTexture.beadBlasted
+    /// How much studio the dark glass reflects, 0...1.
+    var glare = VisorFinish.defaultGlare
     var reduceMotion = false
     /// Record the boot's frame trace (`-visorPerfLog`).
     var tracing = false
@@ -63,6 +65,8 @@ nonisolated struct VisorStage {
     private var simulatedReady: Double?
     private var hasCeiling = true
     private var lastDraw: Double?
+    /// The wall time of the last frame, so animation times map back onto the display's clock.
+    private var lastWall: Double?
     private var trace: [String] = []
 
     init(hostPhase: HostPhase = .closed) {
@@ -90,7 +94,7 @@ nonisolated struct VisorStage {
         lastBeat = nil
         simulatedReady = readyAfter
         hasCeiling = ceiling
-        trace = ["t_anim,gap_ms,phase,event,wait_ms,encode_ms"]
+        trace = ["t_anim,gap_ms,phase,event,scale,zoom,swing,focus,opacity,wait_ms,encode_ms"]
         play(.boot(nil))
     }
 
@@ -146,20 +150,12 @@ nonisolated struct VisorStage {
         rig.touchEnded(time: t)
     }
 
-    /// When the frosted veil over the app clears, in seconds from now: nil when no opening is scheduled.
-    var veilPlan: (delay: Double, duration: Double)? {
-        let script: VisorScript, start: Double
-        switch playback {
-        case .boot(let choreography?):
-            guard let opening = choreography.opening, opening.kind != .crossfade else { return nil }
-            (script, start) = (opening.kind.script, opening.at)
-        case .script(let playing, let since):
-            (script, start) = (playing, since)
-        default:
-            return nil
-        }
-        let veil = script.veil
-        return (max(start + veil.start - clock.time, 0), max(veil.end - veil.start, 0.05))
+    /// When the boot's opening started, on the display's clock (`CACurrentMediaTime`): nil until it has started. (A
+    /// scheduled opening can still be the safety cap's, until the ready signal moves it earlier.)
+    var openingWall: Double? {
+        guard case .boot(let choreography?) = playback, let opening = choreography.opening, opening.at <= clock.time,
+              let lastWall else { return nil }
+        return lastWall + opening.at - clock.time
     }
 
     /// The living loop's clock, while one is on screen.
@@ -197,6 +193,7 @@ nonisolated struct VisorStage {
 
     mutating func frame(at wall: Double) -> VisorFrame {
         let gap = clock.advance(to: wall)
+        lastWall = wall
         let now = clock.time
         let frame: VisorFrame
         switch playback {
@@ -207,6 +204,11 @@ nonisolated struct VisorStage {
         case .boot(let choreography):
             let running = advanceBoot(choreography, gap: gap, at: now)
             frame = running.frame(at: now, rig: rig)
+            if tracing, trace.count > 1 {
+                let pose = frame.pose
+                trace[trace.count - 1] += String(format: ",%.4f,%.4f,%.2f,%.4f,%.4f", pose.scale, pose.zoom, pose.swing,
+                                                 pose.focus, pose.hatchOpacity)
+            }
         case .script(let script, let since):
             frame = VisorFrame(pose: script.pose(at: now - since))
         case .scrub(let progress):
@@ -222,10 +224,6 @@ nonisolated struct VisorStage {
         let now = clock.time
         let phase = hostPhase
         var events = Events()
-        defer {
-            lastDraw = now
-            if hostPhase != phase { events.phase = hostPhase }
-        }
         switch playback {
         case .boot(let choreography?):
             if let click = choreography.click, let lastDraw, lastDraw < click, now >= click { events.click = true }
@@ -244,6 +242,9 @@ nonisolated struct VisorStage {
         default:
             break
         }
+        // Set before returning: a `defer` would write to the copy after it had been handed back.
+        lastDraw = now
+        if hostPhase != phase { events.phase = hostPhase }
         return events
     }
 
@@ -352,6 +353,7 @@ nonisolated final class VisorEngine: Sendable {
         var finish: VisorFinish
         var texture: VisorTexture
         var light: SIMD2<Double>
+        var glare: Double
         var isStill: Bool
         /// The boot has opened: tear the render thread down after this frame.
         var done: Bool
@@ -375,11 +377,14 @@ nonisolated final class VisorEngine: Sendable {
 
     var isStill: Bool { stage.withLock { $0.isStill } }
 
+    /// The stage's own host phase, straight from the render side: hit testing trusts this, not a main-actor mirror.
+    var hostPhase: VisorStage.HostPhase { stage.withLock { $0.hostPhase } }
+
     /// The render thread's frame at wall time `wall`: step the stage under the lock, then act on what it asked for.
     func render(at wall: Double) -> Output {
-        let (frame, events, finish, texture, still) = stage.withLock { stage in
+        let (frame, events, finish, texture, glare, still) = stage.withLock { stage in
             let (frame, events) = stage.render(at: wall)
-            return (frame, events, stage.finish, stage.texture, stage.isStill)
+            return (frame, events, stage.finish, stage.texture, stage.glare, stage.isStill)
         }
         if !still, var sample = stats.withLock({ $0.tick(at: wall) }) {
             sample.gpuMilliseconds = gpu.drain()
@@ -387,7 +392,7 @@ nonisolated final class VisorEngine: Sendable {
         }
         handle(events)
         return Output(frame: frame, finish: finish, texture: texture, light: still ? .zero : tilt.light(at: wall),
-                      isStill: still, done: events.done)
+                      glare: glare, isStill: still, done: events.done)
     }
 
     func noteDraw(wait: Double, encode: Double) {
