@@ -4,7 +4,7 @@ import Testing
 @testable import StationPublicUI
 
 struct SearchSuggestionsTests {
-    private let janeName = "Jane"
+    private let janeName = "\u{4a}ane"
 
     private func roster(withBurnice: Bool = false) async throws -> AgentSearchSurface {
         let station = try await openScene(.agents)
