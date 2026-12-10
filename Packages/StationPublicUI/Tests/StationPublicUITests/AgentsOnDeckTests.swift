@@ -1,5 +1,6 @@
 import Foundation
 import StationCore
+import SwiftUI
 import Testing
 @testable import StationPublicUI
 
@@ -148,5 +149,19 @@ struct AgentsOnDeckTests {
         #expect(abs(other.width * 0.128 - 25.4) < 0.001)
         #expect(abs(other.minX + 0.693 * other.width - 251.51) < 0.001)
         #expect(abs(other.minY + 0.139 * other.height - 29) < 0.001)
+    }
+
+    @Test func theCRTPowersOnOnTheStoryboardTimeline() {
+        func brightness(at time: Double, pace: Double = 1) -> Double {
+            1 - KeyframeTimeline(initialValue: 0.0) { AgentsCRTPower.darkness(pace: pace) }.value(time: time)
+        }
+        let samples = [0.012, 0.036, 0.060, 0.084].map { brightness(at: $0) }
+        for (sample, expected) in zip(samples, [0, 0.55, 0.12, 0.85]) {
+            #expect(abs(sample - expected) < 0.001)
+        }
+        #expect(abs(brightness(at: 0.0965) - 0.45) < 0.01)
+        #expect(abs(brightness(at: 0.36) - 1) < 0.001)
+        #expect(abs(brightness(at: 0.144, pace: 0.25) - 0.55) < 0.001)
+        #expect(abs(brightness(at: 1.44, pace: 0.25) - 1) < 0.001)
     }
 }

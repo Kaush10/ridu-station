@@ -103,23 +103,28 @@ struct AgentsCRTPower: ViewModifier {
                 .keyframeAnimator(initialValue: 0.0, trigger: lit) { veil, darkness in
                     veil.opacity(lit ? (still ? 0 : darkness) : 1)
                 } keyframes: { _ in
-                    let step = PublicMotion.crtFlickerStep / pace
-                    let flicker = PublicMotion.crtFlicker.map { 1 - $0 }
-                    MoveKeyframe(flicker[0])
-                    LinearKeyframe(flicker[0], duration: step)
-                    MoveKeyframe(flicker[1])
-                    LinearKeyframe(flicker[1], duration: step)
-                    MoveKeyframe(flicker[2])
-                    LinearKeyframe(flicker[2], duration: step)
-                    MoveKeyframe(flicker[3])
-                    LinearKeyframe(flicker[3], duration: step)
-                    MoveKeyframe(flicker[4])
-                    LinearKeyframe(flicker[5], duration: PublicMotion.crtOnDuration / pace - 4 * step,
-                                   timingCurve: PublicMotion.crtOnCurve)
+                    Self.darkness(pace: pace)
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
+    }
+
+    /// The veil's darkness over time: `1 - crtFlicker`, one step per `crtFlickerStep`, then the `crtOn` ramp.
+    @KeyframeTrackContentBuilder<Double>
+    static func darkness(pace: Double) -> some KeyframeTrackContent<Double> {
+        let step = PublicMotion.crtFlickerStep / pace
+        let flicker = PublicMotion.crtFlicker.map { 1 - $0 }
+        MoveKeyframe(flicker[0])
+        LinearKeyframe(flicker[0], duration: step)
+        MoveKeyframe(flicker[1])
+        LinearKeyframe(flicker[1], duration: step)
+        MoveKeyframe(flicker[2])
+        LinearKeyframe(flicker[2], duration: step)
+        MoveKeyframe(flicker[3])
+        LinearKeyframe(flicker[3], duration: step)
+        MoveKeyframe(flicker[4])
+        LinearKeyframe(flicker[5], duration: PublicMotion.crtOnDuration / pace - 4 * step, timingCurve: PublicMotion.crtOnCurve)
     }
 }
 
