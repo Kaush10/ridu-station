@@ -19,6 +19,7 @@ public struct CatalogAgent: Hashable, Codable, Sendable {
     public let faction: String?
     public let portrait: URL
     public let circleIcon: URL
+    public internal(set) var artFace: AgentArtFace?
 }
 
 public struct ComingAgent: Hashable, Codable, Sendable {

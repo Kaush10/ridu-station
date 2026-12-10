@@ -50,7 +50,11 @@ extension EnkaTables {
         }
         let discSets = equipments.suits.mapValues { row in
             DiscSet(name: name(row.nameKey),
-                    bonus: row.setBonusProps.map { EnkaProperty(id: $0.key, value: $0.value) })
+                    bonus: row.setBonusProps.map { EnkaProperty(id: $0.key, value: $0.value) },
+                    iconURL: row.icon.flatMap { path in
+                        guard path.hasPrefix("/ui/zzz/"), !path.contains("..") else { return nil }
+                        return CompanionURL.https("https://enka.network" + path)
+                    })
         }
         let statNames = try Self.decode([Int: WireProperty].self, .property, files).compactMapValues { name($0.nameKey) }
         let engineLevelRates = try Self.levelRates(Self.decode(WireItems<WireLevelRate>.self, .weaponLevel, files))
@@ -179,8 +183,9 @@ private struct WireEquipments: Decodable {
     struct Suit: Decodable {
         let nameKey: String
         let setBonusProps: [Int: Int]
+        let icon: String?
 
-        enum CodingKeys: String, CodingKey { case nameKey = "Name", setBonusProps = "SetBonusProps" }
+        enum CodingKeys: String, CodingKey { case nameKey = "Name", setBonusProps = "SetBonusProps", icon = "Icon" }
     }
 
     let items: [Int: Item]

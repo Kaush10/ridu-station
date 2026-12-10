@@ -39,6 +39,23 @@ public final class CachedFormatters: Sendable {
         }
     }
 
+    public func savedReference(_ date: Date, timeZone: TimeZone = .current) -> String {
+        "Saved reference · \(referenceDate(date, format: "MMM d · HH:mm", timeZone: timeZone))"
+    }
+
+    public func codexOfflineReadout(catalogSavedAt: Date, cycleSavedAt: Date?, timeZone: TimeZone) -> String {
+        let savedAt = min(catalogSavedAt, cycleSavedAt ?? catalogSavedAt)
+        return "OFFLINE · SAVED \(referenceDate(savedAt, format: "EEE HH:mm", timeZone: timeZone).uppercased())"
+    }
+
+    public func agentsSavedReadout(readAt: Date, timeZone: TimeZone) -> String {
+        "SAVED · READ \(referenceDate(readAt, format: "HH:mm", timeZone: timeZone))"
+    }
+
+    func referenceDate(_ date: Date, format: String, timeZone: TimeZone) -> String {
+        self.date(date, format: format, locale: Locale(identifier: "en_US_POSIX"), timeZone: timeZone)
+    }
+
     public func number(_ number: NSNumber, style: NumberFormatter.Style, locale: Locale = .current) -> String? {
         let key = NumberKey(style: style, locale: locale)
         return storage.withLock { cache in

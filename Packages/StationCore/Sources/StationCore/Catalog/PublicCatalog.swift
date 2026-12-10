@@ -121,7 +121,8 @@ public struct PublicCatalog: Hashable, Sendable {
     }
 
     public func signatureWEngine(of agent: AgentID) -> CatalogWEngine? {
-        wEngines.first { $0.signatureAgent == agent }
+        wEngines.first { $0.rarity == .s && $0.signatureAgent == agent }
+            ?? wEngines.first { $0.signatureAgent == agent }
     }
 
     public func discSet(_ id: Int) -> DiscSet? {

@@ -17,12 +17,36 @@ public enum AgentSkillCategory: String, CaseIterable, Codable, CodingKeyRepresen
 public struct AgentSkillSummary: Hashable, Codable, Sendable {
     public let name: String
     public let description: StructuredMechanic
+    public let moveType: String?
+    public let levelValues: [Int: String]?
+
+    public var condition: WikiCondition? { WikiCondition.split(description, activation: true).0 }
+    public var effect: StructuredMechanic { WikiCondition.split(description, activation: true).1 }
+
+    public func coreEffect(atLevel level: Int?) -> StructuredMechanic {
+        effect.resolvingPercentages(level: level, values: levelValues ?? [:], core: true)
+    }
+
+    fileprivate init(_ skill: WikiSkillTable) {
+        name = skill.name
+        moveType = skill.subtype ?? skill.type
+        levelValues = skill.levelValues
+        description = skill.description
+    }
 }
 
 public struct AgentMindscape: Hashable, Codable, Sendable {
     public let level: Int
     public let name: String
     public let description: StructuredMechanic
+    public let lore: WikiLore?
+
+    public var skillLevelBonus: Int? {
+        guard level == 3 || level == 5,
+              description.text.wholeMatch(of: /Basic Attack, Dodge, Assist, Special Attack,? and Chain Attack Lv\. \+2\.?/) != nil
+        else { return nil }
+        return 2
+    }
 }
 
 public struct AgentKitCodexEntry: Hashable, Codable, Sendable {
@@ -37,6 +61,29 @@ public struct AgentKitCodexEntry: Hashable, Codable, Sendable {
     public let additionalAbility: AgentSkillSummary?
     public let skills: [AgentSkillCategory: AgentSkillSummary]
     public let mindscapes: [AgentMindscape]
+    private let subMoves: [AgentSkillCategory: [AgentSkillSummary]]?
+
+    public func moves(in category: AgentSkillCategory) -> [AgentSkillSummary] {
+        (skills[category].map { [$0] } ?? []) + (subMoves?[category] ?? [])
+    }
+
+    fileprivate init(name: String, wikiTitle: String, faction: String?, attribute: Attribute?,
+                     specialty: Specialty?, rarity: Rarity?, portraitURL: URL?,
+                     corePassive: AgentSkillSummary?, additionalAbility: AgentSkillSummary?,
+                     moves: [AgentSkillCategory: [AgentSkillSummary]], mindscapes: [AgentMindscape]) {
+        self.name = name
+        self.wikiTitle = wikiTitle
+        self.faction = faction
+        self.attribute = attribute
+        self.specialty = specialty
+        self.rarity = rarity
+        self.portraitURL = portraitURL
+        self.corePassive = corePassive
+        self.additionalAbility = additionalAbility
+        self.mindscapes = mindscapes
+        skills = moves.compactMapValues(\.first)
+        subMoves = moves.mapValues { Array($0.dropFirst()) }
+    }
     public internal(set) var savedAt: Date?
 }
 
@@ -85,11 +132,9 @@ public struct AgentKitClient: Sendable {
         if let table = WikiTemplateParser.templates(in: article.markup, named: "Skill Table").first {
             tableSkills = try await WikiSkillTable.skills(in: wiki.expand(table, defaultSubject: article.title))
         }
-        var skills: [AgentSkillCategory: AgentSkillSummary] = [:]
+        var moves: [AgentSkillCategory: [AgentSkillSummary]] = [:]
         for category in AgentSkillCategory.allCases {
-            if let skill = tableSkills.first(where: { $0.type == category.wikiType }) {
-                skills[category] = .init(name: skill.name, description: skill.description)
-            }
+            moves[category] = tableSkills.filter { $0.type == category.wikiType }.map(AgentSkillSummary.init)
         }
         let core = tableSkills.first { $0.subtype == "Core Passive" }
         let ability = tableSkills.first { $0.subtype == "Additional Ability" }
@@ -99,7 +144,8 @@ public struct AgentKitClient: Sendable {
                   let effect = mindscape?["mindscapeEffect\(level)"] else { return nil }
             let description = WikiTemplateParser.structured(effect)
             guard !description.text.isEmpty else { return nil }
-            return AgentMindscape(level: level, name: name, description: description)
+            return AgentMindscape(level: level, name: name, description: description,
+                                  lore: mindscape?["mindscapeDesc\(level)"].flatMap { WikiLore(markup: $0) })
         }
 
         let portrait = try? await wiki.imageURL(box["image"])
@@ -111,9 +157,8 @@ public struct AgentKitClient: Sendable {
             specialty: EncounterWikiMarkup.text(box["specialty"]).map(Specialty.init(rawValue:)) ?? known?.specialty,
             rarity: EncounterWikiMarkup.text(box["rarity"] ?? box["rank"]).flatMap { Rarity.known($0.uppercased()) } ?? known?.rarity,
             portraitURL: portrait ?? known.flatMap { CompanionURL.https($0.portrait) },
-            corePassive: core.map { .init(name: $0.name, description: $0.description) },
-            additionalAbility: ability.map { .init(name: $0.name, description: $0.description) },
-            skills: skills, mindscapes: mindscapes, savedAt: nil
+            corePassive: core.map(AgentSkillSummary.init), additionalAbility: ability.map(AgentSkillSummary.init),
+            moves: moves, mindscapes: mindscapes
         )
     }
 }

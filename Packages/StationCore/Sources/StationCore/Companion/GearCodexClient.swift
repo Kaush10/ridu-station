@@ -170,12 +170,14 @@ public actor GearCodexClient {
                                  rarity: tables.engines[resolvedID]?.rarity ?? catalogued?.rarity,
                                  specialty: catalogued?.specialty, iconURL: catalogued?.icon ?? wiki?.iconURL,
                                  baseATK: baseATK, secondaryStat: secondaryStat,
-                                 passiveName: passiveName, passives: passives, savedAt: cached?.fetchedAt)
+                                 passiveName: passiveName, passives: passives, savedAt: cached?.fetchedAt,
+                                 refinementLabels: wiki?.refinementLabels, flavor: wiki?.flavor, lore: wiki?.lore)
     }
 
     private func discSet(id: Int?, name: String) async throws -> DriveDiscCodexEntry? {
         let tables = await identity.tables
-        let cached = try await detail(named: name, expectedID: id, category: .driveDiscs, needsIcon: true)
+        let catalogIcon = id.flatMap(catalog.discSet)?.iconURL.flatMap(CompanionURL.https)
+        let cached = try await detail(named: name, expectedID: id, category: .driveDiscs, needsIcon: catalogIcon == nil)
         let wiki = cached?.value
         guard let resolvedID = id ?? wiki?.id else { return nil }
         let catalogued = catalog.discSet(resolvedID)
@@ -196,7 +198,7 @@ public actor GearCodexClient {
         return DriveDiscCodexEntry(id: resolvedID,
                                    name: tables.discSetName(id: resolvedID) ?? catalogued?.name ?? wiki?.name ?? name,
                                    twoPiece: twoPiece, twoPieceStat: stat, fourPiece: fourPiece,
-                                   iconURL: wiki?.iconURL, domain: domain, savedAt: cached?.fetchedAt)
+                                   iconURL: catalogIcon ?? wiki?.iconURL, domain: domain, savedAt: cached?.fetchedAt)
     }
 
     private func detail(named name: String, expectedID: Int?, category: WikiGearCategory,
@@ -216,6 +218,14 @@ public actor GearCodexClient {
                 }
                 var detail = WikiGearDetail(box: box, title: page.title, iconURL: nil, category: category)
                 guard detail.hasContent else { throw CatalogError.malformed }
+                if category == .wEngines {
+                    let descriptions = WikiTemplateParser.templates(in: page.markup, named: "Description")
+                    detail.flavor = descriptions.first.flatMap(WikiLore.init)
+                    let sections = EncounterWikiMarkup.sections(in: page.markup)
+                    detail.lore = sections.first { $0.heading.caseInsensitiveCompare("Description") == .orderedSame }
+                        .flatMap { WikiLore(markup: $0.body) }
+                    if detail.flavor == detail.lore { detail.flavor = nil }
+                }
                 if needsIcon, let file = box["image"], !file.isEmpty {
                     detail.iconURL = try? await wiki.imageURL(file)
                 }
@@ -272,6 +282,9 @@ private struct WikiGearDetail: Codable, Sendable {
     let name: String
     var iconURL: URL?
     let content: Content
+    var refinementLabels: [Int: String]?
+    var flavor: WikiLore?
+    var lore: WikiLore?
 
     var hasContent: Bool {
         switch content {
@@ -288,8 +301,13 @@ private struct WikiGearDetail: Codable, Sendable {
         self.iconURL = iconURL
         switch category {
         case .wEngines:
-            content = .engine(Self.label(box["effect_name"]), Self.passives(in: box),
+            let passives = Self.passives(in: box)
+            content = .engine(Self.label(box["effect_name"]), passives,
                               baseATK: Self.baseATK(box["base_stat"]), secondaryStat: Self.secondaryStat(in: box))
+            let variables = Set(passives.values.flatMap { $0.values.keys })
+            refinementLabels = variables.reduce(into: [:]) { labels, variable in
+                labels[variable] = Self.label(box["eff_att\(variable)"])
+            }
         case .driveDiscs:
             let two = WikiTemplateParser.structured(box["2pcBonus"] ?? "")
             let four = WikiTemplateParser.structured(box["4pcBonus"] ?? "")
@@ -329,10 +347,7 @@ private struct WikiGearDetail: Codable, Sendable {
                 guard let number = Int(variable) else { return }
                 values[number] = Self.label(box["eff_var\(variable)_u\(rank.rawValue)"])
             }
-            let markup = effect.replacing(token) { match in
-                Int(match.1).flatMap { values[$0] } ?? "?"
-            }
-            let mechanic = WikiTemplateParser.structured(markup)
+            let mechanic = WikiTemplateParser.structured(effect, variables: values)
             return (rank, WEngineCodexEntry.Passive(mechanic: mechanic, values: values))
         }, uniquingKeysWith: { _, latest in latest })
     }

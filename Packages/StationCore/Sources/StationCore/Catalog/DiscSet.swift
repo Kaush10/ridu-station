@@ -42,4 +42,5 @@ public struct DiscSet: Hashable, Codable, Sendable {
     public let twoPiece: TwoPiece
     public let fourPiece: String
     public let routineCleanup: CleanupDomain
+    public internal(set) var iconURL: URL?
 }
