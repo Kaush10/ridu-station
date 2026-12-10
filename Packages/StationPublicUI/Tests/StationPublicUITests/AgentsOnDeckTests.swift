@@ -129,4 +129,24 @@ struct AgentsOnDeckTests {
         #expect(other.label == "ENGINE")
         #expect(other.value.hasPrefix("R"))
     }
+
+    @Test func aColdStartPutsNoKitOnDeck() async throws {
+        let inputs = try await inputs(.agentsColdStart)
+        let board = AgentsBoard(inputs)
+        #expect(!board.kits.isEmpty)
+        #expect(AgentsOnDeck(agentsIn: board, sections: board.sections(AgentsQuery()), inputs: inputs) == nil)
+    }
+
+    @Test func theDeckPortraitPutsEveryFaceWherePaperPutsYixuans() throws {
+        let yixuan = try #require(AgentsOnDeckArtFraming(face: AgentArtFace(x: 0.565, y: 0.1, w: 0.1, top: 0.001)))
+        let rect = try #require(yixuan.place(image: CGSize(width: 1268, height: 1716), frame: CGSize(width: 334, height: 184)))
+        #expect(abs(rect.width - 254) < 0.001)
+        #expect(abs(rect.minX - 108) < 0.001)
+
+        let anby = try #require(AgentsOnDeckArtFraming(face: AgentArtFace(x: 0.693, y: 0.139, w: 0.128, top: 0)))
+        let other = try #require(anby.place(image: CGSize(width: 1268, height: 1716), frame: CGSize(width: 334, height: 184)))
+        #expect(abs(other.width * 0.128 - 25.4) < 0.001)
+        #expect(abs(other.minX + 0.693 * other.width - 251.51) < 0.001)
+        #expect(abs(other.minY + 0.139 * other.height - 29) < 0.001)
+    }
 }

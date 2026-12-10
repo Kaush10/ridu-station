@@ -95,8 +95,10 @@ struct AgentsOnDeck: Hashable, Sendable {
 }
 
 extension AgentsOnDeck {
-    /// The agent on deck: the first starred agent, else the first agent in the page's section order.
+    /// The agent on deck: the first starred agent, else the first agent in the page's section order. Nil with no
+    /// roster read: the catalog's kits are not on deck, and the cold-start card (08.1) takes the CRT.
     init?(agentsIn board: AgentsBoard, sections: [AgentsBoard.Section], inputs: PublicInputs) {
+        guard board.source != .none else { return nil }
         let order = Self.flattened(sections)
         let starred = board.starredAgents
         guard let agent = starred.first ?? order.first else { return nil }
