@@ -14,6 +14,10 @@ struct CodexArtworkTests {
         let woodpecker = try #require(catalog.discSet(31000))
         #expect(CodexArtwork.discFace(for: woodpecker)?.absoluteString == "https://enka.network/ui/zzz/SuitWoodpeckerElectro.png")
         #expect(catalog.discSets.compactMap { CodexArtwork.discFace(for: $0) }.count == 32)
+        let factions = Set(catalog.agents.compactMap(\.faction))
+        #expect(factions.count == 22)
+        #expect(factions.allSatisfy { CodexArtwork.icon(forFaction: $0)?.host() == "act-webstatic.hoyoverse.com" })
+        #expect(CodexArtwork.icon(forFaction: "Ridu Times") == nil)
     }
 
     @Test func prefersOnlyInterfaceArtAndRecoversFromDiskOffline() async throws {

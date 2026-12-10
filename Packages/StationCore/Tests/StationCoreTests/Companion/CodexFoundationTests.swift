@@ -13,6 +13,39 @@ struct CodexFoundationTests {
         #expect(abs(placement.minY - 4.71) < 0.0001)
     }
 
+    @Test func specTileAnswersMatchRealPortraitSizes() throws {
+        let tile = CGSize(width: 118, height: 178)
+        func css(_ id: Int, _ portrait: CGSize) throws -> (size: Double, x: Double, y: Double) {
+            let face = try #require(PublicCatalog.bundled.artFace(for: AgentID(id)))
+            let rect = try #require(face.placement(image: portrait, in: tile, role: .card))
+            func percent(_ value: Double) -> Double { (value * 1000).rounded() / 10 }
+            return (percent(rect.width / tile.width), percent(rect.minX / (tile.width - rect.width)),
+                    percent(rect.minY / (tile.height - rect.height)))
+        }
+        let yixuan = try css(1371, CGSize(width: 1484, height: 2048))
+        #expect(yixuan == (290.0, 59.9, -1.7))
+        let lycaon = try css(1141, CGSize(width: 1836, height: 2480))
+        #expect(lycaon == (263.6, 58.1, -2.0))
+    }
+
+    @Test func morphRunsEveryRoleValueFromTileToAvatar() throws {
+        let face = try #require(PublicCatalog.bundled.artFace(for: AgentID(1261)))
+        let portrait = CGSize(width: 1268, height: 1716)
+        let frame = CGSize(width: 81, height: 111)
+        let tile = try #require(face.placement(image: portrait, in: frame, role: .card))
+        let avatar = try #require(face.placement(image: portrait, in: frame, role: .icon))
+        #expect(face.placement(image: portrait, in: frame, from: .card, to: .icon, progress: 0) == tile)
+        #expect(face.placement(image: portrait, in: frame, from: .card, to: .icon, progress: 1) == avatar)
+        #expect(face.placement(image: portrait, in: frame, from: .card, to: .icon, progress: 7) == avatar)
+        let widths = try stride(from: 0.0, through: 1, by: 0.1).map {
+            try #require(face.placement(image: portrait, in: frame, from: .card, to: .icon, progress: $0)).width
+        }
+        #expect(widths == widths.sorted())
+        let middle = try #require(face.placement(image: portrait, in: frame, from: .card, to: .icon, progress: 0.5))
+        let faceY = middle.minY + face.y * middle.height
+        #expect(faceY > tile.minY + face.y * tile.height && faceY < avatar.minY + face.y * avatar.height)
+    }
+
     @Test func tallHeadroomShrinksBeforeTheFaceDropsAndIconsAllowTrim() throws {
         let face = AgentArtFace(x: 0.5, y: 0.30, w: 0.2, top: 0)
         let size = CGSize(width: 100, height: 100)

@@ -14,6 +14,7 @@ public struct CodexArtwork: Sendable {
     private struct Sources: Decodable {
         let attributes: [String: URL]
         let specialties: [String: URL]
+        let factions: [String: URL]
         let bangboos: [String: URL]
     }
 
@@ -41,6 +42,10 @@ public struct CodexArtwork: Sendable {
 
     public static func icon(for specialty: Specialty) -> URL? {
         sources?.specialties[specialty.rawValue]
+    }
+
+    public static func icon(forFaction name: String) -> URL? {
+        sources?.factions[name]
     }
 
     public static func bangbooPortrait(_ bangboo: CatalogBangboo) -> URL? {
