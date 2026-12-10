@@ -9,6 +9,7 @@ struct CeremonyLab: View {
     @State private var alreadyUsed = false
     @State private var showsVisorHatch = false
     @State private var showsOfficialArt = false
+    @State private var showsOverhangLab = false
     @AppStorage(TodayClaimStage.replayKey) private var replaysPassClaim = false
     @AppStorage(TodayClaimStage.onceKey) private var passClaimOnce = false
     @AppStorage(TodayEngagementRow.replayKey) private var engagementOnce = false
@@ -71,6 +72,8 @@ struct CeremonyLab: View {
                 #if DEBUG
                 Button("Official Icons and A7 Framing") { showsOfficialArt = true }
                     .buttonStyle(.publicKey(.metal, fillsWidth: true))
+                Button("Overhang + PERF Lab") { showsOverhangLab = true }
+                    .buttonStyle(.publicKey(.metal, fillsWidth: true))
                 #endif
             }
         }
@@ -87,6 +90,9 @@ struct CeremonyLab: View {
         #if DEBUG
         .fullScreenCover(isPresented: $showsOfficialArt) {
             OfficialArtLab { showsOfficialArt = false }
+        }
+        .fullScreenCover(isPresented: $showsOverhangLab) {
+            OverhangAndPerfLab { showsOverhangLab = false }
         }
         #endif
         #endif

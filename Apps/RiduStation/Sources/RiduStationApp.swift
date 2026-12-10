@@ -22,8 +22,9 @@ struct RiduStationApp: App {
     #if DEBUG
     private static let visorHatchLab = ProcessInfo.processInfo.arguments.contains("-visorHatchLab")
     private static let artLab = ProcessInfo.processInfo.arguments.contains("-artLab")
+    private static let overhangLab = ProcessInfo.processInfo.arguments.contains("-overhangLab")
     private static let fixtureScene = UserDefaults.standard.string(forKey: "PublicFixture")
-        .flatMap(PublicFixtureScene.init(rawValue:)) ?? (visorHatchLab || artLab ? .today : nil)
+        .flatMap(PublicFixtureScene.init(rawValue:)) ?? (visorHatchLab || artLab || overhangLab ? .today : nil)
     private let perfHUD = StationPerfHUD.enabled()
     #endif
 
@@ -68,6 +69,7 @@ struct RiduStationApp: App {
             #if DEBUG
             .visorHatchLabLaunch(arguments: ProcessInfo.processInfo.arguments)
             .officialArtLabLaunch(arguments: ProcessInfo.processInfo.arguments)
+            .overhangLabLaunch(arguments: ProcessInfo.processInfo.arguments)
             #endif
             .environment(station)
             .environment(navigation)
