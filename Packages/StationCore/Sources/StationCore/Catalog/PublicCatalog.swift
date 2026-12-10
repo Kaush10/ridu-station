@@ -109,6 +109,11 @@ public struct PublicCatalog: Hashable, Sendable {
             ?? agents.first { $0.fullName.caseInsensitiveCompare(name) == .orderedSame }
     }
 
+    public var codexAgents: (released: [CatalogAgent], coming: [ComingAgent]) {
+        let comingIDs = Set(coming.compactMap { $0.agentID ?? agent(named: $0.name)?.id })
+        return (agents.filter { !comingIDs.contains($0.id) }, coming)
+    }
+
     public func bossPortrait(named name: String, intel: BossIntel? = nil, recordedArt: URL? = nil) -> URL? {
         let local = Self.bundled.endgame.boss(named: name)
         let boss = endgame.boss(named: name) ?? local.flatMap { endgame.boss(named: $0.name) }
