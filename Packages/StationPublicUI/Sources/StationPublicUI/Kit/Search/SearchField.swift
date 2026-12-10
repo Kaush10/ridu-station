@@ -62,7 +62,7 @@ struct StationSearchBar<Token: SearchToken>: View {
         .padding(.horizontal, PublicMetric.gutter)
         .padding(.top, focused ? SearchFieldStyle.focusedTop : SearchFieldStyle.idleTop)
         .padding(.bottom, focused ? SearchFieldStyle.keyboardGap : 0)
-        .background { fade.ignoresSafeArea(edges: .bottom) }
+        .background { fade.ignoresSafeArea(.container, edges: .bottom) }
         .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: focused)
     }
 
