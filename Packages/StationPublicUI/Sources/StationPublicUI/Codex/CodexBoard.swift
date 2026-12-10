@@ -44,6 +44,13 @@ public struct CodexBoard: Hashable, Sendable {
         public let isAdversity: Bool
         public let hasZeroResData: Bool
         public let recordedRunsCount: Int
+        /// The trial's place in the current cycle; nil for Adversity and for bosses outside the cycle.
+        public let stageNumber: Int?
+        public let level: Int?
+        /// Stars from this cycle's run, once the account has one on record.
+        public let stars: Int?
+        /// Phase one HP from the boss intel.
+        public let hp: Int?
 
         public var showsAllResZero: Bool {
             weaknesses.isEmpty && resistances.isEmpty && hasZeroResData
@@ -58,6 +65,9 @@ public struct CodexBoard: Hashable, Sendable {
         public let icon: URL?
         public let signatureAgentName: String?
         public let equippedCount: Int
+        /// The one agent wearing it and their refinement; nil when none or several do.
+        public let wearerName: String?
+        public let refinement: Int?
         public let baseATK: ClosedRange<Int>?
         public let secondaryStat: WEngineCodexEntry.SecondaryStat?
     }
@@ -70,6 +80,8 @@ public struct CodexBoard: Hashable, Sendable {
         public let partnerName: String?
         public let icon: URL?
         public let equippedCount: Int
+        /// The one agent wearing the set; nil when none or several do.
+        public let wearerName: String?
     }
 
     public struct BangbooRow: Hashable, Identifiable, Sendable {
@@ -119,6 +131,7 @@ public struct CodexBoard: Hashable, Sendable {
         let engineIntel: [Int: WEngineCodexEntry]
         let discIntel: [Int: DriveDiscCodexEntry]
         let assaultCycles: [AssaultCycle]
+        let facts: CodexBoardFacts
         let remoteArt: Bool
         let isOffline: Bool
 
@@ -131,6 +144,9 @@ public struct CodexBoard: Hashable, Sendable {
             engineIntel = inputs.companion.wEnginesByID
             discIntel = inputs.companion.driveDiscsByID
             assaultCycles = inputs.uid.map { inputs.archive.endgame.assaultCycles(of: $0).map(\.cycle) } ?? []
+            facts = CodexBoardFacts(catalog: catalog, roster: roster, currentCycle: currentBrief,
+                                    bossIntel: bossIntel.values.sorted { $0.name < $1.name }, engineIntel: engineIntel,
+                                    archive: inputs.archive.endgame, uid: inputs.uid)
             remoteArt = inputs.remoteArt
             isOffline = inputs.isOffline || inputs.companion.isOffline
         }
@@ -141,22 +157,11 @@ public struct CodexBoard: Hashable, Sendable {
     }
 
     init(_ input: Input) {
-        var equippedByEngineID: [Int: Int] = [:]
-        var equippedByDiscSetID: [Int: Int] = [:]
-        for build in input.roster.preferredBuilds {
-            if let engine = build.engine {
-                equippedByEngineID[engine.id, default: 0] += 1
-            }
-            for setID in Set(build.discs.map(\.setID)) {
-                equippedByDiscSetID[setID, default: 0] += 1
-            }
-        }
-
         isOffline = input.isOffline
         currentCycleBuffCount = input.currentBrief?.selectableBuffs.count ?? 0
         bosses = Self.buildBosses(input)
-        wEngines = Self.buildWEngines(input, equipped: equippedByEngineID)
-        driveDiscs = Self.buildDriveDiscs(input, equipped: equippedByDiscSetID)
+        wEngines = Self.buildWEngines(input)
+        driveDiscs = Self.buildDriveDiscs(input)
         bangboos = Self.buildBangboos(catalog: input.catalog, roster: input.roster, remoteArt: input.remoteArt)
         agents = input.catalog.agents.map {
             AgentRow(id: $0.id, name: $0.name, referenceName: $0.fullName, attribute: $0.attribute,
@@ -259,9 +264,13 @@ public struct CodexBoard: Hashable, Sendable {
         var orderedKeys: [String] = []
         var namesByKey: [String: String] = [:]
 
+        func bossKey(_ name: String) -> String {
+            CodexKey.normalize(input.catalog.endgame.boss(named: name)?.name ?? name)
+        }
+
         @discardableResult
         func register(_ name: String) -> String {
-            let key = CodexKey.normalize(input.catalog.endgame.boss(named: name)?.name ?? name)
+            let key = bossKey(name)
             guard !key.isEmpty else { return "" }
             if namesByKey[key] == nil {
                 orderedKeys.append(key)
@@ -324,8 +333,11 @@ public struct CodexBoard: Hashable, Sendable {
             for run in cycle.hardChallenges { recordRun(run) }
         }
 
+        let factsByKey = Dictionary(input.facts.bosses.map { (bossKey($0.name), $0) }, uniquingKeysWith: { first, _ in first })
+
         return orderedKeys.compactMap { key -> BossRow? in
             guard let fallbackName = namesByKey[key] else { return nil }
+            let facts = factsByKey[key]
             let intel = intelByKey[key]
             let stage = currentStageByKey[key]
             let recentStage = recentStageByKey[key]
@@ -361,12 +373,17 @@ public struct CodexBoard: Hashable, Sendable {
                 isInCurrentCycle: stage != nil,
                 isAdversity: stage?.mode == .adversity,
                 hasZeroResData: hasZeroResData,
-                recordedRunsCount: runCountsByKey[key, default: 0]
+                recordedRunsCount: runCountsByKey[key, default: 0],
+                stageNumber: facts?.stageNumber,
+                level: facts?.level,
+                stars: facts?.stars,
+                hp: facts?.hp
             )
         }
     }
 
-    private static func buildWEngines(_ input: Input, equipped: [Int: Int]) -> [WEngineRow] {
+    private static func buildWEngines(_ input: Input) -> [WEngineRow] {
+        let factsByID = Dictionary(input.facts.wEngines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let agentNameByID = Dictionary(input.catalog.agents.map { ($0.id, $0.name) },
                                        uniquingKeysWith: { first, _ in first })
         return input.catalog.wEngines
@@ -374,6 +391,7 @@ public struct CodexBoard: Hashable, Sendable {
             .map { engine in
                 let detail = input.engineIntel[engine.id]
                 let signatureName = engine.signatureAgent.flatMap { agentNameByID[$0] }
+                let facts = factsByID[engine.id]
                 return WEngineRow(
                     id: engine.id,
                     name: detail?.name ?? engine.name,
@@ -381,14 +399,17 @@ public struct CodexBoard: Hashable, Sendable {
                     specialty: detail?.specialty ?? engine.specialty,
                     icon: input.remoteArt ? (detail?.iconURL ?? engine.icon) : nil,
                     signatureAgentName: signatureName,
-                    equippedCount: equipped[engine.id, default: 0],
-                    baseATK: detail?.baseATK,
+                    equippedCount: facts?.equippedCount ?? 0,
+                    wearerName: facts?.primaryWearerName,
+                    refinement: facts?.primaryRefinement,
+                    baseATK: facts?.baseATK,
                     secondaryStat: detail?.secondaryStat
                 )
             }
     }
 
-    private static func buildDriveDiscs(_ input: Input, equipped: [Int: Int]) -> [DriveDiscRow] {
+    private static func buildDriveDiscs(_ input: Input) -> [DriveDiscRow] {
+        let factsByID = Dictionary(input.facts.driveDiscs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let setsByDomain = Dictionary(grouping: input.catalog.discSets, by: \.routineCleanup)
         return input.catalog.discSets
             .sorted { $0.name < $1.name }
@@ -405,7 +426,8 @@ public struct CodexBoard: Hashable, Sendable {
                     domainName: domain.rawValue,
                     partnerName: partner?.name,
                     icon: input.remoteArt ? detail?.iconURL : nil,
-                    equippedCount: equipped[set.id, default: 0]
+                    equippedCount: factsByID[set.id]?.equippedCount ?? 0,
+                    wearerName: factsByID[set.id]?.primaryWearerName
                 )
             }
     }
