@@ -32,6 +32,11 @@ public enum PublicBackupCodec {
 
     public static func export(_ archive: PublicArchive, exportedAt: Date,
                               timeZone: TimeZone) throws(PublicBackupError) -> PublicBackupFile {
+        try export(archive, exportedAt: exportedAt, fileName: fileName(exportedAt: exportedAt, timeZone: timeZone))
+    }
+
+    static func export(_ archive: PublicArchive, exportedAt: Date,
+                       fileName: String) throws(PublicBackupError) -> PublicBackupFile {
         let envelope = StoreBackupEnvelope(format: contentTypeIdentifier, schemaVersion: PublicArchive.schemaVersion,
                                            exportedAt: exportedAt, archive: archive)
         let data: Data
@@ -40,8 +45,8 @@ public enum PublicBackupCodec {
         } catch {
             throw .unencodable
         }
-        return PublicBackupFile(data: data, fileName: fileName(exportedAt: exportedAt, timeZone: timeZone),
-                                contentTypeIdentifier: contentTypeIdentifier, exportedAt: exportedAt)
+        return PublicBackupFile(data: data, fileName: fileName, contentTypeIdentifier: contentTypeIdentifier,
+                                exportedAt: exportedAt)
     }
 
     public static func fileName(exportedAt: Date, timeZone: TimeZone) -> String {
