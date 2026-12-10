@@ -1,0 +1,125 @@
+import StationCore
+import StationDesignKit
+import SwiftUI
+
+enum DeckStyle {
+    static let tileName = PublicTextStyle(15, .semibold, maxScale: 1.2)
+    static let codexName = PublicTextStyle(13, .semibold, maxScale: 1.2)
+    static let meta = PublicTextStyle(12, tabular: true, color: PublicColor.figureDim, maxScale: 1.2)
+    static let selectedMeta = PublicTextStyle(13, tabular: true, color: PublicColor.inactiveMetal, maxScale: 1.2)
+    static let grade = PublicTextStyle(13, .heavy, expanded: true, maxScale: 1.2)
+    static let rowName = PublicTextStyle(16, .semibold, maxScale: 1.2)
+    static let bossRowName = PublicTextStyle(15, .semibold, maxScale: 1.2)
+    static let sub = PublicTextStyle(13, tabular: true, color: PublicColor.detail, maxScale: 1.2)
+    static let laneFigure = PublicTextStyle(15, .semibold, tabular: true, maxScale: 1.2)
+    static let laneUnit = PublicTextStyle(13, .medium, tabular: true, color: PublicColor.muted, maxScale: 1.2)
+    static let laneGrade = PublicTextStyle(17, .heavy, expanded: true, tracking: -0.01, maxScale: 1.2)
+    static let laneDash = PublicTextStyle(13, .medium, color: PublicColor.faint, maxScale: 1.2)
+    static let statName = PublicTextStyle(11, color: PublicColor.muted, maxScale: 1.2)
+    static let yours = PublicTextStyle(13, tabular: true, maxScale: 1.2)
+    static let res = PublicTextStyle(13, .semibold, tabular: true, maxScale: 1.2)
+    static let headerTitle = PublicTextStyle(13, .semibold, maxScale: 1.2)
+    static let headerCount = PublicTextStyle(11, .medium, tabular: true, color: PublicColor.muted, maxScale: 1.2)
+    static let laneLabel = PublicTextStyle(9, .medium, tracking: 0.12, color: PublicColor.faint, maxScale: 1.1)
+    static let headerStar = PublicTextStyle(10, .semibold, maxScale: 1.1)
+    static let monogram = PublicTextStyle(34, .heavy, expanded: true, tracking: -0.02, color: PublicColor.inactiveMetal,
+                                          maxScale: 1)
+    static let noArt = PublicTextStyle(9, .medium, tracking: 0.12, color: PublicColor.faint, maxScale: 1)
+
+    static let lamp: CGFloat = 6
+    static let pip = CGSize(width: 5, height: 12)
+    static let pipRadius: CGFloat = 1.5
+    static let base: CGFloat = 2
+    static let headerHeight: CGFloat = 28
+    static let dim = 0.42
+    static let object: CGFloat = 88
+    static let objectTop: CGFloat = 16
+    static let rowObject: CGFloat = 40
+}
+
+struct DeckArtView: View {
+    let card: DeckCard
+    var base: Color?
+
+    var body: some View {
+        GeometryReader { box in
+            let p = DeckMorph.progress(box.size)
+            let late = DeckMorph.late(p)
+            let shape = ChamferedRect(radius: DeckMorph.radius(p), cut: DeckMorph.cut * late)
+            art(p, size: box.size)
+                .frame(width: box.size.width, height: box.size.height)
+                .overlay(alignment: .bottom) {
+                    if let base { Rectangle().fill(base).frame(height: DeckStyle.base).opacity(late) }
+                }
+                .background(PublicColor.recess)
+                .clipShape(shape)
+                .overlay { CRTGlass(radius: DeckMorph.radius(p), depth: p < 0.5 ? .tile : .strip).clipShape(shape) }
+                .overlay(alignment: .topTrailing) {
+                    let cut = DeckMorph.cut * late
+                    Path { path in
+                        path.move(to: .zero)
+                        path.addLine(to: CGPoint(x: cut, y: cut))
+                    }
+                    .stroke(card.edge, lineWidth: DeckMorph.cutEdge * late)
+                    .frame(width: cut, height: cut)
+                }
+        }
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func art(_ p: Double, size: CGSize) -> some View {
+        switch card.art {
+        case .portrait(let url, let face):
+            if url != nil, let framing = AgentArtFraming(face, role: .morph(p)) {
+                PublicFramedImage(url, framing: framing.cacheName, live: framing.isMorphing) {
+                    framing.place(image: $0, frame: $1)
+                } placeholder: {
+                    Color.clear
+                }
+            } else if url != nil {
+                PublicRemoteImage(url, focus: UnitPoint(x: 0.5, y: 0.2))
+            } else {
+                monogram(AgentsPortrait.monogram(card.name), label: nil, p: p, size: size)
+            }
+        case .contained(let url):
+            PublicRemoteImage(url, fit: true)
+                .frame(width: size.width, height: min(size.width, size.height))
+                .scaleEffect(1 + 0.5 * p, anchor: UnitPoint(x: 0.5, y: 0.18))
+                .frame(maxHeight: .infinity, alignment: .top)
+        case .cutout(let url):
+            PublicRemoteImage(url, focus: UnitPoint(x: 0.4, y: 0.12))
+                .scaleEffect(1 + 0.4 * p, anchor: UnitPoint(x: 0.5, y: 0.22))
+        case .object(let url):
+            object(p) { PublicRemoteImage(url, fit: true) }
+        case .discFace(let url):
+            object(p) {
+                PublicRemoteImage(url, fit: true) { Circle().fill(PublicColor.bezel) }.clipShape(.circle)
+            }
+        case .monogram(let initials, let label):
+            monogram(initials, label: label, p: p, size: size)
+        }
+    }
+
+    private func object(_ p: Double, @ViewBuilder _ image: () -> some View) -> some View {
+        let side = DeckStyle.object + (DeckStyle.rowObject - DeckStyle.object) * p
+        let top = DeckStyle.objectTop + ((DeckMorph.avatar - DeckStyle.rowObject) / 2 - DeckStyle.objectTop) * p
+        return image()
+            .frame(width: side, height: side)
+            .padding(.top, top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func monogram(_ initials: String, label: String?, p: Double, size: CGSize) -> some View {
+        VStack(spacing: 6) {
+            Text(initials).publicText(DeckStyle.monogram).lineLimit(1).fixedSize()
+                .scaleEffect(1 - 0.5 * p)
+            if let label {
+                Text(label).publicText(DeckStyle.noArt).lineLimit(1).fixedSize()
+                    .opacity(1 - DeckMorph.early(p))
+                    .frame(height: 12 * (1 - p))
+            }
+        }
+        .offset(y: -(1 - p) * max(0, size.height / 2 - (label == nil ? 46 : 55)))
+        .frame(width: size.width, height: size.height)
+    }
+}

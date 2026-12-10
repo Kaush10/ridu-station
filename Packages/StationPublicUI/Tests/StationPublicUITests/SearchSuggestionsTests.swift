@@ -1,0 +1,144 @@
+import Foundation
+import StationCore
+import Testing
+@testable import StationPublicUI
+
+struct SearchSuggestionsTests {
+    private let janeName = "\u{4a}ane"
+
+    private func roster(withBurnice: Bool = false) async throws -> AgentSearchSurface {
+        let station = try await openScene(.agents)
+        await station.readAgents()
+        let catalog = station.inputs.catalog
+        var agents = AgentsBoard(station.inputs).agents.compactMap { catalog.agent($0.id) }
+        if withBurnice { agents.append(try #require(catalog.agent(AgentID(1171)))) }
+        return AgentSearchSurface(agents: agents, remoteArt: false)
+    }
+
+    @Test func typingFiSuggestsTheFireTokenFirstWithItsRosterCount() async throws {
+        let surface = try await roster()
+        let suggestions = surface.suggestions(for: AgentSearchQuery(text: "fi"))
+        let fire = try #require(suggestions.filters.first)
+
+        #expect(fire.token == .attribute(.fire))
+        #expect(fire.title == "Fire")
+        #expect(fire.facet == "Attribute")
+        #expect(fire.count == "7 of 36")
+        #expect(suggestions.matches.title == "Fire agents")
+        #expect(suggestions.matches.count == "7")
+        #expect(suggestions.matches.rows.map(\.row.name)
+            == ["Ben", "Evelyn", "Ju Fufu", "Koleda", "Lucy", "Manato", "Soldier 11"])
+        #expect(suggestions.matches.rows.map(\.matched) == Array(repeating: nil, count: 7))
+        #expect(suggestions.matches.rows[1].row.detail == "Fire · Attack")
+        #expect(suggestions.outside == nil)
+        #expect(suggestions.recovery == nil)
+    }
+
+    @Test func fireAnomalyJaOffersTheNearMissAndItsFixKeepsAnomaly() async throws {
+        let surface = try await roster(withBurnice: true)
+        var query = AgentSearchQuery(text: "ja", tokens: [.attribute(.fire), .specialty(.anomaly)])
+        let suggestions = surface.suggestions(for: query)
+
+        #expect(suggestions.matches.title == "Fire · Anomaly agents")
+        #expect(suggestions.matches.count == "0 named \u{201C}ja\u{201D}")
+        #expect(suggestions.matches.rows.isEmpty)
+        let miss = try #require(suggestions.outside)
+        #expect(miss.match.row.name == janeName)
+        #expect(miss.reason == "Physical, not Fire")
+        #expect(miss.fix.label == "Use Physical")
+        #expect(miss.fix.icon == .art(CodexArtwork.icon(for: .physical)))
+        #expect(miss.match.row.name[try #require(miss.match.matched)] == "Ja")
+
+        let card = try #require(suggestions.recovery)
+        #expect(card.kicker == "NO MATCH IN 37")
+        #expect(card.title == "No Fire Anomaly agent named \u{201C}ja\u{201D}")
+        #expect(card.body == "\(janeName) matches the name, but is Physical. Burnice is your only Fire Anomaly agent.")
+        #expect(card.fixes.map(\.row.name) == [janeName, "Burnice"])
+        #expect(card.fixes.map(\.row.detail) == ["Physical · Anomaly", "Fire · Anomaly"])
+        #expect(card.fixes.map(\.fix.label) == ["Use Physical", "Clear \u{201C}ja\u{201D}"])
+        #expect(card.actions.map(\.label) == ["Clear filters", "Search all 37 for \u{201C}ja\u{201D}"])
+
+        query.apply(miss.fix.action)
+        #expect(query.tokens == [.attribute(.physical), .specialty(.anomaly)])
+        #expect(query.text == "ja")
+        #expect(surface.suggestions(for: query).matches.rows.map(\.row.name) == [janeName])
+    }
+
+    @Test func theCardsTextFixKeepsTheFiltersAndSearchAllKeepsTheText() async throws {
+        let surface = try await roster(withBurnice: true)
+        let tokens: [AgentSearchToken] = [.attribute(.fire), .specialty(.anomaly)]
+        var query = AgentSearchQuery(text: "ja", tokens: tokens)
+        let card = try #require(surface.suggestions(for: query).recovery)
+
+        query.apply(card.fixes[1].fix.action)
+        #expect(query == AgentSearchQuery(tokens: tokens))
+        #expect(surface.suggestions(for: query).matches.rows.map(\.row.name) == ["Burnice"])
+
+        query = AgentSearchQuery(text: "ja", tokens: tokens)
+        query.apply(try #require(card.actions.last).action)
+        #expect(query == AgentSearchQuery(text: "ja"))
+        #expect(surface.suggestions(for: query).matches.rows.map(\.row.name) == [janeName])
+    }
+
+    @Test func countsNarrowFromTheActiveTokens() async throws {
+        let surface = try await roster(withBurnice: true)
+        let suggestions = surface.suggestions(for: AgentSearchQuery(text: "an", tokens: [.attribute(.fire)]))
+
+        #expect(suggestions.filters.map(\.title) == ["Anomaly"])
+        #expect(suggestions.filters.map(\.count) == ["1 of 37"])
+    }
+
+    @Test func withoutAFireAnomalyAgentTheCardNamesOnlyTheNearMiss() async throws {
+        let surface = try await roster()
+        let card = try #require(surface.suggestions(for: AgentSearchQuery(text: "ja", tokens: [.attribute(.fire), .specialty(.anomaly)])).recovery)
+
+        #expect(card.body == "\(janeName) matches the name, but is Physical.")
+        #expect(card.fixes.map(\.fix.label) == ["Use Physical"])
+        #expect(card.actions.map(\.label) == ["Clear filters", "Search all 36 for \u{201C}ja\u{201D}"])
+    }
+
+    @Test func rankTokensReadAsRanksAndDrawTheStamp() async throws {
+        let surface = try await roster()
+        #expect(surface.title(of: .rank(.s)) == "S-rank")
+        #expect(surface.icon(of: .rank(.a)) == .rank(.a))
+        #expect(surface.icon(of: .specialty(.anomaly)) == .art(CodexArtwork.icon(for: .anomaly)))
+    }
+
+    @Test func codexBossesIcOffersOneIceTokenAndOnlyTheBossesItKeeps() async throws {
+        let station = try await openScene(.agents)
+        let surface = CodexSearchSurface(engine: CodexSearchEngine(station.inputs), remoteArt: false)
+        let suggestions = surface.suggestions(for: CodexSearchQuery(category: .bosses, text: "ic"))
+        let ice = try #require(suggestions.filters.first)
+
+        #expect(suggestions.filters.map(\.token) == [.weakness(.ice)])
+        #expect(suggestions.matches.title == "Bosses weak to Ice")
+        #expect(suggestions.matches.count == "3")
+        #expect(suggestions.matches.rows.map(\.row.name) == ["Abyssal Enforcer", "Clockwork Sentinel", "Dead End Butcher"])
+        #expect(suggestions.matches.rows.allSatisfy { $0.row.icons.isEmpty })
+        #expect(ice.token == .weakness(.ice))
+        #expect(surface.title(of: ice.token) == "Ice weakness")
+        #expect(ice.title == "Ice")
+        #expect(ice.facet == "Weakness")
+        #expect(ice.icon == .art(CodexArtwork.icon(for: .ice)))
+        #expect(suggestions.matches.rows.first { $0.row.name == "Clockwork Sentinel" }?.row.figure?.value == "\u{2212}20")
+        #expect(suggestions.matches.rows.first { $0.row.name == "Clockwork Sentinel" }?.row.avatar
+            == .tile(nil, fit: false, monogram: "CS"))
+        #expect(suggestions.matches.rows.first { $0.row.name == "Clockwork Sentinel" }?.row.detail == "Adversity · Lv 75")
+
+        var query = CodexSearchQuery(category: .bosses)
+        query.setTokens([ice.token])
+        let weakToIce = surface.suggestions(for: query).matches
+        #expect(weakToIce.title == "Bosses weak to Ice")
+        #expect(weakToIce.rows.map(\.row.name).contains("Dead End Butcher"))
+    }
+
+    @Test func anAliasStillOffersItsToken() async throws {
+        let surface = try await roster()
+        #expect(surface.suggestions(for: AgentSearchQuery(text: "fro")).filters.map(\.token) == [.attribute(.ice)])
+    }
+
+    @Test func noArtTilesKeepTheirMonogramAndMaskedNamesStayVerbatim() {
+        #expect(CodexSearchSurface.monogram("Clockwork Sentinel") == "CS")
+        #expect(CodexSearchSurface.monogram("Newborn Chain - ???") == "???")
+    }
+}

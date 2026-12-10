@@ -1,0 +1,268 @@
+import Foundation
+import StationCore
+import StationDesignKit
+import SwiftUI
+import Testing
+@testable import StationPublicUI
+
+@MainActor
+struct DeckCardTests {
+    private let art = URL(string: "https://example.test/art.png")
+
+    private func agent(level: Int = 60, mindscape: Int = 0, sub: CatalogAgent.SubAttribute? = nil,
+                       rarity: Rarity? = .s) -> AgentsBoard.Agent {
+        AgentsBoard.Agent(id: AgentID(rawValue: 1091), name: "Miyabi", fullName: "Hoshimi Miyabi", rarity: rarity,
+                          attribute: .ice, subAttribute: sub, specialty: .anomaly, level: level, mindscape: mindscape,
+                          art: art, face: nil, build: nil, grade: nil, isStarred: false, changedAt: nil,
+                          preferredFourPiece: [])
+    }
+
+    private func boss(_ name: String, weaknesses: [Attribute] = [.fire, .ether], art: URL? = nil,
+                      cycle: Bool = false, adversity: Bool = false, stage: Int? = nil, level: Int? = nil,
+                      stars: Int? = nil) -> CodexBoard.BossRow {
+        CodexBoard.BossRow(id: name, name: name, shortName: name, art: art, faction: "Thren", tier: "Notorious",
+                           weaknesses: weaknesses, resistances: [.ice],
+                           resChips: [.init(attribute: .fire, percent: -20), .init(attribute: .ice, percent: 20)],
+                           suggestedSpecialty: nil, stunDuration: nil, stunMultiplier: nil, isInCurrentCycle: cycle,
+                           isAdversity: adversity, hasZeroResData: false, recordedRunsCount: 0, stageNumber: stage,
+                           level: level, stars: stars, hp: nil)
+    }
+
+    private func wEngine(equipped: Int = 0, wearer: String? = nil, refinement: Int? = nil,
+                         secondaryStat: WEngineCodexEntry.SecondaryStat? = nil) -> CodexBoard.WEngineRow {
+        CodexBoard.WEngineRow(id: 1, name: "Deep Sea Visitor", rarity: .s, specialty: .attack, icon: art,
+                              signatureAgentName: "Ellen", equippedCount: equipped, wearerName: wearer,
+                              refinement: refinement, baseATK: 48...713, secondaryStat: secondaryStat)
+    }
+
+    private func disc(equipped: Int = 0, wearer: String? = nil) -> CodexBoard.DriveDiscRow {
+        CodexBoard.DriveDiscRow(id: 31_000, name: "Woodpecker Electro", twoPieceText: "CRIT Rate +8%",
+                                domainName: "Woodpecker", partnerName: nil, icon: nil, equippedCount: equipped,
+                                wearerName: wearer)
+    }
+
+    @Test func bossNamesDropTheirTitleButKeepMaskedNamesWhole() {
+        #expect(DeckFormat.bossName("Notorious - Pompey") == "Pompey")
+        #expect(DeckFormat.bossName("Newborn Chain - ???") == "Newborn Chain - ???")
+        #expect(DeckFormat.bossName("Clockwork Sentinel") == "Clockwork Sentinel")
+        #expect(DeckCard(boss: boss("Notorious - Pompey")).name == "Pompey")
+        #expect(DeckCard(boss: boss("Newborn Chain - ???")).name == "Newborn Chain - ???")
+    }
+
+    @Test func aMissingLevelOrGradeReadsAsTheEnDash() {
+        let card = DeckCard(agent: agent(level: 0))
+        #expect(card.tile.meta.text == "– · M0")
+        #expect(card.tile.grade == "–")
+        #expect(card.row.lanes == [.figure("–"), .unit("M0"), .pips(filled: 0, of: 6), .grade(nil)])
+        #expect(card.accessibilityLabel == "Miyabi, level –, M0, grade none")
+    }
+
+    @Test func eachKindCarriesItsRarityInItsOwnPlace() throws {
+        let critRate = try JSONDecoder().decode(WEngineCodexEntry.SecondaryStat.self, from: Data(
+            #"{"name": "CRIT Rate", "values": [9.6, 24], "isPercent": true}"#.utf8))
+        let roster = DeckCard(agent: agent())
+        #expect(roster.rarity == .edge(.s))
+        #expect(roster.tile.isRoster)
+        #expect(roster.tile.meta == .plain("60 · M0"))
+
+        let engine = DeckCard(wEngine: wEngine(secondaryStat: critRate))
+        #expect(engine.rarity == .wellChip(.s))
+        #expect(engine.tile.meta == .catalog("Sig · Ellen"))
+        #expect(engine.row.lanes == [.figure("713"), .stat("24%", "CRIT Rate"), .chip(.s)])
+
+        let codex = DeckCard(codexAgent: CodexBoard.AgentRow(
+            id: AgentID(rawValue: 1091), name: "Miyabi", referenceName: "Miyabi", attribute: .ice, specialty: .anomaly,
+            faction: nil, art: nil), rarity: .a, portrait: art, face: nil, owned: nil)
+        #expect(codex.rarity == .chip(.a))
+        #expect(!codex.tile.isRoster)
+        #expect(codex.row.lanes == [.yours(nil), .chip(.a)])
+    }
+
+    @Test func discSetsShowNoMarkAndNoRarity() {
+        let card = DeckCard(disc: disc(), face: art)
+        #expect(card.mark == nil)
+        #expect(card.rarity == .none)
+        #expect(card.rarity.rank == nil)
+        #expect(card.art == .discFace(art))
+        #expect(card.row.lanes == [.stat("+8%", "CRIT Rate")])
+    }
+
+    @Test func theMarkIsTheBossFirstWeaknessOrTheAgentSubAttribute() throws {
+        #expect(DeckCard(boss: boss("Notorious - Pompey")).mark == CodexArtwork.icon(for: .fire))
+        #expect(DeckCard(boss: boss("Notorious - Pompey", weaknesses: [])).mark == nil)
+
+        let frost = CatalogAgent.SubAttribute(rawValue: "Frost")
+        let plain = try #require(CodexArtwork.icon(for: .ice))
+        let sub = try #require(CodexArtwork.icon(for: .ice, subAttribute: frost))
+        #expect(sub != plain)
+        #expect(DeckCard(agent: agent(sub: frost)).mark == sub)
+        #expect(DeckCard(agent: agent()).mark == plain)
+    }
+
+    @Test func aBossWithoutArtShowsItsInitialsAndBossesInTheCycleReadTheirStage() {
+        let card = DeckCard(boss: boss("Notorious - Pompey", cycle: true, stage: 1, level: 70, stars: 3))
+        #expect(card.tile.meta == .yours("Stage 1 · ★ 3"))
+        #expect(card.row.sub == .plain("Trial 1 · Lv 70"))
+        #expect(card.tile.nameLines == 3)
+
+        let adversity = DeckCard(boss: boss("Clockwork Sentinel", cycle: true, adversity: true, level: 75))
+        #expect(adversity.art == .monogram("CS", label: "NO ART PUBLISHED"))
+        #expect(adversity.tile.meta == .yours("Adversity"))
+        #expect(adversity.row.sub == .plain("Adversity · Lv 75"))
+
+        let catalog = DeckCard(boss: boss("Clockwork Sentinel", art: art))
+        #expect(catalog.tile.meta == .catalog("Weak · Fire"))
+        #expect(catalog.row.sub == .plain("Notorious"))
+        #expect(DeckCard(boss: boss("Clockwork Sentinel", weaknesses: [])).tile.meta == .catalog("Notorious"))
+    }
+
+    @Test func gearWornByOneAgentNamesThemAndGearWornByMoreCountsThem() {
+        let worn = DeckCard(wEngine: wEngine(equipped: 1, wearer: "Yixuan", refinement: 2))
+        #expect(worn.tile.meta == .yours("On Yixuan · R2"))
+        #expect(worn.row.sub == .lamp("On Yixuan · R2"))
+        #expect(DeckCard(wEngine: wEngine(equipped: 3)).row.sub == .lamp("On 3 agents"))
+        #expect(DeckCard(wEngine: wEngine()).row.sub == .plain("Ellen signature"))
+
+        #expect(DeckCard(disc: disc(equipped: 1, wearer: "Yixuan"), face: nil).row.sub == .lamp("On Yixuan"))
+        #expect(DeckCard(disc: disc(), face: nil).row.sub == DeckSubLine.none)
+    }
+
+    @Test func theCodexFixtureReadsThePaperStageAndWearerLines() async throws {
+        let station = try await openScene(.codex)
+        await station.readAgents()
+        let board = CodexBoard(station.inputs)
+        func boss(_ name: String) throws -> DeckCard { DeckCard(boss: try #require(board.bosses.first { $0.name == name })) }
+
+        #expect(try boss("Corrupted Overlord Pompey").tile.meta == .yours("Stage 1 · ★ 3"))
+        #expect(try boss("Corrupted Overlord Pompey").row.sub == .plain("Trial 1 · Lv 70"))
+        #expect(try boss("Dead End Butcher").tile.meta == .yours("Stage 2 · ★ 2"))
+        #expect(try boss("Clockwork Sentinel").row.sub == .plain("Adversity · Lv 75"))
+        let birdcage = DeckCard(wEngine: try #require(board.wEngines.first { $0.name == "Qingming Birdcage" }))
+        #expect(birdcage.tile.meta == .yours("On Yixuan · R2"))
+        #expect(birdcage.row.lanes.first == .figure("743"))
+    }
+
+    @Test func comingAgentsAreFlaggedDimAndDashed() {
+        let coming = DeckCard(coming: AgentsBoard.Coming(name: "Hugie Hermond", rarity: .s, attribute: .fire, art: nil,
+                                                         face: nil, opens: .now))
+        #expect(coming.isComing)
+        #expect(coming.tile.meta == DeckMeta(text: "Coming", lead: .none, isDim: true))
+        #expect(coming.tile.grade == nil)
+        #expect(coming.art == .monogram("HH", label: "NO ART YET"))
+        #expect(coming.row.lanes == [.dash, .dash, .dash, .dash])
+        #expect(!DeckCard(agent: agent()).isComing)
+    }
+
+    @Test func ownedCodexItemsLightTheLamp() {
+        func bangboo(level: Int?) -> CodexBoard.BangbooRow {
+            CodexBoard.BangbooRow(id: "b", catalogID: 1, name: "Butler", rarity: .s, attribute: .ice, faction: nil,
+                                  art: nil, ownedLevel: level, ownedRank: level == nil ? nil : 1)
+        }
+        let owned = DeckCard(codexBangboo: bangboo(level: 50))
+        #expect(owned.tile.meta == DeckMeta(text: "Lv 50 · R1", lead: .lamp, isDim: false))
+        #expect(owned.row.lanes == [.yours("Lv 50 · R1"), .chip(.s)])
+        let catalog = DeckCard(codexBangboo: bangboo(level: nil))
+        #expect(catalog.tile.meta.lead == .none)
+        #expect(catalog.tile.meta.isDim)
+        #expect(catalog.row.lanes == [.yours(nil), .chip(.s)])
+
+        let worn = DeckCard(disc: disc(equipped: 2), face: nil)
+        #expect(worn.tile.meta.lead == .lamp)
+        #expect(worn.row.sub == .lamp("On 2 agents"))
+    }
+
+    @Test func everyRowFillsEveryLaneItsHeaderNames() async throws {
+        let station = try await openScene(.agentsBangboos)
+        await station.readAgents()
+        let codex = station.codexBoard
+        let agents = station.agentsBoard
+        let rows: [(DeckKind, [DeckCard])] = [
+            (.agents, agents.agents.map(DeckCard.init(agent:)) + agents.coming.map(DeckCard.init(coming:))),
+            (.bangboos, agents.bangboos.map { DeckCard(bangboo: $0, catalog: nil) }),
+            (.bosses, codex.bosses.map(DeckCard.init(boss:))),
+            (.wEngines, codex.wEngines.map(DeckCard.init(wEngine:))),
+            (.driveDiscs, codex.driveDiscs.map { DeckCard(disc: $0, face: nil) }),
+            (.codexBangboos, codex.bangboos.map(DeckCard.init(codexBangboo:))),
+            (.codexAgents, codex.agents.map { DeckCard(codexAgent: $0, rarity: nil, portrait: nil, face: nil, owned: nil) }),
+        ]
+        for (kind, cards) in rows {
+            #expect(!cards.isEmpty, "\(kind)")
+            #expect(Set(cards.map(\.row.lanes.count)) == [kind.lanes.count], "\(kind)")
+        }
+        #expect(DeckKind.agents.lanes.map(\.label) == ["LV", "MIND", "DISCS", "GRADE"])
+        #expect(DeckKind.agents.lanes.map(\.width) == [24, 26, 40, 48])
+        #expect(DeckKind.wEngines.lanes.map(\.width) == [48, 60, 28])
+        #expect(DeckKind.bosses.lanes.map(\.width) == [56, 56])
+        #expect(DeckKind.driveDiscs.lanes.map(\.width) == [64])
+        #expect(DeckKind.codexAgents.lanes.map(\.width) == [84, 28])
+        #expect(DeckKind.bosses.rowHeight == 64)
+        #expect(DeckKind.agents.rowHeight == 56)
+    }
+}
+
+struct DeckMorphTests {
+    @Test func theStaggerAddsTwentyMillisecondsPerVisibleItemUpToTheEighth() {
+        #expect(DeckMorph.delay(0) == 0)
+        #expect(abs(DeckMorph.delay(3) - 0.06) < 1e-9)
+        #expect(abs(DeckMorph.delay(7) - 0.14) < 1e-9)
+        #expect(abs(DeckMorph.delay(12) - 0.14) < 1e-9)
+    }
+
+    @Test func artProgressFollowsTheLiveSize() {
+        #expect(DeckMorph.progress(CGSize(width: 118, height: 178)) == 0)
+        #expect(DeckMorph.progress(CGSize(width: 44, height: 44)) == 1)
+        #expect(DeckMorph.progress(CGSize(width: 81, height: 111)) == 0.5)
+        #expect(DeckMorph.progress(CGSize(width: 200, height: 300)) == 0)
+        #expect(DeckMorph.late(0.6) == 0)
+        #expect(DeckMorph.late(1) == 1)
+        #expect(DeckMorph.early(0.4) == 1)
+        #expect(DeckMorph.radius(0) == 18)
+        #expect(DeckMorph.radius(1) == 10)
+    }
+
+    @Test func cardPartsLeaveBeforeLedgerPartsArrive() {
+        #expect(DeckMorph.shown(1 - 0.59, arriving: false) == 0)
+        #expect(DeckMorph.shown(1 - 0.43, arriving: false) == 0)
+        #expect(abs(DeckMorph.shown(1 - 0.24, arriving: false) - 0.4) < 1e-9)
+        #expect(DeckMorph.shown(0.59, arriving: true) == 0)
+        #expect(DeckMorph.shown(0.6, arriving: true) == 0)
+        #expect(abs(DeckMorph.shown(0.8, arriving: true) - 0.5) < 1e-9)
+        #expect(DeckMorph.shown(1, arriving: true) == 1)
+        #expect(DeckMorph.shown(1, arriving: false) == 1)
+    }
+
+    @Test func offScreenItemsSnapAndReduceMotionCrossfades() {
+        let snap = DeckMorph.Timing(visibleIndex: nil, reduceMotion: false)
+        #expect(snap.morph == nil)
+        #expect(snap.crossfade == nil)
+        let onScreen = DeckMorph.Timing(visibleIndex: 2, reduceMotion: false)
+        #expect(onScreen.morph == PublicMotion.deckMorph.delay(0.04).speed(1))
+        #expect(onScreen.crossfade == nil)
+        let reduced = DeckMorph.Timing(visibleIndex: 2, reduceMotion: true)
+        #expect(reduced.morph == nil)
+        #expect(reduced.crossfade == PublicMotion.headFade.speed(1))
+    }
+
+    @Test func anItemStandsInItsCellAtTheStartAndInItsRowAtTheEnd() {
+        let second = DeckCardGeometry(column: 1, top: 12, rowHeight: 56)
+        #expect(second.frame(width: 402, progress: 0) == CGRect(x: 142, y: 12, width: 118, height: 178))
+        #expect(second.frame(width: 402, progress: 1) == CGRect(x: 0, y: 56, width: 402, height: 56))
+        let half = second.frame(width: 402, progress: 0.5)
+        #expect(half == CGRect(x: 71, y: 34, width: 260, height: 117))
+        #expect(abs(DeckCardGeometry.bandWidth(itemWidth: half.width, progress: 0.5) - 402) < 1e-9)
+        #expect(abs(DeckCardGeometry.bandWidth(itemWidth: 118, progress: 0) - 402) < 1e-9)
+        #expect(abs(DeckCardGeometry.bandWidth(itemWidth: 402, progress: 1) - 402) < 1e-9)
+    }
+
+    @Test func theWellShrinksFromTheCardToTheAvatarInAStraightLine() {
+        let card = CGRect(x: 0, y: 0, width: 118, height: 178)
+        let avatar = CGRect(x: 16, y: 6, width: 44, height: 44)
+        let well = DeckMorph.lerp(card, avatar, 0.59)
+        #expect(abs(well.width - 74.34) < 1e-9)
+        #expect(abs(well.height - 98.94) < 1e-9)
+        #expect(abs(DeckMorph.progress(well.size) - 0.59) < 1e-9)
+        #expect(DeckMorph.middle(0.4) == 0)
+        #expect(abs(DeckMorph.middle(0.5) - 0.5) < 1e-9)
+        #expect(DeckMorph.middle(0.61) == 1)
+    }
+}

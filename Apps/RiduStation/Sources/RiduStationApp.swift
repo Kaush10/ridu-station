@@ -70,6 +70,7 @@ struct RiduStationApp: App {
             .visorHatchLabLaunch(arguments: ProcessInfo.processInfo.arguments)
             .officialArtLabLaunch(arguments: ProcessInfo.processInfo.arguments)
             .overhangLabLaunch(arguments: ProcessInfo.processInfo.arguments)
+            .deckLabLaunch()
             #endif
             .environment(station)
             .environment(navigation)
