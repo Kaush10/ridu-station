@@ -164,4 +164,21 @@ struct AgentsOnDeckTests {
         #expect(abs(brightness(at: 0.144, pace: 0.25) - 0.55) < 0.001)
         #expect(abs(brightness(at: 1.44, pace: 0.25) - 1) < 0.001)
     }
+
+    @Test func aStalledFrameDelaysThePowerOnInsteadOfSkippingIt() {
+        let clock = AgentsCRTClock()
+        let start = Date(timeIntervalSince1970: 0)
+        var brightness = [1 - clock.darkness(at: start, pace: 1), 1 - clock.darkness(at: start + 0.6, pace: 1)]
+        var time = 0.6
+        while !clock.isDone {
+            time += 0.008
+            brightness.append(1 - clock.darkness(at: start + time, pace: 1))
+        }
+        #expect(brightness[1] == 0)
+        for step in [0.55, 0.12, 0.85] {
+            #expect(brightness.contains { abs($0 - step) < 0.001 })
+        }
+        #expect(abs(brightness[brightness.count - 1] - 1) < 0.001)
+        #expect(time < 0.6 + 0.4)
+    }
 }

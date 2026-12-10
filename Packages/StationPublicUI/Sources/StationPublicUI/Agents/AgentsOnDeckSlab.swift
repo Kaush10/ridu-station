@@ -93,19 +93,22 @@ struct AgentsCRTPower: ViewModifier {
     let lit: Bool
     var pace: Double = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var powering = false
 
     func body(content: Content) -> some View {
-        let lit = lit, still = reduceMotion
-        return content.overlay {
-            PublicColor.black
-                .keyframeAnimator(initialValue: 0.0, trigger: lit) { veil, darkness in
-                    veil.opacity(lit ? (still ? 0 : darkness) : 1)
-                } keyframes: { _ in
-                    Self.darkness(pace: pace)
+        content
+            .overlay {
+                Group {
+                    if !lit {
+                        PublicColor.black
+                    } else if powering {
+                        AgentsCRTVeil(pace: pace) { powering = false }
+                    }
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-        }
+            }
+            .onChange(of: lit) { _, lit in powering = lit && !reduceMotion }
     }
 
     @KeyframeTrackContentBuilder<Double>
@@ -122,6 +125,38 @@ struct AgentsCRTPower: ViewModifier {
         LinearKeyframe(flicker[3], duration: step)
         MoveKeyframe(flicker[4])
         LinearKeyframe(flicker[5], duration: PublicMotion.crtOnDuration / pace - 4 * step, timingCurve: PublicMotion.crtOnCurve)
+    }
+}
+
+private struct AgentsCRTVeil: View {
+    let pace: Double
+    let onDone: () -> Void
+    @State private var clock = AgentsCRTClock()
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let darkness = clock.darkness(at: context.date, pace: pace)
+            PublicColor.black
+                .opacity(darkness)
+                .onChange(of: clock.isDone) { _, done in if done { onDone() } }
+        }
+    }
+}
+
+/// The power-on's clock advances by at most one 60 Hz frame per drawn frame, so a page busy building itself delays
+/// the flicker instead of skipping it.
+final class AgentsCRTClock {
+    static let maxStep: TimeInterval = 1.0 / 60
+    private var last: Date?
+    private var elapsed: TimeInterval = 0
+    private(set) var isDone = false
+
+    func darkness(at date: Date, pace: Double) -> Double {
+        if let last { elapsed += min(max(date.timeIntervalSince(last), 0), Self.maxStep) }
+        last = date
+        let timeline = KeyframeTimeline(initialValue: 1.0) { AgentsCRTPower.darkness(pace: pace) }
+        isDone = elapsed >= timeline.duration
+        return timeline.value(time: elapsed)
     }
 }
 
