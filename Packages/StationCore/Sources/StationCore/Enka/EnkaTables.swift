@@ -66,6 +66,12 @@ public struct EnkaTables: Sendable {
         })
     }
 
+    func engineBaseATK(id: Int) -> ClosedRange<Int>? {
+        guard let minimum = engines[id]?.main.value, let maximum = engineMaxLevelStats(id: id)?.baseATK,
+              minimum <= maximum else { return nil }
+        return minimum...maximum
+    }
+
     func engineStats(_ engine: EquippedEngine) -> [EnkaProperty]? {
         guard let row = engines[engine.id],
               let levelRate = engineLevelRates[row.rarity]?[engine.level],

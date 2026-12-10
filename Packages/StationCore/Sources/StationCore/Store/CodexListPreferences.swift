@@ -7,6 +7,17 @@ public enum CodexListLayout: String, Codable, Sendable {
 public enum CodexListScope: Hashable, Sendable {
     public enum Category: String, CaseIterable, Sendable {
         case bosses, wEngines, driveDiscs, bangboos, agents
+
+        public var groupByKey: String? {
+            switch self {
+            case .bosses, .wEngines: "codex.groupBy.\(rawValue)"
+            case .driveDiscs, .bangboos, .agents: nil
+            }
+        }
+
+        public var equippedOnlyKey: String? {
+            self == .wEngines ? "codex.equippedOnly.wEngines" : nil
+        }
     }
 
     case agents, bangboos
@@ -39,6 +50,20 @@ public struct CodexListPreferences {
     public subscript(sort scope: CodexListScope) -> String? {
         get { defaults.string(forKey: scope.sortKey) }
         nonmutating set { defaults.set(newValue, forKey: scope.sortKey) }
+    }
+
+    public subscript(groupBy category: CodexListScope.Category) -> String? {
+        get { category.groupByKey.flatMap(defaults.string(forKey:)) }
+        nonmutating set {
+            if let key = category.groupByKey { defaults.set(newValue, forKey: key) }
+        }
+    }
+
+    public subscript(equippedOnly category: CodexListScope.Category) -> Bool {
+        get { category.equippedOnlyKey.map(defaults.bool(forKey:)) ?? false }
+        nonmutating set {
+            if let key = category.equippedOnlyKey { defaults.set(newValue, forKey: key) }
+        }
     }
 }
 

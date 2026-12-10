@@ -15,13 +15,13 @@ public enum SearchText {
         case exact, prefix, substring
     }
 
-    fileprivate static func bestMatch(for query: String, in terms: some Sequence<String>) -> Match? {
+    fileprivate static func bestMatch(for query: String, in terms: some Sequence<String>, allowsSubstring: Bool = false) -> Match? {
         var best: Match?
         for term in terms {
             if let prefix = term.range(of: query, options: [.anchored, .caseInsensitive]) {
                 if prefix.upperBound == term.endIndex { return .exact }
                 best = .prefix
-            } else if best == nil, term.range(of: query, options: .caseInsensitive) != nil {
+            } else if allowsSubstring, best == nil, term.range(of: query, options: .caseInsensitive) != nil {
                 best = .substring
             }
         }
@@ -56,14 +56,16 @@ public enum SearchRecoveryAction<Token: SearchToken>: Hashable, Sendable {
     case clearText(String)
     case clearFilters
     case searchAll(Int)
+    case searchAllKeepingQuery(Int, query: String)
 
     public var label: String {
         switch self {
         case let .replaceToken(_, replacement): "Use \(replacement.label)"
         case let .removeToken(token): "Remove \(token.label)"
-        case let .clearText(text): "Clear \"\(text)\""
+        case let .clearText(text): "Clear “\(text)”"
         case .clearFilters: "Clear filters"
         case let .searchAll(count): "Search all \(count)"
+        case let .searchAllKeepingQuery(count, query): "Search all \(count) for “\(query)”"
         }
     }
 
@@ -80,9 +82,9 @@ public enum SearchRecoveryAction<Token: SearchToken>: Hashable, Sendable {
             tokens.removeAll { $0 == token }
         case .clearText:
             text = ""
-        case .clearFilters:
+        case .searchAllKeepingQuery:
             tokens.removeAll()
-        case .searchAll:
+        case .clearFilters, .searchAll:
             text = ""
             tokens.removeAll()
         }
@@ -112,16 +114,20 @@ struct SearchDocument<Item: Sendable, Token: FacetedSearchToken> {
 
     fileprivate func textRank(for query: String) -> (quality: Int, field: Int)? {
         if query.isEmpty { return (0, 0) }
-        let nameMatch = SearchText.bestMatch(for: query, in: [name] + aliases)
-        let tokenMatch = SearchText.bestMatch(for: query, in: terms.values.joined())
-        return [nameMatch.map { ($0.rawValue, 0) }, tokenMatch.map { ($0.rawValue, 1) }]
+        let nameMatch = SearchText.bestMatch(for: query, in: [name] + aliases, allowsSubstring: true)
+        return [nameMatch.map { ($0.rawValue, 0) }, tokenRank(for: query).map { ($0, 1) }]
             .compactMap { $0 }.min(by: <)
+    }
+
+    fileprivate func tokenRank(for query: String) -> Int? {
+        SearchText.bestMatch(for: query, in: terms.values.joined())?.rawValue
     }
 }
 
 enum SearchEngine {
     static func search<Item, Token>(_ documents: [SearchDocument<Item, Token>], text: String, tokens: [Token],
-                                    singular: String, plural: String) -> SearchResults<Item, Token> {
+                                    singular: String, plural: String,
+                                    preferTokenMatchesIn context: ((Item) -> Bool)? = nil) -> SearchResults<Item, Token> {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let ranked = documents.map { document in
             (document: document, rank: document.textRank(for: query), missing: tokens.filter { document.terms[$0] == nil })
@@ -132,13 +138,24 @@ enum SearchEngine {
                 < (right.quality, right.field, rhs.document.name.lowercased(), rhs.document.name)
         }
         let tokenMatches = ranked.filter { $0.missing.isEmpty }
-        let matches = tokenMatches.compactMap { $0.rank == nil ? nil : $0.document.item }
+        let textMatches = tokenMatches.filter { $0.rank != nil }
+        let matchRows = context.map { includes in
+            let hasNamePrefix = textMatches.contains {
+                $0.rank?.field == 0 && $0.rank?.quality != SearchText.Match.substring.rawValue
+            }
+            guard !query.isEmpty, !hasNamePrefix else { return textMatches }
+            let contextualMatches = textMatches.filter {
+                includes($0.document.item) && $0.document.tokenRank(for: query) != nil
+            }
+            return contextualMatches.isEmpty ? textMatches : contextualMatches
+        } ?? textMatches
+        let matches = matchRows.map(\.document.item)
         let suggestions = filterSuggestions(query, in: tokenMatches.map(\.document), excluding: tokens)
 
         var recovery: SearchRecovery<Item, Token>?
         if matches.isEmpty, !query.isEmpty || !tokens.isEmpty {
             let heading = (["No"] + tokens.map(\.label) + [query.isEmpty ? plural : singular]).joined(separator: " ")
-            let title = query.isEmpty ? heading : "\(heading) named \"\(query)\""
+            let title = query.isEmpty ? heading : "\(heading) named “\(query)”"
             let nearMiss = ranked.first { $0.rank != nil && $0.missing.count == 1 }.map {
                 SearchRecovery<Item, Token>.Candidate(item: $0.document.item,
                                                       action: repair($0.missing[0], using: $0.document))
@@ -146,8 +163,14 @@ enum SearchEngine {
             let tokenMatch = tokens.isEmpty ? nil : tokenMatches.first { $0.rank == nil }.map {
                 SearchRecovery<Item, Token>.Candidate(item: $0.document.item, action: .clearText(query))
             }
-            var actions: [SearchRecoveryAction<Token>] = tokens.isEmpty ? [] : [.clearFilters]
-            actions.append(.searchAll(documents.count))
+            let actions: [SearchRecoveryAction<Token>]
+            if tokens.isEmpty {
+                actions = [.searchAll(documents.count)]
+            } else if query.isEmpty {
+                actions = [.clearFilters]
+            } else {
+                actions = [.clearFilters, .searchAllKeepingQuery(documents.count, query: query)]
+            }
             recovery = SearchRecovery(title: title, nearMiss: nearMiss, tokenMatch: tokenMatch, actions: actions)
         }
 

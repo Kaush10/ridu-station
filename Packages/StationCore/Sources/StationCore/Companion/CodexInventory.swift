@@ -24,11 +24,15 @@ public struct CodexInventory: Sendable {
     }
 
     public static func wEngineWearers(for engineID: Int, in roster: AgentRoster) -> [WEngineWearer] {
-        roster.preferredBuilds.compactMap { build -> WEngineWearer? in
+        wEngineWearers(for: engineID, builds: roster.preferredBuilds).sorted { $0.agentID < $1.agentID }
+    }
+
+    static func wEngineWearers(for engineID: Int, builds: some Sequence<AgentBuild>) -> [WEngineWearer] {
+        builds.compactMap { build -> WEngineWearer? in
             guard let engine = build.engine, engine.id == engineID else { return nil }
             let refinement = min(WEngineRefinement.r5.rawValue, max(WEngineRefinement.r1.rawValue, engine.refinement))
             return WEngineWearer(agentID: build.agentID, refinement: refinement, level: engine.level)
-        }.sorted { $0.agentID < $1.agentID }
+        }
     }
 
     public static func discSetWearers(for setID: Int, in roster: AgentRoster) -> [DiscSetWearer] {
@@ -38,7 +42,11 @@ public struct CodexInventory: Sendable {
     }
 
     static func discSetWearers(for setID: Int, in roster: AgentRoster, minimumPieces: Int) -> [DiscSetWearer] {
-        roster.preferredBuilds.compactMap { build in
+        discSetWearers(for: setID, builds: roster.preferredBuilds, minimumPieces: minimumPieces)
+    }
+
+    static func discSetWearers(for setID: Int, builds: some Sequence<AgentBuild>, minimumPieces: Int) -> [DiscSetWearer] {
+        builds.compactMap { build in
             let count = build.discs.count { $0.setID == setID }
             guard count >= max(1, minimumPieces) else { return nil }
             return DiscSetWearer(agentID: build.agentID, pieceCount: count)

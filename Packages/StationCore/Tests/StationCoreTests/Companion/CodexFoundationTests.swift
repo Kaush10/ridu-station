@@ -94,6 +94,29 @@ struct CodexFoundationTests {
         #expect(CodexListSession().scrollAnchors.isEmpty)
     }
 
+    @Test @MainActor func bossAndEngineOptionsPersistUnderTheirCanonicalKeys() throws {
+        let name = "CodexFoundationTests.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let prefs = CodexListPreferences(defaults: defaults)
+        #expect(!prefs[equippedOnly: .wEngines])
+        prefs[groupBy: .bosses] = "cycle"
+        prefs[groupBy: .wEngines] = "specialty"
+        prefs[equippedOnly: .wEngines] = true
+
+        #expect(defaults.string(forKey: "codex.groupBy.bosses") == "cycle")
+        #expect(defaults.string(forKey: "codex.groupBy.wEngines") == "specialty")
+        #expect(defaults.object(forKey: "codex.equippedOnly.wEngines") as? Bool == true)
+
+        let reopened = CodexListPreferences(defaults: try #require(UserDefaults(suiteName: name)))
+        #expect(reopened[groupBy: .bosses] == "cycle")
+        #expect(reopened[groupBy: .wEngines] == "specialty")
+        #expect(reopened[equippedOnly: .wEngines])
+        prefs[groupBy: .bosses] = nil
+        #expect(reopened[groupBy: .bosses] == nil)
+        #expect(reopened[groupBy: .wEngines] == "specialty")
+    }
+
     @Test func countdownAndOldestSavedDateUseServerTime() throws {
         let end = try #require(ISO8601DateFormatter().date(from: "2026-12-05T09:00:00Z"))
         let now = end - 18 * 3600 - 19 * 60
