@@ -406,9 +406,14 @@ struct StationSearch<Query: StationSearchQuery>: ViewModifier {
                 if phase == .active { dictation.refresh() }
             }
             .onDisappear(perform: dictation.stop)
+            .onChange(of: dictation.phase) { was, phase in
+                if was == .asking || was == .listening, phase == .denied || phase == .unavailable { dictationAlert = phase }
+            }
             .alert(dictationAlert == .denied ? "Allow the microphone and speech recognition in Settings to dictate a search."
-                                             : "On-device dictation isn\u{2019}t available on this device.",
-                   isPresented: Binding { dictationAlert != nil } set: { if !$0 { dictationAlert = nil } }) {
+                                             : "On-device dictation isn\u{2019}t available right now.",
+                   isPresented: Binding { dictationAlert != nil } set: {
+                       if !$0 { dictationAlert = nil; dictation.refresh() }
+                   }) {
                 if dictationAlert == .denied {
                     #if os(iOS)
                     Button("Open Settings") {
@@ -467,7 +472,6 @@ struct StationSearch<Query: StationSearchQuery>: ViewModifier {
             let base = query.text
             Task {
                 await dictation.start { transcript in change { $0.type(SearchEditing<Query.Token>.merge(base, transcript)) } }
-                if dictation.phase == .denied || dictation.phase == .unavailable { dictationAlert = dictation.phase }
             }
         }
     }

@@ -20,6 +20,7 @@ import Speech
     @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
     @ObservationIgnored private var task: SFSpeechRecognitionTask?
     @ObservationIgnored private var quiet: Task<Void, Never>?
+    @ObservationIgnored private var heard = false
     #endif
 
     private static let silence: Duration = .seconds(2)
@@ -98,16 +99,25 @@ import Speech
         input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0), block: Self.feed(request))
         self.engine = engine
         self.request = request
+        heard = false
         engine.prepare()
         try engine.start()
-        task = recognizer.recognitionTask(with: request, resultHandler: Self.report { [weak self] transcript, done in
+        task = recognizer.recognitionTask(with: request, resultHandler: Self.report { [weak self] transcript, done, failed in
             guard let self, self.phase == .listening else { return }
             if let transcript {
+                self.heard = true
                 write(transcript)
                 self.hush()
             }
-            if done { self.stop() }
+            if done { failed && !self.heard ? self.fail() : self.stop() }
         })
+    }
+
+    /// The recognizer gave up before hearing anything, for example while its on-device model is missing, so the
+    /// field says dictation can't run instead of quietly going back to idle.
+    private func fail() {
+        teardown()
+        phase = .unavailable
     }
 
     /// Always ends the session and removes the tap, however far listening got.
@@ -147,13 +157,14 @@ import Speech
         return { buffer, _ in request.append(buffer) }
     }
 
-    private nonisolated static func report(_ deliver: @escaping @MainActor @Sendable (String?, Bool) -> Void)
+    private nonisolated static func report(_ deliver: @escaping @MainActor @Sendable (String?, Bool, Bool) -> Void)
         -> @Sendable (SFSpeechRecognitionResult?, (any Error)?) -> Void
     {
         { result, error in
             let transcript = result?.bestTranscription.formattedString
-            let done = error != nil || result?.isFinal == true
-            Task { @MainActor in deliver(transcript, done) }
+            let failed = error != nil
+            let done = failed || result?.isFinal == true
+            Task { @MainActor in deliver(transcript, done, failed) }
         }
     }
     #endif
