@@ -202,6 +202,8 @@ ceremony_lab_files = {public_ui + path for path in (
     "Endgame/EndgameAfterglowSheet.swift",
     "Events/EventsCodesSheet.swift",
     "Lab/CeremonyLab.swift",
+    "Lab/VisorHatchLab.swift",
+    "Lab/VisorHatchScript.swift",
     "Shell/PublicNavigation.swift",
     "Shell/PublicRoot.swift",
     "Shell/SidebarSettingsSheet.swift",

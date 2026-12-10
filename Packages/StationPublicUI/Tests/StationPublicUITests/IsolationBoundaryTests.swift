@@ -9,7 +9,7 @@ struct IsolationBoundaryTests {
     static let boundary = PublicBoundary(
         allowedImports: ["StationCore", "StationDesignKit", "SwiftUI", "UIKit", "Foundation", "Observation", "CoreGraphics",
                          "CoreImage", "Synchronization", "WebKit", "UniformTypeIdentifiers", "UserNotifications", "ActivityKit",
-                         "WatchConnectivity"],
+                         "WatchConnectivity", "CoreHaptics", "CoreMotion"],
         allowedMedia: Set(wordmarks.map { "StationPublicUI/Bundled/Wordmarks/\($0).png" }))
     static let repository = packageRoot.deletingLastPathComponent().deletingLastPathComponent()
     static let widgetsPackage = repository.appending(path: "Packages/StationPublicWidgets")

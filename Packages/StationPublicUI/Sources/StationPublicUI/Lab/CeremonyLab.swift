@@ -7,6 +7,7 @@ import SwiftUI
 struct CeremonyLab: View {
     @State private var replay: Replay?
     @State private var alreadyUsed = false
+    @State private var showsVisorHatch = false
     @AppStorage(TodayClaimStage.replayKey) private var replaysPassClaim = false
     @AppStorage(TodayClaimStage.onceKey) private var passClaimOnce = false
     @AppStorage(TodayEngagementRow.replayKey) private var engagementOnce = false
@@ -64,6 +65,8 @@ struct CeremonyLab: View {
                     .buttonStyle(.publicKey(.metal, fillsWidth: true))
                 Button("Check-In Stamp Ritual") { replay = .checkIn }
                     .buttonStyle(.publicKey(.metal, fillsWidth: true))
+                Button("Visor Hatch 3D Prototype") { showsVisorHatch = true }
+                    .buttonStyle(.publicKey(.metal, fillsWidth: true))
             }
         }
         .toolbar {
@@ -72,6 +75,11 @@ struct CeremonyLab: View {
                 Button("Done") { editsPolychromes = false }
             }
         }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $showsVisorHatch) {
+            VisorHatchLab { showsVisorHatch = false }
+        }
+        #endif
         .sheet(item: $replay) { replay in
             let now = Date()
             switch replay {
