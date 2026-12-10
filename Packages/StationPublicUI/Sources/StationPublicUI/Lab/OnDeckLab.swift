@@ -3,7 +3,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// The On Deck parts on fixture data: both slabs with their tucked tabs, the collapsed strip, M8 on demand.
 struct OnDeckLab: View {
     enum Page: String, CaseIterable, Identifiable {
         case agent, bangboo, strip
@@ -94,7 +93,6 @@ struct OnDeckLab: View {
 
     private var pace: Double { slow ? 0.25 : 1 }
 
-    /// Dark for a beat, then the power-on.
     private func replay() {
         lit = false
         replays += 1

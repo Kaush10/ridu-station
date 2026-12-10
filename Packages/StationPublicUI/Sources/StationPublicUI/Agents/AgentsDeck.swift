@@ -1,7 +1,6 @@
 import Foundation
 import StationCore
 
-/// What a deck card stands for, so a tap or a menu acts on the right thing.
 enum AgentsDeckTarget: Hashable {
     case agent(AgentID)
     case kit(AgentID)
@@ -15,15 +14,12 @@ enum AgentsDeckTarget: Hashable {
     }
 }
 
-/// The Agents page as deck sections: the roster's own order and sections, narrowed by the field's words and tokens.
 struct AgentsDeck: Hashable {
-    /// 02.4: the filters on the left, what of the roster they leave on the right.
     struct Summary: Hashable {
         let filters: String
         let count: String
     }
 
-    /// 02.4 / 02.5: why the Codex answers a roster miss. Gallery puts a title over it, Ledger words the tap for a row.
     struct CodexNote: Hashable {
         let title: String
         let gallery: String
@@ -40,7 +36,6 @@ struct AgentsDeck: Hashable {
 
     static let codexSectionID = "agents-codex"
 
-    /// The roster query the field and the view menu add up to.
     static func query(_ search: AgentSearchQuery, sort: String, starredFirst: Bool) -> AgentsQuery {
         var query = AgentsQuery()
         query.text = search.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -93,7 +88,6 @@ struct AgentsDeck: Hashable {
         return deck
     }
 
-    /// The words a query's tokens add up to, in the field's order: "Fire", "Anomaly", "S-rank", "Built".
     static func filterWords(_ query: AgentsQuery) -> [String] {
         AgentsStyle.attributes.filter(query.attributes.contains).map(\.rawValue)
             + query.attributes.subtracting(AgentsStyle.attributes).map(\.rawValue).sorted()
@@ -103,7 +97,6 @@ struct AgentsDeck: Hashable {
             + (query.builtOnly ? ["Built"] : [])
     }
 
-    /// Released agents the roster doesn't hold that the query admits. "Built" can only mean the roster, so it has none.
     private static func codex(_ board: AgentsBoard, query: AgentsQuery, catalog: PublicCatalog,
                               remoteArt: Bool) -> AgentsDeck? {
         guard !query.builtOnly else { return nil }
@@ -158,7 +151,6 @@ struct AgentsDeck: Hashable {
         return CodexNote(title: "Not in your roster", gallery: "\(none) \(gallery)", ledger: "\(none) \(ledger)")
     }
 
-    /// By level the Bangboos split at 60; by name they read as one list. Words or an attribute narrow them.
     static func bangboos(_ board: AgentsBoard, catalog: [CatalogBangboo], search: AgentSearchQuery,
                          sort: String) -> AgentsDeck {
         let text = search.text.trimmingCharacters(in: .whitespacesAndNewlines)

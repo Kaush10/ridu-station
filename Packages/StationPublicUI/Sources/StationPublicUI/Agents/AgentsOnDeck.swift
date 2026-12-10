@@ -1,28 +1,22 @@
 import Foundation
 import StationCore
 
-/// What the On Deck slab (02.1, 02.7) and its collapsed strip (02.6) say about one agent or Bangboo.
 struct AgentsOnDeck: Hashable, Sendable {
     enum Subject: Hashable, Sendable {
         case agent(AgentID)
         case bangboo(Int)
     }
 
-    /// One chyron tag: an official icon, when there is one, and its words.
     struct Tag: Hashable, Sendable {
         let icon: URL?
         let text: String
     }
 
-    /// A round portrait: an agent framed by its face box, or a Bangboo drawn whole.
     struct Avatar: Hashable, Sendable {
         let art: URL?
         let face: AgentArtFace?
     }
 
-    /// The grade cell: the tier's letters, then a lead over a note. The lead is the change since the baseline
-    /// snapshot ("+3.3" over "SINCE NOV 18") or, with no change to show, where the grade comes from ("Enka" over
-    /// "EXACT ROLLS").
     struct Grade: Hashable, Sendable {
         enum Tone: Hashable, Sendable {
             case up, down, source
@@ -34,7 +28,6 @@ struct AgentsOnDeck: Hashable, Sendable {
         let note: String?
     }
 
-    /// The engine cell. The agent's own signature engine reads SIG in amber; any other reads ENGINE; none, "—".
     struct Engine: Hashable, Sendable {
         let isSignature: Bool
         let icon: URL?
@@ -44,7 +37,6 @@ struct AgentsOnDeck: Hashable, Sendable {
         var value: String { refinement ?? "—" }
     }
 
-    /// Owned agents sharing the Bangboo's attribute.
     struct Partners: Hashable, Sendable {
         let count: Int
         let attribute: String?
@@ -58,7 +50,6 @@ struct AgentsOnDeck: Hashable, Sendable {
         case bangboo(rank: Int, partners: Partners)
     }
 
-    /// The strip's right column: a big lead, an optional signed delta beside it, and a line under them.
     struct Strip: Hashable, Sendable {
         let lead: String
         let delta: String?
@@ -70,11 +61,9 @@ struct AgentsOnDeck: Hashable, Sendable {
     let kicker: String
     let name: String
     let tags: [Tag]
-    /// "★ 1/3" for a starred agent, else "01 / 14".
     let position: String
     let art: URL?
     let face: AgentArtFace?
-    /// Tints the CRT's glow.
     let attribute: Attribute?
     let subAttribute: CatalogAgent.SubAttribute?
     let level: String
@@ -95,8 +84,7 @@ struct AgentsOnDeck: Hashable, Sendable {
 }
 
 extension AgentsOnDeck {
-    /// The agent on deck: the first starred agent, else the first agent in the page's section order. Nil with no
-    /// roster read: the catalog's kits are not on deck, and the cold-start card (08.1) takes the CRT.
+    /// Nil with no roster read: the catalog's kits are not on deck, and the cold-start card (08.1) takes the CRT.
     init?(agentsIn board: AgentsBoard, sections: [AgentsBoard.Section], inputs: PublicInputs) {
         guard board.source != .none else { return nil }
         let order = Self.flattened(sections)
@@ -131,7 +119,6 @@ extension AgentsOnDeck {
                   cells: .agent(grade: Self.grade(agent, inputs: inputs), mind: "M\(agent.mindscape)", engine: engine))
     }
 
-    /// The Bangboo on deck: the first in the Bangboo list's order, level then rank.
     init?(bangboosIn board: AgentsBoard, agentSections: [AgentsBoard.Section], inputs: PublicInputs) {
         let order = Self.bangboos(board)
         guard let bangboo = order.first else { return nil }
@@ -193,7 +180,6 @@ extension AgentsOnDeck {
     }
 }
 
-/// The tab tucked under the slab, naming the other list: BANGBOOS under an agent, AGENTS under a Bangboo.
 struct AgentsDeckTab: Hashable, Sendable {
     let title: String
     let line: String
@@ -201,7 +187,6 @@ struct AgentsDeckTab: Hashable, Sendable {
     let last: String?
     let avatars: [AgentsOnDeck.Avatar]
 
-    /// Under the agents' slab: "BANGBOOS", "14 · 3 AT 60", the first three Bangboos.
     init(bangboosIn board: AgentsBoard, inputs: PublicInputs) {
         let order = AgentsOnDeck.bangboos(board)
         title = "BANGBOOS"
@@ -214,7 +199,6 @@ struct AgentsDeckTab: Hashable, Sendable {
         }
     }
 
-    /// Under a Bangboo's slab: "AGENTS", "36 · 17 AT 60", the agent on deck and the next two in order.
     init(agentsIn board: AgentsBoard, sections: [AgentsBoard.Section]) {
         let order = AgentsOnDeck.flattened(sections)
         let lead = board.starredAgents.first ?? order.first

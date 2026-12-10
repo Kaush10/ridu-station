@@ -15,7 +15,6 @@ enum AgentsHeadFace: String, Hashable, CaseIterable {
 enum AgentsFormat {
     static let compareLimit = 4
 
-    /// The tray's line: one or two names, then how many more.
     static func trayNames(_ names: [String]) -> String {
         switch names.count {
         case 0: "Select agents to compare"

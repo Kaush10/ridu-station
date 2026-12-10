@@ -2,14 +2,11 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// 02.1 / 02.7 anchor: the On Deck slab with the other list's tab tucked 20 pt under it, 50 pt of the tab showing.
-/// Laid out at 370 and scaled as one piece to the width it gets, like the Today deck.
 struct AgentsOnDeckAnchor: View {
     let deck: AgentsOnDeck
     let tab: AgentsDeckTab?
     /// M8: false draws the CRT dark; the flip to true powers it on. The page owns the once-per-session flag.
     var lit = true
-    /// Slows M8 in the lab.
     var pace: Double = 1
     let onOpen: () -> Void
     let onSwap: () -> Void
@@ -46,7 +43,6 @@ nonisolated enum AgentsOnDeckLayout {
     static func fit(_ available: CGFloat) -> CGFloat { available > 0 ? available / width : 1 }
 }
 
-/// Lays a 370-wide part out at its spec size and scales it to the width it is offered.
 struct AgentsDeckFit: ViewModifier {
     let height: CGFloat
     @State private var fit: CGFloat = 1
@@ -61,7 +57,6 @@ struct AgentsDeckFit: ViewModifier {
     }
 }
 
-/// The ZZZ slab: TV bezel and CRT over a state row. A tap opens the subject (M1, wired by the page).
 struct AgentsOnDeckSlab: View {
     let deck: AgentsOnDeck
     var lit = true
@@ -93,8 +88,7 @@ struct AgentsOnDeckSlab: View {
     }
 }
 
-/// M8: the CRT's brightness steps through `crtFlicker`, one value per `crtFlickerStep`, then opens fully on `crtOn`'s
-/// curve by its 0.36 s. A black veil carries it, so nothing under it re-renders. Reduce Motion: lit at once.
+/// A black veil carries the power-on, so nothing under it re-renders.
 struct AgentsCRTPower: ViewModifier {
     let lit: Bool
     var pace: Double = 1
@@ -114,7 +108,6 @@ struct AgentsCRTPower: ViewModifier {
         }
     }
 
-    /// The veil's darkness over time: `1 - crtFlicker`, one step per `crtFlickerStep`, then the `crtOn` ramp.
     @KeyframeTrackContentBuilder<Double>
     static func darkness(pace: Double) -> some KeyframeTrackContent<Double> {
         let step = PublicMotion.crtFlickerStep / pace
@@ -132,7 +125,6 @@ struct AgentsCRTPower: ViewModifier {
     }
 }
 
-/// The CRT: art in a tinted glow, a left scrim for the chyron, the glass, then the on-screen text.
 struct AgentsOnDeckScreen: View {
     let deck: AgentsOnDeck
 
@@ -157,7 +149,6 @@ struct AgentsOnDeckScreen: View {
         .overlay(alignment: .bottomLeading) { chyron }
     }
 
-    /// A radial glow from the art's side, warmed by the subject's attribute.
     private var glow: some View {
         let center = deck.isBangboo ? UnitPoint(x: 0.70, y: 0.42) : UnitPoint(x: 0.72, y: 0.38)
         let size = CGSize(width: AgentsOnDeckLayout.screenWidth, height: AgentsOnDeckLayout.screenHeight)
@@ -276,7 +267,6 @@ nonisolated struct AgentsOnDeckArtFraming: Hashable, Sendable {
     var cacheName: String { "ondeck:\(face.x),\(face.y),\(face.w)" }
 }
 
-/// The slab's state row. Agent: grade | LEVEL | MIND | engine. Bangboo: rank | LEVEL | PARTNERS.
 struct AgentsOnDeckStateRow: View {
     let deck: AgentsOnDeck
 
@@ -403,7 +393,6 @@ struct AgentsOnDeckStateRow: View {
     }
 }
 
-/// A grade or rank in polished chrome: a flat face that steps to its shade 63% down, over its wall 2 pt below.
 struct AgentsChromeLetters: View {
     let text: String
     let size: CGFloat
@@ -429,7 +418,6 @@ struct AgentsChromeLetters: View {
     }
 }
 
-/// A round portrait with a ring in the ground behind it: an agent framed by its face, a Bangboo drawn whole.
 struct AgentsOnDeckAvatar: View {
     let avatar: AgentsOnDeck.Avatar
     let size: CGFloat
@@ -455,7 +443,6 @@ struct AgentsOnDeckAvatar: View {
     }
 }
 
-/// Marks a state-row cell that takes a share of the row's spare width, as CSS `flex-grow: 1` does.
 nonisolated struct AgentsOnDeckGrows: LayoutValueKey {
     static let defaultValue = false
 }
@@ -483,8 +470,6 @@ struct AgentsOnDeckRowLayout: Layout {
     }
 }
 
-/// The tab tucked under the slab. A tap swaps the deck to the other list (M3, wired by the page). Only the band below
-/// the slab takes touches; the tuck is Today's 20 pt.
 struct AgentsTuckedTab: View {
     let tab: AgentsDeckTab
     let onSwap: () -> Void

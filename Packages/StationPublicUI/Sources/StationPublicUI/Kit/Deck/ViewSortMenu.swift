@@ -86,13 +86,12 @@ struct DeckClearFilters<Token: SearchToken>: View {
 }
 
 extension View {
-    /// M4: a change of `value` re-flows the deck on `land` with a selection tick.
     func deckReflow<Value: Equatable>(on value: Value, reduceMotion: Bool) -> some View {
         deckReflow(on: value, settled: true, reduceMotion: reduceMotion)
     }
 
-    /// As above, except that a change of `settled` lands still and silent, whatever `value` does with it: the roster's
-    /// first read brings its starred agents, and that is an arrival, not a re-flow.
+    /// A change of `settled` lands still and silent, whatever `value` does with it: the roster's first read brings its
+    /// starred agents, and that is an arrival, not a re-flow.
     func deckReflow<Value: Equatable, Settled: Equatable>(on value: Value, settled: Settled,
                                                          reduceMotion: Bool) -> some View {
         animation(nil, value: settled)

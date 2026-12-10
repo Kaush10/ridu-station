@@ -1,7 +1,6 @@
 import StationCore
 import SwiftUI
 
-/// The owned Bangboos, found by name, narrowed by attribute or rank.
 struct BangbooSearchSurface: StationSearchSurface {
     let bangboos: [CatalogBangboo]
     var remoteArt = true

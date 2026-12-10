@@ -2,8 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// The Agents root (02.1–02.10): the head, then one pinned deck inside the head's own scroll view, so section headers
-/// pin under the head's lip.
 struct AgentsScreen: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
@@ -121,7 +119,6 @@ struct AgentsScreen: View {
         .onChange(of: navigation.extras(of: .agents)) { _, extras in open(extras) }
     }
 
-    /// A search with words or tokens in it: the deck hides and the results take the page (S3).
     private var isSearched: Bool {
         let search = list == .agents ? agentSearch : bangbooSearch
         return !search.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !search.tokens.isEmpty
@@ -145,8 +142,8 @@ struct AgentsScreen: View {
         }
     }
 
-    /// 02.1 / 02.7: the slab 12 pt under the lip with the other list's tab tucked under it. The strip's band is always
-    /// in the page's top inset while there is a slab, so the anchor starts that far up to sit where Paper puts it.
+    /// The strip's band is always in the page's top inset while there is a slab, so the anchor starts that far up to
+    /// sit where Paper puts it.
     @ViewBuilder
     private func anchor(_ onDeck: (deck: AgentsOnDeck?, tab: AgentsDeckTab?), band: CGFloat) -> some View {
         Group {
@@ -166,14 +163,12 @@ struct AgentsScreen: View {
         .padding(.top, AgentsOnDeckLayout.slabTop - band)
     }
 
-    /// M8: the CRT powers on the first time the slab shows in a launch, and is lit from then on.
     private func powerOn() {
         guard !navigation.hasEntered(.agents) else { return }
         navigation.markEntered(.agents)
         crtLit = true
     }
 
-    /// M3: the tucked tab swaps the list.
     private func swap() {
         swaps += 1
         withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
@@ -182,7 +177,6 @@ struct AgentsScreen: View {
         }
     }
 
-    /// M1: the slab opens its subject.
     private func openOnDeck(_ deck: AgentsOnDeck) {
         opens += 1
         switch deck.subject {
@@ -191,7 +185,6 @@ struct AgentsScreen: View {
         }
     }
 
-    /// Everything above the first section that scrolls away with the page.
     @ViewBuilder
     private func lead(_ board: AgentsBoard, deck: AgentsDeck, query: AgentsQuery, searched: Bool) -> some View {
         let reads = station.inputs.agentReads
@@ -300,7 +293,6 @@ struct AgentsScreen: View {
         navigation.present(route, on: .agents)
     }
 
-    /// M1: a card opens what it stands for. In select mode an agent card toggles instead (M6).
     private func open(_ target: AgentsDeckTarget?) {
         switch target {
         case .agent(let id):
@@ -318,7 +310,6 @@ struct AgentsScreen: View {
         }
     }
 
-    /// P5: only what can run is offered. Kits, coming agents and Bangboos have no menu, and none while selecting.
     private func menu(_ target: AgentsDeckTarget?, board: AgentsBoard) -> AgentsCardMenu? {
         guard selection == nil, let id = target?.agent, let agent = board.agent(id) else { return nil }
         return AgentsCardMenu(agent: agent, present: present) { setSelecting(true, picking: id) }
@@ -363,7 +354,6 @@ struct AgentsScreen: View {
     }
 }
 
-/// An owned agent's long-press menu (02.10). With no saved build there is no history and nothing to share.
 struct AgentsCardMenu: View {
     let agent: AgentsBoard.Agent
     let present: (PublicSheetRoute) -> Void

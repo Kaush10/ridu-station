@@ -102,7 +102,6 @@ struct AgentsEmptySearch: View {
     }
 }
 
-/// The bare Select / Done key over the deck, right-aligned in a 44 pt row (02.1, 02.9).
 struct AgentsSelectRow: View {
     let selecting: Bool
     let toggle: () -> Void
@@ -123,7 +122,6 @@ struct AgentsSelectRow: View {
     }
 }
 
-/// The glass tray that stands in for the field while picking agents to compare (02.9).
 struct AgentsCompareTray: View {
     let agents: [AgentsBoard.Agent]
     let compare: () -> Void
@@ -169,7 +167,6 @@ struct AgentsCompareTray: View {
     }
 }
 
-/// 02.4 / 02.5: what a search is narrowing by, and what it leaves of the roster.
 struct AgentsSearchSummary: View {
     let summary: AgentsDeck.Summary
     let layout: CodexListLayout
@@ -187,7 +184,6 @@ struct AgentsSearchSummary: View {
     }
 }
 
-/// 02.4 / 02.5: why the Codex answers. In the Gallery a lone tile has it beside the tile; otherwise it follows the cards.
 struct AgentsCodexNote: View {
     let note: AgentsDeck.CodexNote
     let layout: CodexListLayout

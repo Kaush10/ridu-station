@@ -1,8 +1,6 @@
 import StationCore
 import SwiftUI
 
-/// The sort and filter half of the Agents view menu (02.3). The layout pair above it belongs to `ViewSortMenu`. A
-/// filter pick adds a token to the field, so the menu and the field share one set of filters.
 struct AgentsViewMenu: View {
     let list: AgentsList
     @Binding var sort: String

@@ -35,7 +35,6 @@ enum DeckStyle {
     static let base: CGFloat = 2
     static let headerHeight: CGFloat = 28
     static let galleryHeaderHeight: CGFloat = 44
-    /// The Gallery header's title and count sit this far inside the gutter.
     static let headerInset: CGFloat = 4
     static let dim = 0.42
     static let object: CGFloat = 88

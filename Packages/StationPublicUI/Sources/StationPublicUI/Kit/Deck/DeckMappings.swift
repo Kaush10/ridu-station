@@ -22,7 +22,6 @@ extension DeckCard {
             accessibilityLabel: "\(agent.name), level \(level), M\(agent.mindscape), grade \(grade ?? "none")")
     }
 
-    /// A released agent with no account behind it: the kit opens, there is nothing to grade.
     init(kit agent: AgentsBoard.Agent) {
         let note = AgentsFormat.kitNote(agent)
         let attribute = agent.attribute.flatMap { CodexArtwork.icon(for: $0, subAttribute: agent.subAttribute) }

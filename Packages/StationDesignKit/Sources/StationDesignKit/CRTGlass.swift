@@ -6,7 +6,6 @@ import SwiftUI
 
 nonisolated public enum CRTDepth: Hashable, Sendable {
     case strip, tile, card, hero
-    /// The Agents On Deck screen: a 36 pt vignette under the hero's sheen.
     case deck
 
     var sheen: UInt32 { self == .hero || self == .deck ? 0xFFFFFF1F : 0xFFFFFF24 }

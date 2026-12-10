@@ -152,9 +152,6 @@ private struct DeckLaneView: View {
     private var dash: some View { Text("\u{2014}").publicText(DeckStyle.laneDash) }
 }
 
-/// A section's header in both faces. Gallery (02.1) is the big title and count on the ground, with a hairline once it
-/// pins; Ledger (01.3) is the chamber strip with the lane labels. The two cross on the morph's own progress, so M2 keeps
-/// one source of timing.
 struct DeckHeader: View {
     let section: DeckSection
     let lanes: [DeckLane]

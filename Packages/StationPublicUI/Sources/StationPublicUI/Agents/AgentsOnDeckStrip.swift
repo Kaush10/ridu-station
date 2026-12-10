@@ -2,9 +2,8 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// 02.6: the On Deck slab collapsed into a 64 pt strip pinned under the head. `progress` runs 0 (slab, strip hidden)
-/// to 1 (strip shown) straight from the scroll offset, with no curve and no settle (S6). A tap scrolls back to the
-/// top, wired by the page.
+/// `progress` runs 0 (slab, strip hidden) to 1 (strip shown) straight from the scroll offset, with no curve and no
+/// settle (S6).
 struct AgentsOnDeckStrip: View {
     let deck: AgentsOnDeck
     var progress: CGFloat = 1
@@ -53,7 +52,6 @@ struct AgentsOnDeckStrip: View {
         .accessibilityHint("Scrolls to the top")
     }
 
-    /// The strip's opacity at a collapse progress: linear, clamped, never animated.
     static func reveal(_ progress: CGFloat) -> Double {
         progress.isFinite ? Double(min(max(progress, 0), 1)) : 0
     }
@@ -103,7 +101,6 @@ struct AgentsOnDeckStrip: View {
         .background { Self.thumbBezel }
     }
 
-    /// The thumb's 12 pt vignette. The strip draws no scanlines.
     private static let thumbGlass = PublicSurface(shape: .rounded(12), paints: [],
                                                   shadows: [.inset(0, 0, 12, 0, 0x000000B3)])
     private static let thumbBezel = PublicSurface(
@@ -128,8 +125,6 @@ struct AgentsOnDeckStrip: View {
     }
 }
 
-/// 02.6: the strip in its band under the lip, on the ground so the deck scrolls out of sight behind it. Only the strip
-/// takes touches; the band's margins let a drag through to the page.
 struct AgentsStripBand: View {
     let deck: AgentsOnDeck
     let progress: AgentsStripProgress

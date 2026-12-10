@@ -183,8 +183,7 @@ public struct BuildBoard: Hashable, Sendable {
         sinceBaseline = Self.sinceBaseline(of: id, in: inputs)
     }
 
-    /// Effective rolls gained or lost since the agent's baseline snapshot, and when that was. The build sheet and the
-    /// On Deck slab both read it here.
+    /// Effective rolls gained or lost since the agent's baseline snapshot, and when that was.
     static func sinceBaseline(of id: AgentID, in inputs: PublicInputs) -> (delta: Double, since: Date)? {
         let diff = inputs.uid.flatMap { inputs.archive.builds.diffAgainstBaseline(of: id, for: $0) }
         return diff.flatMap { diff in

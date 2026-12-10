@@ -3,8 +3,7 @@ import StationDesignKit
 import SwiftUI
 
 /// The deck's pinned stack, without a scroll view of its own: the page's scroll view holds it, so its section headers
-/// pin under the page's head. `top` sits above the first section and scrolls away with the page; `footer` follows a
-/// section's cards. `proxy` keeps the pinned section in place through a layout change.
+/// pin under the page's head. `proxy` keeps the pinned section in place through a layout change.
 struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
     let kind: DeckKind
     let sections: [DeckSection]
@@ -13,7 +12,6 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
     var selected: Set<String> = []
     var pace: Double = 1
     var onOpen: (DeckCard) -> Void = { _ in }
-    /// A card's long-press menu. A card with no menu returns nil, so it lifts nothing.
     var menu: (DeckCard) -> CardMenu? = { _ in nil }
     @ViewBuilder var top: () -> Top
     @ViewBuilder var footer: (DeckSection) -> Footer
@@ -115,8 +113,8 @@ extension DeckView where Top == EmptyView, Footer == EmptyView, CardMenu == Empt
     }
 }
 
-/// The card itself is the preview, cut to the card's shape. A card with no menu builds no items, so a long press lifts
-/// nothing; the modifier stays put either way, so entering select mode keeps every card's identity.
+/// A card with no menu builds no items, so a long press lifts nothing; the modifier stays put either way, so entering
+/// select mode keeps every card's identity.
 private struct DeckCardMenu<Menu: View>: ViewModifier {
     let menu: Menu?
     let radius: CGFloat
@@ -147,6 +145,5 @@ private struct DeckBandCards: Identifiable {
 
 private final class UnobservedScrollMarks {
     var cards: Set<String> = []
-    /// Sections whose header has reached the pin line.
     var pinned: Set<String> = []
 }
