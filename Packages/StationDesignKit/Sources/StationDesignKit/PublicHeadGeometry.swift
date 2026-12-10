@@ -174,8 +174,3 @@ nonisolated struct PublicHeadFrostBand: Equatable, Sendable {
         }
     }
 }
-
-public extension PublicMetric {
-    /// Where a head page's content starts below the bar: its pinned section headers sit on this line, under the lip.
-    static let headPinLine = PublicHeadGeometry.lipRow
-}

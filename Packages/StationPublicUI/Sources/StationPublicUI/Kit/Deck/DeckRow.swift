@@ -160,7 +160,6 @@ struct DeckHeader: View {
     let lanes: [DeckLane]
     let showsLanes: Bool
     var lanesAnimation: Animation?
-    var pinInset: CGFloat = 0
     var onPin: (Bool) -> Void = { _ in }
     @State private var pinned = false
 
@@ -175,7 +174,8 @@ struct DeckHeader: View {
             // sees the header's new height.
             .frame(height: Self.height(showsLanes ? .ledger : .gallery))
             .animation(lanesAnimation, value: showsLanes)
-            .onGeometryChange(for: Bool.self) { [pinInset] in $0.frame(in: .scrollView).minY <= pinInset + 0.5 } action: {
+            // The scroll view's space starts where its content rests, below every margin and inset: where headers pin.
+            .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY <= 0.5 } action: {
                 pinned = $0
                 onPin($0)
             }

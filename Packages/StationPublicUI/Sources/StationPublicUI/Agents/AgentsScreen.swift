@@ -44,7 +44,6 @@ struct AgentsScreen: View {
                 AgentsInstrument(board: board, face: $face, expanded: true) { present(.discDomains) }
             } content: {
                 DeckView(kind: deck.kind, sections: deck.sections, layout: layout.wrappedValue, proxy: proxy,
-                         pinInset: PublicMetric.headPinLine,
                          selected: selectedCards(deck), onOpen: { open(deck.targets[$0.id]) },
                          menu: { menu(deck.targets[$0.id], board: board) }) {
                     onDeckAnchor

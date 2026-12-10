@@ -4,14 +4,12 @@ import SwiftUI
 
 /// The deck's pinned stack, without a scroll view of its own: the page's scroll view holds it, so its section headers
 /// pin under the page's head. `top` sits above the first section and scrolls away with the page; `footer` follows a
-/// section's cards. `proxy` keeps the pinned section in place through a layout change. `pinInset` is how far
-/// below the scroll view's top edge the headers pin: a head page's content margin, or zero in a bare scroll view.
+/// section's cards. `proxy` keeps the pinned section in place through a layout change.
 struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
     let kind: DeckKind
     let sections: [DeckSection]
     let layout: CodexListLayout
     var proxy: ScrollViewProxy?
-    var pinInset: CGFloat = 0
     var selected: Set<String> = []
     var pace: Double = 1
     var onOpen: (DeckCard) -> Void = { _ in }
@@ -45,7 +43,7 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
                 } header: {
                     crossfading {
                         DeckHeader(section: section, lanes: kind.lanes, showsLanes: drawn == .ledger,
-                                   lanesAnimation: lead.morph, pinInset: pinInset) { pinned in
+                                   lanesAnimation: lead.morph) { pinned in
                             if pinned { visible.pinned.insert(section.id) } else { visible.pinned.remove(section.id) }
                         }
                     }
