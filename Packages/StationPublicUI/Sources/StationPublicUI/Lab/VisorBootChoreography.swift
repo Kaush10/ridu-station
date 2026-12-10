@@ -2,7 +2,7 @@
 import Foundation
 
 /// The character on top of the hardware pose: where it looks, how it feels, and the signal sweep.
-struct VisorFace: Equatable {
+nonisolated struct VisorFace: Equatable {
     /// Free gaze, -1...1 on each axis, y down.
     var gaze = SIMD2<Double>.zero
     /// Both lids, 0 open and 1 shut.
@@ -90,7 +90,7 @@ struct VisorFace: Equatable {
 }
 
 /// Everything one frame of the hatch shows.
-struct VisorFrame: Equatable {
+nonisolated struct VisorFrame: Equatable {
     var pose = VisorPose.awake
     var face = VisorFace()
 
@@ -104,7 +104,7 @@ struct VisorFrame: Equatable {
 }
 
 /// One eye as the shader draws it: a constant-stroke ring whose vertical radius collapses to 0 when shut.
-struct VisorEye: Equatable {
+nonisolated struct VisorEye: Equatable {
     /// The phosphor stroke in glass units. Must match `eyeStroke` in VisorHatch.metal.
     static let stroke = 0.056
     static let openRadii = SIMD2<Double>(0.236, 0.28)
@@ -121,7 +121,7 @@ struct VisorEye: Equatable {
     var comet: Double
 }
 
-struct VisorEyes: Equatable {
+nonisolated struct VisorEyes: Equatable {
     /// Where the eyes sit when they look at the orange clip at 2 o'clock.
     static let latch = SIMD2<Double>(0.09, -0.13)
 
@@ -137,7 +137,7 @@ struct VisorEyes: Equatable {
             let squint = side > 0 ? 0.42 * face.curious : 0
             let shut = unit(max(blink, face.lids[index], face.sleep))
             let lid = unit(max(shut, 0.5 * face.stalled, squint))
-            var radii = VisorEye.openRadii * face.scale[index] * (1 + 0.06 * pose.widen)
+            var radii = VisorEye.openRadii * face.scale[index] * (1 + pose.widen)
             if side < 0 { radii *= 1 + 0.1 * face.curious }
             radii.y *= 1 - 0.26 * happy
             radii.y *= 1 - lid
@@ -157,7 +157,7 @@ struct VisorEyes: Equatable {
 }
 
 /// The motion primitives every part of the face is built from.
-enum VisorSpring {
+nonisolated enum VisorSpring {
     /// An underdamped spring's step response: quick, with about 8% overshoot at the defaults.
     static func step(_ t: Double, response: Double = 0.26, damping: Double = 0.62) -> Double {
         guard t > 0 else { return 0 }
@@ -189,7 +189,7 @@ enum VisorSpring {
 }
 
 /// SplitMix64: a seeded stream, so every launch can differ while tests stay reproducible.
-struct VisorRandom: RandomNumberGenerator {
+nonisolated struct VisorRandom: RandomNumberGenerator {
     private var state: UInt64
 
     init(seed: UInt64) {
@@ -207,7 +207,7 @@ struct VisorRandom: RandomNumberGenerator {
 
 /// How the eyes wake on a cold launch. Each starts from dark glass on frame 0, so a launch hitch freezes on a calm
 /// still, and each ends on a neutral open face for the living loop. Consecutive launches never repeat one.
-enum VisorWake: String, CaseIterable {
+nonisolated enum VisorWake: String, CaseIterable {
     /// Plump closed lids glow up, an unhurried blink open, a small settle blink.
     case cozy
     /// The left eye opens a beat ahead of the right, a little bigger, before both settle.
@@ -287,7 +287,7 @@ enum VisorWake: String, CaseIterable {
 
 /// The living loop: a seeded director that queues an organic beat every 0.4–0.9 s and never the same one twice in a
 /// row. Gaze is a sum of spring steps, one per look, so it is continuous by construction; the rest are pulses.
-struct VisorDirector {
+nonisolated struct VisorDirector {
     enum Beat: CaseIterable {
         case look, dart, latch, contact, blink, doubleBlink, huh, crinkle
     }
@@ -411,7 +411,7 @@ struct VisorDirector {
 }
 
 /// Eye direction that springs toward the latest touch without a per-frame state write.
-struct VisorGaze {
+nonisolated struct VisorGaze {
     private var from = SIMD2<Double>.zero
     private var to = SIMD2<Double>.zero
     private var since = -Double.infinity
@@ -435,7 +435,7 @@ struct VisorGaze {
 }
 
 /// The living face: the director's beats plus a finger on the visor.
-struct VisorCharacterRig {
+nonisolated struct VisorCharacterRig {
     let director: VisorDirector
     private var touch: Touch?
 
@@ -477,13 +477,15 @@ struct VisorCharacterRig {
         let pulse = since > 0 ? exp(-since / 0.28) * VisorSpring.smooth(since / 0.08) : 0
         face.happy = max(face.happy, 0.45 * pulse)
         face.hop -= 0.03 * pulse
+        // The eyes pop at the finger on the app's medal spring, landing as the blink opens.
+        face.scale *= 1 + VisorImpulse.medalPop(since - 0.08)
         return face
     }
 }
 
 /// The boot: a wake, the living loop while the app gets ready, then the unlock steering out of whatever the eyes are
 /// doing. A pure function of time and the ready signal, so the renderer evaluates it per frame and tests can scrub it.
-struct VisorBootChoreography {
+nonisolated struct VisorBootChoreography {
     /// Still waiting here: the face turns drowsy and amber.
     static let stallAfter = 1.5
     /// Never hold anyone longer than this: open onto cached or offline data.
@@ -492,12 +494,37 @@ struct VisorBootChoreography {
     static let handoff = 0.15
     /// The live face fades out across the latch glance as the unlock takes the eyes.
     static let steer = 0.24
+    /// Option A: data this quick after the first frame is a cached open, and gets the snap instead of the ceremony.
+    static let fastWindow = 0.30
+    /// A cached open still holds the dark visor this long, so the snap reads as a beat and not a flash.
+    static let fastHold = 0.12
 
     enum Opening: Equatable {
-        case unlock, crossfade
+        /// The full living ceremony into the weighted unlock.
+        case unlock
+        /// Option A: the 0.42 s elastic fast-open of a cached launch.
+        case snap
+        case crossfade
 
-        var script: VisorScript { self == .unlock ? .unlock : .crossfade }
+        var script: VisorScript {
+            switch self {
+            case .unlock: .unlock
+            case .snap: .snap
+            case .crossfade: .crossfade
+            }
+        }
+
+        /// How long the live face takes to hand the eyes to the script.
+        var steer: Double { self == .snap ? 0.06 : VisorBootChoreography.steer }
     }
+
+    /// Dark glass with the lids down: a cached open holds this until the snap's wake pulse.
+    static let dark: VisorFace = {
+        var face = VisorFace()
+        face.blink = 1
+        face.breath = 0
+        return face
+    }()
 
     enum Phase: Equatable {
         case waking, waiting, stalled, opening, done
@@ -507,27 +534,44 @@ struct VisorBootChoreography {
     let wake: VisorWake
     let reduceMotion: Bool
     let hasCeiling: Bool
+    /// The app's data arrived (cached, live or offline).
+    private(set) var dataAt: Double?
+    /// The data is in and the app behind the hatch is calm: the door may open.
     private(set) var readyAt: Double?
 
-    init(start: Double, wake: VisorWake = .scan, reduceMotion: Bool = false, readyAt: Double? = nil,
-         hasCeiling: Bool = true) {
+    init(start: Double, wake: VisorWake = .scan, reduceMotion: Bool = false, dataAt: Double? = nil,
+         readyAt: Double? = nil, hasCeiling: Bool = true) {
         self.start = start
         self.wake = wake
         self.reduceMotion = reduceMotion
         self.hasCeiling = hasCeiling
+        self.dataAt = dataAt.map { max($0, start) }
         self.readyAt = readyAt.map { max($0, start) }
+    }
+
+    /// The app's data arrived. The first signal wins.
+    mutating func dataReady(at time: Double) {
+        if dataAt == nil { dataAt = max(time, start) }
     }
 
     /// The app is ready and calm. The first signal wins.
     mutating func ready(at time: Double) {
+        dataReady(at: time)
         if readyAt == nil { readyAt = max(time, start) }
     }
+
+    /// Option A: the data was in within `fastWindow` of the first frame.
+    var isFast: Bool { dataAt.map { $0 - start <= Self.fastWindow } ?? false }
+
+    /// The data was in before the first frame: the visor stays dark until the snap wakes it.
+    var holdsDark: Bool { !reduceMotion && dataAt.map { $0 <= start } ?? false }
 
     /// When the opening starts, and which one, once it is known. The unlock waits for the wake's eyes to be open.
     var opening: (kind: Opening, at: Double)? {
         let ceiling = hasCeiling ? start + Self.ceiling : nil
         guard let ready = [readyAt, ceiling].compactMap(\.self).min() else { return nil }
         if reduceMotion { return (.crossfade, ready) }
+        if isFast { return (.snap, max(ready, start + Self.fastHold)) }
         return (.unlock, max(ready, start + wake.awake))
     }
 
@@ -544,6 +588,7 @@ struct VisorBootChoreography {
     func phase(at t: Double) -> Phase {
         if let end, t >= end { return .done }
         if let opening, t >= opening.at { return .opening }
+        if holdsDark { return .waiting }
         if !reduceMotion, t - start < wake.duration { return .waking }
         return stalled(at: t) > 0.5 ? .stalled : .waiting
     }
@@ -570,17 +615,17 @@ struct VisorBootChoreography {
             guard let opening, t >= opening.at else { return VisorFrame() }
             return VisorFrame(pose: VisorScript.crossfade.pose(at: t - opening.at))
         }
-        let face = living(at: t, rig: rig)
+        let face = holdsDark ? Self.dark : living(at: t, rig: rig)
         guard let opening, t >= opening.at else { return VisorFrame(face: face) }
         let local = t - opening.at
-        return VisorFrame(pose: VisorScript.unlock.pose(at: local),
-                          face: face.scaled(by: 1 - VisorSpring.smooth(local / Self.steer)))
+        return VisorFrame(pose: opening.kind.script.pose(at: local),
+                          face: face.scaled(by: 1 - VisorSpring.smooth(local / opening.kind.steer)))
     }
 }
 
 /// Animation time. It follows the display, but each drawn frame advances it by at most a thirtieth of a second,
 /// so a main-thread stall during launch slows the hatch for a beat instead of skipping the clip, door and zoom.
-struct VisorClock {
+nonisolated struct VisorClock {
     static let maxStep = 1.0 / 30
     private(set) var time = 0.0
     private var wall: Double?
@@ -598,7 +643,7 @@ struct VisorClock {
 
 /// Holds the door until the app behind it is ready to use: the data signal, a settle for the screen to lay out,
 /// then a run of frames that each land on the display's refresh, proving the main thread and GPU are calm.
-struct VisorCalmGate {
+nonisolated struct VisorCalmGate {
     static let settle = 0.08
     static let calmFrames = 4
     private(set) var readySince: Double?
@@ -624,6 +669,7 @@ struct VisorCalmGate {
 enum VisorColdLaunch {
     static let enabledKey = "visorColdLaunchEnabled"
     static let finishKey = "visorFinish"
+    static let textureKey = "visorTexture"
     /// Labs, fixtures and tests own the screen at launch: the hatch stays out of their way.
     static let bypassArguments: Set<String> = ["-artLab", "-visorHatchLab", "-PublicFixture"]
 

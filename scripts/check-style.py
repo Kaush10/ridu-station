@@ -206,6 +206,7 @@ ceremony_lab_files = {public_ui + path for path in (
     "Lab/VisorHatchLab.swift",
     "Lab/VisorHatchRenderer.swift",
     "Lab/VisorHatchScript.swift",
+    "Lab/VisorStage.swift",
     "Shell/PublicNavigation.swift",
     "Shell/PublicRoot.swift",
     "Shell/SidebarSettingsSheet.swift",

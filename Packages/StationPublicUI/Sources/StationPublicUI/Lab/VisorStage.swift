@@ -1,0 +1,535 @@
+#if DEBUG || TESTFLIGHT
+import Foundation
+import QuartzCore
+import Synchronization
+
+/// Everything the hatch shows, advanced one drawn frame at a time. A plain value: `VisorEngine` keeps it behind a
+/// mutex, so the render thread steps it while the main thread sends commands, each side holding the lock for
+/// microseconds.
+///
+/// Everything runs on `VisorClock` animation time, which only moves when a frame is drawn and never by more than
+/// a thirtieth of a second, so a hitch can't skip the clip, the door or the zoom.
+nonisolated struct VisorStage {
+    enum Playback {
+        /// Awake on the lab bench: the living loop under the picked expression.
+        case resting(since: Double)
+        /// The boot. The choreography starts on the first drawn frame, so a slow first frame skips nothing.
+        case boot(VisorBootChoreography?)
+        case script(VisorScript, since: Double)
+        case scrub(Double)
+        case still(VisorFrame)
+    }
+
+    enum HostPhase: Equatable {
+        /// The hatch covers the app.
+        case closed
+        /// The door is swinging or the camera is pushing through: the app shows through the aperture.
+        case revealing
+        /// The hatch is gone; its view and render thread are torn down.
+        case open
+    }
+
+    /// What one drawn frame asks of the world outside the stage. The engine acts on it outside the lock.
+    struct Events: Equatable {
+        /// The clip let go: the haptic double-click.
+        var click = false
+        /// The host phase changed.
+        var phase: HostPhase?
+        /// The boot's frame trace, once it has opened.
+        var trace: [String]?
+        /// The boot has opened: the render thread tears down.
+        var done = false
+    }
+
+    var finish = VisorFinish.dark
+    var texture = VisorTexture.beadBlasted
+    var reduceMotion = false
+    /// Record the boot's frame trace (`-visorPerfLog`).
+    var tracing = false
+    private(set) var playback = Playback.resting(since: 0)
+    private(set) var hostPhase: HostPhase
+    private(set) var lastFrame = VisorFrame()
+    private var clock = VisorClock()
+    private var rig = VisorCharacterRig(seed: 0)
+    private var pendingWake = VisorWake.scan
+    private var mood = (from: VisorExpression.idle, to: VisorExpression.idle, since: -Double.infinity)
+    private var gate = VisorCalmGate()
+    /// The app said its data is in. The render side stamps it in animation time, the main beat in wall time.
+    private var readyRequested = false
+    /// The main thread's heartbeat has proved the app ready and calm.
+    private var calm = false
+    private var lastBeat: Double?
+    /// Lab boots: the data "arrives" this long after the first frame.
+    private var simulatedReady: Double?
+    private var hasCeiling = true
+    private var lastDraw: Double?
+    private var trace: [String] = []
+
+    init(hostPhase: HostPhase = .closed) {
+        self.hostPhase = hostPhase
+    }
+
+    var isStill: Bool {
+        if case .still = playback { return true }
+        return false
+    }
+
+    var expression: VisorExpression { mood.to }
+
+    /// Animation time now: the last drawn frame's.
+    var now: Double { clock.time }
+
+    // MARK: Commands
+
+    mutating func boot(wake: VisorWake, seed: UInt64, readyAfter: Double?, ceiling: Bool) {
+        pendingWake = wake
+        rig = VisorCharacterRig(seed: seed)
+        gate = VisorCalmGate()
+        readyRequested = false
+        calm = false
+        lastBeat = nil
+        simulatedReady = readyAfter
+        hasCeiling = ceiling
+        trace = ["t_anim,gap_ms,phase,event,wait_ms,encode_ms"]
+        play(.boot(nil))
+    }
+
+    /// The app's data is ready (or offline-ready). The door opens once the main thread is calm too.
+    mutating func ready() {
+        readyRequested = true
+    }
+
+    /// One main-thread display-link callback, at wall time `time` on a display refreshing every `interval` seconds.
+    /// The render thread keeps its cadence through any main-thread stall, so only these beats can prove the app calm.
+    mutating func mainBeat(at time: Double, interval: Double) {
+        defer { lastBeat = time }
+        if readyRequested { gate.ready(at: time) }
+        if gate.frame(gap: lastBeat.map { time - $0 }, at: time, interval: interval) { calm = true }
+    }
+
+    mutating func rest() { play(.resting(since: clock.time)) }
+
+    mutating func reseed(_ seed: UInt64) {
+        rig = VisorCharacterRig(seed: seed)
+        rest()
+    }
+
+    mutating func play(_ script: VisorScript) { play(.script(script, since: clock.time)) }
+
+    mutating func hold(_ frame: VisorFrame) { play(.still(frame)) }
+
+    /// Scrubs the unlock, 0...1. Returns true when the scrub crossed the clip's snick.
+    mutating func scrub(to progress: Double) -> Bool {
+        let script = VisorScript.unlock
+        let mark = (script.click ?? 0) / script.duration
+        var crossed = false
+        if case .scrub(let previous) = playback { crossed = previous < mark && progress >= mark }
+        play(.scrub(progress))
+        return crossed
+    }
+
+    mutating func express(_ expression: VisorExpression) {
+        let now = clock.time
+        let blend = VisorSpring.smooth((now - mood.since) / 0.22)
+        mood = (from: blend < 0.5 ? mood.from : mood.to, to: expression, since: now)
+        if !isResting { rest() }
+    }
+
+    /// A finger on the visor, in the living loop's own time so the rig's spring and pulse see a real age.
+    mutating func poke(at point: SIMD2<Double>, began: Bool) {
+        guard let t = loopTime else { return }
+        if began { rig.touchBegan(at: point, time: t) } else { rig.touchMoved(to: point, time: t) }
+    }
+
+    mutating func release() {
+        guard let t = loopTime else { return }
+        rig.touchEnded(time: t)
+    }
+
+    /// When the frosted veil over the app clears, in seconds from now: nil when no opening is scheduled.
+    var veilPlan: (delay: Double, duration: Double)? {
+        let script: VisorScript, start: Double
+        switch playback {
+        case .boot(let choreography?):
+            guard let opening = choreography.opening, opening.kind != .crossfade else { return nil }
+            (script, start) = (opening.kind.script, opening.at)
+        case .script(let playing, let since):
+            (script, start) = (playing, since)
+        default:
+            return nil
+        }
+        let veil = script.veil
+        return (max(start + veil.start - clock.time, 0), max(veil.end - veil.start, 0.05))
+    }
+
+    /// The living loop's clock, while one is on screen.
+    private var loopTime: Double? {
+        switch playback {
+        case .resting(let since): clock.time - since
+        case .boot(let choreography?): choreography.loopTime(at: clock.time)
+        default: nil
+        }
+    }
+
+    private var isResting: Bool {
+        if case .resting = playback { return true }
+        return false
+    }
+
+    private mutating func play(_ next: Playback) {
+        playback = next
+        lastDraw = nil
+        if case .still(let frame) = next {
+            lastFrame = frame
+            hostPhase = Self.phase(of: frame)
+        } else {
+            hostPhase = .closed
+        }
+    }
+
+    // MARK: Frames
+
+    /// One frame at wall time `wall`, then what it asks of the outside world.
+    mutating func render(at wall: Double) -> (frame: VisorFrame, events: Events) {
+        let frame = frame(at: wall)
+        return (frame, didDraw(at: wall))
+    }
+
+    mutating func frame(at wall: Double) -> VisorFrame {
+        let gap = clock.advance(to: wall)
+        let now = clock.time
+        let frame: VisorFrame
+        switch playback {
+        case .resting(let since):
+            let blend = VisorSpring.smooth((now - mood.since) / 0.22)
+            let weights = VisorFace.mix(.expression(mood.from), .expression(mood.to), blend)
+            frame = VisorFrame(face: rig.face(at: now - since).holding(weights))
+        case .boot(let choreography):
+            let running = advanceBoot(choreography, gap: gap, at: now)
+            frame = running.frame(at: now, rig: rig)
+        case .script(let script, let since):
+            frame = VisorFrame(pose: script.pose(at: now - since))
+        case .scrub(let progress):
+            frame = VisorFrame(pose: VisorScript.unlock.pose(at: progress * VisorScript.unlock.duration))
+        case .still(let still):
+            frame = still
+        }
+        lastFrame = frame
+        return frame
+    }
+
+    mutating func didDraw(at wall: Double) -> Events {
+        let now = clock.time
+        let phase = hostPhase
+        var events = Events()
+        defer {
+            lastDraw = now
+            if hostPhase != phase { events.phase = hostPhase }
+        }
+        switch playback {
+        case .boot(let choreography?):
+            if let click = choreography.click, let lastDraw, lastDraw < click, now >= click { events.click = true }
+            if choreography.phase(at: now) == .done {
+                if hostPhase != .open, tracing, trace.count > 1 { events.trace = trace }
+                hostPhase = .open
+                events.done = true
+            } else {
+                hostPhase = Self.phase(of: lastFrame)
+            }
+        case .script(let script, let since):
+            if let click = script.click, let lastDraw, lastDraw - since < click, now - since >= click { events.click = true }
+            if now - since >= script.duration { rest() } else { hostPhase = Self.phase(of: lastFrame) }
+        case .scrub, .still:
+            hostPhase = Self.phase(of: lastFrame)
+        default:
+            break
+        }
+        return events
+    }
+
+    /// One boot frame: start the choreography on the first, stamp the data and the calm signal, open once both are in.
+    private mutating func advanceBoot(_ choreography: VisorBootChoreography?, gap: Double?, at now: Double)
+        -> VisorBootChoreography {
+        var running = choreography
+            ?? VisorBootChoreography(start: now, wake: pendingWake, reduceMotion: reduceMotion, hasCeiling: hasCeiling)
+        var event = choreography == nil ? "first-frame wake=\(running.wake.rawValue)" : ""
+        if let after = simulatedReady, now >= running.start + after {
+            readyRequested = true
+            simulatedReady = nil
+        }
+        if readyRequested, running.dataAt == nil {
+            running.dataReady(at: now)
+            event += running.isFast ? " ready fast" : " ready"
+        }
+        if calm, running.readyAt == nil {
+            running.ready(at: now)
+            event += " calm-open"
+        }
+        playback = .boot(running)
+        if tracing {
+            let line = String(format: "%.4f,%.2f,", now - running.start, (gap ?? 0) * 1000)
+            trace.append(line + "\(running.phase(at: now)),\(event.trimmingCharacters(in: .whitespaces))")
+        }
+        return running
+    }
+
+    /// What the last traced frame cost the render thread: the wait for a drawable, then the encode.
+    mutating func noteDraw(wait: Double, encode: Double) {
+        guard tracing, trace.count > 1, case .boot = playback else { return }
+        trace[trace.count - 1] += String(format: ",%.2f,%.2f", wait * 1000, encode * 1000)
+    }
+
+    static func phase(of frame: VisorFrame) -> HostPhase {
+        let pose = frame.pose
+        if pose.arrival >= 1 { return .open }
+        return pose.arrival > 0 || pose.swing > 0.5 ? .revealing : .closed
+    }
+}
+
+/// One published window of the render loop's cadence.
+nonisolated struct VisorFrameSample: Equatable {
+    var fps: Double
+    var frameMilliseconds: Double
+    var worstMilliseconds: Double
+    var gpuMilliseconds: Double?
+}
+
+/// Rolling FPS and frame time from the render thread's own timestamps, one sample every quarter second.
+nonisolated struct VisorFrameStats {
+    private var last: Double?
+    private var windowStart = 0.0
+    private var frames = 0
+    private var worst = 0.0
+
+    mutating func tick(at now: Double) -> VisorFrameSample? {
+        defer { last = now }
+        guard let last else {
+            windowStart = now
+            return nil
+        }
+        let delta = now - last
+        // A gap this long is a pause, not a slow frame.
+        guard delta < 0.25 else {
+            windowStart = now
+            frames = 0
+            worst = 0
+            return nil
+        }
+        frames += 1
+        worst = max(worst, delta)
+        let span = now - windowStart
+        guard span >= 0.25 else { return nil }
+        defer {
+            windowStart = now
+            frames = 0
+            worst = 0
+        }
+        return VisorFrameSample(fps: Double(frames) / span, frameMilliseconds: span / Double(frames) * 1000,
+                                worstMilliseconds: worst * 1000)
+    }
+}
+
+/// The hatch's state shared between the main thread (commands, the calm heartbeat) and the render thread (the clock,
+/// the springs and the encoding). Side effects a frame asks for run outside the lock.
+nonisolated final class VisorEngine: Sendable {
+    let stage: Mutex<VisorStage>
+    let tilt = VisorTilt()
+    let haptics = VisorHaptics()
+    let gpu = VisorGPUClock()
+    private let stats = Mutex(VisorFrameStats())
+    private let outlets = Mutex(Outlets())
+
+    private struct Outlets {
+        /// Called on the render thread when the host phase changed; hops to the main actor itself.
+        var phase: (@Sendable () -> Void)?
+        var sample: (@Sendable (VisorFrameSample) -> Void)?
+        var traceURL: URL?
+    }
+
+    /// What the render thread draws this frame.
+    struct Output {
+        var frame: VisorFrame
+        var finish: VisorFinish
+        var texture: VisorTexture
+        var light: SIMD2<Double>
+        var isStill: Bool
+        /// The boot has opened: tear the render thread down after this frame.
+        var done: Bool
+    }
+
+    init(stage: VisorStage = VisorStage()) {
+        self.stage = Mutex(stage)
+    }
+
+    func connect(phase: (@Sendable () -> Void)?, sample: (@Sendable (VisorFrameSample) -> Void)?) {
+        outlets.withLock {
+            $0.phase = phase
+            $0.sample = sample
+        }
+    }
+
+    var traceURL: URL? {
+        get { outlets.withLock { $0.traceURL } }
+        set { outlets.withLock { $0.traceURL = newValue } }
+    }
+
+    var isStill: Bool { stage.withLock { $0.isStill } }
+
+    /// The render thread's frame at wall time `wall`: step the stage under the lock, then act on what it asked for.
+    func render(at wall: Double) -> Output {
+        let (frame, events, finish, texture, still) = stage.withLock { stage in
+            let (frame, events) = stage.render(at: wall)
+            return (frame, events, stage.finish, stage.texture, stage.isStill)
+        }
+        if !still, var sample = stats.withLock({ $0.tick(at: wall) }) {
+            sample.gpuMilliseconds = gpu.drain()
+            outlets.withLock { $0.sample }?(sample)
+        }
+        handle(events)
+        return Output(frame: frame, finish: finish, texture: texture, light: still ? .zero : tilt.light(at: wall),
+                      isStill: still, done: events.done)
+    }
+
+    func noteDraw(wait: Double, encode: Double) {
+        stage.withLock { $0.noteDraw(wait: wait, encode: encode) }
+    }
+
+    /// The main thread's heartbeat, from its own display link.
+    func mainBeat(at time: Double, interval: Double) {
+        stage.withLock { $0.mainBeat(at: time, interval: interval) }
+    }
+
+    func handle(_ events: VisorStage.Events) {
+        if events.click { haptics.click() }
+        if events.phase != nil { outlets.withLock { $0.phase }?() }
+        if let trace = events.trace, let url = traceURL {
+            try? Data(trace.joined(separator: "\n").utf8).write(to: url)
+        }
+    }
+}
+
+/// A dedicated render thread with its own run loop, so the hatch keeps its cadence while the main thread lays out
+/// the app. A ticker on that run loop (the display link on device) calls `step` once per frame; the step says
+/// whether to keep ticking, pause until `wake()`, or tear the thread down.
+nonisolated final class VisorRenderThread: NSObject, @unchecked Sendable {
+    enum Next {
+        case draw, idle, stop
+    }
+
+    enum Ticker {
+        #if os(iOS)
+        /// A `CADisplayLink` asking for 120 Hz, never below 80.
+        case display
+        #endif
+        /// A plain timer, for tests off device.
+        case timer(Double)
+    }
+
+    typealias Step = @Sendable (_ time: Double, _ interval: Double) -> Next
+
+    private let ticker: Ticker
+    private let step: Step
+    private let thread = Mutex<Thread?>(nil)
+    private let halted = Atomic(false)
+    /// The display link or timer. Touched only on the render thread.
+    private var source: AnyObject?
+
+    init(ticker: Ticker, step: @escaping Step) {
+        self.ticker = ticker
+        self.step = step
+    }
+
+    var isRunning: Bool { thread.withLock { $0.map { !$0.isFinished } ?? false } }
+
+    /// Starts the thread once; later calls do nothing.
+    func start() {
+        thread.withLock { current in
+            guard current == nil else { return }
+            let thread = Thread { [self] in run() }
+            thread.name = "Visor render"
+            thread.qualityOfService = .userInteractive
+            thread.start()
+            current = thread
+        }
+    }
+
+    /// Tears the thread down: the ticker is invalidated on the render thread and its run loop returns.
+    func stop() {
+        halted.store(true, ordering: .releasing)
+        send(#selector(halt))
+    }
+
+    /// Resumes a paused ticker, for a lab still that changed.
+    func wake() {
+        send(#selector(resume))
+    }
+
+    private func send(_ selector: Selector) {
+        guard let thread = thread.withLock({ $0 }), !thread.isFinished else { return }
+        perform(selector, on: thread, with: nil, waitUntilDone: false, modes: [RunLoop.Mode.common.rawValue])
+    }
+
+    private func run() {
+        install()
+        while !halted.load(ordering: .acquiring) {
+            autoreleasepool { _ = RunLoop.current.run(mode: .default, before: .distantFuture) }
+        }
+        invalidate()
+    }
+
+    private func install() {
+        switch ticker {
+        #if os(iOS)
+        case .display:
+            let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+            link.add(to: .current, forMode: .common)
+            source = link
+        #endif
+        case .timer(let interval):
+            let timer = Timer(timeInterval: interval, repeats: true) { [self] _ in
+                fire(CACurrentMediaTime(), interval)
+            }
+            RunLoop.current.add(timer, forMode: .common)
+            source = timer
+        }
+    }
+
+    private func invalidate() {
+        #if os(iOS)
+        (source as? CADisplayLink)?.invalidate()
+        #endif
+        (source as? Timer)?.invalidate()
+        source = nil
+    }
+
+    private func setPaused(_ paused: Bool) {
+        #if os(iOS)
+        (source as? CADisplayLink)?.isPaused = paused
+        #endif
+        (source as? Timer)?.fireDate = paused ? .distantFuture : Date()
+    }
+
+    private func fire(_ time: Double, _ interval: Double) {
+        guard !halted.load(ordering: .acquiring) else { return invalidate() }
+        switch step(time, interval) {
+        case .draw: break
+        case .idle: setPaused(true)
+        case .stop:
+            halted.store(true, ordering: .releasing)
+            invalidate()
+        }
+    }
+
+    #if os(iOS)
+    @objc private func tick(_ link: CADisplayLink) {
+        // Animate to the moment the frame will reach the glass.
+        fire(link.targetTimestamp, link.targetTimestamp - link.timestamp)
+    }
+    #endif
+
+    @objc private func halt() { invalidate() }
+
+    @objc private func resume() { setPaused(false) }
+}
+#endif

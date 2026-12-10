@@ -1,13 +1,25 @@
 #if DEBUG || TESTFLIGHT
 import Foundation
+import StationDesignKit
+import SwiftUI
 
-enum VisorFinish: String, CaseIterable {
+nonisolated enum VisorFinish: String, CaseIterable {
     case dark, light
 
     var title: String { self == .dark ? "Dark Anodized" : "Light Anodized" }
 }
 
-enum VisorExpression: Int, CaseIterable {
+/// The faceplate's machining, baked into the plate texture.
+nonisolated enum VisorTexture: String, CaseIterable {
+    /// Pixel-fine micro-grain with a whisper of satin: the richer default.
+    case beadBlasted
+    /// Ultra-fine, low-contrast linear hairlines.
+    case fineBrushed
+
+    var title: String { self == .beadBlasted ? "Bead-Blasted" : "Fine Brushed" }
+}
+
+nonisolated enum VisorExpression: Int, CaseIterable {
     case idle, happy, curious, loading, sleep, stalled
 
     var title: String {
@@ -23,14 +35,14 @@ enum VisorExpression: Int, CaseIterable {
 }
 
 /// One frame of the hatch hardware: every keyframed part the shader reads.
-struct VisorPose: Equatable {
+nonisolated struct VisorPose: Equatable {
     /// Phosphor brightness.
     var level = 1.0
     /// 0 eyes open, 1 shut (full-weight lids, never a sliver).
     var blink = 0.0
     /// 0 free gaze, 1 looking up-right at the clip.
     var glance = 0.0
-    /// The eager widen as the eyes notice the clip, 0...1.
+    /// Extra eye size, as a fraction: the eager widen and the impulse pops.
     var widen = 0.0
     /// Clip unbuckle: a small negative dip presses it in, 1 is popped (overshoots on the spring).
     var pop = 0.0
@@ -45,26 +57,87 @@ struct VisorPose: Equatable {
 
     /// How far the camera has pushed through, 0 at rest and 1 fully inside the app.
     var arrival: Double { max(min(max((zoom - 1) / (VisorScript.fullZoom - 1), 0), 1), 1 - fade) }
+
+    /// How far the depth of field has pulled focus onto the app: 0 frosted at zoom 1, 1 sharp from zoom 2.4.
+    var focus: Double { min(max((zoom - 1) / (VisorScript.focusZoom - 1), 0), 1) }
 }
 
-enum VisorCurve {
-    case linear, glide, launch, settle, recoil, overshoot, door
+/// The app's own springs (StationDesignKit `PublicMotion`), as analytic damped harmonic oscillators.
+nonisolated struct VisorSpringSpec: Equatable {
+    let response: Double
+    let damping: Double
 
-    func callAsFunction(_ x: Double) -> Double {
+    /// The clip unbuckling on a cached launch: `PublicMotion.chromeRelease`, the chrome keys' release.
+    static let chromeRelease = VisorSpringSpec(response: 0.18, damping: 0.6)
+    /// The clip pop and the door: `PublicMotion.passLatchSpring`.
+    static let passLatch = VisorSpringSpec(PublicMotion.passLatchSpring)
+
+    init(response: Double, damping: Double) {
+        self.response = response
+        self.damping = damping
+    }
+
+    init(_ spring: Spring) {
+        self.init(response: spring.response, damping: spring.dampingRatio)
+    }
+
+    /// Step response from 0 toward 1, `t` seconds after release.
+    func step(_ t: Double) -> Double { VisorSpring.step(t, response: response, damping: damping) }
+}
+
+/// A one-shot kick that springs back to rest, peaking at exactly `peak`: `PublicImpulse` evaluated per frame.
+nonisolated struct VisorImpulse: Equatable {
+    let response: Double
+    let damping: Double
+    let peak: Double
+
+    /// The wake and the touch: `PublicImpulse.medalPop`.
+    static let medalPop = VisorImpulse(.medalPop)
+    /// The glance at the clip: `PublicImpulse.chipPop`.
+    static let chipPop = VisorImpulse(.chipPop)
+
+    init(_ impulse: PublicImpulse) {
+        response = impulse.spring.response
+        damping = impulse.spring.dampingRatio
+        peak = impulse.peak
+    }
+
+    func callAsFunction(_ t: Double) -> Double {
+        guard t > 0 else { return 0 }
+        let natural = 2 * .pi / response
+        let decay = damping * natural
+        let damped = natural * (1 - damping * damping).squareRoot()
+        let crest = atan(damped / decay) / damped
+        let velocity = peak * damped / (exp(-decay * crest) * sin(damped * crest))
+        return velocity / damped * exp(-decay * t) * sin(damped * t)
+    }
+}
+
+nonisolated enum VisorCurve: Equatable {
+    case linear, glide, launch, settle
+    /// `PublicMotion.chromePress`: a quick ease into the press.
+    case press
+    /// The camera: snappy in, a long smooth glide out.
+    case push
+    /// A spring released from the previous key. As the last key of a track it rings past its time until it settles.
+    case sprung(VisorSpringSpec)
+
+    /// Progress `t` seconds into a segment `span` seconds long.
+    func value(_ t: Double, span: Double) -> Double {
+        let x = min(max(t / span, 0), 1)
         switch self {
-        case .linear: x
-        case .glide: x < 0.5 ? 4 * x * x * x : 1 - pow(-2 * x + 2, 3) / 2
-        case .launch: 1 - pow(1 - x, 3)
-        case .settle: x * x * x
-        case .recoil: 1 - exp(-7 * x) * cos(11 * x)
-        case .overshoot: 1 + 2.4 * pow(x - 1, 3) + 1.4 * pow(x - 1, 2)
-        // A heavy door on a damped hinge: leaves from rest, carries about 3 % past, and settles by the key.
-        case .door: VisorSpring.step(x, response: 0.55, damping: 0.75)
+        case .linear: return x
+        case .glide: return x < 0.5 ? 4 * x * x * x : 1 - pow(-2 * x + 2, 3) / 2
+        case .launch: return 1 - pow(1 - x, 3)
+        case .settle: return x * x * x
+        case .press: return 1 - pow(1 - x, 4)
+        case .push: return 1 - pow(1 - x, 3.2)
+        case .sprung(let spring): return spring.step(t)
         }
     }
 }
 
-struct VisorKey {
+nonisolated struct VisorKey: Equatable {
     let at: Double
     let value: Double
     /// The curve into this key from the one before.
@@ -77,28 +150,44 @@ struct VisorKey {
     }
 }
 
-struct VisorTrack {
-    let part: WritableKeyPath<VisorPose, Double>
+nonisolated struct VisorTrack {
+    let part: WritableKeyPath<VisorPose, Double> & Sendable
     let keys: [VisorKey]
+    /// An impulse added on top of the part instead of keys.
+    let kick: (at: Double, impulse: VisorImpulse)?
 
-    init(_ part: WritableKeyPath<VisorPose, Double>, _ keys: VisorKey...) {
+    init(_ part: WritableKeyPath<VisorPose, Double> & Sendable, _ keys: VisorKey...) {
         self.part = part
         self.keys = keys
+        kick = nil
+    }
+
+    init(_ part: WritableKeyPath<VisorPose, Double> & Sendable, kick impulse: VisorImpulse, at time: Double) {
+        self.part = part
+        keys = []
+        kick = (time, impulse)
     }
 
     func value(at time: Double) -> Double {
+        if let kick { return kick.impulse(time - kick.at) }
         guard let first = keys.first, time > first.at else { return keys.first?.value ?? 0 }
         for (from, to) in zip(keys, keys.dropFirst()) where time < to.at {
-            let x = (time - from.at) / (to.at - from.at)
-            return from.value + (to.value - from.value) * to.curve(x)
+            return from.value + (to.value - from.value) * to.curve.value(time - from.at, span: to.at - from.at)
         }
-        return keys.last!.value
+        let last = keys[keys.count - 1]
+        if keys.count > 1, case .sprung = last.curve {
+            let from = keys[keys.count - 2]
+            return from.value + (last.value - from.value) * last.curve.value(time - from.at, span: last.at - from.at)
+        }
+        return last.value
     }
 }
 
 /// A choreography: tracks over a base pose, plus the moment the clip lets go.
-struct VisorScript {
+nonisolated struct VisorScript {
     static let fullZoom = 4.2
+    /// The zoom at which the depth of field has pulled focus onto the app and the frosted veil is gone.
+    static let focusZoom = 2.4
 
     let base: VisorPose
     let duration: Double
@@ -107,7 +196,10 @@ struct VisorScript {
 
     func pose(at time: Double) -> VisorPose {
         var pose = base
-        for track in tracks { pose[keyPath: track.part] = track.value(at: time) }
+        for track in tracks {
+            let value = track.value(at: time)
+            if track.kick != nil { pose[keyPath: track.part] += value } else { pose[keyPath: track.part] = value }
+        }
         return pose
     }
 
@@ -116,16 +208,29 @@ struct VisorScript {
         stride(from: 0, through: duration, by: 0.001).first { pose(at: $0)[keyPath: part] >= value } ?? duration
     }
 
-    /// The unlock, about a second, steering out of whatever the live eyes are doing (the boot fades the face over
-    /// the first beat): the eyes notice the clip and widen, it presses in and pops with the snick, the door swings
-    /// on its hinge, and the camera pushes through over the second half of the swing.
-    static let unlock = VisorScript(base: .awake, duration: 0.98, click: 0.26, tracks: [
+    /// The full ceremony, about a second, steering out of whatever the live eyes are doing: the eyes notice the clip
+    /// with a little pop, it presses in and springs out with the snick, the door swings on the pass latch's bouncy
+    /// spring, and the camera pushes through over the second half of the swing.
+    static let unlock = VisorScript(base: .awake, duration: 0.98, click: 0.265, tracks: [
         VisorTrack(\.glance, VisorKey(0.0, 0), VisorKey(0.24, 1, .launch), VisorKey(0.66, 1), VisorKey(0.8, 0)),
-        VisorTrack(\.widen, VisorKey(0.0, 0), VisorKey(0.2, 1, .launch), VisorKey(0.5, 0)),
-        VisorTrack(\.pop, VisorKey(0.22, 0), VisorKey(0.26, -0.16), VisorKey(0.44, 1, .recoil)),
-        VisorTrack(\.swing, VisorKey(0.4, 0), VisorKey(0.8, 105, .door)),
-        VisorTrack(\.zoom, VisorKey(0.6, 1), VisorKey(0.98, fullZoom)),
+        VisorTrack(\.widen, kick: .chipPop, at: 0.04),
+        VisorTrack(\.pop, VisorKey(0.22, 0), VisorKey(0.265, -0.16, .press), VisorKey(0.6, 1, .sprung(.passLatch))),
+        VisorTrack(\.swing, VisorKey(0.4, 0), VisorKey(0.8, 105, .sprung(.passLatch))),
+        VisorTrack(\.zoom, VisorKey(0.6, 1), VisorKey(0.98, fullZoom, .push)),
         VisorTrack(\.level, VisorKey(0.7, 1), VisorKey(0.98, 0.35)),
+    ])
+
+    /// Option A, a cached launch: a bright wake pulse as the eyes blink on, a snappy clip pop on the chrome-release
+    /// spring, the door on the pass latch, and the camera through, all in 0.42 s.
+    static let snap = VisorScript(base: .awake, duration: 0.42, click: 0.125, tracks: [
+        VisorTrack(\.level, VisorKey(0.0, 1), VisorKey(0.05, 1.3, .launch), VisorKey(0.14, 1), VisorKey(0.26, 1),
+                   VisorKey(0.42, 0.35)),
+        VisorTrack(\.widen, kick: .medalPop, at: 0.0),
+        VisorTrack(\.glance, VisorKey(0.04, 0), VisorKey(0.1, 1, .launch), VisorKey(0.26, 1), VisorKey(0.34, 0)),
+        VisorTrack(\.widen, kick: .chipPop, at: 0.08),
+        VisorTrack(\.pop, VisorKey(0.08, 0), VisorKey(0.125, -0.16, .press), VisorKey(0.3, 1, .sprung(.chromeRelease))),
+        VisorTrack(\.swing, VisorKey(0.15, 0), VisorKey(0.42, 105, .sprung(.passLatch))),
+        VisorTrack(\.zoom, VisorKey(0.2, 1), VisorKey(0.42, fullZoom, .push)),
     ])
 
     /// Lab: a slow blink that holds shut, to inspect the closed lids.
@@ -137,11 +242,18 @@ struct VisorScript {
     static let crossfade = VisorScript(base: .awake, duration: 0.35, click: nil, tracks: [
         VisorTrack(\.fade, VisorKey(0.0, 1), VisorKey(0.35, 0, .linear)),
     ])
+
+    /// When the frosted veil over the app clears: from the first push of the camera until focus lands.
+    var veil: (start: Double, end: Double) {
+        (time(where: \.zoom, reaches: 1.001), time(where: \.zoom, reaches: Self.focusZoom))
+    }
 }
 
 /// Deterministic stills for screenshots, reachable from launch arguments.
-enum VisorPhase: String, CaseIterable {
+nonisolated enum VisorPhase: String, CaseIterable {
     case idle, waking, blink, hydrating, living, crinkle, latch, midswing, zoom
+    /// The cached-launch snap with the door half open: the frosted depth of field at its strongest.
+    case snapswing
 
     var frame: VisorFrame {
         let script = VisorScript.unlock
@@ -172,15 +284,19 @@ enum VisorPhase: String, CaseIterable {
             return VisorFrame(pose: script.pose(at: script.time(where: \.swing, reaches: 55)))
         case .zoom:
             return VisorFrame(pose: script.pose(at: script.time(where: \.zoom, reaches: 1.9)))
+        case .snapswing:
+            let snap = VisorScript.snap
+            return VisorFrame(pose: snap.pose(at: snap.time(where: \.swing, reaches: 60)))
         }
         return VisorFrame(face: face)
     }
 }
 
-/// `-visorHatchLab [-visorMode dark|light] [-visorPhase <VisorPhase>] [-visorHideHUD]
-/// [-visorPerfLog]`
+/// `-visorHatchLab [-visorMode dark|light] [-visorTexture beadBlasted|fineBrushed] [-visorPhase <VisorPhase>]
+/// [-visorHideHUD] [-visorPerfLog]`
 struct VisorHatchLaunch: Equatable {
     var finish: VisorFinish?
+    var texture: VisorTexture?
     var phase: VisorPhase?
     var hidesHUD = false
     /// Appends the frame meter's samples to `Documents/visor-perf.csv`.
@@ -188,8 +304,10 @@ struct VisorHatchLaunch: Equatable {
     /// Renders the live frame offscreen once and writes its pixels and uniforms to `Documents/visor-dump.*`.
     var dumps = false
 
-    init(finish: VisorFinish? = nil, phase: VisorPhase? = nil, hidesHUD: Bool = false, logsPerf: Bool = false) {
+    init(finish: VisorFinish? = nil, texture: VisorTexture? = nil, phase: VisorPhase? = nil, hidesHUD: Bool = false,
+         logsPerf: Bool = false) {
         self.finish = finish
+        self.texture = texture
         self.phase = phase
         self.hidesHUD = hidesHUD
         self.logsPerf = logsPerf
@@ -201,6 +319,7 @@ struct VisorHatchLaunch: Equatable {
             arguments.firstIndex(of: flag).flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
         }
         finish = value(after: "-visorMode").flatMap(VisorFinish.init(rawValue:))
+        texture = value(after: "-visorTexture").flatMap(VisorTexture.init(rawValue:))
         phase = value(after: "-visorPhase").flatMap(VisorPhase.init(rawValue:))
         hidesHUD = arguments.contains("-visorHideHUD")
         logsPerf = arguments.contains("-visorPerfLog")

@@ -1,7 +1,10 @@
 #if DEBUG || TESTFLIGHT
 import Foundation
 import Metal
+import QuartzCore
+import StationDesignKit
 @testable import StationPublicUI
+import Synchronization
 import Testing
 
 /// Largest per-frame movement of either eye's center, and of its arc, across `frames`.
@@ -23,31 +26,72 @@ struct VisorHatchScriptTests {
     @Test func theUnlockTakesAboutASecondInFourReadableBeats() throws {
         let script = VisorScript.unlock
         #expect((0.9...1.0).contains(script.duration))
-        // 1. Notice: the eyes reach the clip by 0.24 s, eagerly widened.
+        // 1. Notice: the eyes reach the clip by 0.24 s with a chip-sized pop.
         #expect(script.pose(at: 0.24).glance > 0.99)
-        #expect(script.pose(at: 0.2).widen == 1)
-        // 2. The clip presses in for 40 ms, snicks, then pops out on its spring by 0.44 s.
+        let widest = stride(from: 0.0, through: 0.4, by: 0.001).map { script.pose(at: $0).widen }.max() ?? 0
+        #expect(abs(widest - PublicImpulse.chipPop.peak) < 1e-3)
+        // 2. The clip presses in for 45 ms, snicks, then springs out by 0.44 s.
         let click = try #require(script.click)
         #expect(script.pose(at: 0.22).pop == 0)
         #expect(script.pose(at: click).pop < -0.15)
         #expect(script.pose(at: 0.44).pop > 0.95)
-        // 3. The door waits for the pop, then swings 105° by 0.8 s.
+        // 3. The door waits for the pop, then swings 105° on the pass latch's spring, settled by 0.8 s.
         #expect(script.pose(at: 0.4).swing == 0)
         let doorMoves = script.time(where: \.swing, reaches: 0.5)
         #expect(script.pose(at: doorMoves).pop > 0.9)
-        #expect(script.pose(at: 0.8).swing == 105)
+        #expect(abs(script.pose(at: 0.8).swing - 105) < 1)
         // 4. The push-through overlaps the second half of the swing and lands inside the app.
         #expect(script.pose(at: 0.6).zoom == 1)
         let pushes = script.time(where: \.zoom, reaches: 1.01)
         #expect(pushes > 0.6 && pushes < 0.8 && script.pose(at: pushes).swing > 52.5)
-        // A weighted door: it leaves from rest and never flings more than a few degrees past open.
+        // An elastic door: it leaves from rest and bounces a few degrees past open, never a fling.
         let swings = stride(from: 0.4, through: 0.8, by: 1.0 / 120).map { script.pose(at: $0).swing }
         let steps = zip(swings, swings.dropFirst()).map { $1 - $0 }
         let first = try #require(steps.first), fastest = try #require(steps.max())
         #expect(first < fastest * 0.5)
-        #expect(try #require(swings.max()) < 110)
+        #expect((108...113).contains(try #require(swings.max())))
         #expect(script.pose(at: script.duration).zoom == VisorScript.fullZoom)
         #expect(script.pose(at: script.duration).arrival == 1)
+    }
+
+    // Option A: a cached launch opens in 0.42 s, every beat on the app's own springs.
+    @Test func theCachedSnapWakesPopsSwingsAndPushesThroughInFourTenths() throws {
+        let snap = VisorScript.snap
+        #expect(snap.duration == 0.42)
+        // A bright wake pulse, then back to the resting glow.
+        let brightest = stride(from: 0.0, through: 0.2, by: 0.001).map { snap.pose(at: $0).level }.max() ?? 0
+        #expect(brightest > 1.25)
+        #expect(snap.pose(at: 0.2).level == 1)
+        // The eyes pop on the medal impulse as they wake.
+        let widest = stride(from: 0.0, through: 0.1, by: 0.001).map { snap.pose(at: $0).widen }.max() ?? 0
+        #expect(widest > PublicImpulse.medalPop.peak * 0.95)
+        // The clip presses 45 ms, then pops elastically past 1 on the chrome release spring.
+        let click = try #require(snap.click)
+        #expect(snap.pose(at: click).pop < -0.15)
+        let pops = stride(from: click, through: snap.duration, by: 0.001).map { snap.pose(at: $0).pop }
+        #expect((1.05...1.15).contains(try #require(pops.max())))
+        // The door bounces past open, and the camera lands inside the app.
+        let swings = stride(from: 0.15, through: snap.duration, by: 0.001).map { snap.pose(at: $0).swing }
+        #expect(try #require(swings.max()) > 105)
+        #expect(snap.pose(at: snap.duration).arrival == 1)
+        // Focus has landed on the app before the camera arrives.
+        let veil = snap.veil
+        #expect(veil.start > 0.19 && veil.end < snap.duration && veil.end > veil.start)
+    }
+
+    @Test func theHatchSpringsAreTheAppsOwn() {
+        #expect(VisorSpringSpec.passLatch.response == PublicMotion.passLatchSpring.response)
+        #expect(VisorSpringSpec.passLatch.damping == PublicMotion.passLatchSpring.dampingRatio)
+        // Each impulse tops out at exactly its peak, then rings back to rest.
+        for impulse in [VisorImpulse.medalPop, .chipPop] {
+            let samples = stride(from: 0.0, through: 3, by: 0.0005).map { impulse($0) }
+            #expect(abs((samples.max() ?? 0) - impulse.peak) < 1e-4)
+            #expect(abs(samples.last ?? 1) < 1e-4)
+        }
+        // A spring released into the last key rings past its time and settles on the key.
+        let track = VisorTrack(\.swing, VisorKey(0, 0), VisorKey(0.2, 100, .sprung(.passLatch)))
+        #expect(track.value(at: 0.25) > 100)
+        #expect(abs(track.value(at: 3) - 100) < 1e-6)
     }
 
     @Test func reduceMotionCrossfadesWithoutMovingTheCamera() {
@@ -181,15 +225,50 @@ struct VisorDirectorTests {
 struct VisorBootChoreographyTests {
     private let rig = VisorCharacterRig(seed: 3)
 
-    @Test func readyEarlyStillLetsTheWakeOpenTheEyesThenUnlocks() throws {
+    @Test func calmBeforeTheWakeHasOpenedTheEyesStillLetsItFinish() throws {
         var boot = VisorBootChoreography(start: 100, wake: .scan)
         #expect(boot.phase(at: 100.05) == .waking)
-        boot.ready(at: 100.05)
+        boot.dataReady(at: 100.32)
+        boot.ready(at: 100.35)
+        #expect(!boot.isFast)
         let opening = try #require(boot.opening)
         #expect(opening.kind == .unlock && opening.at == 100 + VisorWake.scan.awake)
         #expect(abs(try #require(boot.end) - (100.4 + VisorScript.unlock.duration)) < 1e-9)
-        #expect(abs(try #require(boot.click) - 100.66) < 1e-9)
+        #expect(abs(try #require(boot.click) - 100.665) < 1e-9)
         #expect(boot.frame(at: try #require(boot.end), rig: rig).pose.arrival == 1)
+    }
+
+    // Option A: data in before the first frame holds the dark visor while the app lays out, then snaps open.
+    @Test func aCachedLaunchHoldsTheDarkVisorThenSnapsOpen() throws {
+        var boot = VisorBootChoreography(start: 10, wake: .cozy)
+        boot.dataReady(at: 9.5)
+        #expect(boot.isFast && boot.holdsDark)
+        // Until the app is calm, only the ceiling is scheduled.
+        #expect(boot.opening?.at == 10 + VisorBootChoreography.ceiling)
+        // Hydrating: dark glass, lids down, nothing glowing.
+        let held = boot.frame(at: 10.05, rig: rig)
+        #expect(held.level == 0 && held.face.blink == 1)
+        boot.ready(at: 10.06)
+        // Calm early still holds the dark visor for a beat.
+        let opening = try #require(boot.opening)
+        #expect(opening.kind == .snap && opening.at == 10 + VisorBootChoreography.fastHold)
+        #expect(abs(try #require(boot.end) - (opening.at + 0.42)) < 1e-9)
+        // The wake pulse lights the eyes within a few frames of the snap.
+        #expect(boot.frame(at: opening.at + 0.05, rig: rig).level > 1)
+        #expect(boot.frame(at: try #require(boot.end), rig: rig).pose.arrival == 1)
+    }
+
+    @Test func dataWithinThreeTenthsSnapsAndLaterDataPlaysTheCeremony() throws {
+        for (data, kind) in [(0.29, VisorBootChoreography.Opening.snap), (0.31, .unlock), (1.4, .unlock)] {
+            var boot = VisorBootChoreography(start: 0, wake: .peek)
+            boot.dataReady(at: data)
+            boot.ready(at: data + 0.1)
+            #expect(try #require(boot.opening).kind == kind, "data at \(data)")
+        }
+        // A cached launch whose main thread never calms still opens by the ceiling, on the snap.
+        var stuck = VisorBootChoreography(start: 0, wake: .peek)
+        stuck.dataReady(at: 0)
+        #expect(stuck.opening?.kind == .snap && stuck.opening?.at == VisorBootChoreography.ceiling)
     }
 
     @Test func readinessBeforeTheFirstFrameCountsFromTheFirstFrame() {
@@ -232,6 +311,23 @@ struct VisorBootChoreographyTests {
                     let d = before.left.center - after.left.center
                     #expect((d * d).sum() < 1e-8 && abs(before.left.radii.y - after.left.radii.y) < 1e-3)
                 }
+            }
+        }
+    }
+
+    @Test func theSnapNeverJumpsTheEyesFromDarkOrFromALiveFace() throws {
+        for seed in UInt64(0)..<6 {
+            for data in [0.0, 0.12, 0.28] {
+                let rig = VisorCharacterRig(seed: seed)
+                var boot = VisorBootChoreography(start: 0, wake: .scan, dataAt: data)
+                boot.ready(at: data + 0.1)
+                let at = try #require(boot.opening).at
+                let frames = stride(from: max(at - 0.1, 0), through: at + 0.45, by: 1.0 / 120).map {
+                    boot.frame(at: $0, rig: rig)
+                }
+                let step = largestStep(frames)
+                #expect(step.center < 0.08, "seed \(seed) data \(data)")
+                #expect(step.arc < 0.15, "seed \(seed) data \(data)")
             }
         }
     }
@@ -435,9 +531,11 @@ struct VisorHatchControllerTests {
         #expect(Set(wakes).count >= 3)
     }
 
-    /// Draws frames at 120 Hz from wall time `from`.
-    private func draw(_ controller: VisorHatchController, from: Double, seconds: Double) -> [VisorFrame] {
+    /// Draws frames at 120 Hz from wall time `from`. With `beats`, a calm main thread ticks its heartbeat too.
+    private func draw(_ controller: VisorHatchController, from: Double, seconds: Double,
+                      beats: Bool = false) -> [VisorFrame] {
         stride(from: from, to: from + seconds, by: 1.0 / 120).map { now in
+            if beats { controller.mainBeat(at: now, interval: 1.0 / 120) }
             defer { controller.didDraw(at: now) }
             return controller.frame(at: now)
         }
@@ -468,10 +566,11 @@ struct VisorHatchControllerTests {
 
     @Test func aPokeDuringTheBootWaitStaysFinite() throws {
         let controller = makeController()
-        controller.boot(ceiling: false)
-        _ = draw(controller, from: 9_000, seconds: 0.6)
+        // Pinned to the slowest wake, so the finger lands once the living loop has the eyes.
+        controller.boot(ceiling: false, seed: 3, wake: .cozy)
+        _ = draw(controller, from: 9_000, seconds: 1.3)
         controller.poke(at: [-0.5, 0.5], began: true)
-        let frames = draw(controller, from: 9_000.6, seconds: 0.5)
+        let frames = draw(controller, from: 9_001.3, seconds: 0.5)
         #expect(frames.allSatisfy { isFinite($0.eyes) })
         #expect(try #require(frames.last).face.gaze.x < -0.3)
     }
@@ -480,10 +579,11 @@ struct VisorHatchControllerTests {
     // whole opening, so the door went from shut to wide open in one frame.
     @Test func aLaunchStallSlowsTheHatchInsteadOfTeleportingTheDoor() throws {
         let controller = makeController()
-        controller.boot(readyAfter: 0, seed: 1, wake: .scan)
+        controller.boot(readyAfter: 0.5, seed: 1, wake: .scan)
+        controller.mainBeat(at: 50, interval: 1.0 / 120)
         var frames = [controller.frame(at: 50)]
         controller.didDraw(at: 50)
-        frames += draw(controller, from: 50.6, seconds: 2.5)
+        frames += draw(controller, from: 50.6, seconds: 2.5, beats: true)
         let swings = frames.map(\.pose.swing)
         let steps = zip(swings, swings.dropFirst()).map { abs($1 - $0) }
         #expect(try #require(swings.max()) >= 100)
@@ -491,6 +591,8 @@ struct VisorHatchControllerTests {
         let arrivalSteps = zip(arrivals, arrivals.dropFirst()).map { abs($1 - $0) }
         // Unclamped, the stall frame jumps straight to arrival 1 and swing 105: compare with the script's own pace.
         let script = VisorScript.unlock
+        guard case .boot(let boot?) = controller.playback else { throw CancellationError() }
+        #expect(boot.opening?.kind == .unlock)
         let paced = stride(from: 0.0, through: script.duration, by: 1.0 / 120).map { script.pose(at: $0) }
         let pacedSwing = zip(paced, paced.dropFirst()).map { abs($1.swing - $0.swing) }.max() ?? 0
         let pacedArrival = zip(paced, paced.dropFirst()).map { abs($1.arrival - $0.arrival) }.max() ?? 0
@@ -498,30 +600,57 @@ struct VisorHatchControllerTests {
         #expect(try #require(arrivalSteps.max()) <= pacedArrival + 1e-6)
     }
 
-    @Test func theDoorWaitsForTheAppToBeReadyAndItsFramesToBeCalm() {
+    // The render thread keeps a steady 120 Hz through any main-thread stall, so its frames prove nothing about the
+    // app. The door waits for the main thread's own heartbeat to calm down.
+    @Test func theDoorWaitsForTheMainThreadsHeartbeatNotTheRenderThreadsFrames() {
         let controller = makeController()
-        controller.frameInterval = 1.0 / 120
         controller.boot(ceiling: false)
         controller.ready()
-        // Ready, but the main thread is still laying the app out: frames land 13–40 ms apart on a 120 Hz screen.
         var wall = 70.0
+        var beat = 70.0
         func frame() -> Double? {
             _ = controller.frame(at: wall)
             controller.didDraw(at: wall)
+            wall += 1.0 / 120
             if case .boot(let boot?) = controller.playback { return boot.readyAt }
             return nil
         }
+        // Ready, but the main thread is still laying the app out: its beats land 13–40 ms apart.
         for i in 0..<30 {
+            controller.mainBeat(at: beat, interval: 1.0 / 120)
+            beat += i.isMultiple(of: 2) ? 0.04 : 0.0134
             #expect(frame() == nil)
-            wall += i.isMultiple(of: 2) ? 0.04 : 0.0134
+            #expect(frame() == nil)
         }
-        // Calm at 120 Hz: the door opens within a few frames.
+        // Calm at 120 Hz: the door opens within a few beats.
         var opened: Double?
         for _ in 0..<12 {
+            controller.mainBeat(at: beat, interval: 1.0 / 120)
+            beat += 1.0 / 120
             opened = opened ?? frame()
-            wall += 1.0 / 120
         }
         #expect(opened != nil)
+    }
+
+    @Test func aCachedColdLaunchSnapsOpenAndTheSlowOnePlaysTheCeremony() throws {
+        for cached in [true, false] {
+            let controller = makeController()
+            controller.boot(readyAfter: cached ? nil : 0.9, seed: 4, wake: .bounce)
+            if cached { controller.ready() }
+            let frames = draw(controller, from: 1_000, seconds: 3, beats: true)
+            guard case .boot(let boot?) = controller.playback else { throw CancellationError() }
+            let opening = try #require(boot.opening)
+            #expect(opening.kind == (cached ? .snap : .unlock))
+            #expect(controller.hostPhase == .open)
+            let opened = try #require(frames.firstIndex { $0.pose.arrival >= 1 })
+            if cached {
+                // Dark while the app lays out, then open about half a second after the first frame.
+                #expect(frames.prefix(10).allSatisfy { $0.level == 0 })
+                #expect(Double(opened) / 120 < 0.12 + 0.42 + 0.05)
+            } else {
+                #expect(Double(opened) / 120 > 0.9 + VisorScript.unlock.duration)
+            }
+        }
     }
 
     @Test func theClockFollowsTheDisplayButNeverJumpsMoreThanAThirtiethPerFrame() {
@@ -571,6 +700,148 @@ struct VisorHatchControllerTests {
         opens.append(gate.frame(gap: 2 * interval, at: 5 * interval, interval: interval))
         opens += (6...9).map { gate.frame(gap: interval, at: Double($0) * interval, interval: interval) }
         #expect(opens == [false, false, false, false, false, false, false, true])
+    }
+}
+
+/// Counts frames from the render thread.
+private nonisolated final class FrameCount: Sendable {
+    private let count = Atomic(0)
+    var value: Int { count.load(ordering: .acquiring) }
+    @discardableResult func bump() -> Int { count.add(1, ordering: .acquiringAndReleasing).newValue }
+}
+
+@MainActor
+private func waitUntil(seconds: Double, _ predicate: () -> Bool) {
+    let deadline = Date().addingTimeInterval(seconds)
+    while !predicate(), Date() < deadline { Thread.sleep(forTimeInterval: 0.002) }
+}
+
+@Suite(.serialized)
+struct VisorRenderThreadTests {
+    // Zero hitches: the hatch draws on its own thread, so a 500 ms main-thread stall costs it no frames.
+    @Test func theRenderThreadKeepsItsCadenceWhileTheMainThreadIsBlocked() {
+        let frames = FrameCount()
+        let loop = VisorRenderThread(ticker: .timer(1.0 / 120)) { _, _ in
+            frames.bump()
+            return .draw
+        }
+        loop.start()
+        waitUntil(seconds: 1) { frames.value > 3 }
+        let before = frames.value
+        Thread.sleep(forTimeInterval: 0.5)
+        let during = frames.value - before
+        #expect(during >= 45, "\(during) frames while main was blocked")
+        loop.stop()
+        waitUntil(seconds: 1) { !loop.isRunning }
+        #expect(!loop.isRunning)
+        let after = frames.value
+        Thread.sleep(forTimeInterval: 0.05)
+        #expect(frames.value == after)
+    }
+
+    @Test func aStepThatSaysStopTearsTheThreadDownByItself() {
+        let frames = FrameCount()
+        let loop = VisorRenderThread(ticker: .timer(1.0 / 240)) { _, _ in frames.bump() >= 10 ? .stop : .draw }
+        loop.start()
+        waitUntil(seconds: 1) { !loop.isRunning }
+        #expect(!loop.isRunning)
+        #expect(frames.value == 10)
+    }
+
+    @Test func anIdleStepPausesUntilWoken() {
+        let frames = FrameCount()
+        let loop = VisorRenderThread(ticker: .timer(1.0 / 240)) { _, _ in
+            frames.bump()
+            return .idle
+        }
+        loop.start()
+        waitUntil(seconds: 1) { frames.value == 1 }
+        Thread.sleep(forTimeInterval: 0.08)
+        #expect(frames.value == 1)
+        loop.wake()
+        waitUntil(seconds: 1) { frames.value == 2 }
+        #expect(frames.value == 2)
+        loop.stop()
+        waitUntil(seconds: 1) { !loop.isRunning }
+        #expect(!loop.isRunning)
+    }
+
+    // The whole boot on a real render thread: it opens, hands the host the open phase, and tears itself down, so the
+    // hatch costs nothing after launch.
+    @Test func theBootOpensOnTheRenderThreadAndTearsItDown() {
+        let controller = VisorHatchController()
+        controller.wakeStore = UserDefaults(suiteName: "visor-tests-\(UUID().uuidString)") ?? .standard
+        controller.boot(seed: 7)
+        controller.ready()
+        let engine = controller.engine
+        let loop = VisorRenderThread(ticker: .timer(1.0 / 120)) { time, _ in
+            engine.render(at: time).done ? .stop : .draw
+        }
+        let started = CACurrentMediaTime()
+        loop.start()
+        // A calm main thread beats until the render thread has gone.
+        while loop.isRunning, CACurrentMediaTime() - started < 4 {
+            controller.mainBeat(at: CACurrentMediaTime(), interval: 1.0 / 60)
+            Thread.sleep(forTimeInterval: 1.0 / 120)
+        }
+        #expect(!loop.isRunning)
+        #expect(CACurrentMediaTime() - started < 2)
+        #expect(engine.stage.withLock { $0.hostPhase } == .open)
+        controller.syncPhase()
+        #expect(controller.hostPhase == .open)
+    }
+}
+
+struct VisorFinishTests {
+    private static let size = CGSize(width: 402, height: 874)
+    private static let scale = 2.0
+
+    private func plate(_ texture: VisorTexture) throws -> (pixels: [UInt8], width: Int) {
+        let core = try #require(VisorRenderCore(colorFormat: .bgra8Unorm_srgb))
+        let width = Int(Self.size.width * Self.scale), height = Int(Self.size.height * Self.scale)
+        let uniforms = VisorUniforms(VisorFrame(), size: Self.size, scale: Self.scale, finish: .dark, texture: texture,
+                                     tilt: .zero, time: 0)
+        return (try #require(core.snapshot(uniforms, width: width, height: height)), width)
+    }
+
+    /// Mean BGRA→RGB bytes over a square of `side` pixels at (x, y).
+    private func mean(_ image: (pixels: [UInt8], width: Int), x: Int, y: Int, side: Int = 40) -> SIMD3<Double> {
+        var sum = SIMD3<Double>.zero
+        for row in y..<(y + side) {
+            for column in x..<(x + side) {
+                let i = (row * image.width + column) * 4
+                sum += SIMD3(Double(image.pixels[i + 2]), Double(image.pixels[i + 1]), Double(image.pixels[i]))
+            }
+        }
+        return sum / Double(side * side)
+    }
+
+    // Space-black gunmetal: #131519 across the lower plate, lifting toward #1F2229 under the softbox, never #333740.
+    @Test(arguments: VisorTexture.allCases)
+    func theDarkPlateIsGunmetalNotObsidian(_ texture: VisorTexture) throws {
+        let image = try plate(texture)
+        let lower = mean(image, x: image.width / 2 - 20, y: 1_500)
+        let topLeft = mean(image, x: 20, y: 40)
+        #expect(abs(lower.x - 0x13) <= 3 && abs(lower.y - 0x15) <= 3 && abs(lower.z - 0x19) <= 3, "\(lower)")
+        #expect(abs(topLeft.x - 0x1F) <= 4 && abs(topLeft.y - 0x22) <= 4 && abs(topLeft.z - 0x29) <= 4, "\(topLeft)")
+        #expect(topLeft.z < 0x37)
+    }
+
+    // Fine brushed runs in hairlines: along a line the grain barely changes, across the lines it does.
+    @Test func brushedHairlinesRunAlongThePlateAndBeadBlastIsEven() throws {
+        func spread(_ image: (pixels: [UInt8], width: Int), alongRow: Bool) -> Double {
+            let values = (0..<64).map { k -> Double in
+                let (x, y) = alongRow ? (300 + k, 1_520) : (300, 1_520 + k)
+                return Double(image.pixels[(y * image.width + x) * 4 + 1])
+            }
+            let steps = zip(values, values.dropFirst()).map { abs($1 - $0) }
+            return steps.reduce(0, +) / Double(steps.count)
+        }
+        let brushed = try plate(.fineBrushed), bead = try plate(.beadBlasted)
+        #expect(spread(brushed, alongRow: true) < spread(brushed, alongRow: false) * 0.7)
+        let even = spread(bead, alongRow: true) / max(spread(bead, alongRow: false), 1e-6)
+        #expect(even > 0.6 && even < 1.6)
+        #expect(brushed.pixels != bead.pixels)
     }
 }
 #endif

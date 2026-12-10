@@ -8,12 +8,11 @@ import Synchronization
 #if os(iOS)
 import CoreHaptics
 import CoreMotion
-import MetalKit
 import SwiftUI
 #endif
 
 /// The shader's per-frame inputs. Layout matches `VisorUniforms` in VisorHatch.metal: twelve float4s.
-struct VisorUniforms {
+nonisolated struct VisorUniforms {
     var frame: SIMD4<Float>
     var camera: SIMD4<Float>
     var power: SIMD4<Float>
@@ -33,7 +32,8 @@ struct VisorUniforms {
         return (SIMD2(width / 2, height * 0.47), min(width, height * 0.62) * 0.37)
     }
 
-    init(_ frame: VisorFrame, size: CGSize, scale: Double, finish: VisorFinish, tilt: SIMD2<Double>, time: Double) {
+    init(_ frame: VisorFrame, size: CGSize, scale: Double, finish: VisorFinish, texture: VisorTexture = .beadBlasted,
+         tilt: SIMD2<Double>, time: Double) {
         let pose = frame.pose
         let (center, radius) = Self.geometry(for: size)
         let arrival = pose.arrival
@@ -46,7 +46,7 @@ struct VisorUniforms {
         }
         self.frame = SIMD4(Float(center.x), Float(center.y), Float(radius), Float(scale))
         camera = SIMD4(Float(pose.zoom), Float(pose.swing), Float(pose.pop), finish == .dark ? 0 : 1)
-        power = SIMD4(0, 0, Float(frame.level), 0)
+        power = SIMD4(texture == .fineBrushed ? 1 : 0, Float(pose.focus), Float(frame.level), 0)
         light = SIMD4(Float(tilt.x), Float(tilt.y), Float(frame.amber), Float(dissolve))
         eyeL0 = place(eyes.left)
         eyeL1 = shape(eyes.left)
@@ -77,8 +77,9 @@ struct VisorUniforms {
     }
 }
 
-/// The two Metal passes: the faceplate bake (only when the viewport or finish changes) and the per-frame hatch.
-final class VisorRenderCore {
+/// The two Metal passes: the faceplate bake (only when the viewport, finish or texture changes) and the per-frame
+/// hatch. Built on the main actor, then used only by the render thread.
+nonisolated final class VisorRenderCore: @unchecked Sendable {
     let device: MTLDevice
     let queue: MTLCommandQueue
     private let hatch: MTLRenderPipelineState
@@ -90,6 +91,7 @@ final class VisorRenderCore {
         let width: Int
         let height: Int
         let finish: Float
+        let texture: Float
         let radius: Float
     }
 
@@ -151,7 +153,8 @@ final class VisorRenderCore {
     func encode(_ uniforms: VisorUniforms, width: Int, height: Int, into buffer: MTLCommandBuffer,
                 pass: MTLRenderPassDescriptor) {
         var uniforms = uniforms
-        let key = PlateKey(width: width, height: height, finish: uniforms.camera.w, radius: uniforms.frame.z)
+        let key = PlateKey(width: width, height: height, finish: uniforms.camera.w, texture: uniforms.power.x,
+                           radius: uniforms.frame.z)
         if key != plateKey || plate == nil {
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: width,
                                                                       height: height, mipmapped: false)
@@ -225,121 +228,110 @@ nonisolated final class VisorGPUClock: Sendable {
     }
 }
 
-/// Rolling FPS and frame time from the draw loop's own timestamps, published to SwiftUI at 4 Hz.
+/// The render loop's cadence for SwiftUI, published four times a second from the render thread's samples.
 @Observable final class VisorFrameMeter {
     private(set) var fps = 0.0
     private(set) var frameMilliseconds = 0.0
     private(set) var worstMilliseconds = 0.0
     private(set) var gpuMilliseconds: Double?
 
-    @ObservationIgnored let gpu = VisorGPUClock()
     /// Lab `-visorPerfLog`: receives every published sample.
-    @ObservationIgnored var onSample: ((_ fps: Double, _ frame: Double, _ worst: Double, _ gpu: Double?) -> Void)?
-    @ObservationIgnored private var last: Double?
-    @ObservationIgnored private var windowStart = 0.0
-    @ObservationIgnored private var frames = 0
-    @ObservationIgnored private var worst = 0.0
+    @ObservationIgnored var onSample: ((VisorFrameSample) -> Void)?
 
-    func tick(at now: Double) {
-        defer { last = now }
-        guard let last else {
-            windowStart = now
-            return
-        }
-        let delta = now - last
-        // A gap this long is a pause, not a slow frame.
-        guard delta < 0.25 else {
-            windowStart = now
-            frames = 0
-            worst = 0
-            return
-        }
-        frames += 1
-        worst = max(worst, delta)
-        let span = now - windowStart
-        guard span >= 0.25 else { return }
-        fps = Double(frames) / span
-        frameMilliseconds = span / Double(frames) * 1000
-        worstMilliseconds = worst * 1000
-        gpuMilliseconds = gpu.drain() ?? gpuMilliseconds
-        onSample?(fps, frameMilliseconds, worstMilliseconds, gpuMilliseconds)
-        windowStart = now
-        frames = 0
-        worst = 0
+    func publish(_ sample: VisorFrameSample) {
+        fps = sample.fps
+        frameMilliseconds = sample.frameMilliseconds
+        worstMilliseconds = sample.worstMilliseconds
+        gpuMilliseconds = sample.gpuMilliseconds ?? gpuMilliseconds
+        onSample?(sample)
     }
 }
 
-/// The light sweep: device tilt on hardware, read by the draw loop itself; a slow studio drift on Simulator.
-final class VisorTilt {
-    private var smoothed = OLEDChromaTilt.rest
-    private var hasHardware = false
-    #if os(iOS)
-    private let manager = CMMotionManager()
-    #endif
+/// The light sweep: device tilt on hardware, read by the render thread itself; a slow studio drift on Simulator.
+nonisolated final class VisorTilt: Sendable {
+    private let state = Mutex(State())
+
+    private struct State {
+        var smoothed = OLEDChromaTilt.rest
+        var hasHardware = false
+        #if os(iOS)
+        let manager = CMMotionManager()
+        #endif
+    }
 
     func start() {
         #if os(iOS)
-        guard manager.isDeviceMotionAvailable, !manager.isDeviceMotionActive else { return }
-        hasHardware = true
-        manager.deviceMotionUpdateInterval = 1.0 / 60.0
-        // No handler and no queue: the draw loop pulls the latest attitude, so motion never touches SwiftUI.
-        manager.startDeviceMotionUpdates()
+        state.withLock { state in
+            guard state.manager.isDeviceMotionAvailable, !state.manager.isDeviceMotionActive else { return }
+            state.hasHardware = true
+            state.manager.deviceMotionUpdateInterval = 1.0 / 60.0
+            // No handler and no queue: the render thread pulls the latest attitude, so motion never touches SwiftUI.
+            state.manager.startDeviceMotionUpdates()
+        }
         #endif
     }
 
     func stop() {
-        #if os(iOS)
-        manager.stopDeviceMotionUpdates()
-        #endif
-        hasHardware = false
+        state.withLock { state in
+            #if os(iOS)
+            state.manager.stopDeviceMotionUpdates()
+            #endif
+            state.hasHardware = false
+        }
     }
 
     func light(at now: Double) -> SIMD2<Double> {
-        #if os(iOS)
-        if hasHardware, let attitude = manager.deviceMotion?.attitude {
-            smoothed = smoothed.smoothed(toward: .fromRadians(roll: attitude.roll, pitch: attitude.pitch - 0.6))
+        state.withLock { state in
+            #if os(iOS)
+            if state.hasHardware, let attitude = state.manager.deviceMotion?.attitude {
+                state.smoothed = state.smoothed.smoothed(toward: .fromRadians(roll: attitude.roll,
+                                                                              pitch: attitude.pitch - 0.6))
+            }
+            #endif
+            let source = state.hasHardware ? state.smoothed : .idleDrift(phase: now * 0.05)
+            return SIMD2(source.roll, source.pitch) / OLEDChromaTilt.maxAngle * 0.6
         }
-        #endif
-        let source = hasHardware ? smoothed : .idleDrift(phase: now * 0.05)
-        return SIMD2(source.roll, source.pitch) / OLEDChromaTilt.maxAngle * 0.6
     }
 }
 
-/// The clip's two-stage latch: a detent, the snick, then the spring settling.
-final class VisorHaptics {
+/// The clip's haptic double-click: the press snick, then the pop landing. Safe from the render thread.
+nonisolated final class VisorHaptics: Sendable {
     #if os(iOS)
-    private var engine: CHHapticEngine?
+    private let engine = Mutex<CHHapticEngine?>(nil)
 
     /// Starts the engine ahead of the snick so the first tap lands on time.
     func prepare() {
         guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else { return }
-        do {
-            if engine == nil {
-                let engine = try CHHapticEngine()
-                engine.isAutoShutdownEnabled = true
-                self.engine = engine
+        engine.withLock { engine in
+            do {
+                if engine == nil {
+                    let made = try CHHapticEngine()
+                    made.isAutoShutdownEnabled = true
+                    engine = made
+                }
+                try engine?.start()
+            } catch {
+                engine = nil
             }
-            try engine?.start()
-        } catch {
-            engine = nil
         }
     }
 
     func click() {
         prepare()
-        guard let engine else { return }
-        func tap(_ at: Double, _ intensity: Float, _ sharpness: Float) -> CHHapticEvent {
-            CHHapticEvent(eventType: .hapticTransient, parameters: [
-                CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
-                CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness),
-            ], relativeTime: at)
-        }
-        do {
-            let pattern = try CHHapticPattern(events: [tap(0, 0.45, 0.85), tap(0.035, 1, 1), tap(0.09, 0.35, 0.5),
-                                                       tap(0.14, 0.15, 0.3)], parameters: [])
-            try engine.makePlayer(with: pattern).start(atTime: CHHapticTimeImmediate)
-        } catch {
-            self.engine = nil
+        engine.withLock { engine in
+            guard let player = engine else { return }
+            func tap(_ at: Double, _ intensity: Float, _ sharpness: Float) -> CHHapticEvent {
+                CHHapticEvent(eventType: .hapticTransient, parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness),
+                ], relativeTime: at)
+            }
+            do {
+                let pattern = try CHHapticPattern(events: [tap(0, 0.7, 0.9), tap(0.075, 1, 1)], parameters: [])
+                try player.makePlayer(with: pattern).start(atTime: CHHapticTimeImmediate)
+            } catch {
+                engine = nil
+            }
         }
     }
     #else
@@ -348,107 +340,274 @@ final class VisorHaptics {
     #endif
 }
 
-/// What the draw loop asks for each frame. The controller answers without touching SwiftUI state.
-protocol VisorFrameSource: AnyObject {
-    var finish: VisorFinish { get }
-    var isStill: Bool { get }
-    var tilt: VisorTilt { get }
-    var meter: VisorFrameMeter { get }
-    var frameInterval: Double { get set }
-    func frame(at now: Double) -> VisorFrame
-    func didDraw(at now: Double)
+#if os(iOS)
+/// Encodes the hatch on the render thread into a `CAMetalLayer`. The main thread only resizes it and starts or stops
+/// the thread; it never waits on a frame.
+nonisolated final class VisorMetalRenderer: @unchecked Sendable {
+    let engine: VisorEngine
+    private let layer: CAMetalLayer
+    private let target = Mutex(Target())
+    private let core = Mutex<VisorRenderCore?>(nil)
+    private let stillDirty = Atomic(true)
+    private let landed = Atomic(false)
+    private let onLanded: @Sendable () -> Void
+    /// Main thread only.
+    private var loop: VisorRenderThread?
+
+    private struct Target {
+        var points = CGSize.zero
+        var scale = 1.0
+    }
+
+    init(engine: VisorEngine, layer: CAMetalLayer, onLanded: @escaping @Sendable () -> Void) {
+        self.engine = engine
+        self.layer = layer
+        self.onLanded = onLanded
+    }
+
+    var isRunning: Bool { loop?.isRunning ?? false }
+
+    /// Starts the render thread. Until Metal has built the pipelines, the view's ground stands in.
+    func start() {
+        guard loop?.isRunning != true else { return }
+        let loop = VisorRenderThread(ticker: .display) { [weak self] time, _ in self?.step(at: time) ?? .stop }
+        self.loop = loop
+        engine.tilt.start()
+        loop.start()
+        VisorRenderCore.prewarm()
+        Task { @MainActor [weak self] in
+            let core = await VisorRenderCore.prewarmed()
+            self?.core.withLock { $0 = core }
+        }
+    }
+
+    func stop() {
+        loop?.stop()
+        loop = nil
+        engine.tilt.stop()
+    }
+
+    /// A lab still changed: draw it once more.
+    func redraw() {
+        stillDirty.store(true, ordering: .releasing)
+        loop?.wake()
+    }
+
+    func resize(points: CGSize, scale: Double) {
+        target.withLock { target in
+            target.points = points
+            target.scale = scale
+            layer.drawableSize = CGSize(width: points.width * scale, height: points.height * scale)
+        }
+    }
+
+    private func step(at time: Double) -> VisorRenderThread.Next {
+        guard let core = core.withLock({ $0 }) else { return .draw }
+        if engine.isStill, !stillDirty.exchange(false, ordering: .acquiringAndReleasing) { return .idle }
+        let output = engine.render(at: time)
+        let next: VisorRenderThread.Next = output.done ? .stop : output.isStill ? .idle : .draw
+        let began = CACurrentMediaTime()
+        var waited = 0.0
+        let drew = target.withLock { target -> Bool in
+            guard target.points.width > 0 else { return false }
+            let drawable = layer.nextDrawable()
+            waited = CACurrentMediaTime() - began
+            guard let drawable, let buffer = core.queue.makeCommandBuffer() else { return false }
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = drawable.texture
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0)
+            pass.colorAttachments[0].storeAction = .store
+            let uniforms = VisorUniforms(output.frame, size: target.points, scale: target.scale, finish: output.finish,
+                                         texture: output.texture, tilt: output.light, time: time)
+            core.encode(uniforms, width: drawable.texture.width, height: drawable.texture.height, into: buffer,
+                        pass: pass)
+            let gpu = engine.gpu
+            buffer.addCompletedHandler { buffer in
+                let milliseconds = (buffer.gpuEndTime - buffer.gpuStartTime) * 1000
+                if milliseconds > 0 { gpu.record(milliseconds: milliseconds) }
+            }
+            buffer.present(drawable)
+            buffer.commit()
+            return true
+        }
+        engine.noteDraw(wait: waited, encode: CACurrentMediaTime() - began - waited)
+        if drew, !landed.exchange(true, ordering: .acquiringAndReleasing) { onLanded() }
+        return next
+    }
 }
 
-#if os(iOS)
-/// The hatch on its own MTKView at 120 Hz, driven by the view's display link. SwiftUI only hosts it.
+/// The view whose layer is the hatch's `CAMetalLayer`.
+final class VisorMetalSurface: UIView {
+    override class var layerClass: AnyClass { CAMetalLayer.self }
+
+    var metalLayer: CAMetalLayer {
+        guard let layer = layer as? CAMetalLayer else { preconditionFailure("layerClass is CAMetalLayer") }
+        return layer
+    }
+}
+
+/// A frosted veil over the app while the camera pushes through: the system blur, scrubbed by a property animator
+/// and cleared by Core Animation as focus lands, so no SwiftUI blur re-renders the live screen per frame.
+final class VisorVeil: UIVisualEffectView {
+    private static let frost = UIBlurEffect(style: .systemUltraThinMaterialDark)
+    /// How far into the material the veil goes at its strongest: frosted, but the app still reads through it.
+    static let peak = 0.5
+    private var animator: UIViewPropertyAnimator?
+
+    init() {
+        super.init(effect: nil)
+        isUserInteractionEnabled = false
+        isHidden = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    var isShowing: Bool { !isHidden }
+
+    /// A still frame: the veil at `blur`, 0 clear to 1 at its peak.
+    func hold(blur: Double) {
+        prepare(fraction: min(max(blur, 0), 1) * Self.peak, duration: 1)
+    }
+
+    /// Live: at its peak now, clearing after `delay` over `duration` as the depth of field pulls focus.
+    func clear(after delay: Double, over duration: Double) {
+        prepare(fraction: Self.peak, duration: duration / Self.peak)
+        let animator = animator
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, let animator, self.animator === animator else { return }
+            animator.isReversed = true
+            animator.continueAnimation(withTimingParameters: nil, durationFactor: 1)
+        }
+    }
+
+    func reset() {
+        animator?.stopAnimation(true)
+        animator = nil
+        effect = nil
+        isHidden = true
+    }
+
+    private func prepare(fraction: Double, duration: Double) {
+        reset()
+        isHidden = false
+        let animator = UIViewPropertyAnimator(duration: duration, curve: .easeIn) { [unowned self] in
+            effect = Self.frost
+        }
+        animator.pausesOnCompletion = true
+        animator.fractionComplete = fraction
+        self.animator = animator
+    }
+}
+
+/// The hatch over the app: the frosted veil, the Metal surface on top, and the main-thread heartbeat that proves the
+/// app calm before the door may open.
+final class VisorHatchView: UIView {
+    let surface = VisorMetalSurface()
+    let veil = VisorVeil()
+    let renderer: VisorMetalRenderer
+    private let controller: VisorHatchController
+    private var heartbeat: CADisplayLink?
+    private var phase = VisorStage.HostPhase.closed
+    private var revision = -1
+
+    init(controller: VisorHatchController) {
+        self.controller = controller
+        let layer = surface.metalLayer
+        layer.device = MTLCreateSystemDefaultDevice()
+        layer.pixelFormat = .bgra8Unorm_srgb
+        layer.framebufferOnly = true
+        layer.isOpaque = false
+        layer.presentsWithTransaction = false
+        layer.maximumDrawableCount = 3
+        // Never block the render thread for good: a missing drawable skips one frame.
+        layer.allowsNextDrawableTimeout = true
+        renderer = VisorMetalRenderer(engine: controller.engine, layer: layer) { [weak surface] in
+            Task { @MainActor in surface?.backgroundColor = .clear }
+        }
+        super.init(frame: .zero)
+        backgroundColor = .clear
+        // The launch screen's ground until the first hatch frame lands, so nothing behind the hatch shows early.
+        surface.backgroundColor = UIColor(PublicColor.ground)
+        addSubview(veil)
+        addSubview(surface)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        veil.frame = bounds
+        surface.frame = bounds
+        renderer.resize(points: bounds.size, scale: Double(window?.screen.scale ?? traitCollection.displayScale))
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            renderer.start()
+            startHeartbeat()
+        } else {
+            teardown()
+        }
+    }
+
+    /// Stops the render thread and the heartbeat: the hatch costs nothing once it is gone.
+    func teardown() {
+        renderer.stop()
+        heartbeat?.invalidate()
+        heartbeat = nil
+        veil.reset()
+    }
+
+    func apply(phase: VisorStage.HostPhase, revision: Int) {
+        defer {
+            self.phase = phase
+            self.revision = revision
+        }
+        if revision != self.revision { renderer.redraw() }
+        guard phase == .revealing else { return veil.reset() }
+        if controller.isStill {
+            veil.hold(blur: 1 - controller.lastFrame.pose.focus)
+        } else if self.phase != .revealing || !veil.isShowing {
+            if let plan = controller.veilPlan {
+                veil.clear(after: plan.delay, over: plan.duration)
+            } else {
+                veil.hold(blur: 1 - controller.lastFrame.pose.focus)
+            }
+        }
+    }
+
+    private func startHeartbeat() {
+        guard heartbeat == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(beat(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        heartbeat = link
+    }
+
+    @objc private func beat(_ link: CADisplayLink) {
+        controller.mainBeat(at: link.timestamp, interval: link.targetTimestamp - link.timestamp)
+    }
+}
+
+/// Hosts the hatch in SwiftUI. Everything per frame happens on the hatch's own render thread.
 struct VisorMetalView: UIViewRepresentable {
-    let source: VisorFrameSource
+    let controller: VisorHatchController
+    var phase = VisorStage.HostPhase.closed
     /// Bumped to redraw a still frame after the lab changes it.
     var revision = 0
 
-    func makeCoordinator() -> VisorMetalCoordinator { VisorMetalCoordinator(source: source) }
+    func makeUIView(context: Context) -> VisorHatchView { VisorHatchView(controller: controller) }
 
-    func makeUIView(context: Context) -> MTKView {
-        let view = MTKView(frame: .zero, device: MTLCreateSystemDefaultDevice())
-        view.colorPixelFormat = .bgra8Unorm_srgb
-        view.framebufferOnly = true
-        view.isOpaque = false
-        view.layer.isOpaque = false
-        // The launch screen's ground until the first hatch frame lands, so nothing behind the hatch shows early.
-        view.backgroundColor = UIColor(PublicColor.ground)
-        view.clearColor = MTLClearColorMake(0, 0, 0, 0)
-        view.preferredFramesPerSecond = 120
-        view.presentsWithTransaction = false
-        view.autoResizeDrawable = true
-        view.delegate = context.coordinator
-        context.coordinator.apply(to: view)
-        return view
+    func updateUIView(_ view: VisorHatchView, context: Context) {
+        view.apply(phase: phase, revision: revision)
     }
 
-    func updateUIView(_ view: MTKView, context: Context) {
-        context.coordinator.apply(to: view)
-    }
-
-    static func dismantleUIView(_ view: MTKView, coordinator: VisorMetalCoordinator) {
-        view.isPaused = true
-        view.delegate = nil
-    }
-}
-
-final class VisorMetalCoordinator: NSObject, MTKViewDelegate {
-    private(set) var core: VisorRenderCore?
-    private let source: VisorFrameSource
-    private weak var view: MTKView?
-    private var hasLanded = false
-
-    init(source: VisorFrameSource) {
-        self.source = source
-        super.init()
-        VisorRenderCore.prewarm()
-        Task { [weak self] in
-            let core = await VisorRenderCore.prewarmed()
-            self?.core = core
-            self?.view?.setNeedsDisplay()
-        }
-    }
-
-    /// Live frames run on the display link; a still draws once, on demand.
-    func apply(to view: MTKView) {
-        self.view = view
-        view.enableSetNeedsDisplay = source.isStill
-        view.isPaused = source.isStill
-        if source.isStill { view.setNeedsDisplay() }
-    }
-
-    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
-
-    func draw(in view: MTKView) {
-        // Until Metal has built the pipelines, the view's ground stands in and the hatch's clock stays put.
-        guard let core else { return }
-        let now = CACurrentMediaTime()
-        if !source.isStill { source.meter.tick(at: now) }
-        // 120 Hz on ProMotion, 60 Hz in Low Power Mode, on Simulator and on other screens.
-        let refresh = min(view.window?.windowScene?.screen.maximumFramesPerSecond ?? 60, view.preferredFramesPerSecond)
-        source.frameInterval = 1 / Double(ProcessInfo.processInfo.isLowPowerModeEnabled ? min(refresh, 60) : refresh)
-        guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
-              let buffer = core.queue.makeCommandBuffer() else { return }
-        let uniforms = VisorUniforms(source.frame(at: now), size: view.bounds.size, scale: Double(view.contentScaleFactor),
-                                     finish: source.finish, tilt: source.isStill ? .zero : source.tilt.light(at: now),
-                                     time: now)
-        core.encode(uniforms, width: Int(view.drawableSize.width), height: Int(view.drawableSize.height), into: buffer,
-                    pass: pass)
-        let gpu = source.meter.gpu
-        buffer.addCompletedHandler { buffer in
-            let milliseconds = (buffer.gpuEndTime - buffer.gpuStartTime) * 1000
-            if milliseconds > 0 { gpu.record(milliseconds: milliseconds) }
-        }
-        buffer.present(drawable)
-        buffer.commit()
-        if !hasLanded {
-            hasLanded = true
-            view.backgroundColor = .clear
-        }
-        source.didDraw(at: now)
+    static func dismantleUIView(_ view: VisorHatchView, coordinator: ()) {
+        view.teardown()
     }
 }
 #endif

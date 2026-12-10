@@ -17,7 +17,7 @@ inline float smoothfall(float a, float b, float x) { return 1.0 - smoothstep(b, 
 struct VisorUniforms {
     float4 frame;     // aperture center (pt), bezel radius (pt), pixels per point
     float4 camera;    // zoom, door angle (degrees), clip pop, finish (0 dark, 1 light)
-    float4 power;     // _, _, level, _
+    float4 power;     // texture (0 bead-blasted, 1 fine brushed), depth-of-field focus 0...1, level, _
     float4 light;     // gyro light x, y, amber stall tint, dissolve into the app ground
     float4 eyeL0;     // left eye center xy, radii xy (glass units)
     float4 eyeL1;     // bow, arc (happy), tilt, comet
@@ -374,7 +374,7 @@ half3 shadeGlass(DoorHit hit, float3 view, Door door, Studio studio, constant Vi
     if (hit.part == 3) {
         float3 n = normalize(door.axisX * hit.local.x + float3(0, hit.local.y, 0));
         float3 refl = reflect(-view, n);
-        return half3(float3(0.02, 0.022, 0.026) + environment(refl, studio, 9.0) * 0.06);
+        return half3(float3(0.02, 0.022, 0.026) + environment(refl, studio, 9.0) * 0.06 * (studio.finish > 0.5 ? 1.0 : 0.55));
     }
     float facing = hit.part == 1 ? 1.0 : -1.0;
     float dome = 0.42 * smoothstep(0.35, 1.0, r) + 0.12 * r;
@@ -396,7 +396,9 @@ half3 shadeGlass(DoorHit hit, float3 view, Door door, Studio studio, constant Vi
     // Cavity glow: the eyes light the recessed gasket wall from inside.
     color += half3(0.02h, 0.3h, 0.08h) * half(cavityLight * exp(-(1.0 - r) / 0.07) * 0.06);
 
-    color = color * half(1.0 - f) + half3(environment(refl, studio, 2.4) * f * 0.8);
+    // Dark keeps its glass glare about 45 % softer: a smoked crescent, not a mirror. Light stays crisp.
+    float glare = studio.finish > 0.5 ? 1.0 : 0.55;
+    color = color * half(1.0 - f) + half3(environment(refl, studio, 2.4) * f * 0.8 * glare);
 
     // Two concentric Fresnel rims where the dome's step catches the softbox.
     float2 lightDir = normalize(studio.key.xy);
@@ -408,7 +410,7 @@ half3 shadeGlass(DoorHit hit, float3 view, Door door, Studio studio, constant Vi
     float3 rims = float3(0.75, 0.8, 0.9) * rim1 * rimLight * 0.55;
     rims += float3(0.6, 0.66, 0.78) * rim2 * (0.15 + 0.45 * smoothstep(0.0, 1.0, toward)) * 0.45;
     rims += float3(0.5, 0.42, 0.36) * rim1 * smoothstep(0.3, 1.0, -toward) * 0.18;
-    color += half3(rims);
+    color += half3(rims * glare);
     color *= half(1.0 - 0.6 * smoothstep(0.985, 1.0, r));
 
     // The clip's warm spill on the glass beside it.
@@ -431,11 +433,11 @@ struct Finish {
 Finish finishFor(float finish) {
     Finish f;
     if (finish < 0.5) {
-        // Space-black obsidian titanium: the app's own #0B0C0E ground, lifting only toward #191B20 under the softbox.
-        f.low = half3(0.00334h, 0.00364h, 0.00439h);  // #0B0C0E
-        f.high = half3(0.0058h, 0.0063h, 0.0080h);   // #121317: with the softbox, the top-left lifts to about #191B20
+        // Space-black gunmetal: #131519 across the lower and middle plate, lifting to #1F2229 under the softbox.
+        f.low = half3(0.0056h, 0.0064h, 0.0083h);
+        f.high = half3(0.0078h, 0.0091h, 0.0126h);
         f.spec = half3(0.052h, 0.06h, 0.078h);       // half of the #5B616E rim: machined catch-lights
-        f.grain = 0.11;
+        f.grain = 0.16;
         f.sheen = 0.2;    // a broad dark sheen reads as milky haze on obsidian
     } else {
         f.low = half3(0.552h, 0.577h, 0.631h);       // #C4C8D0
@@ -465,7 +467,9 @@ fragment half4 visorBakePlate(VisorVertexOut in [[stage_in]], constant VisorUnif
     Bezel b = bezel(s);
     Finish look = finishFor(finish);
 
-    // Bead-blast: isotropic pixel-fine grit and a soft mottle, with a whisper of satin direction.
+    // Bead-blasted: isotropic pixel-fine micro-grain and a soft mottle under a whisper of satin.
+    // Fine brushed: ultra-fine linear hairlines along the plate, low contrast, fading in and out along their length.
+    bool brushed = u.power.x > 0.5;
     float grit = hash(floor(sp * 3.0)) - 0.5;
     float mottle = noise(sp * 0.9) - 0.5;
     float satin;
@@ -477,9 +481,20 @@ fragment half4 visorBakePlate(VisorVertexOut in [[stage_in]], constant VisorUnif
         float ang = atan2(sp.y, sp.x);
         satin = noise(float2(ang * 120.0, length(sp) * 1.8)) - 0.5;
     }
-    float grain = grit * 0.5 + mottle * 0.3 + satin * 0.45;
+    float grain;
+    float2 slope;
+    if (brushed && b.zone == 0) {
+        float line = floor(sp.y * 3.0);
+        float run = noise(float2(sp.x * 0.035, line * 0.61));
+        float hair = (hash(float2(line, 17.0)) - 0.5) * (0.45 + 0.75 * run);
+        float streak = noise(float2(sp.x * 0.012, sp.y * 0.6)) - 0.5;
+        grain = hair * 0.55 + streak * 0.25 + grit * 0.12;
+        slope = b.slope + float2(0.0, hair) * 0.018;
+    } else {
+        grain = grit * 0.62 + mottle * 0.22 + satin * 0.4;
+        slope = b.slope + float2(grit, mottle) * 0.012;
+    }
     float albedo = 1.0 + grain * look.grain;
-    float2 slope = b.slope + float2(grit, mottle) * 0.012;
     float specMask = 1.0;
 
     float2 offset = float2(0.012, 0.014);
@@ -572,13 +587,23 @@ fragment half4 visorFragment(VisorVertexOut in [[stage_in]], constant VisorUnifo
             color = mix(half3(0.0015h), color, half(edge));
         }
     } else if (r < glassRadius) {
-        // 2. Open aperture: the app shows through, darkened by the cavity wall and the door's shadow.
-        float wall = smoothstep(glassRadius - 0.16, glassRadius, r) * 0.55 * (1.0 - smoothstep(0.0, 1.0, zoom - 1.0) * 0.6);
+        // 2. Open aperture: the app shows through, darkened by the cavity wall and the door's shadow, behind an
+        //    optical depth of field. The camera focuses on the hardware first: the app is a smoked, frosted plane with
+        //    a soft radial feather toward the rim, and focus pulls onto it as the camera pushes through.
+        float edge = r / glassRadius;
+        float feather = smoothstep(glassRadius - 0.22, glassRadius, r);
+        float wall = feather * feather * 0.6 * (1.0 - smoothstep(0.0, 1.0, zoom - 1.0) * 0.6);
         float shade = wall;
         if (doorAngle > 0.001) shade = max(shade, doorShadow(float3(s, -0.09), studio.key, door));
         shade = max(shade, clipShadow(s, clip, studio.key) * 0.6);
+        float blur = 1.0 - u.power.y;
+        float haze = blur * blur * (0.06 + 0.24 * smoothstep(0.45, 1.0, edge));
         shade *= 1.0 - dissolve;
-        return half4(0.0h, 0.0h, 0.0h, half(shade * alpha));
+        haze *= 1.0 - dissolve;
+        // Premultiplied: a cool smoked frost over the app, under the black of the shade.
+        float a = 1.0 - (1.0 - shade) * (1.0 - haze);
+        half3 frost = groundLinear * 2.2h * half(haze * (1.0 - shade));
+        return half4(frost * half(alpha), half(a * alpha));
     } else {
         // 3. Faceplate and bezel: the baked surface, lit by the moving softbox.
         float2 uvPlate = (s * radius + center) / u.viewport.xy;
