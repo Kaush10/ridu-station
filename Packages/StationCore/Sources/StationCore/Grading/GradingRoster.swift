@@ -118,7 +118,11 @@ enum GradingRoster {
             .optimal(.six, .energyRegenPercent).highlighting(.atk, .energyRegen)
             .fourPiece(32800, 31900)
             .requires(.atk, 3000, "Maxes Meridian Flow Sheer Force"),
-        .yeShunguang: .critDPS([.physicalDMG]).weighting([.critRate: 0.8]).fourPiece(33500),
+        .yeShunguang: .critDPS([.physicalDMG]).weighting([.critRate: 0.8]).fourPiece(33500)
+            // Prydwen: ATK% > CRIT DMG on 4, PEN = ATK% on 5, and her kit covers CRIT Rate past 50%.
+            .mains(.four, optimal: [.atkPercent], allowed: [.critDMG])
+            .mains(.five, optimal: [.penRatio, .atkPercent], allowed: [.physicalDMG])
+            .cappingCritRate(at: 50),
         .manato: .rupture([.fireDMG]).fourPiece(33100),
         .lucia: .support(GradingWeights.hpScaling, scaling: .hpPercent).optimal(.six, .hpPercent).fourPiece(33400)
             .requires(.hp, 24_000, "Maxes Darkbreaker Sheer Force"),
@@ -161,7 +165,8 @@ enum GradingRoster {
         .sigrid: .critDPS([.iceDMG]).weighting([.critRate: 0.55]).fourPiece(33800, 32500),
         .sunbringer: .armorer([.fireDMG]).fourPiece(34300, 34200)
             .requires(.def, 2500, "Endgame Armorer DEF target"),
-        .claret: .armorer([.electricDMG]).fourPiece(34200, 34300)
+        .claret: .armorer([.electricDMG]).mains(.five, optimal: [.penRatio], allowed: [.electricDMG, .defPercent])
+            .fourPiece(34200, 34300)
             .requires(.def, 2500, "Maxes DEF-scaling kit bonus")
             .requires(.critRate, 128, "Maxes over-cap CRIT conversion"),
         .roxy: .stun([.windDMG]).weighting([.critRate: 1]).optimal(.six, .energyRegenPercent)

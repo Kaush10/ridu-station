@@ -24,10 +24,10 @@ struct CorpusCalibrationTests {
     @Test func strongEndgameCorpusBuildsSpanSToSSSWithoutOverflow() throws {
         let expected: [(Int, BuildGrade.Tier)] = [
             (1371, .sss), // Yixuan: 35.7 / 47.9 eff rolls (74.6%)
-            (1431, .ss),  // Ye Shunguang: 31.6 / 46.4 eff rolls (65.0% after allowed D4 ATK%)
+            (1431, .ss),  // Ye Shunguang: 31.4 / 46.4 eff rolls (67.6%, CRIT Rate capped at 50%)
             (1581, .ss),  // Remielle: 26.0 / 40.3 eff rolls (64.5%)
             (1481, .ss),  // Dialyn: 27.1 / 43.1 eff rolls (62.9%)
-            (1611, .ss),  // Claret: 31.0 / 46.7 eff rolls (62.3% after allowed D5 PEN & 2pc CR diff)
+            (1611, .ss),  // Claret: 31.0 / 47.4 eff rolls (65.3% after 2pc CR diff)
             (1321, .s),   // Evelyn: 28.3 / 45.7 eff rolls (61.8%)
             (1391, .s),   // Ju Fufu: 26.1 / 42.5 eff rolls (61.4%)
             (1091, .s),   // Miyabi: 29.4 / 49.0 eff rolls (57.1% after allowed D6 AM%)
@@ -48,6 +48,23 @@ struct CorpusCalibrationTests {
             let report = try #require(DiscGradingEngine.grade(build, profile: AgentBuildProfiles.standard[build.agentID]).report)
             #expect(report.tier == tier, "Agent \(id) expected \(tier), got \(report.tier) (score \(report.score))")
         }
+    }
+
+    @Test func prydwenMetaMainStatsOnKaushsYeShunguangAndClaretGradeAsOptimal() throws {
+        for (id, slot, stat) in [(1431, DiscSlot.four, StatKind.atkPercent), (1431, .five, .atkPercent), (1611, .five, .penRatio)] {
+            let profile = try #require(AgentBuildProfiles.standard[AgentID(id)])
+            #expect(profile.mainStatRule(for: slot)?.fit(stat) == .optimal, "\(id) \(slot)")
+        }
+        let ye = try GradingFixtures.build(1431)
+        let report = try #require(DiscGradingEngine.grade(ye, profile: AgentBuildProfiles.standard[ye.agentID]).report)
+        let mains = report.adjustments.compactMap { adjustment -> AgentBuildProfile.MainStatFit? in
+            if case let .mainStat(_, _, fit) = adjustment.reason { fit } else { nil }
+        }
+        #expect(mains == [.optimal, .optimal, .optimal])
+        // Her kit supplies the CRIT Rate past 50% on the stat screen.
+        #expect(report.diagnostics.contains { diagnostic in
+            if case let .overcapped(.critRate, total, limit, _) = diagnostic { total == 50.6 && limit == 50 } else { false }
+        })
     }
 
     @Test func tierFloorsCoverBThroughZEROInclusively() {
