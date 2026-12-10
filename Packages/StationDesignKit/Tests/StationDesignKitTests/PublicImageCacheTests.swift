@@ -240,10 +240,37 @@ struct PublicImageCacheTests {
         })
         #expect(sources.withLock { $0 } == [CGSize(width: 200, height: 100)])
         #expect(framed.width == 50 && framed.height == 50)
-        #expect(try centerPixel(of: framed) == [255, 0, 0, 255])
+        #expect(try pixel(of: framed, x: framed.width / 2, y: framed.height / 2) == [255, 0, 0, 255])
         #expect(cache.cachedFramedImage(for: url, canvas: canvas, framing: "right") === framed)
         #expect(cache.cachedFramedImage(for: url, canvas: canvas, framing: "left") == nil)
         #expect(cache.cachedImage(for: url, maxPixelSize: 50) == nil)
+    }
+
+    @Test func framedImageBakesItsEdgeFadeAndCachesApartFromTheUnfadedCrop() async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try makePNG(width: 200, height: 100)
+        let session = StubImageProtocol.session { _ in png }
+        defer { session.invalidateAndCancel() }
+        let cache = PublicImageCache(directory: dir, session: session)
+        let url = URL(string: "https://images.example.invalid/faded.png")!
+        let canvas = try #require(PublicPixelSize(CGSize(width: 40, height: 40), scale: 1))
+
+        let faded = try #require(await cache.framedImage(for: url, canvas: canvas, framing: "fill", fade: .overhang) { _ in
+            CGRect(x: 0, y: 0, width: 40, height: 40)
+        })
+        #expect(try pixel(of: faded, x: 0, y: 0)[3] == 0)
+        #expect(try pixel(of: faded, x: 39, y: 39)[3] == 0)
+        #expect(try pixel(of: faded, x: 20, y: 12)[3] == 255)
+        let foot = try pixel(of: faded, x: 20, y: 29)[3]
+        #expect((118...138).contains(foot))
+        #expect(cache.cachedFramedImage(for: url, canvas: canvas, framing: "fill", fade: .overhang) === faded)
+        #expect(cache.cachedFramedImage(for: url, canvas: canvas, framing: "fill") == nil)
+
+        let plain = try #require(await cache.framedImage(for: url, canvas: canvas, framing: "fill") { _ in
+            CGRect(x: 0, y: 0, width: 40, height: 40)
+        })
+        #expect(try pixel(of: plain, x: 0, y: 0)[3] == 255)
     }
 
     @Test func pixelSizeRejectsSizesNoBitmapCanHold() {
@@ -258,12 +285,12 @@ struct PublicImageCacheTests {
         FileManager.default.temporaryDirectory.appending(path: "image-cache-\(UUID())", directoryHint: .isDirectory)
     }
 
-    private func centerPixel(of image: CGImage) throws -> [UInt8] {
+    private func pixel(of image: CGImage, x: Int, y: Int) throws -> [UInt8] {
         var pixel = [UInt8](repeating: 0, count: 4)
         let context = try #require(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
                                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.draw(image, in: CGRect(x: -CGFloat(image.width / 2), y: -CGFloat(image.height / 2),
+        context.draw(image, in: CGRect(x: -CGFloat(x), y: -CGFloat(image.height - 1 - y),
                                        width: CGFloat(image.width), height: CGFloat(image.height)))
         return pixel
     }
