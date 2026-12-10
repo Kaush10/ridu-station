@@ -1,20 +1,27 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 nonisolated public enum StationDrawerKind: Hashable, Sendable {
     case heroPeek
+    /// A hero peek whose page art overhangs the sheet at the half and docks into the card on the way to `.large`.
+    case overhang
     case fitted
     case workspace
 
     public static let heroPeekBottomPadding: CGFloat = 18
     public static let minimumHeroPeekHeight: CGFloat = 220
     public static let minimumFittedHeight: CGFloat = 160
+    /// The tallest a hero peek's card may stand, as a share of the screen, safe area included.
+    public static let heroPeekScreenCap: CGFloat = 0.62
 
-    public func detents(accessibility: Bool, measured: CGFloat? = nil,
-                        bottomSafeArea: CGFloat = 0) -> Set<PresentationDetent> {
+    public func detents(accessibility: Bool, measured: CGFloat? = nil, bottomSafeArea: CGFloat = 0,
+                        screenHeight: CGFloat? = nil) -> Set<PresentationDetent> {
         if accessibility { return [.large] }
         switch self {
-        case .heroPeek:
-            if let height = normalizedHeight(measured, bottomSafeArea: bottomSafeArea) {
+        case .heroPeek, .overhang:
+            if let height = normalizedHeight(measured, bottomSafeArea: bottomSafeArea, screenHeight: screenHeight) {
                 return [.height(height), .large]
             }
             return [.medium, .large]
@@ -28,12 +35,12 @@ nonisolated public enum StationDrawerKind: Hashable, Sendable {
         }
     }
 
-    public func preferredDetent(accessibility: Bool, measured: CGFloat? = nil,
-                                prefersFull: Bool = false, bottomSafeArea: CGFloat = 0) -> PresentationDetent {
+    public func preferredDetent(accessibility: Bool, measured: CGFloat? = nil, prefersFull: Bool = false,
+                                bottomSafeArea: CGFloat = 0, screenHeight: CGFloat? = nil) -> PresentationDetent {
         if accessibility || self == .workspace || prefersFull {
             return .large
         }
-        if let height = normalizedHeight(measured, bottomSafeArea: bottomSafeArea) {
+        if let height = normalizedHeight(measured, bottomSafeArea: bottomSafeArea, screenHeight: screenHeight) {
             return .height(height)
         }
         return .medium
@@ -49,18 +56,22 @@ nonisolated public enum StationDrawerKind: Hashable, Sendable {
     public func acceptsMeasurement(at detent: PresentationDetent, accessibility: Bool) -> Bool {
         guard !accessibility else { return false }
         switch self {
-        case .heroPeek: return detent != .large
+        case .heroPeek, .overhang: return detent != .large
         case .fitted: return true
         case .workspace: return false
         }
     }
 
-    public func normalizedHeight(_ measured: CGFloat?, bottomSafeArea: CGFloat = 0) -> CGFloat? {
+    /// A hero peek fits its hero, capped so the card stays within `heroPeekScreenCap` of a known screen height.
+    public func normalizedHeight(_ measured: CGFloat?, bottomSafeArea: CGFloat = 0,
+                                 screenHeight: CGFloat? = nil) -> CGFloat? {
         guard let measured, measured.isFinite, measured > 0 else { return nil }
         let safeArea = max(0, bottomSafeArea.isFinite ? bottomSafeArea : 0)
         switch self {
-        case .heroPeek:
-            return max(Self.minimumHeroPeekHeight, (measured + Self.heroPeekBottomPadding - safeArea).rounded(.up))
+        case .heroPeek, .overhang:
+            let fitted = max(Self.minimumHeroPeekHeight, (measured + Self.heroPeekBottomPadding - safeArea).rounded(.up))
+            guard let screenHeight, screenHeight.isFinite, screenHeight > 0 else { return fitted }
+            return min(fitted, (Self.heroPeekScreenCap * screenHeight).rounded() - safeArea)
         case .fitted:
             return max(Self.minimumFittedHeight, (measured - safeArea).rounded(.up))
         case .workspace:
@@ -92,6 +103,12 @@ private final class StationHeroReporter: Equatable {
 
 extension EnvironmentValues {
     @Entry fileprivate var stationHeroReporter: StationHeroReporter? = nil
+    /// How far an overhang drawer's art has docked into its card, from 0 at the half to 1 at `.large`.
+    /// 1 in every other drawer.
+    @Entry public var stationDock: CGFloat = 1
+    /// True once a hero peek or overhang drawer has settled on `.large`, until it settles back on its half. Always true
+    /// in a workspace drawer, and in a fitted one only at accessibility sizes. It never changes mid-drag.
+    @Entry public var stationDrawerLandedLarge: Bool = false
 }
 
 public extension View {
@@ -121,6 +138,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     private let layout: StationDrawerLayout
     private let spacing: CGFloat
     private let prefersFull: Bool
+    private let overhang: Binding<StationOverhang>?
     private let content: Content
     private let footer: Footer
 
@@ -129,20 +147,25 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     @State private var footerHeight: CGFloat = 0
     @State private var bottomSafeArea: CGFloat = 0
     @State private var heroReporter = StationHeroReporter()
+    @State private var track: StationOverhang
+    @State private var screenHeight: CGFloat?
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// `overhang` receives where a hero peek or overhang drawer sits, for art the presenting page draws over it.
     public init(_ kind: StationDrawerKind, layout: StationDrawerLayout = .scroll, spacing: CGFloat = 16,
-                prefersFull: Bool = false, @ViewBuilder content: () -> Content,
-                @ViewBuilder footer: () -> Footer) {
+                prefersFull: Bool = false, overhang: Binding<StationOverhang>? = nil,
+                @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
         self.kind = kind
         self.layout = layout
         self.spacing = spacing
         self.prefersFull = prefersFull
+        self.overhang = overhang
         self.content = content()
         self.footer = footer()
-        self._detent = State(initialValue: kind.preferredDetent(accessibility: false, measured: nil,
-                                                                prefersFull: prefersFull))
+        let detent = kind.preferredDetent(accessibility: false, measured: nil, prefersFull: prefersFull)
+        self._detent = State(initialValue: detent)
+        self._track = State(initialValue: StationOverhang(presenting: detent == .large ? .large : .half))
     }
 
     private var accessibility: Bool { typeSize.isAccessibilitySize }
@@ -157,18 +180,49 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     }
 
     private var activeDetents: Set<PresentationDetent> {
-        kind.detents(accessibility: accessibility, measured: effectiveMeasured, bottomSafeArea: bottomSafeArea)
+        kind.detents(accessibility: accessibility, measured: effectiveMeasured, bottomSafeArea: bottomSafeArea,
+                     screenHeight: screenHeight)
+    }
+
+    private var tracksFrame: Bool { kind == .heroPeek || kind == .overhang }
+
+    private var halfHeight: CGFloat? {
+        kind.normalizedHeight(effectiveMeasured, bottomSafeArea: bottomSafeArea, screenHeight: screenHeight)
+    }
+
+    private var landedLarge: Bool {
+        switch kind {
+        case .heroPeek, .overhang: track.landedLarge
+        case .fitted: accessibility
+        case .workspace: true
+        }
+    }
+
+    private var backgroundInteraction: PresentationBackgroundInteraction {
+        guard kind == .overhang, !accessibility,
+              let half = activeDetents.first(where: { $0 != .large }) else { return .automatic }
+        return .enabled(upThrough: half)
     }
 
     public var body: some View {
         let _ = (heroReporter.onReport = reportHeroBottom)
         baseBody
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { reportFrame($0) }
             .environment(\.stationSheetSurface, activeSurface)
             .environment(\.stationHeroReporter, heroReporter)
+            .environment(\.stationDock, kind == .overhang ? track.dock : 1)
+            .environment(\.stationDrawerLandedLarge, landedLarge)
             .preferredColorScheme(.dark)
             .presentationDetents(activeDetents, selection: $detent)
             .presentationDragIndicator(.visible)
+            .presentationBackgroundInteraction(backgroundInteraction)
             .onAppear {
+                let window = StationWindowMetrics.current()
+                screenHeight = window?.height
+                var next = track
+                next.largeEstimate = window?.largeHeight
+                publish(next)
+                syncDetentAfterMeasurement()
                 if accessibility || prefersFull {
                     detent = .large
                 }
@@ -182,6 +236,15 @@ public struct StationDrawer<Content: View, Footer: View>: View {
                 if isAccessibility {
                     detent = .large
                 }
+            }
+            .onChange(of: detent) { _, selected in
+                guard tracksFrame else { return }
+                var next = track
+                next.select(selected == .large ? .large : .half)
+                publish(next)
+            }
+            .onDisappear {
+                overhang?.wrappedValue = StationOverhang()
             }
     }
 
@@ -265,8 +328,31 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     }
 
     private func reportHeroBottom(_ bottom: CGFloat) {
-        guard kind == .heroPeek else { return }
+        guard tracksFrame else { return }
         applyMeasurement(bottom)
+    }
+
+    private func reportFrame(_ frame: CGRect) {
+        guard tracksFrame else { return }
+        var next = track
+        next.halfHeight = halfHeight
+        guard next.report(frame) else {
+            publish(next)
+            return
+        }
+        withAnimation(PublicMotion.land, completionCriteria: .logicallyComplete) {
+            publish(next)
+        } completion: {
+            var settled = track
+            settled.halfHeight = halfHeight
+            settled.completeSettle()
+            if settled != track { publish(settled) }
+        }
+    }
+
+    private func publish(_ next: StationOverhang) {
+        track = next
+        overhang?.wrappedValue = next
     }
 
     private func applyMeasurement(_ raw: CGFloat) {
@@ -284,16 +370,35 @@ public struct StationDrawer<Content: View, Footer: View>: View {
 
     private func syncDetentAfterMeasurement() {
         guard kind.acceptsMeasurement(at: detent, accessibility: accessibility), !prefersFull else { return }
-        if let height = kind.normalizedHeight(effectiveMeasured, bottomSafeArea: bottomSafeArea) {
+        if let height = kind.normalizedHeight(effectiveMeasured, bottomSafeArea: bottomSafeArea,
+                                              screenHeight: screenHeight) {
             detent = .height(height)
         }
     }
 }
 
+/// `largeHeight` is the height a `.large` sheet gets: the window less its top and bottom safe areas.
+private struct StationWindowMetrics {
+    let height: CGFloat
+    let largeHeight: CGFloat
+
+    static func current() -> Self? {
+        #if os(iOS)
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let window = scenes.lazy.compactMap(\.keyWindow).first ?? scenes.first?.windows.first,
+              window.bounds.height > 0 else { return nil }
+        let insets = window.safeAreaInsets
+        return Self(height: window.bounds.height, largeHeight: window.bounds.height - insets.top - insets.bottom)
+        #else
+        return nil
+        #endif
+    }
+}
+
 public extension StationDrawer where Footer == EmptyView {
     init(_ kind: StationDrawerKind, layout: StationDrawerLayout = .scroll, spacing: CGFloat = 16,
-         prefersFull: Bool = false, @ViewBuilder content: () -> Content) {
-        self.init(kind, layout: layout, spacing: spacing, prefersFull: prefersFull,
+         prefersFull: Bool = false, overhang: Binding<StationOverhang>? = nil, @ViewBuilder content: () -> Content) {
+        self.init(kind, layout: layout, spacing: spacing, prefersFull: prefersFull, overhang: overhang,
                   content: content, footer: { EmptyView() })
     }
 }

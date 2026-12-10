@@ -4,6 +4,7 @@ import SwiftUI
 /// Remote art drawn at the rect `place` returns for the image's pixel size and the frame's point size.
 /// At rest the frame shows one bitmap of its own size, drawn off the main actor by `PublicImageCache`.
 /// While `live`, it draws the decoded source at the current rect instead, for a frame that changes on every animation step.
+/// A `fade` is baked into the rest bitmap; a live frame draws without it.
 public struct PublicFramedImage<Placeholder: View>: View {
     public typealias Place = @Sendable (_ image: CGSize, _ frame: CGSize) -> CGRect?
 
@@ -11,6 +12,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
         let url: URL?
         let canvas: PublicPixelSize?
         let framing: String
+        let fade: PublicEdgeFade?
         let live: Bool
     }
 
@@ -19,6 +21,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
     let url: URL?
     let framing: String
     let live: Bool
+    let fade: PublicEdgeFade?
     let place: Place
     private let placeholder: Placeholder
     @Environment(\.displayScale) private var displayScale
@@ -27,11 +30,12 @@ public struct PublicFramedImage<Placeholder: View>: View {
     @State private var source: (url: URL, image: CGImage)?
 
     /// `framing` names the placement rule. Two rules at one frame size must use different names.
-    public init(_ url: URL?, framing: String, live: Bool = false, place: @escaping Place,
-                @ViewBuilder placeholder: () -> Placeholder) {
+    public init(_ url: URL?, framing: String, live: Bool = false, fade: PublicEdgeFade? = nil,
+                place: @escaping Place, @ViewBuilder placeholder: () -> Placeholder) {
         self.url = url
         self.framing = framing
         self.live = live
+        self.fade = fade
         self.place = place
         self.placeholder = placeholder()
     }
@@ -39,7 +43,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
     public var body: some View {
         let canvas = PublicPixelSize(size, scale: displayScale)
         let cached = url.flatMap { url in
-            canvas.flatMap { PublicImageCache.shared.cachedFramedImage(for: url, canvas: $0, framing: framing) }
+            canvas.flatMap { PublicImageCache.shared.cachedFramedImage(for: url, canvas: $0, framing: framing, fade: fade) }
         }
         let rest = cached ?? (framed?.url == url ? framed?.image : nil)
         let liveSource = live ? (source?.url == url ? source?.image : nil) : nil
@@ -60,7 +64,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
                 }
             }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-        .task(id: LoadKey(url: url, canvas: canvas, framing: framing, live: live)) {
+        .task(id: LoadKey(url: url, canvas: canvas, framing: framing, fade: fade, live: live)) {
             await load(canvas: canvas)
         }
         .clipped()
@@ -81,7 +85,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
             return
         }
         guard let canvas else { return }
-        if let cached = PublicImageCache.shared.cachedFramedImage(for: url, canvas: canvas, framing: framing) {
+        if let cached = PublicImageCache.shared.cachedFramedImage(for: url, canvas: canvas, framing: framing, fade: fade) {
             if framed?.image !== cached { framed = (url, cached) }
             return
         }
@@ -89,7 +93,8 @@ public struct PublicFramedImage<Placeholder: View>: View {
         let frame = size
         let scale = displayScale
         let place = place
-        let image = await PublicImageCache.shared.framedImage(for: url, canvas: canvas, framing: framing) { pixels in
+        let image = await PublicImageCache.shared.framedImage(for: url, canvas: canvas, framing: framing,
+                                                              fade: fade) { pixels in
             place(pixels, frame).map { CGRect(x: $0.minX * scale, y: $0.minY * scale,
                                               width: $0.width * scale, height: $0.height * scale) }
         }

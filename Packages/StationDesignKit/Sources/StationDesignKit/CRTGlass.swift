@@ -283,8 +283,10 @@ public actor PublicImageCache {
         return fastCache.image(forKey: Self.fastKey(MemoryKey(url: url, maxPixelSize: limit)))
     }
 
-    nonisolated public func cachedFramedImage(for url: URL, canvas: PublicPixelSize, framing: String) -> CGImage? {
-        fastCache.image(forKey: Self.fastKey(MemoryKey(url: url, maxPixelSize: canvas.longEdge, framing: canvas.key(framing))))
+    nonisolated public func cachedFramedImage(for url: URL, canvas: PublicPixelSize, framing: String,
+                                              fade: PublicEdgeFade? = nil) -> CGImage? {
+        fastCache.image(forKey: Self.fastKey(MemoryKey(url: url, maxPixelSize: canvas.longEdge,
+                                                       framing: canvas.key(framing, fade: fade))))
     }
 
     public func clearMemory() {
@@ -304,10 +306,12 @@ public actor PublicImageCache {
     /// Draws the source into a bitmap of `canvas` pixels at the rect `place` returns for the source's pixel size.
     /// A zoomed crop then holds a texture the size of its frame, not the decoded source.
     /// `framing` names the placement rule, so two rules at one canvas size cache apart.
-    public func framedImage(for url: URL, canvas: PublicPixelSize, framing: String,
+    /// `fade` multiplies the crop's alpha over the visible art, the placed rect cut to the canvas, as it is drawn.
+    public func framedImage(for url: URL, canvas: PublicPixelSize, framing: String, fade: PublicEdgeFade? = nil,
                             place: @escaping @Sendable (CGSize) -> CGRect?) async -> CGImage? {
-        await image(for: MemoryKey(url: url, maxPixelSize: canvas.longEdge, framing: canvas.key(framing))) { bytes in
-            await Self.frame(bytes, canvas: canvas, place: place)
+        await image(for: MemoryKey(url: url, maxPixelSize: canvas.longEdge,
+                                   framing: canvas.key(framing, fade: fade))) { bytes in
+            await Self.frame(bytes, canvas: canvas, fade: fade, place: place)
         }
     }
 
@@ -353,7 +357,7 @@ public actor PublicImageCache {
         Self.downsample(bytes, maxPixelSize: maxPixelSize)
     }
 
-    @concurrent private static func frame(_ bytes: Data, canvas: PublicPixelSize,
+    @concurrent private static func frame(_ bytes: Data, canvas: PublicPixelSize, fade: PublicEdgeFade?,
                                           place: @Sendable (CGSize) -> CGRect?) async -> CGImage? {
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(bytes as CFData, options),
@@ -368,6 +372,10 @@ public actor PublicImageCache {
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return nil }
         context.interpolationQuality = .high
+        if let fade {
+            guard let mask = fade.clipMask(width: canvas.width, height: canvas.height, visible: rect) else { return nil }
+            context.clip(to: CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height), mask: mask)
+        }
         context.draw(image, in: CGRect(x: rect.minX, y: CGFloat(canvas.height) - rect.maxY,
                                        width: rect.width, height: rect.height))
         return context.makeImage()
@@ -504,7 +512,9 @@ nonisolated public struct PublicPixelSize: Hashable, Sendable {
 
     var longEdge: Int { max(width, height) }
 
-    func key(_ framing: String) -> String { "\(framing)@\(width)x\(height)" }
+    func key(_ framing: String, fade: PublicEdgeFade? = nil) -> String {
+        "\(framing)\(fade.map { "|" + $0.cacheName } ?? "")@\(width)x\(height)"
+    }
 }
 
 struct PublicReveal: Transition {
