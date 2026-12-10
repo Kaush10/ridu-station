@@ -33,8 +33,8 @@ public struct PublicBoundary: Sendable {
     ]
     public static let personalAppPrefixes = ["\u{4a}ane", "\u{41}rchive"]
     public static let fontExtensions: Set<String> = ["ttf", "otf", "ttc", "woff", "woff2"]
-    static let textExtensions: Set<String> = ["swift", "json", "md", "txt", "strings", "stringsdict", "xcstrings", "plist"]
-    static let scannedExtensions: Set<String> = ["swift", "json", "plist", "entitlements"]
+    static let textExtensions: Set<String> = ["swift", "metal", "json", "md", "txt", "strings", "stringsdict", "xcstrings", "plist"]
+    static let scannedExtensions: Set<String> = ["swift", "metal", "json", "plist", "entitlements"]
     static let conditionFunctions: Set<String> = ["os", "arch", "targetEnvironment", "swift", "compiler", "canImport"]
 
     public let allowedImports: Set<String>

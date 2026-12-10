@@ -20,8 +20,9 @@ struct RiduStationApp: App {
     @State private var root: PublicRoot = .today
     @State private var stage = PublicStage()
     #if DEBUG
+    private static let visorHatchLab = ProcessInfo.processInfo.arguments.contains("-visorHatchLab")
     private static let fixtureScene = UserDefaults.standard.string(forKey: "PublicFixture")
-        .flatMap(PublicFixtureScene.init(rawValue:))
+        .flatMap(PublicFixtureScene.init(rawValue:)) ?? (visorHatchLab ? .today : nil)
     private let perfHUD = StationPerfHUD.enabled()
     #endif
 
@@ -63,6 +64,9 @@ struct RiduStationApp: App {
             })
             .background { PublicWidgetHost() }
             .overlay { PublicStageHost(stage: stage) }
+            #if DEBUG
+            .visorHatchLabLaunch(arguments: ProcessInfo.processInfo.arguments)
+            #endif
             .environment(station)
             .environment(navigation)
             .environment(\.publicStage, stage)
