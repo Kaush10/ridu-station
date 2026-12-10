@@ -67,9 +67,7 @@ import Speech
 
     private static func standing() -> Phase {
         #if os(iOS)
-        guard let recognizer = recognizer(), recognizer.supportsOnDeviceRecognition, recognizer.isAvailable else {
-            return .unavailable
-        }
+        guard let recognizer = recognizer(), recognizer.supportsOnDeviceRecognition else { return .unavailable }
         switch SFSpeechRecognizer.authorizationStatus() {
         case .denied, .restricted: return .denied
         default: break

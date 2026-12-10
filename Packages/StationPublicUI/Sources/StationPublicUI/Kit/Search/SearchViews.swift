@@ -368,6 +368,7 @@ struct StationSearch<Query: StationSearchQuery>: ViewModifier {
     var open: (String) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     @State private var focused = false
     @State private var selected: Query.Token?
     @State private var dictation = StationDictation()
@@ -401,6 +402,9 @@ struct StationSearch<Query: StationSearchQuery>: ViewModifier {
                 if !editing { change { $0.end() } }
             }
             .onAppear(perform: dictation.refresh)
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { dictation.refresh() }
+            }
             .onDisappear(perform: dictation.stop)
             .alert(dictationAlert == .denied ? "Allow the microphone and speech recognition in Settings to dictate a search."
                                              : "On-device dictation isn\u{2019}t available on this device.",
