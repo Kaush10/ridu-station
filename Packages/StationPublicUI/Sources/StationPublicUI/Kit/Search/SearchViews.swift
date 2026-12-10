@@ -355,9 +355,27 @@ extension SearchRecoveryCard {
     }
 }
 
-struct StationSearch<Surface: StationSearchSurface>: ViewModifier {
-    @Binding var query: Surface.Query
-    let surface: Surface
+/// What the field needs from a surface. Several surfaces can share one field, so a page that swaps lists keeps one
+/// `.searchable` and its own identity.
+struct StationSearchFace<Query: StationSearchQuery> {
+    let prompt: String
+    let suggestions: (Query) -> SearchSuggestions<Query.Token>
+    let title: (Query.Token) -> String
+    let icon: (Query.Token) -> SearchTokenIcon
+    let tokenIcons: [URL?]
+
+    init<Surface: StationSearchSurface>(_ surface: Surface) where Surface.Query == Query {
+        prompt = surface.prompt
+        suggestions = surface.suggestions(for:)
+        title = surface.title(of:)
+        icon = surface.icon(of:)
+        tokenIcons = surface.tokenIcons
+    }
+}
+
+struct StationSearch<Query: StationSearchQuery>: ViewModifier {
+    @Binding var query: Query
+    let surface: StationSearchFace<Query>
     @Binding var isPresented: Bool
     var placesField = true
     var open: (String) -> Void = { _ in }
@@ -371,11 +389,11 @@ struct StationSearch<Surface: StationSearchSurface>: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let suggestions = surface.suggestions(for: query)
+        let suggestions = surface.suggestions(query)
         content
             .searchable(text: $query.text, tokens: tokens, isPresented: $isPresented, placement: .toolbar,
                         prompt: Text(surface.prompt)) { token in
-                SearchTokenLabel(title: surface.title(of: token), icon: surface.icon(of: token)).id(warmed)
+                SearchTokenLabel(title: surface.title(token), icon: surface.icon(token)).id(warmed)
             }
             .searchSuggestions {
                 SearchSuggestionsList(suggestions: suggestions, apply: fix, open: open)
@@ -404,11 +422,11 @@ struct StationSearch<Surface: StationSearchSurface>: ViewModifier {
         #endif
     }
 
-    private var tokens: Binding<[Surface.Query.Token]> {
+    private var tokens: Binding<[Query.Token]> {
         Binding(get: { query.tokens }, set: { query.setTokens($0) })
     }
 
-    private func fix(_ action: SearchRecoveryAction<Surface.Query.Token>) {
+    private func fix(_ action: SearchRecoveryAction<Query.Token>) {
         fixes += 1
         withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) { query.apply(action) }
     }
@@ -418,7 +436,14 @@ extension View {
     func stationSearch<Surface: StationSearchSurface>(_ query: Binding<Surface.Query>, in surface: Surface,
                                                       isPresented: Binding<Bool>, placesField: Bool = true,
                                                       open: @escaping (String) -> Void = { _ in }) -> some View {
-        modifier(StationSearch(query: query, surface: surface, isPresented: isPresented, placesField: placesField,
+        stationSearch(query, in: StationSearchFace(surface), isPresented: isPresented, placesField: placesField,
+                      open: open)
+    }
+
+    func stationSearch<Query: StationSearchQuery>(_ query: Binding<Query>, in face: StationSearchFace<Query>,
+                                                  isPresented: Binding<Bool>, placesField: Bool = true,
+                                                  open: @escaping (String) -> Void = { _ in }) -> some View {
+        modifier(StationSearch(query: query, surface: face, isPresented: isPresented, placesField: placesField,
                                open: open))
     }
 }
