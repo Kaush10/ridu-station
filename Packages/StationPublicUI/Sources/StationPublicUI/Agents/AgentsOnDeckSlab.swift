@@ -215,9 +215,12 @@ struct AgentsOnDeckScreen: View {
                     .foregroundStyle(PublicColor.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(height: 30)
             } else {
+                // Its natural line is taller than Paper's 38 pt line box; fixed, it keeps its size and overhangs.
                 StationDisplayHeading(deck.name, size: 38, width: 75)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(height: 38)
             }
             HStack(spacing: 6) {
@@ -434,7 +437,9 @@ struct AgentsOnDeckAvatar: View {
                     EmptyView()
                 }
             } else {
+                // A Bangboo's head: the whole portrait at 150%, held 20% from its top, as 02.1 crops it.
                 PublicRemoteImage(avatar.art, fit: true)
+                    .scaleEffect(1.5, anchor: UnitPoint(x: 0.5, y: 0.2))
             }
         }
         .frame(width: size, height: size)

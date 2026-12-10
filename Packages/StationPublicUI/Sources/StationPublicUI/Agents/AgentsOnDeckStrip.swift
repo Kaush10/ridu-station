@@ -89,8 +89,11 @@ struct AgentsOnDeckStrip: View {
                 PublicFramedImage(deck.art, framing: framing.cacheName) { framing.place(image: $0, frame: $1) } placeholder: {
                     EmptyView()
                 }
+            } else if deck.isBangboo {
+                PublicRemoteImage(deck.art, fit: true)
+                    .scaleEffect(1.5, anchor: UnitPoint(x: 0.5, y: 0.2))
             } else {
-                PublicRemoteImage(deck.art, focus: .top, fit: deck.isBangboo)
+                PublicRemoteImage(deck.art, focus: .top)
             }
         }
         .clipShape(.rect(cornerRadius: 12))
