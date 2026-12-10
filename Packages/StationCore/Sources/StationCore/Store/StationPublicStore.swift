@@ -42,6 +42,7 @@ public actor StationPublicStore {
     private var archiveData: Data?
     /// The widget snapshot as last written to the folder.
     public private(set) var widget: PublicWidgetSnapshot?
+    private var changeSubscribers: [UUID: AsyncStream<Void>.Continuation] = [:]
 
     public init(folder: URL, migratingFrom legacyFolders: [URL] = [],
                 now: @Sendable () -> Date = { Date() }) throws(StationPublicStoreError) {
@@ -102,6 +103,21 @@ public actor StationPublicStore {
                 shared.set(data, forKey: key)
             }
         }
+    }
+
+    /// Yields after each commit that changes the archive. Each call is its own subscription.
+    public func changes() -> AsyncStream<Void> {
+        let (stream, continuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        let id = UUID()
+        changeSubscribers[id] = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.unsubscribe(id) }
+        }
+        return stream
+    }
+
+    private func unsubscribe(_ id: UUID) {
+        changeSubscribers[id] = nil
     }
 
     public func update(_ change: @Sendable (inout PublicArchive) throws(PublicArchiveError) -> Void)
@@ -186,6 +202,7 @@ public actor StationPublicStore {
         let facts = widget?.facts(for: next.profiles.selectedUID, linkChanged: linkChanged) ?? .none
         archive = next
         archiveData = data
+        for subscriber in changeSubscribers.values { subscriber.yield() }
         do {
             try refreshWidget(facts: facts)
         } catch {
