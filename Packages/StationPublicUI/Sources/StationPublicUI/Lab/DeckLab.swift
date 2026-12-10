@@ -148,11 +148,17 @@ private struct DeckLabList: View {
             } else if let codexCard {
                 DeckLabRecovery { SearchRecoveryCard(codexCard, query: $codexQuery) }
             } else {
-                DeckView(kind: kind, sections: sections, layout: layout, selected: selected, pace: pace) { card in
-                    guard selecting else { return }
-                    withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
-                        if selected.contains(card.id) { selected.remove(card.id) } else { selected.insert(card.id) }
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        DeckView(kind: kind, sections: sections, layout: layout, proxy: proxy, selected: selected,
+                                 pace: pace) { card in
+                            guard selecting else { return }
+                            withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
+                                if selected.contains(card.id) { selected.remove(card.id) } else { selected.insert(card.id) }
+                            }
+                        }
                     }
+                    .scrollIndicators(.hidden)
                 }
                 .deckReflow(on: DeckLabReflow(sort: sort, group: group, agentTokens: agentQuery.tokens,
                                               codexTokens: codexQuery.tokens, starredFirst: starredFirst,
@@ -274,31 +280,9 @@ private struct DeckLabMenus: View {
 
     var body: some View {
         switch kind {
-        case .agents:
-            DeckChoiceSection(title: "Sort by", options: [("level", "Level"), ("grade", "Build grade"),
-                                                          ("changed", "Recently changed")], selection: $sort)
-            Section {
-                DeckTokenMenu(title: "Attribute", options: AgentsStyle.attributes.map(AgentSearchToken.attribute),
-                              tokens: $agentTokens)
-                DeckTokenMenu(title: "Specialty", options: CodexStyle.filterSpecialties.map(AgentSearchToken.specialty),
-                              tokens: $agentTokens)
-                DeckTokenMenu(title: "Rank", options: [.rank(.s), .rank(.a)], tokens: $agentTokens)
-            }
-            Section {
-                Toggle("Starred first", isOn: $starredFirst)
-                Toggle("Built only", isOn: Binding { agentTokens.contains(.built) } set: { on in
-                    agentTokens.removeAll { $0 == .built }
-                    if on { agentTokens.append(.built) }
-                })
-            }
-            DeckClearFilters(tokens: $agentTokens)
-        case .bangboos:
-            DeckChoiceSection(title: "Sort by", options: [("level", "Level"), ("name", "Name")], selection: $sort)
-            Section {
-                DeckTokenMenu(title: "Attribute", options: AgentsStyle.attributes.map(AgentSearchToken.attribute),
-                              tokens: $agentTokens)
-            }
-            DeckClearFilters(tokens: $agentTokens)
+        case .agents, .bangboos:
+            AgentsViewMenu(list: kind == .agents ? .agents : .bangboos, sort: $sort, tokens: $agentTokens,
+                           starredFirst: $starredFirst)
         case .bosses:
             DeckChoiceSection(title: "Sort by",
                               options: [("cycle", "Cycle order"), ("name", "Name")] + (data.hasHP ? [("hp", "Most HP")] : []),

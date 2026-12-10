@@ -68,7 +68,7 @@ struct DeckLabData {
         case .codexBangboos: codexBangbooSections(options)
         case .codexAgents: codexAgentSections(options)
         }
-        guard !options.text.isEmpty else { return sections }
+        guard !options.text.isEmpty, kind != .agents, kind != .bangboos else { return sections }
         return sections.compactMap { section in
             let cards = section.cards.filter { $0.name.localizedStandardContains(options.text) }
             return cards.isEmpty ? nil : DeckSection(id: section.id, title: section.title, count: "\(cards.count)",
@@ -77,35 +77,15 @@ struct DeckLabData {
     }
 
     private func agentSections(_ options: Options) -> [DeckSection] {
-        var query = AgentsQuery()
-        query.sort = AgentsQuery.Sort(rawValue: options.sort) ?? .level
-        query.starredFirst = options.starredFirst
-        for token in options.agentTokens {
-            switch token {
-            case .attribute(let attribute): query.attributes.insert(attribute)
-            case .specialty(let specialty): query.specialties.insert(specialty)
-            case .rank(let rarity): query.rarities.insert(rarity)
-            case .built: query.builtOnly = true
-            }
-        }
-        var sections = agents.sections(query).map { section in
-            Self.section("agents-\(AgentsFormat.sectionTitle(section.kind))", AgentsFormat.sectionTitle(section.kind),
-                         icon: section.kind == .starred ? .star : nil, section.agents.map(DeckCard.init(agent:)))
-        }
-        if !agents.coming.isEmpty, !query.isFiltered {
-            sections.append(Self.section("agents-coming", "Coming", icon: nil, agents.coming.map(DeckCard.init(coming:))))
-        }
-        return sections
+        let search = AgentSearchQuery(text: options.text, tokens: options.agentTokens)
+        return AgentsDeck.agents(agents, query: AgentsDeck.query(search, sort: options.sort,
+                                                                 starredFirst: options.starredFirst)).sections
     }
 
     private func bangbooSections(_ options: Options) -> [DeckSection] {
-        let attributes = Set(options.agentTokens.compactMap { if case .attribute(let a) = $0 { a } else { nil } })
-        let rows = agents.bangboos
-            .filter { row in
-                attributes.isEmpty || catalog.bangboos.first { $0.id == row.id }?.attribute.map(attributes.contains) == true
-            }
-            .sorted { options.sort == "name" ? $0.name < $1.name : ($0.level, $0.rank) > ($1.level, $1.rank) }
-        return [Self.section("bangboos", "Bangboos", icon: nil, rows.map(card(bangboo:)))].filter { !$0.cards.isEmpty }
+        AgentsDeck.bangboos(agents, catalog: catalog.bangboos,
+                            search: AgentSearchQuery(text: options.text, tokens: options.agentTokens),
+                            sort: options.sort).sections
     }
 
     private func bossSections(_ options: Options) -> [DeckSection] {
