@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The deck's pinned stack, without a scroll view of its own: the page's scroll view holds it, so its section headers
 /// pin under the page's head. `top` sits above the first section and scrolls away with the page; `footer` follows a
-/// section's cards. `proxy` keeps the first visible section in place through a layout change. `pinInset` is how far
+/// section's cards. `proxy` keeps the pinned section in place through a layout change. `pinInset` is how far
 /// below the scroll view's top edge the headers pin: a head page's content margin, or zero in a bare scroll view.
 struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
     let kind: DeckKind
@@ -22,9 +22,8 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drawnLayout: CodexListLayout?
-    @State private var visible = UnobservedCardSet()
+    @State private var visible = UnobservedScrollMarks()
     @State private var order: [String: Int] = [:]
-    @State private var viewport: CGFloat = 0
 
     private var drawn: CodexListLayout { drawnLayout ?? layout }
 
@@ -46,7 +45,9 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
                 } header: {
                     crossfading {
                         DeckHeader(section: section, lanes: kind.lanes, showsLanes: drawn == .ledger,
-                                   lanesAnimation: lead.morph, pinInset: pinInset)
+                                   lanesAnimation: lead.morph, pinInset: pinInset) { pinned in
+                            if pinned { visible.pinned.insert(section.id) } else { visible.pinned.remove(section.id) }
+                        }
                     }
                     .id(section.id)
                 }
@@ -57,37 +58,16 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
         .onChange(of: layout) { _, next in
             let ids = sections.flatMap(\.cards).map(\.id).filter(visible.cards.contains)
             order = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
-            let anchor = sections.first { $0.cards.contains { visible.cards.contains($0.id) } }?.id
-            let from = drawn
-            withAnimation(lead.crossfade) { drawnLayout = next }
-            if let anchor { proxy?.scrollTo(anchor, anchor: pinAnchor(anchor, from: from, to: next)) }
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.bounds(of: .scrollView)?.height ?? 0 } action: { viewport = $0 }
-        .sensoryFeedback(PublicHaptics.segment, trigger: layout)
-    }
-
-    /// Where the anchor's header must sit now so it lands on the pin line once the layout has changed. The scroll
-    /// offset holds while everything above the anchor grows or shrinks, so the anchor is placed short by that change.
-    private func pinAnchor(_ anchor: String, from: CodexListLayout, to: CodexListLayout) -> UnitPoint {
-        // The proxy measures from the content margin, which is where headers pin.
-        let room = viewport - pinInset - DeckHeader.height(from)
-        guard room > 0 else { return .top }
-        let shift = height(above: anchor, in: to) - height(above: anchor, in: from)
-        return UnitPoint(x: 0.5, y: -shift / room)
-    }
-
-    /// The deck's height above a section's header, top content aside, which no layout changes.
-    private func height(above anchor: String, in layout: CodexListLayout) -> CGFloat {
-        var total: CGFloat = 0
-        for section in sections {
-            if section.id == anchor { break }
-            total += DeckHeader.height(layout)
-            for band in DeckBandCards.bands(section.cards) {
-                total += layout == .ledger ? CGFloat(band.cards.count) * kind.rowHeight
-                    : (band.isFirst ? DeckBand.lead : 0) + GlassTileMetric.height + DeckBand.trail
+            // The pinned header is the reader's place. With none pinned the page is at its top, and stays there.
+            let anchor = sections.last { visible.pinned.contains($0.id) }?.id
+            // One transaction: the proxy places the anchor against the new layout, at the content margin where
+            // headers pin, and the scroll eases along with the morph.
+            withAnimation(lead.crossfade) {
+                drawnLayout = next
+                if let anchor { proxy?.scrollTo(anchor, anchor: .top) }
             }
         }
-        return total
+        .sensoryFeedback(PublicHaptics.segment, trigger: layout)
     }
 
     private var lead: DeckMorph.Timing { DeckMorph.Timing(visibleIndex: 0, reduceMotion: reduceMotion, pace: pace) }
@@ -167,6 +147,8 @@ private struct DeckBandCards: Identifiable {
     }
 }
 
-private final class UnobservedCardSet {
+private final class UnobservedScrollMarks {
     var cards: Set<String> = []
+    /// Sections whose header has reached the pin line.
+    var pinned: Set<String> = []
 }

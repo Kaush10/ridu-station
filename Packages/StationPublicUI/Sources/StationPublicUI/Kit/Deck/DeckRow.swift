@@ -161,6 +161,7 @@ struct DeckHeader: View {
     let showsLanes: Bool
     var lanesAnimation: Animation?
     var pinInset: CGFloat = 0
+    var onPin: (Bool) -> Void = { _ in }
     @State private var pinned = false
 
     static func height(_ layout: CodexListLayout) -> CGFloat {
@@ -170,9 +171,13 @@ struct DeckHeader: View {
     var body: some View {
         DeckHeaderFaces(progress: showsLanes ? 1 : 0, toLedger: showsLanes, section: section, lanes: lanes,
                         pinned: pinned)
+            // The height is a plain frame, not part of the faces' progress, so a scroll in the morph's transaction
+            // sees the header's new height.
+            .frame(height: Self.height(showsLanes ? .ledger : .gallery))
             .animation(lanesAnimation, value: showsLanes)
             .onGeometryChange(for: Bool.self) { [pinInset] in $0.frame(in: .scrollView).minY <= pinInset + 0.5 } action: {
                 pinned = $0
+                onPin($0)
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
@@ -194,13 +199,11 @@ private struct DeckHeaderFaces: View, Animatable {
     var body: some View {
         let ledger = DeckMorph.shown(progress, arriving: toLedger)
         let gallery = DeckMorph.shown(1 - progress, arriving: !toLedger)
-        let height = DeckStyle.galleryHeaderHeight
-            + (DeckStyle.headerHeight - DeckStyle.galleryHeaderHeight) * CGFloat(progress)
         ZStack {
             galleryFace.opacity(gallery).accessibilityHidden(gallery < 0.5)
             ledgerFace.opacity(ledger).accessibilityHidden(ledger < 0.5)
         }
-        .frame(height: height)
+        .frame(maxHeight: .infinity)
         .background {
             ZStack {
                 PublicColor.ground
