@@ -223,17 +223,62 @@ struct PublicImageCacheTests {
         #expect(fresh.cachedImage(for: url, maxPixelSize: 128) != nil)
     }
 
+    @Test func framedImageHoldsOnlyThePlacedCropAtCanvasSize() async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try makePNG(width: 200, height: 100, right: CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+        let session = StubImageProtocol.session { _ in png }
+        defer { session.invalidateAndCancel() }
+        let cache = PublicImageCache(directory: dir, session: session)
+        let url = URL(string: "https://images.example.invalid/framed.png")!
+        let canvas = try #require(PublicPixelSize(CGSize(width: 25, height: 25), scale: 2))
+        let sources = Mutex<[CGSize]>([])
+
+        let framed = try #require(await cache.framedImage(for: url, canvas: canvas, framing: "right") { source in
+            sources.withLock { $0.append(source) }
+            return CGRect(x: -50, y: 0, width: 100, height: 50)
+        })
+        #expect(sources.withLock { $0 } == [CGSize(width: 200, height: 100)])
+        #expect(framed.width == 50 && framed.height == 50)
+        #expect(try centerPixel(of: framed) == [255, 0, 0, 255])
+        #expect(cache.cachedFramedImage(for: url, canvas: canvas, framing: "right") === framed)
+        #expect(cache.cachedFramedImage(for: url, canvas: canvas, framing: "left") == nil)
+        #expect(cache.cachedImage(for: url, maxPixelSize: 50) == nil)
+    }
+
+    @Test func pixelSizeRejectsSizesNoBitmapCanHold() {
+        #expect(PublicPixelSize(CGSize(width: 118, height: 178), scale: 3) == PublicPixelSize(CGSize(width: 354, height: 534), scale: 1))
+        #expect(PublicPixelSize(CGSize(width: CGFloat.infinity, height: 10), scale: 3) == nil)
+        #expect(PublicPixelSize(CGSize(width: 10, height: CGFloat.nan), scale: 3) == nil)
+        #expect(PublicPixelSize(.zero, scale: 3) == nil)
+        #expect(PublicPixelSize(CGSize(width: 2000, height: 10), scale: 3) == nil)
+    }
+
     private func tempDir() -> URL {
         FileManager.default.temporaryDirectory.appending(path: "image-cache-\(UUID())", directoryHint: .isDirectory)
     }
 
-    private func makePNG(width: Int, height: Int) throws -> Data {
+    private func centerPixel(of image: CGImage) throws -> [UInt8] {
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let context = try #require(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                             space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: -CGFloat(image.width / 2), y: -CGFloat(image.height / 2),
+                                       width: CGFloat(image.width), height: CGFloat(image.height)))
+        return pixel
+    }
+
+    private func makePNG(width: Int, height: Int, right: CGColor? = nil) throws -> Data {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
         let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                                              bytesPerRow: width * 4, space: colorSpace, bitmapInfo: bitmapInfo))
         context.setFillColor(CGColor(srgbRed: 0.2, green: 0.6, blue: 0.9, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        if let right {
+            context.setFillColor(right)
+            context.fill(CGRect(x: width / 2, y: 0, width: width - width / 2, height: height))
+        }
         let cgImage = try #require(context.makeImage())
         let data = NSMutableData()
         let destination = try #require(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))

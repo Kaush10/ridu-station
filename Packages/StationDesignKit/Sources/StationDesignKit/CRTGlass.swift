@@ -173,6 +173,7 @@ public actor PublicImageCache {
     private struct MemoryKey: Hashable, Sendable {
         let url: URL
         let maxPixelSize: Int
+        var framing = ""
     }
 
     private struct MemoryEntry {
@@ -279,7 +280,11 @@ public actor PublicImageCache {
 
     nonisolated public func cachedImage(for url: URL, maxPixelSize: Int) -> CGImage? {
         let limit = max(1, maxPixelSize)
-        return fastCache.image(forKey: Self.fastKey(url: url, maxPixelSize: limit))
+        return fastCache.image(forKey: Self.fastKey(MemoryKey(url: url, maxPixelSize: limit)))
+    }
+
+    nonisolated public func cachedFramedImage(for url: URL, canvas: PublicPixelSize, framing: String) -> CGImage? {
+        fastCache.image(forKey: Self.fastKey(MemoryKey(url: url, maxPixelSize: canvas.longEdge, framing: canvas.key(framing))))
     }
 
     public func clearMemory() {
@@ -291,17 +296,32 @@ public actor PublicImageCache {
 
     public func image(for url: URL, maxPixelSize: Int) async -> CGImage? {
         let limit = max(1, maxPixelSize)
-        let key = MemoryKey(url: url, maxPixelSize: limit)
+        return await image(for: MemoryKey(url: url, maxPixelSize: limit)) { bytes in
+            await Self.decode(bytes, maxPixelSize: limit)
+        }
+    }
+
+    /// Draws the source into a bitmap of `canvas` pixels at the rect `place` returns for the source's pixel size.
+    /// A zoomed crop then holds a texture the size of its frame, not the decoded source.
+    /// `framing` names the placement rule, so two rules at one canvas size cache apart.
+    public func framedImage(for url: URL, canvas: PublicPixelSize, framing: String,
+                            place: @escaping @Sendable (CGSize) -> CGRect?) async -> CGImage? {
+        await image(for: MemoryKey(url: url, maxPixelSize: canvas.longEdge, framing: canvas.key(framing))) { bytes in
+            await Self.frame(bytes, canvas: canvas, place: place)
+        }
+    }
+
+    private func image(for key: MemoryKey, render: @escaping @Sendable (Data) async -> CGImage?) async -> CGImage? {
         if let cached = memory[key] {
             touchMemoryKey(key)
-            fastCache.setImage(cached.image, forKey: Self.fastKey(url: key.url, maxPixelSize: key.maxPixelSize), cost: cached.cost)
+            fastCache.setImage(cached.image, forKey: Self.fastKey(key), cost: cached.cost)
             return cached.image
         }
         if let running = inFlight[key] {
             return await running.value
         }
         let task = Task<CGImage?, Never> {
-            await self.loadAndStore(key: key)
+            await self.loadAndStore(key: key, render: render)
         }
         inFlight[key] = task
         let result = await task.value
@@ -309,11 +329,11 @@ public actor PublicImageCache {
         return result
     }
 
-    private func loadAndStore(key: MemoryKey) async -> CGImage? {
+    private func loadAndStore(key: MemoryKey, render: @Sendable (Data) async -> CGImage?) async -> CGImage? {
         if lastDiskPruneAt == nil { pruneDisk(at: now(), keeping: nil) }
         let fileURL = diskURL(for: key.url)
         if let cached = Self.readDiskFile(at: fileURL, timestamp: now()) {
-            if let image = await Self.decode(cached, maxPixelSize: key.maxPixelSize) {
+            if let image = await render(cached) {
                 guard !Task.isCancelled else { return nil }
                 storeInMemory(image, for: key)
                 return image
@@ -323,7 +343,7 @@ public actor PublicImageCache {
             }
         }
         guard !Task.isCancelled, let bytes = await fetchRemote(url: key.url),
-              let decoded = await Self.decode(bytes, maxPixelSize: key.maxPixelSize), !Task.isCancelled else { return nil }
+              let decoded = await render(bytes), !Task.isCancelled else { return nil }
         writeDisk(bytes, to: fileURL)
         storeInMemory(decoded, for: key)
         return decoded
@@ -331,6 +351,26 @@ public actor PublicImageCache {
 
     @concurrent private static func decode(_ bytes: Data, maxPixelSize: Int) async -> CGImage? {
         Self.downsample(bytes, maxPixelSize: maxPixelSize)
+    }
+
+    @concurrent private static func frame(_ bytes: Data, canvas: PublicPixelSize,
+                                          place: @Sendable (CGSize) -> CGRect?) async -> CGImage? {
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, options),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              let rect = place(CGSize(width: width, height: height)),
+              let image = downsample(bytes, maxPixelSize: min(max(width, height),
+                                                              Int(max(rect.width, rect.height).rounded(.up)))),
+              let context = CGContext(data: nil, width: canvas.width, height: canvas.height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: rect.minX, y: CGFloat(canvas.height) - rect.maxY,
+                                       width: rect.width, height: rect.height))
+        return context.makeImage()
     }
 
     private func fetchRemote(url: URL) async -> Data? {
@@ -350,20 +390,20 @@ public actor PublicImageCache {
             if let index = memoryOrder.firstIndex(of: key) {
                 memoryOrder.remove(at: index)
             }
-            fastCache.removeImage(forKey: Self.fastKey(url: key.url, maxPixelSize: key.maxPixelSize))
+            fastCache.removeImage(forKey: Self.fastKey(key))
         }
         if cost > maxMemoryBytes { return }
         while (memory.count + 1 > maxMemoryEntries || memoryBytes + cost > maxMemoryBytes), !memoryOrder.isEmpty {
             let oldest = memoryOrder.removeFirst()
             if let evicted = memory.removeValue(forKey: oldest) {
                 memoryBytes = max(0, memoryBytes - evicted.cost)
-                fastCache.removeImage(forKey: Self.fastKey(url: oldest.url, maxPixelSize: oldest.maxPixelSize))
+                fastCache.removeImage(forKey: Self.fastKey(oldest))
             }
         }
         memory[key] = MemoryEntry(image: image, cost: cost)
         memoryOrder.append(key)
         memoryBytes += cost
-        fastCache.setImage(image, forKey: Self.fastKey(url: key.url, maxPixelSize: key.maxPixelSize), cost: cost)
+        fastCache.setImage(image, forKey: Self.fastKey(key), cost: cost)
     }
 
     private func touchMemoryKey(_ key: MemoryKey) {
@@ -373,8 +413,8 @@ public actor PublicImageCache {
         memoryOrder.append(key)
     }
 
-    nonisolated private static func fastKey(url: URL, maxPixelSize: Int) -> String {
-        "\(maxPixelSize)|\(url.absoluteString)"
+    nonisolated private static func fastKey(_ key: MemoryKey) -> String {
+        "\(key.maxPixelSize)|\(key.framing)|\(key.url.absoluteString)"
     }
 
     private func diskURL(for url: URL) -> URL {
@@ -448,7 +488,26 @@ public actor PublicImageCache {
     }
 }
 
-private struct PublicReveal: Transition {
+/// A bitmap size in whole pixels.
+nonisolated public struct PublicPixelSize: Hashable, Sendable {
+    public let width: Int
+    public let height: Int
+
+    /// Nil for a size no bitmap can hold, including the infinite or NaN sizes layout can report mid-update.
+    public init?(_ points: CGSize, scale: CGFloat) {
+        let width = (points.width * max(scale, 1)).rounded()
+        let height = (points.height * max(scale, 1)).rounded()
+        guard width.isFinite, height.isFinite, (1...4096).contains(width), (1...4096).contains(height) else { return nil }
+        self.width = Int(width)
+        self.height = Int(height)
+    }
+
+    var longEdge: Int { max(width, height) }
+
+    func key(_ framing: String) -> String { "\(framing)@\(width)x\(height)" }
+}
+
+struct PublicReveal: Transition {
     func body(content: Content, phase: TransitionPhase) -> some View {
         content.opacity(phase.isIdentity ? 1 : 0)
     }

@@ -12,16 +12,22 @@ struct AgentsPortrait: View {
     var monogram: CGFloat = 26
     /// Pre-fetched art for offscreen share rendering where async image loading would stay empty.
     var image: Image?
+    /// A7 framing for an agent portrait. Without it the art keeps the `focus` crop.
+    var framing: AgentArtFraming?
 
     var body: some View {
-        let tint = AgentsStyle.mark(attribute).tint
-        let style = AgentsStyle.monogram(monogram)
+        let tint = Attribute.tint(attribute)
         ZStack {
             LinearGradient(colors: [tint.opacity(0.34), PublicColor.artGround], startPoint: .top, endPoint: .bottom)
-            Text(Self.monogram(name))
-                .publicText(style, color: tint.mix(with: .white, by: 0.35).opacity(monogram > 60 ? 0.35 : 0.7))
-                .minimumScaleFactor(0.4)
-                .padding(6)
+            if let framing, art != nil, image == nil {
+                PublicFramedImage(art, framing: framing.cacheName, live: framing.isMorphing) {
+                    framing.place(image: $0, frame: $1)
+                } placeholder: {
+                    initials(tint)
+                }
+            } else {
+                initials(tint)
+            }
             if let image {
                 GeometryReader { box in
                     image.resizable().scaledToFill()
@@ -29,7 +35,7 @@ struct AgentsPortrait: View {
                                alignment: Alignment(horizontal: focus.x < 0.34 ? .leading : focus.x > 0.66 ? .trailing : .center,
                                                     vertical: focus.y < 0.34 ? .top : focus.y > 0.66 ? .bottom : .center))
                 }
-            } else if art != nil {
+            } else if art != nil, framing == nil {
                 PublicRemoteImage(art, focus: focus)
             }
         }
@@ -37,6 +43,14 @@ struct AgentsPortrait: View {
         .crtGlass(radius: radius, depth: depth)
         .background(PublicColor.artGround, in: .rect(cornerRadius: radius))
         .accessibilityHidden(true)
+    }
+
+    private func initials(_ tint: Color) -> some View {
+        Text(Self.monogram(name))
+            .publicText(AgentsStyle.monogram(monogram),
+                        color: tint.mix(with: .white, by: 0.35).opacity(monogram > 60 ? 0.35 : 0.7))
+            .minimumScaleFactor(0.4)
+            .padding(6)
     }
 
     static func monogram(_ name: String) -> String {
@@ -67,14 +81,16 @@ struct AgentsTile: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var portrait: AgentsPortrait {
-        AgentsPortrait(name: agent.name, art: agent.faceCard ?? agent.art, attribute: agent.attribute,
-                       focus: agent.faceCard == nil ? .top : .center)
+        AgentsPortrait(name: agent.name, art: agent.art, attribute: agent.attribute,
+                       framing: AgentArtFraming(agent.face, role: .tile))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             portrait
-                .overlay(alignment: .topTrailing) { AgentsAttributeMark(attribute: agent.attribute).padding(6) }
+                .overlay(alignment: .topTrailing) {
+                    AgentsAttributeMark(attribute: agent.attribute, sub: agent.subAttribute).padding(6)
+                }
                 .overlay(alignment: .bottom) {
                     if let rarity = AgentsStyle.rarity(agent.rarity) { RarityLine(rarity) }
                 }
@@ -136,7 +152,8 @@ struct AgentsComingTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            AgentsPortrait(name: coming.name, art: coming.art, attribute: coming.attribute)
+            AgentsPortrait(name: coming.name, art: coming.art, attribute: coming.attribute,
+                           framing: AgentArtFraming(coming.face, role: .tile))
                 .aspectRatio(1, contentMode: .fit)
                 .opacity(AgentsStyle.comingDim)
             AgentsTileName(name: coming.name, color: PublicColor.detail).padding(.top, 7)

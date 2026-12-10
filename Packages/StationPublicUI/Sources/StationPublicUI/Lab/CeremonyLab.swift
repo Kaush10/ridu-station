@@ -8,6 +8,7 @@ struct CeremonyLab: View {
     @State private var replay: Replay?
     @State private var alreadyUsed = false
     @State private var showsVisorHatch = false
+    @State private var showsOfficialArt = false
     @AppStorage(TodayClaimStage.replayKey) private var replaysPassClaim = false
     @AppStorage(TodayClaimStage.onceKey) private var passClaimOnce = false
     @AppStorage(TodayEngagementRow.replayKey) private var engagementOnce = false
@@ -67,6 +68,10 @@ struct CeremonyLab: View {
                     .buttonStyle(.publicKey(.metal, fillsWidth: true))
                 Button("Visor Hatch 3D Prototype") { showsVisorHatch = true }
                     .buttonStyle(.publicKey(.metal, fillsWidth: true))
+                #if DEBUG
+                Button("Official Icons and A7 Framing") { showsOfficialArt = true }
+                    .buttonStyle(.publicKey(.metal, fillsWidth: true))
+                #endif
             }
         }
         .toolbar {
@@ -79,6 +84,11 @@ struct CeremonyLab: View {
         .fullScreenCover(isPresented: $showsVisorHatch) {
             VisorHatchLab { showsVisorHatch = false }
         }
+        #if DEBUG
+        .fullScreenCover(isPresented: $showsOfficialArt) {
+            OfficialArtLab { showsOfficialArt = false }
+        }
+        #endif
         #endif
         .sheet(item: $replay) { replay in
             let now = Date()

@@ -8,11 +8,12 @@ public struct AgentsBoard: Hashable, Sendable {
         public let fullName: String
         public let rarity: Rarity?
         public let attribute: Attribute?
+        public let subAttribute: CatalogAgent.SubAttribute?
         public let specialty: Specialty?
         public let level: Int
         public let mindscape: Int
         public let art: URL?
-        public let faceCard: URL?
+        public let face: AgentArtFace?
         public let build: AgentRoster.Read<AgentBuild>?
         public let grade: BuildGrade?
         public let isStarred: Bool
@@ -39,6 +40,7 @@ public struct AgentsBoard: Hashable, Sendable {
         public let rarity: Rarity?
         public let attribute: Attribute?
         public let art: URL?
+        public let face: AgentArtFace?
         public let opens: Date
     }
 
@@ -130,7 +132,7 @@ public struct AgentsBoard: Hashable, Sendable {
         let profiles = profiles ?? catalog.buildProfiles
 
         func entry(_ id: AgentID, name: String?, level: Int?, mindscape: Int?, rarity: Rarity?, attribute: Attribute?,
-                   specialty: Specialty?, portraitURL: URL? = nil) -> Agent {
+                   specialty: Specialty?) -> Agent {
             let known = catalog.agent(id)
             let build = roster.build(of: id)
             let specialty = specialty ?? known?.specialty
@@ -138,9 +140,9 @@ public struct AgentsBoard: Hashable, Sendable {
             let profile = profiles.profile(for: id, specialty: specialty, attribute: attribute)
             return Agent(id: id, name: name ?? known?.name ?? "Agent \(id.rawValue)",
                          fullName: known?.fullName ?? name ?? "", rarity: rarity ?? known?.rarity, attribute: attribute,
-                         specialty: specialty, level: level ?? build?.value.level ?? 0,
-                         mindscape: mindscape ?? build?.value.mindscape ?? 0, art: art ? known?.portrait : nil,
-                         faceCard: art ? portraitURL : nil, build: build,
+                         subAttribute: known?.subAttribute, specialty: specialty,
+                         level: level ?? build?.value.level ?? 0, mindscape: mindscape ?? build?.value.mindscape ?? 0,
+                         art: art ? known?.portrait : nil, face: art ? catalog.artFace(for: id) : nil, build: build,
                          grade: build.map { DiscGradingEngine.grade($0.value, profile: profile) },
                          isStarred: roster.isStarred(id), changedAt: input.changed[id],
                          preferredFourPiece: profile?.preferredFourPiece ?? [])
@@ -149,7 +151,7 @@ public struct AgentsBoard: Hashable, Sendable {
         if let summaries = roster.agents?.value {
             agents = summaries.map {
                 entry($0.id, name: $0.name, level: $0.level, mindscape: $0.mindscape, rarity: $0.rarity,
-                      attribute: $0.attribute, specialty: $0.specialty, portraitURL: $0.portraitURL)
+                      attribute: $0.attribute, specialty: $0.specialty)
             }
             source = .hoyolab
         } else if let showcase = roster.showcase {
@@ -310,7 +312,9 @@ public struct AgentsBoard: Hashable, Sendable {
                     let shown = agent?.name ?? name
                     guard seen.insert(shown).inserted else { continue }
                     coming.append((Coming(name: shown, rarity: agent?.rarity ?? rarity, attribute: agent?.attribute,
-                                          art: input.remoteArt ? agent?.portrait : nil, opens: window.start),
+                                          art: input.remoteArt ? agent?.portrait : nil,
+                                          face: input.remoteArt ? agent.flatMap { catalog.artFace(for: $0.id) } : nil,
+                                          opens: window.start),
                                    0, rarity == .s ? 0 : 1))
                 }
             }
@@ -319,7 +323,9 @@ public struct AgentsBoard: Hashable, Sendable {
             guard let release = entry.expectedRelease, seen.insert(entry.name).inserted else { continue }
             let agent = entry.agentID.flatMap { catalog.agent($0) }
             coming.append((Coming(name: entry.name, rarity: entry.rarity, attribute: entry.attribute,
-                                  art: input.remoteArt ? agent?.portrait : nil, opens: region.clock.start(of: release)),
+                                  art: input.remoteArt ? agent?.portrait : nil,
+                                  face: input.remoteArt ? agent.flatMap { catalog.artFace(for: $0.id) } : nil,
+                                  opens: region.clock.start(of: release)),
                            1, entry.rarity == .s ? 0 : 1))
         }
         return coming.enumerated()

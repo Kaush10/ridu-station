@@ -62,7 +62,6 @@ public_color_definitions = {
     public_ui + 'Kit/PolychromeGlyph.swift': r'private static let ',
     public_ui + 'Agents/AgentsStyle.swift': r'static let |case |default:|Color\(hue:',
     public_ui + 'Agents/BuildSheet.swift': r'static let ',
-    public_ui + 'Endgame/EndgameParts.swift': r'case \.(physical|fire|ice|electric|ether|wind):',
     public_ui + 'Endgame/EndgameStyle.swift': r'static let |\.init\(color:',
     public_ui + 'Events/EventsStyle.swift': r'static let ',
     public_ui + 'Pulls/PullsStyle.swift': r'static let ',
