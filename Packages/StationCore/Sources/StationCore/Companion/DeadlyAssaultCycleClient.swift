@@ -43,6 +43,10 @@ public struct DeadlyAssaultCycleBrief: Equatable, Codable, Sendable {
 
 extension DeadlyAssaultCycleBrief {
     public func countdown(at now: Date, region: ServerRegion) -> String {
+        Self.countdown(endingAt: endsAt, at: now, region: region)
+    }
+
+    static func countdown(endingAt endsAt: Date, at now: Date, region: ServerRegion) -> String {
         let end = CachedFormatters.shared.referenceDate(endsAt, format: "EEE HH:mm", timeZone: region.timeZone).uppercased()
         guard now < endsAt else { return "ENDED \(end)" }
         let minutes = Int(endsAt.timeIntervalSince(now) / 60)

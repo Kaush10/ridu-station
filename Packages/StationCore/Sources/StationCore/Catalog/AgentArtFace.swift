@@ -1,6 +1,6 @@
 import Foundation
 
-public struct AgentArtFace: Hashable, Codable, Sendable {
+public nonisolated struct AgentArtFace: Hashable, Codable, Sendable {
     public let x: Double
     public let y: Double
     public let w: Double
@@ -13,7 +13,7 @@ public struct AgentArtFace: Hashable, Codable, Sendable {
         self.top = top
     }
 
-    public enum Role: Sendable {
+    public nonisolated enum Role: Sendable {
         case card, icon, hero
 
         fileprivate func framing(height: CGFloat) -> Framing {
@@ -25,7 +25,7 @@ public struct AgentArtFace: Hashable, Codable, Sendable {
         }
     }
 
-    fileprivate struct Framing {
+    fileprivate nonisolated struct Framing: Sendable {
         let center: CGFloat
         let faceWidth: CGFloat
         let limit: CGFloat
