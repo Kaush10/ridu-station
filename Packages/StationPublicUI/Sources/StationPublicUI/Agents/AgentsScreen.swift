@@ -36,9 +36,17 @@ struct AgentsScreen: View {
         }
         .searchable(text: $query.text, tokens: tokens, isPresented: $searching,
                     prompt: list == .agents ? "Find an agent" : "Find a Bangboo") { token in
-            Label(token.title, systemImage: token.symbol)
+            if let symbol = token.symbol {
+                Label(token.title, systemImage: symbol)
+            } else {
+                Label { Text(token.title) } icon: { token.icon }
+            }
         }
         .searchPresentationToolbarBehavior(.avoidHidingContent)
+        .task {
+            await OfficialIcon.warm(AgentsStyle.attributes.map { CodexArtwork.icon(for: $0) }
+                + AgentsStyle.specialties.map { CodexArtwork.icon(for: $0) })
+        }
         .toolbar {
             ToolbarItem(placement: .primaryAction) { AgentsFilterMenu(query: $query, list: list) }
             #if os(iOS)
@@ -112,10 +120,18 @@ enum AgentsToken: Hashable, Identifiable {
         }
     }
 
-    var symbol: String {
+    /// Official art for attributes and specialties. They never fall back to a symbol.
+    var icon: Image? {
         switch self {
-        case .attribute(let attribute): AgentsStyle.mark(attribute).symbol
-        case .specialty: "person.fill"
+        case .attribute(let attribute): OfficialIcon.cachedImage(CodexArtwork.icon(for: attribute))
+        case .specialty(let specialty): OfficialIcon.cachedImage(CodexArtwork.icon(for: specialty))
+        case .rarity, .built: nil
+        }
+    }
+
+    var symbol: String? {
+        switch self {
+        case .attribute, .specialty: nil
         case .rarity: "star.fill"
         case .built: "circle.hexagongrid.fill"
         }
@@ -154,8 +170,11 @@ struct AgentsFilterMenu: View {
             Section {
                 Menu {
                     ForEach(AgentsStyle.attributes, id: \.self) { attribute in
-                        Toggle(attribute.rawValue, systemImage: AgentsStyle.mark(attribute).symbol,
-                               isOn: member(attribute, in: \.attributes))
+                        Toggle(isOn: member(attribute, in: \.attributes)) {
+                            Label { Text(attribute.rawValue) } icon: {
+                                OfficialIcon.cachedImage(CodexArtwork.icon(for: attribute))
+                            }
+                        }
                     }
                 } label: {
                     Text("Attribute")
@@ -163,7 +182,11 @@ struct AgentsFilterMenu: View {
                 }
                 Menu {
                     ForEach(AgentsStyle.specialties, id: \.self) { specialty in
-                        Toggle(specialty.rawValue, isOn: member(specialty, in: \.specialties))
+                        Toggle(isOn: member(specialty, in: \.specialties)) {
+                            Label { Text(specialty.rawValue) } icon: {
+                                OfficialIcon.cachedImage(CodexArtwork.icon(for: specialty))
+                            }
+                        }
                     }
                 } label: {
                     Text("Specialty")

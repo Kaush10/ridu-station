@@ -53,7 +53,7 @@ struct CompareCard: View {
             }
             .frame(height: compact ? 132 : 196)
             .overlay(alignment: .topLeading) {
-                AgentsAttributeMark(attribute: agent.attribute, size: 14).padding(8)
+                AgentsAttributeMark(attribute: agent.attribute, sub: agent.subAttribute, size: 14).padding(8)
             }
             VStack(alignment: .leading, spacing: 5) {
                 Text(agent.name)

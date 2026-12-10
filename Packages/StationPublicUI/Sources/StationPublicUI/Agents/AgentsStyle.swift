@@ -79,17 +79,26 @@ enum AgentsStyle {
         }
     }
 
-    static func mark(_ attribute: Attribute?) -> (symbol: String, tint: Color) {
-        switch attribute {
-        case .physical: ("hexagon.fill", Color(hex: 0xF2C94C))
-        case .fire: ("flame.fill", Color(hex: 0xFF6A3D))
-        case .ice: ("snowflake", Color(hex: 0x7FDBFF))
-        case .electric: ("bolt.fill", Color(hex: 0x3FA9FF))
-        case .ether: ("sparkle", Color(hex: 0xFF4F8B))
-        case .wind: ("wind", Color(hex: 0x4FE0A8))
-        default: ("sun.max.fill", Color(hex: 0xFFE9A8))
+    /// Sampled from each official attribute icon, keyed by attribute or sub-attribute name.
+    static func sampledTint(_ name: String) -> Color? {
+        switch name {
+        case "Physical": Color(hex: 0xF5B800)
+        case "Fire": Color(hex: 0xF7490E)
+        case "Ice": Color(hex: 0x44E4E6)
+        case "Electric": Color(hex: 0x13ACFF)
+        case "Ether": Color(hex: 0x9C50BF)
+        case "Wind": Color(hex: 0x8AA7FF)
+        case "Lumiflux": Color(hex: 0xF0A8D8)
+        case "Frost": Color(hex: 0x35C8E9)
+        case "Auric Ink": Color(hex: 0xE9B359)
+        case "Honed Edge": Color(hex: 0x889EFF)
+        case "Genesis Flare": Color(hex: 0x66B7FB)
+        default: nil
         }
     }
+
+    /// Specialty glyphs carry no colour, so their W-Engine corner takes a neutral edge.
+    static let specialtyEdge = Color(hex: 0x8A8A8A)
 
     static let attributes: [Attribute] = [.physical, .fire, .ice, .electric, .ether, .wind]
     static let specialties: [Specialty] = [.attack, .stun, .anomaly, .support, .defense, .rupture]
@@ -118,13 +127,13 @@ struct AgentsSectionHeader: View {
 
 struct AgentsAttributeMark: View {
     let attribute: Attribute?
+    var sub: CatalogAgent.SubAttribute?
     var size: CGFloat = 13
 
     var body: some View {
-        let mark = AgentsStyle.mark(attribute)
-        Text(Image(systemName: mark.symbol))
-            .publicText(PublicTextStyle(size, .bold, maxScale: 1), color: mark.tint)
+        OfficialIcon(attribute, sub: sub, size: size)
             .publicGlow(.black.opacity(0.6), radius: 1.5, y: 0.5)
-            .accessibilityLabel(attribute?.rawValue ?? "")
+            .accessibilityElement()
+            .accessibilityLabel(sub?.rawValue ?? attribute?.rawValue ?? "")
     }
 }

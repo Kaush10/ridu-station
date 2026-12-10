@@ -20,6 +20,7 @@ To remove the session, open Account and choose **Sign out of HoYoLAB**. Your sav
 - If you import Signal Search history, Ridu Station sends the authorization link you provide to the game service to retrieve your history.
 - Ridu Station sends the UID you select or look up to Enka.Network to load its public showcase.
 - Even in guest mode, the app loads public catalogs, events, wiki entries, and artwork from the sources in the [third-party notices](THIRD_PARTY_NOTICES.md). These services receive ordinary request metadata such as your IP address.
+- When you view HoYoWiki artwork, Ridu Station looks up public W-Engine entries at `sg-wiki-api-static.hoyolab.com` and downloads icons, portraits, or animations from `act-webstatic.hoyoverse.com` and `act-upload.hoyoverse.com`. These hosts receive ordinary request metadata such as your IP address. These requests omit your UID and HoYoLAB session. The app caches the artwork on your device.
 
 The [privacy page](https://kaushrajesh.com/ridu-station/privacy.html) lists every host the app contacts.
 

@@ -2,20 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-extension Attribute {
-    var tint: Color {
-        switch self {
-        case .physical: Color(hex: 0xF2C14E)
-        case .fire: Color(hex: 0xFF5A36)
-        case .ice: Color(hex: 0x7FD8FF)
-        case .electric: Color(hex: 0x4F8CFF)
-        case .ether: Color(hex: 0xFF4FB0)
-        case .wind: Color(hex: 0x5CE0A0)
-        default: PublicColor.muted
-        }
-    }
-}
-
 extension Rarity {
     var rarityLine: PublicRarity? {
         switch self {
@@ -672,24 +658,7 @@ struct EndgameAttributeGlyph: View {
     var size: CGFloat = 14
 
     var body: some View {
-        Text(Image(systemName: Self.symbol(for: attribute)))
-            .fixedPublicFont(.symbol(size * 0.85, .bold))
-            .foregroundStyle(attribute.tint)
-            .publicGlow(attribute.tint.opacity(0.45), radius: 2.5)
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
-    }
-
-    private static func symbol(for attribute: Attribute) -> String {
-        switch attribute {
-        case .fire: "flame.fill"
-        case .ice: "snowflake"
-        case .electric: "bolt.fill"
-        case .ether: "sparkles"
-        case .physical: "burst.fill"
-        case .wind: "wind"
-        default: "diamond.fill"
-        }
+        OfficialIcon(attribute, size: size).accessibilityHidden(true)
     }
 }
 

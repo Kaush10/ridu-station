@@ -43,7 +43,7 @@ struct AgentsBoardTests {
         #expect(sections[0].agents.map { $0.tier } == [BuildGrade.Tier.sss, .s, .s])
     }
 
-    @Test func rosterTileUsesTheFaceCardAndBuildUsesTheStandingPortrait() async throws {
+    @Test func rosterTilesFrameTheCatalogPortraitByItsFaceBox() async throws {
         let station = try await openScene(.agents)
         await station.readAgents()
         var inputs = station.inputs
@@ -53,20 +53,41 @@ struct AgentsBoardTests {
         let build = try #require(BuildBoard(inputs, agent: id))
 
         let portrait = AgentsTile(agent: agent).portrait
-        #expect(portrait.art?.absoluteString == "https://art.fixture.invalid/role_square_avatar_1091.png")
-        #expect(portrait.focus == .center)
+        #expect(portrait.art?.absoluteString == "https://enka.network/ui/zzz/IconRole13.png")
         #expect(portrait.depth == .tile)
+        let framing = try #require(portrait.framing)
+        #expect(framing.role == .tile)
+        #expect(framing.face == AgentArtFace(x: 0.49, y: 0.18, w: 0.11, top: 0.007))
+        let rect = try #require(framing.place(image: CGSize(width: 1268, height: 1716),
+                                              frame: CGSize(width: 118, height: 178)))
+        #expect(rect.minY + 0.007 * rect.height >= 5.34 - 0.0001)
+        #expect(abs(rect.minX + 0.49 * rect.width - 59) < 0.0001)
+        #expect(agent.subAttribute?.rawValue == "Frost")
         #expect(build.agent.art?.absoluteString == "https://enka.network/ui/zzz/IconRole13.png")
-
-        let fallbackAgent = try #require(AgentsBoard(inputs).agent(AgentID(rawValue: 1261)))
-        let fallback = AgentsTile(agent: fallbackAgent).portrait
-        #expect(fallback.art?.absoluteString == "https://enka.network/ui/zzz/IconRole24.png")
-        #expect(fallback.focus == .top)
 
         inputs.remoteArt = false
         let offlineAgent = try #require(AgentsBoard(inputs).agent(id))
         #expect(AgentsTile(agent: offlineAgent).portrait.art == nil)
+        #expect(AgentsTile(agent: offlineAgent).portrait.framing == nil)
         #expect(BuildBoard(inputs, agent: id)?.agent.art == nil)
+    }
+
+    @Test func morphProgressSettlesOnTheTileAndAvatarRoles() throws {
+        let face = AgentArtFace(x: 0.5, y: 0.2, w: 0.12, top: 0.05)
+        #expect(AgentArtFraming(face, role: .morph(0))?.role == .tile)
+        #expect(AgentArtFraming(face, role: .morph(1))?.role == .avatar)
+        #expect(AgentArtFraming(face, role: .morph(.nan))?.role == .tile)
+        #expect(AgentArtFraming(face, role: .morph(0.4))?.isMorphing == true)
+        #expect(AgentArtFraming(face, role: .tile)?.cacheName != AgentArtFraming(face, role: .avatar)?.cacheName)
+        #expect(AgentArtFraming(AgentArtFace(x: 0.5, y: 0.2, w: 0, top: 0), role: .tile) == nil)
+        #expect(AgentArtFraming(nil, role: .tile) == nil)
+    }
+
+    @Test func subAttributeTintReplacesItsParent() {
+        #expect(Attribute.tint(.ice, sub: CatalogAgent.SubAttribute(rawValue: "Frost")) == AgentsStyle.sampledTint("Frost"))
+        #expect(Attribute.ice.tint == AgentsStyle.sampledTint("Ice"))
+        #expect(Attribute.tint(.lumiflux) == AgentsStyle.sampledTint("Lumiflux"))
+        #expect(Attribute.tint(nil) == PublicColor.muted)
     }
 
     @Test func filterSubmenusSayWhatTheyLetThrough() {

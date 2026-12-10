@@ -106,7 +106,7 @@ struct BuildHero: View {
                             HStack(spacing: 10) {
                                 if let name = board.attributeName {
                                     HStack(spacing: 4) {
-                                        AgentsAttributeMark(attribute: agent.attribute, size: 12)
+                                        AgentsAttributeMark(attribute: agent.attribute, sub: agent.subAttribute, size: 12)
                                         Text(name)
                                     }
                                 }

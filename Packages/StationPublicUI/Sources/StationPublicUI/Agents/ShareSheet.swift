@@ -123,7 +123,7 @@ struct ShareCard: View {
                 if let rarity = AgentsStyle.rarity(agent.rarity) { RarityLine(rarity).clipShape(.rect(cornerRadius: 18)) }
             }
             .frame(height: 300)
-            .overlay(alignment: .topLeading) { AgentsAttributeMark(attribute: agent.attribute, size: 16).padding(12) }
+            .overlay(alignment: .topLeading) { AgentsAttributeMark(attribute: agent.attribute, sub: agent.subAttribute, size: 16).padding(12) }
             if let report = board.report {
                 HStack(alignment: .bottom) {
                     Text(report.tier.rawValue).publicText(ShareStyle.tier, color: AgentsStyle.tierInk(report.tier))
