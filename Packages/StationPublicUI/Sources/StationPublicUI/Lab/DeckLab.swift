@@ -105,7 +105,6 @@ private struct DeckLabList: View {
     @State private var group: String
     @State private var agentQuery = AgentSearchQuery()
     @Binding var codexQuery: CodexSearchQuery
-    @State private var searching = false
     @State private var starredFirst = true
     @State private var equippedOnly: Bool
     @State private var selected: Set<String> = []
@@ -157,6 +156,7 @@ private struct DeckLabList: View {
                                 if selected.contains(card.id) { selected.remove(card.id) } else { selected.insert(card.id) }
                             }
                         }
+                        .stationSearchResults()
                     }
                     .scrollIndicators(.hidden)
                 }
@@ -174,8 +174,7 @@ private struct DeckLabList: View {
         .onChange(of: equippedOnly) { _, on in
             if let category = kind.listCategory { CodexListPreferences()[equippedOnly: category] = on }
         }
-        .modifier(DeckLabSearch(kind: kind, data: data, agentQuery: $agentQuery, codexQuery: $codexQuery,
-                                searching: $searching))
+        .modifier(DeckLabSearch(kind: kind, data: data, agentQuery: $agentQuery, codexQuery: $codexQuery))
     }
 
     private var agentTokens: Binding<[AgentSearchToken]> {
@@ -199,13 +198,12 @@ private struct DeckLabSearch: ViewModifier {
     let data: DeckLabData
     @Binding var agentQuery: AgentSearchQuery
     @Binding var codexQuery: CodexSearchQuery
-    @Binding var searching: Bool
 
     func body(content: Content) -> some View {
         if kind == .agents {
-            content.stationSearch($agentQuery, in: data.agentSurfaceWithBurnice, isPresented: $searching)
+            content.stationSearch($agentQuery, in: data.agentSurfaceWithBurnice)
         } else if kind.codexCategory != nil {
-            content.stationSearch($codexQuery, in: data.codexSurface, isPresented: $searching)
+            content.stationSearch($codexQuery, in: data.codexSurface)
         } else {
             content
         }
@@ -217,7 +215,7 @@ private struct DeckLabRecovery<Card: View>: View {
 
     var body: some View {
         ScrollView {
-            card.padding(.horizontal, PublicMetric.gutter).padding(.top, 12)
+            card.padding(.horizontal, PublicMetric.gutter).padding(.top, 12).stationSearchResults()
         }
         .scrollIndicators(.hidden)
         .frame(maxHeight: .infinity, alignment: .top)

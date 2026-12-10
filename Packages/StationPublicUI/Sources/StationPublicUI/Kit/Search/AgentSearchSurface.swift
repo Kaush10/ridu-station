@@ -45,11 +45,6 @@ struct AgentSearchSurface: StationSearchSurface {
     func trait(of token: AgentSearchToken) -> String {
         token == .built ? "built" : title(of: token)
     }
-
-    var tokenIcons: [URL?] {
-        Set(agents.map(\.attribute)).sorted { $0.rawValue < $1.rawValue }.map { CodexArtwork.icon(for: $0) }
-            + Set(agents.map(\.specialty)).sorted { $0.rawValue < $1.rawValue }.map { CodexArtwork.icon(for: $0) }
-    }
 }
 
 extension SearchRowFacts {

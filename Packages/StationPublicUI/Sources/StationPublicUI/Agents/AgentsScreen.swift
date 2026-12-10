@@ -12,7 +12,6 @@ struct AgentsScreen: View {
     @State private var bangbooSearch = AgentSearchQuery()
     @State private var starredFirst = true
     @State private var selection: AgentsSelection?
-    @State private var searching = false
     @State private var opened: [String: String] = [:]
     @State private var crtLit = false
     @State private var strip = AgentsStripProgress()
@@ -65,6 +64,7 @@ struct AgentsScreen: View {
                                        starred: board.starred),
                             settled: board.source, reduceMotion: reduceMotion)
                 .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: searched)
+                .stationSearchResults()
             } pinned: {
                 if let deck = onDeck?.deck {
                     AgentsStripBand(deck: deck, progress: strip) {
@@ -80,7 +80,7 @@ struct AgentsScreen: View {
             .scrollPosition($position)
         }
         .stationSearch(list == .agents ? $agentSearch : $bangbooSearch, in: searchFace(board),
-                       isPresented: $searching, placesField: selection == nil) { open(deck.targets[$0]) }
+                       placesField: selection == nil) { open(deck.targets[$0]) }
         .safeAreaBar(edge: .bottom) {
             if let selection {
                 AgentsCompareTray(agents: selection.agents.compactMap(board.agent)) { compare(selection) }
@@ -342,7 +342,6 @@ struct AgentsScreen: View {
         if let face = options.face { self.face = face }
         if let sort = options.sort { agentsSort = sort.rawValue }
         agentSearch = options.applied(to: agentSearch)
-        if options.search != nil { searching = true }
         if let select = options.select { selection = AgentsSelection(select) }
     }
 

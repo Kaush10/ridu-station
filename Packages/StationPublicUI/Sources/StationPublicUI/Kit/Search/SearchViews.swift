@@ -28,28 +28,15 @@ enum SearchStyle {
     static let fixIcon: CGFloat = 16
     static let lamp: CGFloat = 7
     static let dividerInset: CGFloat = 58
-}
-
-/// A token in the field: official art or the rank stamp, then its title. Search tokens are UIKit-backed, so the art
-/// must already sit in the image cache.
-struct SearchTokenLabel: View {
-    let title: String
-    let icon: SearchTokenIcon
-
-    var body: some View {
-        switch icon {
-        case let .art(url):
-            if let image = OfficialIcon.cachedImage(url) {
-                Label { Text(title) } icon: { image }
-            } else {
-                Text(title)
-            }
-        case let .rank(rank):
-            Label { Text(title) } icon: { SearchRankStamp.image(rank) }
-        case .none:
-            Text(title)
-        }
-    }
+    static let divider = PublicColor.white.opacity(PublicInkLevel.ghost)
+    static let sectionGap: CGFloat = 22
+    static let headerGap: CGFloat = 6
+    static let headerInset: CGFloat = 4
+    static let filterRow: CGFloat = 52
+    static let portraitRow: CGFloat = 56
+    static let tileRow: CGFloat = 60
+    /// The first header sits 20 pt under the compact head, which ends where the page's content starts.
+    static let suggestionsTop: CGFloat = 20
 }
 
 struct SearchRankStamp: View {
@@ -66,22 +53,9 @@ struct SearchRankStamp: View {
         default: PublicColor.detail
         }
     }
-
-    private static var rendered: [Rarity: Image] = [:]
-
-    /// The stamp as an image, for the field's UIKit-backed tokens.
-    static func image(_ rank: Rarity) -> Image? {
-        if let image = rendered[rank] { return image }
-        let renderer = ImageRenderer(content: SearchRankStamp(rank: rank).environment(\.colorScheme, .dark))
-        renderer.scale = 3
-        guard let cgImage = renderer.cgImage else { return nil }
-        let image = Image(decorative: cgImage, scale: 3).renderingMode(.original)
-        rendered[rank] = image
-        return image
-    }
 }
 
-private struct SearchTokenIconView: View {
+struct SearchTokenIconView: View {
     let icon: SearchTokenIcon
     let size: CGFloat
 
@@ -180,6 +154,8 @@ private struct SearchRowLabel: View {
 private struct SearchFixButton<Token: SearchToken>: View {
     let fix: SearchSuggestions<Token>.Fix
     var height: CGFloat = 30
+    var leading: CGFloat = 7
+    var trailing: CGFloat = 10
     let apply: (SearchRecoveryAction<Token>) -> Void
 
     var body: some View {
@@ -188,8 +164,8 @@ private struct SearchFixButton<Token: SearchToken>: View {
                 SearchTokenIconView(icon: fix.icon, size: SearchStyle.fixIcon)
                 Text(fix.label).publicText(SearchStyle.fix).lineLimit(1)
             }
-            .padding(.leading, fix.icon == .none ? 12 : 8)
-            .padding(.trailing, fix.icon == .none ? 12 : 11)
+            .padding(.leading, fix.icon == .none ? 12 : leading)
+            .padding(.trailing, fix.icon == .none ? 12 : trailing)
             .frame(height: height)
             .background(PublicColor.bezel, in: .capsule)
         }
@@ -199,46 +175,42 @@ private struct SearchFixButton<Token: SearchToken>: View {
 
 struct SearchSuggestionsList<Token: SearchToken>: View {
     let suggestions: SearchSuggestions<Token>
+    let commit: (Token) -> Void
     let apply: (SearchRecoveryAction<Token>) -> Void
     let open: (String) -> Void
 
     var body: some View {
-        if !suggestions.isEmpty {
+        VStack(alignment: .leading, spacing: SearchStyle.sectionGap) {
             if !suggestions.filters.isEmpty {
-                Section {
+                SearchSuggestionSection(title: "Filters") {
                     ForEach(suggestions.filters) { filter in
-                        let place = SearchRowPlace(filter.id, in: suggestions.filters.map(\.id))
-                        HStack(spacing: 12) {
-                            SearchTokenChip(title: filter.title, icon: filter.icon)
-                            Text(filter.facet).publicText(SearchStyle.facet).frame(maxWidth: .infinity, alignment: .leading)
-                            Text(filter.count).publicText(SearchStyle.count)
+                        Button { commit(filter.token) } label: {
+                            HStack(spacing: 12) {
+                                SearchTokenChip(title: filter.title, icon: filter.icon)
+                                Text(filter.facet).publicText(SearchStyle.facet)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Text(filter.count).publicText(SearchStyle.count)
+                            }
+                            .searchRow(minHeight: SearchStyle.filterRow, divider: filter.id != suggestions.filters.first?.id,
+                                       inset: 0)
                         }
-                        .frame(minHeight: 52)
-                        .searchCompletion(filter.token)
-                        .searchRow(place)
+                        .buttonStyle(.plain)
                     }
-                } header: {
-                    Text("Filters").publicText(SearchStyle.header)
                 }
             }
-            Section {
+            SearchSuggestionSection(title: suggestions.matches.title, count: suggestions.matches.count) {
                 ForEach(suggestions.matches.rows) { match in
-                    let place = SearchRowPlace(match.id, in: suggestions.matches.rows.map(\.id))
                     Button { open(match.id) } label: {
-                        SearchRowLabel(row: match.row, matched: match.matched).frame(minHeight: 56).contentShape(.rect)
+                        SearchRowLabel(row: match.row, matched: match.matched)
+                            .searchRow(minHeight: match.row.avatar.rowHeight,
+                                       divider: match.id != suggestions.matches.rows.first?.id,
+                                       inset: match.row.avatar.dividerInset)
                     }
                     .buttonStyle(.plain)
-                    .searchRow(place)
-                }
-            } header: {
-                HStack {
-                    Text(suggestions.matches.title).publicText(SearchStyle.header)
-                    Spacer()
-                    Text(suggestions.matches.count).publicText(SearchStyle.headerCount)
                 }
             }
             if let miss = suggestions.outside {
-                Section {
+                SearchSuggestionSection(title: "Outside these filters") {
                     HStack(spacing: 12) {
                         Button { open(miss.match.id) } label: {
                             SearchRowLabel(row: miss.match.row, matched: miss.match.matched, detail: miss.reason)
@@ -247,48 +219,61 @@ struct SearchSuggestionsList<Token: SearchToken>: View {
                         .buttonStyle(.plain)
                         SearchFixButton(fix: miss.fix, apply: apply)
                     }
-                    .frame(minHeight: 60)
-                    .searchRow(SearchRowPlace(first: true, last: true))
-                } header: {
-                    Text("Outside these filters").publicText(SearchStyle.header)
+                    .searchRow(minHeight: SearchStyle.tileRow, divider: false)
+                }
+            }
+        }
+        .padding(.horizontal, PublicMetric.gutter)
+        .padding(.top, SearchStyle.suggestionsTop)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A header over a recessed group. A section with no rows keeps its header, so its count still reads.
+private struct SearchSuggestionSection<Rows: View>: View {
+    let title: String
+    var count: String?
+    @ViewBuilder let rows: Rows
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SearchStyle.headerGap) {
+            HStack {
+                Text(title).publicText(SearchStyle.header)
+                Spacer(minLength: 8)
+                if let count { Text(count).publicText(SearchStyle.headerCount) }
+            }
+            .padding(.horizontal, SearchStyle.headerInset)
+            Group(subviews: rows) { subviews in
+                if !subviews.isEmpty {
+                    VStack(spacing: 0) { subviews }
+                        .background(PublicColor.recess, in: .rect(cornerRadius: PublicRadius.drawerTile))
+                        .clipShape(.rect(cornerRadius: PublicRadius.drawerTile))
                 }
             }
         }
     }
 }
 
-private struct SearchRowPlace {
-    let first: Bool
-    let last: Bool
-
-    init(first: Bool, last: Bool) {
-        self.first = first
-        self.last = last
+private extension SearchAvatar {
+    var rowHeight: CGFloat {
+        if case .portrait = self { SearchStyle.portraitRow } else { SearchStyle.tileRow }
     }
 
-    init<ID: Equatable>(_ id: ID, in ids: [ID]) {
-        self.init(first: ids.first == id, last: ids.last == id)
+    /// Portrait rows rule from the name; tile rows rule edge to edge.
+    var dividerInset: CGFloat {
+        if case .portrait = self { SearchStyle.dividerInset } else { 0 }
     }
 }
 
 private extension View {
-    func searchRow(_ place: SearchRowPlace) -> some View {
-        let radius = PublicRadius.drawerTile
-        return padding(.leading, 10)
+    func searchRow(minHeight: CGFloat, divider: Bool, inset: CGFloat = SearchStyle.dividerInset) -> some View {
+        padding(.leading, 10)
             .padding(.trailing, 14)
+            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
+            .contentShape(.rect)
             .overlay(alignment: .top) {
-                if !place.first { PublicColor.hairline.frame(height: 1).padding(.leading, SearchStyle.dividerInset) }
+                if divider { SearchStyle.divider.frame(height: 1).padding(.leading, inset) }
             }
-            .listRowInsets(EdgeInsets(top: 0, leading: PublicMetric.gutter, bottom: 0, trailing: PublicMetric.gutter))
-            .listRowSeparator(.hidden)
-            .listRowBackground(
-                UnevenRoundedRectangle(topLeadingRadius: place.first ? radius : 0,
-                                       bottomLeadingRadius: place.last ? radius : 0,
-                                       bottomTrailingRadius: place.last ? radius : 0,
-                                       topTrailingRadius: place.first ? radius : 0)
-                    .fill(PublicColor.recess)
-                    .padding(.horizontal, PublicMetric.gutter)
-            )
     }
 }
 
@@ -315,7 +300,7 @@ struct SearchRecoveryCard<Token: SearchToken>: View {
                     ForEach(card.fixes) { row in
                         HStack(spacing: 12) {
                             SearchRowLabel(row: row.row, detailStyle: SearchStyle.wellDetail, showsIcons: false)
-                            SearchFixButton(fix: row.fix, height: 32, apply: tap)
+                            SearchFixButton(fix: row.fix, height: 32, leading: 8, trailing: 11, apply: tap)
                         }
                         .padding(.horizontal, 12)
                         .frame(height: 60)
@@ -356,32 +341,38 @@ extension SearchRecoveryCard {
 }
 
 /// What the field needs from a surface. Several surfaces can share one field, so a page that swaps lists keeps one
-/// `.searchable` and its own identity.
+/// field and its own identity.
 struct StationSearchFace<Query: StationSearchQuery> {
     let prompt: String
     let suggestions: (Query) -> SearchSuggestions<Query.Token>
     let title: (Query.Token) -> String
     let icon: (Query.Token) -> SearchTokenIcon
-    let tokenIcons: [URL?]
 
     init<Surface: StationSearchSurface>(_ surface: Surface) where Surface.Query == Query {
         prompt = surface.prompt
         suggestions = surface.suggestions(for:)
         title = surface.title(of:)
         icon = surface.icon(of:)
-        tokenIcons = surface.tokenIcons
     }
+}
+
+extension EnvironmentValues {
+    /// The suggestions the page's results give way to while the field is editing and has something to offer.
+    @Entry var stationSearchSuggestions: AnyView?
 }
 
 struct StationSearch<Query: StationSearchQuery>: ViewModifier {
     @Binding var query: Query
     let surface: StationSearchFace<Query>
-    @Binding var isPresented: Bool
     var placesField = true
     var open: (String) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
+    @State private var focused = false
+    @State private var selected: Query.Token?
+    @State private var dictation = StationDictation()
+    @State private var dictationAlert: StationDictation.Phase?
     @State private var fixes = 0
-    @State private var warmed = false
 
     private struct Feedback: Equatable {
         let tokens: Int
@@ -389,45 +380,96 @@ struct StationSearch<Query: StationSearchQuery>: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let suggestions = surface.suggestions(query)
+        let suggestions = focused ? surface.suggestions(query) : nil
         content
-            .searchable(text: $query.text, tokens: tokens, isPresented: $isPresented, placement: .toolbar,
-                        prompt: Text(surface.prompt)) { token in
-                SearchTokenLabel(title: surface.title(token), icon: surface.icon(token)).id(warmed)
+            .environment(\.stationSearchSuggestions, suggestions.flatMap { suggestions in
+                suggestions.offers ? AnyView(SearchSuggestionsList(suggestions: suggestions, commit: commit, apply: fix,
+                                                                   open: open)) : nil
+            })
+            .safeAreaBar(edge: .bottom) {
+                if placesField {
+                    StationSearchBar(prompt: surface.prompt, text: text, tokens: query.tokens, selected: selected,
+                                     focused: $focused, dictation: dictation, title: surface.title, icon: surface.icon,
+                                     edit: edit, backspace: backspace)
+                }
             }
-            .searchSuggestions {
-                SearchSuggestionsList(suggestions: suggestions, apply: fix, open: open)
-            }
-            .searchPresentationToolbarBehavior(.avoidHidingContent)
-            .onAppear(perform: Self.fillTokens)
-            .task {
-                await OfficialIcon.warm(surface.tokenIcons)
-                warmed = true
-            }
-            .toolbar {
-                #if os(iOS)
-                DefaultToolbarItem(kind: .search, placement: .bottomBar)
-                #endif
-            }
-            #if os(iOS)
-            // Left out, the field item comes back on its own; the field leaves with its bar instead.
-            .toolbarVisibility(placesField ? .automatic : .hidden, for: .bottomBar)
-            #endif
             .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: query.tokens)
             .sensoryFeedback(PublicHaptics.selection, trigger: Feedback(tokens: query.tokens.count, fixes: fixes)) { old, new in
                 new.tokens > old.tokens || new.fixes != old.fixes
             }
+            .onChange(of: focused) { _, editing in
+                if !editing { change { $0.end() } }
+            }
+            .onAppear(perform: dictation.refresh)
+            .onDisappear(perform: dictation.stop)
+            .alert(dictationAlert == .denied ? "Allow the microphone and speech recognition in Settings to dictate a search."
+                                             : "On-device dictation isn\u{2019}t available on this device.",
+                   isPresented: Binding { dictationAlert != nil } set: { if !$0 { dictationAlert = nil } }) {
+                if dictationAlert == .denied {
+                    #if os(iOS)
+                    Button("Open Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                    #endif
+                    Button("Cancel", role: .cancel) {}
+                } else {
+                    Button("OK", role: .cancel) {}
+                }
+            }
     }
 
-    /// The token's one public knob is its fill. UIKit keeps its height and corners.
-    private static func fillTokens() {
-        #if os(iOS)
-        UISearchTextField.appearance().tokenBackgroundColor = UIColor(PublicColor.bezel)
-        #endif
+    private var text: Binding<String> {
+        Binding { query.text } set: { typed in change { $0.type(typed) } }
     }
 
-    private var tokens: Binding<[Query.Token]> {
-        Binding(get: { query.tokens }, set: { query.setTokens($0) })
+    private func change(_ edit: (inout SearchEditing<Query.Token>) -> Void) {
+        var editing = SearchEditing(text: query.text, tokens: query.tokens, selected: selected)
+        edit(&editing)
+        var next = query
+        next.text = editing.text
+        next.setTokens(editing.tokens)
+        if next != query { query = next }
+        if editing.selected != selected { selected = editing.selected }
+    }
+
+    private func backspace() -> Bool {
+        var spent = false
+        change { spent = $0.backspace() }
+        return spent
+    }
+
+    private func edit(_ edit: StationSearchEdit<Query.Token>) {
+        switch edit {
+        case let .select(token): change { $0.select(token) }
+        case let .remove(token): change { $0.remove(token) }
+        case .clear:
+            dictation.stop()
+            change { $0.clear() }
+        case .end:
+            dictation.stop()
+            change { $0.end() }
+            focused = false
+        case .dictate: dictate()
+        }
+    }
+
+    private func dictate() {
+        switch dictation.phase {
+        case .listening, .asking:
+            dictation.stop()
+        case .denied, .unavailable:
+            dictationAlert = dictation.phase
+        case .idle:
+            let base = query.text
+            Task {
+                await dictation.start { transcript in change { $0.type(SearchEditing<Query.Token>.merge(base, transcript)) } }
+                if dictation.phase == .denied || dictation.phase == .unavailable { dictationAlert = dictation.phase }
+            }
+        }
+    }
+
+    private func commit(_ token: Query.Token) {
+        change { $0.commit(token) }
     }
 
     private func fix(_ action: SearchRecoveryAction<Query.Token>) {
@@ -436,18 +478,33 @@ struct StationSearch<Query: StationSearchQuery>: ViewModifier {
     }
 }
 
+private struct StationSearchResults: ViewModifier {
+    @Environment(\.stationSearchSuggestions) private var suggestions
+
+    func body(content: Content) -> some View {
+        if let suggestions {
+            suggestions
+        } else {
+            content
+        }
+    }
+}
+
 extension View {
     func stationSearch<Surface: StationSearchSurface>(_ query: Binding<Surface.Query>, in surface: Surface,
-                                                      isPresented: Binding<Bool>, placesField: Bool = true,
+                                                      placesField: Bool = true,
                                                       open: @escaping (String) -> Void = { _ in }) -> some View {
-        stationSearch(query, in: StationSearchFace(surface), isPresented: isPresented, placesField: placesField,
-                      open: open)
+        stationSearch(query, in: StationSearchFace(surface), placesField: placesField, open: open)
     }
 
     func stationSearch<Query: StationSearchQuery>(_ query: Binding<Query>, in face: StationSearchFace<Query>,
-                                                  isPresented: Binding<Bool>, placesField: Bool = true,
+                                                  placesField: Bool = true,
                                                   open: @escaping (String) -> Void = { _ in }) -> some View {
-        modifier(StationSearch(query: query, surface: face, isPresented: isPresented, placesField: placesField,
-                               open: open))
+        modifier(StationSearch(query: query, surface: face, placesField: placesField, open: open))
+    }
+
+    /// The page's results, which give way to the field's suggestions while it edits.
+    func stationSearchResults() -> some View {
+        modifier(StationSearchResults())
     }
 }
