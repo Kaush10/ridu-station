@@ -39,8 +39,12 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Ridu Station listens only while you dictate a search.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save shared cards to your photo library.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Your words are turned into a search on this iPhone and never leave it.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>StationPublicAppGroup</key>

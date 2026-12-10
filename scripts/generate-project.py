@@ -311,6 +311,8 @@ def outputs():
         "UIBackgroundModes": ["fetch"],
         "UILaunchScreen": {}, "NSSupportsLiveActivities": True,
         "NSPhotoLibraryAddUsageDescription": "Save shared cards to your photo library.",
+        "NSMicrophoneUsageDescription": "Ridu Station listens only while you dictate a search.",
+        "NSSpeechRecognitionUsageDescription": "Your words are turned into a search on this iPhone and never leave it.",
         "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
         "CFBundleURLTypes": [{"CFBundleURLName": BUNDLE, "CFBundleURLSchemes": ["ridustation"]}],
         "UTExportedTypeDeclarations": [{
