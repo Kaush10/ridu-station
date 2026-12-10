@@ -13,6 +13,38 @@ struct StationInvariantTests {
                        webPages: base.webPages, cloudKit: .noEntitlement)
     }
 
+    /// The live read lands 1.5 s after launch, long before the foreground clock's next minute tick. The pass it reads
+    /// shows at once, because the station's clock catches up to the read instead of hiding it as "from the future".
+    @Test func aLiveReadShowsThePassBeforeTheNextMinuteTick() async throws {
+        let scene = PublicFixtureScene.account
+        let base = try PublicFixture.services(for: scene)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let launch = base.now()
+        let clock = Mutex(launch)
+        let note = Data(#"{"retcode":0,"data":{"energy":{"progress":{"current":120,"max":240},"restore":3600},"vitality":{"current":400,"max":400},"vhs_sale":{"sale_state":"SaleStateDoing"},"card_sign":"CardSignDone","member_card":{"is_open":true,"exp_time":864000,"member_card_state":"MemberCardStateACK"}}}"#.utf8)
+        let session = PublicFixtureProtocol.session { req in
+            guard req.url?.lastPathComponent == "note" else { return fixture(req) }
+            clock.withLock { $0 = launch.addingTimeInterval(1.5) }
+            return .data(note)
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: PublicServices(
+            storeFolder: base.storeFolder, vault: base.vault, session: session, now: { clock.withLock { $0 } },
+            eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI, catalogURL: nil,
+            fallbackRegion: base.fallbackRegion, loadGate: base.loadGate, saveGate: base.saveGate,
+            remoteArt: false, notifier: base.notifier, loadNotify: base.loadNotify, saveNotify: base.saveNotify,
+            webPages: base.webPages, cloudKit: .noEntitlement))
+        #expect(station.inputs.now == launch)
+
+        await station.start()
+
+        let today = try #require(station.inputs.today)
+        #expect(today.readAt == launch.addingTimeInterval(1.5))
+        #expect(station.inputs.now == today.readAt)
+        let pass = try #require(TodayPass(in: station.inputs))
+        #expect(pass.daysLeft >= 9)
+    }
+
     @Test func cappedRefreshKeepsTheMemberCardClaimAfterReopen() async throws {
         let scene = PublicFixtureScene.account
         let base = try PublicFixture.services(for: scene)

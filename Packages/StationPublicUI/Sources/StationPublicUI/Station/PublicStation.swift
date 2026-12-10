@@ -178,7 +178,7 @@ public final class PublicStation {
 
     nonisolated private static func openArchive(_ services: PublicServices)
         -> Task<Result<OpenedArchive, StationPublicStoreError>, Never> {
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .userInitiated) {
             do throws(StationPublicStoreError) {
                 let store = try StationPublicStore(folder: services.storeFolder, migratingFrom: services.legacyFolders,
                                                    now: services.now)
@@ -219,6 +219,7 @@ public final class PublicStation {
                 services.migrateGate(account)
             }
             resolveAccount(sessions: opened.sessions, force: true)
+            catchUpClock(toReadsIn: opened.archive)
         case .failure(let error):
             writeError = error
             StationLog.record(.store(.archiveOpenFailed))
@@ -280,7 +281,18 @@ public final class PublicStation {
     }
 
     public func tick() {
-        let now = services.now()
+        advanceClock(to: services.now())
+    }
+
+    /// A live read stamps its snapshot with the read's own clock. Today projects the pass only for reads at or before
+    /// `inputs.now`, so the station's clock catches up to every adopted read instead of waiting for the next minute.
+    private func catchUpClock(toReadsIn archive: PublicArchive) {
+        tick()
+        guard let uid = inputs.uid, let readAt = archive.today[uid]?.readAt, readAt > inputs.now else { return }
+        advanceClock(to: readAt)
+    }
+
+    private func advanceClock(to now: Date) {
         guard now != inputs.now else { return }
         let dayChanged = inputs.clock.day(containing: now) != inputs.clock.day(containing: inputs.now)
         inputs.now = now
@@ -659,6 +671,7 @@ public final class PublicStation {
         } else {
             inputs.archive = archive
         }
+        catchUpClock(toReadsIn: inputs.archive)
     }
 
     public func runForegroundClock() async {
