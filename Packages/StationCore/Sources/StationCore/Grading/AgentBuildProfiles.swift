@@ -41,6 +41,13 @@ public struct AgentBuildProfiles: Hashable, Sendable {
         byAgent[agentID] ?? specialty.flatMap { Self.fallback(for: $0, attribute: attribute) }
     }
 
+    func profile(for agentID: AgentID, roster: AgentRoster, catalog: PublicCatalog) -> AgentBuildProfile? {
+        let owned = roster.agents?.value.first { $0.id == agentID }
+        let known = catalog.agent(agentID)
+        return profile(for: agentID, specialty: owned?.specialty ?? known?.specialty,
+                       attribute: known?.attribute ?? owned?.attribute)
+    }
+
     public static func fallback(for specialty: Specialty, attribute: Attribute?) -> AgentBuildProfile? {
         let elements = GradingRecipe.elements(for: attribute)
         switch specialty {
