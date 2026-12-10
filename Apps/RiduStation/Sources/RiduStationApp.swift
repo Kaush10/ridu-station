@@ -66,8 +66,11 @@ struct RiduStationApp: App {
             })
             .background { PublicWidgetHost() }
             .overlay { PublicStageHost(stage: stage) }
-            #if DEBUG
+            #if DEBUG || TESTFLIGHT
+            .visorColdLaunch(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment)
             .visorHatchLabLaunch(arguments: ProcessInfo.processInfo.arguments)
+            #endif
+            #if DEBUG
             .officialArtLabLaunch(arguments: ProcessInfo.processInfo.arguments)
             .overhangLabLaunch(arguments: ProcessInfo.processInfo.arguments)
             .deckLabLaunch()

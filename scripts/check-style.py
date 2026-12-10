@@ -202,7 +202,9 @@ ceremony_lab_files = {public_ui + path for path in (
     "Endgame/EndgameAfterglowSheet.swift",
     "Events/EventsCodesSheet.swift",
     "Lab/CeremonyLab.swift",
+    "Lab/VisorBootChoreography.swift",
     "Lab/VisorHatchLab.swift",
+    "Lab/VisorHatchRenderer.swift",
     "Lab/VisorHatchScript.swift",
     "Shell/PublicNavigation.swift",
     "Shell/PublicRoot.swift",
@@ -213,7 +215,10 @@ ceremony_lab_files = {public_ui + path for path in (
     "Today/TodayPass.swift",
     "Today/TodayPassWell.swift",
     "Today/TodayScreen.swift",
-)}
+)} | {
+    # The Visor Hatch plays over the real cold launch in TestFlight builds.
+    'Apps/RiduStation/Sources/RiduStationApp.swift',
+}
 
 package_source_prefixes = (
     core_sources,

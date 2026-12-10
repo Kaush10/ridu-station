@@ -2,6 +2,30 @@ import Foundation
 import Observation
 import StationCore
 
+/// How far the first launch has come. The launch hatch waits on it, and opens on any ready state.
+nonisolated public enum PublicLaunchReadiness: Hashable, Sendable {
+    /// The archive is still opening.
+    case booting
+    /// The archive opened with data from an earlier session: Today can draw from it now.
+    case cachedReady
+    /// The first feed refresh landed.
+    case liveReady
+    /// The first feed refresh ran without a network: Today draws from cached and bundled data.
+    case offlineReady
+
+    public var isReady: Bool { self != .booting }
+
+    /// After the archive opens: ready at once when it holds an earlier session, otherwise still booting.
+    func archiveOpened(holdingCache: Bool) -> PublicLaunchReadiness {
+        self == .booting && holdingCache ? .cachedReady : self
+    }
+
+    /// After the first feed refresh.
+    func feedsRefreshed(offline: Bool) -> PublicLaunchReadiness {
+        offline ? .offlineReady : .liveReady
+    }
+}
+
 nonisolated public enum CheckInAction: Hashable, Sendable {
     case idle
     case signing
@@ -18,6 +42,7 @@ public final class PublicStation {
 
     public internal(set) var inputs: PublicInputs
     public private(set) var checkInAction = CheckInAction.idle
+    public private(set) var launchReadiness = PublicLaunchReadiness.booting
     /// The last write that failed, or the archive that could not open: then nothing is read from or written to disk.
     public internal(set) var writeError: StationPublicStoreError?
 
@@ -139,12 +164,13 @@ public final class PublicStation {
             inputs.catalogCheckedAt = fetchedAt
         }
         await openArchiveIfNeeded()
+        launchReadiness = launchReadiness.archiveOpened(holdingCache: store != nil && inputs.archive != PublicArchive())
         startNotifications()
         publishWidgetFactsWhenTheyChange()
         if let prepare = services.prepareCompanionCache {
             await prepare(services.companionCacheDirectory)
         }
-        async let feeds: Void = refreshFeeds()
+        async let feeds: Void = refreshLaunchFeeds()
         async let reads: Void = refreshHoYoLAB()
         async let permissions: Void = refreshSystemPermissions()
         _ = await (feeds, reads, permissions)
@@ -427,6 +453,11 @@ public final class PublicStation {
             inputs.companion.currentAssaultBrief = nil
             inputs.banners = nil
         }
+    }
+
+    private func refreshLaunchFeeds() async {
+        await refreshFeeds()
+        launchReadiness = launchReadiness.feedsRefreshed(offline: inputs.isOffline)
     }
 
     private func refreshFeeds() async {

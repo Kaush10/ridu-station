@@ -1,85 +1,408 @@
 #if DEBUG || TESTFLIGHT
+import Foundation
+import QuartzCore
 import StationDesignKit
 import SwiftUI
-#if os(iOS)
-import CoreHaptics
-import CoreMotion
-#endif
 
-/// The Visor Hatch prototype: a photographed-looking faceplate over a live Today, opened by a CRT face and a clip.
+/// Owns what the hatch shows. Deliberately not observable: the draw loop reads it every frame, and only the
+/// two or three host-phase changes per boot reach SwiftUI.
+///
+/// Everything runs on `VisorClock` animation time, which only moves when a frame is drawn and never by more than
+/// a thirtieth of a second, so a launch hitch can't skip the clip, the door or the zoom.
+final class VisorHatchController: VisorFrameSource {
+    enum Playback {
+        /// Awake on the lab bench: the living loop under the picked expression.
+        case resting(since: Double)
+        /// The boot. The choreography starts on the first drawn frame, so a slow first frame skips nothing.
+        case boot(VisorBootChoreography?)
+        case script(VisorScript, since: Double)
+        case scrub(Double)
+        case still(VisorFrame)
+    }
+
+    enum HostPhase: Equatable {
+        /// The hatch covers the app.
+        case closed
+        /// The camera is pushing through: the app shows through the aperture.
+        case revealing
+        /// The hatch is gone; its view is torn down.
+        case open
+    }
+
+    var finish = VisorFinish.dark
+    var reduceMotion = false
+    let tilt = VisorTilt()
+    let meter = VisorFrameMeter()
+    let haptics = VisorHaptics()
+    var onHostPhase: ((HostPhase) -> Void)?
+    /// The display's refresh interval, from the screen the hatch draws on.
+    var frameInterval = 1.0 / 60
+    /// `-visorPerfLog`: every boot frame's animation time, real gap and phase, written when the hatch opens.
+    var traceURL: URL?
+    private(set) var playback = Playback.resting(since: 0)
+    private(set) var hostPhase: HostPhase {
+        didSet { if hostPhase != oldValue { onHostPhase?(hostPhase) } }
+    }
+    private var clock = VisorClock()
+    private var rig = VisorCharacterRig()
+    private var mood = (from: VisorExpression.idle, to: VisorExpression.idle, since: -Double.infinity)
+    private var gate = VisorCalmGate()
+    /// Lab boots: the data "arrives" this long after the first frame.
+    private var simulatedReady: Double?
+    private var hasCeiling = true
+    private var lastDraw: Double?
+    private var lastFrame = VisorFrame()
+    private var trace: [String] = []
+    private var tracedReady = false
+
+    init(hostPhase: HostPhase = .closed) {
+        self.hostPhase = hostPhase
+    }
+
+    var isStill: Bool {
+        if case .still = playback { return true }
+        return false
+    }
+
+    var expression: VisorExpression { mood.to }
+
+    /// Animation time now: the last drawn frame's.
+    var now: Double { clock.time }
+
+    // MARK: Playback
+
+    /// Starts a boot. `readyAfter` simulates the data arriving that long after the first frame; nil waits for `ready`.
+    func boot(readyAfter: Double? = nil, ceiling: Bool = true) {
+        gate = VisorCalmGate()
+        simulatedReady = readyAfter
+        hasCeiling = ceiling
+        trace = ["t_anim,gap_ms,phase,event"]
+        tracedReady = false
+        play(.boot(nil))
+        haptics.prepare()
+    }
+
+    /// The app's data is ready (or offline-ready). The door opens once the app behind it is calm too.
+    func ready() {
+        gate.ready(at: clock.time)
+    }
+
+    func rest() { play(.resting(since: clock.time)) }
+
+    func play(_ script: VisorScript) { play(.script(script, since: clock.time)) }
+
+    func hold(_ frame: VisorFrame) { play(.still(frame)) }
+
+    /// Scrubs the fast path, 0...1. Returns true when the scrub crossed the clip's snick.
+    @discardableResult
+    func scrub(to progress: Double) -> Bool {
+        let script = VisorScript.fastPath
+        let mark = (script.click ?? 0) / script.duration
+        var crossed = false
+        if case .scrub(let previous) = playback { crossed = previous < mark && progress >= mark }
+        play(.scrub(progress))
+        if crossed { haptics.click() }
+        return crossed
+    }
+
+    func express(_ expression: VisorExpression) {
+        let now = clock.time
+        let blend = VisorCharacterRig.smooth((now - mood.since) / 0.22)
+        mood = (from: blend < 0.5 ? mood.from : mood.to, to: expression, since: now)
+        if !isResting { rest() }
+    }
+
+    /// A finger on the visor, in the living loop's own time so the rig's spring and pulse see a real age.
+    func poke(at point: SIMD2<Double>, began: Bool) {
+        guard let t = loopTime else { return }
+        if began { rig.touchBegan(at: point, time: t) } else { rig.touchMoved(to: point, time: t) }
+    }
+
+    func release() {
+        guard let t = loopTime else { return }
+        rig.touchEnded(time: t)
+    }
+
+    /// The living loop's clock, while one is on screen.
+    private var loopTime: Double? {
+        switch playback {
+        case .resting(let since): clock.time - since
+        case .boot(let choreography?): choreography.loopTime(at: clock.time)
+        default: nil
+        }
+    }
+
+    private var isResting: Bool {
+        if case .resting = playback { return true }
+        return false
+    }
+
+    private func play(_ next: Playback) {
+        playback = next
+        lastDraw = nil
+        if case .still(let frame) = next {
+            tilt.stop()
+            lastFrame = frame
+            hostPhase = Self.phase(of: frame)
+        } else {
+            tilt.start()
+            hostPhase = .closed
+        }
+    }
+
+    // MARK: VisorFrameSource
+
+    func frame(at wallTime: Double) -> VisorFrame {
+        let gap = clock.advance(to: wallTime)
+        let now = clock.time
+        let frame: VisorFrame
+        switch playback {
+        case .resting(let since):
+            let blend = VisorCharacterRig.smooth((now - mood.since) / 0.22)
+            let weights = VisorFace.mix(.expression(mood.from), .expression(mood.to), blend)
+            frame = VisorFrame(face: rig.face(at: now - since).holding(weights))
+        case .boot(let choreography):
+            let running = advanceBoot(choreography, gap: gap, at: now)
+            frame = running.frame(at: now, rig: rig)
+        case .script(let script, let since):
+            frame = VisorFrame(pose: script.pose(at: now - since))
+        case .scrub(let progress):
+            frame = VisorFrame(pose: VisorScript.fastPath.pose(at: progress * VisorScript.fastPath.duration))
+        case .still(let still):
+            frame = still
+        }
+        lastFrame = frame
+        return frame
+    }
+
+    func didDraw(at wallTime: Double) {
+        let now = clock.time
+        defer { lastDraw = now }
+        switch playback {
+        case .boot(let choreography?):
+            if let click = choreography.click, let lastDraw, lastDraw < click, now >= click { haptics.click() }
+            if choreography.phase(at: now) == .done {
+                if hostPhase != .open { writeTrace() }
+                hostPhase = .open
+                tilt.stop()
+            } else {
+                hostPhase = Self.phase(of: lastFrame)
+            }
+        case .script(let script, let since) where now - since >= script.duration:
+            rest()
+        case .scrub, .still:
+            hostPhase = Self.phase(of: lastFrame)
+        default:
+            break
+        }
+    }
+
+    /// One boot frame: start the choreography on the first, feed the calm gate, and open once it passes.
+    private func advanceBoot(_ choreography: VisorBootChoreography?, gap: Double?, at now: Double) -> VisorBootChoreography {
+        var running = choreography ?? VisorBootChoreography(start: now, reduceMotion: reduceMotion, hasCeiling: hasCeiling)
+        var event = choreography == nil ? "first-frame" : ""
+        if let after = simulatedReady, now >= running.start + after {
+            gate.ready(at: now)
+            simulatedReady = nil
+        }
+        if gate.readySince != nil, !tracedReady {
+            tracedReady = true
+            event += " ready"
+        }
+        if gate.frame(gap: gap, at: now, interval: frameInterval), running.readyAt == nil {
+            running.ready(at: now)
+            event += " calm-open"
+        }
+        playback = .boot(running)
+        if traceURL != nil {
+            let line = String(format: "%.4f,%.2f,", now - running.start, (gap ?? 0) * 1000)
+            trace.append(line + "\(running.phase(at: now)),\(event.trimmingCharacters(in: .whitespaces))")
+        }
+        return running
+    }
+
+    private func writeTrace() {
+        guard let traceURL, trace.count > 1 else { return }
+        try? Data(trace.joined(separator: "\n").utf8).write(to: traceURL)
+    }
+
+    private static func phase(of frame: VisorFrame) -> HostPhase {
+        let arrival = frame.pose.arrival
+        return arrival >= 1 ? .open : arrival > 0 ? .revealing : .closed
+    }
+}
+
+#if os(iOS)
+/// Puts the hatch over `content`, which lays out underneath at full size and shows through as the camera pushes in.
+/// The app itself never animates during the reveal: scaling a glass-heavy screen re-renders every blur each frame
+/// and starved the hatch's drawable on device (50–58 ms frames through the zoom).
+/// Once the hatch has opened, its Metal view is torn down and costs nothing.
+struct VisorHatchHost<Content: View>: View {
+    let controller: VisorHatchController
+    var revision = 0
+    @ViewBuilder var content: Content
+    @State private var phase: VisorHatchController.HostPhase?
+
+    var body: some View {
+        let phase = phase ?? controller.hostPhase
+        content
+            .allowsHitTesting(phase == .open)
+            .overlay {
+                if phase != .open {
+                    GeometryReader { proxy in
+                        VisorMetalView(source: controller, revision: revision)
+                            .contentShape(Rectangle())
+                            .gesture(poke(in: proxy.size))
+                    }
+                    .ignoresSafeArea()
+                }
+            }
+            .onAppear {
+                self.phase = controller.hostPhase
+                controller.onHostPhase = { self.phase = $0 }
+            }
+    }
+
+    /// Tap or drag anywhere on the visor: the eyes blink at the finger, perk up and follow it.
+    private func poke(in size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { drag in
+                let (center, radius) = VisorUniforms.geometry(for: size)
+                let offset = (SIMD2(drag.location.x, drag.location.y) - center) / (radius * 1.1)
+                let point = pointwiseMin(pointwiseMax(offset, SIMD2(-1, -1)), SIMD2(1, 1))
+                controller.poke(at: point, began: drag.translation == .zero)
+            }
+            .onEnded { _ in controller.release() }
+    }
+}
+
+/// The real cold launch: the hatch boots over the app and opens as soon as the station is ready.
+private struct VisorColdLaunchModifier: ViewModifier {
+    @Environment(PublicStation.self) private var station
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var controller: VisorHatchController
+    private let runs: Bool
+
+    init(runs: Bool, traces: Bool) {
+        self.runs = runs
+        let controller = VisorHatchController(hostPhase: runs ? .closed : .open)
+        if runs { VisorRenderCore.prewarm() }
+        if traces {
+            controller.traceURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+                .appending(path: "visor-coldlaunch.csv")
+        }
+        let finish = UserDefaults.standard.string(forKey: VisorColdLaunch.finishKey).flatMap(VisorFinish.init(rawValue:))
+        controller.finish = finish ?? .dark
+        _controller = State(initialValue: controller)
+    }
+
+    func body(content: Content) -> some View {
+        VisorHatchHost(controller: controller) { content }
+            .onAppear {
+                guard runs else { return }
+                controller.reduceMotion = reduceMotion
+                controller.boot()
+                if station.launchReadiness.isReady { controller.ready() }
+            }
+            .onChange(of: station.launchReadiness.isReady) { _, ready in
+                if runs, ready { controller.ready() }
+            }
+    }
+}
+
+/// The Visor Hatch Lab: the hatch over a live, properly hosted Today, with boot simulations and telemetry.
 struct VisorHatchLab: View {
     var launch = VisorHatchLaunch()
     var onClose: (() -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.displayScale) private var displayScale
-    @State private var stage = VisorHatchStage()
+    @State private var controller = VisorHatchController()
     @State private var navigation = PublicNavigation()
-    @State private var tilt = VisorTilt()
-    @State private var haptics = VisorHaptics()
-    @State private var opened = Date()
+    @State private var stage = PublicStage()
+    @State private var finish = VisorFinish.dark
+    @State private var expression = VisorExpression.idle
+    @State private var scrub = 0.0
+    @State private var hidesHUD = false
+    @State private var collapsesHUD = false
+    @State private var revision = 0
+    @AppStorage(VisorColdLaunch.enabledKey) private var coldLaunch = true
+    @AppStorage(VisorColdLaunch.finishKey) private var savedFinish = VisorFinish.dark.rawValue
 
     var body: some View {
-        GeometryReader { proxy in
-            let size = proxy.size
-            TimelineView(.animation(paused: stage.isStill)) { context in
-                let now = stage.isStill ? opened.addingTimeInterval(2) : context.date
-                let pose = stage.pose(at: now)
-                ZStack {
-                    TodayScreen()
-                        .environment(navigation)
-                        .scaleEffect(0.9 + 0.1 * pose.arrival)
-                        .allowsHitTesting(pose.arrival >= 1)
-                    if pose.arrival < 1 {
-                        Rectangle()
-                            .colorEffect(shader(pose: pose, size: size, now: now))
-                            .contentShape(Rectangle())
-                            .gesture(gaze(in: size, now: now))
-                    }
-                }
+        VisorHatchHost(controller: controller, revision: revision) {
+            NavigationStack {
+                PublicRootView(root: .today)
+                    .navigationTitle(PublicRoot.today.title)
+                    .navigationBarTitleDisplayMode(.inline)
             }
+            .environment(navigation)
+            .environment(\.publicStage, stage)
+            .overlay { PublicStageHost(stage: stage) }
         }
-        .ignoresSafeArea()
         .overlay(alignment: .bottom) {
-            if !stage.hidesHUD { hud }
+            if !hidesHUD { hud }
         }
-        .simultaneousGesture(LongPressGesture(minimumDuration: 0.8).onEnded { _ in stage.hidesHUD = false })
-        .onAppear {
-            opened = Date()
-            stage.apply(launch)
-            if launch.phase == nil { tilt.start() }
+        .overlay(alignment: .top) {
+            if !hidesHUD { VisorFramePill(meter: controller.meter) }
         }
-        .onDisappear { tilt.stop() }
-        #if os(iOS)
-        .statusBarHidden()
-        #endif
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.8).onEnded { _ in hidesHUD = false })
+        .onAppear(perform: start)
+        .onDisappear { controller.tilt.stop() }
     }
 
-    private func shader(pose: VisorPose, size: CGSize, now: Date) -> Shader {
-        let center = CGPoint(x: size.width / 2, y: size.height * 0.47)
-        let radius = size.width * 0.37
-        let life = stage.life(of: pose, at: now)
-        let mood = stage.mood(at: now)
-        let gaze = stage.gaze.value(at: now)
-        let light = stage.isStill ? .zero : tilt.light(at: now)
-        return ShaderLibrary.bundle(.module).visorHatch(
-            .float4(center.x, center.y, radius, displayScale),
-            .float4(pose.zoom, pose.swing, pose.pop, stage.finish == .dark ? 0 : 1),
-            .float4(pose.ignite, pose.expand, life.level, life.blink),
-            .float4(mood.from, mood.to, mood.blend, mood.time),
-            .float4(gaze.x, gaze.y, pose.glance, pose.fade),
-            .float4(light.x, light.y, 0, 0)
-        )
-    }
-
-    private func gaze(in size: CGSize, now: Date) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { drag in
-                let x = (drag.location.x / size.width - 0.5) * 2
-                let y = (drag.location.y / size.height - 0.47) * 2.2
-                stage.gaze.retarget(to: CGPoint(x: min(max(x, -1), 1), y: min(max(y, -1), 1)), at: Date())
+    private func start() {
+        finish = launch.finish ?? VisorFinish(rawValue: savedFinish) ?? .dark
+        controller.finish = finish
+        controller.reduceMotion = reduceMotion
+        hidesHUD = launch.hidesHUD
+        if launch.logsPerf { logPerf() }
+        if launch.dumps {
+            // Kaush's Build 20 case: a finger on the visor, lifted, then the idle loop. Dumped after it settles.
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                controller.poke(at: [0.6, -0.4], began: true)
+                try? await Task.sleep(for: .seconds(0.4))
+                controller.release()
+                try? await Task.sleep(for: .seconds(1))
+                dump()
             }
-            .onEnded { _ in stage.gaze.retarget(to: .zero, at: Date()) }
+        }
+        if let phase = launch.phase {
+            controller.hold(phase.frame)
+        } else {
+            controller.rest()
+        }
+    }
+
+    private func logPerf() {
+        guard let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let url = folder.appending(path: "visor-perf.csv")
+        try? Data("fps,frame_ms,worst_ms,gpu_ms\n".utf8).write(to: url)
+        guard let file = try? FileHandle(forWritingTo: url) else { return }
+        _ = try? file.seekToEnd()
+        controller.meter.onSample = { fps, frame, worst, gpu in
+            let line = String(format: "%.1f,%.2f,%.2f,%.3f\n", fps, frame, worst, gpu ?? -1)
+            try? file.write(contentsOf: Data(line.utf8))
+        }
+    }
+
+    /// Lab `-visorDump`: the live frame, rendered on this device's GPU, plus the uniforms that drew it.
+    private func dump() {
+        guard let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+              let core = VisorRenderCore(colorFormat: .bgra8Unorm_srgb),
+              let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
+        let size = scene.screen.bounds.size, scale = Double(scene.screen.scale)
+        let now = CACurrentMediaTime()
+        let uniforms = VisorUniforms(controller.frame(at: now), size: size, scale: scale, finish: controller.finish,
+                                     tilt: controller.tilt.light(at: now), time: now)
+        let width = Int(Double(size.width) * scale), height = Int(Double(size.height) * scale)
+        if let pixels = core.snapshot(uniforms, width: width, height: height) {
+            try? Data(pixels).write(to: folder.appending(path: "visor-dump.bgra"))
+        }
+        let fields = Mirror(reflecting: uniforms).children.map { "\($0.label ?? "?") \($0.value)" }
+        let text = (["size \(width)x\(height)", "stride \(MemoryLayout<VisorUniforms>.stride)"] + fields)
+            .joined(separator: "\n")
+        try? Data(text.utf8).write(to: folder.appending(path: "visor-dump.txt"))
     }
 
     private var hud: some View {
@@ -87,41 +410,50 @@ struct VisorHatchLab: View {
             HStack {
                 Text("Visor Hatch Lab").publicText(PublicType.sheetTitle)
                 Spacer()
-                Button(stage.collapsesHUD ? "Show" : "Collapse") { stage.collapsesHUD.toggle() }
+                Button(collapsesHUD ? "Show" : "Collapse") { collapsesHUD.toggle() }
                     .buttonStyle(.publicKey(.metal, compact: true))
-                Button("Hide HUD") { stage.hidesHUD = true }
+                Button("Hide HUD") { hidesHUD = true }
                     .buttonStyle(.publicKey(.metal, compact: true))
                 if let onClose {
                     Button("Close", action: onClose)
                         .buttonStyle(.publicKey(.metal, compact: true))
                 }
             }
-            if !stage.collapsesHUD {
-                Picker("Finish", selection: $stage.finish) {
+            if !collapsesHUD {
+                Picker("Finish", selection: $finish) {
                     ForEach(VisorFinish.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                .onChange(of: finish) { _, finish in
+                    controller.finish = finish
+                    savedFinish = finish.rawValue
+                    revision += 1
+                }
                 keys([
-                    ("Cold Boot", { play(reduceMotion ? .crossfade : .coldBoot) }),
-                    ("Fast Pop", { play(reduceMotion ? .crossfade : .fastPop) }),
-                    ("Power On", { play(.powerOn) }),
-                    ("Unbuckle", { play(.unbuckle) }),
-                    ("Reset", { stage.reset() }),
+                    ("Cached Fast", { controller.boot(readyAfter: 0.05) }),
+                    ("Slow Net", { controller.boot(readyAfter: 2.5) }),
+                    ("Offline Stall", { controller.boot() }),
+                    ("Blink Check", { controller.play(.blinkCheck) }),
+                    ("Reset", { controller.rest() }),
                 ])
-                Picker("Expression", selection: Binding(get: { stage.expression },
-                                                        set: { stage.express($0, at: Date()) })) {
+                Picker("Expression", selection: $expression) {
                     ForEach(VisorExpression.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                .onChange(of: expression) { _, expression in controller.express(expression) }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Scrub cold boot \(Int((stage.scrub * 100).rounded()))% · \(Int(stage.scrub * VisorScript.coldBoot.duration * 1000)) ms")
+                    let script = VisorScript.fastPath
+                    Text("Scrub fast path \(Int((scrub * 100).rounded()))% · \(Int(scrub * script.duration * 1000)) ms")
                         .publicText(PublicType.detail)
-                    Slider(value: Binding(get: { stage.scrub }, set: { value in
-                        if stage.crossesClick(to: value) { haptics.click(after: 0) }
-                        stage.scrub(to: value)
+                    Slider(value: Binding(get: { scrub }, set: { value in
+                        scrub = value
+                        controller.scrub(to: value)
                     }), in: 0...1)
                     .tint(PublicColor.liveGreen)
                 }
+                Toggle("Cold Launch on App Open", isOn: $coldLaunch)
+                    .publicText(PublicType.rowTitle)
+                    .tint(PublicColor.actionGreen)
             }
         }
         .padding(16)
@@ -132,200 +464,31 @@ struct VisorHatchLab: View {
     }
 
     private func keys(_ items: [(String, () -> Void)]) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3),
-                  spacing: 6) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 2), spacing: 6) {
             ForEach(items.indices, id: \.self) { index in
                 Button(items[index].0, action: items[index].1)
                     .buttonStyle(.publicKey(.metal, compact: true, fillsWidth: true))
             }
         }
     }
-
-    private func play(_ script: VisorScript) {
-        stage.play(script, at: Date())
-        if let click = script.click { haptics.click(after: click) }
-    }
 }
 
-/// Who owns what the hatch shows: one playback, one mood, one gaze.
-@Observable final class VisorHatchStage {
-    enum Playback {
-        case resting(VisorPose)
-        case playing(VisorScript, since: Date)
-        case scrubbing(Double)
+/// `118 FPS · 8.4 ms`: the draw loop's own cadence, refreshed four times a second.
+private struct VisorFramePill: View {
+    let meter: VisorFrameMeter
+
+    var body: some View {
+        let gpu = meter.gpuMilliseconds.map { String(format: " · GPU %.1f ms", $0) } ?? ""
+        Text(String(format: "%.0f FPS · %.1f ms · worst %.1f", meter.fps, meter.frameMilliseconds,
+                    meter.worstMilliseconds) + gpu)
+            .publicText(PublicType.detail)
+            .monospacedDigit()
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .glassEffect(.regular.tint(PublicColor.ground.opacity(0.55)), in: .capsule)
+            .environment(\.colorScheme, .dark)
+            .allowsHitTesting(false)
     }
-
-    var finish = VisorFinish.dark
-    var hidesHUD = false
-    var collapsesHUD = false
-    var gaze = VisorGaze()
-    private(set) var playback = Playback.resting(.awake)
-    private(set) var isStill = false
-    private var mood = (from: VisorExpression.idle, to: VisorExpression.idle, since: Date.distantPast)
-    private let born = Date()
-
-    var expression: VisorExpression { mood.to }
-
-    /// Where the scrub slider last sat on the cold boot, 0...1.
-    private(set) var scrub = 0.0
-
-    func apply(_ launch: VisorHatchLaunch) {
-        finish = launch.finish
-        hidesHUD = launch.hidesHUD
-        guard let phase = launch.phase else { return }
-        isStill = true
-        scrub = phase.time / VisorScript.coldBoot.duration
-        playback = phase == .idle ? .resting(.awake) : .scrubbing(scrub)
-    }
-
-    func play(_ script: VisorScript, at now: Date) {
-        isStill = false
-        playback = .playing(script, since: now)
-    }
-
-    func scrub(to progress: Double) {
-        isStill = false
-        scrub = progress
-        playback = .scrubbing(progress)
-    }
-
-    func crossesClick(to progress: Double) -> Bool {
-        guard let click = VisorScript.coldBoot.click else { return false }
-        let mark = click / VisorScript.coldBoot.duration
-        return scrub < mark && progress >= mark
-    }
-
-    func reset() {
-        isStill = false
-        playback = .resting(.asleep)
-    }
-
-    func express(_ expression: VisorExpression, at now: Date) {
-        let current = mood(at: now)
-        mood = (from: current.blend < 0.5 ? mood.from : mood.to, to: expression, since: now)
-        if case .resting(let pose) = playback, pose.level == 0 { playback = .playing(.powerOn, since: now) }
-    }
-
-    func pose(at now: Date) -> VisorPose {
-        switch playback {
-        case .resting(let pose): pose
-        case .playing(let script, let since): script.pose(at: now.timeIntervalSince(since))
-        case .scrubbing(let progress): VisorScript.coldBoot.pose(at: progress * VisorScript.coldBoot.duration)
-        }
-    }
-
-    func mood(at now: Date) -> (from: Float, to: Float, blend: Float, time: Float) {
-        let blend = min(max(now.timeIntervalSince(mood.since) / 0.22, 0), 1)
-        let eased = blend * blend * (3 - 2 * blend)
-        let time = Float(now.timeIntervalSince(born).truncatingRemainder(dividingBy: 3600))
-        return (Float(mood.from.rawValue), Float(mood.to.rawValue), Float(eased), time)
-    }
-
-    /// Breathing phosphor and organic micro-blinks while the face is awake and the door is shut.
-    func life(of pose: VisorPose, at now: Date) -> (level: Double, blink: Double) {
-        guard case .resting = playback, pose.level > 0, !isStill else { return (pose.level, pose.blink) }
-        let t = now.timeIntervalSince(born)
-        let breath = 0.95 + 0.05 * sin(t * 1.6)
-        let cycle = floor(t / 4.1)
-        let jitter = (sin(cycle * 12.9898) * 43758.5453).truncatingRemainder(dividingBy: 1)
-        let local = t - cycle * 4.1 - 2.6 - abs(jitter) * 1.2
-        let twice = Int(cycle) % 3 == 2
-        let blink = max(Self.blink(local), twice ? Self.blink(local - 0.22) : 0)
-        return (pose.level * breath, max(pose.blink, blink))
-    }
-
-    private static func blink(_ t: Double) -> Double {
-        guard t > 0, t < 0.15 else { return 0 }
-        return t < 0.05 ? t / 0.05 : 1 - (t - 0.05) / 0.1
-    }
-}
-
-/// Eye direction that eases toward the latest touch without a per-frame state write.
-struct VisorGaze {
-    private var from = CGPoint.zero
-    private var to = CGPoint.zero
-    private var since = Date.distantPast
-
-    func value(at now: Date) -> CGPoint {
-        let k = 1 - exp(-now.timeIntervalSince(since) * 9)
-        return CGPoint(x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k)
-    }
-
-    mutating func retarget(to target: CGPoint, at now: Date) {
-        from = value(at: now)
-        to = target
-        since = now
-    }
-}
-
-/// The light sweep: device tilt on hardware, a slow studio drift on Simulator.
-@Observable final class VisorTilt {
-    private var tilt = OLEDChromaTilt.rest
-    private var hasHardware = false
-    #if os(iOS)
-    @ObservationIgnored private let manager = CMMotionManager()
-    #endif
-
-    func start() {
-        #if os(iOS)
-        guard manager.isDeviceMotionAvailable, !manager.isDeviceMotionActive else { return }
-        hasHardware = true
-        manager.deviceMotionUpdateInterval = 1.0 / 60.0
-        manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
-            guard let self, let attitude = motion?.attitude else { return }
-            tilt = tilt.smoothed(toward: .fromRadians(roll: attitude.roll, pitch: attitude.pitch - 0.6))
-        }
-        #endif
-    }
-
-    func stop() {
-        #if os(iOS)
-        manager.stopDeviceMotionUpdates()
-        #endif
-        hasHardware = false
-    }
-
-    func light(at now: Date) -> CGPoint {
-        let source = hasHardware ? tilt : .idleDrift(phase: now.timeIntervalSinceReferenceDate * 0.05)
-        return CGPoint(x: source.roll / OLEDChromaTilt.maxAngle, y: source.pitch / OLEDChromaTilt.maxAngle) * 0.6
-    }
-}
-
-private extension CGPoint {
-    static func * (point: CGPoint, scale: Double) -> CGPoint { CGPoint(x: point.x * scale, y: point.y * scale) }
-}
-
-/// The clip's mechanical snick, then the spring settling.
-final class VisorHaptics {
-    #if os(iOS)
-    private var engine: CHHapticEngine?
-
-    func click(after delay: Double) {
-        guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else { return }
-        do {
-            if engine == nil {
-                let engine = try CHHapticEngine()
-                engine.isAutoShutdownEnabled = true
-                self.engine = engine
-            }
-            guard let engine else { return }
-            try engine.start()
-            func tap(_ at: Double, _ intensity: Float, _ sharpness: Float) -> CHHapticEvent {
-                CHHapticEvent(eventType: .hapticTransient, parameters: [
-                    CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
-                    CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness),
-                ], relativeTime: delay + at)
-            }
-            let pattern = try CHHapticPattern(events: [tap(0, 1, 0.95), tap(0.055, 0.42, 0.55), tap(0.11, 0.18, 0.3)],
-                                              parameters: [])
-            try engine.makePlayer(with: pattern).start(atTime: CHHapticTimeImmediate)
-        } catch {
-            engine = nil
-        }
-    }
-    #else
-    func click(after delay: Double) {}
-    #endif
 }
 
 public extension View {
@@ -337,5 +500,14 @@ public extension View {
             }
         }
     }
+
+    /// Plays the Visor Hatch over the app's real cold launch, unless a lab, fixture or test owns the launch or the
+    /// Ceremony Lab switched it off. Expects a `PublicStation` in the environment.
+    func visorColdLaunch(arguments: [String], environment: [String: String]) -> some View {
+        let enabled = UserDefaults.standard.object(forKey: VisorColdLaunch.enabledKey) as? Bool ?? true
+        let runs = VisorColdLaunch.runs(arguments: arguments, environment: environment, enabled: enabled)
+        return modifier(VisorColdLaunchModifier(runs: runs, traces: arguments.contains("-visorPerfLog")))
+    }
 }
+#endif
 #endif

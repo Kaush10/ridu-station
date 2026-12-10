@@ -309,7 +309,7 @@ def outputs():
         "CADisableMinimumFrameDurationOnPhone": True,
         "BGTaskSchedulerPermittedIdentifiers": [f"{BUNDLE}.refresh"],
         "UIBackgroundModes": ["fetch"],
-        "UILaunchScreen": {}, "NSSupportsLiveActivities": True,
+        "UILaunchScreen": {"UIColorName": "LaunchGround"}, "NSSupportsLiveActivities": True,
         "NSPhotoLibraryAddUsageDescription": "Save shared cards to your photo library.",
         "NSMicrophoneUsageDescription": "Ridu Station listens only while you dictate a search.",
         "NSSpeechRecognitionUsageDescription": "Ridu Station turns what you say into a search, and only while you dictate.",
