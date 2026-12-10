@@ -1,29 +1,36 @@
 # Ridu Station privacy policy
 
-Ridu Station is an unofficial iOS companion for Zenless Zone Zero. It has no Ridu Station account, analytics SDK, or advertising tracker.
+Ridu Station is an unofficial Zenless Zone Zero companion for iPhone and Apple Watch. It has no Ridu Station account and no server of its own. The developer does not collect personal data through the app. The app, widgets, and complications have no ads, analytics, or tracking.
 
 ## Data on your device
 
-Ridu Station saves your selected Proxy, settings, and game records on your device. The associated widgets read a snapshot from the app's shared container. iOS schedules local notifications and Live Activities if you enable them.
+Ridu Station saves your settings, selected game profile (Proxy), pull plans, and game records on your iPhone. Widgets read a snapshot from the app's shared container. iOS schedules local notifications and Live Activities if you turn them on.
 
-If you install Ridu Station on a paired Apple Watch, your iPhone sends it your selected Proxy's name, battery, tasks, and deadlines through Apple's WatchConnectivity. HoYoLAB session cookies stay on your iPhone.
+If you install the Apple Watch app, your iPhone sends it your selected Proxy's name, game ID (UID), server region, Battery Charge, tasks, and deadlines through Apple's WatchConnectivity. HoYoLAB session cookies stay on your iPhone.
 
-When you link HoYoLAB, you sign in on HoYoLAB's website. Ridu Station keeps the session cookies in the device Keychain. HoYoLAB handles your password and any verification prompts. Sign out in Account to remove the session from Ridu Station. Your saved game records remain available offline.
+## Linking HoYoLAB
+
+Linking HoYoLAB is optional. You sign in on HoYoLAB's own page in a temporary browser window. HoYoLAB, or the sign-in provider you choose, handles your password and verification. Ridu Station keeps the session cookies in the iPhone's device-only Keychain. Widgets, the Watch, and backups never receive them.
+
+To remove the session, open Account and choose **Sign out of HoYoLAB**. Your saved game records stay available offline.
 
 ## Requests to other services
 
-- Ridu Station sends your HoYoLAB session and the game identifiers needed to fetch your records directly to HoYoLAB. It also sends the requests you initiate for daily check-in and code redemption. iOS can run a background refresh for a linked Proxy. You can disable Background App Refresh in Settings.
+- With a linked profile, your iPhone sends your HoYoLAB session and the game identifiers needed for your records directly to HoYoLAB and HoYoverse. It also sends the requests you start for daily check-in and code redemption. iOS can refresh a linked Proxy in the background. You can turn off Background App Refresh in iOS Settings.
 - If you import Signal Search history, Ridu Station sends the authorization link you provide to the game service to retrieve your history.
-- Ridu Station sends the UID you select or look up to Enka.Network to fetch the public showcase. It also fetches public reference data and artwork from the sources listed in the third-party notices. Those services receive ordinary request metadata such as your IP address. [Third-party notices](THIRD_PARTY_NOTICES.md)
+- Ridu Station sends the UID you select or look up to Enka.Network to load its public showcase.
+- Even in guest mode, the app loads public catalogs, events, wiki entries, and artwork from the sources in the [third-party notices](THIRD_PARTY_NOTICES.md). These services receive ordinary request metadata such as your IP address.
+
+The [privacy page](https://kaushrajesh.com/ridu-station/privacy.html) lists every host the app contacts.
 
 ## Backups and diagnostics
 
-Exporting a backup writes a copy to the location you choose in Files. Ridu Station also tries to retain a copy on your device. Backups can contain your UID and game records. They exclude HoYoLAB sessions, passwords, and Signal Search authorization links.
+Exporting a backup writes a copy to the location you choose in Files, including iCloud Drive. Ridu Station also tries to keep a copy on your iPhone. Backups can contain your UID and game records. They exclude HoYoLAB sessions, passwords, and Signal Search authorization links.
 
-Ridu Station uses the system log for network, storage, sign-in, media, and background refresh failures. The diagnostic messages omit cookies, authorization links, and raw UIDs.
+Ridu Station writes fixed event labels to the system log for network, storage, sign-in, media, and background refresh failures. These labels omit cookies, request URLs, and raw UIDs.
 
-The iPhone app keeps up to 16 MetricKit summaries of crashes, hangs, scroll hitches, and CPU use. These summaries contain counts and measurements and stay in the app's local cache.
+On iPhone, the app keeps up to 16 MetricKit summaries of crashes, hangs, scroll hitches, and CPU use in its local cache. They contain counts and measurements, and the app never uploads them.
 
 ## Contact
 
-Use GitHub Issues for questions about Ridu Station or this policy. Keep account identifiers and session information out of public issues. [Ridu Station issues](https://github.com/Kaush10/ridu-station/issues)
+Ask questions about Ridu Station or this policy in [GitHub Issues](https://github.com/Kaush10/ridu-station/issues). Issues are public, so leave out UIDs, account details, and authorization links. To report a security problem privately, follow [SECURITY.md](SECURITY.md).
