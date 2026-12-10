@@ -112,3 +112,37 @@ struct AgentsOnDeckStrip: View {
         shadows: [.inset(0, 0, 0, 1, 0x000000CC), .inset(0, 1, 0, 0, 0xFFFFFF1A), .outer(0, 0, 0, 1, 0x000000FF)]
     )
 }
+
+/// S6's one number, kept out of the page's state so a scroll frame redraws the strip and nothing else.
+@Observable final class AgentsStripProgress {
+    var value: CGFloat = 0
+
+    /// Linear in the slab's bottom edge: 0 while it is a strip's height or more below the lip, 1 once it reaches the
+    /// lip. `slab` is the anchor's frame in its scroll view, whose space starts below the strip's `band`, so the lip
+    /// sits at `-band`. The anchor's top is the slab's top.
+    nonisolated static func progress(slab: CGRect, band: CGFloat) -> CGFloat {
+        let fit = AgentsOnDeckLayout.fit(slab.width)
+        let strip = AgentsOnDeckLayout.stripHeight * fit
+        let bottom = slab.minY + AgentsOnDeckLayout.slabHeight * fit
+        return min(max((strip - band - bottom) / strip, 0), 1)
+    }
+}
+
+/// 02.6: the strip in its band under the lip, on the ground so the deck scrolls out of sight behind it. Only the strip
+/// takes touches; the band's margins let a drag through to the page.
+struct AgentsStripBand: View {
+    let deck: AgentsOnDeck
+    let progress: AgentsStripProgress
+    let onTap: () -> Void
+
+    var body: some View {
+        let progress = progress.value
+        AgentsOnDeckStrip(deck: deck, progress: progress, onTap: onTap)
+            .padding(.horizontal, PublicMetric.gutter)
+            .padding(.top, AgentsOnDeckLayout.slabTop)
+            .padding(.bottom, AgentsOnDeckLayout.stripBand - AgentsOnDeckLayout.slabTop - AgentsOnDeckLayout.stripHeight)
+            .background {
+                PublicColor.ground.opacity(AgentsOnDeckStrip.reveal(progress)).allowsHitTesting(false)
+            }
+    }
+}

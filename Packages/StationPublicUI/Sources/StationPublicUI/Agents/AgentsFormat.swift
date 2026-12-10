@@ -56,8 +56,8 @@ enum AgentsFormat {
         }
         if !query.text.isEmpty || query.isFiltered {
             let shown = board.sections(query).reduce(0) { $0 + $1.agents.count }
-            let filter = filterWord(query).map { " · \($0.uppercased())" } ?? ""
-            return "\(shown) OF \(board.searchable)\(filter)"
+            return (["\(shown) OF \(board.searchable)"] + AgentsDeck.filterWords(query).map { $0.uppercased() })
+                .joined(separator: " · ")
         }
         switch board.source {
         case .none:

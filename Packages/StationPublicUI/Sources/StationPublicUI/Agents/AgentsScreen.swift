@@ -16,6 +16,13 @@ struct AgentsScreen: View {
     @State private var selection: AgentsSelection?
     @State private var searching = false
     @State private var opened: [String: String] = [:]
+    @State private var crtLit = false
+    @State private var strip = AgentsStripProgress()
+    @State private var stripBand = AgentsOnDeckLayout.stripBand
+    @State private var position = ScrollPosition()
+    @State private var swaps = 0
+    @State private var stripTaps = 0
+    @State private var opens = 0
     @AppStorage(CodexListScope.agents.layoutKey) private var agentsLayout = CodexListLayout.gallery
     @AppStorage(CodexListScope.agents.sortKey) private var agentsSort = "level"
     @AppStorage(CodexListScope.bangboos.layoutKey) private var bangboosLayout = CodexListLayout.gallery
@@ -26,6 +33,9 @@ struct AgentsScreen: View {
         let board = station.agentsBoard
         let query = AgentsDeck.query(agentSearch, sort: agentsSort, starredFirst: starredFirst)
         let deck = deck(board, query: query)
+        let searched = isSearched
+        let onDeck = searched ? nil : onDeck(board, query: query)
+        let band = onDeck?.deck == nil ? 0 : stripBand
         let wordmark = BrushWordmark.Name.agents
         let selected = selection?.agents.count
         ScrollViewReader { proxy in
@@ -46,19 +56,30 @@ struct AgentsScreen: View {
                 DeckView(kind: deck.kind, sections: deck.sections, layout: layout.wrappedValue, proxy: proxy,
                          selected: selectedCards(deck), onOpen: { open(deck.targets[$0.id]) },
                          menu: { menu(deck.targets[$0.id], board: board) }) {
-                    onDeckAnchor
-                    lead(board, deck: deck, query: query)
-                } footer: { section in
-                    if section.id == Self.showcaseID {
-                        AgentsLinkRow { present(.accountPage(.signIn)) }
-                            .padding(.horizontal, PublicMetric.gutter)
-                            .padding(.bottom, 20)
+                    if let onDeck {
+                        anchor(onDeck, band: band)
                     }
+                    lead(board, deck: deck, query: query, searched: searched)
+                } footer: { section in
+                    footer(section, deck: deck)
                 }
                 .deckReflow(on: Reflow(sort: agentsSort, bangbooSort: bangboosSort, starredFirst: starredFirst,
                                        starred: board.starred),
-                            reduceMotion: reduceMotion)
+                            settled: board.source, reduceMotion: reduceMotion)
+                .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: searched)
+            } pinned: {
+                if let deck = onDeck?.deck {
+                    AgentsStripBand(deck: deck, progress: strip) {
+                        stripTaps += 1
+                        withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
+                            position.scrollTo(edge: .top)
+                        }
+                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stripBand = $0 }
+                }
             }
+            // Scrolling to the anchor by id snapped the next drag back to it; the edge does not.
+            .scrollPosition($position)
         }
         .stationSearch(list == .agents ? $agentSearch : $bangbooSearch, in: searchFace(board),
                        isPresented: $searching, placesField: selection == nil) { open(deck.targets[$0]) }
@@ -71,6 +92,9 @@ struct AgentsScreen: View {
         .sensoryFeedback(PublicHaptics.selection, trigger: selection?.agents) { old, new in
             old != nil && new != nil
         }
+        .sensoryFeedback(PublicHaptics.segment, trigger: swaps)
+        .sensoryFeedback(PublicHaptics.selection, trigger: stripTaps)
+        .sensoryFeedback(PublicHaptics.selection, trigger: opens)
         .task {
             await OfficialIcon.warm(AgentsStyle.attributes.map { CodexArtwork.icon(for: $0) }
                 + AgentsStyle.specialties.map { CodexArtwork.icon(for: $0) })
@@ -87,6 +111,9 @@ struct AgentsScreen: View {
         .sheet(item: navigation.sheet(of: .agents, where: { !$0.isAccount })) { route in
             AgentsSheet(route: route)
         }
+        .sheet(item: navigation.codexSheetBinding(of: .agents)) { route in
+            CodexPresentedSheet(route: route, root: .agents)
+        }
         .task(id: inputs.uid) {
             open(navigation.extras(of: .agents))
             await station.readAgents()
@@ -94,17 +121,85 @@ struct AgentsScreen: View {
         .onChange(of: navigation.extras(of: .agents)) { _, extras in open(extras) }
     }
 
-    /// W2's On Deck slab and tucked tab (02.1 "Anchor") go here, above the Select row. Nothing draws yet.
-    @ViewBuilder private var onDeckAnchor: some View {
-        EmptyView()
+    /// A search with words or tokens in it: the deck hides and the results take the page (S3).
+    private var isSearched: Bool {
+        let search = list == .agents ? agentSearch : bangbooSearch
+        return !search.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !search.tokens.isEmpty
+    }
+
+    /// The slab names the current list's subject; the tab under it names the other list, while it has one to swap to.
+    /// A list with no subject keeps only the tab, so the swap back is never lost.
+    private func onDeck(_ board: AgentsBoard, query: AgentsQuery) -> (deck: AgentsOnDeck?, tab: AgentsDeckTab?)? {
+        let inputs = station.inputs
+        let sections = board.sections(query)
+        let hasAgents = board.source != .none && !board.agents.isEmpty
+        switch list {
+        case .agents:
+            let deck = AgentsOnDeck(agentsIn: board, sections: sections, inputs: inputs)
+            let tab = board.bangboos.isEmpty ? nil : AgentsDeckTab(bangboosIn: board, inputs: inputs)
+            return deck == nil && tab == nil ? nil : (deck, tab)
+        case .bangboos:
+            let deck = AgentsOnDeck(bangboosIn: board, agentSections: sections, inputs: inputs)
+            let tab = hasAgents ? AgentsDeckTab(agentsIn: board, sections: sections) : nil
+            return deck == nil && tab == nil ? nil : (deck, tab)
+        }
+    }
+
+    /// 02.1 / 02.7: the slab 12 pt under the lip with the other list's tab tucked under it. The strip's band is always
+    /// in the page's top inset while there is a slab, so the anchor starts that far up to sit where Paper puts it.
+    @ViewBuilder
+    private func anchor(_ onDeck: (deck: AgentsOnDeck?, tab: AgentsDeckTab?), band: CGFloat) -> some View {
+        Group {
+            if let deck = onDeck.deck {
+                AgentsOnDeckAnchor(deck: deck, tab: onDeck.tab, lit: reduceMotion || crtLit || navigation.hasEntered(.agents),
+                                   onOpen: { openOnDeck(deck) }, onSwap: swap)
+                    .onAppear(perform: powerOn)
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        AgentsStripProgress.progress(slab: proxy.frame(in: .scrollView), band: band)
+                    } action: { strip.value = $0 }
+            } else if let tab = onDeck.tab {
+                AgentsTuckedTab(tab: tab, onSwap: swap)
+                    .modifier(AgentsDeckFit(height: AgentsOnDeckLayout.tabHeight))
+            }
+        }
+        .padding(.horizontal, PublicMetric.gutter)
+        .padding(.top, AgentsOnDeckLayout.slabTop - band)
+    }
+
+    /// M8: the CRT powers on the first time the slab shows in a launch, and is lit from then on.
+    private func powerOn() {
+        guard !navigation.hasEntered(.agents) else { return }
+        navigation.markEntered(.agents)
+        crtLit = true
+    }
+
+    /// M3: the tucked tab swaps the list.
+    private func swap() {
+        swaps += 1
+        withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
+            selection = nil
+            list = list == .agents ? .bangboos : .agents
+        }
+    }
+
+    /// M1: the slab opens its subject.
+    private func openOnDeck(_ deck: AgentsOnDeck) {
+        opens += 1
+        switch deck.subject {
+        case .agent(let id): present(.build(id, .overview))
+        case .bangboo(let id): present(.bangboo(id))
+        }
     }
 
     /// Everything above the first section that scrolls away with the page.
     @ViewBuilder
-    private func lead(_ board: AgentsBoard, deck: AgentsDeck, query: AgentsQuery) -> some View {
+    private func lead(_ board: AgentsBoard, deck: AgentsDeck, query: AgentsQuery, searched: Bool) -> some View {
         let reads = station.inputs.agentReads
-        if list == .agents, !board.agents.isEmpty {
+        if list == .agents, !board.agents.isEmpty, !searched {
             AgentsSelectRow(selecting: selection != nil) { setSelecting(selection == nil) }
+        }
+        if let summary = deck.summary {
+            AgentsSearchSummary(summary: summary, layout: layout.wrappedValue)
         }
         if list == .agents {
             Group {
@@ -119,7 +214,7 @@ struct AgentsScreen: View {
             }
             .padding(.horizontal, PublicMetric.gutter)
             .padding(.top, 16)
-            if deck.isEmpty, !query.text.isEmpty || query.isFiltered {
+            if deck.isEmpty, searched {
                 emptySearch(board, query: query).padding(.horizontal, PublicMetric.gutter)
             }
         } else if board.bangboos.isEmpty {
@@ -142,12 +237,24 @@ struct AgentsScreen: View {
 
     private static let showcaseID = "agents-" + AgentsFormat.sectionTitle(.showcase)
 
+    @ViewBuilder
+    private func footer(_ section: DeckSection, deck: AgentsDeck) -> some View {
+        if section.id == Self.showcaseID {
+            AgentsLinkRow { present(.accountPage(.signIn)) }
+                .padding(.horizontal, PublicMetric.gutter)
+                .padding(.bottom, 20)
+        } else if section.id == AgentsDeck.codexSectionID, let note = deck.codexNote {
+            AgentsCodexNote(note: note, layout: layout.wrappedValue, beside: section.cards.count == 1)
+        }
+    }
+
     private func deck(_ board: AgentsBoard, query: AgentsQuery) -> AgentsDeck {
         switch list {
         case .agents:
-            let region = station.inputs.region
-            return AgentsDeck.agents(board, query: query, selecting: selection != nil) {
-                AgentsFormat.opens($0, region: region)
+            let inputs = station.inputs
+            return AgentsDeck.agents(board, query: query, selecting: selection != nil, catalog: inputs.catalog,
+                                     remoteArt: inputs.remoteArt) {
+                AgentsFormat.opens($0, region: inputs.region)
             }
         case .bangboos:
             return AgentsDeck.bangboos(board, catalog: station.inputs.catalog.bangboos, search: bangbooSearch,
@@ -197,11 +304,15 @@ struct AgentsScreen: View {
     private func open(_ target: AgentsDeckTarget?) {
         switch target {
         case .agent(let id):
-            if selection != nil { toggle(id) } else { present(.build(id, .overview)) }
+            if selection != nil { toggle(id) } else { opens += 1; present(.build(id, .overview)) }
         case .kit(let id):
-            if selection == nil { present(.build(id, .overview)) }
+            if selection == nil { opens += 1; present(.build(id, .overview)) }
         case .bangboo(let id):
+            opens += 1
             present(.bangboo(id))
+        case .codexAgent(let name):
+            opens += 1
+            navigation.present(CodexSheetRoute.agentKit(name: name), on: .agents)
         case .coming, nil:
             break
         }

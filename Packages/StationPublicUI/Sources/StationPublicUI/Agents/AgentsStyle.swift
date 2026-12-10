@@ -26,6 +26,10 @@ enum AgentsStyle {
     static let compareKey = PublicTextStyle(17, .semibold, maxScale: 1.2)
 
     static let selectRowTop: CGFloat = 6
+    static let summaryFilters = PublicTextStyle(13, .semibold, color: PublicColor.muted, maxScale: 1.3)
+    static let summaryCount = PublicTextStyle(13, tabular: true, color: PublicColor.faint, maxScale: 1.3)
+    static let codexNoteTitle = PublicTextStyle(15, .semibold, maxScale: 1.3)
+    static let codexNote = PublicTextStyle(13, color: PublicColor.detail, maxScale: 1.3)
     static let trayHeight: CGFloat = 56
     static let trayAvatar: CGFloat = 28
     static let trayOverlap: CGFloat = 10

@@ -16,8 +16,14 @@ public final class PublicNavigation {
     private var detents: [PublicRoot: HeadDetent] = [:]
     private var slots: [PublicRoot: SheetSlot] = [:]
     private var extras: [PublicRoot: [String: String]] = [:]
+    /// Roots whose once-per-launch entry has played. A root's screen is rebuilt on every visit, so it can't keep this.
+    @ObservationIgnored private var entered: Set<PublicRoot> = []
 
     public init() {}
+
+    func hasEntered(_ root: PublicRoot) -> Bool { entered.contains(root) }
+
+    func markEntered(_ root: PublicRoot) { entered.insert(root) }
 
     public func open(_ link: PublicLink) {
         if let detent = link.detent { detents[link.root] = detent }
