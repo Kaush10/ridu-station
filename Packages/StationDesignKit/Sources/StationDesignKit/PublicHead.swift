@@ -79,7 +79,7 @@ public extension View {
 /// The host keeps the bar's other items in native `ToolbarItem`s (the sidebar button, the page's action); the head
 /// takes the bar's centre. `trailingItems` is how many 44 pt items sit trailing, so the readout fills the bar between
 /// them.
-public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: View>: View {
+public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: View, Pinned: View>: View {
     @Binding private var detent: HeadDetent
     private let lip: LipTone
     private let readout: String
@@ -93,16 +93,20 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     private let medium: Medium
     private let expanded: Expanded
     private let content: Content
+    private let pinned: Pinned
     @State private var model = PublicHeadModel()
     @State private var readoutStatus: PublicHeadReadout?
     @State private var latchedTop: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// `pinned` stays put under the lip while the page scrolls, and the page's pinned section headers pin under it.
+    /// Its height is part of the page's top inset at all times, so it never shifts the page as it appears.
     public init(detent: Binding<HeadDetent>, lip: LipTone, readout: String, pips: PublicReadoutPips? = nil,
                 title: String, trailingItems: Int = 1, pageScrollIdentifier: String? = nil,
                 recedeProgress: CGFloat = 0, pageContentOwnsLayout: Bool = false,
                 @ViewBuilder titleFace: () -> Title, @ViewBuilder medium: () -> Medium,
-                @ViewBuilder expanded: () -> Expanded, @ViewBuilder content: () -> Content) {
+                @ViewBuilder expanded: () -> Expanded, @ViewBuilder content: () -> Content,
+                @ViewBuilder pinned: () -> Pinned) {
         self._detent = detent
         self.lip = lip
         self.readout = readout
@@ -116,6 +120,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         self.medium = medium()
         self.expanded = expanded()
         self.content = content()
+        self.pinned = pinned()
     }
 
     private var hasExpanded: Bool { Expanded.self != EmptyView.self }
@@ -212,6 +217,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         .pausesOLEDChromaWhileScrolling()
         .contentMargins(.top, PublicHeadGeometry.lipRow, for: .scrollContent)
         .scrollEdgeEffectHidden(true, for: .top)
+        .modifier(PublicHeadPinned(pinned: Pinned.self == EmptyView.self ? nil : pinned))
         .modifier(PublicHeadPageIdentifier(identifier: pageScrollIdentifier))
         .background(PublicColor.ground)
         .modifier(PublicHeadTrack(model: model, part: .veil))
@@ -411,7 +417,36 @@ private struct PublicHeadScrollOffset: ViewModifier {
 }
 #endif
 
-public extension PublicHead where Expanded == EmptyView {
+public extension PublicHead where Pinned == EmptyView {
+    init(detent: Binding<HeadDetent>, lip: LipTone, readout: String, pips: PublicReadoutPips? = nil,
+         title: String, trailingItems: Int = 1, pageScrollIdentifier: String? = nil,
+         recedeProgress: CGFloat = 0, pageContentOwnsLayout: Bool = false,
+         @ViewBuilder titleFace: () -> Title, @ViewBuilder medium: () -> Medium,
+         @ViewBuilder expanded: () -> Expanded, @ViewBuilder content: () -> Content) {
+        self.init(detent: detent, lip: lip, readout: readout, pips: pips, title: title, trailingItems: trailingItems,
+                  pageScrollIdentifier: pageScrollIdentifier, recedeProgress: recedeProgress,
+                  pageContentOwnsLayout: pageContentOwnsLayout, titleFace: titleFace, medium: medium,
+                  expanded: expanded, content: content, pinned: { EmptyView() })
+    }
+}
+
+/// The pinned accessory rides in the scroll view's top safe area, drawn below the lip row, so the content margin
+/// under the lip stays where it is.
+private struct PublicHeadPinned<Pinned: View>: ViewModifier {
+    let pinned: Pinned?
+
+    func body(content: Content) -> some View {
+        if let pinned {
+            content.safeAreaInset(edge: .top, spacing: 0) {
+                pinned.offset(y: PublicHeadGeometry.lipRow)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+public extension PublicHead where Expanded == EmptyView, Pinned == EmptyView {
     init(detent: Binding<HeadDetent>, lip: LipTone, readout: String, pips: PublicReadoutPips? = nil,
          title: String, trailingItems: Int = 1, @ViewBuilder titleFace: () -> Title, @ViewBuilder medium: () -> Medium,
          @ViewBuilder content: () -> Content) {
