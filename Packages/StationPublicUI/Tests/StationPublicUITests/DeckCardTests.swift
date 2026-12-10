@@ -243,6 +243,17 @@ struct DeckMorphTests {
         #expect(reduced.crossfade == PublicMotion.headFade.speed(1))
     }
 
+    @Test func anItemStandsInItsCellAtTheStartAndInItsRowAtTheEnd() {
+        let second = DeckCardGeometry(column: 1, top: 12, rowHeight: 56)
+        #expect(second.frame(width: 402, progress: 0) == CGRect(x: 142, y: 12, width: 118, height: 178))
+        #expect(second.frame(width: 402, progress: 1) == CGRect(x: 0, y: 56, width: 402, height: 56))
+        let half = second.frame(width: 402, progress: 0.5)
+        #expect(half == CGRect(x: 71, y: 34, width: 260, height: 117))
+        #expect(abs(DeckCardGeometry.bandWidth(itemWidth: half.width, progress: 0.5) - 402) < 1e-9)
+        #expect(abs(DeckCardGeometry.bandWidth(itemWidth: 118, progress: 0) - 402) < 1e-9)
+        #expect(abs(DeckCardGeometry.bandWidth(itemWidth: 402, progress: 1) - 402) < 1e-9)
+    }
+
     @Test func theWellShrinksFromTheCardToTheAvatarInAStraightLine() {
         let card = CGRect(x: 0, y: 0, width: 118, height: 178)
         let avatar = CGRect(x: 16, y: 6, width: 44, height: 44)

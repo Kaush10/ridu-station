@@ -1,0 +1,112 @@
+import StationCore
+import StationDesignKit
+import SwiftUI
+
+struct DeckTile: View {
+    let card: DeckCard
+    var isSelected = false
+    var showsArt = true
+    var showsName = true
+    var onName: (CGRect) -> Void = { _ in }
+
+    var body: some View {
+        GlassTile(edge: edge, isSelected: isSelected, isComing: card.isComing) {
+            Group {
+                if showsArt { DeckArtView(card: card) } else { Color.clear }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } disc: {
+            if let mark = card.mark { GlassDisc { OfficialIcon(url: mark, size: GlassTileMetric.discIcon) } }
+        } badge: {
+            if case .wellChip(let rank) = card.rarity { PublicRankChip(rank.rawValue, color: rank.color, onGlass: true) }
+        } plate: {
+            VStack(alignment: .leading, spacing: card.tile.isRoster ? 1 : 3) {
+                HStack(alignment: .top, spacing: 6) {
+                    title
+                    if case .chip(let rank) = card.rarity { PublicRankChip(rank.rawValue, color: rank.color) }
+                }
+                meta
+            }
+        }
+        .coordinateSpace(.named(DeckTile.space))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(card.accessibilityLabel)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    nonisolated static let space = "deckTile"
+
+    private var edge: Color? {
+        guard case .edge(let rank) = card.rarity else { return nil }
+        return rank.color
+    }
+
+    private var title: some View {
+        DeckTileName(card: card, isSelected: isSelected)
+            .opacity(showsName ? 1 : 0)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(DeckTile.space)) } action: { onName($0) }
+    }
+
+    private var meta: some View {
+        let meta = card.tile.meta
+        let roster = card.tile.isRoster
+        let style = isSelected ? DeckStyle.selectedMeta : DeckStyle.meta
+        let ink = isSelected || roster || card.isComing ? nil : meta.isDim ? PublicColor.detail : PublicColor.text
+        return HStack(alignment: .firstTextBaseline, spacing: roster ? 0 : 5) {
+            switch meta.lead {
+            case .none: EmptyView()
+            case .lamp: DeckLamp().alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+            case .icon(let url): OfficialIcon(url: url, size: 14).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+            }
+            Text(meta.text).publicText(style, color: ink).lineLimit(1)
+            if let grade = card.tile.grade {
+                Spacer(minLength: 4)
+                Text(grade).publicText(DeckStyle.grade, color: isSelected ? PublicColor.ground
+                    : grade == DeckFormat.ungraded ? PublicColor.inactiveMetal : nil)
+                    .lineLimit(1).fixedSize()
+            }
+        }
+    }
+}
+
+struct DeckLamp: View {
+    var body: some View {
+        Circle().fill(PublicColor.liveGreen).frame(width: DeckStyle.lamp, height: DeckStyle.lamp)
+    }
+}
+
+struct DeckTileName: View {
+    let card: DeckCard
+    var isSelected = false
+
+    var body: some View {
+        let lines = card.tile.nameLines
+        let reserves = !card.tile.isRoster
+        ViewThatFits(in: .horizontal) {
+            breakingOnlyBetweenWords(lines: lines, reserves: reserves)
+            ZStack(alignment: .topLeading) {
+                Text(" ").publicText(style).lineLimit(lines, reservesSpace: reserves).hidden()
+                text.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func breakingOnlyBetweenWords(lines: Int, reserves: Bool) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(words.enumerated()), id: \.offset) { _, word in
+                Text(word).publicText(style).lineLimit(1).fixedSize().hidden()
+            }
+            text.lineLimit(lines, reservesSpace: reserves)
+                .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var style: PublicTextStyle { card.tile.isRoster ? DeckStyle.tileName : DeckStyle.codexName }
+
+    private var text: some View {
+        let ink = isSelected ? PublicColor.ground : card.isComing ? PublicColor.detail : PublicColor.text
+        return Text(card.name).publicText(style, color: ink).truncationMode(.tail)
+    }
+
+    private var words: [String] { card.name.split(whereSeparator: \.isWhitespace).map(String.init) }
+}
