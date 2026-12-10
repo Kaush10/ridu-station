@@ -201,6 +201,10 @@ nonisolated public enum PublicColor {
     public static let claimFlare = Color(hex: 0xFFD36A)
     /// A CRT's electron beam: the blue-white line a tube draws as it powers on or off.
     public static let crtBeam = Color(hex: 0xDDEBFF)
+    public static let crtInk = Color(hex: 0x050608)
+    public static let crtGlow = Color(hex: 0x141416)
+    public static let crtThumb = Color(hex: 0x151517)
+    public static let tvBezelTop = Color(hex: 0x1C1D20)
     static let claimSpectrumRose = Color(hex: 0xFF5F7A)
     static let claimSpectrumGold = Color(hex: 0xFFC94A)
     static let claimSpectrumMint = Color(hex: 0x7CF29A)
@@ -294,6 +298,7 @@ nonisolated public enum PublicRadius {
     public static let sidebarRow: CGFloat = 14
     public static let tick: CGFloat = 1
     public static let indicator: CGFloat = 2
+    public static let pip: CGFloat = 1.5
     static let activityCell: CGFloat = 2.5
 
     public static let slab: CGFloat = 22

@@ -140,9 +140,9 @@ struct AgentsOnDeckScreen: View {
         ZStack(alignment: .topLeading) {
             glow
             art
-            LinearGradient(stops: [.init(color: Self.ink.opacity(0.8), location: 0),
-                                   .init(color: Self.ink.opacity(0.6), location: 0.6),
-                                   .init(color: Self.ink.opacity(0), location: 1)],
+            LinearGradient(stops: [.init(color: PublicColor.crtInk.opacity(0.8), location: 0),
+                                   .init(color: PublicColor.crtInk.opacity(0.6), location: 0.6),
+                                   .init(color: PublicColor.crtInk.opacity(0), location: 1)],
                            startPoint: .leading, endPoint: .trailing)
                 .frame(width: 200)
         }
@@ -150,25 +150,23 @@ struct AgentsOnDeckScreen: View {
         .clipped()
         .crtGlass(radius: 10, depth: .deck)
         .overlay(alignment: .top) {
-            LinearGradient(colors: [Self.ink.opacity(0.7), Self.ink.opacity(0)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [PublicColor.crtInk.opacity(0.7), PublicColor.crtInk.opacity(0)], startPoint: .top, endPoint: .bottom)
                 .frame(height: 48)
         }
         .overlay(alignment: .top) { osd }
         .overlay(alignment: .bottomLeading) { chyron }
     }
 
-    static let ink = Color(hex: 0x050608)
-
     /// A radial glow from the art's side, warmed by the subject's attribute.
     private var glow: some View {
         let center = deck.isBangboo ? UnitPoint(x: 0.70, y: 0.42) : UnitPoint(x: 0.72, y: 0.38)
         let size = CGSize(width: AgentsOnDeckLayout.screenWidth, height: AgentsOnDeckLayout.screenHeight)
         let reach = hypot(max(center.x, 1 - center.x) * size.width, max(center.y, 1 - center.y) * size.height)
-        let base = Color(hex: 0x141416)
+        let base = PublicColor.crtGlow
         return RadialGradient(stops: [
             .init(color: base.mix(with: Attribute.tint(deck.attribute, sub: deck.subAttribute), by: 0.16), location: 0),
             .init(color: base, location: 0.58),
-            .init(color: Self.ink, location: 1),
+            .init(color: PublicColor.crtInk, location: 1),
         ], center: center, startRadius: 0, endRadius: reach)
     }
 
@@ -377,7 +375,7 @@ struct AgentsOnDeckStateRow: View {
                 label("RANK")
                 HStack(spacing: 3) {
                     ForEach(1...5, id: \.self) { pip in
-                        RoundedRectangle(cornerRadius: 1.5)
+                        RoundedRectangle(cornerRadius: PublicRadius.pip)
                             .fill(PublicColor.figureDim.opacity(pip <= rank ? 1 : PublicInkLevel.ring))
                             .frame(width: 9, height: 6)
                     }
@@ -392,7 +390,7 @@ struct AgentsOnDeckStateRow: View {
             if !partners.avatars.isEmpty {
                 HStack(spacing: -8) {
                     ForEach(Array(partners.avatars.enumerated()), id: \.offset) { _, avatar in
-                        AgentsOnDeckAvatar(avatar: avatar, size: 22, ring: Color(hex: 0x1C1D20))
+                        AgentsOnDeckAvatar(avatar: avatar, size: 22, ring: PublicColor.tvBezelTop)
                     }
                 }
             }
@@ -421,12 +419,11 @@ struct AgentsChromeLetters: View {
             .foregroundStyle(PublicColor.chromePolishedWall)
             .offset(y: 2)
             .overlay {
-                LinearGradient(stops: [.init(color: PublicColor.chromePolishedLit, location: 0),
-                                       .init(color: PublicColor.chromePolishedLit, location: 0.63),
-                                       .init(color: PublicColor.chromePolishedShade, location: 0.63),
-                                       .init(color: PublicColor.chromePolishedShade, location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                    .mask { letters }
+                letters.foregroundStyle(LinearGradient(stops: [.init(color: PublicColor.chromePolishedLit, location: 0),
+                                                               .init(color: PublicColor.chromePolishedLit, location: 0.63),
+                                                               .init(color: PublicColor.chromePolishedShade, location: 0.63),
+                                                               .init(color: PublicColor.chromePolishedShade, location: 1)],
+                                                       startPoint: .top, endPoint: .bottom))
             }
             .accessibilityHidden(true)
     }

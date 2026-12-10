@@ -84,7 +84,7 @@ struct AgentsOnDeckStrip: View {
 
     private var thumb: some View {
         ZStack {
-            Color(hex: 0x151517)
+            PublicColor.crtThumb
             if let framing = AgentArtFraming(deck.face, role: .avatar), deck.art != nil {
                 PublicFramedImage(deck.art, framing: framing.cacheName) { framing.place(image: $0, frame: $1) } placeholder: {
                     EmptyView()
