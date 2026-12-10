@@ -127,6 +127,8 @@ nonisolated public enum PublicColor {
     public static let artGround = Color(hex: 0x121315)
     public static let goldScreen = Color(hex: 0x5A4210)
     public static let hairline = Color.white.opacity(0.06)
+    /// The cross cut into the search field's clear button.
+    public static let clearGlyph = Color(hex: 0x232528)
 
     public static let glassDetail = Color(rgba: 0xEBEBF59E)
     public static let glassMuted = Color(rgba: 0xEBEBF599)
@@ -237,6 +239,8 @@ nonisolated public enum PublicColor {
 /// The A1 ink levels, as the alphas Today ships (`#RRGGBB` + this byte).
 nonisolated public enum PublicInkLevel {
     public static let drawerDot: Double = 0xD9 / 255
+    /// The ground under a focused search field, at the keyboard.
+    public static let searchVeil: Double = 0xEB / 255
     public static let lit: Double = 0xD1 / 255
     public static let trailing: Double = 0xB8 / 255
     public static let label: Double = 0x8F / 255
