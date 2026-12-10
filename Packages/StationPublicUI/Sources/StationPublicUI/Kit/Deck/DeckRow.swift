@@ -152,13 +152,80 @@ private struct DeckLaneView: View {
     private var dash: some View { Text("\u{2014}").publicText(DeckStyle.laneDash) }
 }
 
+/// A section's header in both faces. Gallery (02.1) is the big title and count on the ground, with a hairline once it
+/// pins; Ledger (01.3) is the chamber strip with the lane labels. The two cross on the morph's own progress, so M2 keeps
+/// one source of timing.
 struct DeckHeader: View {
     let section: DeckSection
     let lanes: [DeckLane]
     let showsLanes: Bool
     var lanesAnimation: Animation?
+    var pinInset: CGFloat = 0
+    @State private var pinned = false
+
+    static func height(_ layout: CodexListLayout) -> CGFloat {
+        layout == .ledger ? DeckStyle.headerHeight : DeckStyle.galleryHeaderHeight
+    }
 
     var body: some View {
+        DeckHeaderFaces(progress: showsLanes ? 1 : 0, toLedger: showsLanes, section: section, lanes: lanes,
+                        pinned: pinned)
+            .animation(lanesAnimation, value: showsLanes)
+            .onGeometryChange(for: Bool.self) { [pinInset] in $0.frame(in: .scrollView).minY <= pinInset + 0.5 } action: {
+                pinned = $0
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct DeckHeaderFaces: View, Animatable {
+    var progress: Double
+    let toLedger: Bool
+    let section: DeckSection
+    let lanes: [DeckLane]
+    let pinned: Bool
+
+    nonisolated var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        let ledger = DeckMorph.shown(progress, arriving: toLedger)
+        let gallery = DeckMorph.shown(1 - progress, arriving: !toLedger)
+        let height = DeckStyle.galleryHeaderHeight
+            + (DeckStyle.headerHeight - DeckStyle.galleryHeaderHeight) * CGFloat(progress)
+        ZStack {
+            galleryFace.opacity(gallery).accessibilityHidden(gallery < 0.5)
+            ledgerFace.opacity(ledger).accessibilityHidden(ledger < 0.5)
+        }
+        .frame(height: height)
+        .background {
+            ZStack {
+                PublicColor.ground
+                    .overlay(alignment: .bottom) {
+                        if pinned { Rectangle().fill(PublicColor.sidebarSelection).frame(height: 1).offset(y: 1) }
+                    }
+                    .opacity(gallery)
+                PublicColor.sidebarChamber
+                    .overlay(alignment: .top) { Rectangle().fill(PublicColor.sidebarSelection).frame(height: 1) }
+                    .overlay(alignment: .bottom) { Rectangle().fill(PublicColor.sidebarSelection).frame(height: 1) }
+                    .opacity(ledger)
+            }
+        }
+    }
+
+    private var galleryFace: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(section.title).publicText(DeckStyle.galleryTitle).lineLimit(1)
+            Spacer(minLength: 0)
+            Text(section.count).publicText(DeckStyle.galleryCount).lineLimit(1)
+        }
+        .padding(.horizontal, DeckBand.gutter + DeckStyle.headerInset)
+    }
+
+    private var ledgerFace: some View {
         HStack(spacing: 8) {
             HStack(spacing: 7) {
                 switch section.icon {
@@ -177,16 +244,7 @@ struct DeckHeader: View {
                         .frame(width: lane.width, alignment: lane.alignment)
                 }
             }
-            .modifier(DeckFade(progress: showsLanes ? 1 : 0, arriving: showsLanes))
-            .animation(lanesAnimation, value: showsLanes)
-            .accessibilityHidden(!showsLanes)
         }
-        .padding(.horizontal, 16)
-        .frame(height: DeckStyle.headerHeight)
-        .background(PublicColor.sidebarChamber)
-        .overlay(alignment: .top) { Rectangle().fill(PublicColor.sidebarSelection).frame(height: 1) }
-        .overlay(alignment: .bottom) { Rectangle().fill(PublicColor.sidebarSelection).frame(height: 1) }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+        .padding(.horizontal, DeckBand.gutter)
     }
 }

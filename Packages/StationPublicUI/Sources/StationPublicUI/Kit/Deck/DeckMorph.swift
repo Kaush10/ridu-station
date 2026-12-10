@@ -79,17 +79,3 @@ struct DeckProgress: ViewModifier, Animatable {
             .layoutValue(key: DeckProgressKey.self, value: progress)
     }
 }
-
-struct DeckFade: ViewModifier, Animatable {
-    var progress: Double
-    let arriving: Bool
-
-    nonisolated var animatableData: Double {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    func body(content: Content) -> some View {
-        content.opacity(DeckMorph.shown(progress, arriving: arriving))
-    }
-}

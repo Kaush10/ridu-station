@@ -22,6 +22,9 @@ enum DeckStyle {
     static let headerCount = PublicTextStyle(11, .medium, tabular: true, color: PublicColor.muted, maxScale: 1.2)
     static let laneLabel = PublicTextStyle(9, .medium, tracking: 0.12, color: PublicColor.faint, maxScale: 1.1)
     static let headerStar = PublicTextStyle(10, .semibold, maxScale: 1.1)
+    static let galleryTitle = PublicTextStyle(20, .bold, maxScale: 1.2)
+    static let galleryCount = PublicTextStyle(15, tabular: true, color: PublicColor.muted, maxScale: 1.2)
+    static let note = PublicTextStyle(13, color: PublicColor.muted, maxScale: 1.3)
     static let monogram = PublicTextStyle(34, .heavy, expanded: true, tracking: -0.02, color: PublicColor.inactiveMetal,
                                           maxScale: 1)
     static let noArt = PublicTextStyle(9, .medium, tracking: 0.12, color: PublicColor.faint, maxScale: 1)
@@ -31,6 +34,9 @@ enum DeckStyle {
     static let pipRadius: CGFloat = 1.5
     static let base: CGFloat = 2
     static let headerHeight: CGFloat = 28
+    static let galleryHeaderHeight: CGFloat = 44
+    /// The Gallery header's title and count sit this far inside the gutter.
+    static let headerInset: CGFloat = 4
     static let dim = 0.42
     static let object: CGFloat = 88
     static let objectTop: CGFloat = 16

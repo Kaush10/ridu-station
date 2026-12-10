@@ -127,6 +127,8 @@ struct DeckSection: Identifiable, Hashable, Sendable {
     let count: String
     let icon: DeckSectionIcon?
     let cards: [DeckCard]
+    /// What an empty section says in place of its cards.
+    var note: String?
 }
 
 struct DeckLane: Hashable, Sendable {
