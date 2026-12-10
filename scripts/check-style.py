@@ -35,6 +35,7 @@ display_heading_sites = {
     station_design + 'StationDisplayHeading.swift',
     broadcast_deck,
     public_ui + 'Kit/AgentCards.swift',
+    public_ui + 'Agents/AgentsOnDeckSlab.swift',
     public_ui + 'Agents/BangbooSheet.swift',
     public_ui + 'Agents/BuildSheet.swift',
     public_ui + 'Agents/ShareSheet.swift',
