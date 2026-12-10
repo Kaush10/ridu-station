@@ -24,16 +24,14 @@ enum VisorExpression: Int, CaseIterable {
 
 /// One frame of the hatch hardware: every keyframed part the shader reads.
 struct VisorPose: Equatable {
-    /// Horizontal reach of the ignition beam, 0...1.
-    var ignite = 1.0
-    /// Vertical reach of the phosphor field, 0 is the beam line and 1 is the full face.
-    var expand = 1.0
-    /// Phosphor brightness. Overshoots past 1 while the tube warms.
+    /// Phosphor brightness.
     var level = 1.0
     /// 0 eyes open, 1 shut (full-weight lids, never a sliver).
     var blink = 0.0
     /// 0 free gaze, 1 looking up-right at the clip.
     var glance = 0.0
+    /// The eager widen as the eyes notice the clip, 0...1.
+    var widen = 0.0
     /// Clip unbuckle: a small negative dip presses it in, 1 is popped (overshoots on the spring).
     var pop = 0.0
     /// Door angle in degrees on its left hinge.
@@ -42,22 +40,15 @@ struct VisorPose: Equatable {
     var zoom = 1.0
     /// Hatch opacity. Only the reduce-motion crossfade moves it.
     var fade = 1.0
-    /// The delighted `^ ^` arc, 0...1.
-    var happy = 0.0
-    /// Eye hop in glass units, negative is up.
-    var hop = 0.0
-    /// A brief brightness spark on the payoff, 0...1.
-    var perk = 0.0
 
     static let awake = VisorPose()
-    static let asleep = VisorPose(ignite: 0, expand: 0, level: 0)
 
     /// How far the camera has pushed through, 0 at rest and 1 fully inside the app.
     var arrival: Double { max(min(max((zoom - 1) / (VisorScript.fullZoom - 1), 0), 1), 1 - fade) }
 }
 
 enum VisorCurve {
-    case linear, glide, launch, settle, recoil, overshoot
+    case linear, glide, launch, settle, recoil, overshoot, door
 
     func callAsFunction(_ x: Double) -> Double {
         switch self {
@@ -67,6 +58,8 @@ enum VisorCurve {
         case .settle: x * x * x
         case .recoil: 1 - exp(-7 * x) * cos(11 * x)
         case .overshoot: 1 + 2.4 * pow(x - 1, 3) + 1.4 * pow(x - 1, 2)
+        // A heavy door on a damped hinge: leaves from rest, carries about 3 % past, and settles by the key.
+        case .door: VisorSpring.step(x, response: 0.55, damping: 0.75)
         }
     }
 }
@@ -123,31 +116,16 @@ struct VisorScript {
         stride(from: 0, through: duration, by: 0.001).first { pose(at: $0)[keyPath: part] >= value } ?? duration
     }
 
-    /// Cached and ready: CRT ignition, a blink and a glance at the clip, the snick, and through the door in 0.56 s.
-    /// Everything before `VisorBootChoreography.commit` is ignition only, so the boot can still divert to the
-    /// waiting loop when the data is not there yet.
-    static let fastPath = VisorScript(base: .asleep, duration: 0.56, click: 0.28, tracks: [
-        VisorTrack(\.ignite, VisorKey(0.0, 0), VisorKey(0.06, 1, .launch)),
-        VisorTrack(\.expand, VisorKey(0.03, 0), VisorKey(0.15, 1, .recoil)),
-        VisorTrack(\.level, VisorKey(0.0, 0), VisorKey(0.05, 0.9, .launch), VisorKey(0.11, 1.35), VisorKey(0.17, 1),
-                   VisorKey(0.42, 1), VisorKey(0.56, 0.35)),
-        VisorTrack(\.blink, VisorKey(0.17, 0), VisorKey(0.205, 1, .settle), VisorKey(0.25, 0, .launch)),
-        VisorTrack(\.glance, VisorKey(0.2, 0), VisorKey(0.25, 1, .launch), VisorKey(0.44, 1), VisorKey(0.52, 0)),
-        VisorTrack(\.pop, VisorKey(0.24, 0), VisorKey(0.28, -0.16, .glide), VisorKey(0.38, 1, .recoil)),
-        VisorTrack(\.swing, VisorKey(0.31, 0), VisorKey(0.5, 105, .overshoot)),
-        VisorTrack(\.zoom, VisorKey(0.35, 1), VisorKey(0.56, fullZoom, .settle)),
-    ])
-
-    /// Ready after waiting: a 120 ms delighted perk and hop, a snap glance at the clip, the snick, and through.
-    static let payoff = VisorScript(base: .awake, duration: 0.52, click: 0.235, tracks: [
-        VisorTrack(\.happy, VisorKey(0.0, 0), VisorKey(0.05, 1, .launch), VisorKey(0.14, 1), VisorKey(0.22, 0)),
-        VisorTrack(\.hop, VisorKey(0.0, 0), VisorKey(0.05, -0.045, .launch), VisorKey(0.14, 0, .glide)),
-        VisorTrack(\.perk, VisorKey(0.0, 0), VisorKey(0.03, 1, .launch), VisorKey(0.2, 0, .launch)),
-        VisorTrack(\.glance, VisorKey(0.13, 0), VisorKey(0.19, 1, .launch), VisorKey(0.4, 1), VisorKey(0.48, 0)),
-        VisorTrack(\.pop, VisorKey(0.19, 0), VisorKey(0.235, -0.16, .glide), VisorKey(0.33, 1, .recoil)),
-        VisorTrack(\.swing, VisorKey(0.26, 0), VisorKey(0.45, 105, .overshoot)),
-        VisorTrack(\.zoom, VisorKey(0.3, 1), VisorKey(0.52, fullZoom, .settle)),
-        VisorTrack(\.level, VisorKey(0.36, 1), VisorKey(0.52, 0.35)),
+    /// The unlock, about a second, steering out of whatever the live eyes are doing (the boot fades the face over
+    /// the first beat): the eyes notice the clip and widen, it presses in and pops with the snick, the door swings
+    /// on its hinge, and the camera pushes through over the second half of the swing.
+    static let unlock = VisorScript(base: .awake, duration: 0.98, click: 0.26, tracks: [
+        VisorTrack(\.glance, VisorKey(0.0, 0), VisorKey(0.24, 1, .launch), VisorKey(0.66, 1), VisorKey(0.8, 0)),
+        VisorTrack(\.widen, VisorKey(0.0, 0), VisorKey(0.2, 1, .launch), VisorKey(0.5, 0)),
+        VisorTrack(\.pop, VisorKey(0.22, 0), VisorKey(0.26, -0.16), VisorKey(0.44, 1, .recoil)),
+        VisorTrack(\.swing, VisorKey(0.4, 0), VisorKey(0.8, 105, .door)),
+        VisorTrack(\.zoom, VisorKey(0.6, 1), VisorKey(0.98, fullZoom)),
+        VisorTrack(\.level, VisorKey(0.7, 1), VisorKey(0.98, 0.35)),
     ])
 
     /// Lab: a slow blink that holds shut, to inspect the closed lids.
@@ -163,32 +141,43 @@ struct VisorScript {
 
 /// Deterministic stills for screenshots, reachable from launch arguments.
 enum VisorPhase: String, CaseIterable {
-    case idle, poweron, blink, hydrating, midswing, zoom
+    case idle, waking, blink, hydrating, living, crinkle, latch, midswing, zoom
 
     var frame: VisorFrame {
-        let script = VisorScript.fastPath
+        let script = VisorScript.unlock
+        var face = VisorFace()
         switch self {
         case .idle:
             return VisorFrame()
-        case .poweron:
-            return VisorFrame(pose: script.pose(at: 0.075))
+        case .waking:
+            return VisorFrame(face: VisorWake.cozy.face(at: 0.3))
         case .blink:
             return VisorFrame(pose: VisorPose(blink: 1))
         case .hydrating:
-            var face = VisorFace()
             face.gaze = SIMD2(-0.75, 0.35)
             face.curious = 0.55
             face.sweep = 0.42
-            return VisorFrame(face: face)
+        case .living:
+            // The "huh?": one eye wider and higher, the other narrowed, glancing off to the side.
+            face.gaze = SIMD2(0.55, -0.3)
+            face.curious = 0.6
+            face.scale = SIMD2(1.04, 0.97)
+            face.hop = -0.01
+        case .crinkle:
+            // Halfway into `^ ^`: the ring trims cleanly from the bottom up.
+            face.happy = 0.5
+        case .latch:
+            return VisorFrame(pose: script.pose(at: 0.24))
         case .midswing:
             return VisorFrame(pose: script.pose(at: script.time(where: \.swing, reaches: 55)))
         case .zoom:
             return VisorFrame(pose: script.pose(at: script.time(where: \.zoom, reaches: 1.9)))
         }
+        return VisorFrame(face: face)
     }
 }
 
-/// `-visorHatchLab [-visorMode dark|light] [-visorPhase idle|poweron|blink|hydrating|midswing|zoom] [-visorHideHUD]
+/// `-visorHatchLab [-visorMode dark|light] [-visorPhase <VisorPhase>] [-visorHideHUD]
 /// [-visorPerfLog]`
 struct VisorHatchLaunch: Equatable {
     var finish: VisorFinish?

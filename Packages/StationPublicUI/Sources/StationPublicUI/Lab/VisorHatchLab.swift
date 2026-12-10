@@ -44,7 +44,12 @@ final class VisorHatchController: VisorFrameSource {
         didSet { if hostPhase != oldValue { onHostPhase?(hostPhase) } }
     }
     private var clock = VisorClock()
-    private var rig = VisorCharacterRig()
+    private var rig = VisorCharacterRig(seed: .random(in: .min ... .max))
+    /// Where the last wake is remembered, so the next launch opens differently.
+    var wakeStore = UserDefaults.standard
+    /// The wake the latest boot opened with, for the lab HUD.
+    private(set) var lastWake: VisorWake?
+    private var pendingWake = VisorWake.scan
     private var mood = (from: VisorExpression.idle, to: VisorExpression.idle, since: -Double.infinity)
     private var gate = VisorCalmGate()
     /// Lab boots: the data "arrives" this long after the first frame.
@@ -72,7 +77,15 @@ final class VisorHatchController: VisorFrameSource {
     // MARK: Playback
 
     /// Starts a boot. `readyAfter` simulates the data arriving that long after the first frame; nil waits for `ready`.
-    func boot(readyAfter: Double? = nil, ceiling: Bool = true) {
+    /// Each boot gets a fresh character seed and a wake other than the last one, unless a test pins them.
+    func boot(readyAfter: Double? = nil, ceiling: Bool = true, seed: UInt64 = .random(in: .min ... .max),
+              wake: VisorWake? = nil) {
+        var random = VisorRandom(seed: seed)
+        let last = wakeStore.string(forKey: VisorWake.storeKey).flatMap(VisorWake.init(rawValue:))
+        pendingWake = wake ?? VisorWake.next(after: last, using: &random)
+        wakeStore.set(pendingWake.rawValue, forKey: VisorWake.storeKey)
+        lastWake = pendingWake
+        rig = VisorCharacterRig(seed: random.next())
         gate = VisorCalmGate()
         simulatedReady = readyAfter
         hasCeiling = ceiling
@@ -89,14 +102,20 @@ final class VisorHatchController: VisorFrameSource {
 
     func rest() { play(.resting(since: clock.time)) }
 
+    /// A fresh living loop: a new seed, so the lab bench never replays the same beats.
+    func reseed() {
+        rig = VisorCharacterRig(seed: .random(in: .min ... .max))
+        rest()
+    }
+
     func play(_ script: VisorScript) { play(.script(script, since: clock.time)) }
 
     func hold(_ frame: VisorFrame) { play(.still(frame)) }
 
-    /// Scrubs the fast path, 0...1. Returns true when the scrub crossed the clip's snick.
+    /// Scrubs the unlock, 0...1. Returns true when the scrub crossed the clip's snick.
     @discardableResult
     func scrub(to progress: Double) -> Bool {
-        let script = VisorScript.fastPath
+        let script = VisorScript.unlock
         let mark = (script.click ?? 0) / script.duration
         var crossed = false
         if case .scrub(let previous) = playback { crossed = previous < mark && progress >= mark }
@@ -107,7 +126,7 @@ final class VisorHatchController: VisorFrameSource {
 
     func express(_ expression: VisorExpression) {
         let now = clock.time
-        let blend = VisorCharacterRig.smooth((now - mood.since) / 0.22)
+        let blend = VisorSpring.smooth((now - mood.since) / 0.22)
         mood = (from: blend < 0.5 ? mood.from : mood.to, to: expression, since: now)
         if !isResting { rest() }
     }
@@ -158,7 +177,7 @@ final class VisorHatchController: VisorFrameSource {
         let frame: VisorFrame
         switch playback {
         case .resting(let since):
-            let blend = VisorCharacterRig.smooth((now - mood.since) / 0.22)
+            let blend = VisorSpring.smooth((now - mood.since) / 0.22)
             let weights = VisorFace.mix(.expression(mood.from), .expression(mood.to), blend)
             frame = VisorFrame(face: rig.face(at: now - since).holding(weights))
         case .boot(let choreography):
@@ -167,7 +186,7 @@ final class VisorHatchController: VisorFrameSource {
         case .script(let script, let since):
             frame = VisorFrame(pose: script.pose(at: now - since))
         case .scrub(let progress):
-            frame = VisorFrame(pose: VisorScript.fastPath.pose(at: progress * VisorScript.fastPath.duration))
+            frame = VisorFrame(pose: VisorScript.unlock.pose(at: progress * VisorScript.unlock.duration))
         case .still(let still):
             frame = still
         }
@@ -199,8 +218,9 @@ final class VisorHatchController: VisorFrameSource {
 
     /// One boot frame: start the choreography on the first, feed the calm gate, and open once it passes.
     private func advanceBoot(_ choreography: VisorBootChoreography?, gap: Double?, at now: Double) -> VisorBootChoreography {
-        var running = choreography ?? VisorBootChoreography(start: now, reduceMotion: reduceMotion, hasCeiling: hasCeiling)
-        var event = choreography == nil ? "first-frame" : ""
+        var running = choreography
+            ?? VisorBootChoreography(start: now, wake: pendingWake, reduceMotion: reduceMotion, hasCeiling: hasCeiling)
+        var event = choreography == nil ? "first-frame wake=\(running.wake.rawValue)" : ""
         if let after = simulatedReady, now >= running.start + after {
             gate.ready(at: now)
             simulatedReady = nil
@@ -325,6 +345,7 @@ struct VisorHatchLab: View {
     @State private var hidesHUD = false
     @State private var collapsesHUD = false
     @State private var revision = 0
+    @State private var wakeTitle: String?
     @AppStorage(VisorColdLaunch.enabledKey) private var coldLaunch = true
     @AppStorage(VisorColdLaunch.finishKey) private var savedFinish = VisorFinish.dark.rawValue
 
@@ -372,6 +393,12 @@ struct VisorHatchLab: View {
         } else {
             controller.rest()
         }
+    }
+
+    /// Every lab boot rolls a fresh seed and a new wake, so tapping again shows the variety.
+    private func boot(readyAfter: Double? = nil, ceiling: Bool = true) {
+        controller.boot(readyAfter: readyAfter, ceiling: ceiling)
+        wakeTitle = controller.lastWake?.title
     }
 
     private func logPerf() {
@@ -430,20 +457,24 @@ struct VisorHatchLab: View {
                     revision += 1
                 }
                 keys([
-                    ("Cached Fast", { controller.boot(readyAfter: 0.05) }),
-                    ("Slow Net", { controller.boot(readyAfter: 2.5) }),
-                    ("Offline Stall", { controller.boot() }),
+                    ("Cached Fast", { boot(readyAfter: 0.05) }),
+                    ("Slow Net", { boot(readyAfter: 2.5) }),
+                    ("Offline Stall", { boot() }),
+                    ("Random Wake", { boot(ceiling: false) }),
                     ("Blink Check", { controller.play(.blinkCheck) }),
-                    ("Reset", { controller.rest() }),
+                    ("Reset", { controller.reseed() }),
                 ])
+                if let wakeTitle {
+                    Text("Wake · \(wakeTitle)").publicText(PublicType.detail)
+                }
                 Picker("Expression", selection: $expression) {
                     ForEach(VisorExpression.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: expression) { _, expression in controller.express(expression) }
                 VStack(alignment: .leading, spacing: 4) {
-                    let script = VisorScript.fastPath
-                    Text("Scrub fast path \(Int((scrub * 100).rounded()))% · \(Int(scrub * script.duration * 1000)) ms")
+                    let script = VisorScript.unlock
+                    Text("Scrub unlock \(Int((scrub * 100).rounded()))% · \(Int(scrub * script.duration * 1000)) ms")
                         .publicText(PublicType.detail)
                     Slider(value: Binding(get: { scrub }, set: { value in
                         scrub = value

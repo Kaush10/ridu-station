@@ -37,8 +37,8 @@ struct VisorUniforms {
         let pose = frame.pose
         let (center, radius) = Self.geometry(for: size)
         let arrival = pose.arrival
-        let dissolve = VisorCharacterRig.smooth((arrival - 0.3) / 0.62)
-        let alpha = pose.fade * (1 - VisorCharacterRig.smooth((arrival - 0.86) / 0.14))
+        let dissolve = VisorSpring.smooth((arrival - 0.3) / 0.62)
+        let alpha = pose.fade * (1 - VisorSpring.smooth((arrival - 0.86) / 0.14))
         let eyes = frame.eyes
         func shape(_ eye: VisorEye) -> SIMD4<Float> { SIMD4(Float(eye.bow), Float(eye.arc), Float(eye.tilt), Float(eye.comet)) }
         func place(_ eye: VisorEye) -> SIMD4<Float> {
@@ -46,7 +46,7 @@ struct VisorUniforms {
         }
         self.frame = SIMD4(Float(center.x), Float(center.y), Float(radius), Float(scale))
         camera = SIMD4(Float(pose.zoom), Float(pose.swing), Float(pose.pop), finish == .dark ? 0 : 1)
-        power = SIMD4(Float(pose.ignite), Float(pose.expand), Float(frame.level), Float(pose.perk))
+        power = SIMD4(0, 0, Float(frame.level), 0)
         light = SIMD4(Float(tilt.x), Float(tilt.y), Float(frame.amber), Float(dissolve))
         eyeL0 = place(eyes.left)
         eyeL1 = shape(eyes.left)

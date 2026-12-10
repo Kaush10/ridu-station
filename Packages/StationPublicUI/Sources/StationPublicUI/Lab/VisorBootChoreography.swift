@@ -5,9 +5,14 @@ import Foundation
 struct VisorFace: Equatable {
     /// Free gaze, -1...1 on each axis, y down.
     var gaze = SIMD2<Double>.zero
+    /// Both lids, 0 open and 1 shut.
     var blink = 0.0
+    /// Each lid on its own (left, right), on top of `blink`: staggered blinks and one-eyed peeks.
+    var lids = SIMD2<Double>.zero
+    /// Each eye's size (left, right): asymmetric peeks and eager widening.
+    var scale = SIMD2<Double>(1, 1)
     var happy = 0.0
-    /// One eye wide, the other narrowed and lifted.
+    /// One eye wide, the other narrowed and lifted: the "huh?".
     var curious = 0.0
     /// The ring runs as a comet.
     var loading = 0.0
@@ -17,7 +22,7 @@ struct VisorFace: Equatable {
     var stalled = 0.0
     /// Eye bob in glass units, negative is up.
     var hop = 0.0
-    /// Phosphor breathing, multiplies the pose level.
+    /// Phosphor glow, multiplies the pose level: breathing while awake, 0 to 1 as the tube wakes.
     var breath = 1.0
     /// The scanline sweep crossing the display, 0...1, or -1 when none is running.
     var sweep = -1.0
@@ -27,6 +32,8 @@ struct VisorFace: Equatable {
         var face = self
         face.gaze *= weight
         face.blink *= weight
+        face.lids *= weight
+        face.scale = 1 + (scale - 1) * weight
         face.happy *= weight
         face.curious *= weight
         face.loading *= weight
@@ -68,6 +75,8 @@ struct VisorFace: Equatable {
         var face = VisorFace()
         face.gaze = a.gaze + (b.gaze - a.gaze) * k
         face.blink = lerp(a.blink, b.blink)
+        face.lids = a.lids + (b.lids - a.lids) * k
+        face.scale = a.scale + (b.scale - a.scale) * k
         face.happy = lerp(a.happy, b.happy)
         face.curious = lerp(a.curious, b.curious)
         face.loading = lerp(a.loading, b.loading)
@@ -106,40 +115,298 @@ struct VisorEye: Equatable {
     var radii: SIMD2<Double>
     /// How far the lid's middle sags (y down), the sleeping `︶`.
     var bow: Double
-    /// 0 a full ring, 1 only the top arc (`^`).
+    /// 0 a full ring, 1 only the top arc (`^`). In between, the ring trims from the bottom up.
     var arc: Double
     var tilt: Double
     var comet: Double
 }
 
 struct VisorEyes: Equatable {
+    /// Where the eyes sit when they look at the orange clip at 2 o'clock.
+    static let latch = SIMD2<Double>(0.09, -0.13)
+
     var left: VisorEye
     var right: VisorEye
 
     init(pose: VisorPose, face: VisorFace) {
-        let blink = min(max(max(pose.blink, face.blink), 0), 1)
-        let happy = min(max(max(pose.happy, face.happy), 0), 1)
-        let look = face.gaze * 0.13 + (SIMD2(0.12, -0.13) - face.gaze * 0.13) * pose.glance
-        let open = min(max(pose.expand, 0), 1)
-        func eye(_ side: Double) -> VisorEye {
+        func unit(_ x: Double) -> Double { min(max(x, 0), 1) }
+        let blink = unit(max(pose.blink, face.blink))
+        let happy = unit(face.happy)
+        let look = face.gaze * 0.13 + (Self.latch - face.gaze * 0.13) * pose.glance
+        func eye(_ side: Double, _ index: Int) -> VisorEye {
             let squint = side > 0 ? 0.42 * face.curious : 0
-            let lid = min(max(max(blink, face.sleep, 0.5 * face.stalled, squint), 0), 1)
-            var radii = VisorEye.openRadii
+            let shut = unit(max(blink, face.lids[index], face.sleep))
+            let lid = unit(max(shut, 0.5 * face.stalled, squint))
+            var radii = VisorEye.openRadii * face.scale[index] * (1 + 0.06 * pose.widen)
             if side < 0 { radii *= 1 + 0.1 * face.curious }
             radii.y *= 1 - 0.26 * happy
-            radii.y *= (1 - lid) * open
+            radii.y *= 1 - lid
             radii.x *= 1 + (VisorEye.closedStretch - 1) * lid
             var center = SIMD2(side * 0.465, -0.05) + look
-            center.y += pose.hop + face.hop + 0.05 * happy
+            center.y += face.hop + 0.05 * happy
             // Lids close down toward the lower rim, so a shut eye rests a little low.
-            center.y += VisorEye.openRadii.y * 0.3 * max(blink, face.sleep)
+            center.y += VisorEye.openRadii.y * 0.3 * shut
             if side > 0 { center.y -= 0.03 * face.curious }
             let bow = 0.055 * lid + 0.015 * face.sleep
             let tilt = side * 0.14 * face.stalled - (side > 0 ? 0.08 * face.curious : 0)
             return VisorEye(center: center, radii: radii, bow: bow, arc: happy, tilt: tilt, comet: face.loading)
         }
-        left = eye(-1)
-        right = eye(1)
+        left = eye(-1, 0)
+        right = eye(1, 1)
+    }
+}
+
+/// The motion primitives every part of the face is built from.
+enum VisorSpring {
+    /// An underdamped spring's step response: quick, with about 8% overshoot at the defaults.
+    static func step(_ t: Double, response: Double = 0.26, damping: Double = 0.62) -> Double {
+        guard t > 0 else { return 0 }
+        let omega = 2 * .pi / response
+        let damped = omega * (1 - damping * damping).squareRoot()
+        return 1 - exp(-damping * omega * t) * (cos(damped * t) + damping * omega / damped * sin(damped * t))
+    }
+
+    static func smooth(_ x: Double) -> Double {
+        let x = min(max(x, 0), 1)
+        return x * x * (3 - 2 * x)
+    }
+
+    /// Up over `rise`, held, down over `fall`.
+    static func pulse(_ t: Double, rise: Double, hold: Double, fall: Double) -> Double {
+        smooth(t / rise) - smooth((t - rise - hold) / fall)
+    }
+
+    /// A blink: shut in 60 ms, a beat closed, open in 110 ms.
+    static func blink(_ x: Double) -> Double {
+        switch x {
+        case ..<0: 0
+        case ..<0.06: (x / 0.06) * (x / 0.06)
+        case ..<0.085: 1
+        case ..<0.195: 1 - smooth((x - 0.085) / 0.11)
+        default: 0
+        }
+    }
+}
+
+/// SplitMix64: a seeded stream, so every launch can differ while tests stay reproducible.
+struct VisorRandom: RandomNumberGenerator {
+    private var state: UInt64
+
+    init(seed: UInt64) {
+        state = seed
+    }
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
+/// How the eyes wake on a cold launch. Each starts from dark glass on frame 0, so a launch hitch freezes on a calm
+/// still, and each ends on a neutral open face for the living loop. Consecutive launches never repeat one.
+enum VisorWake: String, CaseIterable {
+    /// Plump closed lids glow up, an unhurried blink open, a small settle blink.
+    case cozy
+    /// The left eye opens a beat ahead of the right, a little bigger, before both settle.
+    case peek
+    /// A crisp phosphor bloom, then a look down-left and across, like checking the room.
+    case scan
+    /// Eyes pop open with a buoyant hop and an eager widen.
+    case bounce
+
+    static let storeKey = "visorLastWake"
+
+    var title: String {
+        switch self {
+        case .cozy: "Cozy Stretch"
+        case .peek: "Asymmetric Peek"
+        case .scan: "Curious Scan"
+        case .bounce: "Perky Bounce"
+        }
+    }
+
+    /// When the eyes are open and settled enough for the unlock to steer them.
+    var awake: Double {
+        switch self {
+        case .cozy: 0.75
+        case .peek: 0.5
+        case .scan: 0.4
+        case .bounce: 0.4
+        }
+    }
+
+    /// When the wake has handed over to the living loop.
+    var duration: Double {
+        switch self {
+        case .cozy: 1.2
+        case .peek: 0.95
+        case .scan: 1.15
+        case .bounce: 0.9
+        }
+    }
+
+    static func next(after last: VisorWake?, using random: inout some RandomNumberGenerator) -> VisorWake {
+        allCases.filter { $0 != last }.randomElement(using: &random) ?? .scan
+    }
+
+    func face(at t: Double) -> VisorFace {
+        typealias S = VisorSpring
+        var face = VisorFace()
+        func glow(_ from: Double, over: Double) -> Double { S.smooth((t - from) / over) }
+        func shut(until from: Double, over: Double) -> Double { 1 - S.smooth((t - from) / over) }
+        switch self {
+        case .cozy:
+            face.breath = glow(0.05, over: 0.3)
+            face.blink = max(shut(until: 0.42, over: 0.3), 0.6 * S.blink(t - 0.92))
+        case .peek:
+            face.breath = glow(0.04, over: 0.18)
+            face.lids = SIMD2(shut(until: 0.26, over: 0.14), shut(until: 0.315, over: 0.14))
+            let settle = S.smooth((t - 0.38) / 0.45)
+            face.scale = SIMD2(1.08, 0.93) + (SIMD2(1, 1) - SIMD2(1.08, 0.93)) * settle
+            face.gaze = SIMD2(-0.3, 0.12) * (1 - settle)
+        case .scan:
+            face.breath = glow(0.03, over: 0.08)
+            face.blink = shut(until: 0.1, over: 0.1)
+            let downLeft = SIMD2(-0.7, 0.45), across = SIMD2(0.75, 0.1)
+            face.gaze = downLeft * S.step(t - 0.24) + (across - downLeft) * S.step(t - 0.55)
+                - across * S.smooth((t - 0.82) / 0.3)
+        case .bounce:
+            face.breath = glow(0.04, over: 0.1)
+            face.blink = shut(until: 0.14, over: 0.1)
+            let k = t - 0.18
+            let hop = k > 0 ? sin(k * 2 * .pi / 0.4) * exp(-k * 5) : 0
+            face.hop = -0.05 * hop * (1 - S.smooth((t - 0.6) / 0.25))
+            face.scale = SIMD2(1, 1) * (1 + 0.1 * (1 - S.smooth((t - 0.24) / 0.5)))
+        }
+        return face
+    }
+}
+
+/// The living loop: a seeded director that queues an organic beat every 0.4–0.9 s and never the same one twice in a
+/// row. Gaze is a sum of spring steps, one per look, so it is continuous by construction; the rest are pulses.
+struct VisorDirector {
+    enum Beat: CaseIterable {
+        case look, dart, latch, contact, blink, doubleBlink, huh, crinkle
+    }
+
+    struct Cue: Equatable {
+        let at: Double
+        let beat: Beat
+        /// Where the eyes look from this cue on.
+        let gaze: SIMD2<Double>
+        /// Blink stagger in seconds: positive, the right lid lags; negative, the left.
+        let stagger: Double
+    }
+
+    static let looks: [SIMD2<Double>] = [
+        [-0.85, 0.1], [0.75, -0.15], [0.1, 0.65], [-0.55, -0.55], [0.45, 0.3], [-0.6, 0.5], [0.8, 0.45],
+    ]
+    /// The orange clip at 2 o'clock: the free-gaze twin of `VisorEyes.latch`.
+    static let latchGaze = VisorEyes.latch / 0.13
+    static let spacing = 0.4...0.9
+    /// Never go longer than this without a blink.
+    static let blinkGap = 3.2
+
+    let cues: [Cue]
+
+    init(seed: UInt64, span: Double = 120) {
+        var random = VisorRandom(seed: seed)
+        var cues: [Cue] = []
+        var t = Double.random(in: 0.25...0.5, using: &random)
+        var gaze = SIMD2<Double>.zero
+        var last: Beat?
+        var lastBlink = 0.0
+        func jitter(_ amount: Double) -> SIMD2<Double> {
+            SIMD2(Double.random(in: -amount...amount, using: &random), Double.random(in: -amount...amount, using: &random))
+        }
+        while t < span {
+            let overdue = t - lastBlink > Self.blinkGap && last != .blink && last != .doubleBlink
+            let beat = overdue ? .blink : Self.pick(after: last, at: t, using: &random)
+            switch beat {
+            case .look:
+                let options = Self.looks.filter { (($0 - gaze) * ($0 - gaze)).sum() > 0.16 }
+                gaze = (options.randomElement(using: &random) ?? .zero) + jitter(0.08)
+            case .dart:
+                gaze = pointwiseMin(pointwiseMax(gaze + jitter(0.2), SIMD2(-1, -1)), SIMD2(1, 1))
+            case .latch:
+                gaze = Self.latchGaze
+            case .contact:
+                gaze = jitter(0.05)
+            case .blink, .doubleBlink:
+                lastBlink = t
+            case .huh, .crinkle:
+                break
+            }
+            let stagger = Double.random(in: 0.02...0.03, using: &random) * (Bool.random(using: &random) ? 1 : -1)
+            cues.append(Cue(at: t, beat: beat, gaze: gaze, stagger: stagger))
+            last = beat
+            t += Double.random(in: Self.spacing, using: &random)
+        }
+        self.cues = cues
+    }
+
+    private static func pick(after last: Beat?, at t: Double, using random: inout VisorRandom) -> Beat {
+        let weights: [(Beat, Double)] = [
+            (.look, 3), (.dart, 2), (.blink, 2.5), (.doubleBlink, 0.8), (.latch, 1.1), (.contact, 1.2),
+            (.huh, 1.1), (.crinkle, t > 2.5 ? 0.7 : 0),
+        ]
+        let options = weights.filter { $0.0 != last && $0.1 > 0 }
+        var roll = Double.random(in: 0..<options.reduce(0) { $0 + $1.1 }, using: &random)
+        for (beat, weight) in options {
+            if roll < weight { return beat }
+            roll -= weight
+        }
+        return options[options.count - 1].0
+    }
+
+    /// The face `t` seconds into the loop. `stalled` 0...1 turns it drowsy and amber.
+    func face(at t: Double, stalled: Double = 0) -> VisorFace {
+        typealias S = VisorSpring
+        var face = VisorFace()
+        let breathPeriod = 2.6 * (1 + 0.5 * stalled)
+        face.breath = 1 - 0.05 * (1 - cos(2 * .pi * t / breathPeriod)) / 2
+        face.hop = 0.006 * sin(2 * .pi * t / 2.6)
+        var gaze = SIMD2<Double>.zero, previous = SIMD2<Double>.zero
+        var curious = 0.0, happy = 0.0, widen = 0.0, lids = SIMD2<Double>.zero
+        for cue in cues {
+            let since = t - cue.at
+            if since < 0 { break }
+            gaze += (cue.gaze - previous) * S.step(since, response: cue.beat == .dart ? 0.12 : 0.26)
+            previous = cue.gaze
+            guard since < 2 else { continue }
+            switch cue.beat {
+            case .blink, .doubleBlink:
+                let lag = SIMD2(max(-cue.stagger, 0), max(cue.stagger, 0))
+                var lid = SIMD2(S.blink(since - lag.x), S.blink(since - lag.y))
+                if cue.beat == .doubleBlink {
+                    lid = pointwiseMax(lid, SIMD2(S.blink(since - 0.24 - lag.x), S.blink(since - 0.24 - lag.y)))
+                }
+                lids = pointwiseMax(lids, lid)
+            case .latch:
+                curious += 0.45 * S.pulse(since, rise: 0.16, hold: 0.45, fall: 0.25)
+            case .huh:
+                curious += 0.65 * S.pulse(since, rise: 0.14, hold: 0.5, fall: 0.25)
+            case .contact:
+                widen += 0.05 * S.pulse(since, rise: 0.12, hold: 0.35, fall: 0.25)
+            case .crinkle:
+                happy += S.pulse(since, rise: 0.12, hold: 0.45, fall: 0.22)
+            case .look, .dart:
+                break
+            }
+        }
+        let drowse = SIMD2(-0.25 + 0.15 * sin(t * 0.9), 0.4)
+        face.gaze = gaze + (drowse - gaze) * (0.6 * stalled)
+        face.lids = lids
+        face.scale = SIMD2(1, 1) * (1 + widen)
+        face.curious = min(curious, 1) * (1 - stalled)
+        face.happy = min(happy, 1) * (1 - stalled)
+        face.stalled = stalled
+        let sweep = t.truncatingRemainder(dividingBy: 1.7) / 0.95
+        face.sweep = t >= 0 && sweep < 1 ? sweep : -1
+        return face
     }
 }
 
@@ -167,26 +434,19 @@ struct VisorGaze {
     }
 }
 
-/// The living loop: varied blinks, curious glances on a spring, breathing, a signal sweep, and pokes.
-/// A pure function of time plus the touch, so the renderer reads it per frame without writing any state.
+/// The living face: the director's beats plus a finger on the visor.
 struct VisorCharacterRig {
-    static let looks: [SIMD2<Double>] = [
-        [0, 0], [0.95, -0.95], [-0.85, 0.1], [0.75, -0.15], [0.1, 0.65], [-0.55, -0.55], [0.45, 0.3],
-    ]
-    /// Looks at the clip, down and up-left lift one eye in curiosity.
-    static let curiousLooks: Set<Int> = [1, 4, 5]
-    /// The first glance, up at the orange clip, comes this soon so nobody watches still eyes.
-    static let firstGlance = 0.35
-    static let glanceEvery = 1.05
-    static let blinkEvery = 2.4
-    static let breathPeriod = 2.6
-
+    let director: VisorDirector
     private var touch: Touch?
 
     private struct Touch {
         var gaze: VisorGaze
         var began: Double
         var ended: Double?
+    }
+
+    init(seed: UInt64 = 0) {
+        director = VisorDirector(seed: seed)
     }
 
     /// A finger landed on the visor: blink at it, perk up, and follow it.
@@ -207,144 +467,68 @@ struct VisorCharacterRig {
 
     /// The face `t` seconds into the loop. `stalled` 0...1 turns it drowsy and amber.
     func face(at t: Double, stalled: Double = 0) -> VisorFace {
-        var face = VisorFace()
-        let breath = sin(2 * .pi * t / (Self.breathPeriod * (1 + 0.5 * stalled)))
-        face.breath = 0.95 + 0.05 * breath
-        face.hop = 0.006 * sin(2 * .pi * t / Self.breathPeriod + 1.2)
-        face.blink = Self.blink(at: t)
-        let (gaze, curious) = Self.glance(at: t)
-        let drowse = SIMD2(-0.25 + 0.15 * sin(t * 0.9), 0.4)
-        face.gaze = gaze + (drowse - gaze) * (0.6 * stalled)
-        face.curious = curious * (1 - stalled)
-        face.stalled = stalled
-        let sweep = (t.truncatingRemainder(dividingBy: 1.7)) / 0.95
-        face.sweep = t >= 0 && sweep < 1 ? sweep : -1
-
-        if let touch {
-            let hold = touch.ended.map { 1 - Self.smooth((t - $0) / 0.35) } ?? 1
-            if hold > 0 {
-                face.gaze += (touch.gaze.value(at: t) - face.gaze) * hold
-                let since = t - touch.began
-                face.blink = max(face.blink, Self.blinkCurve(since))
-                let pulse = since > 0 ? exp(-since / 0.28) * Self.smooth(since / 0.08) : 0
-                face.happy = max(face.happy, 0.45 * pulse)
-                face.hop -= 0.03 * pulse
-            }
-        }
+        var face = director.face(at: t, stalled: stalled)
+        guard let touch else { return face }
+        let hold = touch.ended.map { 1 - VisorSpring.smooth((t - $0) / 0.35) } ?? 1
+        guard hold > 0 else { return face }
+        face.gaze += (touch.gaze.value(at: t) - face.gaze) * hold
+        let since = t - touch.began
+        face.blink = max(face.blink, VisorSpring.blink(since))
+        let pulse = since > 0 ? exp(-since / 0.28) * VisorSpring.smooth(since / 0.08) : 0
+        face.happy = max(face.happy, 0.45 * pulse)
+        face.hop -= 0.03 * pulse
         return face
-    }
-
-    /// A blink: shut in 60 ms, a beat closed, open in 110 ms.
-    static func blinkCurve(_ x: Double) -> Double {
-        switch x {
-        case ..<0: 0
-        case ..<0.06: (x / 0.06) * (x / 0.06)
-        case ..<0.085: 1
-        case ..<0.195: 1 - smooth((x - 0.085) / 0.11)
-        default: 0
-        }
-    }
-
-    /// Blinks at varied times, about every 1.8–3.4 s, sometimes doubled. The first comes 0.3 s in.
-    static func blink(at t: Double) -> Double {
-        guard t >= 0 else { return 0 }
-        let cell = Int(t / blinkEvery)
-        var value = 0.0
-        for k in max(cell - 1, 0)...cell {
-            let at = Double(k) * blinkEvery + (k == 0 ? 0.3 : 0.35 + 1.5 * unit(k, 2))
-            value = max(value, blinkCurve(t - at))
-            if unit(k, 3) < 0.3 { value = max(value, blinkCurve(t - at - 0.24)) }
-        }
-        return value
-    }
-
-    /// Where the eyes look and how curious they are: a new look about every second, sprung with a little overshoot.
-    static func glance(at t: Double) -> (SIMD2<Double>, Double) {
-        guard t > 0 else { return (.zero, 0) }
-        func switchTime(_ i: Int) -> Double {
-            i <= 1 ? firstGlance * Double(i) : firstGlance + Double(i - 1) * glanceEvery + 0.25 * unit(i, 1)
-        }
-        func look(_ i: Int) -> Int { i <= 0 ? 0 : i % looks.count }
-        var i = Int(t / glanceEvery) + 1
-        while i > 0, t < switchTime(i) { i -= 1 }
-        guard i >= 1 else { return (.zero, 0) }
-        let since = t - switchTime(i)
-        let from = looks[look(i - 1)], to = looks[look(i)]
-        let gaze = from + (to - from) * spring(since)
-        let curiousFrom = curiousLooks.contains(look(i - 1)) ? 0.55 : 0
-        let curiousTo = curiousLooks.contains(look(i)) ? 0.55 : 0
-        return (gaze, curiousFrom + (curiousTo - curiousFrom) * smooth(since / 0.2))
-    }
-
-    /// An underdamped spring's step response: quick, with about 8% overshoot.
-    static func spring(_ t: Double, response: Double = 0.26, damping: Double = 0.62) -> Double {
-        guard t > 0 else { return 0 }
-        let omega = 2 * .pi / response
-        let damped = omega * (1 - damping * damping).squareRoot()
-        return 1 - exp(-damping * omega * t) * (cos(damped * t) + damping * omega / damped * sin(damped * t))
-    }
-
-    static func smooth(_ x: Double) -> Double {
-        let x = min(max(x, 0), 1)
-        return x * x * (3 - 2 * x)
-    }
-
-    static func unit(_ i: Int, _ salt: Int) -> Double {
-        let x = sin(Double(i) * 12.9898 + Double(salt) * 78.233) * 43758.5453
-        return x - x.rounded(.down)
     }
 }
 
-/// The boot: ignition, then either straight through (data ready) or the living loop until it is, then the payoff.
-/// A pure function of time and the ready signal, so the renderer evaluates it per frame and tests can scrub it.
+/// The boot: a wake, the living loop while the app gets ready, then the unlock steering out of whatever the eyes are
+/// doing. A pure function of time and the ready signal, so the renderer evaluates it per frame and tests can scrub it.
 struct VisorBootChoreography {
-    /// Ready by here takes the fast path; later readiness waits in the loop and opens with the payoff.
-    static let commit = 0.17
     /// Still waiting here: the face turns drowsy and amber.
     static let stallAfter = 1.5
     /// Never hold anyone longer than this: open onto cached or offline data.
     static let ceiling = 2.2
+    /// The wake crossfades into the living loop over this long.
+    static let handoff = 0.15
+    /// The live face fades out across the latch glance as the unlock takes the eyes.
+    static let steer = 0.24
 
     enum Opening: Equatable {
-        case fast, payoff, crossfade
+        case unlock, crossfade
 
-        var script: VisorScript {
-            switch self {
-            case .fast: .fastPath
-            case .payoff: .payoff
-            case .crossfade: .crossfade
-            }
-        }
+        var script: VisorScript { self == .unlock ? .unlock : .crossfade }
     }
 
     enum Phase: Equatable {
-        case igniting, waiting, stalled, opening, done
+        case waking, waiting, stalled, opening, done
     }
 
     let start: Double
+    let wake: VisorWake
     let reduceMotion: Bool
     let hasCeiling: Bool
     private(set) var readyAt: Double?
 
-    init(start: Double, reduceMotion: Bool = false, readyAt: Double? = nil, hasCeiling: Bool = true) {
+    init(start: Double, wake: VisorWake = .scan, reduceMotion: Bool = false, readyAt: Double? = nil,
+         hasCeiling: Bool = true) {
         self.start = start
+        self.wake = wake
         self.reduceMotion = reduceMotion
         self.hasCeiling = hasCeiling
         self.readyAt = readyAt.map { max($0, start) }
     }
 
-    /// The data is in. The first signal wins.
+    /// The app is ready and calm. The first signal wins.
     mutating func ready(at time: Double) {
         if readyAt == nil { readyAt = max(time, start) }
     }
 
-    /// When the opening starts, and which one, once it is known.
+    /// When the opening starts, and which one, once it is known. The unlock waits for the wake's eyes to be open.
     var opening: (kind: Opening, at: Double)? {
         let ceiling = hasCeiling ? start + Self.ceiling : nil
         guard let ready = [readyAt, ceiling].compactMap(\.self).min() else { return nil }
         if reduceMotion { return (.crossfade, ready) }
-        if ready - start <= Self.commit { return (.fast, start) }
-        return (.payoff, ready)
+        return (.unlock, max(ready, start + wake.awake))
     }
 
     /// When the clip lets go, for the haptic.
@@ -359,37 +543,38 @@ struct VisorBootChoreography {
 
     func phase(at t: Double) -> Phase {
         if let end, t >= end { return .done }
-        if let opening, t >= opening.at, opening.kind != .fast || t - start >= Self.commit { return .opening }
-        if !reduceMotion, t - start < Self.commit { return .igniting }
+        if let opening, t >= opening.at { return .opening }
+        if !reduceMotion, t - start < wake.duration { return .waking }
         return stalled(at: t) > 0.5 ? .stalled : .waiting
     }
 
     func stalled(at t: Double) -> Double {
-        VisorCharacterRig.smooth((t - start - Self.stallAfter) / 0.35)
+        VisorSpring.smooth((t - start - Self.stallAfter) / 0.35)
+    }
+
+    /// The living loop's own clock at boot time `t`: the rig's face and its touches both run on it.
+    func loopTime(at t: Double) -> Double { t - start - wake.duration + Self.handoff }
+
+    /// The wake, crossfading into the living loop.
+    func living(at t: Double, rig: VisorCharacterRig) -> VisorFace {
+        let local = t - start
+        let blend = VisorSpring.smooth((local - wake.duration + Self.handoff) / Self.handoff)
+        if blend <= 0 { return wake.face(at: max(local, 0)) }
+        let loop = rig.face(at: loopTime(at: t), stalled: stalled(at: t))
+        if blend >= 1 { return loop }
+        return VisorFace.mix(wake.face(at: local), loop, blend)
     }
 
     func frame(at t: Double, rig: VisorCharacterRig) -> VisorFrame {
-        let elapsed = t - start
         if reduceMotion {
             guard let opening, t >= opening.at else { return VisorFrame() }
             return VisorFrame(pose: VisorScript.crossfade.pose(at: t - opening.at))
         }
-        if let opening, t >= opening.at {
-            if opening.kind == .fast { return VisorFrame(pose: VisorScript.fastPath.pose(at: elapsed)) }
-            let local = t - opening.at
-            let loop = waiting(at: t, rig: rig)
-            let face = loop.face.scaled(by: 1 - VisorCharacterRig.smooth(local / 0.09))
-            return VisorFrame(pose: VisorScript.payoff.pose(at: local), face: face)
-        }
-        if elapsed < Self.commit { return VisorFrame(pose: VisorScript.fastPath.pose(at: max(elapsed, 0))) }
-        return waiting(at: t, rig: rig)
-    }
-
-    /// The living loop's own clock at boot time `t`: the rig's face and its touches both run on it.
-    func loopTime(at t: Double) -> Double { t - start - Self.commit }
-
-    private func waiting(at t: Double, rig: VisorCharacterRig) -> VisorFrame {
-        VisorFrame(face: rig.face(at: loopTime(at: t), stalled: stalled(at: t)))
+        let face = living(at: t, rig: rig)
+        guard let opening, t >= opening.at else { return VisorFrame(face: face) }
+        let local = t - opening.at
+        return VisorFrame(pose: VisorScript.unlock.pose(at: local),
+                          face: face.scaled(by: 1 - VisorSpring.smooth(local / Self.steer)))
     }
 }
 

@@ -17,7 +17,7 @@ inline float smoothfall(float a, float b, float x) { return 1.0 - smoothstep(b, 
 struct VisorUniforms {
     float4 frame;     // aperture center (pt), bezel radius (pt), pixels per point
     float4 camera;    // zoom, door angle (degrees), clip pop, finish (0 dark, 1 light)
-    float4 power;     // ignite, expand, level, perk
+    float4 power;     // _, _, level, _
     float4 light;     // gyro light x, y, amber stall tint, dissolve into the app ground
     float4 eyeL0;     // left eye center xy, radii xy (glass units)
     float4 eyeL1;     // bow, arc (happy), tilt, comet
@@ -226,9 +226,12 @@ float eyeField(float2 p, float2 radii, float4 shape, float side, float time) {
     float lid = length(float2(p.x - clamp(p.x, -ax, ax), p.y));
     float d = mix(ring, lid, smoothfall(0.07, 0.0, ay));
     if (arc > 0.001) {
-        // Happy: only the top of the ring, with round caps where it ends.
-        float caps = min(length(p - float2(ax, 0.0)), length(p + float2(ax, 0.0)));
-        d = mix(d, p.y > 0.0 ? caps : d, arc);
+        // Happy: the ring trims from the bottom up, through every in-between, to its top arc (`^`), always ending in
+        // round caps. `theta` is the reach either side of the top: pi is the whole ring, pi / 2 the top half.
+        float h = max(ay, 0.004);
+        float theta = 3.14159265 - arc * 1.5707963;
+        float phi = atan2(abs(p.x) / ax, -p.y / h);
+        if (phi > theta) d = length(float2(abs(p.x), p.y) - float2(ax * sin(theta), -h * cos(theta)));
     }
     d = d * rsqrt(1.0 + slope * slope) - eyeStroke;
     if (comet > 0.001) {
@@ -241,7 +244,7 @@ float eyeField(float2 p, float2 radii, float4 shape, float side, float time) {
 
 // The recessed panel behind the glass, in linear light, at glass uv (radius 1 is the glass edge).
 half3 display(float2 uv, constant VisorUniforms& u, float pixel) {
-    float ignite = u.power.x, expand = u.power.y, level = u.power.z, perk = u.power.w;
+    float level = u.power.z;
     float amber = u.light.z;
     float time = u.misc.x;
     float sweep = u.misc.z;
@@ -272,8 +275,6 @@ half3 display(float2 uv, constant VisorUniforms& u, float pixel) {
     float dL = eyeField(b - u.eyeL0.xy, u.eyeL0.zw, u.eyeL1, -1.0, time);
     float dR = eyeField(b - u.eyeR0.xy, u.eyeR0.zw, u.eyeR1, 1.0, time);
     float best = min(dL, dR);
-    // During ignition the field unrolls from the beam line; the eyes appear at full weight inside it.
-    float reveal = smoothfall(expand * 1.02 + 0.015, expand * 1.02 - 0.015, abs(b.y));
 
     float aa = pixel * 1.25;
     half core = half(smoothfall(aa, -aa, best));
@@ -292,20 +293,8 @@ half3 display(float2 uv, constant VisorUniforms& u, float pixel) {
     bloom += emerald * half(exp(-dOut / 0.1)) * 0.045h;
     bloom += emerald * half(exp(-dOut / 0.32)) * 0.012h;
 
-    // The ignition beam: a hot horizontal line that unrolls before the field opens.
-    float beamWidth = smoothstep(0.0, 1.0, ignite) * 0.95;
-    float beamFade = 1.0 - smoothstep(0.35, 1.0, expand);
-    if (beamFade > 0.001) {
-        float beam = exp(-abs(b.y) / (0.004 + 0.02 * expand)) * smoothfall(beamWidth + 0.04, beamWidth - 0.1, abs(b.x));
-        emit += mix(hot, half3(0.9h, 1.0h, 0.8h), 0.5h) * half(beam * beamFade * 3.2);
-        bloom += emerald * half(exp(-abs(b.y) / 0.12) * smoothfall(beamWidth + 0.3, beamWidth - 0.2, abs(b.x))
-                                * beamFade * 0.18 * ignite);
-        float spark = exp(-length(b) / 0.02) * (1.0 - smoothstep(0.0, 0.4, ignite)) * step(0.001, ignite);
-        emit += hot * half(spark * 4.0);
-    }
-
-    half energy = half(level * (1.0 + 0.55 * perk) * vignette);
-    color += (emit * scan * half(reveal) + bloom) * energy;
+    half energy = half(level * vignette);
+    color += (emit * scan + bloom) * energy;
     // Stalled: a warm edge tint while the signal is still tuning.
     color += half3(0.05h, 0.022h, 0.004h) * half(smoothstep(0.5, 1.0, length(b)) * amber * level);
     return color;
@@ -436,20 +425,24 @@ struct Finish {
     half3 high;       // the plate under the softbox
     half3 spec;       // satin sheen colour
     float grain;      // bead-blast grain amplitude
+    float sheen;      // satin strength across the open plate (edges and catch-lights keep full `spec`)
 };
 
 Finish finishFor(float finish) {
     Finish f;
     if (finish < 0.5) {
-        f.low = half3(0.0070h, 0.0075h, 0.0091h);    // #141518
-        f.high = half3(0.0242h, 0.0262h, 0.0343h);   // #2B2D34
-        f.spec = half3(0.052h, 0.06h, 0.078h);       // half of the #5B616E rim
+        // Space-black obsidian titanium: the app's own #0B0C0E ground, lifting only toward #191B20 under the softbox.
+        f.low = half3(0.00334h, 0.00364h, 0.00439h);  // #0B0C0E
+        f.high = half3(0.0058h, 0.0063h, 0.0080h);   // #121317: with the softbox, the top-left lifts to about #191B20
+        f.spec = half3(0.052h, 0.06h, 0.078h);       // half of the #5B616E rim: machined catch-lights
         f.grain = 0.11;
+        f.sheen = 0.2;    // a broad dark sheen reads as milky haze on obsidian
     } else {
         f.low = half3(0.552h, 0.577h, 0.631h);       // #C4C8D0
         f.high = half3(0.6726h, 0.694h, 0.738h);     // #D6D9DF
         f.spec = half3(0.26h, 0.27h, 0.29h);
         f.grain = 0.045;
+        f.sheen = 1.0;
     }
     return f;
 }
@@ -606,7 +599,7 @@ fragment half4 visorFragment(VisorVertexOut in [[stage_in]], constant VisorUnifo
         float nh2 = nh * nh, nh4 = nh2 * nh2, nh8 = nh4 * nh4, nh16 = nh8 * nh8;
         float satin = nh16 * nh8 * 0.7 + nh4 * nh2 * 0.12;
         color = mix(look.low, look.high, half(key)) * half(albedo * shadeTerm)
-              + look.spec * half(satin * float(t.a) * (0.35 + 0.65 * key));
+              + look.spec * half(satin * float(t.a) * (0.35 + 0.65 * key) * look.sheen);
 
         float2 lightDir = normalize(studio.key.xy);
         if (r < 0.93) {
