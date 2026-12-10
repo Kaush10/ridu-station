@@ -41,7 +41,6 @@ enum AgentsStyle {
     static let cardDetail = PublicTextStyle(15, color: PublicColor.detail)
     static let key = PublicTextStyle(16, .bold)
 
-
     static let buildWellTop = Color(hex: 0x34363B)
     static let buildWellBottom = Color(hex: 0x232528)
     static let gradeStrong = Color(hex: 0xC2C4C9)

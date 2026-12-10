@@ -90,9 +90,7 @@ extension AgentsOnDeck {
         let order = Self.flattened(sections)
         let starred = board.starredAgents
         guard let agent = starred.first ?? order.first else { return nil }
-        let position = agent.isStarred && !starred.isEmpty
-            ? "★ 1/\(starred.count)"
-            : Self.position(1, of: order.count)
+        let position = starred.isEmpty ? Self.position(1, of: order.count) : "★ 1/\(starred.count)"
         self.init(agent: agent, position: position, inputs: inputs)
     }
 
