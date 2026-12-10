@@ -1,18 +1,20 @@
-public struct CodexBoard: Hashable, Sendable {
+public struct CodexBoardFacts: Hashable, Sendable {
     public struct BossRow: Hashable, Identifiable, Sendable {
         public let id: String
         public let name: String
         public let stageLabel: String?
         public let stageNumber: Int?
+        public let level: Int?
         public let stars: Int?
         public let hp: Int?
 
         public init(id: String, name: String, stageLabel: String? = nil, stageNumber: Int? = nil,
-                    stars: Int? = nil, hp: Int? = nil) {
+                    stars: Int? = nil, hp: Int? = nil, level: Int? = nil) {
             self.id = id
             self.name = name
             self.stageLabel = stageLabel
             self.stageNumber = stageNumber
+            self.level = level
             self.stars = stars
             self.hp = hp
         }
@@ -84,7 +86,7 @@ public struct CodexBoard: Hashable, Sendable {
             }
             let phase = boss.intel?.phases.first { $0.phase == 1 } ?? boss.intel?.phases.first
             return BossRow(id: boss.id, name: boss.name, stageLabel: stageLabel, stageNumber: stageNumber,
-                           stars: run?.stars, hp: phase?.hp)
+                           stars: run?.stars, hp: phase?.hp, level: stage?.enemyLevel)
         }
 
         let builds = Array(roster.preferredBuilds)
