@@ -473,10 +473,10 @@ struct AgentsLinkOptions: Hashable {
         return keys.compactMapValues(\.self)
     }
 
-    func applied(to query: AgentsQuery) -> AgentsQuery {
+    /// An attribute replaces every filter in the field; words replace the field's words.
+    func applied(to query: AgentSearchQuery) -> AgentSearchQuery {
         var query = query
-        if let sort { query.sort = sort }
-        if let attribute { query = AgentsToken.query(query, keeping: [.attribute(attribute)]) }
+        if let attribute { query.setTokens([.attribute(attribute)]) }
         if let search { query.text = search }
         return query
     }

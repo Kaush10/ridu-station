@@ -52,10 +52,12 @@ struct AgentsBoardTests {
         let agent = try #require(AgentsBoard(inputs).agent(id))
         let build = try #require(BuildBoard(inputs, agent: id))
 
-        let portrait = AgentsTile(agent: agent).portrait
-        #expect(portrait.art?.absoluteString == "https://enka.network/ui/zzz/IconRole13.png")
-        #expect(portrait.depth == .tile)
-        let framing = try #require(portrait.framing)
+        guard case let .portrait(art, face) = DeckCard(agent: agent).art else {
+            Issue.record("A roster card draws the agent's portrait")
+            return
+        }
+        #expect(art?.absoluteString == "https://enka.network/ui/zzz/IconRole13.png")
+        let framing = try #require(AgentArtFraming(face, role: .morph(0)))
         #expect(framing.role == .tile)
         #expect(framing.face == AgentArtFace(x: 0.49, y: 0.18, w: 0.11, top: 0.007))
         let rect = try #require(framing.place(image: CGSize(width: 1268, height: 1716),
@@ -67,8 +69,7 @@ struct AgentsBoardTests {
 
         inputs.remoteArt = false
         let offlineAgent = try #require(AgentsBoard(inputs).agent(id))
-        #expect(AgentsTile(agent: offlineAgent).portrait.art == nil)
-        #expect(AgentsTile(agent: offlineAgent).portrait.framing == nil)
+        #expect(DeckCard(agent: offlineAgent).art == .portrait(nil, nil))
         #expect(BuildBoard(inputs, agent: id)?.agent.art == nil)
     }
 
@@ -88,14 +89,6 @@ struct AgentsBoardTests {
         #expect(Attribute.ice.tint == AgentsStyle.sampledTint("Ice"))
         #expect(Attribute.tint(.lumiflux) == AgentsStyle.sampledTint("Lumiflux"))
         #expect(Attribute.tint(nil) == PublicColor.muted)
-    }
-
-    @Test func filterSubmenusSayWhatTheyLetThrough() {
-        #expect(AgentsFormat.picked([]) == "All")
-        #expect(AgentsFormat.picked(["Ice", "Fire"]) == "Ice and Fire")
-        #expect(AgentsFormat.picked(["Ice", "Fire", "Ether"]) == "3 picked")
-        #expect(AgentsFormat.rankSummary([]) == "S and A")
-        #expect(AgentsFormat.rankSummary([.a]) == "A")
     }
 
     @Test func monogramsSkipPunctuationBetweenWords() {
