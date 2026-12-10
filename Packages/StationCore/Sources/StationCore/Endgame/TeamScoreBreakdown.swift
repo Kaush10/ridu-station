@@ -30,6 +30,7 @@ public struct TeamScoreBreakdown: Hashable, Sendable {
             case resistedCarry, antiArchetype, defensiveAssistShortfall, primaryCarry, secondaryCarry
             case elementWeakness, offElement, archetypeMatchup, attributeBuff, missingEnabler, soloFieldTime, fieldTimeCompetition
             case supportless, stunnerless, synergy, utilizedQuality, bossOpening, bossDebuff, bossDebuffMitigated
+            case underleveled
         }
 
         public let kind: Kind

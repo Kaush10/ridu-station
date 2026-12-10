@@ -14,6 +14,23 @@ struct RealRosterSquadTests {
         // Unbuilt at level 10 to 30.
         1211, 1181, 1151, 1011, 1551, 1101, 1071, 1041, 1441, 1281, 1271, 1121, 1111, 1081, 1061)
 
+    /// Levels HoYoLAB reported for the same account. Sunbringer and Robin are level 60.
+    private static let levels: [AgentID: Int] = Dictionary([
+        1661: 60, 1611: 60, 1601: 60, 1581: 60, 1561: 60, 1481: 60, 1451: 60, 1431: 60, 1411: 60, 1391: 60,
+        1371: 60, 1341: 60, 1331: 60, 1321: 60, 1311: 60, 1261: 60, 1141: 60, 1091: 60, 1031: 60,
+        1351: 55, 1131: 55, 1021: 50, 1421: 50,
+        1211: 30, 1181: 30, 1151: 20, 1011: 20, 1551: 10, 1101: 10, 1071: 10, 1041: 10, 1441: 10, 1281: 10,
+        1271: 10, 1121: 10, 1111: 10, 1081: 10, 1061: 10,
+    ].map { (AgentID($0.key), $0.value) }, uniquingKeysWith: { _, last in last })
+
+    private static func roster(_ levels: [AgentID: Int]) -> AgentRoster {
+        var roster = AgentRoster()
+        roster.recordAgents(levels.map { id, level in
+            HoYoLABAgentSummary(id: id, name: "", level: level, mindscape: 0, rarity: nil, attribute: nil, specialty: nil)
+        }, readAt: .distantPast)
+        return roster
+    }
+
     private static let ye = AgentID(1431), zhao = AgentID(1341), juFufu = AgentID(1391), dialyn = AgentID(1481)
     private static let yixuan = AgentID(1371), lucia = AgentID(1451)
 
@@ -145,6 +162,62 @@ struct RealRosterSquadTests {
         #expect(ye.reasons.contains { $0.kind == .attributeBuff && $0.consumer == Self.ye })
         let yixuan = engine.score([Self.yixuan, Self.juFufu, AgentID(1421)], against: boss)
         #expect(yixuan.reasons.contains { $0.kind == .missingEnabler && $0.effects == [.etherVeil] })
+    }
+
+    @Test func builtAgentsKeepTheUnbuiltBenchOutOfEveryBestTeam() throws {
+        #expect(Set(Self.levels.keys) == Self.kaush)
+        let allocator = EndgameTeamAllocator(scorer: scorer)
+        let names = scorer.bosses.values.map(\.name).sorted()
+        for start in 0..<(names.count - 2) {
+            let rooms = try names[start..<(start + 3)].map { name in
+                EndgameTeamAllocator.Encounter(id: name, profile: try #require(scorer.boss(named: name)))
+            }
+            let result = try allocator.allocate(roster: Self.roster(Self.levels), encounters: rooms, limit: 1)
+            #expect(result.source == .strict)
+            let fielded = try #require(result.options.first).teams.flatMap(\.agents)
+            #expect(fielded.filter { Self.levels[$0, default: 0] < 50 } == [], "\(rooms.map(\.id))")
+        }
+    }
+
+    @Test func aPinnedUnbuiltAgentShowsItsLevelGap() throws {
+        let koleda = AgentID(1101)
+        let room = EndgameTeamAllocator.Encounter(id: "Newborn Chain", profile: scorer.boss(for: Self.live[0]), pins: [koleda])
+        let allocator = EndgameTeamAllocator(scorer: scorer)
+        let leveled = try #require(try allocator.allocate(roster: Self.roster(Self.levels), encounters: [room], limit: 1)
+            .options.first?.teams.first?.breakdown)
+        let gaps = leveled.reasons.filter { $0.kind == .underleveled }
+        #expect(gaps.map(\.consumer) == [koleda])
+        #expect(gaps.map(\.points) == [-50])
+        #expect(leveled.score == leveled.reasons.map(\.points).reduce(0, +))
+        #expect(leveled.grade == .good)
+    }
+
+    @Test func aThinRosterAtOneLevelPlaysExactlyAsWithoutLevels() throws {
+        let rooms = Self.live.map { EndgameTeamAllocator.Encounter(id: $0.bossName, profile: scorer.boss(for: $0)) }
+        let allocator = EndgameTeamAllocator(scorer: scorer)
+        let owned = Roster.starter.owned
+        let even = Self.roster(Dictionary(owned.map { ($0, 40) }, uniquingKeysWith: { _, last in last }))
+        let plain = try allocator.allocate(roster: owned, encounters: rooms, limit: 3)
+        #expect(try allocator.allocate(roster: even, encounters: rooms, limit: 3) == plain)
+        #expect(plain.options.first?.teams.map(\.agents.count) == [3, 3, 3])
+
+        let mixed = Self.roster(Dictionary(owned.sorted().enumerated().map { ($1, $0 < 4 ? 40 : 20) }, uniquingKeysWith: { _, last in last }))
+        let thin = try #require(try allocator.allocate(roster: mixed, encounters: rooms, limit: 3).options.first)
+        #expect(Set(thin.teams.flatMap(\.agents)) == owned)
+    }
+
+    @Test func offElementCarriesTopOutAtGreatUnlessTheStageFavorsThem() throws {
+        let yixuan = scorer.score([Self.yixuan, Self.juFufu, Self.lucia], against: blasphemer)
+        #expect(yixuan.legality == .legal && yixuan.primaryCarry == Self.yixuan)
+        #expect(yixuan.reasons.contains { $0.kind == .offElement && $0.consumer == Self.yixuan })
+        #expect(yixuan.score >= TeamScoreBreakdown.Grade.excellentMinimum && yixuan.grade == .great)
+
+        let miyabi = scorer.score([1031, 1091, 1331].map(AgentID.init(_:)), against: scorer.boss(for: Self.live[1]))
+        #expect(miyabi.primaryCarry == AgentID(1091))
+        #expect(miyabi.reasons.contains { $0.kind == .offElement } && miyabi.grade == .excellent)
+
+        let ye = scorer.score([Self.ye, Self.zhao, Self.dialyn], against: try defiler())
+        #expect(ye.reasons.contains { $0.kind == .elementWeakness } && ye.grade == .excellent)
     }
 
     @Test func defilerGivesYeShunguangZhaoAndOneStunner() throws {

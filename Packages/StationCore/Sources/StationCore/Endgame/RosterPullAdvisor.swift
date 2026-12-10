@@ -129,14 +129,14 @@ private extension ScoringRoster {
     func bestScoresByCarry(against stage: Stage, owned: [Int], adding candidate: Int? = nil) -> [Int: Int] {
         var best: [Int: Int] = [:]
         forEachLegalTeam(against: stage, owned: owned, adding: candidate) { result in
-            best[result.primary] = max(best[result.primary] ?? result.score, result.score)
+            best[result.primary] = max(best[result.primary] ?? result.graded, result.graded)
         }
         return best
     }
 
     func bestScore(against stage: Stage, owned: [Int], adding candidate: Int? = nil) -> Int? {
         var best: Int?
-        forEachLegalTeam(against: stage, owned: owned, adding: candidate) { best = max(best ?? $0.score, $0.score) }
+        forEachLegalTeam(against: stage, owned: owned, adding: candidate) { best = max(best ?? $0.graded, $0.graded) }
         return best
     }
 

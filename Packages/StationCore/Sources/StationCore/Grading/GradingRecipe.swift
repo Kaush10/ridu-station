@@ -11,7 +11,8 @@ struct GradingRecipe: Sendable {
     var coreStats: [StatKind]
     var fourPiece: Set<Int> = []
     var kitRequirements: [KitRequirement] = []
-    var capsCritRate = true
+    /// The stat-screen CRIT Rate past which rolls are wasted. Nil when the kit converts the excess.
+    var critRateCap: Double? = 100
 
     static let elementalDMG: Set<StatKind> = [.physicalDMG, .fireDMG, .iceDMG, .electricDMG, .etherDMG, .windDMG]
 
@@ -41,7 +42,7 @@ struct GradingRecipe: Sendable {
                       four: ([.critRate, .critDMG], [.defPercent]),
                       five: (elements.union([.defPercent]), [.penRatio]),
                       six: ([.defPercent], []),
-                      coreStats: [.def, .critRate, .critDMG], capsCritRate: false)
+                      coreStats: [.def, .critRate, .critDMG], critRateCap: nil)
     }
 
     static func anomaly(_ elements: Set<StatKind>) -> GradingRecipe {
@@ -108,6 +109,12 @@ struct GradingRecipe: Sendable {
         return copy
     }
 
+    func cappingCritRate(at limit: Double) -> GradingRecipe {
+        var copy = self
+        copy.critRateCap = limit
+        return copy
+    }
+
     func highlighting(_ stats: StatKind...) -> GradingRecipe {
         var copy = self
         copy.coreStats = stats
@@ -131,12 +138,13 @@ struct GradingRecipe: Sendable {
         else { return nil }
         let mains = [four, five, six].reduce(into: Set<StatKind>()) { $0.formUnion($1.optimal.union($1.allowed)) }
         let valued = Set(weights.filter { $0.value >= 0.75 }.keys).union(mains)
+        let critCap = (weights[.critRate] ?? 0) > 0 ? critRateCap.flatMap { AgentBuildProfile.Overcap(.critRate, limit: $0) } : nil
         return AgentBuildProfile(
             roleClass: role, substatWeights: weights, slotFour: four, slotFive: five, slotSix: six,
             preferredFourPiece: fourPiece,
             preferredTwoPiece: Set(EnkaTables.bundled.twoPieceStats.filter { valued.contains($0.value) }.keys),
             coreStats: coreStats, kitRequirements: kitRequirements,
-            overcaps: capsCritRate && (weights[.critRate] ?? 0) > 0 ? [.critRate] : [])
+            overcaps: critCap.map { [$0] } ?? [])
     }
 
     private static func scalingTotal(_ stat: StatKind) -> StatKind {
