@@ -406,9 +406,13 @@ struct StationSearch<Query: StationSearchQuery>: ViewModifier {
             }
             .toolbar {
                 #if os(iOS)
-                if placesField { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
+                DefaultToolbarItem(kind: .search, placement: .bottomBar)
                 #endif
             }
+            #if os(iOS)
+            // Left out, the field item comes back on its own; the field leaves with its bar instead.
+            .toolbarVisibility(placesField ? .automatic : .hidden, for: .bottomBar)
+            #endif
             .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: query.tokens)
             .sensoryFeedback(PublicHaptics.selection, trigger: Feedback(tokens: query.tokens.count, fixes: fixes)) { old, new in
                 new.tokens > old.tokens || new.fixes != old.fixes
