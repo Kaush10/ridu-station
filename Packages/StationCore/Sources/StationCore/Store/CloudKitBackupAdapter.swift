@@ -63,12 +63,24 @@ public struct CloudKitBackupAdapter: BackupSyncAdapter {
         }
     }
 
-    /// A manual backup replaces whatever the private database holds.
+    /// A manual backup merges with the archive the private database holds and saves over only the version it read,
+    /// so another device's synced edits survive. An unreadable `file` never reaches iCloud.
     public func deliver(_ file: PublicBackupFile) async throws(BackupSyncError) -> BackupDelivery {
+        let archive: PublicArchive
+        do {
+            archive = try PublicBackupCodec.decode(file.data).archive
+        } catch {
+            throw .unreadableBackup(error)
+        }
         let records = try records()
-        let current = try await records.header()
-        let saved = try await records.save(CloudBackupRecord(file: file), replacing: current?.version)
-        return .stored(Self.backupRecord(saved.value))
+        for _ in 1..<CloudKitAutoSyncCoordinator.conflictAttempts {
+            do throws(BackupSyncError) {
+                return try await save(file, merging: archive, into: records)
+            } catch .cloud(.serverConflict) {
+                continue
+            }
+        }
+        return try await save(file, merging: archive, into: records)
     }
 
     public func lastBackup() async throws(BackupSyncError) -> BackupRecord? {
@@ -85,6 +97,22 @@ public struct CloudKitBackupAdapter: BackupSyncAdapter {
         case .unavailable(let reason): throw .unavailable(reason)
         case .records(let records): records
         }
+    }
+
+    private func save(_ file: PublicBackupFile, merging archive: PublicArchive,
+                      into records: any CloudKitPrivateRecordStore) async throws(BackupSyncError) -> BackupDelivery {
+        let remote = try await records.record()
+        var upload = file
+        if let remote {
+            let merged = archive.merging(try remote.value.backup().archive)
+            do {
+                upload = try PublicBackupCodec.export(merged, exportedAt: file.exportedAt, fileName: file.fileName)
+            } catch {
+                throw .unencodable
+            }
+        }
+        let saved = try await records.save(CloudBackupRecord(file: upload), replacing: remote?.version)
+        return .stored(Self.backupRecord(saved.value))
     }
 
     private static func backupRecord(_ header: CloudBackupHeader) -> BackupRecord {

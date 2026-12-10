@@ -48,7 +48,89 @@ struct CloudKitSyncTests {
 
         let stored = try #require(await cloud.stored?.value)
         #expect(stored.payload.count < file.data.count / 4)
-        #expect(stored.header.digest == CloudBackupDigest(of: file.data))
+        #expect(stored.header == CloudBackupHeader(fileName: "StationPublic-2026-12-04.stationpublic.json",
+                                                   exportedAt: now, digest: CloudBackupDigest(of: file.data)))
+    }
+
+    @Test func aStaleManualBackupKeepsAnotherDevicesSyncedPulls() async throws {
+        let cloud = MemoryCloudRecords()
+        let first = try Device(cloud)
+        try await first.seed(try StoreFixtures.fullArchive())
+        _ = try await first.sync.sync()
+        let second = try Device(cloud)
+        _ = try await second.sync.sync()
+
+        try await second.store.update { _ = $0.pulls.merge([StoreFixtures.pull(1_700_800_001)], for: StoreFixtures.uid) }
+        #expect(try await second.sync.sync() == .uploaded)
+        try await first.store.update { archive in
+            _ = archive.pulls.merge([StoreFixtures.pull(1_700_800_101)], for: StoreFixtures.uid)
+            archive.claims.setClaimed(true, eventID: "Hollow Zero@2026-12-05T11:00:00", for: StoreFixtures.uid)
+        }
+        let file = try PublicBackupCodec.export(await first.store.archive, exportedAt: now,
+                                                timeZone: StoreFixtures.eastern)
+        let adapter = CloudKitBackupAdapter(records: cloud)
+        let record = BackupRecord(destination: .cloudKit, fileName: "StationPublic-2026-12-04.stationpublic.json",
+                                  at: now, place: .iCloudDrive(folder: ""))
+        #expect(try await adapter.deliver(file) == .stored(record))
+
+        let pulls: Set<UInt64> = [1_700_000_001, 1_700_000_002, 1_700_800_001, 1_700_800_101]
+        let claims: Set<String> = [claim, "Hollow Zero@2026-12-05T11:00:00"]
+        let remote = try #require(try await adapter.fetchLatestBackup())
+        #expect(remote.exportedAt == now)
+        #expect(Set(remote.archive.pulls.history(of: uid).records.map(\.id.rawValue)) == pulls)
+        #expect(remote.archive.claims.claimedEventIDs(of: uid) == claims)
+        #expect(try await adapter.lastBackup() == record)
+
+        #expect(try await second.sync.sync() == .downloaded)
+        #expect(Set(await second.store.archive.pulls.history(of: uid).records.map(\.id.rawValue)) == pulls)
+        #expect(await second.store.archive.claims.claimedEventIDs(of: uid) == claims)
+    }
+
+    @Test func aManualBackupThatLosesTheRaceRefetchesAndMerges() async throws {
+        let cloud = MemoryCloudRecords()
+        let adapter = CloudKitBackupAdapter(records: cloud)
+        _ = try await adapter.deliver(try backupFile(adding: []))
+        await rivalSaves(1, of: try backupFile(adding: [1_700_800_001]), into: cloud)
+
+        _ = try await adapter.deliver(try backupFile(adding: [1_700_800_101]))
+
+        let remote = try #require(try await adapter.fetchLatestBackup()?.archive)
+        #expect(Set(remote.pulls.history(of: uid).records.map(\.id.rawValue))
+            == [1_700_000_001, 1_700_000_002, 1_700_800_001, 1_700_800_101])
+        #expect(await cloud.saves == 3)
+    }
+
+    @Test func aManualBackupGivesUpAfterThreeConflictsWithoutOverwriting() async throws {
+        let cloud = MemoryCloudRecords()
+        let adapter = CloudKitBackupAdapter(records: cloud)
+        _ = try await adapter.deliver(try backupFile(adding: []))
+        let rival = try backupFile(adding: [1_700_800_001])
+        await rivalSaves(5, of: rival, into: cloud)
+
+        await #expect(throws: BackupSyncError.cloud(.serverConflict)) {
+            try await adapter.deliver(try backupFile(adding: [1_700_800_101]))
+        }
+        #expect(await cloud.saves == 1 + 3)
+        #expect(await cloud.stored?.value.header.digest == CloudBackupDigest(of: rival.data))
+    }
+
+    @Test func anUnreadableManualBackupNeverReachesICloud() async throws {
+        let cloud = MemoryCloudRecords()
+        let adapter = CloudKitBackupAdapter(records: cloud)
+        _ = try await adapter.deliver(try backupFile(adding: []))
+        let before = await cloud.stored
+        let corrupt = PublicBackupFile(data: Data("not a backup".utf8), fileName: "corrupt.stationpublic.json",
+                                       contentTypeIdentifier: PublicBackupCodec.contentTypeIdentifier, exportedAt: now)
+
+        await #expect(throws: BackupSyncError.unreadableBackup(.unreadable)) { try await adapter.deliver(corrupt) }
+        #expect(await cloud.stored == before)
+        #expect(await cloud.saves == 1)
+    }
+
+    private func backupFile(adding pulls: [UInt64]) throws -> PublicBackupFile {
+        var archive = try StoreFixtures.fullArchive()
+        _ = archive.pulls.merge(pulls.map { StoreFixtures.pull($0) }, for: uid)
+        return try PublicBackupCodec.export(archive, exportedAt: now, timeZone: .gmt)
     }
 
     @Test func aSwappedRemotePayloadFailsItsChecksum() async throws {
@@ -244,6 +326,15 @@ private actor Gate {
         isOpen = true
         waiters.forEach { $0.resume() }
         waiters = []
+    }
+}
+
+/// Another device saves `file` just before each of the next `count` saves, so each of those saves conflicts.
+private func rivalSaves(_ count: Int, of file: PublicBackupFile, into cloud: MemoryCloudRecords) async {
+    guard count > 0 else { return }
+    await cloud.beforeNextSave {
+        _ = try? await cloud.save(CloudBackupRecord(file: file), replacing: await cloud.stored?.version)
+        await rivalSaves(count - 1, of: file, into: cloud)
     }
 }
 
