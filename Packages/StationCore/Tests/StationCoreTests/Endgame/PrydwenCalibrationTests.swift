@@ -86,8 +86,8 @@ struct PrydwenCalibrationTests {
         switch account {
         case .modern:
             #expect(carries == [1601, 1091, 1371].map(AgentID.init(_:)))
-            // Off-element Yixuan on Blasphemer tops out at Great, as zzz-utils also grades it below Excellent.
-            #expect(grades == [.excellent, .excellent, .great])
+            // Blasphemer's Ether buff favors off-element Yixuan, so the team can still grade Excellent.
+            #expect(grades == [.excellent, .excellent, .excellent])
             #expect(best.teams[2].breakdown.reasons.contains { $0.kind == .attributeBuff && $0.consumer == AgentID(1371) })
             #expect(best.teams[1].agents.contains(AgentID(1031)))
             #expect(pulls.first == AgentID(1631))

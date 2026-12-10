@@ -478,8 +478,8 @@ struct ScoringRoster {
             if matchup.points > 0 {
                 result.add(matchup.points, .elementWeakness, "\(primary.name) hits an elemental weakness.", consumer: primary.id)
             } else if matchup.affinity == .neutral && matchup.points < 0 {
-                // Excellent needs the boss's weakness or an archetype the stage favors.
-                let favored = matchup.shill.rawValue > 0
+                // Excellent needs the boss's weakness, an archetype the stage favors, or a stage buff to the attribute.
+                let favored = matchup.shill.rawValue > 0 || matchup.buff > 0
                 if !favored { result.ceiling = TeamScoreBreakdown.Grade.excellentMinimum - 1 }
                 result.add(matchup.points, .offElement, favored
                            ? "\(primary.name) is off-element." : "\(primary.name) is off-element, so the team tops out at Great.",
@@ -514,6 +514,7 @@ struct ScoringRoster {
         var usefulStunners = 0
         var usefulSupport = false
         var pairedDamage = false
+        let anomalies = team.members.filter { units[$0].archetype?.family == .anomaly }.count
         for (index, incoming, outgoing) in [
             (a, secondToFirst.union(thirdToFirst), firstToSecond.union(firstToThird)),
             (b, firstToSecond.union(thirdToSecond), secondToFirst.union(secondToThird)),
@@ -536,8 +537,12 @@ struct ScoringRoster {
                     || (unit.profile.fieldTime != .onField && !toPrimary.isEmpty)
                 pairedDamage = pairedDamage || usefulPair
                 let fieldTimePoints = unit.profile.fieldTime == .onField && onField > 1 ? 2 : 6
-                let points = fieldTimePoints + unit.strength.partner
-                result.add(points, .secondaryCarry, "\(unit.name) adds secondary damage.", consumer: unit.id)
+                let stranded = unit.profile.supplies.contains(.disorder) && anomalies < 2
+                if stranded { result.ceiling = TeamScoreBreakdown.Grade.excellentMinimum - 1 }
+                let points = fieldTimePoints + (stranded ? 0 : unit.strength.partner)
+                result.add(points, .secondaryCarry, stranded
+                           ? "\(unit.name) has no Anomaly teammate to trigger Disorder with, so the team tops out at Great."
+                           : "\(unit.name) adds secondary damage.", consumer: unit.id)
                 if matchup(for: index).affinity == .resistance {
                     result.add(-points, .resistedCarry, "The boss resists \(unit.name)'s secondary damage.", consumer: unit.id)
                 }
