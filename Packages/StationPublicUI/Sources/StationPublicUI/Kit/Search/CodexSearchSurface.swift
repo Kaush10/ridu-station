@@ -28,7 +28,7 @@ struct CodexSearchSurface: StationSearchSurface {
             var row = SearchRowFacts(id: "boss-\(boss.name)", name: boss.name,
                                      avatar: .tile(remoteArt ? boss.portraitURL : nil, fit: false,
                                                    monogram: Self.monogram(boss.name)),
-                                     icons: boss.weaknesses.compactMap { CodexArtwork.icon(for: $0) },
+                                     icons: [],
                                      detail: boss.stageSubtitle ?? (boss.weaknesses.isEmpty ? "No intel yet"
                                          : "Weak · " + boss.weaknesses.map(\.rawValue).joined(separator: ", ")))
             row.figure = Self.resistance(of: boss, to: focus)

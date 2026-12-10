@@ -104,13 +104,17 @@ struct SearchSuggestionsTests {
         #expect(surface.icon(of: .specialty(.anomaly)) == .art(CodexArtwork.icon(for: .anomaly)))
     }
 
-    @Test func codexBossesIcOffersTheIceWeaknessToken() async throws {
+    @Test func codexBossesIcOffersOneIceTokenAndOnlyTheBossesItKeeps() async throws {
         let station = try await openScene(.agents)
         let surface = CodexSearchSurface(engine: CodexSearchEngine(station.inputs), remoteArt: false)
         let suggestions = surface.suggestions(for: CodexSearchQuery(category: .bosses, text: "ic"))
         let ice = try #require(suggestions.filters.first)
 
-        #expect(suggestions.filters.map(\.token) == [.weakness(.ice), .resists(.ice)])
+        #expect(suggestions.filters.map(\.token) == [.weakness(.ice)])
+        #expect(suggestions.matches.title == "Bosses weak to Ice")
+        #expect(suggestions.matches.count == "3")
+        #expect(suggestions.matches.rows.map(\.row.name) == ["Abyssal Enforcer", "Clockwork Sentinel", "Dead End Butcher"])
+        #expect(suggestions.matches.rows.allSatisfy { $0.row.icons.isEmpty })
         #expect(ice.token == .weakness(.ice))
         #expect(surface.title(of: ice.token) == "Ice weakness")
         #expect(ice.title == "Ice")

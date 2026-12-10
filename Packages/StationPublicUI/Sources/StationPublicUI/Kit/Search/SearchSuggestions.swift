@@ -69,13 +69,18 @@ extension StationSearchSurface {
         let text = query.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let total = results.totalCount
 
-        let filters = results.filterSuggestions.map { token in
+        var titles: Set<String> = []
+        let offered = results.filterSuggestions.filter { titles.insert(chipTitle(of: $0)).inserted }
+        let filters = offered.map { token in
             Model.Filter(token: token, title: chipTitle(of: token), icon: icon(of: token), facet: facet(of: token),
                          count: "\(count(query, text: "", tokens: query.tokens + [token])) of \(total)")
         }
-        let focus = query.tokens.first ?? results.filterSuggestions.first
+        let focus = query.tokens.first ?? offered.first
+        let strays = strays(of: results.filterSuggestions.filter { !offered.contains($0) }, besides: offered, in: query)
         let rows = results.matches.map { match($0, focus: focus, text: text) }
-        let matches = Model.Matches(title: heading(matchesTitled(query, results: results, text: text), in: query),
+            .filter { !strays.contains($0.id) || $0.row.name.localizedStandardContains(text) }
+        let matches = Model.Matches(title: heading(matchesTitled(query, top: offered.first, rows: rows.count, text: text),
+                                                   in: query),
                                     count: matchCount(rows.count, text: text, tokens: query.tokens),
                                     rows: rows)
 
@@ -88,11 +93,18 @@ extension StationSearchSurface {
                      isEmpty: text.isEmpty)
     }
 
-    private func matchesTitled(_ query: Query, results: SearchResults<Item, Query.Token>, text: String) -> [Query.Token] {
-        guard query.tokens.isEmpty, let top = results.filterSuggestions.first, !results.matches.isEmpty else {
-            return query.tokens
+    private func matchesTitled(_ query: Query, top: Query.Token?, rows: Int, text: String) -> [Query.Token] {
+        guard query.tokens.isEmpty, let top, rows > 0 else { return query.tokens }
+        return count(query, text: text, tokens: [top]) == rows ? [top] : []
+    }
+
+    /// A filter that reads the same as a better one is not offered, so the rows only it kept are strays.
+    /// Bosses typed "ic" offer Ice weakness alone, and a boss that only resists Ice no longer sits under it.
+    private func strays(of hidden: [Query.Token], besides offered: [Query.Token], in query: Query) -> Set<String> {
+        func ids(_ tokens: [Query.Token]) -> Set<String> {
+            Set(tokens.flatMap { narrowed(query, text: "", tokens: query.tokens + [$0]).map { row($0, focus: nil).id } })
         }
-        return count(query, text: text, tokens: [top]) == results.matches.count ? [top] : []
+        return hidden.isEmpty ? [] : ids(hidden).subtracting(ids(offered))
     }
 
     private func matchCount(_ count: Int, text: String, tokens: [Query.Token]) -> String {
@@ -100,10 +112,14 @@ extension StationSearchSurface {
     }
 
     private func count(_ query: Query, text: String, tokens: [Query.Token]) -> Int {
+        narrowed(query, text: text, tokens: tokens).count
+    }
+
+    private func narrowed(_ query: Query, text: String, tokens: [Query.Token]) -> [Item] {
         var narrowed = query
         narrowed.text = text
         narrowed.setTokens(tokens)
-        return search(narrowed).matches.count
+        return search(narrowed).matches
     }
 
     private func match(_ item: Item, focus: Query.Token?, text: String) -> SearchSuggestions<Query.Token>.Match {

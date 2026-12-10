@@ -381,6 +381,7 @@ struct StationSearch<Surface: StationSearchSurface>: ViewModifier {
                 SearchSuggestionsList(suggestions: suggestions, apply: fix, open: open)
             }
             .searchPresentationToolbarBehavior(.avoidHidingContent)
+            .onAppear(perform: Self.fillTokens)
             .task {
                 await OfficialIcon.warm(surface.tokenIcons)
                 warmed = true
@@ -394,6 +395,13 @@ struct StationSearch<Surface: StationSearchSurface>: ViewModifier {
             .sensoryFeedback(PublicHaptics.selection, trigger: Feedback(tokens: query.tokens.count, fixes: fixes)) { old, new in
                 new.tokens > old.tokens || new.fixes != old.fixes
             }
+    }
+
+    /// The token's one public knob is its fill. UIKit keeps its height and corners.
+    private static func fillTokens() {
+        #if os(iOS)
+        UISearchTextField.appearance().tokenBackgroundColor = UIColor(PublicColor.bezel)
+        #endif
     }
 
     private var tokens: Binding<[Surface.Query.Token]> {

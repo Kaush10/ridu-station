@@ -133,7 +133,7 @@ struct DeckLabData {
         }
         return [Self.section("bosses-cycle", "This cycle", icon: .lamp,
                              rows.filter(\.isInCurrentCycle).map(DeckCard.init(boss:))),
-                Self.section("bosses-all", "All bosses", icon: nil,
+                Self.section("bosses-all", "Catalog", icon: nil,
                              rows.filter { !$0.isInCurrentCycle }.map(DeckCard.init(boss:)))]
             .filter { !$0.cards.isEmpty }
     }

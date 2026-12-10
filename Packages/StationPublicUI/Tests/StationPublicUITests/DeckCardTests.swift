@@ -174,8 +174,8 @@ struct DeckCardTests {
     @Test func everyRowFillsEveryLaneItsHeaderNames() async throws {
         let station = try await openScene(.agentsBangboos)
         await station.readAgents()
-        let codex = await station.codexBoard
-        let agents = await station.agentsBoard
+        let codex = station.codexBoard
+        let agents = station.agentsBoard
         let rows: [(DeckKind, [DeckCard])] = [
             (.agents, agents.agents.map(DeckCard.init(agent:)) + agents.coming.map(DeckCard.init(coming:))),
             (.bangboos, agents.bangboos.map { DeckCard(bangboo: $0, catalog: nil) }),
