@@ -54,7 +54,7 @@ public struct WEngineCodexEntry: Identifiable, Hashable, Codable, Sendable {
     }
 
     public func equippedBy(in roster: AgentRoster) -> [AgentID] {
-        roster.builtAgents.filter { roster.build(of: $0)?.value.engine?.id == id }
+        CodexInventory.wEngineWearers(for: id, in: roster).map(\.agentID)
     }
 }
 
@@ -74,10 +74,7 @@ public struct DriveDiscCodexEntry: Identifiable, Hashable, Codable, Sendable {
     }
 
     public func equippedBy(in roster: AgentRoster, minimumPieces: Int) -> [AgentID] {
-        roster.builtAgents.filter { agent in
-            let count = roster.build(of: agent)?.value.discs.count { $0.setID == id } ?? 0
-            return count >= max(1, minimumPieces)
-        }
+        CodexInventory.discSetWearers(for: id, in: roster, minimumPieces: minimumPieces).map(\.agentID).sorted()
     }
 }
 

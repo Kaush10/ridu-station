@@ -5,6 +5,27 @@ import Testing
 struct PublicCatalogBundleTests {
     let catalog = PublicCatalog.bundled
 
+    @Test func codexListsKafkaOnlyInComing() {
+        let kafka = AgentID(1651)
+        let agents = catalog.codexAgents
+
+        #expect(agents.coming.map(\.name) == ["Cecilia Lorei", "Hugie Hermond", "Kafka"])
+        #expect(agents.coming.compactMap(\.agentID) == [kafka])
+        #expect(agents.released.first { $0.id == AgentID(1011) }?.name == "Anby")
+        #expect(!agents.released.contains { $0.id == kafka })
+        #expect(catalog.agent(kafka)?.name == "Kafka")
+    }
+
+    @Test func codexMatchesComingAgentsWithoutAnIDByCatalogName() throws {
+        let catalog = try PublicCatalog.decode(CatalogSample.json(
+            agents: [CatalogSample.agent(1011, "Anby"), CatalogSample.agent(1651, "Kafka")],
+            coming: [["name": "kafka"]]
+        ))
+
+        #expect(catalog.codexAgents.released.map(\.id) == [AgentID(1011)])
+        #expect(catalog.codexAgents.coming.map(\.name) == ["kafka"])
+    }
+
     @Test func everyBundledBossHasItsOwnHTTPSPortrait() throws {
         let portraits = try catalog.endgame.bosses.map { boss in
             let url = try #require(boss.portraitURL)

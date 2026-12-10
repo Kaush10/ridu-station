@@ -3,12 +3,14 @@ import Testing
 @testable import StationCore
 
 struct CoreInvariantTests {
+    #if os(macOS)
     @Test func acceptedBalancesHaveSaturatingTotals() async {
         await #expect(processExitsWith: .success) {
             let wallet = PullWallet(polychromes: 160, encryptedMasterTapes: Int.max, residualSignal: 20)!
             if wallet.limitedPulls != Int.max || wallet.totalLimitedPullsWithResidualSignal != Int.max { exit(1) }
         }
     }
+    #endif
 
     @Test func noTapeCanBeBoughtBeforeTheSecondGoal() throws {
         // Both featured items are guaranteed. At most two non-S results can occur,
