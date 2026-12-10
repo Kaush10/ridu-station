@@ -12,12 +12,29 @@ public struct StructuredMechanic: Hashable, Codable, Sendable {
             case highlighted
         }
 
+        public enum Kind: String, Codable, Sendable {
+            case plain, variable, fixed, keyword
+        }
+
         public let text: String
         public let style: Style
+        private let semanticKind: Kind?
+        public let variableIndex: Int?
+
+        public var kind: Kind { semanticKind ?? (style == .highlighted ? .keyword : .plain) }
 
         public init(text: String, style: Style) {
             self.text = text
             self.style = style
+            semanticKind = nil
+            variableIndex = nil
+        }
+
+        init(text: String, style: Style, kind: Kind, variableIndex: Int? = nil) {
+            self.text = text
+            self.style = style
+            semanticKind = kind == .variable || kind == .fixed ? kind : nil
+            self.variableIndex = variableIndex
         }
     }
 
@@ -39,6 +56,11 @@ public struct StructuredMechanic: Hashable, Codable, Sendable {
 
     public var spans: [Span] { paragraphs.flatMap(\.spans) }
     public var text: String { paragraphs.map(\.text).joined(separator: "\n\n") }
+
+    public var continuation: Self? {
+        guard paragraphs.count > 1 else { return nil }
+        return Self(paragraphs: Array(paragraphs.dropFirst()))
+    }
 
     public var summary: Summary {
         let body = text
@@ -90,8 +112,15 @@ public enum WikiTemplateParser {
     }
 
     public static func structured(_ markup: String) -> StructuredMechanic {
-        let document = Document(cleaned(markup))
-        var builder = ParagraphBuilder()
+        structured(markup, variables: nil)
+    }
+
+    static func structured(_ markup: String, variables: [Int: String]?) -> StructuredMechanic {
+        let source = variables == nil ? markup : markup.replacing(/(\(var[1-9][0-9]*\))(\}\})%/) {
+            "\($0.1)%\($0.2)"
+        }
+        let document = Document(cleaned(source))
+        var builder = ParagraphBuilder(variables: variables)
         document.render(0..<document.characters.count, highlighted: false, depth: 0, into: &builder)
         builder.finishParagraph()
         return StructuredMechanic(paragraphs: builder.paragraphs)
@@ -297,6 +326,7 @@ public enum WikiTemplateParser {
         private var spans: [StructuredMechanic.Span] = []
         private var text = ""
         private var style = StructuredMechanic.Span.Style.plain
+        let variables: [Int: String]?
         private var space = false
         private var lineBreaks = 0
 
@@ -332,7 +362,25 @@ public enum WikiTemplateParser {
 
         private mutating func finishSpan() {
             if !text.isEmpty {
-                spans.append(.init(text: text, style: style))
+                let tokens = /\(var([1-9][0-9]*)\)(%)?|\b(\d+(?:[,.]\d+)*(?:\/\d+(?:[,.]\d+)*)*(?:%|s\b|\h+Performance Points\b)?)(?![\p{L}\d])/
+                var start = text.startIndex
+                for token in text.matches(of: tokens) {
+                    if token.1 != nil, variables == nil { continue }
+                    if start < token.range.lowerBound {
+                        spans.append(.init(text: String(text[start..<token.range.lowerBound]), style: style))
+                    }
+                    if let id = token.1.flatMap({ Int($0) }) {
+                        let value = variables?[id] ?? "?"
+                        let suffix = value.hasSuffix("%") ? "" : String(token.2 ?? "")
+                        spans.append(.init(text: value + suffix, style: .highlighted, kind: .variable, variableIndex: id))
+                    } else {
+                        spans.append(.init(text: String(token.0), style: style, kind: .fixed))
+                    }
+                    start = token.range.upperBound
+                }
+                if start < text.endIndex {
+                    spans.append(.init(text: String(text[start...]), style: style))
+                }
                 text = ""
             }
         }

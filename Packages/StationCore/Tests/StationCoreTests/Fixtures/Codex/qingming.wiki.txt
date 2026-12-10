@@ -1,0 +1,26 @@
+<!-- Source: https://zenless-zone-zero.fandom.com/wiki/Qingming_Birdcage · CC BY-SA 3.0 -->
+{{W-Engine Infobox
+|id=14137
+|name=Qingming Birdcage
+|effect_name=Cloud Flow
+|effect=CRIT Rate increases by {{Color|Green|(var1)}}%. When the equipper launches an '''EX Special Attack''', the character gains 1 stack of '''Qingming Companion''' effect, stacking up to 2 times and lasting 15s. On entering combat, immediately gain 2 stacks. Repeated triggers reset the duration. Each stack of the '''Qingming Companion''' effect increases the equipper's '''Ether DMG''' by {{Color|Green|(var2)}}%, and increases Ultimate and EX Special Attack '''Ether Sheer DMG''' by {{Color|Green|(var3)}}%.
+|eff_att1=CRIT Rate Increase
+|eff_var1_u1=20
+|eff_var1_u2=23
+|eff_var1_u3=26
+|eff_var1_u4=29
+|eff_var1_u5=32
+|eff_att2=Ether DMG Increase per Qingming Companion stack
+|eff_var2_u1=8
+|eff_var2_u2=9.2
+|eff_var2_u3=10.4
+|eff_var2_u4=11.6
+|eff_var2_u5=12.8
+|eff_att3=Ultimate & EX Special Ether Sheer DMG Increase per stack
+|eff_var3_u1=10
+|eff_var3_u2=11.5
+|eff_var3_u3=13
+|eff_var3_u4=14.5
+|eff_var3_u5=16
+}}
+{{Description|The world is vast and full of change, and fate is unpredictable. But regardless of hardship or lack thereof, one must stay true to one's heart.}}

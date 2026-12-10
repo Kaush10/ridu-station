@@ -16,11 +16,10 @@ public struct CatalogWEngine: Hashable, Codable, Sendable {
     public let specialty: Specialty
     public let icon: URL
 
-    /// Enka names an S-rank W-Engine's icon after the agent it was made for: `Weapon_S_1161.png` is Lighter's.
+    /// Enka labels signature icons with the agent ID, for example `Weapon_S_1161.png`.
     public var signatureAgent: AgentID? {
-        guard rarity == .s,
-              let match = icon.lastPathComponent.wholeMatch(of: /Weapon_S_([0-9]{4})\.png/),
-              let id = Int(match.1)
+        guard let match = icon.lastPathComponent.wholeMatch(of: /Weapon_([AS])_([0-9]{4})\.png/),
+              rarity.rawValue == match.1, let id = Int(match.2)
         else { return nil }
         return AgentID(id)
     }

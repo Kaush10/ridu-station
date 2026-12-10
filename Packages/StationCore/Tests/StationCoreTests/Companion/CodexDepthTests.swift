@@ -65,7 +65,11 @@ struct CodexDepthTests {
                 \(Self.skill("Tea Break", type: "Active Skill", body: "Restores <b>Energy</b>.",
                             scaling: "<tr><th></th><th>1</th><th>2</th></tr><tr><th>Energy</th><td>3</td><td>3.2</td></tr><tr><th>Cooldown</th><td colspan=\"2\">24s</td></tr>"))
                 \(Self.skill("Personal Butler", type: "Additional Ability",
-                            body: "When there are 2 '''Victoria Housekeeping Co.''' Agents: Restores more Energy."))
+                            body: "When there's at least 2 '''Victoria Housekeeping Co.''' characters in your squad:<br />Active Skill generates an additional <b>X%</b> Energy.",
+                            scaling: """
+                            <tr><th></th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th></tr>
+                            <tr><th>Additional Energy (%)</th><td>20</td><td>25</td><td>30</td><td>35</td><td>40</td></tr>
+                            """))
                 \(Self.skill("Afternoon Dessert", type: "Bangboo Chain Attack", body: "Deals Physical DMG."))
                 """)
             case "{{Bangboo System Optimization and Stats|Butler}}":
@@ -106,7 +110,14 @@ struct CodexDepthTests {
         #expect(butler.activeSkill?.name == "Tea Break")
         #expect(butler.activeSkill?.description.spans.contains(.init(text: "Energy", style: .highlighted)) == true)
         #expect(butler.activeSkill?.values[2] == "Energy: 3.2\nCooldown: 24s")
-        #expect(butler.additionalAbility?.requirement == "When there are 2 Victoria Housekeeping Co. Agents")
+        let ability = try #require(butler.additionalAbility)
+        #expect(ability.requirement == "When there's at least 2 Victoria Housekeeping Co. characters in your squad")
+        #expect(ability.condition?.match == .faction("Victoria Housekeeping Co."))
+        #expect(ability.condition?.minimumCounts == [2])
+        #expect(ability.effect(atRank: 1).text == "Active Skill generates an additional 20% Energy.")
+        #expect(ability.effect(atRank: 5).spans.filter { $0.kind == .variable }.map(\.text) == ["40%"])
+        #expect(ability.effect(atRank: nil).text == "Active Skill generates an additional 20–40% Energy.")
+        #expect(butler.activeSkill?.cooldown(atLevel: 2) == "24s")
         #expect(butler.chainAttack?.name == "Afternoon Dessert")
         #expect(butler.stats?.hp == 5_095)
         #expect(butler.stats?.critRate == 50)
@@ -201,6 +212,45 @@ struct CodexDepthTests {
         let stale = AgentKitClient(session: offline.session, cacheDirectory: directory, now: { date + 700_000 })
         #expect(try await stale.agent(named: "Nicole").savedAt == date)
         #expect(try await stale.agent(named: "Nicole") == kit)
+    }
+
+    @Test func kitKeepsSubMovesAndResolvesCoreSkillValues() async throws {
+        let server = StubServer { request in
+            if request.query("action") == "expandtemplates" {
+                return Self.expansion(Self.skillTable([
+                    Self.skillRows("Cirrus Strike", type: "Basic Attack", body:
+                        "Press Basic Attack to activate:<br />Deals Ether DMG."),
+                    Self.skillRows("Cloudstream Strike", type: "Chain Attack", body: "Deals Ether DMG."),
+                    Self.skillRows("Ultimate: Qingming Skyshade", type: "Chain Attack", subtype: "Ultimate",
+                                   body: "Deals Ether Sheer DMG.", scaling: """
+                                   <tr><th></th><th>13 (+2)</th><th>16 (+4)</th></tr>
+                                   <tr><th>DMG Multiplier (%)</th><td>3,875.4</td><td>4,380.9</td></tr>
+                                   """),
+                    Self.skillRows("Auric Ink", type: "Core", subtype: "Core Passive",
+                                   body: "Skill DMG increases by <b>X%</b>.", scaling: """
+                                   <tr><th></th><th>1</th><th>7</th></tr>
+                                   <tr><th>Skill DMG Increase (%)</th><td>30</td><td>60</td></tr>
+                                   """),
+                ].joined(separator: "\n")))
+            }
+            return Self.article("Yixuan", """
+            {{Agent Infobox|name=Yixuan}}
+            {{Skill Table|Yixuan}}
+            {{Mindscape|mindscapeTitle3=Learned Technique
+            |mindscapeEffect3=Basic Attack, Dodge, Assist, Special Attack, and Chain Attack Lv. +2
+            |mindscapeDesc3={{Description|Fate is ever-changing and the path ahead uncertain.}}}}
+            """)
+        }
+        let kit = try await AgentKitClient(session: server.session, cacheDirectory: EnkaFixtures.temporaryDirectory())
+            .agent(named: "Yixuan")
+        #expect(kit.moves(in: .chain).map(\.name) == ["Cloudstream Strike", "Qingming Skyshade"])
+        #expect(kit.moves(in: .chain).last?.levelValues?[16] == "DMG Multiplier (%): 4,380.9")
+        #expect(kit.skills[.basic]?.condition?.text == "Press Basic Attack to activate")
+        #expect(kit.skills[.basic]?.effect.text == "Deals Ether DMG.")
+        #expect(kit.corePassive?.coreEffect(atLevel: 7).text == "Skill DMG increases by 60%.")
+        #expect(kit.corePassive?.coreEffect(atLevel: nil).text == "Skill DMG increases by 30–60%.")
+        #expect(kit.mindscapes.first?.skillLevelBonus == 2)
+        #expect(kit.mindscapes.first?.lore?.pullQuote.text == "Fate is ever-changing and the path ahead uncertain.")
     }
 
     @Test func shiyuReadsHalfAndRoomFormatsAndLocalizesTheCachedWindow() async throws {

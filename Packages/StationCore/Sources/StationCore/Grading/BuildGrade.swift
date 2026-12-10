@@ -11,6 +11,13 @@ public enum BuildGrade: Hashable, Sendable {
         return report
     }
 
+    public static func closestUpgrades(in grades: [AgentID: BuildGrade]) -> [AgentID] {
+        let candidates = grades.compactMap { agent, grade in
+            grade.report?.rollsToNextTier.map { (rolls: $0, agent: agent) }
+        }
+        return candidates.sorted { ($0.rolls, $0.agent) < ($1.rolls, $1.agent) }.prefix(3).map(\.agent)
+    }
+
     public static func rosterTier(_ grades: [BuildGrade]) -> Tier? {
         let scores = grades.compactMap(\.report?.score)
         guard !scores.isEmpty else { return nil }
@@ -189,6 +196,12 @@ extension BuildGrade {
                 score = preDockScore
                 self.diagnostics = diagnostics
             }
+        }
+
+        public var rollsToNextTier: Double? {
+            guard !fourPieceDocked, calibratedCeiling > 0,
+                  let nextFloor = GradingCalibration.tierFloors.last(where: { $0.0 > tier })?.1 else { return nil }
+            return (nextFloor - discScore) * calibratedCeiling
         }
 
         public var kitAttainment: Double? {

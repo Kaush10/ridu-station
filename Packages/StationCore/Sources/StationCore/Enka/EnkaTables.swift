@@ -26,6 +26,7 @@ public struct EnkaTables: Sendable {
     struct DiscSet: Sendable {
         let name: String?
         let bonus: [EnkaProperty]
+        let iconURL: URL?
     }
 
     struct EngineStar: Sendable {
@@ -48,11 +49,22 @@ public struct EnkaTables: Sendable {
 
     public func discSetName(id: Int) -> String? { discSets[id]?.name }
 
+    public func discSetIconURL(id: Int) -> URL? { discSets[id]?.iconURL ?? Self.bundled.discSets[id]?.iconURL }
+
     var twoPieceStats: [Int: StatKind] {
         discSets.compactMapValues { set in set.bonus.first.flatMap { StatKind(propertyID: $0.id) } }
     }
 
     public func statName(propertyID: Int) -> String? { statNames[propertyID] }
+
+    public func engineMaxLevelStats(id: Int) -> (baseATK: Int, secondary: StatAmount?)? {
+        let maxLevel = EquippedEngine(id: id, rarity: nil, level: 60, modification: 5, refinement: 1)
+        guard let stats = engineStats(maxLevel), stats.count == 2 else { return nil }
+        let secondary = stats[1]
+        return (stats[0].value, StatKind(propertyID: secondary.id).map { stat in
+            StatAmount(stat, stat.value(fromRaw: Double(secondary.value)))
+        })
+    }
 
     func engineStats(_ engine: EquippedEngine) -> [EnkaProperty]? {
         guard let row = engines[engine.id],

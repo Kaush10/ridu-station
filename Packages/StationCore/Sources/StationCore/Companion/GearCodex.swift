@@ -33,6 +33,25 @@ public struct WEngineCodexEntry: Identifiable, Hashable, Codable, Sendable {
     public let passiveName: String?
     public let passives: [WEngineRefinement: Passive]
     public let savedAt: Date?
+    public internal(set) var refinementLabels: [Int: String]?
+    public internal(set) var flavor: WikiLore?
+    public internal(set) var lore: WikiLore?
+
+    public struct RefinementRow: Hashable, Sendable {
+        public let variable: Int
+        public let label: String?
+        public let values: [WEngineRefinement: String]
+    }
+
+    public var refinementRows: [RefinementRow] {
+        Set(passives.values.flatMap { $0.values.keys }).sorted().map { variable in
+            let column = passives.compactMapValues { passive -> String? in
+                guard let value = passive.values[variable] else { return nil }
+                return passive.mechanic.spans.first { $0.variableIndex == variable && $0.text.hasSuffix("%") }?.text ?? value
+            }
+            return RefinementRow(variable: variable, label: refinementLabels?[variable], values: column)
+        }
+    }
 
     public func equippedBy(in roster: AgentRoster) -> [AgentID] {
         roster.builtAgents.filter { roster.build(of: $0)?.value.engine?.id == id }
@@ -51,8 +70,13 @@ public struct DriveDiscCodexEntry: Identifiable, Hashable, Codable, Sendable {
 
     /// An agent appears once even when they wear several discs from the set.
     public func equippedBy(in roster: AgentRoster) -> [AgentID] {
+        equippedBy(in: roster, minimumPieces: 1)
+    }
+
+    public func equippedBy(in roster: AgentRoster, minimumPieces: Int) -> [AgentID] {
         roster.builtAgents.filter { agent in
-            roster.build(of: agent)?.value.discs.contains { $0.setID == id } == true
+            let count = roster.build(of: agent)?.value.discs.count { $0.setID == id } ?? 0
+            return count >= max(1, minimumPieces)
         }
     }
 }
@@ -74,6 +98,19 @@ public struct BangbooSkill: Hashable, Codable, Sendable {
     public let requirement: String?
     public let description: StructuredMechanic
     public let values: [Int: String]
+
+    public var condition: WikiCondition? { requirement == nil ? nil : WikiCondition.split(description).0 }
+
+    public var effect: StructuredMechanic { requirement == nil ? description : WikiCondition.split(description).1 }
+
+    public func effect(atRank rank: Int?) -> StructuredMechanic {
+        effect.resolvingPercentages(level: rank, values: values)
+    }
+
+    public func cooldown(atLevel level: Int) -> String? {
+        values[level]?.split(separator: "\n").first { $0.hasPrefix("Cooldown") }
+            .flatMap { $0.split(separator: ":", maxSplits: 1).last?.trimmingCharacters(in: .whitespaces) }
+    }
 }
 
 public struct BangbooBaseStats: Hashable, Codable, Sendable {
@@ -91,8 +128,7 @@ extension BangbooSkill {
         name = skill.name
         description = skill.description
         values = skill.levelValues
-        requirement = hasRequirement ? description.text.firstMatch(of: /^(?i:when|if)\b[^:\n]+(?=:)/)
-            .map { String($0.0) } : nil
+        requirement = hasRequirement ? WikiCondition.split(description).0?.text : nil
     }
 }
 

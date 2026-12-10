@@ -24,6 +24,8 @@ struct WikiSkillTable {
                 }
                 guard !description.text.isEmpty else { return nil }
                 let prefix = (subtype ?? type) + ": "
+                if description.text.hasPrefix(prefix) { description = description.droppingPrefix(prefix.count) }
+                guard !description.paragraphs.isEmpty else { return nil }
                 return WikiSkillTable(name: name.hasPrefix(prefix) ? String(name.dropFirst(prefix.count)) : name,
                                       type: type, subtype: subtype, description: description,
                                       scaling: parts.dropFirst().first)
@@ -35,7 +37,10 @@ struct WikiSkillTable {
         guard let scaling else { return [:] }
         let rows = WikiHTMLTable.rows(in: scaling)
         guard let labels = rows.first, labels.count > 1 else { return [:] }
-        let levels = labels.dropFirst().compactMap { Int($0.markup.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        let levels = labels.dropFirst().compactMap { cell in
+            EncounterWikiMarkup.text(cell.markup)?.wholeMatch(of: /([0-9]+)(?:\s*\(\+[0-9]+\))?/)
+                .flatMap { Int($0.1) }
+        }
         guard levels.count == labels.count - 1, Set(levels).count == levels.count else { return [:] }
 
         var values: [Int: [String]] = [:]

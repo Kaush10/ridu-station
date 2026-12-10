@@ -25,6 +25,12 @@ public struct BossIntel: Equatable, Codable, Sendable {
     public let overview: StructuredMechanic
     public let combatOverview: StructuredMechanic?
     public fileprivate(set) var savedAt: Date?
+    public fileprivate(set) var quoteAttribution: String?
+
+    public var fieldNotes: WikiLore? {
+        guard overview.text != combatOverview?.text else { return nil }
+        return WikiLore(overview, attribution: quoteAttribution)
+    }
 
     /// The first phase's percentages. Wind is included when the article supplies it.
     public var elementalResistances: [Attribute: Double] { phases.first?.elementalResistances ?? [:] }
@@ -82,7 +88,7 @@ public struct BossIntelClient: Sendable {
             throw EncounterWikiError.malformedArticle(article.title)
         }
         let sections = EncounterWikiMarkup.sections(in: article.markup)
-        let intel = WikiTemplateParser.templates(in: article.markup, named: "Enemy Intel").first?["text"]
+        let intel = WikiTemplateParser.templates(in: article.markup, named: "Enemy Intel").first
         let combat = sections.first { $0.heading.caseInsensitiveCompare("Combat Info") == .orderedSame }
             .flatMap { WikiTemplateParser.templates(in: $0.body, named: "Description").first?[1] }
             .map(WikiTemplateParser.structured)
@@ -100,8 +106,8 @@ public struct BossIntelClient: Sendable {
                          weaknesses: EncounterWikiMarkup.attributes(infobox["weakness"]),
                          resistances: EncounterWikiMarkup.attributes(infobox["resistance"]),
                          phases: Self.phases(in: sections),
-                         overview: intel.map(WikiTemplateParser.structured) ?? combat ?? StructuredMechanic(paragraphs: []),
-                         combatOverview: combat)
+                         overview: intel?["text"].map(WikiTemplateParser.structured) ?? combat ?? StructuredMechanic(paragraphs: []),
+                         combatOverview: combat, quoteAttribution: EncounterWikiMarkup.text(intel?["quote"]))
     }
 
     private static func phases(in sections: [EncounterWikiMarkup.Section]) -> [BossPhaseStats] {

@@ -1,0 +1,68 @@
+import Foundation
+import StationCore
+import Testing
+
+struct CodexArtworkTests {
+    @Test func shippedArtLocationsOnlyContainSourceURLs() throws {
+        let catalog = PublicCatalog.bundled
+        let yixuan = try #require(catalog.agent(AgentID(1371)))
+        #expect(CodexArtwork.icon(for: yixuan.attribute, subAttribute: yixuan.subAttribute) != CodexArtwork.icon(for: .ether))
+        #expect(CodexArtwork.icon(for: .armorer)?.host() == "act-webstatic.hoyoverse.com")
+        let butler = try #require(catalog.bangboos.first { $0.id == 54004 })
+        #expect(CodexArtwork.bangbooPortrait(butler)?.host() == "act-webstatic.hoyoverse.com")
+        #expect(catalog.bangboos.compactMap(CodexArtwork.bangbooPortrait).count == 43)
+        let woodpecker = try #require(catalog.discSet(31000))
+        #expect(CodexArtwork.discFace(for: woodpecker)?.absoluteString == "https://enka.network/ui/zzz/SuitWoodpeckerElectro.png")
+        #expect(catalog.discSets.compactMap { CodexArtwork.discFace(for: $0) }.count == 32)
+    }
+
+    @Test func prefersOnlyInterfaceArtAndRecoversFromDiskOffline() async throws {
+        let engine = try #require(PublicCatalog.bundled.wEngine(14137))
+        let disc = "https://act-upload.hoyoverse.com/engine-interface.gif"
+        let bytes = Data("RIFF0000WEBPVP8X".utf8)
+        let gallery = try JSONEncoder().encode([
+            "list": [["key": "W-Engine Animation", "img": "https://act-upload.hoyoverse.com/turntable.gif"],
+                     ["key": "Interface Animation\n", "img": disc]],
+        ])
+        let page = try JSONSerialization.data(withJSONObject: [
+            "retcode": 0, "data": ["page": ["modules": [["name": "Gallery", "components": [
+                ["component_id": "gallery_character", "data": String(decoding: gallery, as: UTF8.self)],
+            ]]]]],
+        ])
+        let online = StubServer { request in
+            switch request.url.lastPathComponent {
+            case "get_entry_page_list": .json("""
+                {"retcode":0,"data":{"total":1,"list":[{"entry_page_id":"782","name":"Qingming Birdcage"}]}}
+                """)
+            case "entry_page" where request.query("entry_page_id") == "782": .json(200, page)
+            case "engine-interface.gif": .json(200, bytes, headers: ["Content-Type": "image/gif"])
+            default: .failure(.resourceUnavailable)
+            }
+        }
+        let directory = EnkaFixtures.temporaryDirectory()
+        let first = CodexArtwork(cacheDirectory: directory, session: online.session)
+        let asset = try await first.wEngineArt(for: engine, animated: true)
+        #expect(asset.url.absoluteString == disc)
+        #expect(asset.format == .webP)
+        #expect(asset.bytes == bytes)
+
+        let offline = StubServer { _ in .failure(.notConnectedToInternet) }
+        let next = CodexArtwork(cacheDirectory: directory, session: offline.session)
+        let saved = try await next.wEngineArt(for: engine, animated: true)
+        #expect(saved.url.absoluteString == disc)
+        #expect(saved.bytes == bytes)
+    }
+
+    @Test func fallsBackToEnkaWhenAnimationMetadataIsUnavailable() async throws {
+        let engine = try #require(PublicCatalog.bundled.wEngine(14137))
+        let pngSignature = Data([137, 80, 78, 71, 13, 10, 26, 10])
+        let server = StubServer { request in
+            request.url == engine.icon ? .json(200, pngSignature) : .failure(.notConnectedToInternet)
+        }
+        let artwork = CodexArtwork(cacheDirectory: EnkaFixtures.temporaryDirectory(), session: server.session)
+        let fallback = try await artwork.wEngineArt(for: engine, animated: true)
+        #expect(fallback.url == engine.icon)
+        #expect(fallback.format == .png)
+        #expect(fallback.bytes == pngSignature)
+    }
+}

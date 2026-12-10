@@ -4,6 +4,9 @@ public struct CycleBuff: Equatable, Codable, Sendable {
     public let name: String
     public let description: StructuredMechanic
     public let iconURL: URL?
+
+    public var condition: WikiCondition? { WikiCondition.split(description).0 }
+    public var effect: StructuredMechanic { WikiCondition.split(description).1 }
 }
 
 public struct DeadlyAssaultStageBrief: Hashable, Codable, Sendable {
@@ -21,6 +24,11 @@ public struct DeadlyAssaultStageBrief: Hashable, Codable, Sendable {
     public let stageMechanic: StructuredMechanic
     public let performanceRule: StructuredMechanic
     public let targetScores: [Int]
+
+    public var stageHeadline: String? {
+        guard let text = stageMechanic.paragraphs.first?.text else { return nil }
+        return text.firstMatch(of: /^.*?[.!?](?=\s|$)/).map { String($0.0) } ?? text
+    }
 }
 
 public struct DeadlyAssaultCycleBrief: Equatable, Codable, Sendable {
@@ -34,6 +42,15 @@ public struct DeadlyAssaultCycleBrief: Equatable, Codable, Sendable {
 }
 
 extension DeadlyAssaultCycleBrief {
+    public func countdown(at now: Date, region: ServerRegion) -> String {
+        let end = CachedFormatters.shared.referenceDate(endsAt, format: "EEE HH:mm", timeZone: region.timeZone).uppercased()
+        guard now < endsAt else { return "ENDED \(end)" }
+        let minutes = Int(endsAt.timeIntervalSince(now) / 60)
+        let hours = minutes / 60
+        let duration = hours >= 24 ? "\(hours / 24)D \(hours % 24)H" : "\(hours)H \(minutes % 60)M"
+        return "ENDS \(end) · \(duration)"
+    }
+
     /// HoYoLAB can mask a story boss or return only some of the trial runs.
     public func matchingStages(_ cards: [(name: String, weaknesses: [Attribute])], mode: DeadlyAssaultStageBrief.Mode,
                                catalog: CatalogEndgame) -> [DeadlyAssaultStageBrief?] {
