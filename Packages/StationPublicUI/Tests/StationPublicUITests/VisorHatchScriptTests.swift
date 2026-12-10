@@ -22,42 +22,56 @@ private func largestStep(_ frames: [VisorFrame]) -> (center: Double, arc: Double
 }
 
 struct VisorHatchScriptTests {
-    // Build 21: all five unlock beats crammed into 0.35 s. Now about a second, each beat readable.
-    @Test func theUnlockTakesAboutASecondInFourReadableBeats() throws {
+    /// The time and value of `part`'s highest point between `from` and `to`.
+    private func peak(of part: KeyPath<VisorPose, Double>, in script: VisorScript, from: Double, to: Double)
+        -> (at: Double, value: Double) {
+        stride(from: from, through: to, by: 0.001).map { ($0, script.pose(at: $0)[keyPath: part]) }
+            .max { $0.1 < $1.1 } ?? (from, 0)
+    }
+
+    // Build 22 on device: the door's bounce was hidden by the camera already pushing through, and the frost was gone
+    // in 60 ms. Now each beat lands before the next, all inside about a second.
+    @Test func theUnlockLandsEachBeatBeforeTheNext() throws {
         let script = VisorScript.unlock
-        #expect((0.9...1.0).contains(script.duration))
+        #expect((1.0...1.1).contains(script.duration))
         // 1. Notice: the eyes reach the clip by 0.24 s with a chip-sized pop.
         #expect(script.pose(at: 0.24).glance > 0.99)
         let widest = stride(from: 0.0, through: 0.4, by: 0.001).map { script.pose(at: $0).widen }.max() ?? 0
         #expect(abs(widest - PublicImpulse.chipPop.peak) < 1e-3)
-        // 2. The clip presses in for 45 ms, snicks, then springs out by 0.44 s.
+        // 2. The clip presses in for 45 ms, snicks, then pops past 1 on the chrome release before the door moves.
         let click = try #require(script.click)
         #expect(script.pose(at: 0.22).pop == 0)
         #expect(script.pose(at: click).pop < -0.15)
-        #expect(script.pose(at: 0.44).pop > 0.95)
-        // 3. The door waits for the pop, then swings 105° on the pass latch's spring, settled by 0.8 s.
+        let pop = peak(of: \.pop, in: script, from: click, to: 0.4)
+        #expect(pop.value > 1.08 && pop.at < 0.4)
+        // 3. The door leaves from rest after the pop and swings about 13% past open, peaking near 118°.
         #expect(script.pose(at: 0.4).swing == 0)
-        let doorMoves = script.time(where: \.swing, reaches: 0.5)
-        #expect(script.pose(at: doorMoves).pop > 0.9)
-        #expect(abs(script.pose(at: 0.8).swing - 105) < 1)
-        // 4. The push-through overlaps the second half of the swing and lands inside the app.
-        #expect(script.pose(at: 0.6).zoom == 1)
-        let pushes = script.time(where: \.zoom, reaches: 1.01)
-        #expect(pushes > 0.6 && pushes < 0.8 && script.pose(at: pushes).swing > 52.5)
-        // An elastic door: it leaves from rest and bounces a few degrees past open, never a fling.
-        let swings = stride(from: 0.4, through: 0.8, by: 1.0 / 120).map { script.pose(at: $0).swing }
+        let door = peak(of: \.swing, in: script, from: 0.4, to: script.duration)
+        #expect((117...120).contains(door.value))
+        let swings = stride(from: 0.4, through: door.at, by: 1.0 / 120).map { script.pose(at: $0).swing }
         let steps = zip(swings, swings.dropFirst()).map { $1 - $0 }
-        let first = try #require(steps.first), fastest = try #require(steps.max())
-        #expect(first < fastest * 0.5)
-        #expect((108...113).contains(try #require(swings.max())))
-        #expect(script.pose(at: script.duration).zoom == VisorScript.fullZoom)
+        #expect(try #require(steps.first) < (steps.max() ?? 0) * 0.5)
+        // 4. The camera waits until the bounce has read and the door is within 2° of open, then lands on a spring.
+        let pushes = script.time(where: \.zoom, reaches: 1.001)
+        #expect(pushes - door.at >= 0.2 && pushes - door.at <= 0.26)
+        #expect(abs(script.pose(at: pushes).swing - 105) < 2)
+        let zooms = stride(from: pushes, through: script.duration, by: 1.0 / 120).map { script.pose(at: $0).zoom }
+        let zoomSteps = zip(zooms, zooms.dropFirst()).map { $1 - $0 }
+        #expect(try #require(zoomSteps.first) < (zoomSteps.max() ?? 0) * 0.5)
         #expect(script.pose(at: script.duration).arrival == 1)
+        // 5. The app is fully out of focus while the door is open, then the lens racks sharp in 0.4 s as it lands.
+        let veil = script.veil
+        #expect(veil.start > door.at)
+        #expect(abs(veil.end - veil.start - VisorScript.rack) < 0.002)
+        #expect(abs(veil.end - script.time(where: \.zoom, reaches: VisorScript.fullZoom)) < 0.002)
+        #expect(script.pose(at: door.at).focus == 0)
+        #expect(script.pose(at: script.duration).focus == 1)
     }
 
-    // Option A: a cached launch opens in 0.42 s, every beat on the app's own springs.
-    @Test func theCachedSnapWakesPopsSwingsAndPushesThroughInFourTenths() throws {
+    // Option A: a cached launch speaks the same language, tighter.
+    @Test func theCachedSnapPlaysTheSameBeatsInUnderEightTenths() throws {
         let snap = VisorScript.snap
-        #expect(snap.duration == 0.42)
+        #expect(snap.duration < 0.8)
         // A bright wake pulse, then back to the resting glow.
         let brightest = stride(from: 0.0, through: 0.2, by: 0.001).map { snap.pose(at: $0).level }.max() ?? 0
         #expect(brightest > 1.25)
@@ -68,20 +82,28 @@ struct VisorHatchScriptTests {
         // The clip presses 45 ms, then pops elastically past 1 on the chrome release spring.
         let click = try #require(snap.click)
         #expect(snap.pose(at: click).pop < -0.15)
-        let pops = stride(from: click, through: snap.duration, by: 0.001).map { snap.pose(at: $0).pop }
-        #expect((1.05...1.15).contains(try #require(pops.max())))
-        // The door bounces past open, and the camera lands inside the app.
-        let swings = stride(from: 0.15, through: snap.duration, by: 0.001).map { snap.pose(at: $0).swing }
-        #expect(try #require(swings.max()) > 105)
+        #expect((1.05...1.15).contains(peak(of: \.pop, in: snap, from: click, to: snap.duration).value))
+        // The door bounces past open, then the camera pushes and lands as the lens racks sharp.
+        let door = peak(of: \.swing, in: snap, from: 0.15, to: snap.duration)
+        #expect((117...120).contains(door.value))
+        #expect(snap.time(where: \.zoom, reaches: 1.001) - door.at >= 0.2)
         #expect(snap.pose(at: snap.duration).arrival == 1)
-        // Focus has landed on the app before the camera arrives.
         let veil = snap.veil
-        #expect(veil.start > 0.19 && veil.end < snap.duration && veil.end > veil.start)
+        #expect(veil.start > door.at && abs(veil.end - veil.start - VisorScript.rack) < 0.002)
     }
 
     @Test func theHatchSpringsAreTheAppsOwn() {
-        #expect(VisorSpringSpec.passLatch.response == PublicMotion.passLatchSpring.response)
-        #expect(VisorSpringSpec.passLatch.damping == PublicMotion.passLatchSpring.dampingRatio)
+        #expect(VisorSpringSpec.passLatch == VisorSpringSpec(PublicMotion.passLatchSpring))
+        #expect(VisorSpringSpec.hatchSwing == VisorSpringSpec(PublicMotion.hatchSwingSpring))
+        #expect(VisorSpringSpec.passSnap == VisorSpringSpec(PublicMotion.passSnapSpring))
+        #expect(VisorSpringSpec.chromeRelease == VisorSpringSpec(PublicMotion.chromeReleaseSpring))
+        // Every hatch spring is underdamped, and its analytic crossing and peak match the motion itself.
+        for spring in [VisorSpringSpec.passLatch, .hatchSwing, .passSnap, .chromeRelease] {
+            #expect(spring.damping < 1)
+            #expect(abs(spring.step(spring.arrives) - 1) < 1e-9)
+            #expect(spring.step(spring.peaks) >= spring.step(spring.peaks - 0.002))
+            #expect(spring.step(spring.peaks) >= spring.step(spring.peaks + 0.002))
+        }
         // Each impulse tops out at exactly its peak, then rings back to rest.
         for impulse in [VisorImpulse.medalPop, .chipPop] {
             let samples = stride(from: 0.0, through: 3, by: 0.0005).map { impulse($0) }
@@ -177,27 +199,79 @@ struct VisorWakeTests {
 }
 
 struct VisorDirectorTests {
-    @Test func aSeedPlaysTheSameBeatsAndAnotherSeedDoesNot() {
-        let a = VisorDirector(seed: 1).cues.prefix(12).map(\.beat)
-        #expect(a == VisorDirector(seed: 1).cues.prefix(12).map(\.beat))
-        #expect(a != VisorDirector(seed: 2).cues.prefix(12).map(\.beat))
-        #expect(VisorDirector(seed: 1).cues.first?.at != VisorDirector(seed: 2).cues.first?.at)
+    @Test func aSeedPlaysTheSameLooksAndAnotherSeedDoesNot() {
+        let a = VisorDirector(seed: 1)
+        #expect(a.looks == VisorDirector(seed: 1).looks && a.blinks == VisorDirector(seed: 1).blinks)
+        #expect(a.looks.prefix(8).map(\.gaze) != VisorDirector(seed: 2).looks.prefix(8).map(\.gaze))
+        #expect(a.blinks.first?.at != VisorDirector(seed: 2).blinks.first?.at)
     }
 
-    @Test func beatsComeEveryFewHundredMillisecondsNeverTwiceInARowAndBlinksNeverStop() {
+    // Build 22: a blink every half second or so, staggered lid spam. Now an unhurried blink every 3–6 s, both lids
+    // together, and a double at most once in 15 s.
+    @Test func blinksAreUnhurriedBothLidsTogetherAndDoublesAreRare() {
         for seed in UInt64(0)..<20 {
-            let cues = VisorDirector(seed: seed, span: 60).cues
-            var kinds = Set<VisorDirector.Beat>()
-            var lastBlink = 0.0
-            for (a, b) in zip(cues, cues.dropFirst()) {
-                #expect(a.beat != b.beat)
-                #expect(VisorDirector.spacing.contains(b.at - a.at))
-                kinds.insert(a.beat)
-                if [.blink, .doubleBlink].contains(a.beat) { lastBlink = a.at }
-                #expect(b.at - lastBlink < VisorDirector.blinkGap + VisorDirector.spacing.upperBound)
+            let director = VisorDirector(seed: seed, span: 60)
+            for (a, b) in zip(director.blinks, director.blinks.dropFirst()) {
+                #expect((VisorDirector.blinkGap.lowerBound...VisorDirector.blinkGap.upperBound * 1.25)
+                    .contains(b.at - a.at), "seed \(seed)")
             }
-            #expect(kinds.count >= 7, "seed \(seed): \(kinds)")
+            let doubles = director.blinks.filter(\.double).map(\.at)
+            #expect(zip(doubles, doubles.dropFirst()).allSatisfy { $1 - $0 >= VisorDirector.doubleGap })
+            #expect(stride(from: 0.0, through: 60, by: 0.01).allSatisfy { director.face(at: $0).lids == .zero })
         }
+    }
+
+    // Every move has a target and a hold: at the user 1.5–3 s, away 1.2–2.5 s, never a dart.
+    @Test func everyLookIsEasedOntoATargetAndHeld() {
+        for seed in UInt64(0)..<20 {
+            let looks = VisorDirector(seed: seed, span: 60).looks.dropFirst()
+            for (a, b) in zip(looks, looks.dropFirst()) {
+                #expect(a.travel >= 0.4, "seed \(seed)")
+                let hold = b.at - a.at - a.travel
+                let atUser = (a.gaze * a.gaze).sum() < 0.01
+                #expect(hold >= (atUser ? VisorDirector.contactHold : VisorDirector.awayHold).lowerBound - 1e-9)
+                // It alternates: away, then back to the user.
+                #expect(atUser != ((b.gaze * b.gaze).sum() < 0.01))
+            }
+        }
+    }
+
+    // What 20 s on the visor looks like: a handful of blinks, a few unhurried looks, long holds.
+    @Test func twentySecondsOfWaitingIsCalm() {
+        for seed in UInt64(0)..<40 {
+            let director = VisorDirector(seed: seed)
+            let blinks = director.blinks.filter { $0.at < 20 }.count
+            let moves = director.looks.dropFirst().filter { $0.at < 20 }
+            let holds = zip(director.looks, director.looks.dropFirst()).filter { $0.0.at < 20 }
+                .map { min($1.at, 20) - $0.at - $0.travel }
+            #expect((3...7).contains(blinks), "seed \(seed): \(blinks) blinks")
+            #expect(moves.count <= 10, "seed \(seed): \(moves.count) looks")
+            #expect((holds.max() ?? 0) >= 2, "seed \(seed)")
+        }
+    }
+
+    @Test func itSettlesInAfterSevenSecondsWithoutEverFallingAsleep() {
+        #expect(VisorDirector.settle(at: 6) == 0 && VisorDirector.settle(at: 9.1) == 1)
+        var smiled = 0
+        for seed in UInt64(0)..<12 {
+            let director = VisorDirector(seed: seed)
+            func eyes(at t: Double) -> VisorEyes { VisorFrame(face: director.face(at: t)).eyes }
+            let open = (0.0...30).striding(by: 0.01).filter { t in
+                !director.blinks.contains { t >= $0.at && t < $0.at + 0.6 * $0.pace }
+            }
+            // Fully open early on; settled lids sit 16 % lower, never shut.
+            let early = open.filter { $0 < 6 && director.face(at: $0).happy == 0 }.map { eyes(at: $0).left.radii.y }
+            #expect(early.allSatisfy { $0 > VisorEye.openRadii.y * 0.97 })
+            let late = open.filter { $0 > 9 && director.face(at: $0).happy == 0 }.map { eyes(at: $0).left.radii.y }
+            #expect(late.allSatisfy { $0 > VisorEye.openRadii.y * 0.8 && $0 < VisorEye.openRadii.y * 0.88 })
+            // A gentle breath of 1–2 % in eye size once settled.
+            let sizes = (10.0...20).striding(by: 0.01).map { director.face(at: $0).scale.x }
+            #expect((1.01...1.02).contains(sizes.max() ?? 0) && (0.98...0.99).contains(sizes.min() ?? 0))
+            // A content `^ ^` only once settled.
+            #expect(director.smiles.allSatisfy { $0 > 7 })
+            if director.smiles.contains(where: { $0 < 30 }) { smiled += 1 }
+        }
+        #expect(smiled >= 6)
     }
 
     @Test func theLivingLoopNeverSnapsOverHalfAMinute() {
@@ -211,15 +285,10 @@ struct VisorDirectorTests {
             #expect(step.arc < 0.15, "seed \(seed)")
         }
     }
+}
 
-    @Test func blinksLetOneLidLead20To30Milliseconds() throws {
-        let director = VisorDirector(seed: 7)
-        let cue = try #require(director.cues.first { $0.beat == .blink })
-        let times = stride(from: cue.at, through: cue.at + 0.15, by: 0.0005)
-        let left = try #require(times.first { director.face(at: $0).lids.x >= 1 })
-        let right = try #require(times.first { director.face(at: $0).lids.y >= 1 })
-        #expect((0.019...0.031).contains(abs(right - left)))
-    }
+private extension ClosedRange where Bound == Double {
+    func striding(by step: Double) -> StrideThrough<Double> { stride(from: lowerBound, through: upperBound, by: step) }
 }
 
 struct VisorBootChoreographyTests {
@@ -252,7 +321,7 @@ struct VisorBootChoreographyTests {
         // Calm early still holds the dark visor for a beat.
         let opening = try #require(boot.opening)
         #expect(opening.kind == .snap && opening.at == 10 + VisorBootChoreography.fastHold)
-        #expect(abs(try #require(boot.end) - (opening.at + 0.42)) < 1e-9)
+        #expect(abs(try #require(boot.end) - (opening.at + VisorScript.snap.duration)) < 1e-9)
         // The wake pulse lights the eyes within a few frames of the snap.
         #expect(boot.frame(at: opening.at + 0.05, rig: rig).level > 1)
         #expect(boot.frame(at: try #require(boot.end), rig: rig).pose.arrival == 1)
@@ -344,16 +413,17 @@ struct VisorBootChoreographyTests {
         }
     }
 
-    @Test func aStallTurnsAmberThenTheCeilingOpensOntoOfflineData() throws {
+    // Build 22: a slow network turned the eyes drowsy and amber. A wait is now just a calm wait, and the ceiling
+    // still opens onto cached or offline data.
+    @Test func aLongWaitStaysCalmThenTheCeilingOpensOntoOfflineData() throws {
         let boot = VisorBootChoreography(start: 0, wake: .bounce)
-        #expect(boot.phase(at: 1.2) == .waiting)
-        #expect(boot.phase(at: 1.8) == .stalled)
-        #expect(boot.frame(at: 2.0, rig: rig).amber > 0.9)
+        #expect(boot.phase(at: 1.2) == .waiting && boot.phase(at: 2.0) == .waiting)
         let opening = try #require(boot.opening)
         #expect(opening.kind == .unlock && opening.at == VisorBootChoreography.ceiling)
-        #expect(try #require(boot.end) < 3.2)
-        // The amber fades over the notice beat.
-        #expect(boot.frame(at: 2.2 + VisorBootChoreography.steer, rig: rig).amber == 0)
+        #expect(try #require(boot.end) < 3.5)
+        let patient = VisorBootChoreography(start: 0, wake: .cozy, hasCeiling: false)
+        #expect(patient.opening == nil && patient.phase(at: 18) == .waiting)
+        #expect(patient.frame(at: 18, rig: rig).face.settle == 1)
     }
 
     @Test func reduceMotionHoldsAStillFaceAndCrossfades() throws {
@@ -408,11 +478,9 @@ struct VisorEyeTests {
         let eyes = VisorEyes(pose: .awake, face: curious)
         #expect(eyes.left.radii.y > VisorEye.openRadii.y)
         #expect(eyes.right.radii.y < VisorEye.openRadii.y * 0.7)
-        var stalled = VisorFace()
-        stalled.stalled = 1
-        let drowsy = VisorEyes(pose: .awake, face: stalled)
-        #expect(abs(drowsy.left.radii.y - VisorEye.openRadii.y * 0.5) < 1e-9)
-        #expect(drowsy.left.tilt < 0 && drowsy.right.tilt > 0)
+        let settled = VisorEyes(pose: .awake, face: .expression(.settled))
+        #expect(abs(settled.left.radii.y - VisorEye.openRadii.y * (1 - VisorDirector.settledLid)) < 1e-9)
+        #expect(settled.left.tilt == 0 && settled.right.tilt == 0)
         var happy = VisorFace()
         happy.happy = 1
         #expect(VisorEyes(pose: .awake, face: happy).left.arc == 1)
@@ -646,7 +714,7 @@ struct VisorHatchControllerTests {
             if cached {
                 // Dark while the app lays out, then open about half a second after the first frame.
                 #expect(frames.prefix(10).allSatisfy { $0.level == 0 })
-                #expect(Double(opened) / 120 < 0.12 + 0.42 + 0.05)
+                #expect(Double(opened) / 120 < 0.12 + VisorScript.snap.duration + 0.05)
             } else {
                 #expect(Double(opened) / 120 > 0.9 + VisorScript.unlock.duration)
             }
@@ -814,6 +882,68 @@ struct VisorFinishTests {
             }
         }
         return sum / Double(side * side)
+    }
+
+    private func render(_ frame: VisorFrame, finish: VisorFinish) throws -> (pixels: [UInt8], width: Int) {
+        let core = try #require(VisorRenderCore(colorFormat: .bgra8Unorm_srgb))
+        let width = Int(Self.size.width * Self.scale), height = Int(Self.size.height * Self.scale)
+        let uniforms = VisorUniforms(frame, size: Self.size, scale: Self.scale, finish: finish, tilt: .zero, time: 1)
+        return (try #require(core.snapshot(uniforms, width: width, height: height)), width)
+    }
+
+    /// sRGB colours of the pixels between `inner` and `outer`, as fractions of the bezel's radius.
+    private func ring(_ image: (pixels: [UInt8], width: Int), from inner: Double, to outer: Double)
+        -> [SIMD3<Double>] {
+        let (center, radius) = VisorUniforms.geometry(for: Self.size)
+        let c = center * Self.scale, r = radius * Self.scale
+        var colors: [SIMD3<Double>] = []
+        for y in stride(from: Int(c.y - r), to: Int(c.y + r), by: 2) {
+            for x in stride(from: Int(c.x - r), to: Int(c.x + r), by: 2) {
+                let d = ((Double(x) - c.x) * (Double(x) - c.x) + (Double(y) - c.y) * (Double(y) - c.y)).squareRoot() / r
+                guard d >= inner, d < outer else { continue }
+                let i = (y * image.width + x) * 4
+                colors.append(SIMD3(Double(image.pixels[i + 2]), Double(image.pixels[i + 1]), Double(image.pixels[i])))
+            }
+        }
+        return colors
+    }
+
+    private static func luminance(_ c: SIMD3<Double>) -> Double {
+        func linear(_ v: Double) -> Double { v <= 10.31 ? v / 3294.6 : pow((v / 255 + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear(c.x) + 0.7152 * linear(c.y) + 0.0722 * linear(c.z)
+    }
+
+    /// Yellow to amber: hue 35–62°, saturated and lit. The lime phosphor sits near 70–90°, the orange clip near 20°.
+    private static func isYellow(_ c: SIMD3<Double>) -> Bool {
+        let high = max(c.x, c.y, c.z), low = min(c.x, c.y, c.z)
+        guard high > 50, (high - low) / high > 0.3, high == c.x || high == c.y else { return false }
+        let hue: Double = high == c.x ? 60 * (c.y - c.z) / (high - low) : 60 * (2 + (c.z - c.x) / (high - low))
+        return (35...62).contains(hue)
+    }
+
+    // Build 22: Slow Net and Offline Stall turned the eyes amber. A wait of any length stays lime.
+    @Test(arguments: [2.0, 10, 18])
+    func aLongWaitNeverTintsTheVisor(_ t: Double) throws {
+        let boot = VisorBootChoreography(start: 0, wake: .scan, hasCeiling: false)
+        let image = try render(boot.frame(at: t, rig: VisorCharacterRig(seed: 5)), finish: .dark)
+        let glass = ring(image, from: 0, to: 0.82)
+        #expect(glass.filter(Self.isYellow).isEmpty)
+        #expect(glass.contains { $0.y > 180 && $0.y > $0.x * 1.1 }, "the eyes are lit lime")
+    }
+
+    // The dark glass reflects the studio as a faint smoke just above the chassis tone, never a bright highlight.
+    @Test func theDarkGlassGlareSitsJustAboveTheChassis() throws {
+        // The phosphor off, so only the glass's reflections are left to measure.
+        let dark = VisorFrame(pose: VisorPose(level: 0))
+        let image = try render(dark, finish: .dark)
+        let neutral = ring(image, from: 0, to: 0.86).filter { max($0.x, $0.y, $0.z) - min($0.x, $0.y, $0.z) < 28 }
+        let peak = neutral.map(Self.luminance).max() ?? 1
+        let plate = ring(image, from: 1.06, to: 1.25).map(Self.luminance).sorted()
+        let chassis = plate[plate.count / 2]
+        #expect(peak < chassis * 4, "glare \(peak) vs chassis \(chassis)")
+        let light = try render(dark, finish: .light)
+        let lightPeak = ring(light, from: 0, to: 0.86).map(Self.luminance).max() ?? 0
+        #expect(lightPeak > 0.4, "light keeps its crisp glare")
     }
 
     // Space-black gunmetal: #131519 across the lower plate, lifting toward #1F2229 under the softbox, never #333740.

@@ -18,7 +18,7 @@ struct VisorUniforms {
     float4 frame;     // aperture center (pt), bezel radius (pt), pixels per point
     float4 camera;    // zoom, door angle (degrees), clip pop, finish (0 dark, 1 light)
     float4 power;     // texture (0 bead-blasted, 1 fine brushed), depth-of-field focus 0...1, level, _
-    float4 light;     // gyro light x, y, amber stall tint, dissolve into the app ground
+    float4 light;     // gyro light x, y, _, dissolve into the app ground
     float4 eyeL0;     // left eye center xy, radii xy (glass units)
     float4 eyeL1;     // bow, arc (happy), tilt, comet
     float4 eyeR0;
@@ -245,7 +245,6 @@ float eyeField(float2 p, float2 radii, float4 shape, float side, float time) {
 // The recessed panel behind the glass, in linear light, at glass uv (radius 1 is the glass edge).
 half3 display(float2 uv, constant VisorUniforms& u, float pixel) {
     float level = u.power.z;
-    float amber = u.light.z;
     float time = u.misc.x;
     float sweep = u.misc.z;
     // The panel sits behind the dome: it slides against the glass as the phone tilts.
@@ -268,9 +267,10 @@ half3 display(float2 uv, constant VisorUniforms& u, float pixel) {
     half3 color = half3(0.0105h, 0.0118h, 0.0078h) * matrix * half(vignette);
     if (level <= 0.001) return color;
 
-    half3 lime = mix(half3(0.52h, 1.0h, 0.13h), half3(1.0h, 0.62h, 0.12h), half(amber * 0.55));
-    half3 hot = mix(half3(0.88h, 1.0h, 0.42h), half3(1.0h, 0.86h, 0.5h), half(amber * 0.5));
-    half3 emerald = mix(half3(0.03h, 0.85h, 0.2h), half3(0.85h, 0.32h, 0.04h), half(amber * 0.55));
+    // Always lime: a slow network never tints the visor.
+    const half3 lime = half3(0.52h, 1.0h, 0.13h);
+    const half3 hot = half3(0.88h, 1.0h, 0.42h);
+    const half3 emerald = half3(0.03h, 0.85h, 0.2h);
 
     float dL = eyeField(b - u.eyeL0.xy, u.eyeL0.zw, u.eyeL1, -1.0, time);
     float dR = eyeField(b - u.eyeR0.xy, u.eyeR0.zw, u.eyeR1, 1.0, time);
@@ -295,8 +295,6 @@ half3 display(float2 uv, constant VisorUniforms& u, float pixel) {
 
     half energy = half(level * vignette);
     color += (emit * scan + bloom) * energy;
-    // Stalled: a warm edge tint while the signal is still tuning.
-    color += half3(0.05h, 0.022h, 0.004h) * half(smoothstep(0.5, 1.0, length(b)) * amber * level);
     return color;
 }
 
@@ -396,8 +394,8 @@ half3 shadeGlass(DoorHit hit, float3 view, Door door, Studio studio, constant Vi
     // Cavity glow: the eyes light the recessed gasket wall from inside.
     color += half3(0.02h, 0.3h, 0.08h) * half(cavityLight * exp(-(1.0 - r) / 0.07) * 0.06);
 
-    // Dark keeps its glass glare about 45 % softer: a smoked crescent, not a mirror. Light stays crisp.
-    float glare = studio.finish > 0.5 ? 1.0 : 0.55;
+    // Dark: the studio is a faint reflection sitting just above the chassis tone, never a highlight. Light stays crisp.
+    float glare = studio.finish > 0.5 ? 1.0 : 0.04;
     color = color * half(1.0 - f) + half3(environment(refl, studio, 2.4) * f * 0.8 * glare);
 
     // Two concentric Fresnel rims where the dome's step catches the softbox.
@@ -588,8 +586,8 @@ fragment half4 visorFragment(VisorVertexOut in [[stage_in]], constant VisorUnifo
         }
     } else if (r < glassRadius) {
         // 2. Open aperture: the app shows through, darkened by the cavity wall and the door's shadow, behind an
-        //    optical depth of field. The camera focuses on the hardware first: the app is a smoked, frosted plane with
-        //    a soft radial feather toward the rim, and focus pulls onto it as the camera pushes through.
+        //    optical depth of field. The camera focuses on the hardware first: the app is blurred by the veil beneath
+        //    the hatch, with a faint smoke toward the rim, and the lens racks onto it as the camera lands.
         float edge = r / glassRadius;
         float feather = smoothstep(glassRadius - 0.22, glassRadius, r);
         float wall = feather * feather * 0.6 * (1.0 - smoothstep(0.0, 1.0, zoom - 1.0) * 0.6);
@@ -597,10 +595,10 @@ fragment half4 visorFragment(VisorVertexOut in [[stage_in]], constant VisorUnifo
         if (doorAngle > 0.001) shade = max(shade, doorShadow(float3(s, -0.09), studio.key, door));
         shade = max(shade, clipShadow(s, clip, studio.key) * 0.6);
         float blur = 1.0 - u.power.y;
-        float haze = blur * blur * (0.06 + 0.24 * smoothstep(0.45, 1.0, edge));
+        float haze = blur * blur * (0.02 + 0.12 * smoothstep(0.55, 1.0, edge));
         shade *= 1.0 - dissolve;
         haze *= 1.0 - dissolve;
-        // Premultiplied: a cool smoked frost over the app, under the black of the shade.
+        // Premultiplied: a faint cool smoke over the app, under the black of the shade.
         float a = 1.0 - (1.0 - shade) * (1.0 - haze);
         half3 frost = groundLinear * 2.2h * half(haze * (1.0 - shade));
         return half4(frost * half(alpha), half(a * alpha));

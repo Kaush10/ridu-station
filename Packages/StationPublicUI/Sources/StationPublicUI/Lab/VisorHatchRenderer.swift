@@ -47,7 +47,7 @@ nonisolated struct VisorUniforms {
         self.frame = SIMD4(Float(center.x), Float(center.y), Float(radius), Float(scale))
         camera = SIMD4(Float(pose.zoom), Float(pose.swing), Float(pose.pop), finish == .dark ? 0 : 1)
         power = SIMD4(texture == .fineBrushed ? 1 : 0, Float(pose.focus), Float(frame.level), 0)
-        light = SIMD4(Float(tilt.x), Float(tilt.y), Float(frame.amber), Float(dissolve))
+        light = SIMD4(Float(tilt.x), Float(tilt.y), 0, Float(dissolve))
         eyeL0 = place(eyes.left)
         eyeL1 = shape(eyes.left)
         eyeR0 = place(eyes.right)
@@ -447,12 +447,14 @@ final class VisorMetalSurface: UIView {
     }
 }
 
-/// A frosted veil over the app while the camera pushes through: the system blur, scrubbed by a property animator
-/// and cleared by Core Animation as focus lands, so no SwiftUI blur re-renders the live screen per frame.
+/// The app out of focus behind the open door: the system blur at full strength, racked to sharp by Core Animation as
+/// the camera lands, so no SwiftUI blur re-renders the live screen per frame.
 final class VisorVeil: UIVisualEffectView {
-    private static let frost = UIBlurEffect(style: .systemUltraThinMaterialDark)
-    /// How far into the material the veil goes at its strongest: frosted, but the app still reads through it.
-    static let peak = 0.5
+    /// The plain dark blur, not a material: a material's grey tint lifts the app's blacks into a milky sheet, where an
+    /// out-of-focus lens keeps them dark.
+    private static let frost = UIBlurEffect(style: .dark)
+    /// How far into the blur the veil goes at its strongest: deep out of focus, the app's shapes still faintly there.
+    static let peak = 0.8
     private var animator: UIViewPropertyAnimator?
 
     init() {
@@ -471,7 +473,7 @@ final class VisorVeil: UIVisualEffectView {
         prepare(fraction: min(max(blur, 0), 1) * Self.peak, duration: 1)
     }
 
-    /// Live: at its peak now, clearing after `delay` over `duration` as the depth of field pulls focus.
+    /// Live: at its peak now, racking to sharp after `delay` over `duration`, fast first then settling, like a lens.
     func clear(after delay: Double, over duration: Double) {
         prepare(fraction: Self.peak, duration: duration / Self.peak)
         let animator = animator

@@ -358,7 +358,7 @@ struct VisorHatchLab: View {
                 }
                 keys([
                     ("Cached Fast", { boot(readyAfter: 0.05) }),
-                    ("Slow Net", { boot(readyAfter: 2.5) }),
+                    ("Slow Net", { boot(readyAfter: 20, ceiling: false) }),
                     ("Offline Stall", { boot() }),
                     ("Random Wake", { boot(ceiling: false) }),
                     ("Blink Check", { controller.play(.blinkCheck) }),
