@@ -5,19 +5,22 @@ public struct StationDisplayHeading: View {
     private let name: String
     private let size: CGFloat
     private let lineLimit: Int
+    private let width: CGFloat?
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     @Environment(\.stationTypography) private var typography
 
-    public init(_ name: String, size: CGFloat = PublicType.displayName.size, lineLimit: Int = 1) {
+    /// `width` pins Tektur's width axis (100 regular, 75 condensed); nil condenses long names on their own.
+    public init(_ name: String, size: CGFloat = PublicType.displayName.size, lineLimit: Int = 1, width: CGFloat? = nil) {
         self.name = name
         self.size = size
         self.lineLimit = lineLimit
+        self.width = width
     }
 
     public var body: some View {
         let text = name.uppercased()
         let pointSize = size * min(scale, PublicType.displayName.maxScale)
-        let font = Tektur.font(size: pointSize, characterCount: text.count).map { Font($0) }
+        let font = Tektur.font(size: pointSize, characterCount: text.count, width: width).map { Font($0) }
             ?? typography.font(.text(pointSize, .heavy))
         Text(text)
             .font(font)
@@ -52,10 +55,10 @@ enum Tektur {
         return descriptors.first
     }()
 
-    static func font(size: CGFloat, characterCount: Int) -> CTFont? {
+    static func font(size: CGFloat, characterCount: Int, width: CGFloat? = nil) -> CTFont? {
         guard let descriptor else { return nil }
         let compression = min(max(CGFloat(characterCount - 10) / 10, 0), 1)
-        let axes = [0x7764_7468: 100 - 25 * compression, 0x7767_6874: 800]
+        let axes = [0x7764_7468: width ?? 100 - 25 * compression, 0x7767_6874: 800]
         let varied = CTFontDescriptorCreateCopyWithAttributes(descriptor, [kCTFontVariationAttribute: axes] as CFDictionary)
         return CTFontCreateWithFontDescriptor(varied, size, nil)
     }

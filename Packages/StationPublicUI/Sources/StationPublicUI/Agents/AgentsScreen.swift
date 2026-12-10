@@ -5,69 +5,112 @@ import SwiftUI
 struct AgentsScreen: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
-    @State private var query = AgentsQuery()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var list = AgentsList.agents
     @State private var face = AgentsHeadFace.levels
+    @State private var agentSearch = AgentSearchQuery()
+    @State private var bangbooSearch = AgentSearchQuery()
+    @State private var starredFirst = true
     @State private var selection: AgentsSelection?
     @State private var searching = false
     @State private var opened: [String: String] = [:]
+    @State private var crtLit = false
+    @State private var strip = AgentsStripProgress()
+    @State private var stripBand = AgentsOnDeckLayout.stripBand
+    @State private var position = ScrollPosition()
+    @State private var swaps = 0
+    @State private var stripTaps = 0
+    @State private var opens = 0
+    @AppStorage(CodexListScope.agents.layoutKey) private var agentsLayout = CodexListLayout.gallery
+    @AppStorage(CodexListScope.agents.sortKey) private var agentsSort = "level"
+    @AppStorage(CodexListScope.bangboos.layoutKey) private var bangboosLayout = CodexListLayout.gallery
+    @AppStorage(CodexListScope.bangboos.sortKey) private var bangboosSort = "level"
 
     var body: some View {
         let inputs = station.inputs
         let board = station.agentsBoard
+        let query = AgentsDeck.query(agentSearch, sort: agentsSort, starredFirst: starredFirst)
+        let deck = deck(board, query: query)
+        let searched = isSearched
+        let onDeck = searched ? nil : onDeck(board, query: query)
+        let band = onDeck?.deck == nil ? 0 : stripBand
         let wordmark = BrushWordmark.Name.agents
-        PublicHead(detent: navigation.detentBinding(for: .agents), lip: .unlit,
-                   readout: AgentsFormat.readout(board, query: query, list: list, selected: selection?.agents.count,
-                                                 linked: inputs.account.isLinked, reading: inputs.agentReads.isReading),
-                   title: wordmark.title) {
-            BrushWordmark(wordmark)
-        } medium: {
-            AgentsInstrument(board: board, face: $face, expanded: false)
-                .publicHeadReadout(AgentsFormat.headStatus(board, query: query, list: list,
-                                                           selected: selection?.agents.count,
-                                                           linked: inputs.account.isLinked,
-                                                           reading: inputs.agentReads.isReading)
-                    .map(PublicHeadReadout.agents))
-        } expanded: {
-            AgentsInstrument(board: board, face: $face, expanded: true) { present(.discDomains) }
-        } content: {
-            AgentsRoster(board: board, query: $query, list: $list, selection: $selection, region: inputs.region,
-                         linked: inputs.account.isLinked, present: present)
+        let selected = selection?.agents.count
+        ScrollViewReader { proxy in
+            PublicHead(detent: navigation.detentBinding(for: .agents), lip: .unlit,
+                       readout: AgentsFormat.readout(board, query: query, list: list, selected: selected,
+                                                     linked: inputs.account.isLinked, reading: inputs.agentReads.isReading),
+                       title: wordmark.title, pageContentOwnsLayout: true) {
+                BrushWordmark(wordmark)
+            } medium: {
+                AgentsInstrument(board: board, face: $face, expanded: false)
+                    .publicHeadReadout(AgentsFormat.headStatus(board, query: query, list: list, selected: selected,
+                                                               linked: inputs.account.isLinked,
+                                                               reading: inputs.agentReads.isReading)
+                        .map(PublicHeadReadout.agents))
+            } expanded: {
+                AgentsInstrument(board: board, face: $face, expanded: true) { present(.discDomains) }
+            } content: {
+                DeckView(kind: deck.kind, sections: deck.sections, layout: layout.wrappedValue, proxy: proxy,
+                         selected: selectedCards(deck), onOpen: { open(deck.targets[$0.id]) },
+                         menu: { menu(deck.targets[$0.id], board: board) }) {
+                    if let onDeck {
+                        anchor(onDeck, band: band)
+                    }
+                    lead(board, deck: deck, query: query, searched: searched)
+                } footer: { section in
+                    footer(section, deck: deck)
+                }
+                .deckReflow(on: Reflow(sort: agentsSort, bangbooSort: bangboosSort, starredFirst: starredFirst,
+                                       starred: board.starred),
+                            settled: board.source, reduceMotion: reduceMotion)
+                .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: searched)
+            } pinned: {
+                if let deck = onDeck?.deck {
+                    AgentsStripBand(deck: deck, progress: strip) {
+                        stripTaps += 1
+                        withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
+                            position.scrollTo(edge: .top)
+                        }
+                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stripBand = $0 }
+                }
+            }
+            // Scrolling to the anchor by id snapped the next drag back to it; the edge does not.
+            .scrollPosition($position)
         }
-        .searchable(text: $query.text, tokens: tokens, isPresented: $searching,
-                    prompt: list == .agents ? "Find an agent" : "Find a Bangboo") { token in
-            if let symbol = token.symbol {
-                Label(token.title, systemImage: symbol)
-            } else {
-                Label { Text(token.title) } icon: { token.icon }
+        .stationSearch(list == .agents ? $agentSearch : $bangbooSearch, in: searchFace(board),
+                       isPresented: $searching, placesField: selection == nil) { open(deck.targets[$0]) }
+        .safeAreaBar(edge: .bottom) {
+            if let selection {
+                AgentsCompareTray(agents: selection.agents.compactMap(board.agent)) { compare(selection) }
+                    .transition(.opacity)
             }
         }
-        .searchPresentationToolbarBehavior(.avoidHidingContent)
+        .sensoryFeedback(PublicHaptics.selection, trigger: selection?.agents) { old, new in
+            old != nil && new != nil
+        }
+        .sensoryFeedback(PublicHaptics.segment, trigger: swaps)
+        .sensoryFeedback(PublicHaptics.selection, trigger: stripTaps)
+        .sensoryFeedback(PublicHaptics.selection, trigger: opens)
         .task {
             await OfficialIcon.warm(AgentsStyle.attributes.map { CodexArtwork.icon(for: $0) }
                 + AgentsStyle.specialties.map { CodexArtwork.icon(for: $0) })
         }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { AgentsFilterMenu(query: $query, list: list) }
-            #if os(iOS)
-            if let selection {
-                ToolbarItem(placement: .bottomBar) { AgentsCompareTray(agents: selection.agents.compactMap(board.agent)) }
-                ToolbarSpacer(.flexible, placement: .bottomBar)
-                ToolbarItem(placement: .bottomBar) {
-                    Button { compare(selection) } label: {
-                        Text("Compare").publicText(AgentsStyle.selectKey, color: PublicColor.onLit)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(PublicColor.white)
-                    .disabled(!selection.canCompare)
+            ToolbarItem(placement: .primaryAction) {
+                ViewSortMenu(layout: layout) {
+                    AgentsViewMenu(list: list, sort: list == .agents ? $agentsSort : $bangboosSort,
+                                   tokens: tokens, starredFirst: $starredFirst)
                 }
-            } else {
-                DefaultToolbarItem(kind: .search, placement: .bottomBar)
             }
-            #endif
+            .sharedBackgroundVisibility(.hidden)
         }
         .sheet(item: navigation.sheet(of: .agents, where: { !$0.isAccount })) { route in
             AgentsSheet(route: route)
+        }
+        .sheet(item: navigation.codexSheetBinding(of: .agents)) { route in
+            CodexPresentedSheet(route: route, root: .agents)
         }
         .task(id: inputs.uid) {
             open(navigation.extras(of: .agents))
@@ -76,12 +119,212 @@ struct AgentsScreen: View {
         .onChange(of: navigation.extras(of: .agents)) { _, extras in open(extras) }
     }
 
-    private var tokens: Binding<[AgentsToken]> {
-        Binding(get: { AgentsToken.tokens(of: query) }, set: { query = AgentsToken.query(query, keeping: $0) })
+    private var isSearched: Bool {
+        let search = list == .agents ? agentSearch : bangbooSearch
+        return !search.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !search.tokens.isEmpty
+    }
+
+    /// The slab names the current list's subject; the tab under it names the other list, while it has one to swap to.
+    /// A list with no subject keeps only the tab, so the swap back is never lost.
+    private func onDeck(_ board: AgentsBoard, query: AgentsQuery) -> (deck: AgentsOnDeck?, tab: AgentsDeckTab?)? {
+        let inputs = station.inputs
+        let sections = board.sections(query)
+        let hasAgents = board.source != .none && !board.agents.isEmpty
+        switch list {
+        case .agents:
+            let deck = AgentsOnDeck(agentsIn: board, sections: sections, inputs: inputs)
+            let tab = board.bangboos.isEmpty ? nil : AgentsDeckTab(bangboosIn: board, inputs: inputs)
+            return deck == nil && tab == nil ? nil : (deck, tab)
+        case .bangboos:
+            let deck = AgentsOnDeck(bangboosIn: board, agentSections: sections, inputs: inputs)
+            let tab = hasAgents ? AgentsDeckTab(agentsIn: board, sections: sections) : nil
+            return deck == nil && tab == nil ? nil : (deck, tab)
+        }
+    }
+
+    /// The strip's band is always in the page's top inset while there is a slab, so the anchor starts that far up to
+    /// sit where Paper puts it.
+    @ViewBuilder
+    private func anchor(_ onDeck: (deck: AgentsOnDeck?, tab: AgentsDeckTab?), band: CGFloat) -> some View {
+        Group {
+            if let deck = onDeck.deck {
+                AgentsOnDeckAnchor(deck: deck, tab: onDeck.tab, lit: reduceMotion || crtLit || navigation.hasEntered(.agents),
+                                   onOpen: { openOnDeck(deck) }, onSwap: swap)
+                    .onAppear(perform: powerOn)
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        AgentsStripProgress.progress(slab: proxy.frame(in: .scrollView), band: band)
+                    } action: { strip.value = $0 }
+            } else if let tab = onDeck.tab {
+                AgentsTuckedTab(tab: tab, onSwap: swap)
+                    .modifier(AgentsDeckFit(height: AgentsOnDeckLayout.tabHeight))
+            }
+        }
+        .padding(.horizontal, PublicMetric.gutter)
+        .padding(.top, AgentsOnDeckLayout.slabTop - band)
+    }
+
+    private func powerOn() {
+        guard !navigation.hasEntered(.agents) else { return }
+        navigation.markEntered(.agents)
+        crtLit = true
+    }
+
+    private func swap() {
+        swaps += 1
+        withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
+            selection = nil
+            list = list == .agents ? .bangboos : .agents
+        }
+    }
+
+    private func openOnDeck(_ deck: AgentsOnDeck) {
+        opens += 1
+        switch deck.subject {
+        case .agent(let id): present(.build(id, .overview))
+        case .bangboo(let id): present(.bangboo(id))
+        }
+    }
+
+    @ViewBuilder
+    private func lead(_ board: AgentsBoard, deck: AgentsDeck, query: AgentsQuery, searched: Bool) -> some View {
+        let reads = station.inputs.agentReads
+        if list == .agents, !board.agents.isEmpty, !searched {
+            AgentsSelectRow(selecting: selection != nil) { setSelecting(selection == nil) }
+        }
+        if let summary = deck.summary {
+            AgentsSearchSummary(summary: summary, layout: layout.wrappedValue)
+        }
+        if list == .agents {
+            Group {
+                if board.source == .none {
+                    AgentsColdStartCard(addUID: { present(.accountPage(.uid)) },
+                                        signIn: { present(.accountPage(.signIn)) })
+                }
+                if station.inputs.account.isLinked, let buildsError = reads.buildsError {
+                    AgentsBuildsErrorCard(error: buildsError, isReading: reads.isReading,
+                                          retry: { Task { await station.readAgents(force: true) } }, present: present)
+                }
+            }
+            .padding(.horizontal, PublicMetric.gutter)
+            .padding(.top, 16)
+            if deck.isEmpty, searched {
+                emptySearch(board, query: query).padding(.horizontal, PublicMetric.gutter)
+            }
+        } else if board.bangboos.isEmpty {
+            Text(station.inputs.account.isLinked ? "Bangboos show after HoYoLAB is read." : "Link HoYoLAB to read your Bangboos.")
+                .publicText(DeckStyle.note)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, PublicMetric.gutter + DeckStyle.headerInset)
+                .padding(.top, 22)
+        }
+    }
+
+    @ViewBuilder
+    private func emptySearch(_ board: AgentsBoard, query: AgentsQuery) -> some View {
+        if let card = agentSurface(board).suggestions(for: agentSearch).recovery {
+            SearchRecoveryCard(card, query: $agentSearch).padding(.top, 12)
+        } else {
+            AgentsEmptySearch(board: board, query: query) { agentSearch.setTokens([]) }
+        }
+    }
+
+    private static let showcaseID = "agents-" + AgentsFormat.sectionTitle(.showcase)
+
+    @ViewBuilder
+    private func footer(_ section: DeckSection, deck: AgentsDeck) -> some View {
+        if section.id == Self.showcaseID {
+            AgentsLinkRow { present(.accountPage(.signIn)) }
+                .padding(.horizontal, PublicMetric.gutter)
+                .padding(.bottom, 20)
+        } else if section.id == AgentsDeck.codexSectionID, let note = deck.codexNote {
+            AgentsCodexNote(note: note, layout: layout.wrappedValue, beside: section.cards.count == 1)
+        }
+    }
+
+    private func deck(_ board: AgentsBoard, query: AgentsQuery) -> AgentsDeck {
+        switch list {
+        case .agents:
+            let inputs = station.inputs
+            return AgentsDeck.agents(board, query: query, selecting: selection != nil, catalog: inputs.catalog,
+                                     remoteArt: inputs.remoteArt) {
+                AgentsFormat.opens($0, region: inputs.region)
+            }
+        case .bangboos:
+            return AgentsDeck.bangboos(board, catalog: station.inputs.catalog.bangboos, search: bangbooSearch,
+                                       sort: bangboosSort)
+        }
+    }
+
+    private var layout: Binding<CodexListLayout> {
+        list == .agents ? $agentsLayout : $bangboosLayout
+    }
+
+    private var tokens: Binding<[AgentSearchToken]> {
+        let query = list == .agents ? $agentSearch : $bangbooSearch
+        return Binding { query.wrappedValue.tokens } set: { query.wrappedValue.setTokens($0) }
+    }
+
+    private func agentSurface(_ board: AgentsBoard) -> AgentSearchSurface {
+        let catalog = station.inputs.catalog
+        let roster = board.source == .none ? board.kits : board.agents
+        return AgentSearchSurface(agents: roster.compactMap { catalog.agent($0.id) },
+                                  builtAgentIDs: Set(board.agents.filter(\.isBuilt).map(\.id)),
+                                  remoteArt: station.inputs.remoteArt)
+    }
+
+    private func searchFace(_ board: AgentsBoard) -> StationSearchFace<AgentSearchQuery> {
+        switch list {
+        case .agents:
+            return StationSearchFace(agentSurface(board))
+        case .bangboos:
+            let catalog = station.inputs.catalog.bangboos
+            let owned = board.bangboos.compactMap { bangboo in catalog.first { $0.id == bangboo.id } }
+            return StationSearchFace(BangbooSearchSurface(bangboos: owned, remoteArt: station.inputs.remoteArt))
+        }
+    }
+
+    private func selectedCards(_ deck: AgentsDeck) -> Set<String> {
+        guard let selection else { return [] }
+        let picked = Set(selection.agents)
+        return Set(deck.targets.compactMap { id, target in target.agent.map(picked.contains) == true ? id : nil })
     }
 
     private func present(_ route: PublicSheetRoute) {
         navigation.present(route, on: .agents)
+    }
+
+    private func open(_ target: AgentsDeckTarget?) {
+        switch target {
+        case .agent(let id):
+            if selection != nil { toggle(id) } else { opens += 1; present(.build(id, .overview)) }
+        case .kit(let id):
+            if selection == nil { opens += 1; present(.build(id, .overview)) }
+        case .bangboo(let id):
+            opens += 1
+            present(.bangboo(id))
+        case .codexAgent(let name):
+            opens += 1
+            navigation.present(CodexSheetRoute.agentKit(name: name), on: .agents)
+        case .coming, nil:
+            break
+        }
+    }
+
+    private func menu(_ target: AgentsDeckTarget?, board: AgentsBoard) -> AgentsCardMenu? {
+        guard selection == nil, let id = target?.agent, let agent = board.agent(id) else { return nil }
+        return AgentsCardMenu(agent: agent, present: present) { setSelecting(true, picking: id) }
+    }
+
+    private func setSelecting(_ on: Bool, picking agent: AgentID? = nil) {
+        withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
+            selection = on ? AgentsSelection(agent.map { [$0] } ?? []) : nil
+        }
+    }
+
+    private func toggle(_ agent: AgentID) {
+        guard var next = selection else { return }
+        next.toggle(agent)
+        withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) { selection = next }
     }
 
     private func compare(_ selection: AgentsSelection) {
@@ -97,159 +340,34 @@ struct AgentsScreen: View {
         let options = AgentsLinkOptions(extras: extras)
         if let list = options.list { self.list = list }
         if let face = options.face { self.face = face }
-        query = options.applied(to: query)
+        if let sort = options.sort { agentsSort = sort.rawValue }
+        agentSearch = options.applied(to: agentSearch)
         if options.search != nil { searching = true }
         if let select = options.select { selection = AgentsSelection(select) }
     }
-}
 
-enum AgentsToken: Hashable, Identifiable {
-    case attribute(Attribute)
-    case specialty(Specialty)
-    case rarity(Rarity)
-    case built
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .attribute(let attribute): attribute.rawValue
-        case .specialty(let specialty): specialty.rawValue
-        case .rarity(let rarity): "\(rarity.rawValue)-rank"
-        case .built: "Built"
-        }
-    }
-
-    /// Official art for attributes and specialties. They never fall back to a symbol.
-    var icon: Image? {
-        switch self {
-        case .attribute(let attribute): OfficialIcon.cachedImage(CodexArtwork.icon(for: attribute))
-        case .specialty(let specialty): OfficialIcon.cachedImage(CodexArtwork.icon(for: specialty))
-        case .rarity, .built: nil
-        }
-    }
-
-    var symbol: String? {
-        switch self {
-        case .attribute, .specialty: nil
-        case .rarity: "star.fill"
-        case .built: "circle.hexagongrid.fill"
-        }
-    }
-
-    static func tokens(of query: AgentsQuery) -> [AgentsToken] {
-        AgentsStyle.attributes.filter(query.attributes.contains).map(AgentsToken.attribute)
-            + query.attributes.subtracting(AgentsStyle.attributes).sorted { $0.rawValue < $1.rawValue }.map(AgentsToken.attribute)
-            + AgentsStyle.specialties.filter(query.specialties.contains).map(AgentsToken.specialty)
-            + Rarity.allCases.reversed().filter(query.rarities.contains).map(AgentsToken.rarity)
-            + (query.builtOnly ? [.built] : [])
-    }
-
-    static func query(_ query: AgentsQuery, keeping tokens: [AgentsToken]) -> AgentsQuery {
-        var query = query
-        query.attributes = Set(tokens.compactMap { if case .attribute(let value) = $0 { value } else { nil } })
-        query.specialties = Set(tokens.compactMap { if case .specialty(let value) = $0 { value } else { nil } })
-        query.rarities = Set(tokens.compactMap { if case .rarity(let value) = $0 { value } else { nil } })
-        query.builtOnly = tokens.contains(.built)
-        return query
+    private struct Reflow: Equatable {
+        let sort: String
+        let bangbooSort: String
+        let starredFirst: Bool
+        let starred: [AgentID]
     }
 }
 
-struct AgentsFilterMenu: View {
-    @Binding var query: AgentsQuery
-    let list: AgentsList
-    @State private var sortTouches = 0
+struct AgentsCardMenu: View {
+    let agent: AgentsBoard.Agent
+    let present: (PublicSheetRoute) -> Void
+    let compare: () -> Void
+    @Environment(PublicStation.self) private var station
 
     var body: some View {
-        Menu {
-            Section("Sort") {
-                Toggle("Level", isOn: sort(.level))
-                Toggle("Build grade", isOn: sort(.grade))
-                Toggle("Recently changed", isOn: sort(.changed))
-            }
-            Section {
-                Menu {
-                    ForEach(AgentsStyle.attributes, id: \.self) { attribute in
-                        Toggle(isOn: member(attribute, in: \.attributes)) {
-                            Label { Text(attribute.rawValue) } icon: {
-                                OfficialIcon.cachedImage(CodexArtwork.icon(for: attribute))
-                            }
-                        }
-                    }
-                } label: {
-                    Text("Attribute")
-                    Text(AgentsFormat.picked(AgentsStyle.attributes.filter(query.attributes.contains).map(\.rawValue)))
-                }
-                Menu {
-                    ForEach(AgentsStyle.specialties, id: \.self) { specialty in
-                        Toggle(isOn: member(specialty, in: \.specialties)) {
-                            Label { Text(specialty.rawValue) } icon: {
-                                OfficialIcon.cachedImage(CodexArtwork.icon(for: specialty))
-                            }
-                        }
-                    }
-                } label: {
-                    Text("Specialty")
-                    Text(AgentsFormat.picked(AgentsStyle.specialties.filter(query.specialties.contains).map(\.rawValue)))
-                }
-                Menu {
-                    ForEach(AgentsFormat.ranks, id: \.self) { rarity in
-                        Toggle("\(rarity.rawValue)-rank", isOn: member(rarity, in: \.rarities))
-                    }
-                } label: {
-                    Text("Rank")
-                    Text(AgentsFormat.rankSummary(query.rarities))
-                }
-            }
-            Section {
-                Toggle("Starred first", isOn: $query.starredFirst)
-                Toggle("Built only", isOn: $query.builtOnly)
-            }
-            if query.isFiltered {
-                Button("Clear filters", systemImage: "xmark.circle", role: .destructive) {
-                    query = AgentsToken.query(query, keeping: [])
-                }
-            }
-        } label: {
-            Label("Sort and filter", systemImage: query.isFiltered ? "line.3.horizontal.decrease.circle.fill"
-                                                                   : "line.3.horizontal.decrease")
+        Button(agent.isStarred ? "Unstar" : "Star", systemImage: agent.isStarred ? "star.slash" : "star") {
+            Task { await station.setStarred(!agent.isStarred, agent: agent.id) }
         }
-        .disabled(list == .bangboos)
-        .sensoryFeedback(PublicHaptics.selection, trigger: sortTouches)
-    }
-
-    private func sort(_ sort: AgentsQuery.Sort) -> Binding<Bool> {
-        Binding(get: { query.sort == sort }, set: {
-            guard $0 else { return }
-            query.sort = sort
-            sortTouches += 1
-        })
-    }
-
-    private func member<Value: Hashable>(_ value: Value, in set: WritableKeyPath<AgentsQuery, Set<Value>>) -> Binding<Bool> {
-        Binding(get: { query[keyPath: set].contains(value) }, set: { on in
-            if on { query[keyPath: set].insert(value) } else { query[keyPath: set].remove(value) }
-        })
-    }
-}
-
-struct AgentsCompareTray: View {
-    let agents: [AgentsBoard.Agent]
-
-    var body: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: -8) {
-                ForEach(agents) { agent in
-                    AgentsPortrait(name: agent.name, art: agent.art, attribute: agent.attribute, radius: 14, depth: .strip)
-                        .frame(width: 28, height: 28)
-                        .clipShape(Circle())
-                        .overlay { Circle().strokeBorder(PublicColor.black, lineWidth: 1.5) }
-                }
-            }
-            Text(agents.isEmpty ? "Pick agents" : agents.map(\.name).formatted(.list(type: .and, width: .narrow)))
-                .publicText(AgentsStyle.compareNames, color: agents.isEmpty ? PublicColor.muted : nil)
-                .lineLimit(1)
+        if agent.build != nil {
+            Button("Build history", systemImage: "clock.arrow.circlepath") { present(.buildHistory(agent.id)) }
+            Button("Share build", systemImage: "square.and.arrow.up") { present(.shareBuild(agent.id)) }
         }
-        .fixedSize()
+        Button("Compare", systemImage: "square.split.2x1", action: compare)
     }
 }

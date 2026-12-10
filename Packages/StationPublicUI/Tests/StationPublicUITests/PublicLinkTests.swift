@@ -110,23 +110,16 @@ struct PublicLinkTests {
         #expect(AgentsLinkOptions(extras: [:]).extras == [:])
     }
 
-    @Test func agentsOptionsSortFilterAndSearchTheRoster() {
-        var query = AgentsQuery()
-        query.text = "Ell"
-        query.specialties = [.attack]
-        query.rarities = [.s]
-        query.builtOnly = true
-        query.starredFirst = false
+    @Test func agentsOptionsFilterAndSearchTheField() {
+        let query = AgentSearchQuery(text: "Ell", tokens: [.specialty(.attack), .rank(.s), .built])
 
         let filtered = AgentsLinkOptions(sort: .changed, attribute: .ice).applied(to: query)
-        #expect(filtered.sort == .changed)
-        #expect(filtered.attributes == [.ice])
-        #expect(filtered.specialties.isEmpty && filtered.rarities.isEmpty && !filtered.builtOnly)
-        #expect(filtered.text == "Ell" && !filtered.starredFirst)
+        #expect(filtered.tokens == [.attribute(.ice)])
+        #expect(filtered.text == "Ell")
 
         let searched = AgentsLinkOptions(search: "Miyabi").applied(to: query)
         #expect(searched.text == "Miyabi")
-        #expect(searched.specialties == [.attack] && searched.builtOnly)
+        #expect(searched.tokens == [.specialty(.attack), .rank(.s), .built])
         #expect(AgentsLinkOptions(list: .bangboos, face: .grades).applied(to: query) == query)
     }
 

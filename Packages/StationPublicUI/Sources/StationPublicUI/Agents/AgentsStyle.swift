@@ -17,29 +17,29 @@ enum AgentsStyle {
     static let rowTitle = PublicTextStyle(16, .semibold)
     static let rowDetail = PublicTextStyle(13, color: PublicColor.detail)
 
-    static let sectionTitle = PublicTextStyle(21, .bold, tracking: -0.015)
-    static let sectionCount = PublicTextStyle(15, .medium, color: PublicColor.muted)
-    static let hint = PublicTextStyle(13, color: PublicColor.muted)
-    static let tileNote = PublicTextStyle(12, expanded: true, color: PublicColor.muted, maxScale: 1.3)
-    static let comingNote = PublicTextStyle(11, color: PublicColor.muted, maxScale: 1.3)
     static func monogram(_ size: CGFloat) -> PublicTextStyle {
         PublicTextStyle(size, .black, expanded: true, italic: true, color: PublicColor.white, maxScale: 1)
     }
     static let selectKey = PublicTextStyle(15, .semibold, maxScale: 1.3)
-    static let compareNames = PublicTextStyle(15, .semibold, maxScale: 1.3)
+    static let trayNames = PublicTextStyle(15, .semibold, maxScale: 1.2)
+    static let trayCount = PublicTextStyle(12, color: PublicColor.detail, maxScale: 1.2)
+    static let compareKey = PublicTextStyle(17, .semibold, maxScale: 1.2)
+
+    static let selectRowTop: CGFloat = 6
+    static let summaryFilters = PublicTextStyle(13, .semibold, color: PublicColor.muted, maxScale: 1.3)
+    static let summaryCount = PublicTextStyle(13, tabular: true, color: PublicColor.faint, maxScale: 1.3)
+    static let codexNoteTitle = PublicTextStyle(15, .semibold, maxScale: 1.3)
+    static let codexNote = PublicTextStyle(13, color: PublicColor.detail, maxScale: 1.3)
+    static let trayHeight: CGFloat = 56
+    static let trayAvatar: CGFloat = 28
+    static let trayOverlap: CGFloat = 10
+    static let trayRing: CGFloat = 2
 
     static let emptyTitle = PublicTextStyle(19, .bold)
     static let emptyDetail = PublicTextStyle(15, color: PublicColor.detail)
     static let cardTitle = PublicTextStyle(20, .bold, tracking: -0.01)
     static let cardDetail = PublicTextStyle(15, color: PublicColor.detail)
     static let key = PublicTextStyle(16, .bold)
-
-    static let tileGap: CGFloat = 8
-    static let tileRowGap: CGFloat = 14
-    static let columns = 4
-    static let largeTextColumns = 3
-    static let selectedDim = 0.42
-    static let comingDim = 0.62
 
     static let buildWellTop = Color(hex: 0x34363B)
     static let buildWellBottom = Color(hex: 0x232528)
@@ -106,23 +106,6 @@ enum AgentsStyle {
     static let domainRow = PublicSurface.metalKey(shape: .rounded(22))
     static let discPair = PublicSurface.instrumentWell(radius: 999)
     static let card = PublicSurface.slab(shape: .continuous(PublicRadius.slab))
-}
-
-struct AgentsSectionHeader: View {
-    let title: String
-    var count: Int?
-    var dim = false
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title).publicText(AgentsStyle.sectionTitle, color: dim ? PublicColor.detail : nil)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 8)
-            if let count {
-                Text("\(count)").publicText(AgentsStyle.sectionCount).contentTransition(.numericText())
-            }
-        }
-    }
 }
 
 struct AgentsAttributeMark: View {

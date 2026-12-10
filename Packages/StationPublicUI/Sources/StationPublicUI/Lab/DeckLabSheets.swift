@@ -8,7 +8,7 @@ struct DeckLabFamily: View {
 
     var body: some View {
         let agents = Array(data.agents.agents.prefix(3)).map(DeckCard.init(agent:))
-        let coming = data.agents.coming.prefix(2).map(DeckCard.init(coming:))
+        let coming = data.agents.coming.prefix(2).map { DeckCard(coming: $0) }
             + data.agents.coming.prefix(1).map { DeckCard(coming: AgentsBoard.Coming(
                 name: "Hugie Hermond", rarity: $0.rarity, attribute: .ice, art: nil, face: nil, opens: $0.opens)) }
         let bangboos = data.agents.bangboos.prefix(2).map(data.card(bangboo:))

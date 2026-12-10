@@ -180,8 +180,13 @@ public struct BuildBoard: Hashable, Sendable {
                              substats: BuildFormat.ordered(Set(profile.substatWeights.filter { $0.value >= best * 0.75 }.keys)))
         }
 
+        sinceBaseline = Self.sinceBaseline(of: id, in: inputs)
+    }
+
+    /// Effective rolls gained or lost since the agent's baseline snapshot, and when that was.
+    static func sinceBaseline(of id: AgentID, in inputs: PublicInputs) -> (delta: Double, since: Date)? {
         let diff = inputs.uid.flatMap { inputs.archive.builds.diffAgainstBaseline(of: id, for: $0) }
-        sinceBaseline = diff.flatMap { diff in
+        return diff.flatMap { diff in
             diff.effectiveRollsDelta.map { ($0, diff.baseline.takenAt) }
         }
     }

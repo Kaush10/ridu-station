@@ -71,6 +71,7 @@ struct RiduStationApp: App {
             .officialArtLabLaunch(arguments: ProcessInfo.processInfo.arguments)
             .overhangLabLaunch(arguments: ProcessInfo.processInfo.arguments)
             .deckLabLaunch()
+            .onDeckLabLaunch()
             #endif
             .environment(station)
             .environment(navigation)

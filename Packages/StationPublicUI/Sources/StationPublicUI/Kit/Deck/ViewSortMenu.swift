@@ -87,7 +87,22 @@ struct DeckClearFilters<Token: SearchToken>: View {
 
 extension View {
     func deckReflow<Value: Equatable>(on value: Value, reduceMotion: Bool) -> some View {
-        animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: value)
-            .sensoryFeedback(PublicHaptics.selection, trigger: value)
+        deckReflow(on: value, settled: true, reduceMotion: reduceMotion)
     }
+
+    /// A change of `settled` lands still and silent, whatever `value` does with it: the roster's first read brings its
+    /// starred agents, and that is an arrival, not a re-flow.
+    func deckReflow<Value: Equatable, Settled: Equatable>(on value: Value, settled: Settled,
+                                                         reduceMotion: Bool) -> some View {
+        animation(nil, value: settled)
+            .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: value)
+            .sensoryFeedback(PublicHaptics.selection, trigger: DeckReflowKey(value: value, settled: settled)) { old, new in
+                old.settled == new.settled
+            }
+    }
+}
+
+private struct DeckReflowKey<Value: Equatable, Settled: Equatable>: Equatable {
+    let value: Value
+    let settled: Settled
 }

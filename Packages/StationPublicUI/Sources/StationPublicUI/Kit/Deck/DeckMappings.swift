@@ -22,7 +22,22 @@ extension DeckCard {
             accessibilityLabel: "\(agent.name), level \(level), M\(agent.mindscape), grade \(grade ?? "none")")
     }
 
-    init(coming: AgentsBoard.Coming) {
+    init(kit agent: AgentsBoard.Agent) {
+        let note = AgentsFormat.kitNote(agent)
+        let attribute = agent.attribute.flatMap { CodexArtwork.icon(for: $0, subAttribute: agent.subAttribute) }
+        let specialty = agent.specialty.flatMap(CodexArtwork.icon(for:))
+        self.init(
+            id: "kit-\(agent.id.rawValue)", name: agent.name, art: .portrait(agent.art, agent.face), mark: attribute,
+            edge: Attribute.tint(agent.attribute, sub: agent.subAttribute),
+            rarity: DeckRank(agent.rarity).map(DeckRarity.edge) ?? .none,
+            tile: DeckTileText(nameLines: 1, meta: .catalog(note), grade: nil),
+            row: DeckRowText(sub: .icons([attribute, specialty], agent.specialty?.rawValue ?? ""),
+                             lanes: [.dash, .dash, .dash, .dash]),
+            isComing: false, accessibilityLabel: "\(agent.name), \(note)")
+    }
+
+    /// `opens` says when a coming agent arrives, where the page knows its region.
+    init(coming: AgentsBoard.Coming, opens: String? = nil) {
         let attribute = coming.attribute.flatMap { CodexArtwork.icon(for: $0) }
         self.init(
             id: "coming-\(coming.name)", name: coming.name,
@@ -30,9 +45,9 @@ extension DeckCard {
                 : .portrait(coming.art, coming.face),
             mark: attribute, edge: Attribute.tint(coming.attribute),
             rarity: DeckRank(coming.rarity).map(DeckRarity.edge) ?? .none,
-            tile: DeckTileText(nameLines: 1, meta: .catalog("Coming"), grade: nil),
-            row: DeckRowText(sub: .icons([attribute], "Coming"), lanes: [.dash, .dash, .dash, .dash]),
-            isComing: true, accessibilityLabel: "\(coming.name), coming")
+            tile: DeckTileText(nameLines: 1, meta: .catalog(opens ?? "Coming"), grade: nil),
+            row: DeckRowText(sub: .icons([attribute], opens ?? "Coming"), lanes: [.dash, .dash, .dash, .dash]),
+            isComing: true, accessibilityLabel: DeckFormat.sentence([coming.name, "coming", opens]))
     }
 
     init(bangboo: AgentsBoard.Bangboo, catalog: CatalogBangboo?) {

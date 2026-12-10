@@ -14,19 +14,14 @@ enum AgentsHeadFace: String, Hashable, CaseIterable {
 
 enum AgentsFormat {
     static let compareLimit = 4
-    static let ranks: [Rarity] = [.s, .a]
 
-    static func picked(_ names: [String]) -> String {
+    static func trayNames(_ names: [String]) -> String {
         switch names.count {
-        case 0: "All"
-        case 1, 2: names.formatted(.list(type: .and).locale(EventsFormat.locale))
-        default: "\(names.count) picked"
+        case 0: "Select agents to compare"
+        case 1: names[0]
+        case 2: "\(names[0]) and \(names[1])"
+        default: "\(names[0]), \(names[1]) and \(names.count - 2) more"
         }
-    }
-
-    static func rankSummary(_ picked: Set<Rarity>) -> String {
-        ranks.filter { picked.isEmpty || picked.contains($0) }.map(\.rawValue)
-            .formatted(.list(type: .and).locale(EventsFormat.locale))
     }
 
     static func headStatus(_ board: AgentsBoard, query: AgentsQuery, list: AgentsList, selected: Int?, linked: Bool,
@@ -60,8 +55,8 @@ enum AgentsFormat {
         }
         if !query.text.isEmpty || query.isFiltered {
             let shown = board.sections(query).reduce(0) { $0 + $1.agents.count }
-            let filter = filterWord(query).map { " · \($0.uppercased())" } ?? ""
-            return "\(shown) OF \(board.searchable)\(filter)"
+            return (["\(shown) OF \(board.searchable)"] + AgentsDeck.filterWords(query).map { $0.uppercased() })
+                .joined(separator: " · ")
         }
         switch board.source {
         case .none:

@@ -20,7 +20,7 @@ struct TodayBroadcastDeckTests {
             #expect(cache.image(for: layer.surface, size: layer.size, scale: 3, environment: environment) === image)
         }
 
-        for (surface, height) in [(TodayBroadcastDeck.tvBezel, 234.0), (TodayBroadcastDeck.batteryBaySurface, 156.0)] {
+        for (surface, height) in [(PublicSurface.tvBezel, 234.0), (TodayBroadcastDeck.batteryBaySurface, 156.0)] {
             let margins = 2 * surface.outset
             let size = CGSize(width: deckWidth - 24 + margins, height: height + margins)
             let image = try #require(cache.image(for: surface, size: size, scale: 3, environment: environment))

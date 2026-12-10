@@ -2,7 +2,7 @@ import CoreGraphics
 import StationCore
 
 /// A7: one face box measured on `agent.portrait` places the portrait in any frame from the frame's role.
-struct AgentArtFraming: Hashable, Sendable {
+nonisolated struct AgentArtFraming: Hashable, Sendable {
     enum Role: Hashable, Sendable {
         case tile, avatar, hero
         /// The Gallery ↔ Ledger morph, from the tile role at 0 to the avatar role at 1.
