@@ -95,7 +95,26 @@ public struct CodexSearchBoss: Hashable, Sendable {
     public let weaknesses: [Attribute]
     public let resistances: [Attribute]
     public let phaseOneResistances: [Attribute: Double]
+    public let stageLabel: String?
+    public let level: Int?
     let aliases: [String]
+
+    public init(name: String, portraitURL: URL?, weaknesses: [Attribute], resistances: [Attribute],
+                phaseOneResistances: [Attribute: Double], aliases: [String] = [], stageLabel: String? = nil, level: Int? = nil) {
+        self.name = name
+        self.portraitURL = portraitURL
+        self.weaknesses = weaknesses
+        self.resistances = resistances
+        self.phaseOneResistances = phaseOneResistances
+        self.aliases = aliases
+        self.stageLabel = stageLabel
+        self.level = level
+    }
+
+    public var stageSubtitle: String? {
+        guard let stageLabel, let level else { return nil }
+        return "\(stageLabel) · Lv \(level)"
+    }
 }
 
 public enum CodexSearchItem: Hashable, Sendable {
@@ -128,7 +147,10 @@ public struct CodexSearchEngine: Sendable {
     public func search(_ query: CodexSearchQuery) -> SearchResults<CodexSearchItem, CodexSearchToken> {
         let nouns = query.category.nouns
         return SearchEngine.search(documents(in: query.category), text: query.text, tokens: query.tokens,
-                                   singular: nouns.singular, plural: nouns.plural)
+                                   singular: nouns.singular, plural: nouns.plural) { item in
+            if case let .boss(boss) = item { return boss.stageLabel != nil }
+            return false
+        }
     }
 
     private typealias Document = SearchDocument<CodexSearchItem, CodexSearchToken>
@@ -138,7 +160,8 @@ public struct CodexSearchEngine: Sendable {
         case .bosses:
             bosses.map { boss in
                 Document(.boss(boss), name: boss.name, aliases: boss.aliases,
-                         tokens: boss.weaknesses.map(CodexSearchToken.weakness) + boss.resistances.map(CodexSearchToken.resists))
+                         tokens: boss.weaknesses.map(CodexSearchToken.weakness) + boss.resistances.map(CodexSearchToken.resists),
+                         tokenAliases: [.weakness(.ice): ["Frost"], .resists(.ice): ["Frost"]])
             }
         case .wEngines:
             catalog.wEngines.map { engine in
@@ -188,27 +211,35 @@ public struct CodexSearchEngine: Sendable {
                                     uniquingKeysWith: { first, _ in first })
         let intelByKey = Dictionary(intelNames.map { (CatalogEndgame.Boss.key($0.name), $0.detail) },
                                     uniquingKeysWith: { first, _ in first })
+        let trialNumbers = DeadlyAssaultStageBrief.trialNumbers(in: stages)
 
         let names = catalog.bosses.map(\.name) + stageNames.map(\.name) + intelNames.map(\.name)
         var seen: Set<String> = []
         let named = names.compactMap { name -> CodexSearchBoss? in
             let key = CatalogEndgame.Boss.key(name)
             guard seen.insert(key).inserted else { return nil }
-            return boss(named: name, catalog: catalogByKey[key], stage: stageByKey[key], intel: intelByKey[key])
+            let stage = stageByKey[key]
+            return boss(named: name, catalog: catalogByKey[key], stage: stage, intel: intelByKey[key],
+                        trialNumber: stage.flatMap { trialNumbers[$0] })
         }
-        return named + stages.filter { isMasked($0.bossName) }.map { boss(named: $0.bossName, stage: $0) }
+        return named + stages.filter { isMasked($0.bossName) }.map { stage in
+            boss(named: stage.bossName, stage: stage, trialNumber: trialNumbers[stage])
+        }
     }
 
     private static func boss(named name: String, catalog: CatalogEndgame.Boss? = nil,
-                             stage: DeadlyAssaultStageBrief? = nil, intel: BossIntel? = nil) -> CodexSearchBoss {
+                             stage: DeadlyAssaultStageBrief? = nil, intel: BossIntel? = nil,
+                             trialNumber: Int?) -> CodexSearchBoss {
         let weaknesses = [stage?.weaknesses, intel?.weaknesses, catalog?.weaknesses].compactMap { $0 }.first { !$0.isEmpty }
         let resistances = [stage?.resistances, intel?.resistances].compactMap { $0 }.first { !$0.isEmpty }
         let aliases = (catalog?.aliases ?? []) + [catalog?.shortName, intel?.name, intel?.wikiTitle].compactMap { $0 }
         let phaseOne = intel?.phases.first { $0.phase == 1 }
+        let stageLabel = stage?.mode == .adversity ? "Adversity" : trialNumber.map { "Trial \($0)" }
         return CodexSearchBoss(name: name, portraitURL: catalog?.portraitURL ?? intel?.portraitURL,
                                weaknesses: weaknesses ?? [], resistances: resistances ?? [],
                                phaseOneResistances: phaseOne?.elementalResistances ?? [:],
-                               aliases: isMasked(name) ? [] : aliases.filter { !isMasked($0) })
+                               aliases: isMasked(name) ? [] : aliases.filter { !isMasked($0) },
+                               stageLabel: stageLabel, level: stage?.enemyLevel)
     }
 
     private static func isMasked(_ name: String) -> Bool { name.contains("???") }

@@ -24,12 +24,12 @@ struct SearchTests {
         let nearMiss = try #require(recovery.nearMiss)
         let tokenMatch = try #require(recovery.tokenMatch)
 
-        #expect(recovery.title == #"No Fire Anomaly agent named "ja""#)
+        #expect(recovery.title == "No Fire Anomaly agent named “ja”")
         #expect(nearMiss.item.id == AgentID(1261))
         #expect(nearMiss.action.label == "Use Physical")
         #expect(tokenMatch.item.name == "Burnice")
-        #expect(tokenMatch.action.label == #"Clear "ja""#)
-        #expect(recovery.actions.map(\.label) == ["Clear filters", "Search all 4"])
+        #expect(tokenMatch.action.label == "Clear “ja”")
+        #expect(recovery.actions.map(\.label) == ["Clear filters", "Search all 4 for “ja”"])
 
         query.apply(nearMiss.action)
         #expect(query.tokens == [.attribute(.physical), .specialty(.anomaly)])
@@ -80,14 +80,21 @@ struct SearchTests {
 
     @Test func emptyTitlesUseTheSurfaceAndQuery() throws {
         let agents = try agents([1091])
-        let names = AgentSearchEngine.search(.init(text: "nowhere"), in: agents)
-        #expect(names.recovery?.title == #"No agent named "nowhere""#)
+        var textOnly = AgentSearchQuery(text: "x")
+        let names = try #require(AgentSearchEngine.search(textOnly, in: agents).recovery)
+        #expect(names.title == "No agent named “x”")
+        #expect(names.actions.map(\.label) == ["Search all 1"])
+        textOnly.apply(try #require(names.actions.first))
+        #expect(textOnly.text == "")
+        #expect(AgentSearchEngine.search(textOnly, in: agents).matches.map(\.name) == ["Miyabi"])
+
         let filters = AgentSearchEngine.search(.init(tokens: [.attribute(.fire), .specialty(.anomaly)]), in: agents)
         #expect(filters.recovery?.title == "No Fire Anomaly agents")
+        #expect(filters.recovery?.actions.map(\.label) == ["Clear filters"])
 
         let bangboos = catalog.bangboos.filter { $0.id == 53001 }
         let empty = AgentSearchEngine.searchBangboos(.init(text: "peng", tokens: [.attribute(.fire)]), in: bangboos)
-        #expect(empty.recovery?.title == #"No Fire Bangboo named "peng""#)
+        #expect(empty.recovery?.title == "No Fire Bangboo named “peng”")
         #expect(empty.recovery?.nearMiss?.item.name == "Penguinboo")
         #expect(empty.recovery?.nearMiss?.action.label == "Use Ice")
         let withoutText = AgentSearchEngine.searchBangboos(.init(tokens: [.attribute(.fire)]), in: bangboos)
@@ -104,13 +111,32 @@ struct SearchTests {
         let butcher = try #require(bosses.first { $0.name == "Dead End Butcher" })
         let sentinel = try #require(bosses.first { $0.name == "Clockwork Sentinel" })
 
-        #expect(ice.filterSuggestions.first == .weakness(.ice))
+        #expect(ice.filterSuggestions == [.weakness(.ice)])
+        #expect(ice.matches.map(\.name) == ["Clockwork Sentinel", "Dead End Butcher"])
+        let frost = engine.search(.init(category: .bosses, text: "fro"))
+        #expect(frost.filterSuggestions == [.weakness(.ice)])
+        #expect(frost.matches.map(\.name) == ["Clockwork Sentinel", "Dead End Butcher"])
+        #expect(engine.search(.init(category: .bosses, text: "enforcer")).matches.map(\.name) == ["Abyssal Enforcer"])
+        #expect(engine.search(.init(category: .bosses, text: "ph")).matches.first?.name == "Phaethon of the Scorched Horizon")
         #expect(butcher.portraitURL != nil)
+        #expect(butcher.stageSubtitle == "Trial 2 · Lv 70")
         #expect(sentinel.portraitURL == nil)
+        #expect(sentinel.stageSubtitle == "Adversity · Lv 75")
         #expect(sentinel.phaseOneResistances[.ice] == -20)
         #expect(sentinel.phaseOneResistances[.wind] == nil)
         #expect(bosses.filter { $0.name == "Clockwork Sentinel" }.count == 1)
         #expect(engine.search(.init(category: .bosses, text: "???")).matches.map(\.name) == ["???", "Newborn Chain - ???"])
+    }
+
+    @Test func bossWithoutCycleDataHasNoStageOrLevel() throws {
+        let result = CodexSearchEngine(catalog: catalog).search(.init(category: .bosses, text: "Typhon Destroyer"))
+        guard case let .boss(boss) = try #require(result.matches.first) else {
+            Issue.record("Expected a boss row")
+            return
+        }
+        #expect(boss.name == "Autonomous Assault Unit - Typhon Destroyer")
+        #expect(boss.stageLabel == nil)
+        #expect(boss.level == nil)
     }
 
     @Test func switchingCodexCategoryClearsEvenTokensSharedByBothCategories() {
@@ -144,22 +170,29 @@ struct SearchTests {
         #expect(nearMiss.item.name == expectedName)
         #expect(nearMiss.action.label == expectedFix)
         #expect(recovery.actions.first == .clearFilters)
-        #expect(recovery.actions.last == .searchAll(result.totalCount))
+        let searchAll = try #require(recovery.actions.last)
+        #expect(searchAll.label == "Search all \(result.totalCount) for “\(text)”")
 
         query.apply(nearMiss.action)
         #expect(engine.search(query).matches.map(\.name) == [expectedName])
 
         query = .init(category: category, text: text, tokens: [token])
-        query.apply(.clearFilters)
+        query.apply(searchAll)
         #expect(query.text == text)
+        #expect(query.tokens.isEmpty)
         #expect(engine.search(query).matches.map(\.name) == [expectedName])
 
         query = .init(category: category, text: text, tokens: [token])
-        query.apply(.searchAll(result.totalCount))
+        query.apply(try #require(recovery.actions.first))
         let all = engine.search(query)
         #expect(query.category == category)
-        #expect(all.matches.contains { $0.name == expectedName })
+        #expect(query.text.isEmpty)
+        #expect(query.tokens.isEmpty)
         #expect(all.matches.count == result.totalCount)
+
+        query = .init(category: category, text: text, tokens: [token])
+        query.apply(.searchAll(result.totalCount))
+        #expect(engine.search(query).matches.count == result.totalCount)
     }
 
     private func agents(_ ids: [Int]) throws -> [CatalogAgent] {
@@ -179,17 +212,31 @@ struct SearchTests {
           "overview": {"paragraphs": []}
         }
         """.utf8))
-        func stage(_ name: String, weakness: String) throws -> DeadlyAssaultStageBrief {
+        func stage(_ name: String, weakness: String, mode: String = "trial", level: Int = 70) throws
+            -> DeadlyAssaultStageBrief {
             try decoder.decode(DeadlyAssaultStageBrief.self, from: Data("""
             {
-              "mode": "trial", "bossName": "\(name)", "enemyLevel": 70,
+              "mode": "\(mode)", "bossName": "\(name)", "enemyLevel": \(level),
               "weaknesses": ["\(weakness)"], "resistances": [], "targetScores": [],
               "stageMechanic": {"paragraphs": []}, "performanceRule": {"paragraphs": []}
             }
             """.utf8))
         }
-        let stages = try [stage("???", weakness: "Fire"), stage("Newborn Chain - ???", weakness: "Fire"),
-                          stage("Clockwork Sentinel", weakness: "Ice")]
-        return CodexSearchEngine(catalog: catalog, bossStages: stages, bossIntel: [sentinel])
+        let stages = try [
+            stage("???", weakness: "Fire"), stage("Dead End Butcher", weakness: "Ice"),
+            stage("Newborn Chain - ???", weakness: "Fire"),
+            stage("Clockwork Sentinel", weakness: "Ice", mode: "adversity", level: 75),
+        ]
+        let endgame = CatalogEndgame(bosses: [
+            try #require(catalog.endgame.boss(named: "Dead End Butcher")),
+            .init(name: "Typhon Destroyer", weaknesses: [.electric]),
+            .init(name: "Dullahan", weaknesses: [.physical]),
+            .init(name: "Abyssal Enforcer", weaknesses: [.ice]),
+            .init(name: "Phaethon of the Scorched Horizon", weaknesses: [.wind]),
+        ], assaultLineups: [], shiyuWindows: [])
+        let fixture = try PublicCatalog(generatedAt: catalog.generatedAt, agents: catalog.agents, wEngines: catalog.wEngines,
+                                        bangboos: catalog.bangboos, discSets: catalog.discSets, coming: [], codes: [],
+                                        endgame: endgame)
+        return CodexSearchEngine(catalog: fixture, bossStages: stages, bossIntel: [sentinel])
     }
 }

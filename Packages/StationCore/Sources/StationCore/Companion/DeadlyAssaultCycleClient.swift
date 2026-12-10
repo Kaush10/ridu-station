@@ -29,6 +29,12 @@ public struct DeadlyAssaultStageBrief: Hashable, Codable, Sendable {
         guard let text = stageMechanic.paragraphs.first?.text else { return nil }
         return text.firstMatch(of: /^.*?[.!?](?=\s|$)/).map { String($0.0) } ?? text
     }
+
+    static func trialNumbers(in stages: [Self]) -> [Self: Int] {
+        let trials = stages.filter { $0.mode == .trial }
+        return Dictionary(trials.enumerated().map { ($0.element, $0.offset + 1) },
+                          uniquingKeysWith: { first, _ in first })
+    }
 }
 
 public struct DeadlyAssaultCycleBrief: Equatable, Codable, Sendable {
