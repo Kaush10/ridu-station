@@ -330,6 +330,10 @@ public enum WikiTemplateParser {
         private var space = false
         private var lineBreaks = 0
 
+        init(variables: [Int: String]?) {
+            self.variables = variables
+        }
+
         mutating func append(_ slice: ArraySlice<Character>, highlighted: Bool) {
             let nextStyle: StructuredMechanic.Span.Style = highlighted ? .highlighted : .plain
             for character in Self.decodeEntities(String(slice)) {
