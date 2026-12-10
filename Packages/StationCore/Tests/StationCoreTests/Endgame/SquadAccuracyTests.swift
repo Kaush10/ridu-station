@@ -105,7 +105,7 @@ struct SquadAccuracyTests {
             EndgameTeamAllocator.Encounter(id: card.0, profile: scorer.boss(for: try #require(match)))
         }
         let best = try checkedAllocation(modern, rooms).teams
-        #expect(best.map(\.breakdown.grade) == [.excellent, .excellent, .excellent])
+        #expect(best.map(\.breakdown.grade) == [.excellent, .excellent, .great])
         try #require(best.count == 3)
         #expect(best[0].breakdown.archetype == .armorer)
         #expect(Set(team(1601, 1661)).isSubset(of: Set(best[0].agents)))

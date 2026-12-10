@@ -60,15 +60,16 @@ public struct TeamScoringEngine: Sendable {
                            resistances: Set(monster.affinities.filter { $0.value == .resistance }.keys))
     }
 
+    /// Levels are optional. A member below the roster's highest level loses a point for each level short.
     public func score(_ team: [AgentID], against boss: BossMatchupProfile,
-                      mode: TeamScoringMode = .strict) -> TeamScoreBreakdown {
+                      mode: TeamScoringMode = .strict, levels: [AgentID: Int] = [:]) -> TeamScoreBreakdown {
         guard team.count <= 3, team.count == Set(team).count, team.allSatisfy(contains) else {
             let reason = TeamScoreBreakdown.Reason(kind: .invalidTeam, points: 0, supplier: nil, consumer: nil,
                                                    effects: [], text: "Use up to three distinct agents from the catalog.")
             return TeamScoreBreakdown(score: 0, grade: .weak, legality: .disqualified, primaryCarry: nil,
                                       archetype: nil, reasons: [reason])
         }
-        let roster = prepare(Set(team))
+        let roster = prepare(Set(team), levels: levels)
         let slots = TeamSlots(team.isEmpty ? 0 : 1, team.count < 2 ? 0 : 2, team.count < 3 ? 0 : 3)
         let deployment = team.compactMap { id in roster.units.firstIndex { $0.id == id } }
         return roster.breakdown(slots, against: roster.prepare(boss), mode: mode, deployment: deployment)
@@ -78,9 +79,12 @@ public struct TeamScoringEngine: Sendable {
 
     func attribute(of id: AgentID) -> Attribute? { agents[id]?.attribute }
 
-    func prepare(_ ids: Set<AgentID>) -> ScoringRoster {
+    func prepare(_ ids: Set<AgentID>, levels: [AgentID: Int] = [:]) -> ScoringRoster {
+        let ready = levels.values.max() ?? 0
         let units = ids.sorted().compactMap { id in
-            agents[id].map { ScoringAgent(agent: $0, profile: profiles[id]) }
+            agents[id].map { agent in
+                ScoringAgent(agent: agent, profile: profiles[id], level: levels[id].map { (level: $0, gap: ready - $0) })
+            }
         }
         return ScoringRoster(units: [.vacancy] + units)
     }
@@ -148,13 +152,15 @@ struct ScoringAgent {
     let archetype: AgentCombatProfile.Archetype?
     let strength: (rank: Int, carry: Int, partner: Int)
     fileprivate let requires: EffectMask
+    /// The agent's level and how far it trails the roster's highest level, when the roster reports levels.
+    let level: (level: Int, gap: Int)?
 
     var id: AgentID? { agent?.id }
     var name: String { agent?.name ?? "Empty slot" }
 
     static let vacancy = ScoringAgent(agent: nil, profile: nil)
 
-    init(agent: CatalogAgent?, profile: AgentCombatProfile?) {
+    init(agent: CatalogAgent?, profile: AgentCombatProfile?, level: (level: Int, gap: Int)? = nil) {
         let inferred = agent.flatMap { AgentCombatProfile.Archetype(specialty: $0.specialty) }
         let role: AgentCombatProfile.Role = switch agent?.specialty {
         case .stun: .stunner
@@ -171,6 +177,7 @@ struct ScoringAgent {
         let bundledTier = agent.flatMap { TeamCombatCatalog.bundled.agents[$0.id]?.metaTier }
         strength = (resolved.metaTier ?? resolved.scoringTier ?? bundledTier ?? .standard).strength
         requires = EffectMask(resolved.requires)
+        self.level = level
     }
 
     func joins(with ally: ScoringAgent) -> Bool {
@@ -332,6 +339,10 @@ struct ScoringRoster {
         var violations = 0
         var primary = 0
         var reasons: [TeamScoreBreakdown.Reason]?
+        /// The highest score the grade may show. Ranking still uses the full score.
+        var ceiling = Int.max
+
+        var graded: Int { min(score, ceiling) }
 
         fileprivate mutating func add(_ points: Int, _ kind: TeamScoreBreakdown.Reason.Kind,
                                       _ text: @autoclosure () -> String, supplier: AgentID? = nil,
@@ -373,7 +384,7 @@ struct ScoringRoster {
     func breakdown(_ team: TeamSlots, against stage: Stage, mode: TeamScoringMode, deployment: [Int]? = nil) -> TeamScoreBreakdown {
         let result = evaluate(team, against: stage, explain: true, deployment: deployment)
         let legality: TeamScoreBreakdown.Legality = result.violations == 0 ? .legal : mode == .strict ? .disqualified : .lenient
-        return TeamScoreBreakdown(score: result.score, grade: legality == .disqualified ? .weak : .init(score: result.score),
+        return TeamScoreBreakdown(score: result.score, grade: legality == .disqualified ? .weak : .init(score: result.graded),
                                   legality: legality, primaryCarry: units[result.primary].id,
                                   archetype: archetype(at: result.primary), reasons: result.reasons ?? [])
     }
@@ -424,6 +435,10 @@ struct ScoringRoster {
                 result.add(-24, .inactiveAdditionalAbility, "\(unit.name)'s Additional Ability is inactive.",
                            consumer: unit.id, violation: true)
             }
+            if let level = unit.level, level.gap > 0 {
+                result.add(-level.gap, .underleveled, "\(unit.name) is level \(level.level), \(level.gap) below your strongest agents.",
+                           consumer: unit.id)
+            }
             if unit.profile.assist == .defensive { defensive += 1 }
             if unit.profile.fieldTime == .onField { onField += 1 }
             guard unit.profile.role == .carry else { continue }
@@ -460,10 +475,15 @@ struct ScoringRoster {
         if result.primary != 0 {
             result.add(primary.strength.carry, .primaryCarry, "\(primary.name) leads the damage.", consumer: primary.id)
             let matchup = primaryMatchup
-            if matchup.affinity != .resistance && matchup.points != 0 {
-                let kind: TeamScoreBreakdown.Reason.Kind = matchup.points > 0 ? .elementWeakness : .offElement
-                result.add(matchup.points, kind, matchup.points > 0
-                           ? "\(primary.name) hits an elemental weakness." : "\(primary.name) is off-element.", consumer: primary.id)
+            if matchup.points > 0 {
+                result.add(matchup.points, .elementWeakness, "\(primary.name) hits an elemental weakness.", consumer: primary.id)
+            } else if matchup.affinity == .neutral && matchup.points < 0 {
+                // Excellent needs the boss's weakness or an archetype the stage favors.
+                let favored = matchup.shill.rawValue > 0
+                if !favored { result.ceiling = TeamScoreBreakdown.Grade.excellentMinimum - 1 }
+                result.add(matchup.points, .offElement, favored
+                           ? "\(primary.name) is off-element." : "\(primary.name) is off-element, so the team tops out at Great.",
+                           consumer: primary.id)
             }
             if matchup.buff != 0 {
                 result.add(matchup.buff, .attributeBuff, "The stage buff boosts \(primary.name)'s attribute.", consumer: primary.id)

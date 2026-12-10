@@ -56,10 +56,11 @@ public struct EndgameTeamAllocator: Sendable {
 
     public func allocate(roster: AgentRoster, encounters: [Encounter], limit: Int = 10,
                          mode: Mode = .ranked) throws(InputError) -> Result {
-        try allocate(roster: roster.ownedIDs, encounters: encounters, limit: limit, mode: mode)
+        try allocate(roster: roster.ownedIDs, levels: roster.levels, encounters: encounters, limit: limit, mode: mode)
     }
 
-    public func allocate(roster: Set<AgentID>, encounters: [Encounter], limit: Int = 10,
+    /// With levels, agents below the roster's highest level score lower, so built agents win ties of fit.
+    public func allocate(roster: Set<AgentID>, levels: [AgentID: Int] = [:], encounters: [Encounter], limit: Int = 10,
                          mode: Mode = .ranked) throws(InputError) -> Result {
         guard !Task.isCancelled else { throw .cancelled }
         guard (1...3).contains(encounters.count) else { throw .invalidEncounterCount(encounters.count) }
@@ -77,7 +78,7 @@ public struct EndgameTeamAllocator: Sendable {
         let unknown = roster.filter { !scorer.contains($0) }.sorted()
         guard limit > 0 else { return Result(source: .strict, options: [], unknownRosterAgents: unknown) }
 
-        let scoring = scorer.prepare(roster)
+        let scoring = scorer.prepare(roster, levels: levels)
         let indices = scoring.units.indices.dropFirst()
         let unpinned = indices.filter { scoring.units[$0].id.map(pinned.contains) != true }
         let pins = encounters.map { encounter in
