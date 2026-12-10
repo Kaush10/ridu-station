@@ -44,6 +44,19 @@ struct AgentsDeckTests {
         #expect(outline(changed) == ["Starred 3", "Recently changed 33"])
     }
 
+    @Test func aSortThatMovesABandIntoAnotherSectionDrawsItAsANewBand() async throws {
+        let grade = try await deck(sort: "grade")
+        let level = try await deck()
+        let ss = DeckBandCards.bands(in: grade.sections[1])[0]
+        let sixty = DeckBandCards.bands(in: level.sections[1])[0]
+        let starred = (DeckBandCards.bands(in: grade.sections[0])[0], DeckBandCards.bands(in: level.sections[0])[0])
+
+        #expect(ss.cards.map(\.name) == ["Ye Shunguang", "Claret", "Remielle"])
+        #expect(sixty.cards.map(\.name) == ["Ye Shunguang", "Claret", "Remielle"])
+        #expect(ss.id != sixty.id)
+        #expect(starred.0.id == starred.1.id)
+    }
+
     @Test func withoutStarredFirstTheStarredReturnToTheirLevel() async throws {
         let deck = try await deck(starredFirst: false)
 

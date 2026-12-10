@@ -30,7 +30,7 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
             top()
             ForEach(sections) { section in
                 Section {
-                    ForEach(DeckBandCards.bands(section.cards)) { band($0) }
+                    ForEach(DeckBandCards.bands(in: section)) { band($0) }
                     if section.cards.isEmpty, let note = section.note {
                         Text(note).publicText(DeckStyle.note)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -130,15 +130,18 @@ private struct DeckCardMenu<Menu: View>: ViewModifier {
     }
 }
 
-private struct DeckBandCards: Identifiable {
+struct DeckBandCards: Identifiable {
+    let section: String
     let cards: [DeckCard]
     let isFirst: Bool
 
-    var id: String { cards.map(\.id).joined(separator: "|") }
+    var id: String { section + "/" + cards.map(\.id).joined(separator: "|") }
 
-    static func bands(_ cards: [DeckCard]) -> [DeckBandCards] {
-        stride(from: 0, to: cards.count, by: 3).map { start in
-            DeckBandCards(cards: Array(cards[start..<min(start + 3, cards.count)]), isFirst: start == 0)
+    static func bands(in section: DeckSection) -> [DeckBandCards] {
+        let cards = section.cards
+        return stride(from: 0, to: cards.count, by: 3).map { start in
+            DeckBandCards(section: section.id, cards: Array(cards[start..<min(start + 3, cards.count)]),
+                          isFirst: start == 0)
         }
     }
 }
