@@ -4,39 +4,68 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>Support | Ridu Station</title>
-  <style>
-    :root { color-scheme: light dark; font: 100%/1.6 system-ui, sans-serif; }
-    body { max-width: 66ch; margin: auto; padding: 2rem 1.25rem 4rem; }
-    h1, h2 { line-height: 1.2; }
-    h2 { margin-block-start: 2rem; font-size: 1.35rem; }
-    dt { margin-block-start: 1rem; font-weight: 650; }
-    dd { margin-inline-start: 0; }
-    code { overflow-wrap: anywhere; }
-    nav { margin-block-start: 3rem; }
-  </style>
+  <meta name="theme-color" content="#f4f2ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0c0e" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Help with Ridu Station: guest mode, linking HoYoLAB, the Apple Watch app, and reporting a bug.">
+  <meta name="referrer" content="no-referrer">
+  <title>Support · Ridu Station</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0c0e'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%231fdc4a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main>
-    <h1>Ridu Station support</h1>
-    <h2>What can I do as a guest?</h2>
-    <p>Open the app and use <strong>Menu</strong> to browse Events, search the Codex, or create a plan in Pulls. You can copy available redemption codes as a guest. Redeeming a code in the app, claiming a daily check-in, and reading your live Battery Charge or personal endgame results require a linked HoYoLAB session.</p>
-    <p>To view public agent builds without signing in, open <strong>Menu</strong> and tap the profile header at the top to open Account. Choose <strong>Use a showcase UID</strong>, enter a game UID, and tap <strong>Look up</strong>. If Enka finds the profile, tap <strong>Add Proxy</strong>. The Agents screen can show the builds that player shares publicly.</p>
+  <a class="skip-link" href="#main">Skip to content</a>
 
-    <h2>How do I link or disconnect HoYoLAB?</h2>
-    <p>Open Account from the profile header in <strong>Menu</strong>. On a fresh install, tap <strong>Sign in with HoYoLAB</strong>. If you already added a showcase, use the HoYoLAB row under <strong>Sources</strong>. Complete sign-in on HoYoLAB's page. If prompted, choose your Zenless Zone Zero profile.</p>
-    <p>HoYoLAB handles your password and verification. Ridu Station saves the session cookies in the iPhone Keychain and uses them to request your records directly. To disconnect, open Account, tap <strong>Sign out of HoYoLAB</strong>, and confirm. Your saved records stay on the phone.</p>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="./"><span class="lamp" aria-hidden="true"></span>Ridu Station</a>
+      <nav class="site-nav" aria-label="Site">
+        <ul>
+          <li><a href="./#features">Features</a></li>
+          <li><a href="privacy.html">Privacy</a></li>
+          <li><a href="support.html" aria-current="page">Support</a></li>
+          <li><a href="https://github.com/Kaush10/ridu-station">Source</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
 
-    <h2>Why is my Apple Watch missing a reading?</h2>
-    <p>Install the companion on your paired Watch. With both devices connected, open Ridu Station on iPhone, then open it on the Watch. The Watch uses the most recent snapshot it received. For a missing Battery Charge or daily task, check that the selected Proxy has a current reading on iPhone.</p>
-    <p>Use the Digital Crown to move between Today, Weeklies, and Timers. Add <strong>Battery</strong> to a compatible watch face or <strong>Station</strong> to the Smart Stack. If check-in asks for verification, complete it on iPhone.</p>
+  <main id="main">
+    <article class="wrap prose">
+      <p class="eyebrow"><span>Support</span></p>
+      <h1 class="page-title">How can we help?</h1>
+      <p class="lede">Answers to common questions about guest mode, HoYoLAB, and the Apple Watch. If something's still wrong, report it on GitHub.</p>
 
-    <h2>How do I report a bug?</h2>
-    <p>Include the app version, your iOS or watchOS version, the steps you took, and what happened. Say whether you were browsing as a guest or using a linked profile. Reports are public. Remove UIDs and account details from screenshots. Keep passwords, cookies, backups, and Signal Search links out of the report. <a href="https://github.com/Kaush10/ridu-station/issues">Report a Ridu Station issue</a>.</p>
+      <h2>What can I do as a guest?</h2>
+      <p>Open the app and use <strong>Menu</strong> to browse Events, search the Codex, or create a plan in Pulls. You can copy available redemption codes as a guest. Redeeming a code in the app, claiming a daily check-in, and reading your live Battery Charge or personal endgame results require a linked HoYoLAB session.</p>
+      <p>To view public agent builds without signing in, open <strong>Menu</strong> and tap the profile header at the top to open Account. Choose <strong>Use a showcase UID</strong>, enter a game UID, and tap <strong>Look up</strong>. If Enka finds the profile, tap <strong>Add Proxy</strong>. The Agents screen can show the builds that player shares publicly.</p>
 
-    <h2>Where can I find the license and credits?</h2>
-    <p>Ridu Station is an unofficial fan companion for Zenless Zone Zero and has no affiliation with HoYoverse. The app's code uses the <a href="https://github.com/Kaush10/ridu-station/blob/main/LICENSE">GNU General Public License version 3 only</a>. For game data, artwork, software references, and fonts, read the <a href="https://github.com/Kaush10/ridu-station/blob/main/THIRD_PARTY_NOTICES.md">third-party notices</a>.</p>
+      <h2>How do I link or disconnect HoYoLAB?</h2>
+      <p>Open Account from the profile header in <strong>Menu</strong>. On a fresh install, tap <strong>Sign in with HoYoLAB</strong>. If you already added a showcase, use the HoYoLAB row under <strong>Sources</strong>. Complete sign-in on HoYoLAB's page. If prompted, choose your Zenless Zone Zero profile.</p>
+      <p>HoYoLAB handles your password and verification. Ridu Station saves the session cookies in the iPhone Keychain and uses them to request your records directly. To disconnect, open Account, tap <strong>Sign out of HoYoLAB</strong>, and confirm. Your saved records stay on the phone.</p>
+
+      <h2>Why is my Apple Watch missing a reading?</h2>
+      <p>Install the companion on your paired Watch. With both devices connected, open Ridu Station on iPhone, then open it on the Watch. The Watch uses the most recent snapshot it received. For a missing Battery Charge or daily task, check that the selected Proxy has a current reading on iPhone.</p>
+      <p>Use the Digital Crown to move between Today, Weeklies, and Timers. Add <strong>Battery</strong> to a compatible watch face or <strong>Station</strong> to the Smart Stack. If check-in asks for verification, complete it on iPhone.</p>
+
+      <h2>How do I report a bug?</h2>
+      <p>Include the app version, your iOS or watchOS version, the steps you took, and what happened. Say whether you were browsing as a guest or using a linked profile. Reports are public. Remove UIDs and account details from screenshots. Keep passwords, cookies, backups, and Signal Search links out of the report. <a href="https://github.com/Kaush10/ridu-station/issues/new/choose">Report a Ridu Station issue</a>.</p>
+      <p>If the problem could expose a HoYoLAB session or account data, <a href="https://github.com/Kaush10/ridu-station/security/advisories/new">report it privately</a> instead.</p>
+
+      <h2>Where can I find the license and credits?</h2>
+      <p>Ridu Station is an unofficial fan companion for Zenless Zone Zero and has no affiliation with HoYoverse. The app's code uses the <a href="https://github.com/Kaush10/ridu-station/blob/main/LICENSE">GNU General Public License version 3 only</a>. For game data, artwork, software references, and fonts, read the <a href="https://github.com/Kaush10/ridu-station/blob/main/THIRD_PARTY_NOTICES.md">third-party notices</a>.</p>
+    </article>
   </main>
-  <nav aria-label="Related page"><a href="privacy.html">Privacy policy</a></nav>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <ul>
+        <li><a href="./">Home</a></li>
+        <li><a href="privacy.html">Privacy</a></li>
+        <li><a href="support.html">Support</a></li>
+        <li><a href="https://github.com/Kaush10/ridu-station">Source on GitHub</a></li>
+      </ul>
+      <p>Ridu Station is an unofficial fan project and is not affiliated with or endorsed by HoYoverse. Zenless Zone Zero and HoYoLAB are trademarks of their respective owners. Source code licensed under GPL-3.0-only.</p>
+    </div>
+  </footer>
 </body>
 </html>

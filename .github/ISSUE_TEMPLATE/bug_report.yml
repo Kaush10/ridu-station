@@ -1,0 +1,72 @@
+name: Bug report
+description: Something in Ridu Station doesn't work the way it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. Issues are public, so leave UIDs, account details, cookies, backups, and Signal Search links out of the text and screenshots.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Tell us what you saw and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Endgame
+        2. Tap Run Squad Scan
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where in the app?
+      options:
+        - Today
+        - Events and redemption codes
+        - Endgame and Squad Scan
+        - Agents and builds
+        - Codex
+        - Pulls
+        - Account and HoYoLAB sign-in
+        - Widgets or Live Activity
+        - Apple Watch
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Were you browsing as a guest or with a linked profile?
+      options:
+        - Guest
+        - Showcase UID
+        - Linked HoYoLAB profile
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      description: Settings shows the version and build.
+      placeholder: 1.0.0 (18)
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and OS
+      placeholder: iPhone 18 Pro, iOS 27.2 · Apple Watch Series 11, watchOS 27.2
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or screen recording
+      description: Optional. Crop or blur UIDs and account details first.

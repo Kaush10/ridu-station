@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/Kaush10/ridu-station/security/advisories/new
+    about: For anything that could expose a HoYoLAB session or account data. Please don't open a public issue.
+  - name: Support and FAQ
+    url: https://kaushrajesh.com/ridu-station/support.html
+    about: Guest mode, linking HoYoLAB, the Apple Watch, and widgets.

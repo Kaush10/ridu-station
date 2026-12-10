@@ -1,0 +1,569 @@
+/* Ridu Station site. System fonts only, no external requests. */
+
+:root {
+  color-scheme: light dark;
+
+  --ground: #f4f2ee;
+  --recess: #eae7e1;
+  --panel: #fbfaf7;
+  --bezel: #d6d2ca;
+  --text: #121315;
+  --detail: #4a4c50;
+  --faint: #6b6d71;
+  --lamp: #12a338;
+  --lamp-ink: #0b6b25;
+  --amber-ink: #8a5a00;
+  --lcd-glass: #10130f;
+  --lcd-ink: #8dff9e;
+  --lcd-dim: #4f8a5a;
+  --focus: #2a45d6;
+
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  --radius: 14px;
+  --radius-small: 8px;
+  --measure: 64ch;
+  --page: 70rem;
+  --gutter: clamp(1rem, 4vw, 2.5rem);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #0b0c0e;
+    --recess: #17181b;
+    --panel: #121316;
+    --bezel: #26282c;
+    --text: #f5f5f5;
+    --detail: #a8abb0;
+    --faint: #8a8d92;
+    --lamp: #1fdc4a;
+    --lamp-ink: #8dff9e;
+    --amber-ink: #ffc24d;
+    --lcd-glass: #0a0c0a;
+    --focus: #9db8ff;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--text);
+  font: 400 1.0625rem/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+a {
+  color: inherit;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+code,
+.mono {
+  font-family: var(--mono);
+  font-size: 0.875em;
+  letter-spacing: 0;
+}
+
+code {
+  padding: 0.1em 0.35em;
+  border-radius: 5px;
+  background: var(--recess);
+  overflow-wrap: anywhere;
+}
+
+.skip-link {
+  position: absolute;
+  left: var(--gutter);
+  top: -3rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-small);
+  background: var(--text);
+  color: var(--ground);
+  z-index: 1;
+}
+
+.skip-link:focus {
+  top: 0.75rem;
+}
+
+/* Layout */
+
+.wrap {
+  width: 100%;
+  max-width: var(--page);
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+.site-header {
+  border-bottom: 1px solid var(--bezel);
+}
+
+.site-header .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  padding-block: 1rem;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font: 650 1.0625rem/1 var(--display);
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.lamp {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--lamp);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--lamp) 22%, transparent);
+  flex: none;
+}
+
+.site-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-nav a {
+  display: block;
+  padding: 0.4rem 0.7rem;
+  border-radius: 999px;
+  color: var(--detail);
+  font-size: 0.9375rem;
+  text-decoration: none;
+}
+
+.site-nav a:hover {
+  color: var(--text);
+}
+
+.site-nav a[aria-current="page"] {
+  background: var(--recess);
+  color: var(--text);
+}
+
+main {
+  display: block;
+  padding-block: clamp(2.5rem, 7vw, 5rem) 4rem;
+}
+
+section + section {
+  margin-top: clamp(3.5rem, 9vw, 6rem);
+}
+
+/* Type */
+
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  margin: 0;
+}
+
+h1 {
+  font-size: clamp(2.5rem, 7vw, 4.5rem);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+.page-title {
+  font-size: clamp(2.125rem, 5.5vw, 3.25rem);
+}
+
+h2 {
+  font-size: clamp(1.6rem, 3.6vw, 2.25rem);
+  font-weight: 680;
+}
+
+.prose h2 {
+  font-size: 1.375rem;
+  margin-top: 2.75rem;
+}
+
+h3 {
+  font-size: 1.125rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+p {
+  margin: 0;
+}
+
+p + p,
+.prose p + p {
+  margin-top: 1rem;
+}
+
+.lede {
+  max-width: 36rem;
+  margin-top: 1.25rem;
+  color: var(--detail);
+  font-size: clamp(1.125rem, 2.2vw, 1.3125rem);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.eyebrow {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.9rem;
+  margin: 0 0 1.25rem;
+  color: var(--faint);
+  font: 500 0.75rem/1.4 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.section-head {
+  max-width: var(--measure);
+  margin-bottom: 2rem;
+}
+
+.section-head p {
+  margin-top: 0.75rem;
+  color: var(--detail);
+}
+
+.prose {
+  max-width: var(--measure);
+}
+
+.prose > h2 + p,
+.prose > h2 + dl {
+  margin-top: 0.75rem;
+}
+
+.prose p,
+.prose li,
+.prose dd {
+  text-wrap: pretty;
+}
+
+.prose ul {
+  padding-left: 1.2rem;
+}
+
+.prose li + li {
+  margin-top: 0.4rem;
+}
+
+.prose dl {
+  margin: 0;
+}
+
+.prose dt {
+  margin-top: 1.25rem;
+  font-weight: 650;
+}
+
+.prose dd {
+  margin: 0.35rem 0 0;
+  color: var(--detail);
+}
+
+.prose dd + dd {
+  margin-top: 0.75rem;
+}
+
+/* Hero */
+
+.hero .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.65rem 1.15rem;
+  border-radius: 999px;
+  border: 1px solid var(--bezel);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  text-decoration: none;
+}
+
+.button.primary {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--ground);
+}
+
+.button:hover {
+  border-color: var(--text);
+}
+
+/* Final banner and @3x screenshots drop into .hero-media once the UI locks. */
+.hero-media {
+  margin: clamp(2.5rem, 6vw, 4rem) 0 0;
+}
+
+.hero-media img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+}
+
+/* Readout: an LCD strip of plain facts */
+
+.readout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  gap: 1px;
+  margin: clamp(2.5rem, 6vw, 4rem) 0 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--bezel);
+  border-radius: var(--radius);
+  background: #1c201c;
+  list-style: none;
+}
+
+.readout li {
+  padding: 1rem 1.1rem 1.05rem;
+  background: var(--lcd-glass);
+}
+
+.readout .label {
+  display: block;
+  color: var(--lcd-dim);
+  font: 500 0.6875rem/1.3 var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.readout .value {
+  display: block;
+  margin-top: 0.35rem;
+  color: var(--lcd-ink);
+  font: 500 1.0625rem/1.3 var(--mono);
+  text-shadow: 0 0 12px rgb(80 255 120 / 0.35);
+}
+
+/* Cards */
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: 1rem;
+}
+
+.card {
+  padding: 1.5rem;
+  border-radius: var(--radius);
+  background: var(--recess);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.08), inset 0 0 0 1px color-mix(in srgb, var(--bezel) 70%, transparent);
+}
+
+.card .tag {
+  display: block;
+  margin-bottom: 0.85rem;
+  color: var(--faint);
+  font: 500 0.75rem/1 var(--mono);
+  letter-spacing: 0.08em;
+}
+
+.card p {
+  margin-top: 0.55rem;
+  color: var(--detail);
+  font-size: 0.96875rem;
+}
+
+/* Promise list */
+
+.promise {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--bezel);
+}
+
+.promise li {
+  display: grid;
+  grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
+  gap: 0.5rem 2rem;
+  padding-block: 1.25rem;
+  border-bottom: 1px solid var(--bezel);
+}
+
+.promise strong {
+  font-weight: 650;
+}
+
+.promise span {
+  color: var(--detail);
+}
+
+/* Package table */
+
+.packages {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: var(--radius);
+  background: var(--recess);
+  overflow: hidden;
+}
+
+.packages li {
+  display: grid;
+  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+  gap: 0.25rem 1.5rem;
+  padding: 1rem 1.25rem;
+}
+
+.packages li + li {
+  border-top: 1px solid var(--bezel);
+}
+
+.packages code {
+  padding: 0;
+  background: none;
+  color: var(--lamp-ink);
+  font-size: 0.875rem;
+}
+
+.packages span {
+  color: var(--detail);
+  font-size: 0.9375rem;
+}
+
+/* Notes */
+
+.note {
+  margin-top: 2rem;
+  padding: 1rem 1.25rem;
+  border-left: 3px solid var(--amber-ink);
+  border-radius: 0 var(--radius-small) var(--radius-small) 0;
+  background: var(--recess);
+  color: var(--detail);
+  font-size: 0.9375rem;
+}
+
+.prose .summary {
+  margin: 2rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.prose .summary li {
+  margin: 0;
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  background: var(--recess);
+  color: var(--detail);
+  font: 500 0.8125rem/1.3 var(--mono);
+}
+
+.summary li::before {
+  content: "";
+  display: inline-block;
+  width: 0.4rem;
+  height: 0.4rem;
+  margin-right: 0.5rem;
+  border-radius: 50%;
+  background: var(--lamp);
+  vertical-align: 0.1em;
+}
+
+/* Footer */
+
+.site-footer {
+  border-top: 1px solid var(--bezel);
+  color: var(--faint);
+  font-size: 0.875rem;
+}
+
+.site-footer .wrap {
+  display: grid;
+  gap: 1rem;
+  padding-block: 2rem 3rem;
+}
+
+.site-footer ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-footer p {
+  max-width: var(--measure);
+}
+
+@media (max-width: 40rem) {
+  .promise li,
+  .packages li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .site-nav a {
+    padding-inline: 0.55rem;
+  }
+}
+
+@media print {
+  .site-header,
+  .site-footer,
+  .skip-link {
+    display: none;
+  }
+
+  body {
+    background: #fff;
+    color: #000;
+  }
+}

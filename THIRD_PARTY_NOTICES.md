@@ -1,5 +1,7 @@
 # Third-party notices
 
+Ridu Station's own source code is licensed under GPLv3. This file credits the software, data, and font it builds on, with each one's terms.
+
 ## Software references
 
 - **genshin.py** informed the Swift HoYoLAB request handling, response codes, and game data mappings. Copyright (c) 2021 sadru. [Source and MIT license](https://github.com/seriaati/genshin.py/blob/master/LICENSE)
@@ -27,7 +29,7 @@ SOFTWARE.
 
 ## Data and content
 
-- **Enka.Network** provides public Zenless Zone Zero showcases and serves game artwork. Ridu Station bundles tables from `seriaati/enka-py-assets` for names, items, and stat calculations. The table repository does not declare a license. [Enka.Network](https://enka.network/) · [Table source](https://github.com/seriaati/enka-py-assets/tree/main/data/zzz)
+- **Enka.Network** provides public Zenless Zone Zero showcases and serves game artwork. Ridu Station bundles tables from `seriaati/enka-py-assets` for names, items, and stat calculations, and refreshes them along with Enka.Network's published tables. Neither table repository declares a license. [Enka.Network](https://enka.network/) · [Enka tables](https://github.com/EnkaNetwork/API-docs/tree/master/store/zzz) · [Table source](https://github.com/seriaati/enka-py-assets/tree/main/data/zzz)
 - **Zenless Zone Zero Wiki contributors** provide references and data for banners, redemption codes, and the Codex. Ridu Station parses and reformats wiki tables and text. The wiki's community text is available under CC BY-SA 3.0 unless otherwise noted. The same license applies to adaptations of that text. Game artwork and other media can have separate rights. [Wiki](https://zenless-zone-zero.fandom.com/wiki/Zenless_Zone_Zero_Wiki) · [Banner history](https://zenless-zone-zero.fandom.com/wiki/Signal_Search/History) · [Redemption codes](https://zenless-zone-zero.fandom.com/wiki/Redemption_Code) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
 - **StarRailAssistant** publishes the Zenless Zone Zero event feed. Ridu Station fetches the feed and bundles an offline snapshot. [Feed source](https://starrailassistant.top/api/v1/activity/zzz-en-US.json)
 
