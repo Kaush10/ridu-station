@@ -61,10 +61,42 @@ class CheckStyleTests(unittest.TestCase):
             DESIGN_KIT + "StationDrawer.swift": "row.background { PublicSurface.heroActionPill }",
             PUBLIC_UI + "Events/EventDetailSheet.swift": "label.publicSurface(.drawerPill())",
             PUBLIC_UI + "Shell/SidebarPanel.swift": "gear.background(PublicColor.bezel, in: Circle())",
+            PUBLIC_UI + "Codex/CodexScreen.swift": "pill.publicSurface(.glass())",
         })
         self.assertEqual(result.returncode, 1)
         self.assertIn("retired chromatic heading", result.stderr)
-        self.assertEqual(result.stderr.count("mock glass action: use native interactive Liquid Glass"), 3)
+        self.assertEqual(result.stderr.count("mock glass action: use native interactive Liquid Glass"), 4)
+
+    def test_liquid_glass_carries_no_painted_surface(self):
+        path = PUBLIC_UI + "Kit/Search/SearchField.swift"
+        washed = "\n".join([
+            "HStack {",
+            "    glyph.publicSurface(.slab())",
+            "}",
+            ".background { PublicMorphSurface(.searchGlass(focused: focused)) }",
+            ".contentShape(.capsule)",
+            ".glassEffect(.regular, in: .capsule)",
+            ".glassEffectID(\"field\", in: glass)",
+            "label",
+            "    .glassEffect(.regular, in: .circle)",
+            "    .publicSurface(.glass())",
+        ])
+        result = self.run_check({path: washed})
+        self.assertEqual(result.returncode, 1)
+        message = "Liquid Glass gets no painted wash; delete the PublicSurface background"
+        self.assertIn(f"{path}:6: {message}", result.stderr)
+        self.assertIn(f"{path}:9: {message}", result.stderr)
+        self.assertEqual(result.stderr.count(message), 2)
+        clean = "\n".join([
+            "HStack {",
+            "    glyph.publicSurface(.slab())",
+            "}",
+            ".contentShape(.capsule)",
+            ".glassEffect(.regular, in: .capsule)",
+            ".glassEffectID(\"field\", in: glass)",
+        ])
+        result = self.run_check({path: clean})
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_sidebar_account_presents_without_closing_the_sidebar(self):
         path = PUBLIC_UI + "Shell/StationShell.swift"

@@ -46,7 +46,8 @@ ui_regression_rules = {
         (chromatic_heading, "retired chromatic heading: use SF Pro or StationDisplayHeading on CRT posters"),
         (re.compile(r'\b(?:heroActionPill|StationHeroActionDivider)\b'), mock_glass),
     ),
-    (public_ui + 'Events/EventDetailSheet.swift', public_ui + 'Endgame/EndgameAfterglowSheet.swift'): (
+    (public_ui + 'Events/EventDetailSheet.swift', public_ui + 'Endgame/EndgameAfterglowSheet.swift',
+     public_ui + 'Codex/CodexScreen.swift'): (
         (re.compile(r'\.\s*publicSurface\s*\(\s*\.(?:drawerPill|glass)\s*\('), mock_glass),
     ),
     (public_ui + 'Shell/SidebarPanel.swift',): (
@@ -57,6 +58,9 @@ ui_regression_rules = {
          "sidebar Account: present directly from the Account button"),
     ),
 }
+glass_effect = re.compile(r'\bglassEffect\s*\(')
+painted_surface = re.compile(r'\bPublic(?:Morph)?Surface\b|\.\s*publicSurface\s*\(')
+painted_glass = "Liquid Glass gets no painted wash; delete the PublicSurface background"
 surface_overlay = re.compile(r'\.\s*overlay\s*\{\s*(?:if\s+\w+\s*\{\s*)?PublicSurface\s*\(')
 public_color_definitions = {
     station_design + 'PublicTokens.swift': r'(init|.*\bstatic let )',
@@ -570,6 +574,79 @@ def ui_regression_problems(filename, source):
                 yield f"{filename}:{line}: thumbnail frame: draw PublicSurface behind the artwork"
 
 
+def skip_space_back(source, index):
+    while index >= 0 and source[index].isspace():
+        index -= 1
+    return index
+
+
+def skip_space(source, index):
+    while index < len(source) and source[index].isspace():
+        index += 1
+    return index
+
+
+def opener_before(source, close):
+    """The `(` or `{` that the `)` or `}` at `close` closes."""
+    pair = {")": "(", "}": "{"}[source[close]]
+    depth = 0
+    for index in range(close, -1, -1):
+        if source[index] == source[close]:
+            depth += 1
+        elif source[index] == pair:
+            depth -= 1
+            if depth == 0:
+                return index
+    return None
+
+
+def modifier_chain(source, call_start, call_end):
+    """The source of every modifier chained onto the same view as the call spanning `call_start:call_end`, the base
+    view and its content left out."""
+    segments = []
+    end = call_start
+    index = skip_space_back(source, call_start - 1)
+    while True:
+        while index >= 0 and source[index] in ")}":
+            opener = opener_before(source, index)
+            if opener is None:
+                return segments
+            index = skip_space_back(source, opener - 1)
+        name_end = index
+        while index >= 0 and (source[index].isalnum() or source[index] == "_"):
+            index -= 1
+        if index == name_end:
+            break
+        dot = skip_space_back(source, index)
+        if dot < 0 or source[dot] != ".":
+            break
+        segments.append(source[dot:end])
+        end = dot
+        index = skip_space_back(source, dot - 1)
+    index = call_end
+    while (dot := skip_space(source, index)) < len(source) and source[dot] == ".":
+        index = dot + 1
+        while index < len(source) and (source[index].isalnum() or source[index] == "_"):
+            index += 1
+        while (opener := skip_space(source, index)) < len(source) and source[opener] in "({":
+            close = closing_delimiter(source, opener, parentheses if source[opener] == "(" else braces)
+            if close is None:
+                break
+            index = close.end()
+        segments.append(source[dot:index])
+    return segments
+
+
+def painted_glass_problems(filename, source):
+    for match in glass_effect.finditer(source):
+        close = closing_delimiter(source, match.end() - 1, parentheses)
+        start = match.start() - 1 if match.start() and source[match.start() - 1] == "." else match.start()
+        if close and any(painted_surface.search(segment)
+                         for segment in modifier_chain(source, start, close.end())):
+            line = source.count("\n", 0, match.start()) + 1
+            yield f"{filename}:{line}: {painted_glass}"
+
+
 def check_repo(repo_root=root):
     problems = list(promotion_plist_problems(repo_root))
     notes = []
@@ -602,6 +679,7 @@ def check_repo(repo_root=root):
             if filename.startswith(public_ui) and "Lab" not in parts:
                 problems.extend(public_head_wordmark_problems(filename, swift_code))
             problems.extend(ui_regression_problems(filename, swift_code))
+            problems.extend(painted_glass_problems(filename, swift_code))
             for rule, match_lines in promotion_matches(filename, swift_code):
                 ceiling = promotion_ceilings.get(rule, {}).get(filename, 0)
                 count = len(match_lines)

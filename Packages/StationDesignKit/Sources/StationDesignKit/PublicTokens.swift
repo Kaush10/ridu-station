@@ -239,8 +239,6 @@ nonisolated public enum PublicColor {
 /// The A1 ink levels, as the alphas Today ships (`#RRGGBB` + this byte).
 nonisolated public enum PublicInkLevel {
     public static let drawerDot: Double = 0xD9 / 255
-    /// The ground under a focused search field, at the keyboard.
-    public static let searchVeil: Double = 0xEB / 255
     public static let lit: Double = 0xD1 / 255
     public static let trailing: Double = 0xB8 / 255
     public static let label: Double = 0x8F / 255
