@@ -108,8 +108,10 @@ struct DeckTileName: View {
             breakingOnlyBetweenWords(lines: lines, reserves: reserves)
             ZStack(alignment: .topLeading) {
                 Text(" ").publicText(style).lineLimit(lines, reservesSpace: reserves).hidden()
-                // 05.7: a Codex name too long for its card shrinks a little before it gives up its tail.
+                // 05.7: a Codex name too long for its card shrinks to 0.85 and tightens, and never breaks: Penguinboo
+                // is 65 pt at 0.85 in a 64 pt slot.
                 text.lineLimit(1).minimumScaleFactor(card.tile.isRoster ? 1 : 0.85)
+                    .allowsTightening(!card.tile.isRoster)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
