@@ -131,7 +131,7 @@ struct CodexWellText: View {
     }
 
     var body: some View {
-        Text(text).fixedPublicFont(.lcd(11, .bold))
+        PublicLCDText(text, size: 11, weight: .bold)
             .tracking(11 * 0.08)
             .foregroundStyle(PublicColor.a1Green)
             .publicGlow(PublicColor.a1Green.opacity(PublicInkLevel.glow), radius: 3)

@@ -87,3 +87,19 @@ struct KitTypographyTests {
         #expect(direct.isEmpty, "\(direct.joined(separator: "\n"))")
     }
 }
+
+@MainActor
+struct PublicLCDTextTests {
+    @Test func theStarIsDrawnAndEveryOtherCharacterStaysText() {
+        let runs = PublicLCDText.runs("★6 · 14,920").map { "\($0.isStar ? "*" : "")\($0.text)" }
+        #expect(runs == ["*★", "6 · 14,920"])
+        #expect(PublicLCDText.runs("★ 1/3").map(\.isStar) == [true, false])
+        #expect(PublicLCDText.runs("36").map(\.isStar) == [false])
+    }
+
+    @Test func theStarFillsItsBoxPointUp() {
+        let bounds = PublicStar().path(in: CGRect(x: 0, y: 0, width: 9.2, height: 9.1)).boundingRect
+        #expect(abs(bounds.minX) < 0.001 && abs(bounds.maxX - 9.2) < 0.001)
+        #expect(abs(bounds.minY) < 0.001 && abs(bounds.maxY - 9.1) < 0.001)
+    }
+}

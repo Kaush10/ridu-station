@@ -221,7 +221,7 @@ struct AgentsOnDeckScreen: View {
             Text("ON DECK")
                 .publicGlow(PublicColor.onAirGlow, radius: 3)
             Spacer(minLength: 8)
-            Text(deck.position)
+            PublicLCDText(deck.position, size: 12, weight: .medium)
                 .publicGlow(PublicColor.onAirGlow, radius: 3)
         }
         .fixedPublicFont(.lcd(12, .medium))
