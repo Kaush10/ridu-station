@@ -35,6 +35,9 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
     var body: some View {
         LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
             top()
+            Color.clear
+                .frame(height: drawn == .ledger ? chrome.ledgerLead : 0)
+                .animation(lead.morph, value: drawn)
             ForEach(sections) { section in
                 Section {
                     ForEach(DeckBandCards.bands(in: section)) { band($0, section: section) }

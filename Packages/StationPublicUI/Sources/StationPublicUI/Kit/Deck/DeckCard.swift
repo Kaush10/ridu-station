@@ -186,9 +186,12 @@ nonisolated struct DeckChrome: Hashable, Sendable {
     let rowGap: CGFloat
     let sectionGap: CGFloat
     let monoLedger: Bool
+    /// The Ledger list's own top pad above its first header, which the Gallery has none of: 02.2 lists from 516 and
+    /// pins its first header at 522. Codex keeps 14 above both forms (lead decision 2).
+    var ledgerLead: CGFloat = 0
 
     static let agents = DeckChrome(galleryHeader: DeckStyle.galleryHeaderHeight, countFollowsTitle: false,
-                                   rowGap: DeckBand.trail, sectionGap: DeckBand.trail, monoLedger: false)
+                                   rowGap: DeckBand.trail, sectionGap: DeckBand.trail, monoLedger: false, ledgerLead: 6)
     static let codex = DeckChrome(galleryHeader: 24, countFollowsTitle: true, rowGap: DeckBand.gap, sectionGap: 22,
                                   monoLedger: true)
 
