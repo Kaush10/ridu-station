@@ -312,7 +312,7 @@ def outputs():
         "UILaunchScreen": {}, "NSSupportsLiveActivities": True,
         "NSPhotoLibraryAddUsageDescription": "Save shared cards to your photo library.",
         "NSMicrophoneUsageDescription": "Ridu Station listens only while you dictate a search.",
-        "NSSpeechRecognitionUsageDescription": "Your words are turned into a search on this iPhone and never leave it.",
+        "NSSpeechRecognitionUsageDescription": "Ridu Station turns what you say into a search, and only while you dictate.",
         "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
         "CFBundleURLTypes": [{"CFBundleURLName": BUNDLE, "CFBundleURLSchemes": ["ridustation"]}],
         "UTExportedTypeDeclarations": [{

@@ -51,8 +51,7 @@ import Speech
             phase = .listening
             hush()
         } catch {
-            teardown()
-            phase = .idle
+            fail()
         }
         #endif
     }
@@ -113,8 +112,8 @@ import Speech
         })
     }
 
-    /// The recognizer gave up before hearing anything, for example while its on-device model is missing, so the
-    /// field says dictation can't run instead of quietly going back to idle.
+    /// The audio engine would not start, or the recognizer gave up before hearing anything (its on-device model can be
+    /// missing), so the field says dictation can't run instead of quietly going back to idle.
     private func fail() {
         teardown()
         phase = .unavailable

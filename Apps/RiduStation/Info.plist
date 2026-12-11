@@ -44,7 +44,7 @@
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save shared cards to your photo library.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Your words are turned into a search on this iPhone and never leave it.</string>
+	<string>Ridu Station turns what you say into a search, and only while you dictate.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>StationPublicAppGroup</key>
