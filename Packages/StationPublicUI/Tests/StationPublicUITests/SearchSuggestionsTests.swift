@@ -137,6 +137,25 @@ struct SearchSuggestionsTests {
         #expect(surface.suggestions(for: AgentSearchQuery(text: "fro")).filters.map(\.token) == [.attribute(.ice)])
     }
 
+    @Test func typingOffersSuggestionsOnlyWhenThereIsSomethingToSuggest() async throws {
+        let surface = try await roster()
+        let fi = surface.suggestions(for: AgentSearchQuery(text: "fi"))
+        #expect(fi.offers)
+        #expect(fi.filters.first?.token == .attribute(.fire))
+
+        let nearMiss = try await roster(withBurnice: true)
+            .suggestions(for: AgentSearchQuery(text: "ja", tokens: [.attribute(.fire), .specialty(.anomaly)]))
+        #expect(nearMiss.offers)
+        #expect(nearMiss.outside?.match.row.name == janeName)
+
+        let nothing = surface.suggestions(for: AgentSearchQuery(text: "bu", tokens: [.attribute(.fire), .specialty(.anomaly)]))
+        #expect(nothing.filters.isEmpty)
+        #expect(nothing.matches.rows.isEmpty)
+        #expect(nothing.outside == nil)
+        #expect(!nothing.offers)
+        #expect(!surface.suggestions(for: AgentSearchQuery(tokens: [.attribute(.fire)])).offers)
+    }
+
     @Test func noArtTilesKeepTheirMonogramAndMaskedNamesStayVerbatim() {
         #expect(CodexSearchSurface.monogram("Clockwork Sentinel") == "CS")
         #expect(CodexSearchSurface.monogram("Newborn Chain - ???") == "???")

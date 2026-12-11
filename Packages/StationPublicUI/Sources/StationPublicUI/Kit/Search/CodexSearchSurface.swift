@@ -113,10 +113,6 @@ struct CodexSearchSurface: StationSearchSurface {
         return tokens.map(self.title(of:)).joined(separator: " · ") + " " + plural
     }
 
-    var tokenIcons: [URL?] {
-        AgentsStyle.attributes.map { CodexArtwork.icon(for: $0) } + AgentsStyle.specialties.map { CodexArtwork.icon(for: $0) }
-    }
-
     static func monogram(_ name: String) -> String {
         if name.contains("???") { return "???" }
         return String(name.split(separator: " ").prefix(2).compactMap(\.first)).uppercased()

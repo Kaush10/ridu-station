@@ -65,6 +65,7 @@ struct AgentsScreen: View {
                                        starred: board.starred),
                             settled: board.source, reduceMotion: reduceMotion)
                 .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: searched)
+                .stationSearchResults()
             } pinned: {
                 if let deck = onDeck?.deck {
                     AgentsStripBand(deck: deck, progress: strip) {
@@ -342,7 +343,7 @@ struct AgentsScreen: View {
         if let face = options.face { self.face = face }
         if let sort = options.sort { agentsSort = sort.rawValue }
         agentSearch = options.applied(to: agentSearch)
-        if options.search != nil { searching = true }
+        if options.opensSearch { searching = true }
         if let select = options.select { selection = AgentsSelection(select) }
     }
 

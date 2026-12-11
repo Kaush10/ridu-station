@@ -27,8 +27,6 @@ protocol StationSearchSurface {
     func icon(of token: Query.Token) -> SearchTokenIcon
     func trait(of token: Query.Token) -> String
     func heading(_ tokens: [Query.Token], in query: Query) -> String
-    /// Every icon a token can show, warmed before the field draws its UIKit-backed tokens.
-    var tokenIcons: [URL?] { get }
 }
 
 extension StationSearchSurface {

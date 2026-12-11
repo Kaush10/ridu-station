@@ -63,6 +63,17 @@ public extension PublicSurface {
                       shadows: [.inset(0, 1, 0, 0, 0xFFFFFF38), .inset(0, 0, 0, 1, 0xFFFFFF14), .outer(0, 0, 0, 1, 0x000000B3)])
     }
 
+    /// The search field and its close circle: a dark wash over Liquid Glass, rimmed, with a drop shadow. Focus darkens
+    /// the wash and brightens the rims. The circle has no bottom rim.
+    static func searchGlass(focused: Bool, shape: PublicShape = .capsule, bottomRim: Bool = true) -> PublicSurface {
+        let wash: UInt32 = focused ? 0xA8 : 0x99
+        var shadows: [PublicShadow] = [.inset(0, 1, 0, 0, focused ? 0xFFFFFF42 : 0xFFFFFF3D)]
+        if bottomRim { shadows.append(.inset(0, -1, 0, 0, 0xFFFFFF0F)) }
+        shadows += [.inset(0, 0, 0, 1, focused ? 0xFFFFFF1F : 0xFFFFFF1A), .outer(0, 10, 28, 0, 0x00000080)]
+        return PublicSurface(shape: shape, paints: [.vertical([(0x40434A00 | wash, 0), (0x282A2F00 | wash, 1)])],
+                             shadows: shadows)
+    }
+
     static func glassGroup(shape: PublicShape = .continuous(PublicRadius.drawerGroup)) -> PublicSurface {
         PublicSurface(shape: shape, paints: [.solid(Color(rgba: 0xFFFFFF0D))],
                       shadows: [.inset(0, 0, 0, 1, 0xFFFFFF12)])
@@ -185,6 +196,7 @@ public struct PublicMorphSurface: View {
     private let surface: PublicSurface
     private let layers: Layers
     @Environment(\.self) private var environment
+    @State private var size: CGSize?
 
     public init(_ surface: PublicSurface, layers: Layers = .all) {
         self.surface = surface
@@ -211,6 +223,7 @@ public struct PublicMorphSurface: View {
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         } else if layers != .bevel {
             surface
         }
@@ -223,10 +236,16 @@ public struct PublicMorphSurface: View {
 
     #if os(iOS)
     @ViewBuilder private func stretched(_ layer: PublicSurface, radius: CGFloat, scale: CGFloat) -> some View {
-        if !layer.shadows.isEmpty {
-            // A sample far larger than any cap, so the layer comes back at its nine-slice size.
-            let slice = PublicSlabBacking.RasterLayer(surface: layer, size: CGSize(width: 4_096, height: 4_096),
-                                                      radius: radius, scale: scale)
+        if !layer.shadows.isEmpty, let size {
+            // A sample far larger than any cap comes back at its nine-slice size, so a morph reuses one raster. An
+            // axis too short to hold the caps is drawn at its own length instead, or the caps would overflow the box.
+            let fit = min(radius, min(size.width, size.height) / 2)
+            let far: CGFloat = 4_096
+            let nineSlice = PublicSlabBacking.RasterLayer(surface: layer, size: CGSize(width: far, height: far),
+                                                          radius: fit, scale: scale).size
+            let sample = CGSize(width: size.width + 2 * layer.outset > nineSlice.width ? far : size.width,
+                                height: size.height + 2 * layer.outset > nineSlice.height ? far : size.height)
+            let slice = PublicSlabBacking.RasterLayer(surface: layer, size: sample, radius: fit, scale: scale)
             if let image = PublicSurfaceRasterCache.shared.image(for: slice.surface, size: slice.size, scale: scale,
                                                                  environment: environment) {
                 Image(decorative: image, scale: scale)

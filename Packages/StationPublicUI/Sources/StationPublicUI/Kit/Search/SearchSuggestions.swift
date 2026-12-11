@@ -45,6 +45,12 @@ struct SearchSuggestions<Token: SearchToken>: Hashable {
     let recovery: SearchRecoveryCardModel<Token>?
 
     let isEmpty: Bool
+
+    /// Whether typing has something to suggest over the results. Filters that keep nothing named by the text leave
+    /// the results' own recovery to speak, unless a near miss sits outside them.
+    var offers: Bool {
+        !isEmpty && (!filters.isEmpty || !matches.rows.isEmpty || outside != nil)
+    }
 }
 
 struct SearchRecoveryCardModel<Token: SearchToken>: Hashable {

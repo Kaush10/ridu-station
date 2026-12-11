@@ -157,6 +157,7 @@ private struct DeckLabList: View {
                                 if selected.contains(card.id) { selected.remove(card.id) } else { selected.insert(card.id) }
                             }
                         }
+                        .stationSearchResults()
                     }
                     .scrollIndicators(.hidden)
                 }
@@ -217,7 +218,7 @@ private struct DeckLabRecovery<Card: View>: View {
 
     var body: some View {
         ScrollView {
-            card.padding(.horizontal, PublicMetric.gutter).padding(.top, 12)
+            card.padding(.horizontal, PublicMetric.gutter).padding(.top, 12).stationSearchResults()
         }
         .scrollIndicators(.hidden)
         .frame(maxHeight: .infinity, alignment: .top)

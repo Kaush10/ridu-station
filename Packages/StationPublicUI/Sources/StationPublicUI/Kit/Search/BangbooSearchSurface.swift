@@ -46,8 +46,4 @@ struct BangbooSearchSurface: StationSearchSurface {
     }
 
     func trait(of token: AgentSearchToken) -> String { title(of: token) }
-
-    var tokenIcons: [URL?] {
-        Set(bangboos.compactMap(\.attribute)).sorted { $0.rawValue < $1.rawValue }.map { CodexArtwork.icon(for: $0) }
-    }
 }
