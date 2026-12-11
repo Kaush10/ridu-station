@@ -105,6 +105,8 @@ private struct DeckLaneView: View {
             Text(text).publicText(DeckStyle.laneFigure).lineLimit(1).minimumScaleFactor(0.7)
         case .unit(let text):
             Text(text).publicText(DeckStyle.laneUnit).lineLimit(1)
+        case .word(let text):
+            Text(text).publicText(PublicType.detail).lineLimit(1)
         case .pips(let filled, let total):
             HStack(spacing: 2) {
                 ForEach(0..<total, id: \.self) { index in
@@ -127,7 +129,8 @@ private struct DeckLaneView: View {
         case .stat(let figure, let name):
             VStack(alignment: .trailing, spacing: 0) {
                 Text(figure).publicText(DeckStyle.laneFigure).lineLimit(1).minimumScaleFactor(0.7)
-                Text(name).publicText(DeckStyle.statName).lineLimit(1).minimumScaleFactor(0.7)
+                // 05.6: a long stat name ("Basic ATK DMG") runs left out of its lane at full size.
+                Text(name).publicText(DeckStyle.statName).lineLimit(1).fixedSize()
             }
         case .chip(let rank):
             PublicRankChip(rank.rawValue, color: rank.color)

@@ -160,7 +160,7 @@ struct DeckCardTests {
         }
         let owned = DeckCard(codexBangboo: bangboo(level: 50))
         #expect(owned.tile.meta == DeckMeta(text: "Lv 50 · R1", lead: .lamp, isDim: false))
-        #expect(owned.row.lanes == [.yours("Lv 50"), .chip(.s)])
+        #expect(owned.row.lanes == [.yours("Lv 50 · R1"), .chip(.s)])
         let catalog = DeckCard(codexBangboo: bangboo(level: nil))
         #expect(catalog.tile.meta.lead == .none)
         #expect(catalog.tile.meta.isDim)

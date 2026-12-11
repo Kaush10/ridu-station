@@ -167,7 +167,7 @@ struct CodexDeckTests {
         #expect(deck.sections.flatMap(\.cards).count { $0.name == "Kafka" } == 1)
         let cecilia = deck.sections[2].cards[1]
         #expect(cecilia.art == .monogram("CL", label: "NO ART YET"))
-        #expect(cecilia.row.lanes.first == .unit("Coming"))
+        #expect(cecilia.row.lanes.first == .word("Coming"))
         #expect(deck.readout == "65 AGENTS · 36 YOURS")
         #expect(deck.cover.well == .init(lead: "S 52 · A 13", trail: "3 COMING"))
         #expect(deck.targets["codex-agent-1261"] == .build(AgentID(1261)))

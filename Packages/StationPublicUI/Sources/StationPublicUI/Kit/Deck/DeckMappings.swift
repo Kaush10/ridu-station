@@ -70,12 +70,15 @@ extension DeckCard {
         let weakness = boss.weaknesses.first
         let stage = DeckFormat.stage(boss)
         let stars = boss.stars.map { "★ \($0)" } ?? (stage?.isTrial == true ? "★ \(DeckFormat.ungraded)" : nil)
-        let catalog = DeckFormat.bossTier(boss.name) ?? weakness.map { "Weak · \($0.rawValue)" } ?? boss.tier ?? boss.faction ?? ""
+        let tier = DeckFormat.bossTier(boss.name)
+        let catalog = tier ?? weakness.map { "Weak · \($0.rawValue)" } ?? boss.tier ?? boss.faction ?? ""
         let yours = stage.flatMap { DeckFormat.joined([$0.tile, stars]) }
         let unplayed = stage?.isTrial == true && boss.stars == nil
         let weak = boss.resChips.filter { $0.percent < 0 }
         let resists = boss.resChips.filter { $0.percent >= 0 }
-        let sub = DeckFormat.joined([stage?.row ?? boss.tier, boss.level.map { "Lv \($0)" }, stage == nil ? nil : stars,
+        // 05.2: a catalog row reads its tier ("Discordant Solo"); its weaknesses are in the WEAK lane.
+        let sub = DeckFormat.joined([stage?.row ?? tier ?? boss.tier, boss.level.map { "Lv \($0)" },
+                                     stage == nil ? nil : stars,
                                      stage != nil && boss.showsAllResZero ? "all RES 0%" : nil])
         self.init(
             id: "boss-\(boss.id)", name: name,
@@ -148,7 +151,8 @@ extension DeckCard {
             tile: DeckTileText(nameLines: 2, meta: owned.map(DeckMeta.yours) ?? .catalog(faction ?? "", icon: factionIcon),
                                grade: nil),
             row: DeckRowText(sub: glyph.map { .icons([faction == nil ? attribute : factionIcon], $0) } ?? .none,
-                             lanes: [.yours(codexBangboo.ownedLevel.map { "Lv \($0)" }), rank.map(DeckLaneValue.chip) ?? .dash]),
+                             // 05.8 draws "Lv 60 · R3" in the YOURS lane (its caption says "Lv 60"; the board wins).
+                             lanes: [.yours(owned), rank.map(DeckLaneValue.chip) ?? .dash]),
             isComing: false, accessibilityLabel: DeckFormat.sentence([codexBangboo.name, owned ?? "not owned"]))
     }
 
@@ -195,7 +199,7 @@ extension DeckCard {
             tile: DeckTileText(nameLines: 1, meta: .catalog(DeckFormat.coming), grade: nil, plate: .compact),
             row: DeckRowText(sub: .icons([attribute] + (factionIcon == nil ? [] : [factionIcon]),
                                          coming.faction ?? coming.attribute?.rawValue ?? ""),
-                             lanes: [.unit(DeckFormat.coming), rank.map(DeckLaneValue.chip) ?? .dash]),
+                             lanes: [.word(DeckFormat.coming), rank.map(DeckLaneValue.chip) ?? .dash]),
             isComing: true, accessibilityLabel: DeckFormat.sentence([coming.name, "coming"]))
     }
 }

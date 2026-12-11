@@ -116,6 +116,8 @@ enum DeckSubLine: Hashable, Sendable {
 enum DeckLaneValue: Hashable, Sendable {
     case figure(String)
     case unit(String)
+    /// A word in place of a figure, set as a plain detail line: 05.10's "Coming".
+    case word(String)
     case pips(filled: Int, of: Int)
     case grade(String?)
     case stat(String, String)
