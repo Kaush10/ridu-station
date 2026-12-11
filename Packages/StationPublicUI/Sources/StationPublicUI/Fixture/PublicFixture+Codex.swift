@@ -41,7 +41,9 @@ extension PublicFixtureScene {
 
 extension PublicFixture {
     nonisolated static let codexCachedAt: Date = {
-        let wall = EventTime.WallClock(year: 2026, month: 12, day: 4, hour: 8, minute: 15, second: 0)!
+        let wall = StationStateFixture.current == nil
+            ? EventTime.WallClock(year: 2026, month: 12, day: 4, hour: 8, minute: 15, second: 0)!
+            : EventTime.WallClock(year: 2026, month: 12, day: 3, hour: 22, minute: 10, second: 0)!
         return wall.instant(atUTCOffset: ServerRegion.america.utcOffsetSeconds)
     }()
 
@@ -127,7 +129,7 @@ extension PublicFixture {
         }
         _ = try? await gear.wEngine(id: 14119)
         _ = try? await gear.wEngine(id: 14109)
-        _ = try? await gear.wEngine(id: 14137)
+        if !CodexDrawerFixture.matches("08.8c") { _ = try? await gear.wEngine(id: 14137) }
         _ = try? await gear.driveDiscSet(id: 32700)
         _ = try? await gear.driveDiscSet(id: 32800)
     }

@@ -23,7 +23,7 @@ struct RiduStationApp: App {
     private static let visorHatchLab = ProcessInfo.processInfo.arguments.contains("-visorHatchLab")
     private static let artLab = ProcessInfo.processInfo.arguments.contains("-artLab")
     private static let overhangLab = ProcessInfo.processInfo.arguments.contains("-overhangLab")
-    private static let fixtureScene = UserDefaults.standard.string(forKey: "PublicFixture")
+    private static let fixtureScene = StationStateFixture.current?.scene ?? UserDefaults.standard.string(forKey: "PublicFixture")
         .flatMap(PublicFixtureScene.init(rawValue:)) ?? (visorHatchLab || artLab || overhangLab ? .today : nil)
     private let perfHUD = StationPerfHUD.enabled()
     #endif
@@ -54,10 +54,12 @@ struct RiduStationApp: App {
         Self.backgroundRefresh.register()
         #if DEBUG
         if let scene = Self.fixtureScene {
-            let link = UserDefaults.standard.string(forKey: "PublicRoute").flatMap(PublicLink.init(path:)) ?? scene.link
+            let link = StationStateFixture.current?.link
+                ?? UserDefaults.standard.string(forKey: "PublicRoute").flatMap(PublicLink.init(path:)) ?? scene.link
             _root = State(initialValue: link.root)
             let navigation = PublicNavigation()
             navigation.open(link)
+            StationStateFixture.current?.prepare(navigation)
             _navigation = State(initialValue: navigation)
         }
         #endif

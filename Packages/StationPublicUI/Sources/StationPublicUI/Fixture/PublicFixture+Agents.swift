@@ -67,6 +67,9 @@ extension PublicFixtureScene {
         case "04.9b": agents.skipBuild = 1091
         default: break
         }
+        let state = StationStateFixture.current
+        if state?.singleBuildFailure != nil { agents.skipBuild = 1371 }
+        if state == .emptyRoster { agents.showcase = false }
         setup.agents = agents
     }
 }
@@ -80,16 +83,31 @@ extension PublicFixture {
         var pinned: String? = "2026-11-18"
         var starred = [1371, 1091, 1261]
 
-        func reply(to path: String) -> FixtureReply? {
+        func reply(to url: URL) -> FixtureReply? {
+            let path = url.path()
+            let state = StationStateFixture.current
+            if path.hasSuffix("/avatar/basic") {
+                if state == .gallery || state == .ledger { return .hold }
+                if state == .emptyRoster { return .data(Data(#"{"retcode":0,"data":{"avatar_list":[]}}"#.utf8)) }
+            }
             if path.hasSuffix("/avatar/basic") { return .file("agents-avatar-basic.json") }
             if path.hasSuffix("/buddy/info") { return .file("agents-buddy-info.json") }
             guard path.hasSuffix("/avatar/info") else { return nil }
+            if let reply = state?.singleBuildFailure {
+                let ids = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name == "id_list[]" }
+                if ids?.count == 1, ids?.first?.value == "1371" { return reply }
+            }
+            if state == .noEngine, let data = PublicFixture.skippingBuild(1371, engineOnly: true) { return .data(data) }
             if let skipBuild, let data = PublicFixture.skippingBuild(skipBuild) { return .data(data) }
             guard let overlay else { return .file("agents-avatar-info.json") }
             return PublicFixture.merging("agents-avatar-info.json", overlay).map(FixtureReply.data)
         }
 
         var showcaseReply: FixtureReply {
+            let state = StationStateFixture.current
+            if state == .gallery || state == .ledger { return .hold }
+            if state == .emptyShowcase, let data = PublicFixture.skippingShowcase(nil) { return .data(data) }
+            if state == .noEngine, let data = PublicFixture.skippingShowcase(1371, engineOnly: true) { return .data(data) }
             guard showcase else { return .status(404) }
             if let skipBuild, let data = PublicFixture.skippingShowcase(skipBuild) { return .data(data) }
             return .file("agents-enka.json")
@@ -122,23 +140,29 @@ extension PublicFixture {
         }
     }
 
-    nonisolated private static func skippingBuild(_ id: Int) -> Data? {
+    nonisolated private static func skippingBuild(_ id: Int, engineOnly: Bool = false) -> Data? {
         guard let data = FixtureFiles.data("agents-avatar-info.json"),
               var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               var payload = root["data"] as? [String: Any],
               let rows = payload["avatar_list"] as? [[String: Any]] else { return nil }
-        payload["avatar_list"] = rows.filter { $0["id"] as? Int != id }
+        payload["avatar_list"] = rows.compactMap { row -> [String: Any]? in
+            guard row["id"] as? Int == id else { return row }
+            return engineOnly ? row.filter { $0.key != "weapon" } : nil
+        }
         root["data"] = payload
         return try? JSONSerialization.data(withJSONObject: root)
     }
 
-    nonisolated private static func skippingShowcase(_ id: Int) -> Data? {
+    nonisolated private static func skippingShowcase(_ id: Int?, engineOnly: Bool = false) -> Data? {
         guard let data = FixtureFiles.data("agents-enka.json"),
               var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               var player = root["PlayerInfo"] as? [String: Any],
               var showcase = player["ShowcaseDetail"] as? [String: Any],
               let rows = showcase["AvatarList"] as? [[String: Any]] else { return nil }
-        showcase["AvatarList"] = rows.filter { $0["Id"] as? Int != id }
+        showcase["AvatarList"] = rows.compactMap { row -> [String: Any]? in
+            guard id == nil || row["Id"] as? Int == id else { return row }
+            return engineOnly ? row.filter { $0.key != "Weapon" } : nil
+        }
         player["ShowcaseDetail"] = showcase
         root["PlayerInfo"] = player
         return try? JSONSerialization.data(withJSONObject: root)

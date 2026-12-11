@@ -47,6 +47,7 @@ public struct SearchRecovery<Item: Sendable, Token: SearchToken>: Sendable {
     public let title: String
     public let nearMiss: Candidate?
     public let tokenMatch: Candidate?
+    public let tokenMatchCount: Int
     public let actions: [SearchRecoveryAction<Token>]
 }
 
@@ -171,7 +172,8 @@ enum SearchEngine {
             } else {
                 actions = [.clearFilters, .searchAllKeepingQuery(documents.count, query: query)]
             }
-            recovery = SearchRecovery(title: title, nearMiss: nearMiss, tokenMatch: tokenMatch, actions: actions)
+            recovery = SearchRecovery(title: title, nearMiss: nearMiss, tokenMatch: tokenMatch,
+                                      tokenMatchCount: tokenMatches.count, actions: actions)
         }
 
         return SearchResults(filterSuggestions: suggestions, matches: matches, totalCount: documents.count, recovery: recovery)
