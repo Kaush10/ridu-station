@@ -368,7 +368,7 @@ private struct BossStunReadout: View {
 struct BossRunsPanel: View {
     let board: BossDossierBoard
     let format: EndgameFormat
-    let openBuild: (AgentID) -> Void
+    let presentBuild: (AgentID) -> Void
     let openCycle: (Int) -> Void
 
     var body: some View {
@@ -490,7 +490,7 @@ struct BossRunsPanel: View {
     private func team(_ lineup: EndgameLineup) -> some View {
         HStack(spacing: 10) {
             ForEach(lineup.agents) { agent in
-                Button { openBuild(AgentID(agent.id)) } label: { face(agent, width: 58) }
+                Button { presentBuild(AgentID(agent.id)) } label: { face(agent, width: 58) }
                     .buttonStyle(.plain)
             }
             if let bangboo = lineup.bangboo {

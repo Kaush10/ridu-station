@@ -272,7 +272,7 @@ struct DriveDiscInspectSheet: View {
             }
             .padding(.bottom, 6)
             ForEach(board.wearers) { wearer in
-                Button { navigation.openBuild(wearer.id, from: root) } label: {
+                Button { navigation.presentBuild(of: wearer.id, on: root) } label: {
                     HStack(spacing: 12) {
                         CodexAssetIcon(url: wearer.art, fallback: String(wearer.name.prefix(1)), size: 40)
                             .publicSurface(CodexSheetStyle.face)

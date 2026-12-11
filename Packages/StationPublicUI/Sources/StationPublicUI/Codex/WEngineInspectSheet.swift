@@ -174,7 +174,7 @@ struct WEngineInspectSheet: View {
 
     private func wearerRow(_ wearer: WEngineInspectBoard.Wearer, isSignature: Bool) -> some View {
         Button {
-            navigation.openBuild(wearer.id, from: root)
+            navigation.presentBuild(of: wearer.id, on: root)
         } label: {
             HStack(spacing: 12) {
                 face(wearer.art, name: wearer.name)

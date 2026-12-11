@@ -70,7 +70,8 @@ struct CodexAgentKitSheet: View {
     }
 
     private func hero(_ agent: CatalogAgent?, name: String, index: Int?, deck: [CatalogAgent], remoteArt: Bool) -> some View {
-        let framing = agent.flatMap { station.inputs.catalog.artFace(for: $0.id) }.flatMap(AgentsOnDeckArtFraming.init(face:))
+        let framing = agent.flatMap { station.inputs.catalog.artFace(for: $0.id) }
+            .flatMap { AgentsOnDeckArtFraming(face: $0) }
         return CodexCatalogHero(art: remoteArt ? agent?.portrait : nil,
                                 artSize: CGSize(width: 254, height: 350), artOffset: CGSize(width: 0, height: -6),
                                 agentFraming: framing, position: index, count: deck.count) { direction in
@@ -134,7 +135,7 @@ struct CodexAgentKitSheet: View {
             station.inputs.roster?.agents?.value.first { $0.id == current.id }
         }
         if let agent, build != nil || owned != nil {
-            Button { navigation.openBuild(agent.id, from: root) } label: {
+            Button { navigation.presentBuild(of: agent.id, on: root) } label: {
                 HStack(spacing: 12) {
                     CodexAssetIcon(url: remoteArt ? agent.circleIcon : nil, fallback: String(agent.name.prefix(1)), size: 44)
                         .publicSurface(CodexSheetStyle.face)

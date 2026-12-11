@@ -81,7 +81,7 @@ struct BossDossierSheet: View {
                             attempt += 1
                         }
                     case .yourRuns:
-                        BossRunsPanel(board: board, format: format, openBuild: { navigation.openBuild($0, from: root) },
+                        BossRunsPanel(board: board, format: format, presentBuild: { navigation.presentBuild(of: $0, on: root) },
                                       openCycle: openCycle)
                     }
                 }
