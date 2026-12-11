@@ -204,6 +204,14 @@ nonisolated struct DeckChrome: Hashable, Sendable {
         case nil: return galleryHeader
         }
     }
+
+    /// Header to first card: 12, but 05.7 and 05.9 set Bangboos and Agents 14 under theirs, and 05.5's disc pairs sit
+    /// 8 under their 22 pt header.
+    func cardLead(_ section: DeckSection, kind: DeckKind) -> CGFloat {
+        guard countFollowsTitle else { return DeckBand.lead }
+        if case .note = section.trailing { return DeckBand.gap }
+        return kind == .codexBangboos || kind == .codexAgents ? 14 : DeckBand.lead
+    }
 }
 
 struct DeckSection: Identifiable, Hashable, Sendable {

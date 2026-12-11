@@ -36,6 +36,8 @@ enum DeckStyle {
     static let noArt = PublicTextStyle(9, .medium, tracking: 0.12, color: PublicColor.faint, maxScale: 1)
 
     static let lamp: CGFloat = 6
+    /// 05.x plates set every line 16 tall (lh 16), a little more than the 12 and 13 pt text's own line.
+    static let codexLine: CGFloat = 16
     static let buffRing: CGFloat = 2
     /// The glass capsule's own side padding, trimmed to Paper's: 05.1 holds the icons 7 from its left edge and the
     /// label 20 from its right, 05.2 holds them 4.5 and 15.5.

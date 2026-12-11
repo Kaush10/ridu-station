@@ -25,11 +25,14 @@ struct DeckTile: View {
             VStack(alignment: .leading, spacing: plate == .codex ? 3 : 1) {
                 HStack(alignment: plate == .compact ? .center : .top, spacing: 6) {
                     title
+                        .frame(minHeight: plate == .codex ? CGFloat(card.tile.nameLines) * DeckStyle.codexLine : nil,
+                               alignment: .leading)
                     if case .chip(let rank) = card.rarity { PublicRankChip(rank.rawValue, color: rank.color) }
                 }
                 meta
+                    .frame(minHeight: plate == .roster ? nil : DeckStyle.codexLine)
                 if let detail = card.tile.detail {
-                    Text(detail).publicText(DeckStyle.detail).lineLimit(1)
+                    Text(detail).publicText(DeckStyle.detail).lineLimit(1).frame(height: DeckStyle.codexLine)
                 }
             }
         }
@@ -59,11 +62,13 @@ struct DeckTile: View {
         // 05.5: an unused set's "Not in use" sits a step dimmer than a catalog line.
         let ink = isSelected || roster || card.isComing ? nil
             : meta.lead == .hollowLamp ? PublicColor.muted : meta.isDim ? PublicColor.detail : PublicColor.text
+        // A Codex plate centres its 6 pt lamp on the 12 pt line (05.3, 05.5: its foot 1.25 over the baseline).
+        let lift: CGFloat = roster ? -1 : 1.25
         return HStack(alignment: .firstTextBaseline, spacing: roster ? 0 : 5) {
             switch meta.lead {
             case .none: EmptyView()
-            case .lamp: DeckLamp().alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
-            case .hollowLamp: DeckLamp(isLit: false).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+            case .lamp: DeckLamp().alignmentGuide(.firstTextBaseline) { $0[.bottom] + lift }
+            case .hollowLamp: DeckLamp(isLit: false).alignmentGuide(.firstTextBaseline) { $0[.bottom] + lift }
             case .icon(let url): OfficialIcon(url: url, size: 14).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
             }
             Text(meta.text).publicText(style, color: ink).lineLimit(1)

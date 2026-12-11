@@ -90,7 +90,7 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
 
     @ViewBuilder
     private func band(_ band: DeckBandCards, section: DeckSection) -> some View {
-        let top = band.isFirst ? DeckBand.lead : 0
+        let top = band.isFirst ? chrome.cardLead(section, kind: kind) : 0
         let cell = section.form.cell(count: section.cards.count)
         let trail = band.isLast ? chrome.sectionGap : chrome.rowGap
         if section.form == .rail {
