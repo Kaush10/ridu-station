@@ -2,24 +2,6 @@ import Foundation
 import StationCore
 import StationDesignKit
 
-nonisolated public struct CodexQuery: Hashable, Sendable {
-    public var text = ""
-    public var weakness: Attribute?
-    public var specialty: Specialty?
-    public var rarity: Rarity?
-
-    public init(text: String = "", weakness: Attribute? = nil, specialty: Specialty? = nil, rarity: Rarity? = nil) {
-        self.text = text
-        self.weakness = weakness
-        self.specialty = specialty
-        self.rarity = rarity
-    }
-
-    public var isFiltered: Bool {
-        weakness != nil || specialty != nil || rarity != nil
-    }
-}
-
 public struct CodexBoard: Hashable, Sendable {
     /// One weakness (negative) or resistance (positive) percentage from the boss's first phase.
     public struct ResChip: Hashable, Sendable {
@@ -155,14 +137,6 @@ public struct CodexBoard: Hashable, Sendable {
         }
     }
 
-    enum Rows {
-        case bosses([BossRow])
-        case wEngines([WEngineRow])
-        case driveDiscs([DriveDiscRow])
-        case bangboos([BangbooRow])
-        case agents([AgentRow])
-    }
-
     public let bosses: [BossRow]
     public let wEngines: [WEngineRow]
     public let driveDiscs: [DriveDiscRow]
@@ -223,96 +197,6 @@ public struct CodexBoard: Hashable, Sendable {
         region = input.region
     }
 
-    public func filteredBosses(_ query: CodexQuery) -> [BossRow] {
-        if query.text.isEmpty, query.weakness == nil, query.specialty == nil { return bosses }
-        return bosses.filter { row in
-            let matchesText = query.text.isEmpty
-                || row.name.localizedStandardContains(query.text)
-                || (row.faction?.localizedStandardContains(query.text) ?? false)
-                || (row.tier?.localizedStandardContains(query.text) ?? false)
-            let matchesWeakness = query.weakness.map { row.weaknesses.contains($0) } ?? true
-            let matchesSpecialty = query.specialty.map { row.suggestedSpecialty == $0 } ?? true
-            return matchesText && matchesWeakness && matchesSpecialty
-        }
-    }
-
-    public func filteredWEngines(_ query: CodexQuery) -> [WEngineRow] {
-        if query.text.isEmpty, query.specialty == nil, query.rarity == nil { return wEngines }
-        return wEngines.filter { row in
-            let matchesText = query.text.isEmpty
-                || row.name.localizedStandardContains(query.text)
-                || row.specialty.rawValue.localizedStandardContains(query.text)
-                || (row.signatureAgentName?.localizedStandardContains(query.text) ?? false)
-            let matchesSpecialty = query.specialty.map { row.specialty == $0 } ?? true
-            let matchesRarity = query.rarity.map { row.rarity == $0 } ?? true
-            return matchesText && matchesSpecialty && matchesRarity
-        }
-    }
-
-    public func filteredDriveDiscs(_ query: CodexQuery) -> [DriveDiscRow] {
-        if query.text.isEmpty { return driveDiscs }
-        return driveDiscs.filter { row in
-            row.name.localizedStandardContains(query.text)
-                || row.domainName.localizedStandardContains(query.text)
-                || row.twoPieceText.localizedStandardContains(query.text)
-                || (row.partnerName?.localizedStandardContains(query.text) ?? false)
-        }
-    }
-
-    public func filteredBangboos(_ query: CodexQuery) -> [BangbooRow] {
-        if query.text.isEmpty, query.weakness == nil, query.rarity == nil { return bangboos }
-        return bangboos.filter { row in
-            let matchesText = query.text.isEmpty
-                || row.name.localizedStandardContains(query.text)
-                || (row.faction?.localizedStandardContains(query.text) ?? false)
-            let matchesElement = query.weakness.map { row.attribute == $0 } ?? true
-            let matchesRarity = query.rarity.map { row.rarity == $0 } ?? true
-            return matchesText && matchesElement && matchesRarity
-        }
-    }
-
-    public func filteredAgents(_ query: CodexQuery) -> [AgentRow] {
-        if query.text.isEmpty { return agents }
-        return agents.filter { row in
-            row.name.localizedStandardContains(query.text)
-                || row.referenceName.localizedStandardContains(query.text)
-                || (row.faction?.localizedStandardContains(query.text) ?? false)
-        }
-    }
-
-    public func readout(category: CodexCategory, query: CodexQuery) -> String {
-        selection(category: category, query: query).readout
-    }
-
-    func selection(category: CodexCategory, query: CodexQuery) -> (rows: Rows, readout: String) {
-        let hasText = !query.text.isEmpty
-        let isFiltered = hasText || query.isFiltered
-        switch category {
-        case .bosses:
-            let rows = filteredBosses(query)
-            if isFiltered { return (.bosses(rows), "\(rows.count) OF \(bosses.count) BOSSES") }
-            let inCycle = bosses.count(where: \.isInCurrentCycle)
-            let readout = inCycle > 0 ? "\(bosses.count) BOSSES · \(inCycle) THIS CYCLE" : "\(bosses.count) BOSSES"
-            return (.bosses(rows), readout)
-        case .wEngines:
-            let rows = filteredWEngines(query)
-            let readout = isFiltered ? "\(rows.count) OF \(wEngines.count) W-ENGINES" : "\(wEngines.count) W-ENGINES"
-            return (.wEngines(rows), readout)
-        case .driveDiscs:
-            let rows = filteredDriveDiscs(query)
-            let readout = hasText ? "\(rows.count) OF \(driveDiscs.count) DISC SETS" : "\(driveDiscs.count) DISC SETS"
-            return (.driveDiscs(rows), readout)
-        case .bangboos:
-            let rows = filteredBangboos(query)
-            let readout = isFiltered ? "\(rows.count) OF \(bangboos.count) BANGBOOS" : "\(bangboos.count) BANGBOOS"
-            return (.bangboos(rows), readout)
-        case .agents:
-            let rows = filteredAgents(query)
-            let readout = hasText ? "\(rows.count) OF \(agents.count) AGENTS" : "\(agents.count) AGENTS"
-            return (.agents(rows), readout)
-        }
-    }
-
     private static func buildBosses(_ input: Input) -> [BossRow] {
         var orderedKeys: [String] = []
         var namesByKey: [String: String] = [:]
@@ -359,9 +243,11 @@ public struct CodexBoard: Hashable, Sendable {
             }
         }
 
+        // Intel and runs only feed stars, score and art: a boss earns a row from this cycle, the catalog or a recent
+        // brief, never from a run alone.
         var intelByKey = input.bossIntel
         for intel in input.bossIntel.values.sorted(by: { $0.name < $1.name }) {
-            let nameKey = register(intel.name)
+            let nameKey = bossKey(intel.name)
             if !nameKey.isEmpty, intelByKey[nameKey] == nil {
                 intelByKey[nameKey] = intel
             }
@@ -374,7 +260,7 @@ public struct CodexBoard: Hashable, Sendable {
         var runCountsByKey: [String: Int] = [:]
         var runArtByKey: [String: URL] = [:]
         func recordRun(_ run: AssaultCycle.Run) {
-            let key = register(run.boss)
+            let key = bossKey(run.boss)
             guard !key.isEmpty else { return }
             runCountsByKey[key, default: 0] += 1
             if runArtByKey[key] == nil, let art = run.portraitURL {
@@ -398,8 +284,10 @@ public struct CodexBoard: Hashable, Sendable {
 
             let name = intel?.name ?? stage?.bossName ?? catalogBoss?.name ?? fallbackName
             let shortName = catalogBoss?.shortName ?? name
-            let weaknesses = firstNonEmpty(stage?.weaknesses, intel?.weaknesses, recentStage?.weaknesses, catalogBoss?.weaknesses)
-            let resistances = firstNonEmpty(stage?.resistances, intel?.resistances, recentStage?.resistances, [])
+            // This cycle's stage is the truth for its boss, as on Endgame: a bonus stage at all RES 0% names none.
+            let weaknesses = stage?.weaknesses
+                ?? firstNonEmpty(intel?.weaknesses, recentStage?.weaknesses, catalogBoss?.weaknesses)
+            let resistances = stage?.resistances ?? firstNonEmpty(intel?.resistances, recentStage?.resistances, [])
             let phase = intel?.phases.first
             let percents = phase?.elementalResistances ?? [:]
             let resChips = weaknesses.map { ResChip(attribute: $0, percent: Int((percents[$0] ?? -20).rounded())) }

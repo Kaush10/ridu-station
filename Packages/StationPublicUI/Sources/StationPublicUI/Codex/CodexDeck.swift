@@ -151,7 +151,7 @@ struct CodexDeck: Hashable {
             return built
         }
         if let cycle {
-            built.section("bosses-cycle", "This cycle", form: .rail,
+            built.section("bosses-cycle", "This cycle", icon: .lamp, form: .rail,
                           trailing: cycle.buffIcons.isEmpty ? nil : .stageBuffs(icons: cycle.buffIcons),
                           cards: cards(rows.filter(\.isInCurrentCycle)))
         }

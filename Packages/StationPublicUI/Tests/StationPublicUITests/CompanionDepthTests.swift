@@ -25,7 +25,8 @@ struct CompanionDepthTests {
     @Test func agentKitOrdersPrimaryAndCoreSkillsAndAllSixMindscapes() async throws {
         let station = makeStation()
         let codex = CodexBoard(station.inputs)
-        let agents = codex.filteredAgents(CodexQuery(text: "Nicole Demara"))
+        let found = codex.rowIDs(CodexSearchEngine(station.inputs).search(CodexSearchQuery(category: .agents, text: "Nicole Demara")).matches)
+        let agents = codex.agents.filter { found.contains("\($0.id.rawValue)") }
         #expect(agents.map(\.name) == ["Nicole"])
         let agent = try #require(agents.first)
         let result = await station.loadAgentKit(named: agent.referenceName)

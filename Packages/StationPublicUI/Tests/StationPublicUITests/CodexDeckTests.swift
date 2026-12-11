@@ -36,8 +36,8 @@ struct CodexDeckTests {
         let deck = try await deck(.bosses)
 
         #expect(deck.kind == .bosses)
-        #expect(outline(deck) == ["This cycle 5", "Catalog 6"])
-        #expect(deck.readout == "11 BOSSES · 5 THIS CYCLE")
+        #expect(outline(deck) == ["This cycle 5", "Catalog 21"])
+        #expect(deck.readout == "26 BOSSES · 5 THIS CYCLE")
         let cycle = deck.sections[0]
         #expect(cycle.form == .rail)
         #expect(cycle.trailing == .stageBuffs(icons: [nil, nil, nil]))
@@ -49,14 +49,14 @@ struct CodexDeckTests {
                                                .plain("Bonus · Lv 70 · all RES 0%")])
         #expect(cycle.cards[4].row.lanes == [.dash, .dash])
         #expect(deck.sections[1].form == .grid(columns: 3))
-        #expect(deck.sections[1].cards.map(\.name).prefix(3) == ["Dullahan", "Black Veil Marionette", "Abyssal Enforcer"])
-        #expect(deck.targets["boss-corrupted overlord pompey"] == .route(.bossDossier(bossName: "Corrupted Overlord Pompey")))
+        #expect(deck.sections[1].cards.map(\.name).prefix(3) == ["Vesper", "Truvia", "Girtablullu"])
+        #expect(deck.targets["boss-notorious - pompey"] == .route(.bossDossier(bossName: "Corrupted Overlord Pompey")))
     }
 
     @Test func theBossCoverCountsDownToTheCycleEndAndSumsItsRuns() async throws {
         let deck = try await deck(.bosses)
 
-        #expect(deck.cover == CodexCover(kicker: "BOSSES · CYCLE + CATALOG", figure: 11, unit: "bosses",
+        #expect(deck.cover == CodexCover(kicker: "BOSSES · CYCLE + CATALOG", figure: 26, unit: "bosses",
                                          sideLabel: "THIS CYCLE · 5", sideValue: "Nov 21 – Dec 5",
                                          well: .init(lead: "ENDS SAT 04:00 · 18H 19M", trail: "★6 · 14,920")))
     }
@@ -66,8 +66,8 @@ struct CodexDeckTests {
         inputs.companion.currentAssaultBrief = nil
         let deck = try await deck(.bosses, inputs: inputs)
 
-        #expect(outline(deck) == ["Catalog 11"])
-        #expect(deck.readout == "11 BOSSES")
+        #expect(outline(deck) == ["Catalog 26"])
+        #expect(deck.readout == "26 BOSSES")
         #expect(deck.cover.sideLabel == nil)
         #expect(deck.sections[0].trailing == nil)
     }
@@ -105,7 +105,7 @@ struct CodexDeckTests {
     }
 
     @Test func aTextSearchNamesOneMatch() async throws {
-        let deck = try await deck(.bosses, text: "Typhon")
+        let deck = try await deck(.bosses, text: "Pompey")
 
         #expect(outline(deck) == ["This cycle 1"])
         #expect(deck.readout == "1 MATCH · BOSSES")

@@ -68,14 +68,14 @@ struct HostAccessibilityTests {
     }
 
     @Test(arguments: [DynamicTypeSize.large, .accessibility3])
-    func codexElementsHaveDistinctFullTouchTargets(size: DynamicTypeSize) async throws {
+    func codexCategoryTabsHaveDistinctFullTouchTargets(size: DynamicTypeSize) async throws {
         let station = try await openScene(.codex)
         let view = CodexScreen().environment(station).environment(PublicNavigation()).environment(\.dynamicTypeSize, size)
         try withAccessibilityElements(of: view) { elements in
             var frames = [CGRect]()
-            for id in ["physical", "fire", "ice", "electric", "ether"] {
+            for category in CodexCategory.allCases {
                 let button = try #require(elements.first {
-                    $0.accessibilityIdentifier?()?.lowercased() == "codex.element." + id
+                    $0.accessibilityIdentifier?() == "codex.category." + category.rawValue
                 })
                 let frame = try #require(button.accessibilityFrame?())
                 #expect(frame.width >= 44)

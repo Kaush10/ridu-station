@@ -111,9 +111,9 @@ struct SearchSuggestionsTests {
         let ice = try #require(suggestions.filters.first)
 
         #expect(suggestions.filters.map(\.token) == [.weakness(.ice)])
-        #expect(suggestions.matches.title == "Bosses weak to Ice")
-        #expect(suggestions.matches.count == "3")
-        #expect(suggestions.matches.rows.map(\.row.name) == ["Abyssal Enforcer", "Clockwork Sentinel", "Dead End Butcher"])
+        #expect(suggestions.matches.title == "Bosses")
+        #expect(suggestions.matches.count == "4")
+        #expect(suggestions.matches.rows.map(\.row.name) == ["Clockwork Sentinel", "Dead End Butcher", "Miasmic Fiend - Unfathomable", "Sacrifice - Bringer"])
         #expect(suggestions.matches.rows.allSatisfy { $0.row.icons.isEmpty })
         #expect(ice.token == .weakness(.ice))
         #expect(surface.title(of: ice.token) == "Ice weakness")
