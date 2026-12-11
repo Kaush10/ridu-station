@@ -3,6 +3,7 @@ import StationDesignKit
 import SwiftUI
 
 enum PullsStyle {
+    static let ground = Color(hex: 0x141518)
     static let cashback = Color(hex: 0xC8F300)
     static let cashbackHigh = Color(hex: 0xE4FF4D)
     static let cashbackLow = Color(hex: 0x8FAE00)
@@ -29,20 +30,42 @@ enum PullsStyle {
     static let incomeAmount = PublicTextStyle(15, .bold, tabular: true)
     static let percent = PublicTextStyle(22, .bold, expanded: true, tabular: true, maxScale: 1.3)
     static let percentUnit = PublicTextStyle(13, .semibold)
-    static let statFigure = PublicTextStyle(20, .bold, expanded: true, tabular: true, maxScale: 1.3)
-    static let bigStat = PublicTextStyle(32, .bold, expanded: true, tabular: true, maxScale: 1.2)
-    static let pityFigure = PublicTextStyle(22, .bold, expanded: true, tabular: true, maxScale: 1.3)
-    static let date = PublicTextStyle(11, .bold, tracking: 0.04, color: PublicColor.text, maxScale: 1.3)
-    static let year = PublicTextStyle(10, tabular: true, color: PublicColor.muted, maxScale: 1.3)
+    static let statFigure = historyFigure(17)
+    static let statUnit = historyFigure(12).colored(linkChevron)
+    static let bigStat = historyFigure(22)
+    static let bigStatUnit = historyFigure(14).colored(linkChevron)
+    static let pityFigure = historyFigure(20)
+    static let percentile = PublicTextStyle(40, .light, axes: .init(width: 132, weight: 300), tracking: -0.03,
+                                            color: scopeInk, maxScale: 1.2)
+    static let gaugeLabel = PublicTextStyle(9.5, tracking: 0.06, color: linkChevron, maxScale: 1.3)
+    static let narrative = PublicTextStyle(15, .medium, color: scopeBody)
+    static let date = PublicTextStyle(12, .semibold, tracking: 0.04, color: PublicColor.text, maxScale: 1.3)
+    static let year = PublicTextStyle(11, tabular: true, color: linkChevron, maxScale: 1.3)
+
+    private static func historyFigure(_ size: CGFloat) -> PublicTextStyle {
+        PublicTextStyle(size, .semibold, axes: .init(width: 132, weight: 650), color: scopeInk, maxScale: 1.3)
+    }
+
+    static let won = Color(hex: 0x5CF27A)
+    static let lost = Color(hex: 0xFF8A96)
+
+    static func outcome(_ tone: PullHistory.SRankPull.Outcome) -> PublicTextStyle {
+        let color = switch tone {
+        case .won: won
+        case .lost: lost
+        case .guaranteed, .noFiftyFifty: scopeMarker
+        }
+        return PublicTextStyle(9.5, .semibold, tracking: 0.08, color: color, maxScale: 1.3)
+    }
 
     static let scopeNumeral = StationDotMatrix.Metrics(dot: 4.8, step: 5.8, gap: 8, corner: 0.6, pointCorner: 0.8)
     static let dialNumeral = StationDotMatrix.Metrics(dot: 3.6, step: 4.4, gap: 6, corner: 0.5, pointCorner: 0.7)
-    static let scopeUnit = PublicTextStyle(26, .light, expanded: true, color: scopeLabel, maxScale: 1)
+    static let scopeUnit = PublicTextStyle(26, .light, axes: .init(width: 132, weight: 300), color: scopeLabel, maxScale: 1)
     static let scopeVerdict = PublicTextStyle(17, .medium, color: scopeBody, maxScale: 1.3)
     static let scopeNote = PublicTextStyle(13, tabular: true, color: scopeLabel, maxScale: 1.3)
     static let scopeName = PublicTextStyle(15, .semibold, maxScale: 1.2)
-    static let scopeFigure = PublicTextStyle(15, .semibold, width: 112, tabular: true, maxScale: 1.2)
-    static let scopeStat = PublicTextStyle(20, .semibold, width: 120, tabular: true, color: scopeInk, maxScale: 1.2)
+    static let scopeFigure = PublicTextStyle(15, .semibold, axes: .init(width: 112, weight: 650), tabular: true, maxScale: 1.2)
+    static let scopeStat = PublicTextStyle(20, .semibold, axes: .init(width: 120, weight: 650), tabular: true, color: scopeInk, maxScale: 1.2)
     static let scopeCaption = PublicTextStyle(12, color: scopeLabel, maxScale: 1.2)
     static let scopeRow = PublicTextStyle(13, maxScale: 1.2)
     static let refundFigure = PublicTextStyle(34, .light, expanded: true, tracking: -0.03, tabular: true,
@@ -52,9 +75,10 @@ enum PullsStyle {
     static let menuLabel = PublicTextStyle(17, .semibold, color: menuTitle, maxScale: 1.3)
     static let dateMenu = PublicTextStyle(15, .medium, color: scopeMarker, maxScale: 1.3)
     static let tileTitle = PublicTextStyle(11.5, tracking: -0.01, color: scopeLabel, maxScale: 1.3)
-    static let tileFigure = PublicTextStyle(19, .semibold, expanded: true, tabular: true, color: scopeInk, maxScale: 1.3)
-    static let targetFigure = PublicTextStyle(22, .semibold, expanded: true, tabular: true, color: scopeInk,
-                                              maxScale: 1.3)
+    static let tileFigure = PublicTextStyle(19, .semibold, axes: .init(width: 120, weight: 650), tabular: true,
+                                            color: scopeInk, maxScale: 1.3)
+    static let targetFigure = PublicTextStyle(22, .semibold, axes: .init(width: 132, weight: 650), tabular: true,
+                                              color: scopeInk, maxScale: 1.3)
     static let footerKey = PublicTextStyle(13, .semibold, color: scopeInk, maxScale: 1.3)
     static let footerLink = PublicTextStyle(13, .medium, color: scopeMarker, maxScale: 1.3)
     static let modeTitle = PublicTextStyle(13, .semibold, color: menuTitle, maxScale: 1.3)
@@ -150,7 +174,7 @@ struct PullsSectionHeader<Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).publicText(PullsStyle.sectionTitle).accessibilityAddTraits(.isHeader)
+            Text(title).publicText(PullsStyle.sectionTitle).pullsLineBox(26, maxScale: 1.6).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             trailing
         }

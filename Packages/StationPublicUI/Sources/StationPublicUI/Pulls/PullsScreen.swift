@@ -31,19 +31,21 @@ struct PullsScreen: View {
             // tap height in both modes, which adds 6 pt each side.
             .frame(minHeight: PublicMetric.tap)
             .padding(.horizontal, PublicMetric.gutter)
-            .padding(.top, 17)
-            .padding(.bottom, 7)
+            .padding(.top, mode == .plan ? 17 : 12)
+            .padding(.bottom, mode == .plan ? 7 : 6)
+            .background(PullsStyle.ground)
 
             Group {
                 switch mode {
                 case .plan:
                     PullsBody(board: board, present: present) { open(.history) }
                 case .history:
-                    PullsHistoryPage(channel: $channel) { present(.importHistory) }
+                    PullsHistoryPage(channel: $channel, bangboo: board.bangboo) { present(.importHistory) }
                 }
             }
             .padding(.horizontal, PublicMetric.gutter)
             .padding(.bottom, 32)
+            .background(PullsStyle.ground)
         }
         .task(id: board.simulation) { await station.preparePullsOdds(board.simulation) }
         .sheet(item: navigation.sheet(of: .pulls, where: Self.presentsSheet)) { route in

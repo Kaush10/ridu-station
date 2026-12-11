@@ -52,11 +52,12 @@ struct PullsPlanEditor: View {
     @State private var avatar: PlanAvatar
     @State private var name: String
     @State private var search = ""
-    @State private var stickerLabel = ""
+    @State private var showAllStickers = false
+    @State private var preview: PullsBoard.Odds.Marker?
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var mindscape: Int? = 0
     @State private var engine: Int?
     @State private var generic: Bool
-    @State private var targetAgent: AgentID?
     @State private var saving = false
     @Environment(PublicStation.self) private var station
     @Environment(\.dismiss) private var dismiss
@@ -68,7 +69,6 @@ struct PullsPlanEditor: View {
         _mode = State(initialValue: Mode(entry, avatar: avatar))
         _name = State(initialValue: plan?.name ?? "")
         _generic = State(initialValue: entry == .unreleased)
-        if case .riduStroll(_, let label) = avatar { _stickerLabel = State(initialValue: label ?? "") }
     }
 
     private var planID: UUID? {
@@ -84,42 +84,120 @@ struct PullsPlanEditor: View {
         case .empty: .none
         case .catalog:
             if case .agent = avatar { avatar } else { .none }
-        case .chibi:
-            if case .riduStroll(let id, _) = avatar {
-                .riduStroll(stickerID: id, customLabel: stickerLabel.trimmedOrNil)
-            } else {
-                .riduStroll(stickerID: nil, customLabel: stickerLabel.trimmedOrNil)
-            }
+        case .chibi: chibiPreview
         }
     }
 
+    private var targetAgent: AgentID? {
+        guard !generic, case .agent(let id) = resolvedAvatar else { return nil }
+        return id
+    }
+
+    private var goals: [PullGoal] {
+        PullsPlanPreset.goals(agent: targetAgent, label: mode == .chibi ? name.trimmedOrNil : nil,
+                              mindscape: mindscape, engine: engine)
+    }
+
+    private struct PreviewInput: Equatable {
+        let simulation: PullsBoard.Simulation
+        let agent: AgentID?
+        let mindscape: Int?
+        let engine: Int?
+    }
+
     var body: some View {
-        StationDrawer(.heroPeek, prefersFull: mode != .empty) {
-            HStack(spacing: 14) {
-                PullsPlanAvatar(avatar: .init(resolvedAvatar, catalog: catalog, stickers: stickers,
-                                              remoteArt: station.inputs.remoteArt), size: 78)
-                VStack(alignment: .leading, spacing: 8) {
-                    StationDrawerHeader(planID == nil ? "New Plan" : "Plan Avatar")
-                    TextField(entry == .unreleased ? "Unreleased agent name" : "Plan name", text: $name)
-                        .textFieldStyle(.roundedBorder)
+        let board = station.pullsBoard()
+        StationDrawer(.fitted, spacing: 0) {
+            header
+                .task(id: PreviewInput(simulation: board.simulation, agent: targetAgent, mindscape: mindscape, engine: engine)) {
+                    guard planID == nil else { return }
+                    preview = nil
+                    var planner = board.simulation.planner
+                    planner.createPlan(name: name, goals: goals)
+                    let budget = board.simulation.currentBudget
+                    let simulation = PullsBoard.Simulation(planner: planner, currentBudget: budget, projectedBudget: budget)
+                    if let report = await simulation.run(), !Task.isCancelled {
+                        preview = .init(title: "NOW", report: report.current, includeCashback: planner.cashbackEnabled)
+                    }
                 }
-            }
+            caption("CRT AVATAR")
             modeTiles
             switch mode {
             case .empty: EmptyView()
-            case .catalog: agentPicker
-            case .chibi: chibiPicker
+            case .catalog: agentPicker.padding(.top, 12)
+            case .chibi: chibiPicker.padding(.top, 12)
             }
-            if planID == nil { goalPicker.padding(.bottom, PublicMetric.gutter) }
-        } footer: {
-            Button(planID == nil ? "Start Plan" : "Save Avatar", action: save)
+            caption(planID == nil ? "AGENT NAME" : "PLAN NAME")
+            nameField
+            if planID == nil {
+                caption("GOAL", detail: board.dials.map { "\($0.title) \($0.pity)/\($0.hardPity)" }.joined(separator: " · "))
+                goalPicker
+            }
+            Button(planID == nil ? "Create Plan" : "Save Avatar", action: save)
                 .buttonStyle(PullsStyle.sheetKey(.lit))
                 .disabled(saving || (planID == nil && mindscape == nil && engine == nil)
                           || (entry == .unreleased && name.trimmedOrNil == nil)
                           || (mode == .catalog && resolvedAvatar == .none))
-                .padding(.horizontal, PublicMetric.gutter)
-                .padding(.bottom, 8)
+                .padding(.top, 16)
         }
+        .task {
+            if stickers == nil && station.inputs.remoteArt { await station.loadRiduStroll() }
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 14) {
+            PullsPlanAvatar(avatar: .init(resolvedAvatar, catalog: catalog, stickers: stickers,
+                                          remoteArt: station.inputs.remoteArt), size: 64)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(planID == nil ? "New plan" : "Plan Avatar")
+                    .publicText(PublicTextStyle(22, .bold, tracking: -0.01, color: PullsStyle.scopeInk))
+                    .accessibilityAddTraits(.isHeader)
+                if let preview {
+                    let levels = [mindscape.map { "M\($0)" }, engine.map { "W\($0)" }].compactMap { $0 }.joined(separator: " + ")
+                    let title = [name.trimmedOrNil, levels].compactMap { $0 }.joined(separator: " · ")
+                    let odds = Text(PullsFormat.odds(preview.probability)).fontWeight(.semibold)
+                        .foregroundStyle(PullsStyle.color(preview.verdict.tone))
+                    Text("\(title) · \(odds) on \(preview.budgetLabel)")
+                        .publicText(PullsStyle.detail)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.bottom, 4)
+    }
+
+    private func caption(_ title: String, detail: String? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).publicText(PublicTextStyle(12, .semibold, tracking: 0.06, color: PullsStyle.modeDetailOn.color))
+                .fixedSize()
+            if let detail {
+                Spacer(minLength: 4)
+                Text(detail).publicText(PullsStyle.muted).multilineTextAlignment(.trailing)
+            }
+        }
+        .padding(EdgeInsets(top: 18, leading: 6, bottom: 8, trailing: 6))
+    }
+
+    private var nameField: some View {
+        HStack(spacing: 10) {
+            TextField(mode == .chibi ? "Unreleased agent name" : "Plan name", text: $name)
+                .submitLabel(.done)
+                .textFieldStyle(.plain)
+                .publicText(PullsStyle.menuLabel)
+            if mode == .chibi {
+                Text("UNRELEASED")
+                    .publicText(PublicTextStyle(10, .semibold, tracking: 0.06, color: PullsStyle.menuChevron))
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 22)
+                    .publicSurface(.glassTile(shape: .rounded(6)))
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 12)
+        .frame(minHeight: 48)
+        .publicSurface(.glassGroup(shape: .rounded(18)))
     }
 
     /// The three avatar sources as glass tiles, each with a CRT preview of what it would show.
@@ -155,8 +233,8 @@ struct PullsPlanEditor: View {
                                                remoteArt: station.inputs.remoteArt), size: 48)
                     .accessibilityHidden(true)
                 VStack(spacing: 1) {
-                    Text(title).publicText(isSelected ? PullsStyle.modeTitleOn : PullsStyle.modeTitle)
-                    Text(subtitle).publicText(isSelected ? PullsStyle.modeDetailOn : PullsStyle.modeDetail)
+                    Text(title).publicText(isSelected ? PullsStyle.modeTitleOn : PullsStyle.modeTitle).pullsLineBox(16, maxScale: 1.3)
+                    Text(subtitle).publicText(isSelected ? PullsStyle.modeDetailOn : PullsStyle.modeDetail).pullsLineBox(14, maxScale: 1.3)
                 }
                 .multilineTextAlignment(.center)
             }
@@ -194,7 +272,6 @@ struct PullsPlanEditor: View {
                     ForEach(agents, id: \.id) { agent in
                         avatarKey(.agent(agent.id), title: agent.name) {
                             avatar = .agent(agent.id)
-                            targetAgent = agent.id
                             if name.trimmedOrNil == nil { name = agent.name }
                         }
                     }
@@ -210,31 +287,44 @@ struct PullsPlanEditor: View {
         return "\(shortTitle) · \(sort + 1)"
     }
 
-    private var chibiPicker: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let stickers, !stickers.packs.isEmpty {
-                ScrollView(.horizontal) {
-                    LazyHStack(spacing: 10) {
-                        ForEach(stickers.packs) { pack in
-                            ForEach(pack.stickers) { sticker in
-                                avatarKey(.riduStroll(stickerID: sticker.id, customLabel: nil),
-                                          title: Self.stickerCaption(pack: pack.title, sort: sticker.sort)) {
-                                    avatar = .riduStroll(stickerID: sticker.id, customLabel: nil)
-                                }
-                            }
-                        }
+    private var selectedStickerID: String? {
+        if case .riduStroll(let id, _) = resolvedAvatar { return id }
+        return nil
+    }
+
+    @ViewBuilder private var chibiPicker: some View {
+        let items = stickers?.packs.flatMap { pack in
+            pack.stickers.map { ($0, Self.stickerCaption(pack: pack.title, sort: $0.sort)) }
+        } ?? []
+        if !items.isEmpty && station.inputs.remoteArt {
+            let hasMore = items.count > 6 && !showAllStickers
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 10) {
+                ForEach(items.prefix(hasMore ? 5 : items.count), id: \.0.id) { sticker, label in
+                    let kind = PlanAvatar.riduStroll(stickerID: sticker.id, customLabel: nil)
+                    let selected = sticker.id == selectedStickerID
+                    Button { avatar = kind } label: {
+                        PublicRemoteImage(station.inputs.remoteArt ? sticker.imageURL : nil, focus: .top, fit: true)
+                            .frame(width: 58, height: 58)
+                            .frame(width: selected ? 42 : 44, height: selected ? 42 : 44)
+                            .background(selected ? PullsStyle.screenGlow : PullsStyle.tapeWell)
+                            .clipShape(.circle)
+                            .frame(width: 46, height: 46)
+                            .background(selected ? PullsStyle.scopeInk : PullsStyle.modeTileOn, in: .circle)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(label)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
-                .scrollIndicators(.hidden)
-            } else if station.inputs.companion.isLoadingRiduStroll {
-                ProgressView("Loading Ridu Stroll")
-            } else {
-                Text("Ridu Stroll is unavailable. You can save the silhouette.")
-                    .publicText(PullsStyle.detail)
+                if hasMore {
+                    Button("+\(items.count - 5)") { showAllStickers = true }
+                        .publicText(PullsStyle.detail)
+                        .frame(width: 46, height: 46)
+                        .publicSurface(.glassTile(shape: .rounded(23)))
+                }
             }
-            TextField("Chibi label (optional)", text: $stickerLabel).textFieldStyle(.roundedBorder)
+        } else if station.inputs.companion.isLoadingRiduStroll {
+            ProgressView()
         }
-        .task { await station.loadRiduStroll() }
     }
 
     private func avatarKey(_ kind: PlanAvatar, title: String, select: @escaping () -> Void) -> some View {
@@ -251,28 +341,37 @@ struct PullsPlanEditor: View {
     }
 
     private var goalPicker: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Toggle("Generic goals", isOn: $generic).disabled(entry == .unreleased)
-            LabeledContent("Agent") {
-                Picker("Agent", selection: $mindscape) {
-                    Text("No agent").tag(nil as Int?)
-                    ForEach(0...6, id: \.self) { Text("M\($0)").tag(Optional($0)) }
+        VStack(alignment: .leading, spacing: 10) {
+            goalRow("Agent", options: (0...6).map { .init(value: Optional($0), title: "M\($0)") }, selection: $mindscape)
+            goalRow("W-Engine", options: [.init(value: nil, title: "—")]
+                    + (1...5).map { .init(value: Optional($0), title: "W\($0)") }, selection: $engine)
+            Toggle(isOn: $generic) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Generic").publicText(PublicTextStyle(14, .semibold, color: PullsStyle.scopeMarker))
+                    Text("Any featured S-rank · keeps the + avatar").publicText(PullsStyle.muted)
                 }
-                .labelsHidden()
             }
-            LabeledContent("W-Engine") {
-                Picker("W-Engine", selection: $engine) {
-                    Text("No W-Engine").tag(nil as Int?)
-                    ForEach(1...5, id: \.self) { Text("W\($0)").tag(Optional($0)) }
-                }
-                .labelsHidden()
-            }
+            .disabled(entry == .unreleased)
+            .padding(.top, 3)
+            .overlay(alignment: .top) { PullsStyle.rule.frame(height: 1) }
+        }
+        .padding(12)
+        .publicSurface(.glassGroup(shape: .rounded(18)))
+    }
+
+    private func goalRow(_ title: String, options: [StationSegments<Int?>.Option], selection: Binding<Int?>) -> some View {
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            Text(title).publicText(PullsStyle.modeTitle.colored(PullsStyle.scopeMarker))
+                .frame(width: stacked ? nil : 62, alignment: .leading)
+            StationSegments(title: title, options: options, selection: selection, style: .goal,
+                            deselect: options.contains { $0.value == nil } ? nil : { selection.wrappedValue = nil })
         }
     }
 
     private func save() {
-        let label = entry == .unreleased ? name.trimmedOrNil : nil
-        let goals = PullsPlanPreset.goals(agent: generic ? nil : targetAgent, label: label, mindscape: mindscape, engine: engine)
+        let goals = self.goals
         saving = true
         Task {
             await station.savePlan(id: planID, name: name, goals: goals, avatar: resolvedAvatar)

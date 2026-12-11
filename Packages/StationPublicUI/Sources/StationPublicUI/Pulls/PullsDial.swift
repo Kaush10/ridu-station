@@ -7,7 +7,13 @@ struct PullsDials: View {
     let step: (SignalChannel, Int) -> Void
     let toggle: (SignalChannel) -> Void
 
-    /// Rows, not columns: a header that wraps at large text grows its whole row, so the dials still line up.
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    // Both columns change arrangement together, including when just one channel is guaranteed.
+    private var separateKeys: Bool {
+        typeSize.isAccessibilitySize || (typeSize > .large && dials.contains(where: \.guaranteed))
+    }
+
     var body: some View {
         Grid(horizontalSpacing: 10, verticalSpacing: 12) {
             GridRow(alignment: .top) {
@@ -20,7 +26,7 @@ struct PullsDials: View {
             }
             GridRow {
                 ForEach(dials, id: \.channel) { dial in
-                    PullsDialKeys(dial: dial, step: { step(dial.channel, $0) }, toggle: { toggle(dial.channel) })
+                    PullsDialKeys(dial: dial, separate: separateKeys, step: { step(dial.channel, $0) }, toggle: { toggle(dial.channel) })
                 }
             }
         }
@@ -33,6 +39,8 @@ struct PullsDials: View {
 private struct PullsDialHeader: View {
     let dial: PullsBoard.Dial
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     /// W‑Engine with a non-breaking hyphen, so large text never splits it as W- / Engine.
     private var title: some View {
         Text(dial.title.replacing("-", with: "\u{2011}")).publicText(PullsStyle.cardTitle).fixedSize()
@@ -44,10 +52,12 @@ private struct PullsDialHeader: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline) {
-                title
-                Spacer(minLength: 4)
-                hardPity
+            if !typeSize.isAccessibilitySize {
+                HStack(alignment: .firstTextBaseline) {
+                    title
+                    Spacer(minLength: 4)
+                    hardPity
+                }
             }
             VStack(alignment: .leading, spacing: 2) {
                 title
@@ -62,40 +72,47 @@ private struct PullsDialHeader: View {
 
 private struct PullsDialKeys: View {
     let dial: PullsBoard.Dial
+    let separate: Bool
     let step: (Int) -> Void
     let toggle: () -> Void
     @State private var flips = 0
 
     var body: some View {
-        HStack(spacing: 6) {
-            PullsStepKey(symbol: "minus", label: "One fewer pull", enabled: dial.pity > dial.range.lowerBound) {
-                step(-1)
-            }
-            Button {
-                flips += 1
-                toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    PullsDot(color: dial.guaranteed ? PullsStyle.green : PublicColor.unlit)
-                    Text(dial.keyTitle)
-                        .publicText(dial.guaranteed ? PullsStyle.keyLabel : PullsStyle.keyLabelOff)
-                        .lineLimit(1)
+        VStack(spacing: 8) {
+            if separate { guarantee }
+            HStack(spacing: 6) {
+                PullsStepKey(symbol: "minus", label: "One fewer pull", enabled: dial.pity > dial.range.lowerBound) {
+                    step(-1)
                 }
-                .padding(.horizontal, 8)
-                .frame(maxWidth: .infinity, minHeight: 30)
-                .publicSurface(.metalKey())
-                .contentShape(.capsule)
-            }
-            .buttonStyle(PullsPressStyle())
-            .sensoryFeedback(PublicHaptics.metalKey, trigger: flips)
-            .accessibilityLabel("\(dial.title) next S-rank")
-            .accessibilityValue(dial.guaranteed ? "Guaranteed" : dial.odds)
-            .accessibilityHint("Switches between guaranteed and \(dial.odds)")
-            PullsStepKey(symbol: "plus", label: "One more pull", enabled: dial.pity < dial.range.upperBound) {
-                step(1)
+                if separate { Spacer() } else { guarantee }
+                PullsStepKey(symbol: "plus", label: "One more pull", enabled: dial.pity < dial.range.upperBound) {
+                    step(1)
+                }
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var guarantee: some View {
+        Button {
+            flips += 1
+            toggle()
+        } label: {
+            HStack(spacing: 6) {
+                PullsDot(color: dial.guaranteed ? PullsStyle.green : PublicColor.unlit)
+                Text(dial.keyTitle)
+                    .publicText(dial.guaranteed ? PullsStyle.keyLabel : PullsStyle.keyLabelOff)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 30)
+            .publicSurface(.metalKey())
+            .contentShape(.capsule)
+        }
+        .buttonStyle(PullsPressStyle())
+        .sensoryFeedback(PublicHaptics.metalKey, trigger: flips)
+        .accessibilityLabel("\(dial.title) next S-rank")
+        .accessibilityValue(dial.keyTitle)
+        .accessibilityHint("Switches between guaranteed and \(dial.odds)")
     }
 }
 

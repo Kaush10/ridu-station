@@ -33,13 +33,13 @@ struct KitTypographyTests {
             return renderer.cgImage?.width ?? 0
         }
         let standard = points(PublicTextStyle(15, .semibold, tabular: true))
-        let paper = points(PublicTextStyle(15, .semibold, width: 112, tabular: true))
+        let paper = points(PublicTextStyle(15, .semibold, axes: .init(width: 112, weight: 650), tabular: true))
         let expanded = points(PublicTextStyle(15, .semibold, expanded: true, tabular: true))
         #expect(standard == 49)
         #expect(paper == 53)
         #expect(expanded == 60)
-        #expect(render(Text("70.7%").publicText(PublicTextStyle(15, .semibold, width: 112, tabular: true)))
-                == [.text(15, .semibold, width: 112, tabular: true)])
+        #expect(render(Text("70.7%").publicText(PublicTextStyle(15, .semibold, axes: .init(width: 112, weight: 650), tabular: true)))
+                == [.text(15, .semibold, axes: .init(width: 112, weight: 650), tabular: true)])
     }
 
     @Test func textAsksTheInjectedTypography() {

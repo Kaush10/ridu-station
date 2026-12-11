@@ -7,19 +7,19 @@ import SwiftUI
 struct PullsTableFace: View {
     let odds: PullsBoard.Odds
 
-    /// The NOW column. A wider figure ("100.0%") takes its room from the name, which truncates first.
-    private static let now: CGFloat = 60
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    private var nowWidth: CGFloat { 60 * min(max(1, scale), PullsStyle.scopeFigure.maxScale) }
     private static let column: CGFloat = 38
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
-                    PullsMono("TARGET", size: 10, tracking: 0.08).frame(maxWidth: .infinity, alignment: .leading)
-                    PullsMono("NOW", size: 10, tracking: 0.08, color: PullsStyle.scopeMarker)
-                        .frame(width: Self.now, alignment: .trailing)
+                    PullsTabular("TARGET", size: 10, tracking: 0.08).frame(maxWidth: .infinity, alignment: .leading)
+                    PullsTabular("NOW", size: 10, tracking: 0.08, color: PullsStyle.scopeMarker)
+                        .frame(width: nowWidth, alignment: .trailing)
                     ForEach(["50%", "75%", "95%"], id: \.self) { level in
-                        PullsMono(level, size: 10, tracking: 0.08,
+                        PullsTabular(level, size: 10, tracking: 0.08,
                                   color: level == "75%" ? PullsStyle.scopeGreen : PullsStyle.scopeLabel)
                             .frame(width: Self.column, alignment: .trailing)
                     }
@@ -37,7 +37,7 @@ struct PullsTableFace: View {
             }
             PullsScopeRule()
             VStack(alignment: .leading, spacing: 6) {
-                PullsMono("WHERE YOU STOP", size: 10, tracking: 0.08).pullsLineBox(12).accessibilityAddTraits(.isHeader)
+                PullsTabular("WHERE YOU STOP", size: 10, tracking: 0.08).pullsLineBox(12).accessibilityAddTraits(.isHeader)
                 ForEach(odds.stops, id: \.self) { stop in
                     HStack(spacing: 10) {
                         Text(stop.title)
@@ -48,7 +48,7 @@ struct PullsTableFace: View {
                         PullsScopeBar(fraction: stop.probability,
                                       fill: stop.isComplete ? .tone(odds.now.verdict.tone)
                                           : .flat(stop.isEmpty ? PullsStyle.barMid : PullsStyle.scopeLabel))
-                        PullsMono(PullsFormat.odds(stop.probability), size: 12, weight: stop.isComplete ? .semibold : .regular,
+                        PullsTabular(PullsFormat.odds(stop.probability), size: 12, weight: stop.isComplete ? .semibold : .regular,
                                   color: stop.isComplete ? PullsStyle.scopeInk : PullsStyle.scopeLegend)
                             .pullsLineBox(18)
                             .frame(width: 46, alignment: .trailing)
@@ -65,28 +65,31 @@ struct PullsTableFace: View {
 
     private func row(_ goal: PullsBoard.Goal, index: Int) -> some View {
         let milestones = [goal.milestones.p50, goal.milestones.p75, goal.milestones.p95]
-        let scale = PullsStyle.scopeName.maxScale
+        let maxScale = PullsStyle.scopeName.maxScale
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text((index > 0 ? "+ " : "") + goal.name).publicText(PullsStyle.scopeName).lineLimit(1)
-                    .pullsLineBox(20, maxScale: scale)
-                if let copy = goal.copy { PullsMono(copy, size: 11, weight: .medium).pullsLineBox(20) }
+                Text((index > 0 ? "+ " : "") + goal.name).publicText(PullsStyle.scopeName).publicLineLimit()
+                    .pullsLineBox(20, maxScale: maxScale)
+                if let copy = goal.copy { PullsTabular(copy, size: 11, weight: .medium).pullsLineBox(20) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(PullsFormat.odds(goal.nowProbability))
+            // A certainty has no fractional part. Keep it in the same column at the same type size.
+            let oddsLabel = PullsFormat.odds(goal.nowProbability)
+            Text(oddsLabel == "100.0%" ? "100%" : oddsLabel)
                 .publicText(PullsStyle.scopeFigure.colored(PullsStyle.color(goal.nowTone)))
                 .lineLimit(1)
-                .fixedSize()
-                .pullsLineBox(20, maxScale: scale)
-                .frame(minWidth: Self.now, alignment: .trailing)
+                .pullsLineBox(20, maxScale: maxScale)
+                .frame(width: nowWidth, alignment: .trailing)
             ForEach(Array(milestones.enumerated()), id: \.offset) { _, pulls in
                 let reached = pulls <= odds.now.budget
-                PullsMono(PullsFormat.number(pulls), size: 13, weight: reached ? .regular : .semibold,
+                PullsTabular(PullsFormat.number(pulls), size: 13, weight: reached ? .regular : .semibold,
                           color: reached ? PullsStyle.scopeLabel : PullsStyle.scopeInk)
                     .pullsLineBox(20)
                     .frame(width: Self.column, alignment: .trailing)
             }
         }
+        // The mixed baselines occupy 22 pt across Paper’s 20 pt line boxes, then an 8 pt gap.
+        .pullsLineBox(22, maxScale: maxScale)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(goal.name + (goal.copy.map { " " + $0 } ?? ""))
         .accessibilityValue("\(PullsFormat.odds(goal.nowProbability)) now, 50% by \(milestones[0]), 75% by "
@@ -124,7 +127,7 @@ struct PullsRefundsFace: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .bottom, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    PullsMono("MEDIAN REFUND AT \(PullsFormat.number(refunds.budget))", size: 10, tracking: 0.08)
+                    PullsTabular("MEDIAN REFUND AT \(PullsFormat.number(refunds.budget))", size: 10, tracking: 0.08)
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         // Paper sets the figure in a 34 pt line box; SF Pro's natural leading is about 6.5 pt taller.
                         Text("+\(PullsFormat.number(refunds.median))").publicText(PullsStyle.refundFigure)
@@ -136,7 +139,7 @@ struct PullsRefundsFace: View {
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 3) {
                     Text("+\(PullsFormat.number(refunds.signal)) Signal").publicText(PullsStyle.refundSignal)
-                    PullsMono("P10–P90 · +\(refunds.low) to +\(refunds.high)", size: 10)
+                    PullsTabular("P10–P90 · +\(refunds.low) to +\(refunds.high)", size: 10)
                 }
                 .padding(.bottom, 3)
                 .accessibilityElement(children: .combine)
@@ -150,7 +153,7 @@ struct PullsRefundsFace: View {
                 HStack(spacing: 5) {
                     ForEach(refunds.bars, id: \.pulls) { bar in
                         let median = bar.pulls == refunds.median
-                        PullsMono("+\(bar.pulls)", size: 9.5, weight: median ? .bold : .regular,
+                        PullsTabular("+\(bar.pulls)", size: 9.5, weight: median ? .bold : .regular,
                                   color: median ? PullsStyle.cashback : PublicColor.faint)
                             .frame(maxWidth: .infinity)
                     }
@@ -158,7 +161,7 @@ struct PullsRefundsFace: View {
             }
             .accessibilityHidden(true)
             PullsScopeRule()
-            PullsMono("\(ResidualSignalPayout.sRankNonM6) per S-rank · \(ResidualSignalPayout.aRankNonM6)–"
+            PullsTabular("\(ResidualSignalPayout.sRankNonM6) per S-rank · \(ResidualSignalPayout.aRankNonM6)–"
                       + "\(ResidualSignalPayout.aRankM6) per A-rank · \(ResidualSignalPayout.perTape) = 1 tape",
                       size: 10, tracking: 0.02)
                 .padding(.top, -2)

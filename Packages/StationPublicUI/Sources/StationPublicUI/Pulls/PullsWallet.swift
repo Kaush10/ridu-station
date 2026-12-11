@@ -38,17 +38,17 @@ struct PullsResourcesCard: View {
             Button(action: forecast) {
                 HStack(spacing: 8) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        PullsMono(PullsFormat.signed(wallet.added) + " farmed", size: 13, weight: .bold,
+                        PullsTabular(PullsFormat.signed(wallet.added) + " farmed", size: 13, weight: .bold,
                                   color: PullsStyle.scopeInk)
                         Text("· By \(wallet.horizonLabel)").publicText(PullsStyle.scopeNote).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                     HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        PullsMono("→ ", size: 12)
-                        PullsMono(PullsFormat.number(wallet.byHorizon), size: 12, weight: .bold, color: PullsStyle.scopeInk)
+                        PullsTabular("→ ", size: 12)
+                        PullsTabular(PullsFormat.number(wallet.byHorizon), size: 12, weight: .bold, color: PullsStyle.scopeInk)
                         if let horizon {
-                            PullsMono(" · ", size: 12)
-                            PullsMono(PullsFormat.odds(horizon.probability), size: 12, weight: .bold,
+                            PullsTabular(" · ", size: 12)
+                            PullsTabular(PullsFormat.odds(horizon.probability), size: 12, weight: .bold,
                                       color: PullsStyle.color(horizon.verdict.tone))
                         }
                     }
@@ -59,7 +59,7 @@ struct PullsResourcesCard: View {
                 }
                 .padding(.vertical, 10)
                 .padding(.horizontal, 12)
-                .frame(minHeight: PublicMetric.tap)
+                .frame(minHeight: 36)
                 .publicSurface(.glassWell(shape: .rounded(12)))
                 .contentShape(.rect)
             }
@@ -75,15 +75,15 @@ struct PullsResourcesCard: View {
     private var sums: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
-                PullsMono("\(wallet.polychromePulls) + \(wallet.encrypted) + \(wallet.signalTapes) = ", size: 12)
-                PullsMono(PullsFormat.number(wallet.onHand), size: 15, weight: .bold, color: PullsStyle.scopeInk)
-                PullsMono(" on hand", size: 12)
+                PullsTabular("\(wallet.polychromePulls) + \(wallet.encrypted) + \(wallet.signalTapes) = ", size: 12)
+                PullsTabular(PullsFormat.number(wallet.onHand), size: 15, weight: .bold, color: PullsStyle.scopeInk)
+                PullsTabular(" on hand", size: 12)
             }
             Spacer(minLength: 0)
             if let now, now.bonus > 0 {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    PullsMono(PullsFormat.signed(now.bonus) + " cashback ≈ ", size: 12)
-                    PullsMono(PullsFormat.number(wallet.onHand + now.bonus), size: 15, weight: .bold)
+                    PullsTabular(PullsFormat.signed(now.bonus) + " cashback ≈ ", size: 12)
+                    PullsTabular(PullsFormat.number(wallet.onHand + now.bonus), size: 15, weight: .bold)
                 }
             }
         }
@@ -106,8 +106,8 @@ struct PullsResourcesCard: View {
                     .accessibilityHidden(true)
             }
             .padding(.trailing, 2)
-            .frame(minHeight: PublicMetric.tap)
-            .contentShape(.rect)
+            .frame(minHeight: 32)
+            .contentShape(.rect.inset(by: -6))
         }
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
@@ -144,10 +144,10 @@ private struct PullsResourceTile<Glyph: View>: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
                 glyph.frame(width: 18, height: 18)
-                Text(title).publicText(PullsStyle.tileTitle).lineLimit(1)
+                Text(title).publicText(PullsStyle.tileTitle).publicLineLimit()
             }
             PublicFigure(PullsFormat.number(value), style: PullsStyle.tileFigure)
-            PullsMono(note, size: 10.5, color: PullsStyle.scopeLegend)
+            PullsTabular(note, size: 10.5, color: PullsStyle.scopeLegend)
         }
         .padding(.top, 10)
         .padding(.horizontal, 10)

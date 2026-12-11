@@ -112,13 +112,15 @@ private struct PullsCurveFace: View {
                     }
                     PullsStatusLED(tone: odds.now.verdict.tone)
                 }
-                .padding(.top, 9)
+                .frame(height: 56)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(PullsFormat.odds(odds.now.probability) + " now")
                 Text(odds.now.verdict.headline).publicText(PullsStyle.scopeVerdict)
                     .fixedSize(horizontal: false, vertical: true)
+                    .pullsLineBox(22, maxScale: PullsStyle.scopeVerdict.maxScale)
                     .padding(.trailing, 84)
                 cashbackLine.publicText(PullsStyle.scopeNote).fixedSize(horizontal: false, vertical: true)
+                    .pullsLineBox(18, maxScale: PullsStyle.scopeNote.maxScale)
             }
             .padding(EdgeInsets(top: 14, leading: 16, bottom: 8, trailing: 16))
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -150,7 +152,8 @@ private struct PullsCurveFace: View {
                            color: odds.includesCashback ? PullsStyle.scopeLabel : PullsStyle.cashback)
             Spacer(minLength: 0)
         }
-        .padding(EdgeInsets(top: 6, leading: 16, bottom: 12, trailing: 16))
+        .pullsLineBox(12)
+        .padding(EdgeInsets(top: 7, leading: 16, bottom: 12, trailing: 16))
         .overlay(alignment: .top) { PublicColor.white.opacity(0.04).frame(height: 1) }
         .accessibilityHidden(true)
     }
@@ -187,13 +190,13 @@ private struct PullsLegendKey: View {
             }
             .frame(width: 14, height: 2)
             .publicGlow(dashed ? .clear : color.opacity(0.5), radius: 2)
-            PullsMono(title, size: 10, tracking: 0.06, color: PullsStyle.scopeLegend)
+            PullsTabular(title, size: 10, tracking: 0.06, color: PullsStyle.scopeLegend)
         }
     }
 }
 
-/// One line of JetBrains Mono, the oscilloscope's readout type. Tracking is in em.
-struct PullsMono: View {
+/// SF Pro with tabular digits for the instrument readouts. Tracking is in em.
+struct PullsTabular: View {
     let text: String
     let size: CGFloat
     var weight = Font.Weight.regular
@@ -211,7 +214,7 @@ struct PullsMono: View {
 
     var body: some View {
         Text(text)
-            .fixedPublicFont(.lcd(size, weight))
+            .fixedPublicFont(.text(size, weight, tabular: true))
             .tracking(size * tracking)
             .foregroundStyle(color)
             .lineLimit(1)
@@ -285,19 +288,19 @@ private struct PullsScopePlot: View {
         let nowX = frame.x(odds.now.budget)
         let horizonX = odds.horizon.map { frame.x($0.budget) }
         ForEach([0.5, 0.75, 0.95, 0], id: \.self) { level in
-            PullsMono("\(Int(level * 100))", size: 9.5, color: level == 0.75 ? PullsStyle.scopeGreen : PullsStyle.scopeLabel)
+            PullsTabular("\(Int(level * 100))", size: 9.5, color: level == 0.75 ? PullsStyle.scopeGreen : PullsStyle.scopeLabel)
                 .frame(width: 26, alignment: .trailing)
                 .position(x: 14, y: frame.y(level))
         }
         ForEach(frame.ticks(avoiding: [nowX] + (horizonX.map { [$0] } ?? [])), id: \.self) { value in
-            PullsMono("\(value)", size: 9.5).position(x: frame.x(value), y: 157)
+            PullsTabular("\(value)", size: 9.5).position(x: frame.x(value), y: 157)
         }
         marker(odds.now, x: nowX, leading: nowX < 96, frame: frame)
         PullsBadge(value: odds.now.budget, lit: true).position(x: nowX, y: 156)
         if let horizon = odds.horizon, let horizonX {
             marker(horizon, title: odds.horizonDay, x: horizonX, leading: horizonX < frame.width - 84, frame: frame)
             PullsBadge(value: horizon.budget, lit: false).position(x: horizonX, y: 156)
-            PullsMono("\(PullsFormat.signed(horizon.budget - odds.now.budget)) farmed", size: 9.5, weight: .semibold,
+            PullsTabular("\(PullsFormat.signed(horizon.budget - odds.now.budget)) farmed", size: 9.5, weight: .semibold,
                       tracking: 0.03, color: PullsStyle.scopeBody)
                 .position(x: (nowX + horizonX) / 2, y: 191)
         }
@@ -307,9 +310,9 @@ private struct PullsScopePlot: View {
     private func marker(_ marker: PullsBoard.Odds.Marker, title: String? = nil, x: CGFloat, leading: Bool,
                         frame: PullsPlotFrame) -> some View {
         let label = HStack(spacing: 0) {
-            PullsMono((title ?? marker.title) + " ", size: 9.5, weight: .semibold, tracking: 0.06,
+            PullsTabular((title ?? marker.title) + " ", size: 9.5, weight: .semibold, tracking: 0.06,
                       color: PullsStyle.scopeMarker)
-            PullsMono(PullsFormat.odds(marker.probability), size: 9.5, weight: .semibold, tracking: 0.06,
+            PullsTabular(PullsFormat.odds(marker.probability), size: 9.5, weight: .semibold, tracking: 0.06,
                       color: PullsStyle.color(marker.verdict.tone))
         }
         return label
@@ -328,7 +331,7 @@ private struct PullsScopePlot: View {
                 context.stroke(Path { $0.move(to: CGPoint(x: x - 4, y: y)); $0.addLine(to: CGPoint(x: x + 4, y: y)) },
                                with: .color(PublicColor.white), lineWidth: 2)
             }
-            PullsMono("\(selected) · \(PullsFormat.odds(odds.probability(at: selected)))", size: 9.5, weight: .bold,
+            PullsTabular("\(selected) · \(PullsFormat.odds(odds.probability(at: selected)))", size: 9.5, weight: .bold,
                       color: PullsStyle.scopeGround)
                 .padding(.horizontal, 5)
                 .frame(height: 14)
@@ -355,7 +358,7 @@ private struct PullsBadge: View {
                 }, with: .color(PullsStyle.scopeInk.opacity(lit ? 1 : 0.65)))
             }
             .frame(width: 9, height: 6)
-            PullsMono(PullsFormat.number(value), size: 9.5, weight: .bold,
+            PullsTabular(PullsFormat.number(value), size: 9.5, weight: .bold,
                       color: lit ? PullsStyle.scopeGround : PullsStyle.scopeInk)
                 .padding(.horizontal, 5)
                 .frame(height: 14)

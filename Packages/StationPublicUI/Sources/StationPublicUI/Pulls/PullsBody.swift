@@ -46,7 +46,6 @@ struct PullsBody: View {
                            step: { channel, step in Task { await station.stepPity(on: channel, by: step) } },
                            toggle: { channel in Task { await station.toggleGuarantee(on: channel) } })
                 if let note = board.pityNote { PullsPityNoteCard(note: note) }
-                if board.bangboo.boopons > 0 || board.bangboo.pity > 0 { PullsBangbooBay(bangboo: board.bangboo) }
             }
             VStack(alignment: .leading, spacing: 12) {
                 PullsSectionHeader("Resources")
@@ -189,6 +188,7 @@ private struct PullsTargetsCard: View {
     let archive: () -> Void
     let addTarget: () -> Void
     @State private var confirmsArchive = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -253,12 +253,15 @@ private struct PullsTargetsCard: View {
                 .overlay(alignment: .bottom) { PullsStyle.color(goal.nowTone).frame(height: 3) }
                 .clipShape(.rect(cornerRadius: 14))
             VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                layout {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(goal.name).publicText(PullsStyle.rowTitle).lineLimit(1)
-                        if let copy = goal.copy { PullsMono(copy, size: 12, weight: .medium) }
+                        Text(goal.name).publicText(PullsStyle.rowTitle).publicLineLimit()
+                        if let copy = goal.copy { PullsTabular(copy, size: 12, weight: .medium) }
                     }
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     Text(PullsFormat.odds(goal.nowProbability)).publicText(PullsStyle.targetFigure).fixedSize()
                 }
                 Text(goal.summary).publicText(PullsStyle.detail).fixedSize(horizontal: false, vertical: true)

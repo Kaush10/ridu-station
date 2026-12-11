@@ -64,8 +64,8 @@ ui_regression_rules = {
 pulls_sources = public_ui + 'Pulls/'
 # Paper draws every Pulls control and sets every Pulls figure at a fixed size.
 pulls_rules = (
-    (re.compile(r'\.\s*pickerStyle\s*\(\s*\.segmented\b'),
-     "stock segmented picker: Paper draws its own switch, use StationSegments"),
+    (re.compile(r'\bPicker\s*\(|\.\s*pickerStyle\s*\(\s*\.segmented\b'),
+     "stock picker: Paper draws its own switch, use StationSegments"),
     (re.compile(r'\.\s*minimumScaleFactor\s*\('),
      "shrinking text: Paper sets a fixed type size, so give the text room or let it wrap"),
 )
