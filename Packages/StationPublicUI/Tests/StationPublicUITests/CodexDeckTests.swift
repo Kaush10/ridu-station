@@ -1,0 +1,190 @@
+import Foundation
+import StationCore
+import Testing
+@testable import StationPublicUI
+
+struct CodexDeckTests {
+    /// The fixture's clock: Friday Dec 4, 09:41 server time, 18 h 19 min before the cycle ends.
+    private let now = america(12, 4, 9, 41)
+
+    private func inputs() async throws -> PublicInputs {
+        let station = try await openScene(.codex)
+        await station.readAgents()
+        return station.inputs
+    }
+
+    private func deck(_ category: CodexCategory, text: String = "", tokens: [CodexSearchToken] = [],
+                      sort: String? = nil, group: String? = nil, equippedOnly: Bool = false,
+                      inputs: PublicInputs? = nil) async throws -> CodexDeck {
+        let inputs = if let inputs { inputs } else { try await self.inputs() }
+        let board = CodexBoard(inputs)
+        let query = CodexSearchQuery(category: category.searchCategory, text: text, tokens: tokens)
+        let matches = CodexDeck.matches(query, engine: CodexSearchEngine(inputs), board: board)
+        return CodexDeck.make(board, query: query, matches: matches, sort: sort ?? CodexDeck.defaultSort(category),
+                              group: group, equippedOnly: equippedOnly, now: now)
+    }
+
+    private func outline(_ deck: CodexDeck) -> [String] {
+        deck.sections.map { "\($0.title) \($0.count)".trimmingCharacters(in: .whitespaces) }
+    }
+
+    private func card(_ name: String, in deck: CodexDeck) throws -> DeckCard {
+        try #require(deck.sections.flatMap(\.cards).first { $0.name == name })
+    }
+
+    @Test func bossesLeadWithThisCycleAsARailInStageOrderThenTheCatalog() async throws {
+        let deck = try await deck(.bosses)
+
+        #expect(deck.kind == .bosses)
+        #expect(outline(deck) == ["This cycle 5", "Catalog 6"])
+        #expect(deck.readout == "11 BOSSES · 5 THIS CYCLE")
+        let cycle = deck.sections[0]
+        #expect(cycle.form == .rail)
+        #expect(cycle.trailing == .stageBuffs(icons: [nil, nil, nil]))
+        #expect(cycle.cards.map(\.name) == ["Corrupted Overlord Pompey", "Dead End Butcher", "Typhon Destroyer",
+                                            "Clockwork Sentinel", "Unknown Corruption Complex"])
+        #expect(cycle.cards.map(\.tile.meta.text) == ["Stage 1 · ★ 3", "Stage 2 · ★ 2", "Stage 3 · ★ 1", "Adversity", "Bonus"])
+        #expect(cycle.cards.map(\.row.sub) == [.plain("Trial 1 · Lv 70 · ★ 3"), .plain("Trial 2 · Lv 70 · ★ 2"),
+                                               .plain("Trial 3 · Lv 70 · ★ 1"), .plain("Adversity · Lv 75"),
+                                               .plain("Bonus · Lv 70 · all RES 0%")])
+        #expect(cycle.cards[4].row.lanes == [.dash, .dash])
+        #expect(deck.sections[1].form == .grid(columns: 3))
+        #expect(deck.sections[1].cards.map(\.name).prefix(3) == ["Dullahan", "Black Veil Marionette", "Abyssal Enforcer"])
+        #expect(deck.targets["boss-corrupted overlord pompey"] == .route(.bossDossier(bossName: "Corrupted Overlord Pompey")))
+    }
+
+    @Test func theBossCoverCountsDownToTheCycleEndAndSumsItsRuns() async throws {
+        let deck = try await deck(.bosses)
+
+        #expect(deck.cover == CodexCover(kicker: "BOSSES · CYCLE + CATALOG", figure: 11, unit: "bosses",
+                                         sideLabel: "THIS CYCLE · 5", sideValue: "Nov 21 – Dec 5",
+                                         well: .init(lead: "ENDS SAT 04:00 · 18H 19M", trail: "★6 · 14,920")))
+    }
+
+    @Test func withNoLiveCycleThisCycleIsHiddenAndTheCatalogComesFirst() async throws {
+        var inputs = try await inputs()
+        inputs.companion.currentAssaultBrief = nil
+        let deck = try await deck(.bosses, inputs: inputs)
+
+        #expect(outline(deck) == ["Catalog 11"])
+        #expect(deck.readout == "11 BOSSES")
+        #expect(deck.cover.sideLabel == nil)
+        #expect(deck.sections[0].trailing == nil)
+    }
+
+    @Test func wEnginesPutYoursFirstThenTheCatalogByRank() async throws {
+        let deck = try await deck(.wEngines)
+
+        #expect(outline(deck) == ["On your agents 25", "Catalog · S-rank 37", "Catalog · A-rank 28", "Catalog · B-rank 16"])
+        #expect(deck.readout == "106 W-ENGINES · 25 YOURS")
+        #expect(deck.cover == CodexCover(kicker: "W-ENGINES · ALL RANKS", figure: 106, unit: "W-Engines",
+                                         sideLabel: "ON YOUR AGENTS", sideValue: "25 of 106",
+                                         well: .init(lead: "S 52 · A 38 · B 16", trail: "WORN BY 26 AGENTS")))
+        #expect(try card("Qingming Birdcage", in: deck).tile.meta == .yours("On Yixuan · R2"))
+        #expect(try card("Kraken's Cradle", in: deck).tile.meta == .catalog("713 · HP 30%"))
+        let replica = try card("Starlight Engine Replica", in: deck)
+        #expect(replica.row.lanes == [.figure("624"), .stat("25%", "ATK"), .chip(.a)])
+        #expect(replica.row.sub == .icons([CodexArtwork.icon(for: .attack)], "Attack"))
+        #expect(try card("Unfettered Game Ball", in: deck).row.lanes[1] == .stat("50%", "En. Regen"))
+    }
+
+    @Test func wEnginesSortedByNameKeepOneCatalogAndEquippedOnlyDropsIt() async throws {
+        #expect(outline(try await deck(.wEngines, sort: "name")) == ["On your agents 25", "Catalog 81"])
+        #expect(outline(try await deck(.wEngines, equippedOnly: true)) == ["On your agents 25"])
+        #expect(outline(try await deck(.wEngines, group: "none")) == ["W-Engines 106"])
+    }
+
+    @Test func aTokenSearchKeepsTheSectionOrderAndReadsItsMatches() async throws {
+        let deck = try await deck(.wEngines, tokens: [.specialty(Specialty(rawValue: "Rupture")), .rank(.s)])
+
+        #expect(outline(deck) == ["On your agents 1", "Catalog 3"])
+        #expect(deck.readout == "4 MATCHES · W-ENGINES")
+        #expect(deck.sections[0].cards.map(\.name) == ["Qingming Birdcage"])
+        #expect(deck.sections[1].cards.map(\.name) == ["Kraken's Cradle", "Starlight Rider Faceplate", "Wrathful Vajra"])
+        #expect(deck.sections[1].cards.map(\.tile.meta.text) == ["713 · HP 30%", "713 · HP 30%", "713 · HP 30%"])
+    }
+
+    @Test func aTextSearchNamesOneMatch() async throws {
+        let deck = try await deck(.bosses, text: "Typhon")
+
+        #expect(outline(deck) == ["This cycle 1"])
+        #expect(deck.readout == "1 MATCH · BOSSES")
+    }
+
+    @Test func discSetsGroupByDomainMostWornFirstTwoAcross() async throws {
+        let deck = try await deck(.driveDiscs)
+
+        #expect(deck.sections.count == 16)
+        #expect(deck.sections.prefix(3).map(\.title) == ["Monster Duet", "Iron Law and Outlaws", "Words and Weapons"])
+        #expect(deck.sections.prefix(3).map(\.trailing) == [.note("9 on agents"), .note("7 on agents"), .note("7 on agents")])
+        #expect(deck.sections.allSatisfy { $0.form == .grid(columns: 2) && $0.count.isEmpty })
+        #expect(deck.sections.prefix(3).map { $0.cards.map(\.name) } == [
+            ["Astral Voice", "Branch & Blade Song"], ["Moonlight Lullaby", "Dawn's Bloom"],
+            ["King of the Summit", "Yunkui Tales"],
+        ])
+        #expect(deck.readout == "32 DISC SETS · 15 IN USE")
+        #expect(deck.cover.well == .init(lead: "TOP · MOONLIGHT ×7", trail: "16 DOMAINS"))
+        #expect(deck.cover.sideValue == "15 of 32")
+    }
+
+    @Test func aDiscTileSaysWhoWearsItAndItsShortTwoPiece() async throws {
+        let deck = try await deck(.driveDiscs)
+
+        let astral = try card("Astral Voice", in: deck)
+        #expect(astral.tile.meta == .yours("On 5 agents"))
+        #expect(astral.tile.detail == "2pc ATK +10%")
+        let bloom = try card("Dawn's Bloom", in: deck)
+        #expect(bloom.tile.meta == DeckMeta(text: "Not in use", lead: .hollowLamp, isDim: true))
+        #expect(bloom.tile.detail == "2pc Basic ATK DMG +15%")
+        #expect(bloom.row.sub == .hollowLamp("Not in use"))
+        #expect(try card("King of the Summit", in: deck).tile.detail == "2pc Daze +6%")
+        #expect(try card("Moonlight Lullaby", in: deck).row.lanes == [.stat("+20%", "Energy Regen")])
+    }
+
+    @Test func bangboosPutYoursFirstByLevelThenRankThenName() async throws {
+        let deck = try await deck(.bangboos)
+
+        #expect(deck.kind == .codexBangboos)
+        #expect(outline(deck) == ["Yours 14", "Catalog 29"])
+        #expect(deck.sections[0].icon == .lamp)
+        #expect(deck.sections[0].cards.prefix(7).map(\.name)
+            == ["Luckyboo", "Paperboo", "Penguinboo", "Butler", "Sumoboo", "Amillion", "Electroboo"])
+        #expect(deck.sections[0].cards.prefix(3).map(\.tile.meta.text) == ["Lv 60 · R3", "Lv 60 · R4", "Lv 60 · R5"])
+        #expect(deck.readout == "43 BANGBOOS · 14 YOURS")
+        #expect(deck.cover.well == .init(lead: "S 22 · A 21", trail: "TOP · LV 60 ×3"))
+        #expect(try card("Amillion", in: deck).row.sub == .icons([CodexArtwork.icon(forFaction: "Cunning Hares")], "Cunning Hares"))
+        #expect(try card("Luckyboo", in: deck).row.sub == .icons([CodexArtwork.icon(for: .physical)], "Physical"))
+    }
+
+    @Test func agentsReadYoursThenNotYoursYetThenComingWithKafkaOnce() async throws {
+        let deck = try await deck(.agents)
+
+        #expect(outline(deck) == ["Yours 36", "Not yours yet 28", "Coming 3"])
+        #expect(deck.sections[0].cards.prefix(6).map(\.name)
+            == ["Astra Yao", "Claret", "Dialyn", "Evelyn", "\u{4a}ane", "Ju Fufu"])
+        #expect(deck.sections[0].cards[4].tile.meta == .yours("Lv 60 · M1"))
+        #expect(deck.sections[2].cards.map(\.name) == ["Kafka", "Cecilia Lorei", "Hugie Hermond"])
+        #expect(deck.sections.flatMap(\.cards).count { $0.name == "Kafka" } == 1)
+        let cecilia = deck.sections[2].cards[1]
+        #expect(cecilia.art == .monogram("CL", label: "NO ART YET"))
+        #expect(cecilia.row.lanes.first == .unit("Coming"))
+        #expect(deck.readout == "65 AGENTS · 36 YOURS")
+        #expect(deck.cover.well == .init(lead: "S 52 · A 13", trail: "3 COMING"))
+        #expect(deck.targets["codex-agent-1261"] == .build(AgentID(1261)))
+        #expect(deck.targets["codex-coming-Kafka"] == .route(.agentKit(name: "Kafka")))
+    }
+
+    @Test func switchingCategoryClearsTheTokensAndKeepsTheText() {
+        let navigation = PublicNavigation()
+        navigation.codexSearch.selectCategory(.wEngines)
+        navigation.codexSearch.text = "star"
+        navigation.codexSearch.setTokens([.rank(.s)])
+
+        navigation.codexSearch.selectCategory(CodexCategory.bosses.searchCategory)
+
+        #expect(CodexCategory(navigation.codexSearch.category) == .bosses)
+        #expect(navigation.codexSearch.tokens.isEmpty)
+        #expect(navigation.codexSearch.text == "star")
+        #expect(CodexCategory.allCases.map(\.listScope.rawValue) == ["bosses", "wEngines", "driveDiscs", "bangboos", "agents"])
+    }
+}
