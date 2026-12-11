@@ -364,12 +364,13 @@ extension EnvironmentValues {
 struct StationSearch<Query: StationSearchQuery>: ViewModifier {
     @Binding var query: Query
     let surface: StationSearchFace<Query>
+    /// Whether the field is editing. A caller sets it to open the keyboard, as a search link does.
+    @Binding var focused: Bool
     var placesField = true
     var open: (String) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
-    @State private var focused = false
     @State private var selected: Query.Token?
     @State private var dictation = StationDictation()
     @State private var dictationAlert: StationDictation.Phase?
@@ -500,15 +501,16 @@ private struct StationSearchResults: ViewModifier {
 
 extension View {
     func stationSearch<Surface: StationSearchSurface>(_ query: Binding<Surface.Query>, in surface: Surface,
-                                                      placesField: Bool = true,
+                                                      isPresented: Binding<Bool>, placesField: Bool = true,
                                                       open: @escaping (String) -> Void = { _ in }) -> some View {
-        stationSearch(query, in: StationSearchFace(surface), placesField: placesField, open: open)
+        stationSearch(query, in: StationSearchFace(surface), isPresented: isPresented, placesField: placesField,
+                      open: open)
     }
 
     func stationSearch<Query: StationSearchQuery>(_ query: Binding<Query>, in face: StationSearchFace<Query>,
-                                                  placesField: Bool = true,
+                                                  isPresented: Binding<Bool>, placesField: Bool = true,
                                                   open: @escaping (String) -> Void = { _ in }) -> some View {
-        modifier(StationSearch(query: query, surface: face, placesField: placesField, open: open))
+        modifier(StationSearch(query: query, surface: face, focused: isPresented, placesField: placesField, open: open))
     }
 
     /// The page's results, which give way to the field's suggestions while it edits.

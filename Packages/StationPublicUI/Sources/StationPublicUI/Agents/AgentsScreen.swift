@@ -12,6 +12,7 @@ struct AgentsScreen: View {
     @State private var bangbooSearch = AgentSearchQuery()
     @State private var starredFirst = true
     @State private var selection: AgentsSelection?
+    @State private var searching = false
     @State private var opened: [String: String] = [:]
     @State private var crtLit = false
     @State private var strip = AgentsStripProgress()
@@ -80,7 +81,7 @@ struct AgentsScreen: View {
             .scrollPosition($position)
         }
         .stationSearch(list == .agents ? $agentSearch : $bangbooSearch, in: searchFace(board),
-                       placesField: selection == nil) { open(deck.targets[$0]) }
+                       isPresented: $searching, placesField: selection == nil) { open(deck.targets[$0]) }
         .safeAreaBar(edge: .bottom) {
             if let selection {
                 AgentsCompareTray(agents: selection.agents.compactMap(board.agent)) { compare(selection) }
@@ -342,6 +343,7 @@ struct AgentsScreen: View {
         if let face = options.face { self.face = face }
         if let sort = options.sort { agentsSort = sort.rawValue }
         agentSearch = options.applied(to: agentSearch)
+        if options.opensSearch { searching = true }
         if let select = options.select { selection = AgentsSelection(select) }
     }
 

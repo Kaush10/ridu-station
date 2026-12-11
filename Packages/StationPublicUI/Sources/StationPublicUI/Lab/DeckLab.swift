@@ -105,6 +105,7 @@ private struct DeckLabList: View {
     @State private var group: String
     @State private var agentQuery = AgentSearchQuery()
     @Binding var codexQuery: CodexSearchQuery
+    @State private var searching = false
     @State private var starredFirst = true
     @State private var equippedOnly: Bool
     @State private var selected: Set<String> = []
@@ -174,7 +175,8 @@ private struct DeckLabList: View {
         .onChange(of: equippedOnly) { _, on in
             if let category = kind.listCategory { CodexListPreferences()[equippedOnly: category] = on }
         }
-        .modifier(DeckLabSearch(kind: kind, data: data, agentQuery: $agentQuery, codexQuery: $codexQuery))
+        .modifier(DeckLabSearch(kind: kind, data: data, agentQuery: $agentQuery, codexQuery: $codexQuery,
+                                searching: $searching))
     }
 
     private var agentTokens: Binding<[AgentSearchToken]> {
@@ -198,12 +200,13 @@ private struct DeckLabSearch: ViewModifier {
     let data: DeckLabData
     @Binding var agentQuery: AgentSearchQuery
     @Binding var codexQuery: CodexSearchQuery
+    @Binding var searching: Bool
 
     func body(content: Content) -> some View {
         if kind == .agents {
-            content.stationSearch($agentQuery, in: data.agentSurfaceWithBurnice)
+            content.stationSearch($agentQuery, in: data.agentSurfaceWithBurnice, isPresented: $searching)
         } else if kind.codexCategory != nil {
-            content.stationSearch($codexQuery, in: data.codexSurface)
+            content.stationSearch($codexQuery, in: data.codexSurface, isPresented: $searching)
         } else {
             content
         }

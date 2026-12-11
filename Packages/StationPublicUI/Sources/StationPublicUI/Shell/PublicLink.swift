@@ -473,6 +473,9 @@ struct AgentsLinkOptions: Hashable {
         return keys.compactMapValues(\.self)
     }
 
+    /// A link that names a search opens the field with the keyboard up, so the search can be changed at once.
+    var opensSearch: Bool { search != nil }
+
     func applied(to query: AgentSearchQuery) -> AgentSearchQuery {
         var query = query
         if let attribute { query.setTokens([.attribute(attribute)]) }

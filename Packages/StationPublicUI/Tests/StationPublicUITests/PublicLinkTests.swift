@@ -100,6 +100,14 @@ struct PublicLinkTests {
         #expect(AgentsLinkOptions(extras: options.extras) == options)
     }
 
+    @Test func onlyALinkThatNamesASearchOpensTheField() throws {
+        let searched = try #require(PublicLink(path: "agents?search=Miyabi&attribute=Fire"))
+        let filtered = try #require(PublicLink(path: "agents?attribute=Fire"))
+
+        #expect(AgentsLinkOptions(extras: searched.extras).opensSearch)
+        #expect(!AgentsLinkOptions(extras: filtered.extras).opensSearch)
+    }
+
     @Test func agentsOptionsDropWhatTheyCannotRead() {
         let options = AgentsLinkOptions(extras: ["list": "friends", "head": "stats", "sort": "name", "select": "1371,x,1091",
                                                  "paste": "valid"])
