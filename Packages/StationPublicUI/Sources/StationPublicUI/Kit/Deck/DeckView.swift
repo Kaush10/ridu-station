@@ -63,7 +63,11 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onAppear { if drawnLayout == nil { drawnLayout = layout } }
         .onChange(of: layout) { _, next in
-            let ids = sections.flatMap(\.cards).map(\.id).filter(visible.cards.contains)
+            let ids = sections.flatMap { section in
+                // A rail's cards past the screen's edge land as on-screen rows, so they morph with the ones in view.
+                let rail = section.form == .rail && section.cards.contains { visible.cards.contains($0.id) }
+                return section.cards.map(\.id).filter { rail || visible.cards.contains($0) }
+            }
             order = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
             // The pinned header is the reader's place. With none pinned the page is at its top, and stays there.
             let anchor = visible.anchor(in: sections)
