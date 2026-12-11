@@ -12,14 +12,16 @@ struct BuildHistorySheet: View {
     var body: some View {
         let format = EventsFormat(region: station.inputs.region)
         let board = BuildHistoryBoard(station.inputs, agent: agent, comparedTo: comparedTo)
-        StationDrawer(.workspace) {
-            StationDrawerHeader("Build history", subtitle: board?.agent.name)
+        StationDrawer(.workspace, spacing: 12) {
+            let count = board?.snapshots.count ?? 0
+            AgentSheetKicker(text: "Build history · \(board?.agent.name ?? "Agent") · \(count) snapshots")
             if let board, !board.snapshots.isEmpty {
                 HStack(spacing: 14) {
                     baselineMenu(board, format: format)
                     Image(systemName: "arrow.right").publicText(HistoryStyle.arrow)
                     comparedMenu(board, format: format)
                 }
+                .padding(.horizontal, 4)
                 HistorySummary(board: board, format: format)
                 if !board.isFirst {
                     BuildSectionHeader(title: "Slot changes")
@@ -41,7 +43,7 @@ struct BuildHistorySheet: View {
     private func baselineMenu(_ board: BuildHistoryBoard, format: EventsFormat) -> some View {
         Menu {
             ForEach(board.snapshots, id: \.takenAt) { snapshot in
-                Button(format.day(snapshot.takenAt), systemImage: snapshot == board.baseline ? "pin.fill" : "pin") {
+                Button(Self.snapshotTitle(snapshot, format: format), systemImage: snapshot == board.baseline ? "pin.fill" : "pin") {
                     picks += 1
                     Task { await station.pinBaseline(snapshot) }
                 }
@@ -55,7 +57,7 @@ struct BuildHistorySheet: View {
             }
         } label: {
             HistoryMenuLabel(title: "Baseline", value: board.baseline.map { format.day($0.takenAt) } ?? "–",
-                             pinned: true)
+                             pinned: board.isPinned)
         }
         .menuIndicator(.hidden)
         .disabled(board.isFirst)
@@ -78,8 +80,14 @@ struct BuildHistorySheet: View {
         .disabled(board.isFirst)
     }
 
+    private static func snapshotTitle(_ snapshot: BuildSnapshot, format: EventsFormat) -> String {
+        let date = format.day(snapshot.takenAt)
+        guard let grade = snapshot.numbers else { return date }
+        return "\(date) · \(grade.tier.rawValue) \(BuildFormat.rolls(grade.effectiveRolls))"
+    }
+
     private static func compared(_ snapshot: BuildSnapshot, in board: BuildHistoryBoard, format: EventsFormat) -> String {
-        snapshot == board.snapshots.first ? "Now · \(format.day(snapshot.takenAt))" : format.day(snapshot.takenAt)
+        snapshot == board.snapshots.first ? "\(format.day(snapshot.takenAt)) · Now" : format.day(snapshot.takenAt)
     }
 }
 
@@ -94,11 +102,13 @@ struct HistoryMenuLabel: View {
             if pinned { Image(systemName: "pin.fill").publicText(HistoryStyle.pin) }
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).publicText(HistoryStyle.menuTitle)
-                Text(value).publicText(HistoryStyle.menuValue).lineLimit(1).minimumScaleFactor(0.8)
+                HStack(spacing: 5) {
+                    Text(value).publicText(HistoryStyle.menuValue).lineLimit(1).minimumScaleFactor(0.8)
+                    Image(systemName: "chevron.down").publicText(HistoryStyle.chevron)
+                }
             }
-            Image(systemName: "chevron.up.chevron.down").publicText(HistoryStyle.chevron)
         }
-        .frame(minHeight: 52)
+        .frame(minHeight: 48)
         .opacity(isEnabled ? 1 : 0.55)
         .contentShape(.rect)
     }
@@ -119,7 +129,7 @@ struct HistorySummary: View {
                     Spacer(minLength: 8)
                 }
                 if let compared = board.compared {
-                    grade(board.isFirst ? format.day(compared.takenAt) : "Now", compared, dim: false)
+                    grade(format.day(compared.takenAt), compared, dim: false)
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 2) {
@@ -128,6 +138,7 @@ struct HistorySummary: View {
                         Text(BuildFormat.delta(delta))
                             .publicText(HistoryStyle.change.colored(delta >= 0 ? PublicColor.up : PublicColor.down))
                             .frame(height: HistoryStyle.gradeHeight, alignment: .bottom)
+                            .publicRoll(number: delta)
                     } else {
                         PublicColor.faint
                             .frame(width: 24, height: 3)
@@ -137,6 +148,7 @@ struct HistorySummary: View {
                     }
                 }
             }
+            if !board.isFirst { StationHairline() }
             if board.isFirst {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("History starts here").publicText(HistoryStyle.rowTitle)
@@ -156,13 +168,10 @@ struct HistorySummary: View {
                         }
                     }
                 }
-                .padding(.vertical, 2)
-                .padding(.horizontal, 12)
-                .background { HistoryStyle.well.equatable() }
             }
         }
-        .padding(16)
-        .background { BuildStyle.card.equatable() }
+        .padding(EdgeInsets(top: 14, leading: 16, bottom: 6, trailing: 16))
+        .publicSurface(AgentSheetStyle.slab)
     }
 
     private struct Line {
@@ -193,13 +202,14 @@ struct HistorySummary: View {
 
     private func grade(_ title: String, _ snapshot: BuildSnapshot, dim: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).publicText(HistoryStyle.caption)
+            Text(title.uppercased()).publicText(PublicType.kicker)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(snapshot.numbers?.tier.rawValue ?? "–")
                     .publicText(HistoryStyle.tier.colored(dim ? HistoryStyle.dimGrade : snapshot.numbers.map { AgentsStyle.tierInk($0.tier) } ?? PublicColor.text))
                 if let numbers = snapshot.numbers {
                     Text(BuildFormat.rolls(numbers.effectiveRolls))
                         .publicText(HistoryStyle.tierRolls.colored(dim ? HistoryStyle.dimGrade : PublicColor.text))
+                        .publicRoll(number: numbers.effectiveRolls)
                 }
             }
             .frame(height: HistoryStyle.gradeHeight, alignment: .bottom)
@@ -215,8 +225,9 @@ struct HistorySummary: View {
                 .lineLimit(1)
                 .frame(width: 140, alignment: .trailing)
             Text(line.delta)
+                .publicRoll(line.delta)
                 .publicText(HistoryStyle.rowDelta.colored(line.up ? PublicColor.up : PublicColor.down))
-                .frame(width: 64, alignment: .trailing)
+                .frame(width: 58, alignment: .trailing)
         }
         .frame(minHeight: 38)
         .accessibilityElement(children: .combine)
@@ -234,7 +245,10 @@ struct HistorySlotChanges: View {
             }
             ForEach(board.slots, id: \.change.slot) { story in
                 VStack(alignment: .leading, spacing: story.change.kind == .leveled ? 6 : 10) {
-                    HStack {
+                    HStack(spacing: 8) {
+                        Text("\(story.change.slot.rawValue)").publicText(AgentSheetStyle.tier(12))
+                            .frame(width: 26, height: 26)
+                            .publicSurface(AgentSheetStyle.slotBadge)
                         Text(title(story)).publicText(HistoryStyle.changeTitle)
                         Spacer(minLength: 8)
                         if let delta = story.change.effectiveRollsDelta {
@@ -246,6 +260,10 @@ struct HistorySlotChanges: View {
                         if let stat = story.newRollOn {
                             Text("The new roll landed on \(BuildFormat.statName(stat))").publicText(HistoryStyle.body)
                         }
+                        let changed = substatsChanged(story)
+                        if !changed.isEmpty {
+                            Text(changed).publicText(HistoryStyle.footnote).lineLimit(2)
+                        }
                     } else {
                         HStack(spacing: 10) {
                             disc(story.change.before, set: story.beforeSet, rolls: story.change.effectiveRollsBefore)
@@ -255,8 +273,9 @@ struct HistorySlotChanges: View {
                         }
                     }
                 }
-                .padding(12)
-                .background { HistoryStyle.well.equatable() }
+                .padding(.vertical, 12)
+                .padding(.horizontal, 14)
+                .publicSurface(AgentSheetStyle.well(18))
                 .accessibilityElement(children: .combine)
                 if let moved = story.movedTo {
                     VStack(alignment: .leading, spacing: 6) {
@@ -275,8 +294,16 @@ struct HistorySlotChanges: View {
                 Text(unchanged).publicText(HistoryStyle.footnote).padding(.horizontal, 4).padding(.top, 2)
             }
         }
-        .padding(12)
-        .background { BuildStyle.card.equatable() }
+    }
+
+    private func substatsChanged(_ story: BuildHistoryBoard.SlotStory) -> String {
+        guard let before = story.change.before, let after = story.change.after else { return "" }
+        return after.subs.compactMap { line -> String? in
+            let amount = line.amount
+            guard let old = before.subs.first(where: { $0.amount.stat == amount.stat })?.amount, old.value != amount.value
+            else { return nil }
+            return "\(BuildFormat.statName(amount.stat)) \(BuildFormat.amount(old)) → \(BuildFormat.amount(amount))"
+        }.joined(separator: " · ")
     }
 
     private func title(_ story: BuildHistoryBoard.SlotStory) -> String {
@@ -293,9 +320,6 @@ struct HistorySlotChanges: View {
     private func disc(_ disc: DriveDisc?, set: String?, rolls: Double?) -> some View {
         HStack(spacing: 8) {
             if let disc {
-                AgentsDiscGlyph(set: set ?? "", size: 26)
-                    .frame(width: 32, height: 32)
-                    .background { HistoryStyle.glyphWell.equatable() }
                 VStack(alignment: .leading, spacing: 0) {
                     Text(set ?? "").publicText(HistoryStyle.discSet).lineLimit(1).minimumScaleFactor(0.75)
                     Text("\(BuildFormat.mainName(disc.main.stat)) \(BuildFormat.amount(disc.main))\(rolls.map { " · \(BuildFormat.rolls($0))" } ?? "")")
@@ -335,25 +359,26 @@ struct HistorySnapshots: View {
                 let lit = isNow || isBaseline
                 HStack(spacing: 10) {
                     Text(format.day(snapshot.takenAt))
-                        .publicText(isBaseline ? HistoryStyle.dateBaseline : HistoryStyle.date.colored(lit ? PublicColor.text : PublicColor.figureDim))
+                        .publicText(isBaseline ? HistoryStyle.dateBaseline.colored(PublicColor.onLit) : HistoryStyle.date.colored(lit ? PublicColor.text : PublicColor.figureDim))
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if isBaseline {
                         HStack(spacing: 5) {
-                            Image(systemName: "pin.fill").publicText(HistoryStyle.baselinePin)
-                            Text("Baseline").publicText(HistoryStyle.baselineTag)
+                            Image(systemName: "pin.fill").publicText(HistoryStyle.baselinePin, color: PublicColor.onLit)
+                            Text("Baseline").publicText(HistoryStyle.baselineTag, color: PublicColor.onLit)
                         }
                     } else if isNow {
                         Text(board.isFirst ? "Now · first" : "Now").publicText(HistoryStyle.nowTag)
                     }
                     Text("\(Text(snapshot.numbers?.tier.rawValue ?? "–").fontWeight(.bold).italic()) \(snapshot.numbers.map { BuildFormat.rolls($0.effectiveRolls) } ?? "")")
-                        .publicText(HistoryStyle.snapshotGrade.colored(lit ? PublicColor.text : PublicColor.detail))
+                        .publicText(HistoryStyle.snapshotGrade.colored(isBaseline ? PublicColor.onLit : isNow ? PublicColor.text : PublicColor.detail))
                         .frame(width: 84, alignment: .trailing)
                 }
                 .padding(.horizontal, 12)
                 .frame(minHeight: 48)
                 .background {
-                    if isBaseline { HistoryStyle.lifted.equatable() }
+                    if isBaseline { AgentSheetStyle.satin.equatable() }
                 }
+                .foregroundStyle(isBaseline ? PublicColor.onLit : PublicColor.text)
                 .contentShape(.rect(cornerRadius: 14))
                 .contextMenu {
                     if !isBaseline, !board.isFirst {
@@ -365,7 +390,7 @@ struct HistorySnapshots: View {
             }
         }
         .padding(8)
-        .background { BuildStyle.card.equatable() }
+        .publicSurface(AgentSheetStyle.well(20))
     }
 }
 
@@ -403,7 +428,5 @@ enum HistoryStyle {
     static let snapshotGrade = PublicTextStyle(15, tabular: true, maxScale: 1.3)
 
     static let well = PublicSurface.well(radius: 14)
-    static let glyphWell = PublicSurface.well(radius: 16)
-    static let lifted = PublicSurface.metalKey(shape: .rounded(14))
     static let hairline = Color(rgba: 0xFFFFFF0D)
 }

@@ -30,19 +30,26 @@ public struct CompareBoard: Hashable, Sendable {
     public init?(_ inputs: PublicInputs, agents ids: [AgentID], profiles: AgentBuildProfiles? = nil) {
         let profiles = profiles ?? inputs.catalog.buildProfiles
         let roster = AgentsBoard(inputs, profiles: profiles)
-        let agents = ids.compactMap(roster.agent)
+        var seen = Set<AgentID>()
+        let agents = ids.filter { seen.insert($0).inserted }
+            .compactMap { id in roster.agent(id) ?? roster.kits.first { $0.id == id } }
+            .prefix(AgentsFormat.compareLimit)
         guard agents.count >= 2 else { return nil }
         let profiled = agents.map { ($0, profiles.profile(for: $0.id, specialty: $0.specialty, attribute: $0.attribute)) }
         let columns = profiled.map { agent, profile in
             let report = agent.report
-            return Column(agent: agent, roleClass: report?.roleClass ?? profile?.roleClass, stats: agent.build?.value.stats,
+            return Column(agent: agent, roleClass: report?.roleClass ?? profile?.roleClass,
+                          stats: agent.isBuilt ? agent.build?.value.stats : nil,
                           slots: DiscSlot.allCases.map { slot in report?.slots.first { $0.slot == slot }?.effectiveRolls },
                           weakest: report?.weakestSlot.slot)
         }
         self.columns = columns
-        let wanted = Set(profiled.flatMap { _, profile in
+        var wanted = Set(profiled.flatMap { _, profile in
             (profile?.substatWeights ?? [:]).filter { $0.value >= 0.5 }.keys.map(Self.sheetStat)
         })
+        if agents.contains(where: { $0.specialty == .anomaly }) {
+            wanted.formUnion([.anomalyMastery, .anomalyProficiency])
+        }
         stats = Self.sheetStats.filter { stat in
             wanted.contains(stat) && columns.contains { $0.stats?[stat] != nil }
         }

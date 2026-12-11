@@ -4,175 +4,355 @@ import SwiftUI
 
 struct BuildSheet: View {
     let agent: AgentID
+    let root: PublicRoot
     @State var tab: BuildTab
+    @State private var currentAgent: AgentID?
+    @State private var expandRequested = false
+    @Environment(PublicStation.self) private var station
+
+    var body: some View {
+        let id = currentAgent ?? agent
+        if let board = BuildBoard(station.inputs, agent: id) {
+            StationDrawer(.overhang, layout: .plain, prefersFull: tab != .overview || expandRequested || AgentDrawerFixture.fullBuild) {
+                BuildDrawerContent(board: board, root: root, tab: $tab, expandRequested: $expandRequested,
+                                   onStep: { currentAgent = $0 })
+            }
+            .task(id: id) { await station.readBuild(of: id) }
+        }
+    }
+}
+
+private struct BuildDrawerContent: View {
+    let board: BuildBoard
+    let root: PublicRoot
+    @Binding var tab: BuildTab
+    @Binding var expandRequested: Bool
+    let onStep: (AgentID) -> Void
     @State private var picked: DiscSlot?
+    @State private var statsFilled = false
+    @Namespace private var morph
+    @Environment(\.stationDrawerLandedLarge) private var full
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var id: AgentID { board.agent.id }
+    private var isReading: Bool { station.inputs.agentReads.readingAgents.contains(id) }
+    private var compact: Bool { full && tab != .overview }
 
     var body: some View {
-        if let board = BuildBoard(station.inputs, agent: agent) {
-            let isReadingBuild = station.inputs.agentReads.readingAgents.contains(agent)
-            let buildError = station.inputs.agentReads.agentBuildErrors[agent]
-            StationDrawer(.heroPeek, prefersFull: tab != .overview) {
-                if tab == .overview {
-                    BuildHero(board: board,
-                              onHistory: board.build != nil ? { navigation.present(.buildHistory(agent), on: .agents) } : nil,
-                              onShare: board.build != nil ? { navigation.present(.shareBuild(agent), on: .agents) } : nil)
-                        .stationHero()
-                    BuildEngineRow(engine: board.engine, hasBuild: board.build != nil, isReading: isReadingBuild)
-                } else {
-                    StationDrawerHeader(board.agent.name)
+        VStack(spacing: compact ? 12 : 16) {
+            if compact {
+                AgentDrawerStrip(
+                    title: board.agent.name,
+                    subtitle: [board.attributeName, board.agent.specialty?.rawValue,
+                               "Lv \(board.agent.level) · M\(board.agent.mindscape)"].compactMap { $0 }.joined(separator: " · "),
+                    portrait: board.agent.art, framing: AgentArtFraming(board.agent.face, role: .avatar),
+                    pager: board.position.replacingOccurrences(of: " ", with: ""), showsSliver: board.roster.count > 1
+                ) { star }
+                .modifier(BuildGeometry(id: "hero", namespace: morph, reduceMotion: reduceMotion))
+                .simultaneousGesture(pageGesture)
+            } else {
+                VStack(spacing: 16) {
+                    hero
+                        .modifier(BuildGeometry(id: "hero", namespace: morph, reduceMotion: reduceMotion))
+                        .simultaneousGesture(pageGesture)
+                    wells
+                    if let engine = board.engine {
+                        Button {
+                            navigation.present(.wEngine(id: engine.id, name: engine.name), on: root)
+                        } label: {
+                            BuildEngineRow(engine: engine, hasBuild: true)
+                        }
+                        .buttonStyle(AgentsPressStyle())
+                    } else {
+                        BuildEngineRow(engine: nil, hasBuild: board.build != nil, isReading: isReading)
+                    }
+                    if !full {
+                        Button { expandRequested = true } label: {
+                            gradeLine.contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Expands build overview")
+                        .modifier(BuildGeometry(id: "grade", namespace: morph, reduceMotion: reduceMotion))
+                    }
                 }
-                if let buildError, board.build == nil {
-                    BuildReadErrorCard(
-                        error: buildError,
-                        isReading: isReadingBuild,
-                        retry: { Task { await station.readBuild(of: agent, force: true) } },
-                        present: { navigation.present($0, on: .agents) }
-                    )
-                }
-                Picker("Section", selection: $tab) {
-                    Text("Overview").tag(BuildTab.overview)
-                    Text("Discs").tag(BuildTab.discs)
-                    Text("Stats").tag(BuildTab.stats)
-                    Text("Kit").tag(BuildTab.kit)
-                }
-                .pickerStyle(.segmented)
-                .padding(.top, tab == .overview ? 6 : 0)
-                switch tab {
-                case .overview: BuildOverview(board: board, region: station.inputs.region)
-                case .discs: BuildDiscs(board: board, picked: $picked)
-                case .stats: BuildStats(board: board, isReading: isReadingBuild)
-                case .kit: AgentKitDetails(name: station.inputs.catalog.agent(agent)?.fullName ?? board.agent.name)
-                }
+                .padding(.bottom, full ? 0 : 10)
+                .fixedSize(horizontal: false, vertical: true)
+                .stationHero()
             }
-            .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: tab)
-            .sensoryFeedback(PublicHaptics.segment, trigger: tab)
-            .task(id: agent) {
-                await station.readBuild(of: agent)
+            if full { deck }
+            if !full { Spacer(minLength: 0) }
+        }
+        .padding(.top, 22)
+        .padding(.horizontal, full ? 16 : 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: full)
+        .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: tab)
+        .sensoryFeedback(PublicHaptics.segment, trigger: tab)
+        .sensoryFeedback(PublicHaptics.segment, trigger: id)
+        .onChange(of: id) {
+            picked = nil
+            statsFilled = false
+        }
+        .onChange(of: full) { wasFull, isFull in
+            if wasFull && !isFull {
+                tab = .overview
+                expandRequested = false
             }
         }
     }
-}
 
-struct BuildHero: View {
-    let board: BuildBoard
-    var onHistory: (() -> Void)? = nil
-    var onShare: (() -> Void)? = nil
-
-    var body: some View {
+    private var hero: some View {
         let agent = board.agent
-        VStack(spacing: 12) {
-            AgentsPortrait(name: agent.name, art: agent.art, attribute: agent.attribute, radius: PublicRadius.heroArt,
-                           depth: .hero, focus: UnitPoint(x: 0.6, y: 0.2), monogram: 120)
-                .frame(height: 282)
-                .overlay(alignment: .topLeading) {
-                    if let rarity = agent.rarity { BuildRankBadge(rarity: rarity).padding(14) }
+        return ZStack(alignment: .trailing) {
+            AgentDrawerSliver(height: 220, radius: 16, visible: board.roster.count > 1)
+            AgentsPortrait(name: agent.name, art: agent.art, attribute: agent.attribute, radius: 12, depth: .hero,
+                           focus: UnitPoint(x: 0.65, y: 0.2), monogram: 95,
+                           framing: AgentArtFraming(agent.face, role: .hero))
+                .overlay(alignment: .leading) {
+                    LinearGradient(colors: [.black.opacity(0.76), .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 200)
+                        .allowsHitTesting(false)
                 }
-                .overlay(alignment: .topTrailing) {
-                    if onHistory != nil || onShare != nil {
-                        StationHeroAction {
-                            if let onHistory {
-                                Button(action: onHistory) {
-                                    Image(systemName: "clock.arrow.trianglehead.counterclockwise.rotate.90")
-                                        .fixedPublicFont(.symbol(15, .semibold))
-                                        .foregroundStyle(PublicColor.text)
-                                        .frame(width: 36, height: 34)
-                                        .contentShape(.rect)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Build history")
-                            }
-                            if let onShare {
-                                Button(action: onShare) {
-                                    Image(systemName: "square.and.arrow.up")
-                                        .fixedPublicFont(.symbol(15, .semibold))
-                                        .foregroundStyle(PublicColor.text)
-                                        .frame(width: 36, height: 34)
-                                        .contentShape(.rect)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Share")
-                            }
-                        }
-                        .padding(10)
+                .overlay(alignment: .top) {
+                    HStack(spacing: 0) {
+                        pagerKey(-1)
+                        Text(board.position).publicText(PublicTextStyle(12, .semibold, tabular: true))
+                        pagerKey(1)
+                        Spacer()
+                        star
                     }
+                    .padding(.horizontal, 4)
                 }
                 .overlay(alignment: .bottomLeading) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        StationDisplayHeading(agent.name)
-                        if board.attributeName != nil || agent.specialty != nil {
-                            HStack(spacing: 10) {
-                                if let name = board.attributeName {
-                                    HStack(spacing: 4) {
-                                        AgentsAttributeMark(attribute: agent.attribute, sub: agent.subAttribute, size: 12)
-                                        Text(name)
-                                    }
-                                }
-                                if let specialty = agent.specialty {
-                                    Text(specialty.rawValue)
-                                }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            if let rarity = agent.rarity {
+                                Text(rarity.rawValue).publicText(PublicTextStyle(13, .black, italic: true, color: PublicColor.onLit))
+                                    .frame(width: 20, height: 20)
+                                    .background(rarity == .s ? PublicColor.rankS : PublicColor.rankA, in: .rect(cornerRadius: 4))
                             }
-                            .stationDisplayStamp()
+                            if let faction = board.faction {
+                                Text(faction.uppercased()).stationDisplayStamp()
+                            }
                         }
+                        StationDisplayHeading(agent.name, size: 46)
+                        HStack(spacing: 5) {
+                            if let attribute = board.attributeName {
+                                OfficialIcon(agent.attribute, sub: agent.subAttribute, size: 15)
+                                Text(attribute)
+                            }
+                            if let specialty = agent.specialty {
+                                Text("·")
+                                OfficialIcon(specialty, size: 15)
+                                Text(specialty.rawValue)
+                            }
+                        }
+                        .stationDisplayStamp()
                     }
-                    .padding(14)
+                    .padding(12)
                 }
-            HStack(spacing: 8) {
-                BuildWell("Level") {
-                    if agent.level > 0 {
-                        PublicFigure("\(agent.level)", unit: "/60", style: BuildStyle.wellFigure, unitStyle: PublicType.unit)
-                    } else {
-                        PublicFigure("–", style: BuildStyle.wellFigure)
-                    }
-                }
-                BuildWell("Mindscape · M\(agent.mindscape)") {
-                    BuildCells(lit: agent.mindscape, of: 6, height: 16)
-                }
-                let core = board.build?.skills[.core]
-                BuildWell("Core skill · \(BuildFormat.core(core))") {
-                    BuildCells(lit: max(0, (core ?? 1) - 1), of: 6, height: 16)
-                }
+                .clipShape(.rect(cornerRadius: 12))
+                .padding(6)
+                .publicSurface(AgentSheetStyle.card(18))
+                .padding(.trailing, board.roster.count > 1 ? (full ? 12 : 4) : 0)
+        }
+        .frame(height: 244)
+    }
+
+    private var star: some View {
+        Button {
+            Task { await station.setStarred(!board.agent.isStarred, agent: id) }
+        } label: {
+            Image(systemName: board.agent.isStarred ? "star.fill" : "star")
+                .fixedPublicFont(.text(compact ? 13 : 15, .medium))
+                .foregroundStyle(board.agent.isStarred ? PublicColor.amber : PublicColor.text)
+                .frame(width: compact ? 30 : 34, height: compact ? 30 : 34)
+                .glassEffect(.regular, in: .circle)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(board.agent.level == 0)
+        .accessibilityLabel(board.agent.isStarred ? "Unstar agent" : "Star agent")
+    }
+
+    private func pagerKey(_ step: Int) -> some View {
+        Button { page(step) } label: {
+            Image(systemName: step < 0 ? "chevron.left" : "chevron.right")
+                .fixedPublicFont(.text(13, .semibold))
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(step < 0 ? "Previous agent" : "Next agent")
+        .disabled(board.step(step) == nil)
+    }
+
+    private func page(_ step: Int) {
+        if let next = board.step(step) { onStep(next) }
+    }
+
+    private var pageGesture: some Gesture {
+        DragGesture(minimumDistance: 22).onEnded { drag in
+            let offset = drag.translation
+            guard abs(offset.width) > abs(offset.height) * 1.5 else { return }
+            page(offset.width < 0 ? 1 : -1)
+        }
+    }
+
+    private var wells: some View {
+        let agent = board.agent
+        let core = board.build?.skills[.core]
+        return HStack(spacing: 8) {
+            AgentDrawerWell(title: "Level") {
+                PublicFigure(agent.level > 0 ? "\(agent.level)" : "–", unit: agent.level > 0 ? "/60" : "",
+                             style: AgentSheetStyle.tier(22), unitStyle: BuildStyle.label)
+            }
+            AgentDrawerWell(title: "Mindscape", value: "M\(agent.mindscape)") {
+                BuildCells(lit: agent.mindscape, of: 6, height: 10)
+            }
+            AgentDrawerWell(title: "Core skill", value: core.map { BuildFormat.core($0) } ?? "–") {
+                BuildCells(lit: max(0, (core ?? 1) - 1), of: 6, height: 10)
             }
         }
-        .padding(14)
-        .publicSurface(BuildStyle.heroSlab)
-    }
-}
-
-struct BuildRankBadge: View {
-    let rarity: Rarity
-
-    var body: some View {
-        let color = rarity == .s ? PublicColor.rankS : PublicColor.rankA
-        Text(rarity.rawValue)
-            .publicText(PublicTextStyle(24, .black, expanded: true, italic: true, color: PublicColor.onLit, maxScale: 1))
-            .frame(width: 40, height: 40)
-            .background(color, in: .rect(cornerRadius: 10))
-            .publicCastShadow(color.opacity(0.5), radius: 8, shape: .continuous(10))
-            .accessibilityLabel("\(rarity.rawValue)-rank")
-    }
-}
-
-struct BuildWell<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: Content
-
-    init(_ title: String, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.content = content()
+        .frame(height: 64)
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).publicText(BuildStyle.wellLabel).lineLimit(1).minimumScaleFactor(0.8)
-            content
+    private var gradeLine: some View {
+        HStack(spacing: 10) {
+            if let report = board.report {
+                Text(report.tier.rawValue).publicText(PublicTextStyle(17, .heavy, italic: true))
+                HStack(spacing: 0) {
+                    Text(BuildFormat.rolls(report.effectiveRolls)).publicText(AgentSheetStyle.tier(15))
+                    Text("/\(GradingFormat.oneDecimal(report.calibratedCeiling))").publicText(BuildStyle.small)
+                }
+                if let since = board.sinceBaseline, since.delta.magnitude >= 0.05 {
+                    Text(BuildFormat.delta(since.delta)).publicText(BuildStyle.labelStrong, color: AgentSheetStyle.delta(since.delta))
+                }
+                if let weakest = board.weakest {
+                    gradeDivider
+                    Text("Weakest").publicText(BuildStyle.small)
+                    Text("Slot \(weakest.slot.rawValue)").publicText(BuildStyle.labelStrong, color: PublicColor.amber)
+                }
+            } else if case .kit = board.state {
+                Text("Suggested build").publicText(BuildStyle.labelStrong)
+                if let set = board.suggested?.fourPiece {
+                    gradeDivider
+                    Text("4pc \(set)").publicText(BuildStyle.small)
+                }
+                if let role = board.roleClass { Text("· \(role.displayName)").publicText(BuildStyle.small) }
+            } else {
+                Text("Ungraded").publicText(BuildStyle.labelStrong)
+                Text("\(board.slots.count) of 6 discs").publicText(BuildStyle.small)
+                gradeDivider
+                Text(gradeStatus).publicText(BuildStyle.small)
+            }
+            Spacer(minLength: 0)
         }
-        .padding(EdgeInsets(top: 9, leading: 11, bottom: 10, trailing: 11))
-        .frame(maxWidth: .infinity, minHeight: 46, alignment: .topLeading)
-        .publicSurface(.well(radius: 14))
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .padding(.top, 10)
+        .frame(height: 36)
+        .overlay(alignment: .top) { AgentSheetStyle.hairline.frame(height: 1) }
         .accessibilityElement(children: .combine)
+    }
+
+    private var gradeDivider: some View {
+        AgentSheetStyle.hairline.frame(width: 1, height: 13)
+    }
+
+    private var gradeStatus: String {
+        switch board.state {
+        case .noProfile: "No grading profile yet"
+        case .ungraded: "Exact rolls unavailable"
+        case .unbuilt: "Build incomplete"
+        case .graded, .kit: ""
+        }
+    }
+
+    private var deck: some View {
+        ZStack(alignment: .bottom) {
+            HStack(spacing: 6) {
+                ForEach(BuildTab.allCases, id: \.self) { item in
+                    let readout = board.readout(item)
+                    AgentDrawerTab(title: item.rawValue, readout: readout.text, accent: readout.accent, selected: item == tab) {
+                        tab = item
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let error = station.inputs.agentReads.agentBuildErrors[id], board.build == nil {
+                        BuildReadErrorCard(error: error, isReading: isReading,
+                                           retry: { Task { await station.readBuild(of: id, force: true) } },
+                                           present: { navigation.present($0, on: root) })
+                    }
+                    switch tab {
+                    case .overview:
+                        BuildOverview(board: board, region: station.inputs.region, morph: morph,
+                                      onHistory: { navigation.present(.buildHistory(id), on: root) },
+                                      onWeakest: { picked = board.weakest?.slot; tab = .discs })
+                    case .discs:
+                        BuildDiscs(board: board, root: root, picked: $picked)
+                    case .stats:
+                        BuildStats(board: board, filled: $statsFilled, isReading: isReading)
+                    case .kit:
+                        BuildKit(board: board)
+                    }
+                    actions
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .padding(.bottom, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollIndicators(.hidden)
+            .id(tab)
+            .clipShape(.rect(cornerRadius: 28))
+            .publicSurface(AgentSheetStyle.frontSlab)
+            .padding(.bottom, 48)
+            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
+                let offset = drag.translation
+                guard abs(offset.width) > abs(offset.height) * 1.5,
+                      let index = BuildTab.allCases.firstIndex(of: tab) else { return }
+                let next = index + (offset.width < 0 ? 1 : -1)
+                if BuildTab.allCases.indices.contains(next) { tab = BuildTab.allCases[next] }
+            })
+        }
+        .transition(.opacity)
+    }
+
+    private var actions: some View {
+        HStack(spacing: 8) {
+            action("History", icon: "clock.arrow.circlepath", route: .buildHistory(id), enabled: board.build != nil)
+            action("Share", icon: "square.and.arrow.up", route: .shareBuild(id), enabled: board.build != nil)
+            action("Compare", icon: "rectangle.on.rectangle", route: .compare([id]), enabled: true)
+        }
+    }
+
+    private func action(_ title: String, icon: String, route: PublicSheetRoute, enabled: Bool) -> some View {
+        Button {
+            navigation.present(route, on: root)
+        } label: {
+            Label(title, systemImage: icon).lineLimit(1).minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.publicKey(.metal, compact: true))
+        .disabled(!enabled)
+    }
+}
+
+struct BuildGeometry: ViewModifier {
+    let id: String
+    let namespace: Namespace.ID
+    let reduceMotion: Bool
+
+    func body(content: Content) -> some View {
+        if reduceMotion { content.transition(.opacity) }
+        else { content.matchedGeometryEffect(id: id, in: namespace).transition(.opacity) }
     }
 }
 
@@ -203,36 +383,41 @@ struct BuildEngineRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ZStack(alignment: .bottom) {
+            Group {
                 if let engine {
-                    AgentsPortrait(name: engine.name, art: engine.art, radius: 29, depth: .strip)
-                    if let rarity = AgentsStyle.rarity(engine.rarity) { RarityLine(rarity) }
+                    PublicRemoteImage(engine.art, fit: true)
                 } else {
-                    Image(systemName: "plus").publicText(PublicTextStyle(20, .regular, color: PublicColor.faint, maxScale: 1))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Image(systemName: "plus")
+                        .fixedPublicFont(.symbol(18))
+                        .foregroundStyle(PublicColor.faint)
                 }
             }
-            .frame(width: 58, height: 58)
-            .publicSurface(.well(radius: 29))
-            .clipShape(Circle())
-            VStack(alignment: .leading, spacing: 5) {
+            .frame(width: 48, height: 48)
+            .publicSurface(AgentSheetStyle.lcd(24))
+            .clipShape(.circle)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(engine?.name ?? "No W-Engine").publicText(BuildStyle.title).lineLimit(1)
                 if let engine {
-                    Text(engine.name).publicText(AgentsStyle.rowTitle).lineLimit(1)
-                    Text("Lv \(engine.level) · Refinement \(engine.refinement)").publicText(AgentsStyle.rowDetail)
-                    BuildCells(lit: engine.refinement, of: 5).frame(width: 72)
+                    HStack(spacing: 8) {
+                        Text("Lv \(engine.level) · R\(engine.refinement)").publicText(BuildStyle.small)
+                        if engine.isSignature { Text("Signature").publicText(BuildStyle.small, color: PublicColor.amber) }
+                        BuildCells(lit: engine.refinement, of: 5, height: 8, color: PublicColor.amber).frame(width: 48)
+                    }
                 } else {
-                    Text("No W-Engine").publicText(AgentsStyle.rowTitle, color: PublicColor.detail)
-                    Text(isReading ? "Reading build…" : hasBuild ? "Equip one in game, then refresh" : "Not read yet")
-                        .publicText(AgentsStyle.rowDetail)
+                    Text(isReading ? "Reading build…" : hasBuild ? "No engine equipped" : "Not read yet")
+                        .publicText(BuildStyle.small)
                 }
             }
-            Spacer(minLength: 0)
-            if engine?.isSignature == true {
-                Text("Signature").publicText(BuildStyle.tag)
+            Spacer(minLength: 4)
+            if engine != nil {
+                Image(systemName: "chevron.right")
+                    .fixedPublicFont(.text(13, .semibold))
+                    .foregroundStyle(PublicColor.muted)
             }
         }
-        .padding(EdgeInsets(top: 9, leading: 9, bottom: 9, trailing: 14))
-        .publicSurface(AgentsStyle.card)
+        .padding(.trailing, 4)
+        .frame(height: 52)
+        .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
 }
@@ -268,37 +453,22 @@ struct BuildReadErrorCard: View {
 }
 
 enum BuildStyle {
-    static let heroSlab = PublicSurface.slab(shape: .continuous(PublicRadius.heroSlab))
-    static let wellLabel = PublicTextStyle(13, .medium, color: PublicColor.muted, maxScale: 1.3)
-    static let wellFigure = PublicTextStyle(28, .bold, expanded: true, tabular: true, maxScale: 1.2)
-    static let tag = PublicTextStyle(12, .semibold, color: PublicColor.detail)
 
-    static let tier = PublicTextStyle(44, .heavy, tracking: -0.01, italic: true, maxScale: 1.1)
     static let label = PublicTextStyle(13, color: PublicColor.muted)
     static let labelStrong = PublicTextStyle(13, .medium, color: PublicColor.muted)
-    static let precision = PublicTextStyle(17, .semibold, tabular: true, maxScale: 1.3)
-    static let delta = PublicTextStyle(17, .bold, expanded: true, tabular: true, maxScale: 1.3)
-    static let ceiling = PublicTextStyle(15, .semibold, maxScale: 1.3)
-    static let ceilingFigure = PublicTextStyle(15, .bold, expanded: true, tabular: true, maxScale: 1.3)
     static let body = PublicTextStyle(13, color: PublicColor.detail)
     static let title = PublicTextStyle(16, .semibold)
     static let rowTitle = PublicTextStyle(15, .semibold)
-    static let headroom = PublicTextStyle(22, .bold, expanded: true, tabular: true, color: PublicColor.up, maxScale: 1.2)
     static let small = PublicTextStyle(12, color: PublicColor.muted)
-    static let coreStatName = PublicTextStyle(13, .semibold, color: AgentsStyle.gold, maxScale: 1.3)
     static let discTier = PublicTextStyle(13, .heavy, italic: true, maxScale: 1.3)
     static let dockFigure = PublicTextStyle(15, .bold, expanded: true, tabular: true, maxScale: 1.3)
     static let breakpointFigure = PublicTextStyle(17, .bold, expanded: true, tabular: true, maxScale: 1.3)
     static let sectionTitle = PublicTextStyle(21, .bold, tracking: -0.015)
-    static let slotValue = PublicTextStyle(22, .bold, expanded: true, tabular: true, maxScale: 1.2)
     static let slotName = PublicTextStyle(13, color: PublicColor.muted, maxScale: 1.3)
-    static let lineValue = PublicTextStyle(15, .bold, expanded: true, tabular: true, maxScale: 1.3)
     static let statName = PublicTextStyle(13, color: PublicColor.detail, maxScale: 1.3)
-    static let statValue = PublicTextStyle(22, .bold, expanded: true, tabular: true, maxScale: 1.2)
     static let empty = PublicTextStyle(15, .semibold, color: PublicColor.muted)
 
     static let card = PublicSurface.slab(shape: .continuous(22))
-    static let lifted = PublicSurface.metalKey(shape: .rounded(14))
     static let hairline = Color(rgba: 0xFFFFFF12)
     static let barGround = PublicColor.lampOff
     static let skillUnlit = Color(hex: 0x23262B)

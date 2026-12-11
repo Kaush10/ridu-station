@@ -1,0 +1,201 @@
+import StationCore
+import StationDesignKit
+import SwiftUI
+
+struct BuildKit: View {
+    let board: BuildBoard
+    @Environment(PublicStation.self) private var station
+
+    var body: some View {
+        let name = station.inputs.catalog.agent(board.agent.id)?.fullName ?? board.agent.name
+        CompanionDetailView(subject: "agent kit", load: { await station.loadBuildKit(named: name) }) { entry, cachedAt in
+            BuildKitSkills(entry: entry, board: board, cachedAt: cachedAt)
+            BuildKitCinema(mindscapes: entry.mindscapes, owned: board.agent.mindscape)
+        }
+        .id(name)
+    }
+}
+
+private struct BuildKitSkills: View {
+    let entry: AgentKitCodexEntry
+    let board: BuildBoard
+    let cachedAt: Date?
+    private let categories: [(AgentSkillCategory, SkillKind)] = [
+        (.basic, .basic), (.dodge, .dodge), (.assist, .assist), (.special, .special), (.chain, .chain),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            AgentSheetKicker(text: "Skills · Level") {
+                if let cachedAt { AgentSavedReference(date: cachedAt) }
+            }
+            VStack(spacing: 0) {
+                ForEach(categories, id: \.0) { category, kind in
+                    let moves = entry.moves(in: category)
+                    if let main = moves.first {
+                        BuildKitDisclosure(
+                            title: "\(BuildFormat.skill(kind)) · \(main.name)",
+                            extra: moves.count > 1 ? "+\(moves.count - 1)" : nil,
+                            level: board.build?.skills[kind].map(String.init) ?? "–"
+                        ) {
+                            ForEach(Array(moves.enumerated()), id: \.offset) { _, move in
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(move.name).publicText(BuildStyle.rowTitle)
+                                    StructuredMechanicVerbatim(mechanic: move.description)
+                                }
+                            }
+                        }
+                        AgentSheetStyle.hairline.frame(height: 1)
+                    }
+                }
+                if let passive = entry.corePassive {
+                    let level = board.build?.skills[.core]
+                    BuildKitDisclosure(title: "Core · \(passive.name)", level: BuildFormat.core(level)) {
+                        StructuredMechanicVerbatim(mechanic: passive.coreEffect(atLevel: level))
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .publicSurface(AgentSheetStyle.well(14))
+            if let ability = entry.additionalAbility {
+                BuildKitAbility(ability: ability)
+            }
+        }
+    }
+}
+
+private struct BuildKitAbility: View {
+    let ability: AgentSkillSummary
+    @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let paragraphs = ability.effect.paragraphs
+        VStack(alignment: .leading, spacing: 8) {
+            Text("ADDITIONAL ABILITY").publicText(PublicType.kicker)
+            Text(ability.name).publicText(BuildStyle.title)
+            if let condition = ability.condition {
+                HStack(spacing: 6) {
+                    Text("SQUAD NEEDS").publicText(PublicType.kicker)
+                    HStack(spacing: 4) {
+                        switch condition.match {
+                        case .specialties(let specialties):
+                            ForEach(specialties, id: \.self) { specialty in
+                                OfficialIcon(specialty, size: 15)
+                            }
+                            Text(specialties.map(\.rawValue).joined(separator: " / ")).publicText(BuildStyle.small)
+                        case .faction(let faction):
+                            OfficialIcon(faction: faction, size: 15)
+                            Text(faction).publicText(BuildStyle.small)
+                        case nil:
+                            Text(condition.text).publicText(BuildStyle.small)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 30)
+                    .publicSurface(AgentSheetStyle.well(10))
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            }
+            StructuredMechanicVerbatim(mechanic: StructuredMechanic(paragraphs: Array(paragraphs.prefix(1))))
+            if paragraphs.count > 1 {
+                if expanded {
+                    StructuredMechanicVerbatim(mechanic: StructuredMechanic(paragraphs: Array(paragraphs.dropFirst())))
+                }
+                Button {
+                    withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) { expanded.toggle() }
+                } label: {
+                    Label(expanded ? "Show less" : "\(paragraphs.count - 1) more lines",
+                          systemImage: expanded ? "chevron.up" : "chevron.down")
+                        .publicText(BuildStyle.small)
+                        .frame(minHeight: 38)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .publicSurface(AgentSheetStyle.well(14))
+    }
+}
+
+private struct BuildKitDisclosure<Content: View>: View {
+    let title: String
+    var extra: String?
+    let level: String
+    @ViewBuilder let content: Content
+    @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) { expanded.toggle() }
+            } label: {
+                HStack(spacing: 5) {
+                    Text(title).publicText(BuildStyle.rowTitle).lineLimit(1)
+                    if let extra { Text(extra).publicText(BuildStyle.small, color: PublicColor.amber) }
+                    Spacer(minLength: 3)
+                    Text(level).publicText(AgentSheetStyle.tier(15))
+                    Image(systemName: "chevron.right")
+                        .fixedPublicFont(.text(10, .semibold))
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .foregroundStyle(PublicColor.muted)
+                        .frame(width: 14)
+                }
+                .frame(minHeight: 42)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            if expanded {
+                VStack(alignment: .leading, spacing: 12) { content }
+                    .padding(.bottom, 10)
+            }
+        }
+    }
+}
+
+private struct BuildKitCinema: View {
+    let mindscapes: [AgentMindscape]
+    let owned: Int
+    @State private var selection = 1
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if !mindscapes.isEmpty {
+            ZStack(alignment: .bottom) {
+                HStack(spacing: 5) {
+                    ForEach(1...6, id: \.self) { level in
+                        let bonus = mindscapes.first { $0.level == level }?.skillLevelBonus
+                        AgentDrawerTab(title: "M\(level)", readout: bonus.map { "+\($0)" } ?? "—",
+                                       selected: selection == level, height: 58) {
+                            selection = level
+                        }
+                    }
+                }
+                .padding(.horizontal, 8)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Mindscape Cinema · M\(selection)").publicText(BuildStyle.labelStrong)
+                        Spacer(minLength: 4)
+                        Text(owned == 0 ? "M0 · none unlocked" : "M\(owned) unlocked").publicText(BuildStyle.small)
+                    }
+                    if let mindscape = mindscapes.first(where: { $0.level == selection }) {
+                        Text(mindscape.name).publicText(BuildStyle.title)
+                        StructuredMechanicVerbatim(mechanic: mindscape.description)
+                    } else {
+                        Text("No saved reference").publicText(BuildStyle.small)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .publicSurface(AgentSheetStyle.frontSlab)
+                .padding(.bottom, 38)
+            }
+            .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: selection)
+            .sensoryFeedback(PublicHaptics.segment, trigger: selection)
+        }
+    }
+}

@@ -36,6 +36,7 @@ display_heading_sites = {
     broadcast_deck,
     public_ui + 'Kit/AgentCards.swift',
     public_ui + 'Agents/AgentsOnDeckSlab.swift',
+    public_ui + 'Agents/AgentSheetParts.swift',
     public_ui + 'Agents/BangbooSheet.swift',
     public_ui + 'Agents/BuildSheet.swift',
     public_ui + 'Agents/ShareSheet.swift',

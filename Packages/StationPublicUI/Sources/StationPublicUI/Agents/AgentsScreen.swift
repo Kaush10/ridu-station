@@ -107,7 +107,7 @@ struct AgentsScreen: View {
             .sharedBackgroundVisibility(.hidden)
         }
         .sheet(item: navigation.sheet(of: .agents, where: { !$0.isAccount })) { route in
-            AgentsSheet(route: route)
+            AgentsSheet(route: route, root: .agents)
         }
         .sheet(item: navigation.codexSheetBinding(of: .agents)) { route in
             CodexPresentedSheet(route: route, root: .agents)

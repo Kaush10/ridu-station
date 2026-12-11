@@ -96,7 +96,7 @@ struct CodexScreen: View {
             CodexPresentedSheet(route: route, root: .codex)
         }
         .sheet(item: navigation.sheet(of: .codex, where: { !$0.isAccount })) { route in
-            AgentsSheet(route: route)
+            AgentsSheet(route: route, root: .codex)
         }
         .task {
             apply(navigation.extras(of: .codex))

@@ -5,12 +5,38 @@ import SwiftUI
 struct BuildOverview: View {
     let board: BuildBoard
     let region: ServerRegion
+    let morph: Namespace.ID
+    let onHistory: () -> Void
+    let onWeakest: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         switch board.state {
         case .graded(let report):
-            BuildGradeCard(board: board, report: report, region: region)
-            if let weakest = board.weakest { BuildWeakestCard(weakest: weakest, setName: board.slot(weakest.slot)?.setName) }
+            BuildGradeCard(board: board, report: report, region: region, onHistory: onHistory)
+                .modifier(BuildGeometry(id: "grade", namespace: morph, reduceMotion: reduceMotion))
+            if let weakest = board.weakest {
+                Button(action: onWeakest) {
+                    BuildWeakestCard(weakest: weakest)
+                }
+                .buttonStyle(AgentsPressStyle())
+            }
+            if !board.breakpoints.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    StationHairline()
+                    Text("STAT BREAKPOINTS").publicText(PublicType.kicker)
+                    ForEach(board.breakpoints, id: \.stat) { target in
+                        HStack {
+                            Text(BuildFormat.mainName(target.stat)).publicText(BuildStyle.rowTitle)
+                            Spacer(minLength: 4)
+                            Text("\(BuildFormat.value(target.current, stat: target.stat)) / \(BuildFormat.whole(StatAmount(target.stat, target.target)))")
+                                .publicText(BuildStyle.labelStrong)
+                        }
+                        BuildBreakpointMeter(target: target, filled: true, height: 6)
+                    }
+                }
+                .padding(.horizontal, 2)
+            }
             if !report.kitTargets.isEmpty {
                 BuildSectionHeader(title: "Kit targets", trailing: BuildOverviewWords.kitTally(report.kitTargets))
                 BuildKitTargets(targets: report.kitTargets,
@@ -35,27 +61,51 @@ struct BuildGradeCard: View {
     let board: BuildBoard
     let report: BuildGrade.Report
     let region: ServerRegion
+    let onHistory: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .bottom, spacing: 16) {
-                Text(report.tier.rawValue).publicText(BuildStyle.tier, color: AgentsStyle.tierInk(report.tier)).fixedSize()
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Precision").publicText(BuildStyle.label)
-                    Text(BuildFormat.precision(report.precision)).publicText(BuildStyle.precision).lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                .padding(.bottom, 3)
-                Spacer(minLength: 0)
-                if let since = board.sinceBaseline, since.delta.magnitude >= 0.05 {
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(BuildFormat.delta(since.delta))
-                            .publicText(BuildStyle.delta, color: since.delta > 0 ? PublicColor.up : PublicColor.down)
-                        Text("since \(EventsFormat(region: region).day(since.since))").publicText(BuildStyle.label)
+            HStack {
+                Text("BUILD GRADE · \(report.roleClass.displayName.uppercased())")
+                    .publicText(PublicTextStyle(10, .semibold, tracking: 0.07, color: PublicColor.muted))
+                Spacer(minLength: 6)
+                Text(BuildFormat.precision(report.precision)).publicText(BuildStyle.small)
+            }
+            .padding(.horizontal, 2)
+            HStack(alignment: .bottom) {
+                Text(report.tier.rawValue)
+                    .publicChromeText(.satin, font: .text(64, .heavy, expanded: true), figure: report.tier.rawValue,
+                                      keyline: 0, lift: 3)
+                    .frame(height: 64)
+                Spacer(minLength: 6)
+                if let since = board.sinceBaseline {
+                    Button(action: onHistory) {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(BuildFormat.delta(since.delta))
+                                .publicText(AgentSheetStyle.tier(22), color: AgentSheetStyle.delta(since.delta))
+                            Label("since \(EventsFormat(region: region).day(since.since))", systemImage: "chevron.right")
+                                .labelStyle(.titleAndIcon)
+                                .publicText(BuildStyle.small)
+                        }
+                        .frame(minHeight: 44)
                     }
-                    .padding(.bottom, 3)
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens build history")
                 }
             }
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(alignment: .firstTextBaseline) {
+                    AgentSheetLCDFigure(text: "\(BuildFormat.rolls(report.effectiveRolls)) / \(GradingFormat.oneDecimal(report.calibratedCeiling))",
+                                        size: 13)
+                    Spacer(minLength: 6)
+                    Text("EFF. ROLLS · CEILING")
+                        .publicText(PublicTextStyle(9, .semibold, tracking: 0.06, color: AgentSheetStyle.lcdHead))
+                }
+                BuildRollMeter(fraction: report.effectiveRolls / max(report.calibratedCeiling, 1))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 11)
+            .publicSurface(AgentSheetStyle.lcd(14))
             if let dock = board.dock {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline) {
@@ -70,99 +120,67 @@ struct BuildGradeCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .publicSurface(.well(radius: 14))
             }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text(BuildFormat.rolls(report.effectiveRolls)).publicText(BuildStyle.ceilingFigure)
-                    Text(" / \(GradingFormat.oneDecimal(report.calibratedCeiling)) eff. rolls · \(report.roleClass.displayName) ceiling")
-                        .publicText(BuildStyle.ceiling)
-                }
-                BuildRollMeter(fraction: report.effectiveRolls / max(report.calibratedCeiling, 1))
-                Text("Ceiling: the four best legal lines per slot for this role, at average upgrade luck.")
-                    .publicText(BuildStyle.body)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            BuildStyle.hairline.frame(height: 1)
-            HStack(alignment: .firstTextBaseline) {
-                Text(report.roleClass.displayName).publicText(BuildStyle.rowTitle)
-                Spacer(minLength: 8)
-                Text(board.sets.filter { $0.pieces >= 2 }.map { "\($0.pieces >= 4 ? 4 : 2)pc \($0.name)" }.joined(separator: " · "))
-                    .publicText(BuildStyle.body)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-            }
         }
-        .padding(16)
-        .publicSurface(BuildStyle.card)
-        .accessibilityElement(children: .combine)
     }
 }
 
 struct BuildRollMeter: View {
     let fraction: Double
-    var cells = 50
+    @State private var filled = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let lit = Int((min(max(fraction, 0), 1) * Double(cells)).rounded())
+        GeometryReader { geometry in
+            cells(BuildStyle.meterUnlit)
+                .overlay(alignment: .leading) {
+                    cells(PublicColor.lampGreen)
+                        .frame(width: geometry.size.width)
+                        .frame(width: geometry.size.width * (filled || reduceMotion ? min(1, max(0, fraction)) : 0),
+                               alignment: .leading)
+                        .clipped()
+                }
+        }
+        .frame(height: 8)
+        .accessibilityHidden(true)
+        .task {
+            guard !filled else { return }
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            withAnimation(PublicMotion.unlessReduced(PublicMotion.fill, reduceMotion)) { filled = true }
+        }
+    }
+
+    private func cells(_ color: Color) -> some View {
         HStack(spacing: 2) {
-            ForEach(0..<cells, id: \.self) { index in
-                Rectangle().fill(index < lit ? PublicColor.lampGreen : BuildStyle.meterUnlit).frame(maxWidth: .infinity)
+            ForEach(0..<50, id: \.self) { _ in
+                Rectangle().fill(color).frame(maxWidth: .infinity)
             }
         }
-        .frame(height: 12)
-        .padding(EdgeInsets(top: 6, leading: 7, bottom: 6, trailing: 7))
-        .publicSurface(.well(radius: 10))
-        .accessibilityHidden(true)
-    }
-}
-
-struct BuildDiscMark: View {
-    let set: String?
-    let slot: DiscSlot
-    var size: CGFloat = 52
-    var rarity: PublicRarity? = .s
-
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            if let set { AgentsDiscGlyph(set: set, size: size * 0.73) }
-            if let rarity { RarityLine(rarity) }
-        }
-        .frame(width: size, height: size)
-        .publicSurface(.well(radius: size / 2))
-        .clipShape(Circle())
-        .overlay(alignment: .bottomTrailing) {
-            Text("\(slot.rawValue)")
-                .publicText(PublicTextStyle(11, .bold, expanded: true, maxScale: 1))
-                .frame(width: 20, height: 20)
-                .background(LinearGradient(colors: [AgentsStyle.buildWellTop, AgentsStyle.buildWellBottom], startPoint: .top,
-                                           endPoint: .bottom), in: Circle())
-                .overlay { Circle().strokeBorder(PublicColor.black, lineWidth: 1) }
-                .offset(x: 4, y: 4)
-        }
-        .accessibilityHidden(true)
     }
 }
 
 struct BuildWeakestCard: View {
     let weakest: BuildBoard.Weakest
-    var setName: String?
 
     var body: some View {
         HStack(spacing: 12) {
-            BuildDiscMark(set: setName ?? BuildFormat.statName(weakest.main), slot: weakest.slot)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Weakest slot · slot \(weakest.slot.rawValue)").publicText(BuildStyle.labelStrong)
-                Text(BuildOverviewWords.weakestTitle(weakest)).publicText(BuildStyle.title).lineLimit(1)
-                Text("\(BuildFormat.mainName(weakest.main)) · \(BuildFormat.rolls(weakest.effectiveRolls)) of \(BuildFormat.rolls(weakest.ceiling)) eff. rolls")
-                    .publicText(BuildStyle.body).lineLimit(1)
+            Text("\(weakest.slot.rawValue)").publicText(AgentSheetStyle.tier(16))
+                .frame(width: 34, height: 34)
+                .publicSurface(AgentSheetStyle.slotBadge)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Weakest · \(BuildFormat.mainName(weakest.main)) disc").publicText(BuildStyle.rowTitle).lineLimit(1)
+                Text("\(BuildOverviewWords.weakestTitle(weakest)) · \(BuildFormat.rolls(weakest.effectiveRolls)) of \(BuildFormat.rolls(weakest.ceiling))")
+                    .publicText(BuildStyle.small).lineLimit(1)
             }
-            Spacer(minLength: 4)
-            VStack(alignment: .trailing, spacing: 1) {
-                Text("+\(BuildFormat.rolls(weakest.headroom))").publicText(BuildStyle.headroom)
-                Text("headroom").publicText(BuildStyle.small)
+            Spacer(minLength: 2)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("+\(BuildFormat.rolls(weakest.headroom))").publicText(AgentSheetStyle.tier(17), color: PublicColor.amber)
+                Text("HEADROOM").publicText(PublicTextStyle(9, .semibold, tracking: 0.06, color: PublicColor.muted))
             }
         }
-        .padding(EdgeInsets(top: 14, leading: 12, bottom: 14, trailing: 16))
-        .publicSurface(BuildStyle.card)
+        .padding(.horizontal, 2)
+        .frame(minHeight: 44)
+        .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
 }

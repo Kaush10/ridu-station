@@ -8,88 +8,141 @@ struct ShareSheet: View {
     @State private var slots = true
     @State private var region = true
     @State private var portraitArt: (url: URL, image: CGImage)?
+    @State private var engineArt: (url: URL, image: CGImage)?
+    @State private var attributeArt: (url: URL, image: CGImage)?
+    @State private var rendered: (key: RenderKey, image: CGImage)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PublicStation.self) private var station
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let board = BuildBoard(station.inputs, agent: agent)
-        StationDrawer(.workspace) {
-            StationDrawerHeader("Share build", subtitle: board?.agent.name)
-            if let board {
-                let resolvedPortrait: Image? = portraitArt.flatMap { loaded in
-                    loaded.url == board.agent.art ? Image(decorative: loaded.image, scale: displayScale) : nil
-                }
-                let cardFooter = footer(board)
-                let card = ShareCard(board: board, footer: cardFooter, slots: slots, portrait: resolvedPortrait)
-                card.frame(width: ShareStyle.width).frame(maxWidth: .infinity)
-                    .task(id: board.agent.art) { await prefetchPortrait(board.agent.art) }
+        let key = board.map { RenderKey(board: $0, footer: footer($0), slots: slots, scale: displayScale) }
+        let ready = rendered.flatMap { $0.key == key ? $0.image : nil }
+        StationDrawer(.workspace, spacing: 12) {
+            AgentSheetKicker(text: "Share build · \(board?.agent.name ?? "Agent") · Live preview")
+            if let key {
+                let board = key.board
+                card(key)
+                    .frame(maxWidth: ShareStyle.width)
+                    .frame(maxWidth: .infinity)
                 VStack(spacing: 0) {
-                    Toggle(isOn: $slots) { Text("Slot breakdown").publicText(ShareStyle.toggle) }
+                    shareOption("Slot breakdown", detail: "Six slot scores under the grade", isOn: $slots)
                         .disabled(board.report == nil)
-                        .frame(minHeight: 48)
                     StationHairline()
-                    Toggle(isOn: $region) { Text("Server region").publicText(ShareStyle.toggle) }
-                        .frame(minHeight: 48)
+                    shareOption("Server region", detail: "Shows \(EventsFormat.regionName(station.inputs.region)) in the footer", isOn: $region)
                 }
-                .tint(PublicColor.actionGreen)
                 .padding(.horizontal, 14)
-                .publicSurface(.drawerGroup(radius: PublicRadius.slab))
+                .padding(.vertical, 4)
+                .publicSurface(AgentSheetStyle.well(20))
             }
         } footer: {
             if let board {
-                let cardFooter = footer(board)
-                ShareLink(item: shareItem(board: board, footer: cardFooter),
-                          preview: SharePreview("\(board.agent.name) build")) {
-                    Label("Share", systemImage: "square.and.arrow.up")
+                Group {
+                    if let ready {
+                        ShareLink(item: RenderedSharePNG { ready }, preview: SharePreview("\(board.agent.name) build")) {
+                            ShareImageLabel()
+                        }
+                        .buttonStyle(PublicChromePressStyle())
+                    } else {
+                        Button {} label: {
+                            HStack(spacing: 8) {
+                                ProgressView().tint(PublicColor.onLit)
+                                Text("Share image")
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 54)
+                            .foregroundStyle(PublicColor.onLit)
+                            .publicSurface(AgentSheetStyle.satin)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(true)
+                    }
                 }
-                .buttonStyle(EventsKeyStyle(kind: .lit, height: 52, label: PublicTextStyle(17, .semibold)))
                 .padding(.horizontal, PublicMetric.gutter)
                 .padding(.top, 8)
                 .padding(.bottom, 12)
             }
         }
-    }
-
-    private var portraitMaxPixels: Int {
-        PublicImageCache.bucketedPixelSize(CGSize(width: ShareStyle.width, height: 300), scale: displayScale)
-    }
-
-    private func prefetchPortrait(_ url: URL?) async {
-        guard let url else {
-            portraitArt = nil
-            return
-        }
-        if portraitArt?.url == url { return }
-        if let cgImage = await PublicImageCache.shared.image(for: url, maxPixelSize: portraitMaxPixels), !Task.isCancelled {
-            portraitArt = (url, cgImage)
+        .task(id: key) {
+            guard let key else { return }
+            await render(key)
         }
     }
 
-    private func shareItem(board: BuildBoard, footer: (left: String, right: String?)) -> RenderedSharePNG {
-        let showSlots = slots
-        let scale = max(displayScale, 1)
-        let maxPixels = portraitMaxPixels
-        let cachedPortrait = portraitArt.flatMap { $0.url == board.agent.art ? $0.image : nil }
-        let footerLeft = footer.left
-        let footerRight = footer.right
-        return RenderedSharePNG {
-            let portraitCGImage: CGImage?
-            if let cachedPortrait {
-                portraitCGImage = cachedPortrait
-            } else if let url = board.agent.art {
-                portraitCGImage = await PublicImageCache.shared.image(for: url, maxPixelSize: maxPixels)
-            } else {
-                portraitCGImage = nil
+    private func shareOption(_ title: String, detail: String, isOn: Binding<Bool>) -> some View {
+        Button {
+            withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) {
+                isOn.wrappedValue.toggle()
             }
-            return await MainActor.run {
-                let image = portraitCGImage.map { Image(decorative: $0, scale: scale) }
-                let card = ShareCard(board: board, footer: (footerLeft, footerRight), slots: showSlots, portrait: image)
-                return RenderedSharePNG.renderCard(card.frame(width: ShareStyle.width), padding: 16, scale: scale)
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).publicText(ShareStyle.toggle)
+                    Text(detail).publicText(BuildStyle.small)
+                }
+                Spacer(minLength: 8)
+                Capsule()
+                    .fill(isOn.wrappedValue ? ShareStyle.switchOn : PublicColor.lampOff)
+                    .overlay(alignment: isOn.wrappedValue ? .trailing : .leading) {
+                        Color.clear.frame(width: 27, height: 27)
+                            .publicSurface(ShareStyle.switchThumb)
+                            .padding(2)
+                    }
+                    .frame(width: 51, height: 31)
             }
+            .frame(minHeight: 52)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(isOn.wrappedValue ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle)
+    }
+
+    private struct RenderKey: Equatable {
+        let board: BuildBoard
+        let footer: ShareCardFooter
+        let slots: Bool
+        let scale: CGFloat
+    }
+
+    private func render(_ key: RenderKey) async {
+        let board = key.board
+        if let url = board.agent.art, url != portraitArt?.url {
+            let pixels = PublicImageCache.bucketedPixelSize(CGSize(width: ShareStyle.width, height: 248), scale: key.scale)
+            let image = await PublicImageCache.shared.image(for: url, maxPixelSize: pixels)
+            guard !Task.isCancelled else { return }
+            portraitArt = image.map { (url, $0) }
+        }
+        if let url = board.engine?.art, url != engineArt?.url {
+            let pixels = PublicImageCache.bucketedPixelSize(CGSize(width: 22, height: 22), scale: key.scale)
+            let image = await PublicImageCache.shared.image(for: url, maxPixelSize: pixels)
+            guard !Task.isCancelled else { return }
+            engineArt = image.map { (url, $0) }
+        }
+        if let url = attributeURL(board), url != attributeArt?.url {
+            let pixels = PublicImageCache.bucketedPixelSize(CGSize(width: 14, height: 14), scale: key.scale)
+            let image = await PublicImageCache.shared.image(for: url, maxPixelSize: pixels)
+            guard !Task.isCancelled else { return }
+            attributeArt = image.map { (url, $0) }
+        }
+        guard !Task.isCancelled else { return }
+        if let image = RenderedSharePNG.renderCard(card(key).frame(width: ShareStyle.width), scale: max(key.scale, 1)) {
+            rendered = (key, image)
         }
     }
 
-    private func footer(_ board: BuildBoard) -> (left: String, right: String?) {
+    private func attributeURL(_ board: BuildBoard) -> URL? {
+        board.agent.attribute.flatMap { CodexArtwork.icon(for: $0, subAttribute: board.agent.subAttribute) }
+    }
+
+    private func card(_ key: RenderKey) -> ShareCard {
+        ShareCard(board: key.board, footer: key.footer, slots: key.slots,
+                  portrait: portraitArt.flatMap { $0.url == key.board.agent.art ? $0.image : nil },
+                  engineImage: engineArt.flatMap { $0.url == key.board.engine?.art ? $0.image : nil },
+                  attributeImage: attributeArt.flatMap { $0.url == attributeURL(key.board) ? $0.image : nil })
+    }
+
+    private func footer(_ board: BuildBoard) -> ShareCardFooter {
         let inputs = station.inputs
         let level = inputs.account.role.map { "Inter-Knot Lv \($0.level)" }
         let place = region ? EventsFormat.regionName(inputs.region) : nil
@@ -97,41 +150,76 @@ struct ShareSheet: View {
         let read = board.agent.build?.readAt.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted,
                                                                         locale: EventsFormat.locale,
                                                                         timeZone: inputs.region.timeZone))
-        return (left, read)
+        return ShareCardFooter(left: left, right: read.map { "Read \($0)" })
     }
+}
+
+struct ShareCardFooter: Equatable {
+    let left: String
+    let right: String?
 }
 
 struct ShareCard: View {
     let board: BuildBoard
-    let footer: (left: String, right: String?)
+    let footer: ShareCardFooter
     let slots: Bool
-    var portrait: Image?
+    var portrait: CGImage?
+    var engineImage: CGImage?
+    var attributeImage: CGImage?
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let agent = board.agent
         VStack(alignment: .leading, spacing: 12) {
             ZStack(alignment: .bottomLeading) {
                 AgentsPortrait(name: agent.name, art: agent.art, attribute: agent.attribute, radius: 18, depth: .hero,
-                               focus: UnitPoint(x: 0.6, y: 0.2), monogram: 120, image: portrait)
+                               focus: UnitPoint(x: 0.6, y: 0.2), monogram: 88,
+                               image: portrait.map { Image(decorative: $0, scale: displayScale) },
+                               imageSize: portrait.map { CGSize(width: $0.width, height: $0.height) },
+                               framing: AgentArtFraming(agent.face, role: .hero))
                 LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: UnitPoint(x: 0.5, y: 0.55), endPoint: .bottom)
                     .clipShape(.rect(cornerRadius: 18))
                 VStack(alignment: .leading, spacing: 5) {
                     StationDisplayHeading(agent.name)
-                    Text(ShareWords.detail(board)).stationDisplayStamp()
+                    HStack(spacing: 5) {
+                        if let attributeImage {
+                            Image(decorative: attributeImage, scale: displayScale).resizable().scaledToFit()
+                                .frame(width: 14, height: 14)
+                        }
+                        Text([board.attributeName, agent.specialty?.rawValue].compactMap { $0 }.joined(separator: " · "))
+                    }
+                    .stationDisplayStamp()
                 }
                 .padding(14)
-                if let rarity = AgentsStyle.rarity(agent.rarity) { RarityLine(rarity).clipShape(.rect(cornerRadius: 18)) }
             }
-            .frame(height: 300)
-            .overlay(alignment: .topLeading) { AgentsAttributeMark(attribute: agent.attribute, sub: agent.subAttribute, size: 16).padding(12) }
+            .frame(height: 248)
+            .clipShape(.rect(cornerRadius: PublicRadius.banner))
+            .overlay(alignment: .topLeading) {
+                if let rarity = agent.rarity {
+                    Text(rarity.rawValue).publicText(PublicTextStyle(15, .heavy, italic: true, color: PublicColor.onLit))
+                        .frame(width: 24, height: 24)
+                        .background(rarity == .s ? PublicColor.rankS : PublicColor.rankA, in: .rect(cornerRadius: 5))
+                        .padding(10)
+                }
+            }
+            HStack(spacing: 6) {
+                if let engineImage {
+                    Image(decorative: engineImage, scale: displayScale).resizable().scaledToFit()
+                        .frame(width: 22, height: 22)
+                        .clipShape(.circle)
+                }
+                Text(ShareWords.detail(board)).publicText(ShareStyle.precision)
+                    .lineLimit(1).minimumScaleFactor(0.72)
+            }
+            .padding(.horizontal, 6)
             if let report = board.report {
                 HStack(alignment: .bottom) {
                     Text(report.tier.rawValue).publicText(ShareStyle.tier, color: AgentsStyle.tierInk(report.tier))
                     Spacer(minLength: 8)
                     VStack(alignment: .trailing, spacing: 0) {
-                        Text("\(BuildFormat.rolls(report.effectiveRolls)) / \(GradingFormat.oneDecimal(report.calibratedCeiling)) eff. rolls")
+                        Text("\(BuildFormat.rolls(report.effectiveRolls)) / \(GradingFormat.oneDecimal(report.calibratedCeiling))")
                             .publicText(ShareStyle.rolls)
-                        Text("\(report.roleClass.displayName) ceiling · \(BuildFormat.precision(report.precision))")
+                        Text("eff. rolls · \(report.roleClass.displayName)")
                             .publicText(ShareStyle.precision)
                     }
                 }
@@ -145,20 +233,20 @@ struct ShareCard: View {
                         ForEach(report.slots, id: \.slot) { slot in
                             let weakest = slot.slot == report.weakestSlot.slot
                             VStack(spacing: 2) {
-                                Text(weakest ? "\(slot.slot.rawValue) · +\(BuildFormat.rolls(slot.headroom))" : "\(slot.slot.rawValue)")
+                                Text("\(slot.slot.rawValue)")
                                     .publicText(ShareStyle.slot.colored(weakest ? PublicColor.amber : PublicColor.muted))
-                                Text(BuildFormat.rolls(slot.effectiveRolls))
-                                    .publicText(ShareStyle.slotValue.colored(weakest ? PublicColor.amber : CompareStyle.trailing))
+                                AgentSheetLCDFigure(text: BuildFormat.rolls(slot.effectiveRolls), amber: weakest, size: 13)
                             }
                             .frame(maxWidth: .infinity)
                         }
                     }
-                    .padding(EdgeInsets(top: 10, leading: 4, bottom: 10, trailing: 4))
-                    .background { HistoryStyle.well.equatable() }
+                    .padding(EdgeInsets(top: 8, leading: 12, bottom: 9, trailing: 12))
+                    .publicSurface(AgentSheetStyle.lcd(14))
                 }
             } else {
                 Text(ShareWords.ungraded(board.state)).publicText(ShareStyle.precision).padding(.horizontal, 6)
             }
+            StationHairline()
             HStack {
                 Text(footer.left)
                 Spacer(minLength: 8)
@@ -167,7 +255,7 @@ struct ShareCard: View {
             .publicText(ShareStyle.footer)
             .padding(.horizontal, 6)
         }
-        .padding(EdgeInsets(top: 10, leading: 10, bottom: 14, trailing: 10))
+        .padding(EdgeInsets(top: 6, leading: 6, bottom: 12, trailing: 6))
         .background { ShareStyle.card.equatable() }
         .accessibilityElement(children: .combine)
     }
@@ -192,12 +280,31 @@ enum ShareWords {
 
 enum ShareStyle {
     static let width: CGFloat = 330
-    static let card = PublicSurface.slab(shape: .continuous(26))
-    static let tier = PublicTextStyle(34, .heavy, italic: true, maxScale: 1)
-    static let rolls = PublicTextStyle(12, .semibold, tabular: true, maxScale: 1)
+    static let switchThumb = PublicSurface(shape: .capsule, paints: [.solid(PublicColor.white)], shadows: [])
+    static let switchOn = Color(rgba: 0xD2D6DEFF)
+    static let card = AgentSheetStyle.card(26)
+    static let tier = PublicTextStyle(44, .heavy, expanded: true, tracking: -0.02, maxScale: 1)
+    static let rolls = PublicTextStyle(17, .semibold, tabular: true, maxScale: 1)
     static let precision = PublicTextStyle(12, color: PublicColor.detail, maxScale: 1)
     static let slot = PublicTextStyle(11, color: PublicColor.muted, maxScale: 1)
-    static let slotValue = PublicTextStyle(14, .bold, expanded: true, tabular: true, maxScale: 1)
     static let footer = PublicTextStyle(12, color: PublicColor.muted, maxScale: 1)
     static let toggle = PublicTextStyle(16)
+}
+
+
+private struct ShareImageLabel: View {
+    @Environment(\.publicChromePressed) private var pressed
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Label("Share image", systemImage: "square.and.arrow.up")
+            .publicText(PublicTextStyle(17, .semibold, color: PublicColor.onLit))
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .publicSurface(AgentSheetStyle.satin(18))
+            .contentShape(.rect)
+            .offset(y: pressed && !reduceMotion ? PublicMotion.pressSink : 0)
+            .opacity(pressed && reduceMotion ? PublicMotion.pressDim : 1)
+            .animation(reduceMotion ? PublicMotion.chromePressReduced
+                       : pressed ? PublicMotion.chromePress : PublicMotion.chromeRelease, value: pressed)
+    }
 }

@@ -12,6 +12,7 @@ struct AgentsPortrait: View {
     var monogram: CGFloat = 26
     /// Pre-fetched art for offscreen share rendering where async image loading would stay empty.
     var image: Image?
+    var imageSize: CGSize?
     /// A7 framing for an agent portrait. Without it the art keeps the `focus` crop.
     var framing: AgentArtFraming?
 
@@ -30,10 +31,16 @@ struct AgentsPortrait: View {
             }
             if let image {
                 GeometryReader { box in
-                    image.resizable().scaledToFill()
-                        .frame(width: box.size.width, height: box.size.height,
-                               alignment: Alignment(horizontal: focus.x < 0.34 ? .leading : focus.x > 0.66 ? .trailing : .center,
-                                                    vertical: focus.y < 0.34 ? .top : focus.y > 0.66 ? .bottom : .center))
+                    if let framing, let imageSize, let rect = framing.place(image: imageSize, frame: box.size) {
+                        image.resizable()
+                            .frame(width: rect.width, height: rect.height)
+                            .position(x: rect.midX, y: rect.midY)
+                    } else {
+                        image.resizable().scaledToFill()
+                            .frame(width: box.size.width, height: box.size.height,
+                                   alignment: Alignment(horizontal: focus.x < 0.34 ? .leading : focus.x > 0.66 ? .trailing : .center,
+                                                        vertical: focus.y < 0.34 ? .top : focus.y > 0.66 ? .bottom : .center))
+                    }
                 }
             } else if art != nil, framing == nil {
                 PublicRemoteImage(art, focus: focus)
