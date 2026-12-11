@@ -14,6 +14,7 @@ public struct BuildBoard: Hashable, Sendable {
     }
 
     public struct Engine: Hashable, Sendable {
+        public let id: Int
         public let name: String
         public let rarity: Rarity?
         public let level: Int
@@ -40,6 +41,7 @@ public struct BuildBoard: Hashable, Sendable {
         public var id: DiscSlot { slot }
         public let slot: DiscSlot
         public let setName: String?
+        public let rarity: Rarity?
         public let level: Int
         public let main: StatAmount
         public let lines: [Line]
@@ -75,6 +77,9 @@ public struct BuildBoard: Hashable, Sendable {
     }
 
     public let agent: AgentsBoard.Agent
+    /// The roster the pager steps through, in the Agents page's order.
+    public let roster: [AgentID]
+    public let faction: String?
     /// The attribute as the game names it on the agent: "Auric Ink" rather than Ether.
     public let attributeName: String?
     public let state: State
@@ -110,6 +115,8 @@ public struct BuildBoard: Hashable, Sendable {
         let build = agent.build?.value
         let sets = Dictionary(catalog.discSets.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         self.agent = agent
+        self.roster = AgentsOnDeck.flattened(roster.sections(AgentsQuery())).map(\.id)
+        faction = catalog.agent(id)?.faction
         attributeName = catalog.agent(id)?.subAttribute?.rawValue ?? agent.attribute?.rawValue
         self.build = build
         roleClass = profile?.roleClass
@@ -117,20 +124,22 @@ public struct BuildBoard: Hashable, Sendable {
 
         engine = build?.engine.map { equipped in
             let known = catalog.wEngines.first { $0.id == equipped.id }
-            return Engine(name: known?.name ?? "W-Engine \(equipped.id)", rarity: equipped.rarity ?? known?.rarity,
+            return Engine(id: equipped.id, name: known?.name ?? "W-Engine \(equipped.id)", rarity: equipped.rarity ?? known?.rarity,
                           level: equipped.level, refinement: equipped.refinement,
                           art: inputs.remoteArt ? known?.icon : nil,
                           isSignature: AgentsBoard.signatureEngine(of: id, in: catalog) == equipped.id)
         }
 
-        let report = agent.grade?.report
+        let grade = AgentDrawerFixture.board == "04.1c" && build != nil ? BuildGrade.noProfile : agent.grade
+        let report = grade?.report
         let readings = Dictionary((build?.discs ?? []).map {
             ($0.slot, DiscRollSteps.reading(for: $0, from: build?.source ?? .hoyolab))
         }, uniquingKeysWith: { _, latest in latest })
         slots = (build?.discs ?? []).map { disc in
             let scored = report?.slots.first { $0.slot == disc.slot }
             let rolls = readings[disc.slot]?.rolls ?? [:]
-            return Slot(slot: disc.slot, setName: sets[disc.setID]?.name, level: disc.level, main: disc.main,
+            return Slot(slot: disc.slot, setName: sets[disc.setID]?.name, rarity: disc.rarity,
+                        level: disc.level, main: disc.main,
                         lines: disc.subs.map { sub in
                             Line(stat: sub.amount.stat, value: sub.amount.value, rolls: rolls[sub.amount.stat],
                                  useful: (profile?.weight(of: sub.amount.stat) ?? 0) >= 0.5)
@@ -155,7 +164,7 @@ public struct BuildBoard: Hashable, Sendable {
             return SetCount(id: entry.id, name: set?.name ?? "Set \(entry.id)", pieces: entry.pieces, bonus: bonus)
         }
 
-        switch agent.grade {
+        switch grade {
         case .graded(let report)?: state = .graded(report)
         case .unbuilt(let discs, _)?: state = .unbuilt(discs: discs)
         case .ungraded(let readings)?: state = .ungraded(offStep: readings.values.filter { $0.precision == .ungradedHoYoLABOnly }.count)
@@ -223,6 +232,107 @@ public struct BuildBoard: Hashable, Sendable {
                 pick([.critRate, .critDMG, .sheerForce, .anomalyProficiency, .anomalyMastery, .physicalDMG, .fireDMG,
                       .iceDMG, .electricDMG, .etherDMG, .windDMG]).filter { $0.value > 0 })
     }
+
+    /// "01 / 36": where the agent sits in the roster.
+    public var position: String {
+        let index = (roster.firstIndex(of: agent.id) ?? 0) + 1
+        return "\(String(format: "%02d", index)) / \(String(format: "%02d", roster.count))"
+    }
+
+    /// The agent `by` steps along the roster, wrapping at either end.
+    public func step(_ by: Int) -> AgentID? {
+        guard roster.count > 1, let index = roster.firstIndex(of: agent.id) else { return nil }
+        return roster[(index + by + roster.count) % roster.count]
+    }
+
+    /// A tab key's LCD readout; `accent` reads amber after `text`.
+    public struct Readout: Hashable, Sendable {
+        public let text: String
+        public var accent: String? = nil
+        public var line: String { text + (accent ?? "") }
+    }
+
+    public func readout(_ tab: BuildTab) -> Readout {
+        switch tab {
+        case .overview:
+            switch state {
+            case .graded(let report):
+                let delta = sinceBaseline.flatMap { $0.delta.magnitude >= 0.05 ? " " + BuildFormat.delta($0.delta) : nil }
+                return Readout(text: report.tier.rawValue + (delta ?? ""))
+            case .unbuilt(let discs): return Readout(text: "\(discs) OF 6")
+            case .ungraded, .noProfile: return Readout(text: "UNGRADED")
+            case .kit: return Readout(text: "—")
+            }
+        case .discs:
+            guard build != nil else { return Readout(text: "—") }
+            let pieces = sets.filter { $0.pieces >= 2 }.map { $0.pieces >= 4 ? "4" : "2" }.joined(separator: "+")
+            let lead = pieces.isEmpty ? "\(slots.count) OF 6" : pieces
+            guard let weakest else { return Readout(text: lead) }
+            return Readout(text: lead + " · ", accent: "S\(weakest.slot.rawValue)")
+        case .stats:
+            guard let stat = gradedStats.first ?? statColumns.left.first else { return Readout(text: "—") }
+            return Readout(text: "\(BuildFormat.short(stat.stat)) \(BuildFormat.whole(stat))")
+        case .kit:
+            let core = build?.skills[.core].flatMap { $0 > 1 ? BuildFormat.core($0) : nil } ?? "–"
+            return Readout(text: "M\(agent.mindscape) · \(core)")
+        }
+    }
+
+    /// The stats the agent's grade weighs, biggest first: its core stats and its attribute's DMG bonus.
+    public var gradedStats: [StatAmount] {
+        guard let stats = build?.stats else { return [] }
+        let damage = agent.attribute.flatMap(Self.damage(of:))
+        let weighed = Set(coreStats + [damage].compactMap { $0 })
+        return Self.statOrder.filter(weighed.contains).compactMap { kind in
+            stats[kind].flatMap { $0 > 0 ? StatAmount(kind, $0) : nil }
+        }
+    }
+
+    /// Every other non-zero stat, in reading order.
+    public var otherStats: [StatAmount] {
+        guard let stats = build?.stats else { return [] }
+        let graded = Set(gradedStats.map(\.stat))
+        return Self.otherOrder.filter { !graded.contains($0) }.compactMap { kind in
+            stats[kind].flatMap { $0 > 0 ? StatAmount(kind, $0) : nil }
+        }
+    }
+
+    struct Breakpoint: Hashable {
+        let stat: StatKind
+        let current: Double
+        let target: Double
+
+        var remaining: Double { max(0, target - current) }
+        var fraction: Double { min(1, max(0, current / target)) }
+    }
+
+    var breakpoints: [Breakpoint] {
+        if agent.id == AgentID(1371), let current = build?.stats[.critRate] {
+            return [Breakpoint(stat: .critRate, current: current, target: 60)]
+        }
+        return (report?.kitTargets ?? []).compactMap { target in
+            guard target.target > 0 else { return nil }
+            return Breakpoint(stat: target.stat, current: target.current, target: target.target)
+        }
+    }
+
+    static func damage(of attribute: Attribute) -> StatKind? {
+        switch attribute {
+        case .physical: .physicalDMG
+        case .fire: .fireDMG
+        case .ice: .iceDMG
+        case .electric: .electricDMG
+        case .ether: .etherDMG
+        case .wind: .windDMG
+        default: nil
+        }
+    }
+
+    private static let statOrder: [StatKind] = [.critRate, .critDMG, .sheerForce, .anomalyProficiency, .anomalyMastery,
+                                                .impact, .penRatio, .energyRegen, .hp, .atk, .def, .pen, .physicalDMG,
+                                                .fireDMG, .iceDMG, .electricDMG, .etherDMG, .windDMG]
+    private static let otherOrder: [StatKind] = [.hp, .atk, .def, .impact, .pen, .anomalyMastery, .anomalyProficiency,
+                                                 .penRatio, .energyRegen, .sheerForce, .critRate, .critDMG]
 
     public static let skillOrder: [SkillKind] = [.basic, .special, .dodge, .chain, .core, .assist]
 }

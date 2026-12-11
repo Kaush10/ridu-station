@@ -77,6 +77,12 @@ public final class PublicNavigation {
         slots[root] = sheet.map(SheetSlot.companion)
     }
 
+    /// Opens the Build drawer (Paper 04.1) for `agent` in place of whatever sheet `root` shows: one sheet at a time.
+    /// The Agents and Codex roots host it.
+    public func presentBuild(of agent: AgentID, tab: BuildTab = .overview, on root: PublicRoot) {
+        present(.build(agent, tab), on: root)
+    }
+
     public func isShowingSettings(of root: PublicRoot) -> Bool {
         slots[root] == .settings
     }

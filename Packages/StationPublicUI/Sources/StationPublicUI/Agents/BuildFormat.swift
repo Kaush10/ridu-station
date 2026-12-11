@@ -99,4 +99,27 @@ enum BuildFormat {
     static func slots(_ slots: [DiscSlot: [StatKind]]) -> String {
         [DiscSlot.four, .five, .six].compactMap { slots[$0]?.first.map(mainName) }.joined(separator: " · ")
     }
+
+    static func short(_ stat: StatKind) -> String {
+        switch stat {
+        case .critRate: "CR"
+        case .critDMG: "CD"
+        case .hp, .flatHP, .hpPercent: "HP"
+        case .atk, .flatATK, .atkPercent: "ATK"
+        case .def, .flatDEF, .defPercent: "DEF"
+        case .impact, .impactPercent: "IMP"
+        case .anomalyProficiency: "AP"
+        case .anomalyMastery, .anomalyMasteryPercent: "AM"
+        case .pen: "PEN"
+        case .penRatio: "PR"
+        case .energyRegen, .energyRegenPercent: "ER"
+        case .sheerForce: "SF"
+        case .physicalDMG, .fireDMG, .iceDMG, .electricDMG, .etherDMG, .windDMG: "DMG"
+        }
+    }
+
+    static func whole(_ amount: StatAmount) -> String {
+        let value = amount.value.formatted(.number.precision(.fractionLength(0)))
+        return value + (amount.stat.isPercent ? "%" : "")
+    }
 }

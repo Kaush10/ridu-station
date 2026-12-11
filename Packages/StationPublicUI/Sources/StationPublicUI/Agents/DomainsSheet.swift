@@ -4,183 +4,173 @@ import SwiftUI
 
 struct DomainsSheet: View {
     @State private var scope: DomainsBoard.Scope?
-    @State private var showsAll = false
+    @State private var expanded = Set<String>()
+    @State private var collapsed = Set<String>()
+    @State private var showsMore = false
     @Environment(PublicStation.self) private var station
+    @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let board = DomainsBoard(station.inputs, scope: scope)
-        StationDrawer(.workspace) {
-            StationDrawerHeader("Area Patrol")
-            HStack(spacing: 8) {
-                Button { scope = .starred } label: {
-                    Label(board.starred.isEmpty ? "Starred · 0" : "Starred", systemImage: "star.fill")
-                }
-                .buttonStyle(.publicKey(board.scope == .starred ? .lit : .metal, compact: true))
-                .disabled(board.starred.isEmpty)
-                if board.scope == .starred {
-                    HStack(spacing: 6) {
-                        ForEach(board.starred.prefix(3)) { agent in
-                            AgentsPortrait(name: agent.name, art: agent.art, attribute: agent.attribute, radius: 17,
-                                           depth: .strip, monogram: 12)
-                                .frame(width: 34, height: 34)
-                                .clipShape(Circle())
-                        }
-                    }
-                    .transition(.opacity)
-                }
-                Button("Lv 60 · \(board.atSixty.count)") { scope = .sixty }
-                    .buttonStyle(.publicKey(board.scope == .sixty ? .lit : .metal, compact: true))
-                Spacer(minLength: 0)
+        let board = DomainsBoard(station.inputs, scope: scope ?? (AgentDrawerFixture.board == "04.13" ? .sixty : nil))
+        StationDrawer(.workspace, spacing: 12) {
+            AgentSheetKicker(text: "Area Patrol · 4pc by domain")
+            HStack(spacing: 4) {
+                scopeKey(.starred, board: board) { Label("Starred", systemImage: "star.fill") }
+                    .disabled(board.starred.isEmpty)
+                scopeKey(.sixty, board: board) { Text("Lv 60 · \(board.atSixty.count)") }
             }
-            if board.starred.isEmpty {
-                Text("No starred agents yet, so domains rank against your \(board.atSixty.count) agents at Lv 60.")
-                    .publicText(DomainsStyle.note)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
-            }
+            .padding(3)
+            .publicSurface(AgentSheetStyle.well(17))
             if let ends = board.doubleDropEnds {
-                let left = EventsFormat.remaining(ends.timeIntervalSince(station.inputs.now))
+                let remaining = EventsFormat.remaining(ends.timeIntervalSince(station.inputs.now))
                 HStack(spacing: 6) {
                     AccountLamp(lamp: .green)
-                    Text("Area Patrol double drops · \(left.value) \(left.unit) left").publicText(DomainsStyle.live)
+                    Text("Area Patrol double drops · \(remaining.value)\(remaining.unit) left").publicText(BuildStyle.small)
                 }
                 .padding(.horizontal, 4)
             }
-            ForEach(Array(board.domains.enumerated()), id: \.element.id) { index, domain in
-                DomainCard(domain: domain, catalog: station.inputs.catalog, scope: board.scope, expanded: index == 0)
+            ForEach(board.domains.prefix(showsMore ? board.domains.count : 4)) { domain in
+                let open = expanded.contains(domain.id)
+                    || (board.domains.first?.id == domain.id && !collapsed.contains(domain.id))
+                domainCard(domain, open: open)
+            }
+            let more = max(0, board.domains.count - 4) + board.unsuited.count
+            if more > 0 {
+                if showsMore {
+                    ForEach(board.unsuited, id: \.name) { domain in
+                        domainRow(name: domain.name, discs: domain.sets, count: 0, total: board.scoped.count, open: nil)
+                            .padding(12)
+                            .publicSurface(AgentSheetStyle.well(20))
+                    }
+                }
+                Button {
+                    withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) { showsMore.toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(showsMore ? "Fewer stages" : "\(more) more stages")
+                            .publicText(PublicTextStyle(15, .medium, color: PublicColor.detail))
+                        Image(systemName: showsMore ? "chevron.up" : "chevron.down")
+                            .fixedPublicFont(.symbol(12, .semibold))
+                            .foregroundStyle(PublicColor.muted)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
             }
             if board.domains.isEmpty {
                 Text(board.scoped.isEmpty ? "No agents at Lv 60 yet." : "No domain drops a 4-piece set these agents use.")
-                    .publicText(DomainsStyle.note).padding(.horizontal, 4)
-            }
-            if !board.unsuited.isEmpty {
-                Button {
-                    showsAll.toggle()
-                } label: {
-                    HStack {
-                        Text("\(board.unsuited.count) more stage\(board.unsuited.count == 1 ? "" : "s")")
-                            .publicText(DomainsStyle.more)
-                        Spacer()
-                        Image(systemName: "chevron.right").publicText(DomainsStyle.chevron)
-                            .rotationEffect(.degrees(showsAll ? 90 : 0))
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-                    .background { PublicSurface.metalKey(shape: .rounded(16)).equatable() }
-                    .contentShape(.rect(cornerRadius: 16))
-                }
-                .buttonStyle(AgentsPressStyle())
-                if showsAll {
-                    ForEach(board.unsuited, id: \.name) { domain in
-                        let catalogSets = station.inputs.catalog.discSets(in: DiscSet.CleanupDomain(rawValue: domain.name))
-                        DomainRow(name: domain.name, sets: catalogSets.isEmpty ? domain.sets : catalogSets) {
-                            Text("0 of \(board.scoped.count)").publicText(DomainsStyle.countDim)
-                        }
-                        .padding(14)
-                        .background { BuildStyle.card.equatable() }
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                    }
-                }
+                    .publicText(BuildStyle.body).padding(.horizontal, 4)
             }
         }
         .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: board.scope)
-        .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: showsAll)
+        .sensoryFeedback(PublicHaptics.segment, trigger: board.scope)
         .task(id: station.inputs.uid) {
-            if station.inputs.roster?.builtAgents.isEmpty ?? true {
-                await station.readAgents()
-            }
+            if station.inputs.roster?.builtAgents.isEmpty ?? true { await station.readAgents() }
         }
     }
-}
 
-struct DomainCard: View {
-    let domain: AgentsBoard.Domain
-    let catalog: PublicCatalog
-    let scope: DomainsBoard.Scope
-    let expanded: Bool
-
-    var body: some View {
-        let catalogSets = catalog.discSets(in: DiscSet.CleanupDomain(rawValue: domain.name))
-        let sets = catalogSets.isEmpty ? domain.sets : catalogSets
-        VStack(spacing: 12) {
-            DomainRow(name: domain.name, sets: sets) {
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text("\(domain.suits.count) of \(domain.of)")
-                        .publicText(expanded ? DomainsStyle.count : DomainsStyle.countDim)
-                    Text(scope == .starred ? "starred" : "at Lv 60").publicText(DomainsStyle.countUnit)
+    private func scopeKey<Label: View>(_ option: DomainsBoard.Scope, board: DomainsBoard, @ViewBuilder label: () -> Label) -> some View {
+        let active = option == board.scope
+        return Button {
+            scope = option
+            expanded.removeAll()
+            collapsed.removeAll()
+            showsMore = false
+        } label: {
+            label()
+                .publicText(PublicTextStyle(15, .semibold, tabular: true, color: active ? PublicColor.text : PublicColor.detail))
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background {
+                    if active { Self.selectedScope.equatable() }
                 }
-            }
-            if expanded {
-                VStack(spacing: 0) {
-                    ForEach(Array(domain.suits.enumerated()), id: \.element.agent.id) { index, suit in
-                        HStack(spacing: 10) {
-                            AgentsPortrait(name: suit.agent.name, art: suit.agent.art, attribute: suit.agent.attribute,
-                                           radius: 13, depth: .strip, monogram: 10)
-                                .frame(width: 26, height: 26)
-                                .clipShape(Circle())
-                            Text(suit.agent.name).publicText(DomainsStyle.agent).frame(maxWidth: .infinity, alignment: .leading)
-                            Text("4pc \(suit.set.name)").publicText(DomainsStyle.set).lineLimit(1)
-                        }
-                        .frame(minHeight: 42)
-                        .overlay(alignment: .bottom) {
-                            if index < domain.suits.count - 1 { HistoryStyle.hairline.frame(height: 1) }
-                        }
-                        .accessibilityElement(children: .combine)
+                .contentShape(.rect)
+        }
+        .buttonStyle(AgentsPressStyle())
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private static let selectedScope = PublicSurface(
+        shape: .rounded(14), paints: [.solid(Color(rgba: 0x3A3D44FF))],
+        shadows: [.inset(0, 0, 0, 1, 0xFFFFFF14), .outer(0, 1, 2, 0, 0x00000066)]
+    )
+
+    private func domainCard(_ domain: AgentsBoard.Domain, open: Bool) -> some View {
+        let sets = station.inputs.catalog.discSets(in: DiscSet.CleanupDomain(rawValue: domain.name))
+        let discs = sets.isEmpty ? domain.sets : sets
+        return VStack(spacing: 8) {
+            Button {
+                withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) {
+                    if open {
+                        expanded.remove(domain.id)
+                        collapsed.insert(domain.id)
+                    } else {
+                        expanded.insert(domain.id)
+                        collapsed.remove(domain.id)
                     }
                 }
-                .padding(.vertical, 2)
-                .padding(.horizontal, 12)
-                .background { HistoryStyle.well.equatable() }
+            } label: {
+                domainRow(name: domain.name, discs: discs, count: domain.suits.count, total: domain.of, open: open)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
+            if open {
+                VStack(spacing: 0) {
+                    ForEach(domain.suits, id: \.agent.id) { suit in
+                        Button {
+                            navigation.presentBuild(of: suit.agent.id, on: .agents)
+                        } label: {
+                            HStack(spacing: 8) {
+                                AgentSheetAvatar(agent: suit.agent, size: 28)
+                                Text(suit.agent.name).publicText(BuildStyle.rowTitle).lineLimit(1)
+                                if suit.agent.isStarred {
+                                    Image(systemName: "star.fill").fixedPublicFont(.symbol(9)).foregroundStyle(PublicColor.amber)
+                                }
+                                Spacer(minLength: 5)
+                                Text("4pc \(suit.set.name)").publicText(BuildStyle.small).lineLimit(1).minimumScaleFactor(0.75)
+                            }
+                            .frame(minHeight: 40)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        if suit.agent.id != domain.suits.last?.agent.id { AgentSheetStyle.hairline.frame(height: 1) }
+                    }
+                }
+                .padding(.top, 4)
             }
         }
-        .padding(14)
-        .background { BuildStyle.card.equatable() }
+        .padding(12)
+        .publicSurface(open ? AgentSheetStyle.frontSlab : AgentSheetStyle.card(18))
     }
-}
 
-struct DomainRow<Trailing: View>: View {
-    let name: String
-    let sets: [DiscSet]
-    @ViewBuilder let trailing: Trailing
-
-    var body: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: -12) {
-                ForEach(sets.prefix(2), id: \.id) { set in
-                    AgentsDiscGlyph(set: set.name, size: 32)
-                        .frame(width: 40, height: 40)
-                        .background { HistoryStyle.glyphWell.equatable() }
-                        .overlay { Circle().stroke(AgentsStyle.buildWellBottom, lineWidth: 2) }
+    private func domainRow(name: String, discs: [DiscSet], count: Int, total: Int, open: Bool?) -> some View {
+        HStack(spacing: 10) {
+            HStack(spacing: -9) {
+                ForEach(discs.prefix(2), id: \.id) { set in
+                    DiscFace(set: set, size: 34)
                 }
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name).publicText(DomainsStyle.name).lineLimit(1).minimumScaleFactor(0.85)
-                Text(sets.map { $0.name.replacingOccurrences(of: " ", with: "\u{00A0}") }.joined(separator: " · "))
-                    .publicText(DomainsStyle.sets).lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Area Patrol · 60 Battery")
-                    .publicText(DomainsStyle.stageTag)
-                    .padding(.top, 1)
+            .frame(width: 59, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(name).publicText(PublicTextStyle(14, .semibold, tracking: -0.01)).lineLimit(1).minimumScaleFactor(0.75)
+                    Spacer(minLength: 4)
+                    Text("\(count) \(Text("of \(total)").foregroundStyle(PublicColor.muted))")
+                        .publicText(PublicTextStyle(15, .semibold, tabular: true))
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                Text(discs.map(\.name).joined(separator: " · "))
+                    .publicText(BuildStyle.small).lineLimit(1)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            trailing
+            if let open {
+                Image(systemName: open ? "chevron.up" : "chevron.down")
+                    .fixedPublicFont(.symbol(12, .semibold))
+                    .foregroundStyle(PublicColor.muted)
+                    .frame(width: 14)
+            }
         }
-        .accessibilityElement(children: .combine)
+        .frame(minHeight: 44)
+        .contentShape(.rect)
     }
-}
-
-enum DomainsStyle {
-    static let note = PublicTextStyle(13, color: PublicColor.detail)
-    static let live = PublicTextStyle(13, color: PublicColor.figureDim)
-    static let name = PublicTextStyle(17, .bold)
-    static let stageTag = PublicTextStyle(11.5, .medium, color: PublicColor.muted, maxScale: 1.2)
-    static let sets = PublicTextStyle(13, color: PublicColor.detail)
-    static let count = PublicTextStyle(20, .bold, expanded: true, tabular: true, maxScale: 1.2)
-    static let countDim = PublicTextStyle(20, .bold, expanded: true, tabular: true, color: PublicColor.detail, maxScale: 1.2)
-    static let countUnit = PublicTextStyle(12, color: PublicColor.muted)
-    static let agent = PublicTextStyle(15)
-    static let set = PublicTextStyle(13, color: PublicColor.detail)
-    static let more = PublicTextStyle(15, .medium)
-    static let chevron = PublicTextStyle(13, .semibold, color: PublicColor.detail, maxScale: 1.2)
 }

@@ -455,6 +455,47 @@ extension PublicStation {
         }
     }
 
+    func loadBuildKit(named name: String) async -> CompanionDetail<AgentKitCodexEntry> {
+        let client: AgentKitClient
+        #if DEBUG
+        if AgentDrawerFixture.board == "04.5", inputs.remoteArt {
+            let savedAt = PublicFixture.at(day: 3, hour: 21, minute: 40)
+            client = AgentKitClient(session: services.session, apiURL: services.wikiAPIURL,
+                                    cacheDirectory: services.companionCacheDirectory, catalog: inputs.catalog,
+                                    now: { savedAt })
+        } else {
+            client = companionClients.agentKit(for: inputs.catalog)
+        }
+        #else
+        client = companionClients.agentKit(for: inputs.catalog)
+        #endif
+        return await readCompanionDetail {
+            let entry = try await client.agent(named: name)
+            return (entry, entry.savedAt)
+        }
+    }
+
+    func loadBangbooKit(named name: String) async -> CompanionDetail<BangbooCodexEntry> {
+        let tables = await enkaTables.tables
+        let client: GearCodexClient
+        #if DEBUG
+        if AgentDrawerFixture.board == "04.12", inputs.remoteArt {
+            let savedAt = PublicFixture.at(day: 3, hour: 21, minute: 40)
+            client = GearCodexClient(cacheDirectory: services.companionCacheDirectory, session: services.session,
+                                     apiURL: services.wikiAPIURL, catalog: inputs.catalog, tables: tables,
+                                     now: { savedAt })
+        } else {
+            client = companionClients.gearCodex(for: inputs.catalog, tables: tables)
+        }
+        #else
+        client = companionClients.gearCodex(for: inputs.catalog, tables: tables)
+        #endif
+        return await readCompanionDetail {
+            guard let entry = try await client.bangboo(named: name, allowCatalogFallback: false) else { return nil }
+            return (entry, entry.savedAt)
+        }
+    }
+
     func loadAgentKit(named name: String) async -> CompanionDetail<AgentKitBoard> {
         let client = companionClients.agentKit(for: inputs.catalog)
         return await readCompanionDetail {

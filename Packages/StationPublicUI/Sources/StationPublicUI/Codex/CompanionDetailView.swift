@@ -4,11 +4,27 @@ import SwiftUI
 struct CompanionDetailView<Value: Hashable & Sendable, Content: View>: View {
     let subject: String
     let load: () async -> CompanionDetail<Value>
-    @ViewBuilder let content: (Value) -> Content
+    let content: (Value, Date?) -> Content
+    private let defaultCacheLabel: Bool
 
     @Environment(PublicStation.self) private var station
     @State private var detail: CompanionDetail<Value> = .loading
     @State private var attempt = 0
+
+    init(subject: String, load: @escaping () async -> CompanionDetail<Value>, @ViewBuilder content: @escaping (Value) -> Content) {
+        self.subject = subject
+        self.load = load
+        self.content = { value, _ in content(value) }
+        defaultCacheLabel = true
+    }
+
+    init(subject: String, load: @escaping () async -> CompanionDetail<Value>,
+         @ViewBuilder contentWithCache: @escaping (Value, Date?) -> Content) {
+        self.subject = subject
+        self.load = load
+        content = contentWithCache
+        defaultCacheLabel = false
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PublicMetric.sectionGap) {
@@ -18,13 +34,13 @@ struct CompanionDetailView<Value: Hashable & Sendable, Content: View>: View {
                     Text("Loading \(subject)…").publicText(CodexStyle.detail)
                 }
             case .ready(let value, let cachedAt):
-                if let cachedAt {
+                if defaultCacheLabel, let cachedAt {
                     let region = station.inputs.region
                     let day = EndgameFormat(region: region).day(cachedAt)
                     let time = CodexFormat.savedTime(cachedAt, timeZone: region.timeZone)
                     Text("Saved reference · \(day) · \(time)").publicText(CodexStyle.muted)
                 }
-                content(value)
+                content(value, cachedAt)
             case .unavailable(let offline):
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {

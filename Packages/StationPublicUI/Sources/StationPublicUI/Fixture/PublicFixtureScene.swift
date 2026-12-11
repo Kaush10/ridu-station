@@ -538,6 +538,7 @@ public enum PublicFixture {
         var passNote = PassNote.asRead
         var ceremonyCodes = false
         var endgameAfterglow: EndgameAfterglowFixture?
+        let agentDrawerWiki: Bool
         var remoteArt = false
     }
 
@@ -605,6 +606,7 @@ public enum PublicFixture {
             case "static.wikia.nocookie.net" where files.remoteArt && path.contains("Inter-Knot_Membership_Ticket"):
                 return .network
             case "zenless-zone-zero.fandom.com":
+                if files.agentDrawerWiki, let reply = agentDrawerWikiReply(for: url) { return reply }
                 return codexWikiReply(for: url, remoteArt: files.remoteArt) ?? .file("banners.json")
             case catalogURL.host():
                 return catalogData(generatedAt: files.catalogGeneratedAt, ceremonyCodes: files.ceremonyCodes).map(FixtureReply.data)
@@ -680,7 +682,9 @@ extension PublicFixture.Setup {
                             events: events, catalogGeneratedAt: PublicCatalog.bundled.generatedAt.addingTimeInterval(1),
                             agents: agents, pulls: pulls,
                             codexOffline: codexOffline, includeAdversity: includeAdversity, passActive: passActive,
-                            passNote: passActive ? passNote : .inactive, ceremonyCodes: ceremonyCodes, endgameAfterglow: endgameAfterglow, remoteArt: remoteArt)
+                            passNote: passActive ? passNote : .inactive, ceremonyCodes: ceremonyCodes, endgameAfterglow: endgameAfterglow,
+                            agentDrawerWiki: remoteArt && ["04.5", "04.11", "04.12"].contains(AgentDrawerFixture.board ?? ""),
+                            remoteArt: remoteArt)
     }
 }
 

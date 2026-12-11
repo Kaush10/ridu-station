@@ -4,7 +4,8 @@ import StationCore
 
 extension PublicFixtureScene {
     var agentsLink: PublicLink {
-        switch self {
+        if let board = AgentDrawerFixture.board, let link = Self.drawerLink(board) { return link }
+        return switch self {
         case .agentsBangboos: PublicLink(root: .agents, extras: AgentsLinkOptions(list: .bangboos).extras)
         case .agentsHoYoLABUngraded, .agentsPartial: PublicLink(root: .agents, sheet: .build(AgentID(1371), .discs))
         case .agentsUnbuilt: PublicLink(root: .agents, sheet: .build(AgentID(1061), .overview))
@@ -12,6 +13,28 @@ extension PublicFixtureScene {
         case .agentsEmptyStarred: PublicLink(root: .agents, sheet: .discDomains)
         default: PublicLink(root: .agents)
         }
+    }
+
+    private static func drawerLink(_ board: String) -> PublicLink? {
+        let yixuan = AgentID(1371)
+        let miyabi = AgentID(1091)
+        let route: PublicSheetRoute
+        switch board {
+        case "04.1", "04.1b", "04.1c", "04.2", "04.6", "04.14": route = .build(yixuan, .overview)
+        case "04.3": route = .build(yixuan, .discs)
+        case "04.4": route = .build(yixuan, .stats)
+        case "04.5": route = .build(yixuan, .kit)
+        case "04.7", "04.7b": route = .buildHistory(yixuan)
+        case "04.8": route = .compare([yixuan, miyabi])
+        case "04.9": route = .compare([yixuan, miyabi, AgentID(1261), AgentID(1431)])
+        case "04.9b": route = .compare([yixuan, miyabi])
+        case "04.10": route = .shareBuild(yixuan)
+        case "04.11", "04.12":
+            return PublicLink(root: .agents, sheet: .bangboo(54004), extras: AgentsLinkOptions(list: .bangboos).extras)
+        case "04.13": route = .discDomains
+        default: return nil
+        }
+        return PublicLink(root: .agents, sheet: route)
     }
 
     func agentsSetup(_ setup: inout PublicFixture.Setup) {
@@ -39,6 +62,11 @@ extension PublicFixtureScene {
         default:
             break
         }
+        switch AgentDrawerFixture.board {
+        case "04.1b": agents.skipBuild = 1371
+        case "04.9b": agents.skipBuild = 1091
+        default: break
+        }
         setup.agents = agents
     }
 }
@@ -47,6 +75,7 @@ extension PublicFixture {
     nonisolated struct AgentsSetup: Sendable {
         var showcase = true
         var overlay: String?
+        var skipBuild: Int?
         var history = ["2026-10-20", "2026-11-02", "2026-11-18", "2026-12-03"]
         var pinned: String? = "2026-11-18"
         var starred = [1371, 1091, 1261]
@@ -55,11 +84,16 @@ extension PublicFixture {
             if path.hasSuffix("/avatar/basic") { return .file("agents-avatar-basic.json") }
             if path.hasSuffix("/buddy/info") { return .file("agents-buddy-info.json") }
             guard path.hasSuffix("/avatar/info") else { return nil }
+            if let skipBuild, let data = PublicFixture.skippingBuild(skipBuild) { return .data(data) }
             guard let overlay else { return .file("agents-avatar-info.json") }
             return PublicFixture.merging("agents-avatar-info.json", overlay).map(FixtureReply.data)
         }
 
-        var showcaseReply: FixtureReply { showcase ? .file("agents-enka.json") : .status(404) }
+        var showcaseReply: FixtureReply {
+            guard showcase else { return .status(404) }
+            if let skipBuild, let data = PublicFixture.skippingShowcase(skipBuild) { return .data(data) }
+            return .file("agents-enka.json")
+        }
     }
 
     private struct History: Decodable {
@@ -86,6 +120,39 @@ extension PublicFixture {
             archive.builds.record(snapshot, for: role.uid)
             if entry.day == agents.pinned { try archive.builds.pinBaseline(snapshot, for: role.uid) }
         }
+    }
+
+    nonisolated private static func skippingBuild(_ id: Int) -> Data? {
+        guard let data = FixtureFiles.data("agents-avatar-info.json"),
+              var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var payload = root["data"] as? [String: Any],
+              let rows = payload["avatar_list"] as? [[String: Any]] else { return nil }
+        payload["avatar_list"] = rows.filter { $0["id"] as? Int != id }
+        root["data"] = payload
+        return try? JSONSerialization.data(withJSONObject: root)
+    }
+
+    nonisolated private static func skippingShowcase(_ id: Int) -> Data? {
+        guard let data = FixtureFiles.data("agents-enka.json"),
+              var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var player = root["PlayerInfo"] as? [String: Any],
+              var showcase = player["ShowcaseDetail"] as? [String: Any],
+              let rows = showcase["AvatarList"] as? [[String: Any]] else { return nil }
+        showcase["AvatarList"] = rows.filter { $0["Id"] as? Int != id }
+        player["ShowcaseDetail"] = showcase
+        root["PlayerInfo"] = player
+        return try? JSONSerialization.data(withJSONObject: root)
+    }
+
+    nonisolated static func agentDrawerWikiReply(for url: URL) -> FixtureReply? {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let title = items.first { $0.name == "titles" }?.value
+        let template = items.first { $0.name == "text" }?.value
+        let articles = ["Yixuan", "Butler"]
+        let templates = ["{{Skill Table|Yixuan}}", "{{Skill Table|Butler}}", "{{Skill Table/Bangboo|Butler}}",
+                         "{{Bangboo System Optimization and Stats|Butler}}"]
+        if title.map(articles.contains) == true || template.map(templates.contains) == true { return .network }
+        return nil
     }
 
     nonisolated static func merging(_ base: String, _ overlay: String) -> Data? {

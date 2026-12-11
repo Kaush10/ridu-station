@@ -282,24 +282,29 @@ struct AgentsOnDeckScreen: View {
 /// × 350 at (108, −6), which puts her face box (x 0.565, y 0.1, w 0.1) 25.4 pt wide, centred at (251.5, 29).
 nonisolated struct AgentsOnDeckArtFraming: Hashable, Sendable {
     let face: AgentArtFace
+    private let reference: CGRect
 
-    init?(face: AgentArtFace) {
+    private static let onDeckReference = CGRect(x: 108, y: -6, width: 254, height: 350)
+
+    init?(face: AgentArtFace, reference: CGRect? = nil) {
         guard face.w > 0, face.w <= 1, (0...1).contains(face.x), (0...1).contains(face.y) else { return nil }
         self.face = face
+        self.reference = reference ?? Self.onDeckReference
     }
-
-    static let faceWidth: CGFloat = 0.1 * 254
-    static let faceCenter = CGPoint(x: 108 + 0.565 * 254, y: -6 + 0.1 * 350)
 
     func place(image: CGSize, frame: CGSize) -> CGRect? {
         guard image.width > 0, image.height > 0 else { return nil }
-        let scale = Self.faceWidth / (face.w * image.width)
+        let scale = 0.1 * reference.width / (face.w * image.width)
         let size = CGSize(width: image.width * scale, height: image.height * scale)
-        return CGRect(x: Self.faceCenter.x - face.x * size.width, y: Self.faceCenter.y - face.y * size.height,
+        let center = CGPoint(x: reference.minX + 0.565 * reference.width, y: reference.minY + 0.1 * reference.height)
+        return CGRect(x: center.x - face.x * size.width, y: center.y - face.y * size.height,
                       width: size.width, height: size.height)
     }
 
-    var cacheName: String { "ondeck:\(face.x),\(face.y),\(face.w)" }
+    var cacheName: String {
+        let key = "ondeck:\(face.x),\(face.y),\(face.w)"
+        return reference == Self.onDeckReference ? key : "\(key):\(reference)"
+    }
 }
 
 struct AgentsOnDeckStateRow: View {
