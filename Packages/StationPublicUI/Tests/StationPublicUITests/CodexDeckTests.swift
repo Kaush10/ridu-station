@@ -1,5 +1,6 @@
 import Foundation
 import StationCore
+import SwiftUI
 import Testing
 @testable import StationPublicUI
 
@@ -85,6 +86,40 @@ struct CodexDeckTests {
         #expect(replica.row.lanes == [.figure("624"), .stat("25%", "ATK"), .chip(.a)])
         #expect(replica.row.sub == .icons([CodexArtwork.icon(for: .attack)], "Attack"))
         #expect(try card("Unfettered Game Ball", in: deck).row.lanes[1] == .stat("50%", "En. Regen"))
+    }
+
+    @Test @MainActor func everyWEngineSecondStatStaysInsideItsLane() async throws {
+        let deck = try await deck(.wEngines)
+        let lane = DeckKind.wEngines.lanes[1]
+        let stats = deck.sections.flatMap(\.cards).map { $0.row.lanes[1] }
+
+        #expect(lane.width == 60)
+        #expect(stats.count == 106)
+        #expect(stats.contains(.stat("90", "Anomaly Prof.")))
+        #expect(stats.contains(.stat("30%", "Anomaly Mast.")))
+        for stat in stats {
+            #expect(laidOutWidth(stat, in: lane) <= lane.width, "\(stat)")
+        }
+    }
+
+    @Test @MainActor func aDriveDiscTwoPieceNameKeepsItsSizeAndRunsIntoTheName() {
+        let lane = DeckKind.driveDiscs.lanes[0]
+
+        #expect(laidOutWidth(.stat("+15%", "Basic ATK DMG"), in: lane) > lane.width)
+    }
+
+    @Test func longSecondStatNamesReadPapersShortForms() {
+        #expect(DeckFormat.shortStat("Energy Regen") == "En. Regen")
+        #expect(DeckFormat.shortStat("Anomaly Proficiency") == "Anomaly Prof.")
+        #expect(DeckFormat.shortStat("Anomaly Mastery") == "Anomaly Mast.")
+        #expect(DeckFormat.shortStat("CRIT Rate") == "CRIT Rate")
+    }
+
+    @MainActor private func laidOutWidth(_ value: DeckLaneValue, in lane: DeckLane) -> CGFloat {
+        let renderer = ImageRenderer(content: DeckLaneView(value: value, lane: lane))
+        renderer.proposedSize = ProposedViewSize(width: lane.width, height: nil)
+        renderer.scale = 3
+        return CGFloat(renderer.cgImage?.width ?? 0) / renderer.scale
     }
 
     @Test func wEnginesSortedByNameKeepOneCatalogAndEquippedOnlyDropsIt() async throws {

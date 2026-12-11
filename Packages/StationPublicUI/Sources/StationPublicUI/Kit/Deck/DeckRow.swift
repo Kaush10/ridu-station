@@ -95,7 +95,7 @@ private struct DeckSubLineView: View {
     }
 }
 
-private struct DeckLaneView: View {
+struct DeckLaneView: View {
     let value: DeckLaneValue
     let lane: DeckLane
 
