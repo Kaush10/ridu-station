@@ -164,9 +164,10 @@ struct BuildWeakestCard: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text("\(weakest.slot.rawValue)").publicText(AgentSheetStyle.tier(16))
+            Text("\(weakest.slot.rawValue)").publicText(AgentSheetStyle.tier(14), color: PublicColor.amber)
                 .frame(width: 34, height: 34)
-                .publicSurface(AgentSheetStyle.slotBadge)
+                .publicSurface(AgentSheetStyle.slot(17))
+                .overlay { Circle().strokeBorder(PublicColor.amber, lineWidth: 1.5) }
             VStack(alignment: .leading, spacing: 3) {
                 Text("Weakest · \(BuildFormat.mainName(weakest.main)) disc").publicText(BuildStyle.rowTitle).lineLimit(1)
                 Text("\(BuildOverviewWords.weakestTitle(weakest)) · \(BuildFormat.rolls(weakest.effectiveRolls)) of \(BuildFormat.rolls(weakest.ceiling))")

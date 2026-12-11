@@ -47,12 +47,12 @@ struct ShareSheet: View {
                     } else {
                         Button {} label: {
                             HStack(spacing: 8) {
-                                ProgressView().tint(PublicColor.onLit)
+                                ProgressView().tint(PublicColor.chromePolishedInk)
                                 Text("Share image")
                             }
                             .frame(maxWidth: .infinity, minHeight: 54)
-                            .foregroundStyle(PublicColor.onLit)
-                            .publicSurface(AgentSheetStyle.satin)
+                            .foregroundStyle(PublicColor.chromePolishedInk)
+                            .publicSurface(ShareStyle.key)
                         }
                         .buttonStyle(.plain)
                         .disabled(true)
@@ -188,7 +188,7 @@ struct ShareCard: View {
                         }
                         Text([board.attributeName, agent.specialty?.rawValue].compactMap { $0 }.joined(separator: " · "))
                     }
-                    .stationDisplayStamp()
+                    .publicText(ShareStyle.identity)
                 }
                 .padding(14)
             }
@@ -213,15 +213,15 @@ struct ShareCard: View {
             }
             .padding(.horizontal, 6)
             if let report = board.report {
-                HStack(alignment: .bottom) {
+                HStack(alignment: .bottom, spacing: 10) {
                     Text(report.tier.rawValue).publicText(ShareStyle.tier, color: AgentsStyle.tierInk(report.tier))
-                    Spacer(minLength: 8)
-                    VStack(alignment: .trailing, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 0) {
                         Text("\(BuildFormat.rolls(report.effectiveRolls)) / \(GradingFormat.oneDecimal(report.calibratedCeiling))")
                             .publicText(ShareStyle.rolls)
                         Text("eff. rolls · \(report.roleClass.displayName)")
-                            .publicText(ShareStyle.precision)
+                            .publicText(ShareStyle.precision, color: PublicColor.muted)
                     }
+                    .padding(.bottom, 3)
                 }
                 .padding(.horizontal, 6)
                 if let dock = board.dock {
@@ -281,10 +281,16 @@ enum ShareWords {
 enum ShareStyle {
     static let width: CGFloat = 330
     static let switchThumb = PublicSurface(shape: .capsule, paints: [.solid(PublicColor.white)], shadows: [])
+    static let key = PublicSurface(
+        shape: .rounded(18), paints: [.vertical([(0xD2D6DEFF, 0), (0xD2D6DEFF, 0.7), (0xC2C6D4FF, 1)])],
+        shadows: [.inset(0, -1, 0, 0, 0xECEEF2FF), .outer(0, 2, 0, 0, 0x4B5364FF),
+                  .outer(0, 8, 14, -8, 0x000000B3)]
+    )
     static let switchOn = Color(rgba: 0xD2D6DEFF)
     static let card = AgentSheetStyle.card(26)
     static let tier = PublicTextStyle(44, .heavy, expanded: true, tracking: -0.02, maxScale: 1)
     static let rolls = PublicTextStyle(17, .semibold, tabular: true, maxScale: 1)
+    static let identity = PublicTextStyle(12, color: PublicColor.figureDim, maxScale: 1)
     static let precision = PublicTextStyle(12, color: PublicColor.detail, maxScale: 1)
     static let slot = PublicTextStyle(11, color: PublicColor.muted, maxScale: 1)
     static let footer = PublicTextStyle(12, color: PublicColor.muted, maxScale: 1)
@@ -298,9 +304,9 @@ private struct ShareImageLabel: View {
 
     var body: some View {
         Label("Share image", systemImage: "square.and.arrow.up")
-            .publicText(PublicTextStyle(17, .semibold, color: PublicColor.onLit))
+            .publicText(PublicTextStyle(17, .semibold, color: PublicColor.chromePolishedInk))
             .frame(maxWidth: .infinity, minHeight: 54)
-            .publicSurface(AgentSheetStyle.satin(18))
+            .publicSurface(ShareStyle.key)
             .contentShape(.rect)
             .offset(y: pressed && !reduceMotion ? PublicMotion.pressSink : 0)
             .opacity(pressed && reduceMotion ? PublicMotion.pressDim : 1)

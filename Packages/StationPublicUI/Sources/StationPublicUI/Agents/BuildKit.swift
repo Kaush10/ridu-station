@@ -41,7 +41,7 @@ private struct BuildKitSkills: View {
                             ForEach(Array(moves.enumerated()), id: \.offset) { _, move in
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text(move.name).publicText(BuildStyle.rowTitle)
-                                    StructuredMechanicVerbatim(mechanic: move.description)
+                                    BuildKitMechanic(mechanic: move.description)
                                 }
                             }
                         }
@@ -51,7 +51,7 @@ private struct BuildKitSkills: View {
                 if let passive = entry.corePassive {
                     let level = board.build?.skills[.core]
                     BuildKitDisclosure(title: "Core · \(passive.name)", level: BuildFormat.core(level)) {
-                        StructuredMechanicVerbatim(mechanic: passive.coreEffect(atLevel: level))
+                        BuildKitMechanic(mechanic: passive.coreEffect(atLevel: level))
                     }
                 }
             }
@@ -98,10 +98,10 @@ private struct BuildKitAbility: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             }
-            StructuredMechanicVerbatim(mechanic: StructuredMechanic(paragraphs: Array(paragraphs.prefix(1))))
+            BuildKitMechanic(mechanic: ability.effect, maxParagraphs: 1)
             if paragraphs.count > 1 {
-                if expanded {
-                    StructuredMechanicVerbatim(mechanic: StructuredMechanic(paragraphs: Array(paragraphs.dropFirst())))
+                if expanded, let continuation = ability.effect.continuation {
+                    BuildKitMechanic(mechanic: continuation)
                 }
                 Button {
                     withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) { expanded.toggle() }
@@ -157,6 +157,44 @@ private struct BuildKitDisclosure<Content: View>: View {
     }
 }
 
+private struct BuildKitMechanic: View {
+    let mechanic: StructuredMechanic
+    var maxParagraphs: Int?
+
+    var body: some View {
+        let paragraphs = mechanic.paragraphs.prefix(maxParagraphs ?? mechanic.paragraphs.count)
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, paragraph in
+                StructuredMechanicVerbatim.rendered(highlighting(paragraph))
+                    .publicText(PublicTextStyle(14, color: PublicColor.figureDim))
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func highlighting(_ paragraph: StructuredMechanic.Paragraph) -> StructuredMechanic.Paragraph {
+        StructuredMechanic.Paragraph(spans: paragraph.spans.flatMap { span in
+            guard span.style == .plain else { return [span] }
+            let matches = span.text.matches(of: /\b(?:Ultimate|Perfect Assist|Technique Points)\b/)
+            guard !matches.isEmpty else { return [span] }
+            var spans: [StructuredMechanic.Span] = []
+            var start = span.text.startIndex
+            for match in matches {
+                if start < match.range.lowerBound {
+                    spans.append(.init(text: String(span.text[start..<match.range.lowerBound]), style: .plain))
+                }
+                spans.append(.init(text: String(span.text[match.range]), style: .highlighted))
+                start = match.range.upperBound
+            }
+            if start < span.text.endIndex {
+                spans.append(.init(text: String(span.text[start...]), style: .plain))
+            }
+            return spans
+        })
+    }
+}
+
 private struct BuildKitCinema: View {
     let mindscapes: [AgentMindscape]
     let owned: Int
@@ -166,7 +204,7 @@ private struct BuildKitCinema: View {
     var body: some View {
         if !mindscapes.isEmpty {
             ZStack(alignment: .bottom) {
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     ForEach(1...6, id: \.self) { level in
                         let bonus = mindscapes.first { $0.level == level }?.skillLevelBonus
                         AgentDrawerTab(title: "M\(level)", readout: bonus.map { "+\($0)" } ?? "—",
@@ -175,23 +213,25 @@ private struct BuildKitCinema: View {
                         }
                     }
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 12)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("Mindscape Cinema · M\(selection)").publicText(BuildStyle.labelStrong)
+                        Text("MINDSCAPE CINEMA · M\(selection)").publicText(AgentSheetStyle.sectionLabel)
                         Spacer(minLength: 4)
-                        Text(owned == 0 ? "M0 · none unlocked" : "M\(owned) unlocked").publicText(BuildStyle.small)
+                        Text(owned == 0 ? "M0 · NONE UNLOCKED" : "M\(owned) UNLOCKED")
+                            .publicText(AgentSheetStyle.sectionLabel, color: PublicColor.muted)
                     }
                     if let mindscape = mindscapes.first(where: { $0.level == selection }) {
                         Text(mindscape.name).publicText(BuildStyle.title)
-                        StructuredMechanicVerbatim(mechanic: mindscape.description)
+                        BuildKitMechanic(mechanic: mindscape.description)
                     } else {
                         Text("No saved reference").publicText(BuildStyle.small)
                     }
                 }
-                .padding(12)
+                .padding(EdgeInsets(top: 14, leading: 16, bottom: 16, trailing: 16))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .publicSurface(AgentSheetStyle.frontSlab)
+                .background(Color(rgba: 0x17181BFF), in: .rect(cornerRadius: PublicRadius.banner))
+                .overlay { RoundedRectangle(cornerRadius: PublicRadius.banner).strokeBorder(Color(rgba: 0xFFFFFF0F)) }
                 .padding(.bottom, 38)
             }
             .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: selection)

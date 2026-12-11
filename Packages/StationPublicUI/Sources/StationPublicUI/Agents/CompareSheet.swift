@@ -35,10 +35,11 @@ struct CompareSheet: View {
                         .frame(minHeight: 44)
                 }
                 .menuIndicator(.hidden)
+                .opacity(selected.count >= AgentsFormat.compareLimit ? 0.4 : 1)
                 .disabled(selected.count >= AgentsFormat.compareLimit)
             }
             if let board = CompareBoard(station.inputs, agents: selected) {
-                HStack(alignment: .top, spacing: 8) {
+                HStack(alignment: .top, spacing: board.columns.count > 2 ? 6 : 8) {
                     ForEach(Array(board.columns.enumerated()), id: \.element.id) { index, column in
                         CompareCard(column: column, compact: board.columns.count > 2,
                                     leads: board.best(board.columns.map { $0.agent.report?.score }) == index)
@@ -113,22 +114,22 @@ struct CompareCard: View {
             .overlay(alignment: .topTrailing) {
                 OfficialIcon(agent.attribute, sub: agent.subAttribute, size: compact ? 13 : 16).padding(6)
             }
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: compact ? 1 : 5) {
                 Text(agent.name)
-                    .publicText(PublicTextStyle(compact ? 13 : 17, .bold, maxScale: 1.2))
+                    .publicText(compact ? CompareStyle.compactName : PublicTextStyle(17, .bold, maxScale: 1.2))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(compact ? agent.specialty?.rawValue ?? column.roleClass?.displayName ?? "–" : CompareWords.detail(column))
                     .publicText(BuildStyle.small).lineLimit(1)
             }
-            .padding(.horizontal, 6)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            .padding(.horizontal, compact ? 3 : 6)
+            HStack(alignment: .firstTextBaseline, spacing: compact ? 4 : 8) {
                 if let report = agent.report {
                     Text(report.tier.rawValue)
-                        .publicText(CompareStyle.tier.colored(report.tier == .zero ? AgentsStyle.gold : leads ? PublicColor.text : CompareStyle.trailing))
+                        .publicText((compact ? AgentSheetStyle.tier(15) : CompareStyle.tier).colored(report.tier == .zero ? AgentsStyle.gold : leads ? PublicColor.text : CompareStyle.trailing))
                     Text(compact ? BuildFormat.rolls(report.effectiveRolls)
                          : "\(BuildFormat.rolls(report.effectiveRolls)) / \(GradingFormat.oneDecimal(report.calibratedCeiling))")
-                        .publicText(PublicTextStyle(compact ? 11 : 14, .semibold, tabular: true,
+                        .publicText(PublicTextStyle(compact ? 11 : 14, compact ? .regular : .semibold, tabular: true,
                                                     color: leads ? PublicColor.text : CompareStyle.trailing))
                 } else {
                     Text(agent.isBuilt ? "Ungraded" : "Unbuilt").publicText(CompareStyle.detail)
@@ -136,11 +137,11 @@ struct CompareCard: View {
             }
             .lineLimit(1)
             .minimumScaleFactor(0.7)
-            .padding(.horizontal, 6)
+            .padding(.horizontal, compact ? 3 : 6)
         }
         .padding(EdgeInsets(top: 5, leading: 5, bottom: 9, trailing: 5))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .publicSurface(AgentSheetStyle.card(compact ? 14 : 18))
+        .publicSurface(AgentSheetStyle.card(compact ? 16 : 18))
         .accessibilityElement(children: .combine)
     }
 }
@@ -196,7 +197,8 @@ struct CompareStats: View {
         }, core: board.columns.map { _ in false })]
         for stat in board.stats {
             let values = board.columns.map { $0.stats?[stat] }
-            rows.append(Row(title: BuildFormat.statName(stat), values: values,
+            let title = board.columns.count > 2 && stat == .anomalyMastery ? "Anomaly Mast." : BuildFormat.statName(stat)
+            rows.append(Row(title: title, values: values,
                             labels: values.map { $0.map { BuildFormat.value($0, stat: stat) } ?? "–" },
                             core: board.columns.map { CompareWords.core($0, stat) }))
         }
@@ -248,7 +250,7 @@ struct CompareSlots: View {
             }
             ForEach(board.columns) { column in
                 GridRow {
-                    Text(column.agent.name.uppercased()).publicText(CompareStyle.slotAgent).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(CompareWords.slotName(column.agent.name, compact: board.columns.count > 2)).publicText(CompareStyle.slotAgent).lineLimit(1).minimumScaleFactor(0.7)
                         .frame(width: 88, alignment: .leading)
                     ForEach(Array(DiscSlot.allCases.enumerated()), id: \.element) { index, slot in
                         AgentSheetLCDFigure(text: column.slots[index].map(BuildFormat.rolls) ?? "–",
@@ -266,6 +268,11 @@ struct CompareSlots: View {
 }
 
 enum CompareWords {
+    static func slotName(_ name: String, compact: Bool) -> String {
+        guard compact, name == "Ye Shunguang" else { return name.uppercased() }
+        return "YE S."
+    }
+
     static func core(_ column: CompareBoard.Column, _ stat: StatKind) -> Bool {
         column.agent.report?.coreStats.contains(stat) ?? false
     }
@@ -289,6 +296,7 @@ enum CompareWords {
 }
 
 enum CompareStyle {
+    static let compactName = PublicTextStyle(11, .semibold, tracking: -0.01, maxScale: 1.2)
     static let detail = PublicTextStyle(13, color: PublicColor.detail)
     static let tier = PublicTextStyle(26, .heavy, italic: true, maxScale: 1.2)
     static let trailing = AgentsStyle.gradeStrong

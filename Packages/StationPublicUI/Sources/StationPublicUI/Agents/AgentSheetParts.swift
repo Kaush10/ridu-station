@@ -89,6 +89,14 @@ struct AgentSheetDot: View {
 }
 
 enum AgentSheetStyle {
+    static let halfGround = Color(rgba: 0x2C2E34FF)
+    static let factionLabel = PublicTextStyle(10, .medium, tracking: 0.14, color: PublicColor.white.opacity(0.6))
+    static let identity = PublicTextStyle(13, .semibold, color: PublicColor.white.opacity(0.85))
+    static let sectionLabel = PublicTextStyle(10, tracking: 0.12, color: PublicColor.white.opacity(0.45))
+    static let actionInk = Color(rgba: 0xE6EAF1FF)
+    static let actionKey = PublicSurface(shape: .rounded(12), paints: [.vertical([(0x3A3D44FF, 0), (0x2C2E33FF, 1)])],
+                                         shadows: [.inset(0, 1, 0, 0, 0xFFFFFF2E), .outer(0, 0, 0, 1, 0x000000FF),
+                                                   .outer(0, 2, 3, 0, 0x00000080)])
     static let slab = PublicSurface.slab(shape: .continuous(24), contact: true)
     static func well(_ radius: CGFloat) -> PublicSurface {
         PublicSurface(shape: .continuous(radius), paints: [.solid(Color(rgba: 0x1A1B1EFF))],
@@ -203,15 +211,27 @@ struct AgentDrawerStrip<Trailing: View>: View {
                                 .frame(width: 18, height: 18)
                                 .background(rank == .s ? PublicColor.rankS : PublicColor.rankA, in: .rect(cornerRadius: 4))
                         }
-                        StationDisplayHeading(title, size: 28)
+                        if fitsPortrait {
+                            Text(title)
+                                .publicText(PublicTextStyle(24, .black, expanded: true, tracking: -0.02, maxScale: 1.2))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                        } else {
+                            StationDisplayHeading(title, size: 28)
+                        }
                     }
-                    Text(subtitle).stationDisplayStamp().lineLimit(1).minimumScaleFactor(0.7)
+                    Text(subtitle)
+                        .publicText(PublicTextStyle(12, .semibold, color: PublicColor.white.opacity(0.7)))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(1)
                 VStack(spacing: 0) {
                     trailing
                     Text(pager).publicText(PublicTextStyle(10, .semibold, tabular: true, color: PublicColor.muted))
                 }
+                .fixedSize(horizontal: true, vertical: false)
             }
             .padding(.trailing, 10)
             .frame(maxWidth: .infinity, alignment: .leading)

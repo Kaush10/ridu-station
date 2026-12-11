@@ -17,6 +17,7 @@ struct BuildSheet: View {
                 BuildDrawerContent(board: board, root: root, tab: $tab, expandRequested: $expandRequested,
                                    onStep: { currentAgent = $0 })
             }
+            .presentationBackground { AgentSheetStyle.halfGround }
             .task(id: id) { await station.readBuild(of: id) }
         }
     }
@@ -107,14 +108,7 @@ private struct BuildDrawerContent: View {
         let agent = board.agent
         return ZStack(alignment: .trailing) {
             AgentDrawerSliver(height: 220, radius: 16, visible: board.roster.count > 1)
-            AgentsPortrait(name: agent.name, art: agent.art, attribute: agent.attribute, radius: 12, depth: .hero,
-                           focus: UnitPoint(x: 0.65, y: 0.2), monogram: 95,
-                           framing: AgentArtFraming(agent.face, role: .hero))
-                .overlay(alignment: .leading) {
-                    LinearGradient(colors: [.black.opacity(0.76), .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: 200)
-                        .allowsHitTesting(false)
-                }
+            heroArt
                 .overlay(alignment: .top) {
                     HStack(spacing: 0) {
                         pagerKey(-1)
@@ -134,7 +128,7 @@ private struct BuildDrawerContent: View {
                                     .background(rarity == .s ? PublicColor.rankS : PublicColor.rankA, in: .rect(cornerRadius: 4))
                             }
                             if let faction = board.faction {
-                                Text(faction.uppercased()).stationDisplayStamp()
+                                Text(faction.uppercased()).publicText(AgentSheetStyle.factionLabel)
                             }
                         }
                         StationDisplayHeading(agent.name, size: 46)
@@ -149,7 +143,8 @@ private struct BuildDrawerContent: View {
                                 Text(specialty.rawValue)
                             }
                         }
-                        .stationDisplayStamp()
+                        .publicText(AgentSheetStyle.identity)
+                        .lineLimit(1)
                     }
                     .padding(12)
                 }
@@ -159,6 +154,39 @@ private struct BuildDrawerContent: View {
                 .padding(.trailing, board.roster.count > 1 ? (full ? 12 : 4) : 0)
         }
         .frame(height: 244)
+    }
+
+    private var heroArt: some View {
+        let agent = board.agent
+        let reference = CGRect(x: 96, y: -10, width: 300, height: 414)
+        let center = UnitPoint(x: 0.70, y: 0.36)
+        return GeometryReader { geometry in
+            let reach = hypot(geometry.size.width * center.x, geometry.size.height * (1 - center.y))
+            ZStack(alignment: .topLeading) {
+                RadialGradient(stops: [.init(color: Color(rgba: 0x3A352AFF), location: 0),
+                                       .init(color: Color(rgba: 0x151517FF), location: 0.58),
+                                       .init(color: PublicColor.crtInk, location: 1)],
+                               center: center, startRadius: 0, endRadius: reach)
+                if let face = agent.face, let framing = AgentsOnDeckArtFraming(face: face, reference: reference) {
+                    PublicFramedImage(agent.art, framing: framing.cacheName) { framing.place(image: $0, frame: $1) } placeholder: {
+                        EmptyView()
+                    }
+                } else {
+                    PublicRemoteImage(agent.art, focus: .top)
+                        .frame(width: reference.width, height: reference.height)
+                        .offset(x: reference.minX, y: reference.minY)
+                }
+                LinearGradient(stops: [.init(color: PublicColor.crtInk.opacity(0.85), location: 0),
+                                       .init(color: PublicColor.crtInk.opacity(0.65), location: 0.60),
+                                       .init(color: PublicColor.crtInk.opacity(0), location: 1)],
+                               startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 200)
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+            .clipped()
+        }
+        .crtGlass(radius: 12, depth: .hero)
+        .accessibilityHidden(true)
     }
 
     private var star: some View {
@@ -337,10 +365,20 @@ private struct BuildDrawerContent: View {
         Button {
             navigation.present(route, on: root)
         } label: {
-            Label(title, systemImage: icon).lineLimit(1).minimumScaleFactor(0.75)
-                .frame(maxWidth: .infinity)
+            HStack(spacing: 7) {
+                Image(systemName: icon).fixedPublicFont(.symbol(14, .medium))
+                    .accessibilityHidden(true)
+                Text(title).publicText(PublicTextStyle(14, .semibold, color: AgentSheetStyle.actionInk))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .publicSurface(AgentSheetStyle.actionKey)
+            .contentShape(.rect)
         }
-        .buttonStyle(.publicKey(.metal, compact: true))
+        .buttonStyle(AgentsPressStyle())
+        .opacity(enabled ? 1 : 0.4)
         .disabled(!enabled)
     }
 }
@@ -460,7 +498,6 @@ enum BuildStyle {
     static let title = PublicTextStyle(16, .semibold)
     static let rowTitle = PublicTextStyle(15, .semibold)
     static let small = PublicTextStyle(12, color: PublicColor.muted)
-    static let discTier = PublicTextStyle(13, .heavy, italic: true, maxScale: 1.3)
     static let dockFigure = PublicTextStyle(15, .bold, expanded: true, tabular: true, maxScale: 1.3)
     static let breakpointFigure = PublicTextStyle(17, .bold, expanded: true, tabular: true, maxScale: 1.3)
     static let sectionTitle = PublicTextStyle(21, .bold, tracking: -0.015)

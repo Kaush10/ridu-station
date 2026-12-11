@@ -47,14 +47,14 @@ struct DomainsSheet: View {
                 Button {
                     withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) { showsMore.toggle() }
                 } label: {
-                    HStack {
-                        Text(showsMore ? "Fewer stages" : "\(more) more stages").publicText(BuildStyle.rowTitle)
-                        Spacer(minLength: 4)
-                        Image(systemName: "chevron.right").fixedPublicFont(.symbol(12, .semibold))
-                            .rotationEffect(.degrees(showsMore ? 90 : 0))
+                    HStack(spacing: 6) {
+                        Text(showsMore ? "Fewer stages" : "\(more) more stages")
+                            .publicText(PublicTextStyle(15, .medium, color: PublicColor.detail))
+                        Image(systemName: showsMore ? "chevron.up" : "chevron.down")
+                            .fixedPublicFont(.symbol(12, .semibold))
+                            .foregroundStyle(PublicColor.muted)
                     }
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -80,16 +80,21 @@ struct DomainsSheet: View {
             showsMore = false
         } label: {
             label()
-                .publicText(PublicTextStyle(14, .semibold, color: active ? PublicColor.onLit : PublicColor.text))
+                .publicText(PublicTextStyle(15, .semibold, tabular: true, color: active ? PublicColor.text : PublicColor.detail))
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background {
-                    if active { AgentSheetStyle.satin.equatable() }
+                    if active { Self.selectedScope.equatable() }
                 }
                 .contentShape(.rect)
         }
         .buttonStyle(AgentsPressStyle())
         .accessibilityAddTraits(active ? .isSelected : [])
     }
+
+    private static let selectedScope = PublicSurface(
+        shape: .rounded(14), paints: [.solid(Color(rgba: 0x3A3D44FF))],
+        shadows: [.inset(0, 0, 0, 1, 0xFFFFFF14), .outer(0, 1, 2, 0, 0x00000066)]
+    )
 
     private func domainCard(_ domain: AgentsBoard.Domain, open: Bool) -> some View {
         let sets = station.inputs.catalog.discSets(in: DiscSet.CleanupDomain(rawValue: domain.name))
@@ -125,16 +130,14 @@ struct DomainsSheet: View {
                                 Spacer(minLength: 5)
                                 Text("4pc \(suit.set.name)").publicText(BuildStyle.small).lineLimit(1).minimumScaleFactor(0.75)
                             }
-                            .frame(minHeight: 38)
+                            .frame(minHeight: 40)
                             .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
                         if suit.agent.id != domain.suits.last?.agent.id { AgentSheetStyle.hairline.frame(height: 1) }
                     }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .publicSurface(AgentSheetStyle.well(12))
+                .padding(.top, 4)
             }
         }
         .padding(12)
@@ -150,19 +153,20 @@ struct DomainsSheet: View {
             }
             .frame(width: 59, alignment: .leading)
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(name).publicText(BuildStyle.title).lineLimit(1).minimumScaleFactor(0.75)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(name).publicText(PublicTextStyle(14, .semibold, tracking: -0.01)).lineLimit(1).minimumScaleFactor(0.75)
                     Spacer(minLength: 4)
-                    AgentSheetLCDFigure(text: "\(count) of \(total)", size: 13)
+                    Text("\(count) \(Text("of \(total)").foregroundStyle(PublicColor.muted))")
+                        .publicText(PublicTextStyle(15, .semibold, tabular: true))
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 Text(discs.map(\.name).joined(separator: " · "))
                     .publicText(BuildStyle.small).lineLimit(1)
             }
             if let open {
-                Image(systemName: "chevron.right")
+                Image(systemName: open ? "chevron.up" : "chevron.down")
                     .fixedPublicFont(.symbol(12, .semibold))
-                    .rotationEffect(.degrees(open ? 90 : 0))
-                    .foregroundStyle(PublicColor.detail)
+                    .foregroundStyle(PublicColor.muted)
                     .frame(width: 14)
             }
         }

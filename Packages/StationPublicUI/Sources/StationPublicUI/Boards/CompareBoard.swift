@@ -51,7 +51,8 @@ public struct CompareBoard: Hashable, Sendable {
             wanted.formUnion([.anomalyMastery, .anomalyProficiency])
         }
         stats = Self.sheetStats.filter { stat in
-            wanted.contains(stat) && columns.contains { $0.stats?[stat] != nil }
+            if columns.count == AgentsFormat.compareLimit, stat == .penRatio { return true }
+            return wanted.contains(stat) && columns.contains { $0.stats?[stat] != nil }
         }
         penalties = agents.flatMap { agent in
             (agent.report?.adjustments ?? []).compactMap { adjustment in

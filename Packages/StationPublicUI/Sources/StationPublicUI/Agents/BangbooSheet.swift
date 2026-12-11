@@ -16,6 +16,7 @@ struct BangbooSheet: View {
                 Text("This Bangboo isn't in your roster.").publicText(BuildStyle.body).padding(24)
             }
         }
+        .presentationBackground { AgentSheetStyle.halfGround }
     }
 }
 
@@ -103,10 +104,14 @@ private struct OwnedBangbooDrawer: View {
                         }
                         if let faction = board.faction {
                             OfficialIcon(faction: faction, size: 16)
-                            Text(faction.uppercased()).stationDisplayStamp()
+                            Text(faction.uppercased())
+                                .publicText(PublicTextStyle(9, .medium, tracking: 0.06, color: PublicColor.white.opacity(0.6)))
                         }
                     }
-                    StationDisplayHeading(board.bangboo.name, size: 42)
+                    Text(board.bangboo.name)
+                        .publicText(PublicTextStyle(32, .black, expanded: true, tracking: -0.02, maxScale: 1.2))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                     HStack(spacing: 5) {
                         if let attribute = board.attribute {
                             OfficialIcon(attribute, size: 14)
@@ -115,7 +120,7 @@ private struct OwnedBangbooDrawer: View {
                             Text("Bangboo")
                         }
                     }
-                    .stationDisplayStamp()
+                    .publicText(AgentSheetStyle.identity)
                 }
                 .padding(12)
             }
@@ -288,7 +293,8 @@ private struct OwnedBangbooKit: View {
                     ForEach(stats, id: \.stat) { stat in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(BuildFormat.short(stat.stat)).publicText(PublicType.kicker)
-                            AgentSheetLCDFigure(text: BuildFormat.whole(stat), size: 12)
+                            Text(BuildFormat.whole(stat))
+                                .publicText(PublicTextStyle(13, .bold, tabular: true, color: PublicColor.onAirPhosphor))
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -321,56 +327,96 @@ private struct OwnedBangbooSkill: View {
                 Text(row.kind.uppercased()).publicText(PublicType.kicker)
             }
             if let condition = row.skill.condition {
-                HStack(spacing: 6) {
-                    if case .faction(let faction) = condition.match {
-                        OfficialIcon(faction: faction, size: 20)
-                    }
-                    Text(condition.text).publicText(BuildStyle.small)
-                    if let requirementCount {
-                        let ready = requirementCount >= (condition.minimumCounts.first ?? 1)
-                        Text(ready ? "\(requirementCount) ✓" : "\(requirementCount)")
-                            .publicText(BuildStyle.labelStrong, color: ready ? PublicColor.up : PublicColor.amber)
-                    }
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .publicSurface(AgentSheetStyle.well(10))
+                conditionChip(condition)
             }
             StructuredMechanicVerbatim(mechanic: row.effect(rank: rank))
                 .publicRoll(rank)
             if !row.ranks.isEmpty {
-                HStack(spacing: 6) {
-                    ForEach(1...5, id: \.self) { number in
-                        Button {
-                            pickedRank = number
-                        } label: {
-                            VStack(spacing: 4) {
-                                Text("R\(number)").fixedPublicFont(.text(10, .semibold))
-                                Text(row.ranks[number] ?? "–").fixedPublicFont(.text(13, .bold)).monospacedDigit()
-                            }
-                            .foregroundStyle(rank == number ? PublicColor.onLit : PublicColor.detail)
-                            .frame(maxWidth: .infinity, minHeight: 42)
-                            .publicSurface(rank == number ? AgentSheetStyle.satin : AgentSheetStyle.well(10))
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(AgentsPressStyle())
-                        .accessibilityAddTraits(rank == number ? .isSelected : [])
-                    }
-                }
-                .sensoryFeedback(PublicHaptics.segment, trigger: rank)
+                rankControl
             }
             if let levels = row.levels, !row.scales.isEmpty {
-                HStack(alignment: .top, spacing: 10) {
-                    ForEach(row.scales, id: \.label) { scale in
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(scale.label).publicText(BuildStyle.small)
-                            Text(scale.scales ? "\(scale.low) → \(scale.high)" : scale.low).publicText(BuildStyle.rowTitle)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    Text("LV \(levels.lowerBound) → \(levels.upperBound)").publicText(PublicType.kicker)
-                }
+                scales(levels)
             }
         }
+    }
+
+    private func conditionChip(_ condition: WikiCondition) -> some View {
+        let required = condition.minimumCounts.first ?? 1
+        return HStack(spacing: 8) {
+            if case .faction(let faction) = condition.match {
+                OfficialIcon(faction: faction, size: 20)
+                Text("\(required)+ \(faction)").publicText(PublicTextStyle(12))
+            } else {
+                Text(condition.text).publicText(PublicTextStyle(12))
+            }
+            if let requirementCount {
+                let ready = requirementCount >= required
+                Text(ready ? "\(requirementCount) ✓" : "\(requirementCount)")
+                    .publicText(PublicTextStyle(11, .bold, tabular: true,
+                                                color: ready ? PublicColor.a1Green : PublicColor.amber))
+                    .fixedSize()
+            }
+        }
+        .padding(EdgeInsets(top: 4, leading: 5, bottom: 4, trailing: 10))
+        .frame(minHeight: 28)
+        .background(Color(rgba: 0x26282CFF), in: .capsule)
+        .overlay { Capsule().strokeBorder(Color(rgba: 0xFFFFFF14)) }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var rankControl: some View {
+        HStack(spacing: 4) {
+            ForEach(1...5, id: \.self) { number in
+                let selected = rank == number
+                Button {
+                    pickedRank = number
+                } label: {
+                    VStack(spacing: 0) {
+                        Text("R\(number)")
+                            .publicText(PublicTextStyle(9, color: selected ? PublicColor.unlit : PublicColor.faint))
+                        Text(row.ranks[number] ?? "–")
+                            .publicText(PublicTextStyle(12, selected ? .bold : .regular, tabular: true,
+                                                        color: selected ? PublicColor.sidebarGround : PublicColor.detail))
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 34)
+                    .background {
+                        if selected {
+                            LinearGradient(colors: [Color(rgba: 0xE9EAECFF), Color(rgba: 0xBFC2C7FF)],
+                                           startPoint: .top, endPoint: .bottom)
+                                .clipShape(.rect(cornerRadius: 7))
+                        }
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(AgentsPressStyle())
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .publicSurface(PublicSurface(shape: .rounded(10), paints: [.solid(PublicColor.sidebarGround)]))
+        .sensoryFeedback(PublicHaptics.segment, trigger: rank)
+    }
+
+    private func scales(_ levels: ClosedRange<Int>) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 16) { scaleReadouts(levels) }
+                .fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 4) { scaleReadouts(levels) }
+        }
+    }
+
+    @ViewBuilder
+    private func scaleReadouts(_ levels: ClosedRange<Int>) -> some View {
+        ForEach(row.scales, id: \.label) { scale in
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(scale.label).publicText(PublicTextStyle(12, color: PublicColor.muted))
+                Text(scale.scales ? "\(scale.low) → \(scale.high)" : scale.low)
+                    .publicText(PublicTextStyle(12, scale.scales ? .bold : .regular, tabular: true,
+                                                color: scale.scales ? PublicColor.a1Green : PublicColor.text))
+            }
+            .accessibilityElement(children: .combine)
+        }
+        Text("LV \(levels.lowerBound) → \(levels.upperBound)")
+            .publicText(PublicTextStyle(10, tabular: true, color: PublicColor.faint))
     }
 }

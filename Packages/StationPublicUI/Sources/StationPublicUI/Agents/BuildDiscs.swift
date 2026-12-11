@@ -59,16 +59,18 @@ struct BuildDiscs: View {
             if let disc = station.inputs.catalog.discSet(set.id) {
                 DiscFace(set: disc, size: 36)
             }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(set.name).publicText(BuildStyle.rowTitle)
-                Text(set.pieces >= 4 ? set.bonus : "2-pc · \(set.bonus)").publicText(BuildStyle.small)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(set.name).publicText(PublicTextStyle(14, .semibold))
+                Spacer(minLength: 0)
+                Text(set.pieces >= 4 ? "4-piece on" : "2-pc · \(set.bonus)")
+                    .publicText(PublicTextStyle(12, color: set.pieces >= 4 ? PublicColor.up : PublicColor.detail))
+                    .multilineTextAlignment(.trailing)
             }
-            Spacer(minLength: 4)
             Image(systemName: "chevron.right")
                 .fixedPublicFont(.symbol(12, .semibold))
                 .foregroundStyle(PublicColor.muted)
         }
-        .frame(minHeight: 38)
+        .frame(minHeight: 36)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
@@ -78,7 +80,7 @@ struct BuildDiscs: View {
             Text("SLOT \(slot.rawValue)").publicText(PublicType.kicker)
             Text("Empty").publicText(BuildStyle.empty)
             if let aim = board.suggested?.mains[slot]?.first {
-                Text(BuildFormat.mainName(aim)).publicText(BuildStyle.slotName)
+                Text(BuildFormat.statName(aim)).publicText(BuildStyle.slotName)
             }
         }
         .padding(10)
@@ -98,7 +100,7 @@ private struct BuildSlotCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
-                Text("\(slot.slot.rawValue) \(BuildFormat.mainName(slot.main.stat))")
+                Text("\(slot.slot.rawValue) \(BuildFormat.statName(slot.main.stat))")
                     .publicText(PublicTextStyle(12, .medium, color: detail))
                 Spacer(minLength: 0)
                 if weakest {
@@ -106,10 +108,14 @@ private struct BuildSlotCard: View {
                 }
             }
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(BuildFormat.amount(slot.main)).publicText(AgentSheetStyle.tier(17), color: text)
-                Spacer(minLength: 0)
+                Text(BuildFormat.amount(slot.main))
+                    .publicText(PublicTextStyle(17, .bold, expanded: true, tabular: true), color: text)
+                    .minimumScaleFactor(0.55)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if let grade = slot.grade {
-                    Text(grade.tier.rawValue).publicText(BuildStyle.discTier, color: detail)
+                    Text(grade.tier.rawValue)
+                        .publicText(AgentSheetStyle.tier(selected ? 11 : 15), color: tierInk(grade.tier))
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
             if let grade = slot.grade {
@@ -118,7 +124,7 @@ private struct BuildSlotCard: View {
                         let progress = grade.discEffectiveRolls / max(1, grade.theoreticalMaxWeightedRolls)
                         Capsule().fill(PublicColor.lampOff)
                             .overlay(alignment: .leading) {
-                                Capsule().fill(weakest ? PublicColor.amber : PublicColor.lampGreen)
+                                Capsule().fill(selected ? PublicColor.onLit : PublicColor.lampGreen)
                                     .frame(width: box.size.width * min(1, max(0, progress)))
                             }
                     }
@@ -134,6 +140,15 @@ private struct BuildSlotCard: View {
         .publicSurface(selected ? AgentSheetStyle.satin(16) : AgentSheetStyle.slot(16))
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
+    }
+
+    private func tierInk(_ tier: BuildGrade.Tier) -> Color {
+        switch tier {
+        case .b: selected ? Color(rgba: 0xB45309FF) : Color(rgba: 0xF59E0BFF)
+        case .a: Color(rgba: 0xC86BFFFF)
+        case .s, .ss, .sss, .god: PublicColor.amber
+        case .zero: detail
+        }
     }
 }
 
