@@ -7,6 +7,7 @@ import SwiftUI
 struct PullsTableFace: View {
     let odds: PullsBoard.Odds
 
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     private var nowWidth: CGFloat { 60 * min(max(1, scale), PullsStyle.scopeFigure.maxScale) }
     private static let column: CGFloat = 38
@@ -66,26 +67,31 @@ struct PullsTableFace: View {
     private func row(_ goal: PullsBoard.Goal, index: Int) -> some View {
         let milestones = [goal.milestones.p50, goal.milestones.p75, goal.milestones.p95]
         let maxScale = PullsStyle.scopeName.maxScale
-        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
+        return layout {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text((index > 0 ? "+ " : "") + goal.rowName).publicText(PullsStyle.scopeName).publicLineLimit()
                     .pullsLineBox(20, maxScale: maxScale)
                 if let copy = goal.copy { PullsTabular(copy, size: 11, weight: .medium).pullsLineBox(20) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            // A certainty has no fractional part. Keep it in the same column at the same type size.
-            let oddsLabel = PullsFormat.odds(goal.nowProbability)
-            Text(oddsLabel == "100.0%" ? "100%" : oddsLabel)
-                .publicText(PullsStyle.scopeFigure.colored(PullsStyle.color(goal.nowTone)))
-                .lineLimit(1)
-                .pullsLineBox(20, maxScale: maxScale)
-                .frame(width: nowWidth, alignment: .trailing)
-            ForEach(Array(milestones.enumerated()), id: \.offset) { _, pulls in
-                let reached = pulls <= odds.now.budget
-                PullsTabular(PullsFormat.number(pulls), size: 13, weight: reached ? .regular : .semibold,
-                          color: reached ? PullsStyle.scopeLabel : PullsStyle.scopeInk)
-                    .pullsLineBox(20)
-                    .frame(width: Self.column, alignment: .trailing)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                // A certainty has no fractional part. Keep it in the same column at the same type size.
+                let oddsLabel = PullsFormat.odds(goal.nowProbability)
+                Text(oddsLabel == "100.0%" ? "100%" : oddsLabel)
+                    .publicText(PullsStyle.scopeFigure.colored(PullsStyle.color(goal.nowTone)))
+                    .lineLimit(1)
+                    .pullsLineBox(20, maxScale: maxScale)
+                    .frame(width: nowWidth, alignment: .trailing)
+                ForEach(Array(milestones.enumerated()), id: \.offset) { _, pulls in
+                    let reached = pulls <= odds.now.budget
+                    PullsTabular(PullsFormat.number(pulls), size: 13, weight: reached ? .regular : .semibold,
+                              color: reached ? PullsStyle.scopeLabel : PullsStyle.scopeInk)
+                        .pullsLineBox(20)
+                        .frame(width: Self.column, alignment: .trailing)
+                }
             }
         }
         // The mixed baselines occupy 22 pt across Paper’s 20 pt line boxes, then an 8 pt gap.

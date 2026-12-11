@@ -139,10 +139,14 @@ private struct PullsResourceTile<Glyph: View>: View {
     let value: Int
     let note: String
     @ViewBuilder let glyph: Glyph
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 5) {
+            let heading = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
+                : AnyLayout(HStackLayout(spacing: 5))
+            heading {
                 glyph.frame(width: 18, height: 18)
                 Text(title).publicText(PullsStyle.tileTitle).publicLineLimit()
             }
