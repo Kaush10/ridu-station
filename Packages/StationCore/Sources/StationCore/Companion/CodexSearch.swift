@@ -14,7 +14,7 @@ public enum CodexSearchCategory: CaseIterable, Hashable, Sendable {
     }
 }
 
-public enum CodexSearchToken: SearchToken {
+public enum CodexSearchToken: SearchToken, Codable {
     case weakness(Attribute)
     case resists(Attribute)
     case rank(Rarity)
@@ -243,4 +243,22 @@ public struct CodexSearchEngine: Sendable {
     }
 
     private static func isMasked(_ name: String) -> Bool { name.contains("???") }
+}
+
+extension SearchResults where Item == CodexSearchItem, Token == CodexSearchToken {
+    /// Give both fixes only when the name and the remaining filters each have a concrete match.
+    public func clash(for query: CodexSearchQuery) -> (title: String, detail: String)? {
+        guard query.category == .wEngines, query.tokens.count == 2, let recovery,
+              case let .wEngine(near)? = recovery.nearMiss?.item,
+              case let .wEngine(other)? = recovery.tokenMatch?.item,
+              case let .replaceToken(.rank(wanted), .rank(actual))? = recovery.nearMiss?.action,
+              query.tokens.contains(.specialty(other.specialty)), query.tokens.contains(.rank(wanted)),
+              case let .clearText(text)? = recovery.tokenMatch?.action,
+              near.name.localizedCaseInsensitiveContains(text) else { return nil }
+        let kind = "\(wanted.rawValue)-rank \(other.specialty.rawValue)"
+        let title = "No \(kind) W-Engine named “\(text)”"
+        let match = recovery.tokenMatchCount == 1 ? "the only" : "a"
+        let detail = "\(near.name) matches the name, but it’s \(actual.rawValue)-rank. \(other.name) is \(match) \(kind) engine."
+        return (title, detail)
+    }
 }

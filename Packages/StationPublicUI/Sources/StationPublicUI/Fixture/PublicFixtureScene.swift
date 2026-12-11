@@ -392,7 +392,7 @@ public enum PublicFixture {
         archive.profiles.upsert(role, linkedAccount: setup.linked ? jar.accountID : nil)
         try archive.profiles.select(role.uid)
         if let agents = setup.agents { try seed(agents, on: &archive) }
-        if CodexDrawerFixture.matches("08.8b") {
+        if CodexDrawerFixture.matches("08.8b") || CodexDrawerFixture.matches("08.8c") {
             let agent = AgentID(1371)
             let engine = EquippedEngine(id: 14137, rarity: .s, level: 60, modification: 5, refinement: 2)
             if let build = AgentBuild(agentID: agent, source: .hoyolab, level: 60, mindscape: 0, engine: engine,
@@ -559,7 +559,7 @@ public enum PublicFixture {
             case "api-account-os.hoyolab.com":
                 return .file("game-roles.json")
             case "sg-act-public-api.hoyolab.com":
-                if let agents = files.agents, let reply = agents.reply(to: path) { return reply }
+                if let agents = files.agents, let reply = agents.reply(to: url) { return reply }
                 let previous = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
                     .first { $0.name == "schedule_type" }?.value == HoYoLABPublicClient.Schedule.previous.rawValue
                 if files.endgameAfterglow != nil, !previous, path.hasSuffix("/hadal_mem_detail_v2"),

@@ -1,4 +1,4 @@
-public enum AgentSearchToken: SearchToken {
+public enum AgentSearchToken: SearchToken, Codable {
     case attribute(Attribute)
     case specialty(Specialty)
     case rank(Rarity)

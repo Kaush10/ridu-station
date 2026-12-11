@@ -3,6 +3,7 @@ import Foundation
 nonisolated enum CodexDrawerFixture {
     static var board: String? {
         #if DEBUG
+        if let state = StationStateFixture.current { return state.drawerBoard }
         guard ProcessInfo.processInfo.arguments.contains("-PublicFixture") else { return nil }
         return UserDefaults.standard.string(forKey: "CodexDrawerBoard")
         #else

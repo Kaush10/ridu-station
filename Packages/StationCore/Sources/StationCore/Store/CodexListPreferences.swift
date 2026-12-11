@@ -48,7 +48,7 @@ public struct CodexListPreferences {
     }
 
     public subscript(sort scope: CodexListScope) -> String? {
-        get { defaults.string(forKey: scope.sortKey) }
+        get { defaults.object(forKey: scope.sortKey) as? String }
         nonmutating set { defaults.set(newValue, forKey: scope.sortKey) }
     }
 
@@ -73,5 +73,43 @@ public struct CodexListSession: Sendable {
 
     public init(category: CodexListScope.Category = .bosses) {
         self.category = category
+    }
+}
+
+/// Keep transient data in one versioned value, independent of the original CF5 layout and sort keys.
+public struct ListRestore: Codable, Equatable, Sendable {
+    public enum Filters: Codable, Equatable, Sendable {
+        case agents([AgentSearchToken])
+        case codex([CodexSearchToken])
+    }
+
+    public var anchor: String?
+    public var text: String
+    public var filters: Filters?
+
+    public init(anchor: String? = nil, text: String = "", filters: Filters? = nil) {
+        self.anchor = anchor
+        self.text = text
+        self.filters = filters
+    }
+}
+
+extension CodexListPreferences {
+    private struct Record: Codable {
+        let version: Int
+        let value: ListRestore
+    }
+
+    public subscript(restore scope: CodexListScope) -> ListRestore {
+        get {
+            guard let data = defaults.data(forKey: scope.layoutKey + ".restore"),
+                  let record = try? JSONDecoder().decode(Record.self, from: data),
+                  record.version == 1 else { return ListRestore() }
+            return record.value
+        }
+        nonmutating set {
+            let record = Record(version: 1, value: newValue)
+            defaults.set(try? JSONEncoder().encode(record), forKey: scope.layoutKey + ".restore")
+        }
     }
 }
