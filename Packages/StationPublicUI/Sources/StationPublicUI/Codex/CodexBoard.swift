@@ -70,6 +70,8 @@ public struct CodexBoard: Hashable, Sendable {
         public let refinement: Int?
         public let baseATK: ClosedRange<Int>?
         public let secondaryStat: WEngineCodexEntry.SecondaryStat?
+        /// The Lv 60 second stat from the Enka tables, for an engine the wiki hasn't described yet.
+        public var tableSecondary: StatAmount?
     }
 
     public struct DriveDiscRow: Hashable, Identifiable, Sendable {
@@ -82,6 +84,9 @@ public struct CodexBoard: Hashable, Sendable {
         public let equippedCount: Int
         /// The one agent wearing the set; nil when none or several do.
         public let wearerName: String?
+        public var twoPieceStat: StatAmount?
+        /// The flat official face, fetched at runtime.
+        public var face: URL?
     }
 
     public struct BangbooRow: Hashable, Identifiable, Sendable {
@@ -104,6 +109,50 @@ public struct CodexBoard: Hashable, Sendable {
         public let specialty: Specialty
         public let faction: String?
         public let art: URL?
+        public var rarity: Rarity?
+        public var subAttribute: CatalogAgent.SubAttribute?
+        public var portrait: URL?
+        public var face: AgentArtFace?
+        public var owned: OwnedAgent?
+    }
+
+    public struct OwnedAgent: Hashable, Sendable {
+        public let level: Int
+        public let mindscape: Int
+    }
+
+    /// An agent the catalog lists as coming; one already released and in the catalog keeps its art.
+    public struct ComingRow: Hashable, Identifiable, Sendable {
+        public var id: String { name }
+        public let name: String
+        public let agentID: AgentID?
+        public let rarity: Rarity?
+        public let attribute: Attribute?
+        public let faction: String?
+        public let portrait: URL?
+        public let face: AgentArtFace?
+    }
+
+    /// The live Deadly Assault cycle and the account's runs in it.
+    public struct Cycle: Hashable, Sendable {
+        public let brief: DeadlyAssaultCycleBrief
+        public let buffIcons: [URL?]
+        public let stars: Int?
+        public let score: Int?
+
+        public var startsAt: Date { brief.startsAt }
+        public var endsAt: Date { brief.endsAt }
+
+        public static func == (lhs: Cycle, rhs: Cycle) -> Bool {
+            (lhs.brief, lhs.buffIcons, lhs.stars, lhs.score) == (rhs.brief, rhs.buffIcons, rhs.stars, rhs.score)
+        }
+
+        public func hash(into hasher: inout Hasher) {
+            hasher.combine(brief.cycleId)
+            hasher.combine(buffIcons)
+            hasher.combine(stars)
+            hasher.combine(score)
+        }
     }
 
     enum Rows {
@@ -119,6 +168,9 @@ public struct CodexBoard: Hashable, Sendable {
     public let driveDiscs: [DriveDiscRow]
     public let bangboos: [BangbooRow]
     public let agents: [AgentRow]
+    public let coming: [ComingRow]
+    public let cycle: Cycle?
+    public let region: ServerRegion
     public let currentCycleBuffCount: Int
     public let isOffline: Bool
 
@@ -134,6 +186,7 @@ public struct CodexBoard: Hashable, Sendable {
         let facts: CodexBoardFacts
         let remoteArt: Bool
         let isOffline: Bool
+        let region: ServerRegion
 
         init(_ inputs: PublicInputs) {
             catalog = inputs.catalog
@@ -149,6 +202,7 @@ public struct CodexBoard: Hashable, Sendable {
                                     archive: inputs.archive.endgame, uid: inputs.uid)
             remoteArt = inputs.remoteArt
             isOffline = inputs.isOffline || inputs.companion.isOffline
+            region = inputs.region
         }
     }
 
@@ -163,11 +217,10 @@ public struct CodexBoard: Hashable, Sendable {
         wEngines = Self.buildWEngines(input)
         driveDiscs = Self.buildDriveDiscs(input)
         bangboos = Self.buildBangboos(catalog: input.catalog, roster: input.roster, remoteArt: input.remoteArt)
-        agents = input.catalog.agents.map {
-            AgentRow(id: $0.id, name: $0.name, referenceName: $0.fullName, attribute: $0.attribute,
-                     specialty: $0.specialty, faction: $0.faction, art: input.remoteArt ? $0.circleIcon : nil)
-        }
-        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        agents = Self.buildAgents(input)
+        coming = Self.buildComing(input)
+        cycle = Self.buildCycle(input)
+        region = input.region
     }
 
     public func filteredBosses(_ query: CodexQuery) -> [BossRow] {
@@ -382,6 +435,43 @@ public struct CodexBoard: Hashable, Sendable {
         }
     }
 
+    private static func buildAgents(_ input: Input) -> [AgentRow] {
+        let catalog = input.catalog
+        let owned = Dictionary((input.roster.agents?.value ?? []).map { ($0.id, OwnedAgent(level: $0.level, mindscape: $0.mindscape)) },
+                               uniquingKeysWith: { first, _ in first })
+        return catalog.agents.map { agent in
+            AgentRow(id: agent.id, name: agent.name, referenceName: agent.fullName, attribute: agent.attribute,
+                     specialty: agent.specialty, faction: agent.faction, art: input.remoteArt ? agent.circleIcon : nil,
+                     rarity: agent.rarity, subAttribute: agent.subAttribute,
+                     portrait: input.remoteArt ? agent.portrait : nil,
+                     face: input.remoteArt ? catalog.artFace(for: agent.id) : nil, owned: owned[agent.id])
+        }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Catalog order, except that an agent already in the catalog, with art to show, leads.
+    private static func buildComing(_ input: Input) -> [ComingRow] {
+        let catalog = input.catalog
+        let rows = catalog.coming.map { entry in
+            let agent = entry.agentID.flatMap(catalog.agent) ?? catalog.agent(named: entry.name)
+            return ComingRow(name: entry.name, agentID: agent?.id, rarity: entry.rarity ?? agent?.rarity,
+                             attribute: entry.attribute ?? agent?.attribute, faction: entry.faction ?? agent?.faction,
+                             portrait: input.remoteArt ? agent?.portrait : nil,
+                             face: input.remoteArt ? agent.flatMap { catalog.artFace(for: $0.id) } : nil)
+        }
+        return rows.filter { $0.agentID != nil } + rows.filter { $0.agentID == nil }
+    }
+
+    private static func buildCycle(_ input: Input) -> Cycle? {
+        guard let brief = input.currentBrief else { return nil }
+        let played = input.assaultCycles.first { brief.startsAt <= $0.opens && $0.opens < brief.endsAt }
+        let runs = (played?.runs ?? []) + (played?.hardChallenges ?? [])
+        return Cycle(brief: brief,
+                     buffIcons: brief.selectableBuffs.map { input.remoteArt ? $0.iconURL : nil },
+                     stars: runs.isEmpty ? nil : runs.reduce(0) { $0 + $1.stars },
+                     score: runs.isEmpty ? nil : runs.reduce(0) { $0 + $1.score })
+    }
+
     private static func buildWEngines(_ input: Input) -> [WEngineRow] {
         let factsByID = Dictionary(input.facts.wEngines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let agentNameByID = Dictionary(input.catalog.agents.map { ($0.id, $0.name) },
@@ -403,7 +493,8 @@ public struct CodexBoard: Hashable, Sendable {
                     wearerName: facts?.primaryWearerName,
                     refinement: facts?.primaryRefinement,
                     baseATK: facts?.baseATK,
-                    secondaryStat: detail?.secondaryStat
+                    secondaryStat: detail?.secondaryStat,
+                    tableSecondary: EnkaTables.bundled.engineMaxLevelStats(id: engine.id)?.secondary
                 )
             }
     }
@@ -427,7 +518,9 @@ public struct CodexBoard: Hashable, Sendable {
                     partnerName: partner?.name,
                     icon: input.remoteArt ? detail?.iconURL : nil,
                     equippedCount: factsByID[set.id]?.equippedCount ?? 0,
-                    wearerName: factsByID[set.id]?.primaryWearerName
+                    wearerName: factsByID[set.id]?.primaryWearerName,
+                    twoPieceStat: detail?.twoPieceStat ?? set.twoPiece.stat,
+                    face: input.remoteArt ? DiscFace.url(for: set, detail: detail, size: DeckStyle.object) : nil
                 )
             }
     }

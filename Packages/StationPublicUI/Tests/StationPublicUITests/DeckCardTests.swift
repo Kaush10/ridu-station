@@ -67,7 +67,7 @@ struct DeckCardTests {
 
         let engine = DeckCard(wEngine: wEngine(secondaryStat: critRate))
         #expect(engine.rarity == .wellChip(.s))
-        #expect(engine.tile.meta == .catalog("Sig · Ellen"))
+        #expect(engine.tile.meta == .catalog("713 · CRIT Rate 24%"))
         #expect(engine.row.lanes == [.figure("713"), .stat("24%", "CRIT Rate"), .chip(.s)])
 
         let codex = DeckCard(codexAgent: CodexBoard.AgentRow(
@@ -102,7 +102,7 @@ struct DeckCardTests {
     @Test func aBossWithoutArtShowsItsInitialsAndBossesInTheCycleReadTheirStage() {
         let card = DeckCard(boss: boss("Notorious - Pompey", cycle: true, stage: 1, level: 70, stars: 3))
         #expect(card.tile.meta == .yours("Stage 1 · ★ 3"))
-        #expect(card.row.sub == .plain("Trial 1 · Lv 70"))
+        #expect(card.row.sub == .plain("Trial 1 · Lv 70 · ★ 3"))
         #expect(card.tile.nameLines == 3)
 
         let adversity = DeckCard(boss: boss("Clockwork Sentinel", cycle: true, adversity: true, level: 75))
@@ -121,10 +121,10 @@ struct DeckCardTests {
         #expect(worn.tile.meta == .yours("On Yixuan · R2"))
         #expect(worn.row.sub == .lamp("On Yixuan · R2"))
         #expect(DeckCard(wEngine: wEngine(equipped: 3)).row.sub == .lamp("On 3 agents"))
-        #expect(DeckCard(wEngine: wEngine()).row.sub == .plain("Ellen signature"))
+        #expect(DeckCard(wEngine: wEngine()).row.sub == .icons([CodexArtwork.icon(for: .attack)], "Attack"))
 
         #expect(DeckCard(disc: disc(equipped: 1, wearer: "Yixuan"), face: nil).row.sub == .lamp("On Yixuan"))
-        #expect(DeckCard(disc: disc(), face: nil).row.sub == DeckSubLine.none)
+        #expect(DeckCard(disc: disc(), face: nil).row.sub == .hollowLamp("Not in use"))
     }
 
     @Test func theCodexFixtureReadsThePaperStageAndWearerLines() async throws {
@@ -134,7 +134,7 @@ struct DeckCardTests {
         func boss(_ name: String) throws -> DeckCard { DeckCard(boss: try #require(board.bosses.first { $0.name == name })) }
 
         #expect(try boss("Corrupted Overlord Pompey").tile.meta == .yours("Stage 1 · ★ 3"))
-        #expect(try boss("Corrupted Overlord Pompey").row.sub == .plain("Trial 1 · Lv 70"))
+        #expect(try boss("Corrupted Overlord Pompey").row.sub == .plain("Trial 1 · Lv 70 · ★ 3"))
         #expect(try boss("Dead End Butcher").tile.meta == .yours("Stage 2 · ★ 2"))
         #expect(try boss("Clockwork Sentinel").row.sub == .plain("Adversity · Lv 75"))
         let birdcage = DeckCard(wEngine: try #require(board.wEngines.first { $0.name == "Qingming Birdcage" }))
