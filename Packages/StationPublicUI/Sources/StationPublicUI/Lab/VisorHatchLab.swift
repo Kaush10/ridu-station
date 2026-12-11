@@ -26,6 +26,8 @@ final class VisorHatchController {
     /// The finished boot, for the cold-launch UI tests: which opening, and its first frame, unlock and end, in
     /// seconds since 1970. A cached pop is over before a test can find the hatch.
     private(set) var report: String?
+    /// The Today sections on screen when the door was allowed to open, for the report.
+    private var sections: [String] = []
 
     init(hostPhase: HostPhase = .closed) {
         engine = VisorEngine(stage: VisorStage(hostPhase: hostPhase))
@@ -108,10 +110,13 @@ final class VisorHatchController {
     /// The station's launch moved on: its real stages feed the readout and the eyes, and readiness opens the door.
     /// Called synchronously from `PublicStation`, so the hatch hears it the moment it happens, not after Today's
     /// first layout.
-    func launch(_ readiness: PublicLaunchReadiness, _ progress: PublicLaunchProgress) {
+    /// The door waits for Today's proof that it drew its first screen (`drawn`), not for readiness alone: readiness
+    /// says the data is in, the proof says the screen under the hatch shows it.
+    func launch(_ readiness: PublicLaunchReadiness, _ progress: PublicLaunchProgress, sections: [String] = []) {
+        if progress.drawn { self.sections = sections }
         command {
             $0.progressed(done: progress.done, steps: progress.steps)
-            if readiness.isReady { $0.ready(cached: readiness == .cachedReady) }
+            if readiness.isReady, progress.drawn { $0.ready(cached: readiness == .cachedReady) }
         }
     }
 
@@ -177,6 +182,7 @@ final class VisorHatchController {
             if let boot {
                 report = "kind=\(boot.kind.map { "\($0)" } ?? "-");first=\(epoch(boot.first));unlock="
                     + (opening.map(epoch) ?? "-") + ";gone=\(done.map(epoch) ?? "-");heard=\(epoch(CACurrentMediaTime()))"
+                    + ";sections=\(sections.joined(separator: ","))"
             }
         }
         #if os(iOS)
@@ -203,6 +209,8 @@ struct VisorHatchHost<Content: View>: View {
     var body: some View {
         let phase = phase ?? controller.hostPhase
         content
+            // Behind the closed hatch the app lands at rest: entrances play only where they can be seen.
+            .environment(\.publicLaunchCovered, phase == .closed)
             .overlay {
                 if phase != .open {
                     VisorMetalView(controller: controller, revision: revision)
@@ -263,8 +271,9 @@ private struct VisorColdLaunchModifier: ViewModifier {
                 controller.reduceMotion = reduceMotion
                 controller.boot()
                 let controller = controller
-                station.onLaunchChange = { controller.launch($0, $1) }
-                controller.launch(station.launchReadiness, station.launchProgress)
+                let station = station
+                station.onLaunchChange = { controller.launch($0, $1, sections: station.launchSections) }
+                controller.launch(station.launchReadiness, station.launchProgress, sections: station.launchSections)
             }
             .onDisappear { station.onLaunchChange = nil }
     }

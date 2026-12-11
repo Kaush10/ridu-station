@@ -114,6 +114,7 @@ struct TodayBroadcastDeck: View {
     @Environment(\.todayClaim) private var claim
     @Environment(\.publicStage) private var stage
     @Environment(\.stationTypography) private var typography
+    @Environment(\.publicLaunchCovered) private var launchCovered
 
     init(channels: [TodayBroadcastChannel], battery: TodayBroadcastBattery?, pass: TodayPass?, mode: Binding<Mode>,
          wellPage: TodayPassWell.Page = .stats, onOpenDrawer: @escaping () -> Void) {
@@ -177,10 +178,17 @@ struct TodayBroadcastDeck: View {
                 guard !Task.isCancelled, deck.flight?.id == id else { return }
                 rest(at: shown)
             }
-            .onAppear { lit = true }
-            .task(id: awaitsClaim && lit) {
-                // Pass mode already showing: once the deck has powered on, the claimed ticket arrives from nowhere.
-                guard awaitsClaim, lit, (try? await TodayMotion.sleep(0.8)) != nil else { return }
+            .onAppear {
+                // Under the launch hatch the deck lands lit, without its power-on: that plays only where it can be
+                // seen. The cover is read here, not in `body`, so the reveal does not redraw the deck.
+                var still = Transaction()
+                still.disablesAnimations = launchCovered
+                withTransaction(still) { lit = true }
+            }
+            .task(id: claimCue) {
+                // Pass mode already showing: once the deck has powered on and is in view, the claimed ticket arrives
+                // from nowhere.
+                guard claimCue, (try? await TodayMotion.sleep(0.8)) != nil else { return }
                 beginClaim(.fromNowhere)
             }
             .onDisappear {
@@ -242,6 +250,10 @@ struct TodayBroadcastDeck: View {
 
     /// What the deck shows, once it has lit.
     private func showing(_ face: Mode) -> Bool { lit && deck.content == face }
+
+    /// A due claim ceremony may start: the deck is lit and nothing covers it. The cover is read only when a ceremony
+    /// is due, so an ordinary reveal leaves the deck alone.
+    private var claimCue: Bool { awaitsClaim && lit && !launchCovered }
 
     private func bezel(_ channel: TodayBroadcastChannel?, screen: CGFloat) -> some View {
         ZStack(alignment: .top) {

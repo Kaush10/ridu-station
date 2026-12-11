@@ -398,8 +398,8 @@ nonisolated struct VisorDirector {
         func target(_ index: Int) -> SIMD2<Double> {
             switch self {
             case .reading(let pip, let of):
-                // The readout's pips sit 0.17 glass units apart, 0.56 below the middle.
-                SIMD2((Double(pip) - Double(of - 1) / 2) * 0.17 / 0.3, 0.85)
+                // The readout's pips sit nine matrix cells (0.3 glass units) apart, 0.52 below the middle.
+                SIMD2(Double(pip) - Double(of - 1) / 2, 0.8)
             case .thinking:
                 index % 4 < 2 ? SIMD2(-0.55, -0.6) : SIMD2(0.5, -0.55)
             }
@@ -643,6 +643,8 @@ nonisolated struct VisorBootChoreography {
     static let fastHold = 0.12
     /// On the slow path, once everything is in, the eyes look up at the user this long before the clip lets go.
     static let readyLook = 0.22
+    /// A readout already showing when a cached open pops fades over this long.
+    static let readoutFade = 0.12
 
     enum Opening: Equatable {
         /// The full living ceremony into the weighted unlock.
@@ -790,9 +792,16 @@ nonisolated struct VisorBootChoreography {
 
     /// The progress readout at boot time `t`: in once the eyes are up, out as the opening takes the face.
     func readout(at t: Double) -> VisorReadout {
-        guard !holdsDark, !isFast, readoutStyle != .off, progress.steps > 0 else { return VisorReadout() }
+        guard !holdsDark, readoutStyle != .off, progress.steps > 0 else { return VisorReadout() }
         var alpha = VisorSpring.smooth((t - start - wake.awake) / 0.3)
-        if let opening { alpha *= 1 - VisorSpring.smooth((t - opening.at) / opening.kind.steer) }
+        if isFast, let dataAt {
+            // A pop: a readout already up when Today proved its cached screen fades as the pop begins, never cut.
+            alpha = VisorSpring.smooth((min(t, dataAt) - start - wake.awake) / 0.3)
+                * (1 - VisorSpring.smooth((t - dataAt) / Self.readoutFade))
+        } else if let opening {
+            alpha *= 1 - VisorSpring.smooth((t - opening.at) / opening.kind.steer)
+        }
+        guard alpha > 0 else { return VisorReadout() }
         return VisorReadout(style: readoutStyle, steps: progress.steps, lit: progress.lit(at: t), alpha: alpha)
     }
 
@@ -831,24 +840,22 @@ nonisolated struct VisorClock {
 /// Holds the door until the app behind it is ready to use: the data signal, a settle for the screen to lay out,
 /// then a run of frames that each land on the display's refresh, proving the main thread and GPU are calm.
 ///
-/// A cached open has Today drawn from the launch cache in the same pass that flips readiness, so one calm beat after
-/// it proves that layout is done; the live reads landing later only update cards in place, and must not hold the pop.
+/// A cached open signals only once Today has laid out its first screen from the launch cache (`PublicLaunchProgress
+/// .drawn`). One main-thread beat after that signal proves the pass was committed, so it opens on that beat however
+/// long the beat took: the live reads landing later only update cards in place, and must not hold the pop.
 nonisolated struct VisorCalmGate {
     static let settle = 0.08
     static let calmFrames = 4
-    static let cachedCalmFrames = 1
-    /// A cached open pops by this long after its data, on the render clock, however busy the main thread is.
-    static let cachedCap = 0.3
     private(set) var readySince: Double?
     private var calm = 0
-    private var needed = Self.calmFrames
+    private var cached = false
 
     /// The data is in, at animation time `time`. The first signal wins; the calm count starts over from here.
     mutating func ready(at time: Double, cached: Bool = false) {
         guard readySince == nil else { return }
         readySince = time
         calm = 0
-        needed = cached ? Self.cachedCalmFrames : Self.calmFrames
+        self.cached = cached
     }
 
     /// Records a drawn frame and its real gap on a display refreshing every `interval` seconds. True once the app
@@ -856,7 +863,8 @@ nonisolated struct VisorCalmGate {
     mutating func frame(gap: Double?, at time: Double, interval: Double) -> Bool {
         if let gap { calm = gap <= interval * 1.5 ? calm + 1 : 0 }
         guard let readySince else { return false }
-        return time - readySince >= Self.settle && calm >= needed
+        if cached { return time > readySince }
+        return time - readySince >= Self.settle && calm >= Self.calmFrames
     }
 }
 

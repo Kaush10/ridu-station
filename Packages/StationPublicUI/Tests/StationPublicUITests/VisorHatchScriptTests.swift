@@ -617,6 +617,22 @@ struct VisorHatchControllerTests {
         return controller
     }
 
+    // Run 10: readiness alone no longer opens the door. A cached readiness waits for Today's proof (`drawn`).
+    @Test func theDoorWaitsForTodaysProofNotReadinessAlone() {
+        let controller = makeController()
+        controller.boot(seed: 2, wake: .scan)
+        var progress = PublicLaunchProgress()
+        progress.cache = true
+        controller.launch(.cachedReady, progress)
+        _ = draw(controller, from: 50, seconds: 2, beats: true)
+        #expect(controller.hostPhase == .closed)
+        progress.drawn = true
+        controller.launch(.cachedReady, progress, sections: ["battery", "broadcast:Version"])
+        _ = draw(controller, from: 52, seconds: 1, beats: true)
+        #expect(controller.hostPhase == .open)
+        #expect(controller.report?.hasSuffix(";sections=battery,broadcast:Version") == true)
+    }
+
     @Test func everyBootWakesDifferentlyFromTheOneBefore() {
         let controller = makeController()
         var wakes: [VisorWake] = []
@@ -1138,6 +1154,30 @@ struct PublicLaunchReadinessTests {
         }
     }
 
+    #if DEBUG || TESTFLIGHT
+    // Run 10: Today proves its first screen drawn only from a pass that ran after readiness, with no art loading.
+    @Test @MainActor func todaysProofCountsOnlyAfterReadinessWithNoArtLoading() async throws {
+        let station = PublicStation(services: try PublicFixture.services(for: .today, latency: 0.4, warmCache: true))
+        func screen(ready: Bool, art: Int) -> TodayFirstScreen {
+            let board = TodayBoard(station.inputs)
+            return TodayFirstScreen(board: board, cards: TodayAccountCards(in: station.inputs), inputs: station.inputs,
+                                    ready: ready).loading(art)
+        }
+        station.todayDrew(screen(ready: false, art: 0))
+        #expect(!station.launchProgress.drawn, "a pass before readiness drew from data nobody vouched for")
+        let start = Task { await station.start() }
+        while !station.launchReadiness.isReady { try await Task.sleep(for: .milliseconds(5)) }
+        station.todayDrew(screen(ready: false, art: 0))
+        station.todayDrew(screen(ready: true, art: 1))
+        #expect(!station.launchProgress.drawn, "a stale pass, or art still loading, proves nothing")
+        station.todayDrew(screen(ready: true, art: 0))
+        #expect(station.launchProgress.drawn)
+        #expect(station.launchSections.contains("battery") && station.launchSections.contains("check-in")
+            && station.launchSections.contains { $0.hasPrefix("broadcast:") }, "\(station.launchSections)")
+        await start.value
+    }
+    #endif
+
     @Test func aKeptCheckInCarriesItsStreakIntoANewDayAndStartsANewMonthOver() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "launch-cache-\(UUID().uuidString)")
         let cache = PublicLaunchCache(folder: folder)
@@ -1217,21 +1257,39 @@ struct VisorWaitTests {
         #expect(!stride(from: 1.5, through: 20, by: 0.05).contains { stare.frame(at: $0, rig: rig).face.gaze.y > 0.5 })
     }
 
-    // Run 9 on the Simulator: the live reads landing kept the main thread busy and held a cached pop 1.3 to 2 s.
-    // Today is already drawn from the cache, so the pop goes by the cap even with no main-thread beat at all.
-    @Test func aCachedPopNeverWaitsOnABusyMainThread() throws {
+    // Run 10: the 0.3 s cap popped the hatch onto a Today that had not drawn yet (a near-black frame, then the deck's
+    // power-on). A cached open opens one main-thread beat after Today's proof, however late that beat lands, and
+    // never before it: the beat is what proves the proof's pass reached the screen.
+    @Test func aCachedPopOpensOneBeatAfterTodaysProofAndNeverWithoutIt() throws {
         var stage = VisorStage()
         stage.boot(wake: .scan, seed: 1, readyAfter: nil, ceiling: true)
         stage.ready(cached: true)
-        var opened: Double?
-        for frame in 0..<180 {
-            _ = stage.render(at: 10 + Double(frame) / 120)
-            if opened == nil, case .boot(let boot?) = stage.playback, let opening = boot.opening, opening.at <= stage.now {
-                #expect(opening.kind == .snap)
-                opened = stage.now - boot.start
-            }
-        }
-        #expect(try #require(opened) <= VisorCalmGate.cachedCap + 0.02)
+        for frame in 0..<240 { _ = stage.render(at: 10 + Double(frame) / 120) }
+        guard case .boot(let held?) = stage.playback else { throw CancellationError() }
+        #expect(held.dataAt != nil && held.readyAt == nil, "no beat yet: the door holds")
+        stage.mainBeat(at: 12, interval: 1.0 / 120)
+        _ = stage.render(at: 12.005)
+        guard case .boot(let stillHeld?) = stage.playback else { throw CancellationError() }
+        #expect(stillHeld.readyAt == nil, "the beat that heard the proof is not yet proof of its commit")
+        // The next beat comes 400 ms late behind the live reads: it still opens the door, on the pop.
+        stage.mainBeat(at: 12.4, interval: 1.0 / 120)
+        _ = stage.render(at: 12.41)
+        guard case .boot(let opened?) = stage.playback else { throw CancellationError() }
+        #expect(opened.readyAt != nil && opened.opening?.kind == .snap)
+    }
+
+    // A cached pop whose proof lands after the readout came up fades the readout as the pop begins, never cuts it.
+    @Test func aLateCachedProofFadesTheReadoutInsteadOfCuttingIt() throws {
+        let rig = VisorCharacterRig(seed: 4)
+        var boot = VisorBootChoreography(start: 0, wake: .scan)
+        boot.progressed(done: 1, steps: 3, at: 0.1)
+        boot.dataReady(at: 1.0, cached: true)
+        boot.ready(at: 1.02)
+        #expect(try #require(boot.opening).kind == .snap)
+        #expect(boot.frame(at: 0.99, rig: rig).readout.alpha > 0.9)
+        let fading = boot.frame(at: 1.06, rig: rig).readout.alpha
+        #expect(fading > 0.1 && fading < 0.9, "\(fading)")
+        #expect(boot.frame(at: 1.13, rig: rig).readout.alpha == 0)
     }
 
     // Run 9: the unlock's host phase reads open as the camera arrives, a few frames before the boot is done, and the
@@ -1245,7 +1303,10 @@ struct VisorWaitTests {
         for frame in 0..<720 {
             let t = 20 + Double(frame) / 120
             stage.mainBeat(at: t, interval: 1.0 / 120)
-            if stage.render(at: t).events.trace != nil { traces += 1 }
+            let events = stage.render(at: t).events
+            if events.trace != nil { traces += 1 }
+            // Run 10: the host tears the hatch down on the first open frame; nothing is drawn after it.
+            if events.phase == .open { break }
         }
         #expect(traces == 1 && stage.doneWall != nil)
     }

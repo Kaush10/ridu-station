@@ -255,17 +255,15 @@ nonisolated struct VisorStage {
         switch playback {
         case .boot(let choreography?):
             if let click = choreography.click, let lastDraw, lastDraw < click, now >= click { events.click = true }
-            if choreography.phase(at: now) == .done {
-                // Once per boot. The host phase can read open a few frames early, as the camera arrives.
-                if doneWall == nil {
-                    doneWall = lastWall
-                    if tracing, trace.count > 1 { events.trace = trace }
-                }
-                hostPhase = .open
-                events.done = true
-            } else {
-                hostPhase = Self.phase(of: lastFrame)
+            let done = choreography.phase(at: now) == .done
+            hostPhase = done ? .open : Self.phase(of: lastFrame)
+            // Once per boot, on the first frame the host reads open: as the camera arrives the host tears the hatch
+            // down, a few frames before the unlock's clip ends, and this thread never draws again.
+            if hostPhase == .open, doneWall == nil {
+                doneWall = lastWall
+                if tracing, trace.count > 1 { events.trace = trace }
             }
+            events.done = done
         case .script(let script, let since):
             if let click = script.click, let lastDraw, lastDraw - since < click, now - since >= click { events.click = true }
             if now - since >= script.duration { rest() } else { hostPhase = Self.phase(of: lastFrame) }
@@ -316,11 +314,6 @@ nonisolated struct VisorStage {
             running.dataReady(at: now, cached: readyCached)
             event += running.isFast ? " ready fast" : " ready"
             PublicLaunchTimeline.mark(running.isFast ? "hatch-ready-fast" : "hatch-ready")
-        }
-        if !calm, readyCached, let dataAt = running.dataAt, now - dataAt >= VisorCalmGate.cachedCap {
-            // A cached open never waits on the live reads' main-thread work: Today is already drawn from the cache.
-            calm = true
-            event += " cached-cap"
         }
         if calm, running.readyAt == nil {
             running.ready(at: now)

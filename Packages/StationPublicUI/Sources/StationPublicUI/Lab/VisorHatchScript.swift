@@ -19,7 +19,7 @@ nonisolated enum VisorHardware: String, CaseIterable {
     /// Two short bolted plates above and below the aperture, each held by a pair of hex nuts. The default: they frame
     /// the visor like a badge and stay inside the screen.
     case plates
-    /// Two machined straps across the top and bottom, running off both edges, each fixed by Torx screws.
+    /// Two machined straps across the top and bottom, ending in rounded tips inside the screen, fixed by Torx screws.
     case straps
     /// The bare plate of 1af46c5, kept in the lab to compare against.
     case none

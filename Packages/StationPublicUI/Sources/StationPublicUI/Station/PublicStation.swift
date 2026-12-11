@@ -33,6 +33,9 @@ nonisolated public struct PublicLaunchProgress: Hashable, Sendable {
     public var checkIn = false
     /// Without a linked account there is no HoYoLAB refresh or check-in to wait for.
     public var linked = true
+    /// Today has laid out its first screen from everything the readiness promised, art included. The launch hatch
+    /// opens only after this, never on readiness alone.
+    public var drawn = false
 
     public init() {}
 
@@ -69,6 +72,8 @@ public final class PublicStation {
     /// The launch hatch hears each readiness and progress change the moment it happens, not on SwiftUI's next pass:
     /// on a cold launch that pass waits behind Today's first layout.
     @ObservationIgnored public var onLaunchChange: ((PublicLaunchReadiness, PublicLaunchProgress) -> Void)?
+    /// The sections Today drew in the pass that proved its first screen, for the launch logs and the UI tests.
+    @ObservationIgnored public private(set) var launchSections: [String] = []
     #endif
     /// The last write that failed, or the archive that could not open: then nothing is read from or written to disk.
     public internal(set) var writeError: StationPublicStoreError?
@@ -547,6 +552,17 @@ public final class PublicStation {
         launchProgress.checkIn = true
         launchChanged("hoyolab-reads-done")
     }
+
+    #if DEBUG || TESTFLIGHT
+    /// Today laid out a pass. The first one that ran after readiness, with no art still loading, proves the first
+    /// screen drawn: the hatch may open onto it. Earlier passes drew from data the readiness had not yet vouched for.
+    func todayDrew(_ screen: TodayFirstScreen) {
+        guard screen.ready, screen.artPending == 0, launchReadiness.isReady, !launchProgress.drawn else { return }
+        launchProgress.drawn = true
+        launchSections = screen.sections
+        launchChanged("today-drawn " + screen.sections.joined(separator: " "))
+    }
+    #endif
 
     /// Tells the launch hatch, and the `-visorPerfLog` timeline, that the launch moved on.
     private func launchChanged(_ mark: String) {
