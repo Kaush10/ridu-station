@@ -216,6 +216,8 @@ struct DeckLane: Hashable, Sendable {
     let label: String
     let width: CGFloat
     let edge: Edge
+    /// 05.6: a lane whose only neighbour is the name column lets a long stat name keep its size and run into it.
+    var spillsIntoName = false
 
     var alignment: Alignment { edge == .leading ? .leading : .trailing }
 }
@@ -236,7 +238,7 @@ enum DeckKind: String, CaseIterable, Hashable, Sendable {
         case .bosses:
             [DeckLane(label: "WEAK", width: 56, edge: .leading), DeckLane(label: "RESISTS", width: 56, edge: .leading)]
         case .driveDiscs:
-            [DeckLane(label: "2-PIECE", width: 64, edge: .trailing)]
+            [DeckLane(label: "2-PIECE", width: 64, edge: .trailing, spillsIntoName: true)]
         case .codexBangboos, .codexAgents:
             [DeckLane(label: "YOURS", width: 84, edge: .trailing), DeckLane(label: "RANK", width: 28, edge: .trailing)]
         }

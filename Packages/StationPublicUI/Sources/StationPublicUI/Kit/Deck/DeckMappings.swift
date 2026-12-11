@@ -243,8 +243,14 @@ enum DeckFormat {
         return (amount.stat.isPercent ? "\(figure)%" : figure, shortStat(BuildFormat.mainName(amount.stat)))
     }
 
+    /// The boards' short forms: "En. Regen" (05.4), "Anomaly Prof." and "Anomaly Mast." (04.9).
     static func shortStat(_ name: String) -> String {
-        name == "Energy Regen" ? "En. Regen" : name
+        switch name {
+        case "Energy Regen": "En. Regen"
+        case "Anomaly Proficiency": "Anomaly Prof."
+        case "Anomaly Mastery": "Anomaly Mast."
+        default: name
+        }
     }
 
     static func twoPieceLabel(_ stat: StatAmount?, text: String) -> String {

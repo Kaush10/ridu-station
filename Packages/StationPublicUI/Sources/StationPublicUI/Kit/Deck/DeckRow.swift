@@ -129,7 +129,11 @@ struct DeckLaneView: View {
         case .stat(let figure, let name):
             VStack(alignment: .trailing, spacing: 0) {
                 Text(figure).publicText(DeckStyle.laneFigure).lineLimit(1).minimumScaleFactor(0.7)
-                Text(name).publicText(DeckStyle.statName).lineLimit(1).fixedSize()
+                if lane.spillsIntoName {
+                    Text(name).publicText(DeckStyle.statName).lineLimit(1).fixedSize()
+                } else {
+                    Text(name).publicText(DeckStyle.statName).lineLimit(1).minimumScaleFactor(0.7)
+                }
             }
         case .chip(let rank):
             PublicRankChip(rank.rawValue, color: rank.color)
