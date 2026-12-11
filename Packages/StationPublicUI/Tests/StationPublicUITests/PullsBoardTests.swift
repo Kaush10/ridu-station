@@ -436,9 +436,25 @@ struct PullsScopeFaceTests {
         let odds = try await rawOdds()
 
         #expect(odds.goals.map(\.copy) == ["M0", "W1", "M0"])
+        #expect(odds.goals.map(\.rowName) == ["Lighter", "W-Engine", "Sunbringer"])
+        #expect(odds.goals[1].name == "Blazing Laurel")
         #expect(odds.goals.dropFirst().map(\.summary)
             == ["Signature · all targets 75% at 77", "Agent · all targets 75% at 207"])
         #expect(odds.goals[0].summary == "Guaranteed — even at worst luck.")
+    }
+
+    @Test func chibiRowsKeepTheEditorsCopyLevelsAfterMarkingPulled() async throws {
+        let station = try await openScene(.pullsColdStart)
+        await station.setWallet(PullWallet(polychromes: 0, encryptedMasterTapes: 20)!)
+        let goals = PullsPlanPreset.goals(agent: nil, label: "Unreleased", mindscape: 1, engine: 2)
+        await station.savePlan(id: nil, name: "Next", goals: goals, avatar: .none)
+        let rows = try #require(await PullsBoard(station.inputs).odds).goals
+        #expect(rows.map(\.rowName) == ["Unreleased", "Unreleased", "W-Engine", "W-Engine"])
+        #expect(rows.map(\.copy) == ["M0", "M1", "W1", "W2"])
+        #expect(rows[2].name == "Unreleased's W-Engine")
+        await station.markPulled(goalID: goals[0].id, pityAtPull: 5)
+        let remaining = try #require(await PullsBoard(station.inputs).odds).goals
+        #expect(remaining.map(\.copy) == ["M1", "W1", "W2"])
     }
 
     @Test func onlyASignatureWEngineReadsAsSignature() async throws {

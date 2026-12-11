@@ -63,8 +63,10 @@ extension PullsBoard {
     struct Goal: Hashable, Sendable, Identifiable {
         let id: UUID
         let target: PullTarget?
+        let channel: SignalChannel
         let name: String
-        /// M0, W1: the copy a named target asks for.
+        let rowName: String
+        /// M0, W1: the copy the plan asks for.
         let copy: String?
         /// The first goal's verdict now; each later goal, the pulls that land every goal up to it three times in four.
         let summary: String
@@ -77,9 +79,29 @@ extension PullsBoard {
         init(_ breakdown: PullGoalBreakdown, now: PullGoalBreakdown, context: PullsContext, includeCashback: Bool) {
             let goal = breakdown.goal
             target = goal.namedTarget
+            channel = goal.channel
             id = goal.id
             name = target.map(context.name(of:)) ?? goal.displayTitle
-            copy = target?.description
+            let plan = context.planner.activePlan
+            let previous = (plan?.completedGoals ?? []) + (plan?.goals.prefix(breakdown.goalIndex) ?? [])
+            switch goal.kind {
+            case .named(let target):
+                let paired = target.channel == .wEngine && previous.contains {
+                    $0.namedTarget?.agent == target.agent && $0.channel == .exclusive
+                }
+                rowName = paired ? "W-Engine" : name
+                copy = target.description
+            case .generic(.exclusive, .some, let duplicate):
+                let prior = previous.count { $0.channel == .exclusive && $0.displayTitle == goal.displayTitle }
+                rowName = name
+                copy = duplicate && prior == 0 ? nil : "M\(duplicate ? prior : 0)"
+            case .generic(.wEngine, let label?, _) where label.hasSuffix("'s W-Engine"):
+                rowName = "W-Engine"
+                copy = "W\(1 + previous.count { $0.kind == goal.kind })"
+            case .generic:
+                rowName = name
+                copy = nil
+            }
             probability = includeCashback ? breakdown.cashbackProbability : breakdown.rawProbability
             nowProbability = includeCashback ? now.cashbackProbability : now.rawProbability
             milestones = includeCashback ? breakdown.cashbackMilestones : breakdown.rawMilestones

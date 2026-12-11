@@ -10,11 +10,12 @@ struct PullsBody: View {
     @State private var starting = false
 
     var body: some View {
+        let avatar = board.plans.active.map {
+            PullsBoard.Avatar($0.avatar, catalog: station.inputs.catalog, stickers: station.inputs.companion.riduStroll,
+                              remoteArt: station.inputs.remoteArt)
+        }
         VStack(alignment: .leading, spacing: 30) {
-            if let plan = board.plans.active {
-                let avatar = PullsBoard.Avatar(plan.avatar, catalog: station.inputs.catalog,
-                                               stickers: station.inputs.companion.riduStroll,
-                                               remoteArt: station.inputs.remoteArt)
+            if let plan = board.plans.active, let avatar {
                 if let odds = board.odds {
                     PullsScope(odds: odds, avatar: avatar, editAvatar: { present(.planEditor(.edit(plan.id))) },
                                setCashback: { enabled in Task { await station.setCashback(enabled) } })
@@ -53,7 +54,7 @@ struct PullsBody: View {
                                    horizon: board.odds?.horizon, planID: board.plans.active?.id,
                                    editWallet: { present(.wallet) }, forecast: { present(.forecast) })
             }
-            if let plan = board.plans.active { targets(plan) }
+            if let plan = board.plans.active, let avatar { targets(plan, avatar: avatar) }
         }
         .task(id: board.plans.active?.avatar) {
             if case .riduStroll? = board.plans.active?.avatar {
@@ -62,7 +63,7 @@ struct PullsBody: View {
         }
     }
 
-    private func targets(_ plan: SavedPullPlan) -> some View {
+    private func targets(_ plan: SavedPullPlan, avatar: PullsBoard.Avatar) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             PullsSectionHeader("Targets") {
                 if !board.targets.isEmpty {
@@ -72,7 +73,7 @@ struct PullsBody: View {
             if let alert = board.alert {
                 PullsCallout(target: alert.target, title: alert.title, detail: alert.detail)
             }
-            PullsTargetsCard(goals: board.odds?.goals ?? [], targets: board.targets,
+            PullsTargetsCard(goals: board.odds?.goals ?? [], targets: board.targets, avatar: avatar,
                              markPulled: { present(.markPulled(nil)) },
                              archive: { Task { await station.archivePlan(plan.id) } },
                              addTarget: { present(.addTarget) })
@@ -184,6 +185,7 @@ struct PullsPlanMenu: View {
 private struct PullsTargetsCard: View {
     let goals: [PullsBoard.Goal]
     let targets: [PullsBoard.Target]
+    let avatar: PullsBoard.Avatar
     let markPulled: () -> Void
     let archive: () -> Void
     let addTarget: () -> Void
@@ -248,7 +250,7 @@ private struct PullsTargetsCard: View {
             Text("\(number)").publicText(PullsStyle.number)
                 .frame(width: 12, alignment: .leading)
                 .padding(.top, 16)
-            AgentsPortrait(name: goal.name, art: target?.art, attribute: target?.attribute, radius: 14, monogram: 18)
+            portrait(goal, target: target)
                 .frame(width: 52, height: 52)
                 .overlay(alignment: .bottom) { PullsStyle.color(goal.nowTone).frame(height: 3) }
                 .clipShape(.rect(cornerRadius: 14))
@@ -258,7 +260,8 @@ private struct PullsTargetsCard: View {
                     : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
                 layout {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(goal.name).publicText(PullsStyle.rowTitle).publicLineLimit()
+                        Text(goal.rowName).publicText(PullsStyle.rowTitle).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel(goal.name)
                         if let copy = goal.copy { PullsTabular(copy, size: 12, weight: .medium) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -269,6 +272,27 @@ private struct PullsTargetsCard: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func portrait(_ goal: PullsBoard.Goal, target: PullsBoard.Target?) -> some View {
+        if goal.target == nil, goal.channel == .wEngine {
+            Image(systemName: "opticaldisc").fixedPublicFont(.symbol(32, .regular))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(PublicColor.artGround)
+                .overlay(alignment: .bottomTrailing) {
+                    if let art = avatar.art {
+                        PublicRemoteImage(art, focus: .top, fit: true)
+                            .frame(width: 20, height: 20)
+                            .background(PublicColor.artGround, in: .circle)
+                            .clipShape(.circle)
+                            .padding(3)
+                    }
+                }
+                .accessibilityHidden(true)
+        } else {
+            AgentsPortrait(name: goal.name, art: target == nil ? avatar.art : target?.art,
+                           attribute: target?.attribute, radius: 14, monogram: 18)
+        }
     }
 
     private func key(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {

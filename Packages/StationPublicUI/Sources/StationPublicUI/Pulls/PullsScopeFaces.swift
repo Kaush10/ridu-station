@@ -68,7 +68,7 @@ struct PullsTableFace: View {
         let maxScale = PullsStyle.scopeName.maxScale
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text((index > 0 ? "+ " : "") + goal.name).publicText(PullsStyle.scopeName).publicLineLimit()
+                Text((index > 0 ? "+ " : "") + goal.rowName).publicText(PullsStyle.scopeName).publicLineLimit()
                     .pullsLineBox(20, maxScale: maxScale)
                 if let copy = goal.copy { PullsTabular(copy, size: 11, weight: .medium).pullsLineBox(20) }
             }
