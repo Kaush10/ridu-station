@@ -46,7 +46,8 @@ ui_regression_rules = {
         (chromatic_heading, "retired chromatic heading: use SF Pro or StationDisplayHeading on CRT posters"),
         (re.compile(r'\b(?:heroActionPill|StationHeroActionDivider)\b'), mock_glass),
     ),
-    (public_ui + 'Events/EventDetailSheet.swift', public_ui + 'Endgame/EndgameAfterglowSheet.swift'): (
+    (public_ui + 'Events/EventDetailSheet.swift', public_ui + 'Endgame/EndgameAfterglowSheet.swift',
+     public_ui + 'Codex/CodexScreen.swift'): (
         (re.compile(r'\.\s*publicSurface\s*\(\s*\.(?:drawerPill|glass)\s*\('), mock_glass),
     ),
     (public_ui + 'Shell/SidebarPanel.swift',): (

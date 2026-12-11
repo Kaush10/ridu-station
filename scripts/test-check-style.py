@@ -61,10 +61,11 @@ class CheckStyleTests(unittest.TestCase):
             DESIGN_KIT + "StationDrawer.swift": "row.background { PublicSurface.heroActionPill }",
             PUBLIC_UI + "Events/EventDetailSheet.swift": "label.publicSurface(.drawerPill())",
             PUBLIC_UI + "Shell/SidebarPanel.swift": "gear.background(PublicColor.bezel, in: Circle())",
+            PUBLIC_UI + "Codex/CodexScreen.swift": "pill.publicSurface(.glass())",
         })
         self.assertEqual(result.returncode, 1)
         self.assertIn("retired chromatic heading", result.stderr)
-        self.assertEqual(result.stderr.count("mock glass action: use native interactive Liquid Glass"), 3)
+        self.assertEqual(result.stderr.count("mock glass action: use native interactive Liquid Glass"), 4)
 
     def test_liquid_glass_carries_no_painted_surface(self):
         path = PUBLIC_UI + "Kit/Search/SearchField.swift"
