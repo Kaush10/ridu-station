@@ -99,7 +99,7 @@ private struct StageBuffCard: View {
                 CodexAssetIcon(url: buff.iconURL, fallback: String(buff.name.prefix(1)), size: 32)
                 Text(buff.name).publicText(PublicType.rowTitleLarge)
                 Spacer(minLength: 4)
-                if let specialty {
+                if let specialty = buff.suggestedSpecialty {
                     HStack(spacing: 5) {
                         CodexAssetIcon(url: CodexArtwork.icon(for: specialty), fallback: "·", size: 15)
                         Text(specialty.rawValue + countText).publicText(PublicTextStyle(12, .semibold))
@@ -117,13 +117,6 @@ private struct StageBuffCard: View {
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .publicSurface(CodexSheetStyle.flat(PublicColor.recess.opacity(0.8), shape: .rounded(CodexSheetStyle.cardRadius)))
-    }
-
-    private var specialty: Specialty? {
-        let words = buff.mechanic.text.split(whereSeparator: { !$0.isLetter })
-        return CodexStyle.filterSpecialties.first { item in
-            words.contains { $0.caseInsensitiveCompare(item.rawValue) == .orderedSame }
-        }
     }
 
     private var countText: String {

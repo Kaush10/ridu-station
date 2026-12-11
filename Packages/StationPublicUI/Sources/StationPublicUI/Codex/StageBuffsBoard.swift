@@ -8,6 +8,12 @@ public struct StageBuffsBoard: Hashable, Sendable {
         public let name: String
         public let mechanic: StructuredMechanic
         public let iconURL: URL?
+
+        var suggestedSpecialty: Specialty? {
+            guard let phrase = mechanic.text.firstMatch(of: /(?i)\b(Attack|Stun|Anomaly|Support|Defense|Rupture|Armorer)\s+specialty\b/)
+            else { return nil }
+            return CodexStyle.filterSpecialties.first { $0.rawValue.caseInsensitiveCompare(phrase.1) == .orderedSame }
+        }
     }
 
     let window: DateInterval?

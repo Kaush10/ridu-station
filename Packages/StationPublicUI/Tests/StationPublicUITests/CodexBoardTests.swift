@@ -120,6 +120,16 @@ struct CodexBoardTests {
         #expect(rows.first(where: { $0.attribute == .wind })?.percent == -25)
     }
 
+    @Test func stageBuffSpecialtyComesFromTheCondition() {
+        let mechanic = WikiTemplateParser.structured("""
+        Stun specialty Agents' Daze increases by 20%.
+
+        After the Agent uses an EX Special Attack, Sharp DMG increases by 30%.
+        """)
+        let buff = StageBuffsBoard.Item(id: "heartcrusher", name: "Heartcrusher", mechanic: mechanic, iconURL: nil)
+        #expect(buff.suggestedSpecialty == .stun)
+    }
+
     @Test func wEngineInspectRewritesPassivesAcrossR1ToR5AndListsWearers() async throws {
         let station = try await openScene(.codex)
         await station.readAgents()
