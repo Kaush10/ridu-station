@@ -1,4 +1,5 @@
 import Observation
+import StationCore
 import StationDesignKit
 import SwiftUI
 
@@ -18,6 +19,8 @@ public final class PublicNavigation {
     private var extras: [PublicRoot: [String: String]] = [:]
     /// Roots whose once-per-launch entry has played. A root's screen is rebuilt on every visit, so it can't keep this.
     @ObservationIgnored private var entered: Set<PublicRoot> = []
+    var codexSearch = CodexSearchQuery(category: .bosses)
+    @ObservationIgnored var codexPlaces: [CodexCategory: DeckPlace] = [:]
 
     public init() {}
 

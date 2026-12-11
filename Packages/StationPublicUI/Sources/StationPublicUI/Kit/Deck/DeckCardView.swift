@@ -10,13 +10,14 @@ struct DeckCardView: View {
     let toLedger: Bool
 
     @Environment(\.deckProgress) private var progress
+    @Environment(\.deckCell) private var cell
     @State private var tileName = CGRect.zero
     @State private var rowName = CGRect.zero
 
     var body: some View {
         let p = progress
         let travels = p > 0 && p < 1
-        let geometry = DeckCardGeometry(column: column, top: top, rowHeight: kind.rowHeight)
+        let geometry = DeckCardGeometry(column: column, top: top, rowHeight: kind.rowHeight, cellBox: cell)
         DeckCardLayout(progress: p, geometry: geometry, tileName: tileName, rowName: rowName) {
             if p > 0 {
                 DeckRow(card: card, kind: kind, isSelected: isSelected, showsArt: false, showsName: !travels) {
@@ -71,11 +72,17 @@ nonisolated struct DeckCardGeometry {
     let column: Int
     let top: CGFloat
     let rowHeight: CGFloat
+    var cellBox = DeckCell.grid
 
     func cell(width: CGFloat) -> CGRect {
-        let side = (width - 2 * DeckBand.gutter - 2 * DeckBand.gap) / 3
+        let side = cellBox.width ?? Self.sharedWidth(width, columns: cellBox.columns)
         return CGRect(x: DeckBand.gutter + CGFloat(column) * (side + DeckBand.gap), y: top,
-                      width: side, height: GlassTileMetric.height)
+                      width: side, height: cellBox.height)
+    }
+
+    static func sharedWidth(_ width: CGFloat, columns: Int) -> CGFloat {
+        let n = CGFloat(columns)
+        return (width - 2 * DeckBand.gutter - (n - 1) * DeckBand.gap) / n
     }
 
     func row(width: CGFloat) -> CGRect {
@@ -86,10 +93,12 @@ nonisolated struct DeckCardGeometry {
         DeckMorph.lerp(cell(width: width), row(width: width), progress)
     }
 
-    static func bandWidth(itemWidth: CGFloat, progress: Double) -> CGFloat {
+    func bandWidth(itemWidth: CGFloat, progress: Double) -> CGFloat {
         let p = CGFloat(progress)
-        let inset = 2 * DeckBand.gutter + 2 * DeckBand.gap
-        return (3 * itemWidth + inset * (1 - p)) / (1 + 2 * p)
+        if let fixed = cellBox.width { return p > 0 ? (itemWidth - fixed * (1 - p)) / p : itemWidth }
+        let n = CGFloat(cellBox.columns)
+        let inset = 2 * DeckBand.gutter + (n - 1) * DeckBand.gap
+        return (n * itemWidth + inset * (1 - p)) / (1 + (n - 1) * p)
     }
 }
 
@@ -104,7 +113,7 @@ nonisolated struct DeckCardLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let width = DeckCardGeometry.bandWidth(itemWidth: bounds.width, progress: progress)
+        let width = geometry.bandWidth(itemWidth: bounds.width, progress: progress)
         let frame = geometry.frame(width: width, progress: progress)
         let shift = CGPoint(x: bounds.minX - frame.minX, y: bounds.minY - frame.minY)
         let cell = geometry.cell(width: width).offsetBy(dx: shift.x, dy: shift.y)
@@ -135,24 +144,38 @@ nonisolated struct DeckBand: Layout {
     static let trail: CGFloat = 20
 
     let top: CGFloat
+    var trail = DeckBand.trail
     let rowHeight: CGFloat
+    var cell = DeckCell.grid
+    var pageWidth: CGFloat?
+
+    private var margin: CGFloat { pageWidth == nil ? 0 : DeckBand.gutter }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.replacingUnspecifiedDimensions().width
+        let page = pageWidth ?? proposal.replacingUnspecifiedDimensions().width
+        var width: CGFloat = pageWidth == nil ? page : 0
         let height = subviews.indices.map { column in
             let p = CGFloat(subviews[column][DeckProgressKey.self])
-            let card = top + GlassTileMetric.height + DeckBand.trail
+            if pageWidth != nil {
+                let frame = geometry(column).frame(width: page, progress: Double(p))
+                width = max(width, frame.maxX - margin + DeckBand.gutter * (1 - p))
+            }
+            let card = top + cell.height + trail
             let rows = CGFloat(column + 1) * rowHeight
             return card + (rows - card) * p
         }.max() ?? 0
         return CGSize(width: width, height: height)
     }
 
+    private func geometry(_ column: Int) -> DeckCardGeometry {
+        DeckCardGeometry(column: column, top: top, rowHeight: rowHeight, cellBox: cell)
+    }
+
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let page = pageWidth ?? bounds.width
         for (column, subview) in subviews.enumerated() {
-            let geometry = DeckCardGeometry(column: column, top: top, rowHeight: rowHeight)
-            let frame = geometry.frame(width: bounds.width, progress: subview[DeckProgressKey.self])
-            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+            let frame = geometry(column).frame(width: page, progress: subview[DeckProgressKey.self])
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX - margin, y: bounds.minY + frame.minY),
                           proposal: ProposedViewSize(frame.size))
         }
     }

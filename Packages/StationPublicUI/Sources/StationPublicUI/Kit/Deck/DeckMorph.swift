@@ -8,9 +8,9 @@ nonisolated enum DeckMorph {
     static let stagger = 0.02
     static let staggerCap = 7
 
-    static func progress(_ size: CGSize) -> Double {
-        let span = GlassTileMetric.height - avatar
-        return Double(min(1, max(0, (GlassTileMetric.height - size.height) / span)))
+    static func progress(_ size: CGSize, cellHeight: CGFloat = GlassTileMetric.height) -> Double {
+        let span = cellHeight - avatar
+        return Double(min(1, max(0, (cellHeight - size.height) / span)))
     }
 
     static func late(_ progress: Double) -> Double { min(1, max(0, (progress - 0.6) / 0.4)) }
@@ -40,6 +40,16 @@ nonisolated enum DeckMorph {
     }
 
     static func delay(_ visibleIndex: Int) -> Double { Double(min(visibleIndex, staggerCap)) * stagger }
+
+    /// Each card's place in the morph's stagger: the cards in view, and every card of a rail with one in view, since
+    /// its offscreen cards land as on-screen rows.
+    @MainActor static func order(_ sections: [DeckSection], visible: Set<String>) -> [String: Int] {
+        let ids = sections.flatMap { section in
+            let rail = section.form == .rail && section.cards.contains { visible.contains($0.id) }
+            return section.cards.map(\.id).filter { rail || visible.contains($0) }
+        }
+        return Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+    }
 
     struct Timing {
         let morph: Animation?

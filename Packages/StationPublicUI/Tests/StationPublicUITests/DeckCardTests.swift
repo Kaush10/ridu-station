@@ -67,7 +67,7 @@ struct DeckCardTests {
 
         let engine = DeckCard(wEngine: wEngine(secondaryStat: critRate))
         #expect(engine.rarity == .wellChip(.s))
-        #expect(engine.tile.meta == .catalog("Sig · Ellen"))
+        #expect(engine.tile.meta == .catalog("713 · CRIT Rate 24%"))
         #expect(engine.row.lanes == [.figure("713"), .stat("24%", "CRIT Rate"), .chip(.s)])
 
         let codex = DeckCard(codexAgent: CodexBoard.AgentRow(
@@ -102,8 +102,8 @@ struct DeckCardTests {
     @Test func aBossWithoutArtShowsItsInitialsAndBossesInTheCycleReadTheirStage() {
         let card = DeckCard(boss: boss("Notorious - Pompey", cycle: true, stage: 1, level: 70, stars: 3))
         #expect(card.tile.meta == .yours("Stage 1 · ★ 3"))
-        #expect(card.row.sub == .plain("Trial 1 · Lv 70"))
-        #expect(card.tile.nameLines == 3)
+        #expect(card.row.sub == .plain("Trial 1 · Lv 70 · ★ 3"))
+        #expect(card.tile.nameLines == 2)
 
         let adversity = DeckCard(boss: boss("Clockwork Sentinel", cycle: true, adversity: true, level: 75))
         #expect(adversity.art == .monogram("CS", label: "NO ART PUBLISHED"))
@@ -121,10 +121,10 @@ struct DeckCardTests {
         #expect(worn.tile.meta == .yours("On Yixuan · R2"))
         #expect(worn.row.sub == .lamp("On Yixuan · R2"))
         #expect(DeckCard(wEngine: wEngine(equipped: 3)).row.sub == .lamp("On 3 agents"))
-        #expect(DeckCard(wEngine: wEngine()).row.sub == .plain("Ellen signature"))
+        #expect(DeckCard(wEngine: wEngine()).row.sub == .icons([CodexArtwork.icon(for: .attack)], "Attack"))
 
         #expect(DeckCard(disc: disc(equipped: 1, wearer: "Yixuan"), face: nil).row.sub == .lamp("On Yixuan"))
-        #expect(DeckCard(disc: disc(), face: nil).row.sub == DeckSubLine.none)
+        #expect(DeckCard(disc: disc(), face: nil).row.sub == .hollowLamp("Not in use"))
     }
 
     @Test func theCodexFixtureReadsThePaperStageAndWearerLines() async throws {
@@ -134,7 +134,7 @@ struct DeckCardTests {
         func boss(_ name: String) throws -> DeckCard { DeckCard(boss: try #require(board.bosses.first { $0.name == name })) }
 
         #expect(try boss("Corrupted Overlord Pompey").tile.meta == .yours("Stage 1 · ★ 3"))
-        #expect(try boss("Corrupted Overlord Pompey").row.sub == .plain("Trial 1 · Lv 70"))
+        #expect(try boss("Corrupted Overlord Pompey").row.sub == .plain("Trial 1 · Lv 70 · ★ 3"))
         #expect(try boss("Dead End Butcher").tile.meta == .yours("Stage 2 · ★ 2"))
         #expect(try boss("Clockwork Sentinel").row.sub == .plain("Adversity · Lv 75"))
         let birdcage = DeckCard(wEngine: try #require(board.wEngines.first { $0.name == "Qingming Birdcage" }))
@@ -151,6 +151,34 @@ struct DeckCardTests {
         #expect(coming.art == .monogram("HH", label: "NO ART YET"))
         #expect(coming.row.lanes == [.dash, .dash, .dash, .dash])
         #expect(!DeckCard(agent: agent()).isComing)
+    }
+
+    @Test func aRailWithACardInViewMorphsEveryCardAndAGridOnlyItsCardsInView() {
+        let rail = DeckSection(id: "cycle", title: "This cycle", count: "3", icon: nil,
+                               cards: ["Pompey", "Butcher", "Typhon"].map { DeckCard(boss: boss($0)) }, form: .rail)
+        let hidden = DeckSection(id: "hidden", title: "Hidden", count: "1", icon: nil,
+                                 cards: [DeckCard(boss: boss("Sentinel"))], form: .rail)
+        let grid = DeckSection(id: "catalog", title: "Catalog", count: "2", icon: nil,
+                               cards: ["Vesper", "Truvia"].map { DeckCard(boss: boss($0)) })
+
+        let order = DeckMorph.order([rail, hidden, grid], visible: ["boss-Pompey", "boss-Vesper"])
+
+        #expect(order == ["boss-Pompey": 0, "boss-Butcher": 1, "boss-Typhon": 2, "boss-Vesper": 3])
+    }
+
+    @Test func aDecksPlaceIsItsFirstBandInViewAndTheAnchorThatLandsItThere() {
+        let catalog = DeckSection(id: "catalog", title: "Catalog", count: "6", icon: nil,
+                                  cards: ["Vesper", "Truvia", "Girtablullu", "Marionette", "Typhon", "Pompey"]
+                                      .map { DeckCard(boss: boss($0)) })
+        let bands = DeckBandCards.bands(in: catalog)
+        let marks = UnobservedScrollMarks()
+        marks.viewport = 600
+        marks.bands = [bands[0].id: CGRect(x: 0, y: -100, width: 402, height: 200),
+                       bands[1].id: CGRect(x: 0, y: 100, width: 402, height: 200),
+                       "another-deck": CGRect(x: 0, y: 10, width: 402, height: 200)]
+
+        #expect(marks.place(in: [catalog]) == DeckPlace(id: bands[1].id, anchor: UnitPoint(x: 0.5, y: 0.25)))
+        #expect(UnobservedScrollMarks().place(in: [catalog]) == nil)
     }
 
     @Test func ownedCodexItemsLightTheLamp() {
@@ -249,9 +277,17 @@ struct DeckMorphTests {
         #expect(second.frame(width: 402, progress: 1) == CGRect(x: 0, y: 56, width: 402, height: 56))
         let half = second.frame(width: 402, progress: 0.5)
         #expect(half == CGRect(x: 71, y: 34, width: 260, height: 117))
-        #expect(abs(DeckCardGeometry.bandWidth(itemWidth: half.width, progress: 0.5) - 402) < 1e-9)
-        #expect(abs(DeckCardGeometry.bandWidth(itemWidth: 118, progress: 0) - 402) < 1e-9)
-        #expect(abs(DeckCardGeometry.bandWidth(itemWidth: 402, progress: 1) - 402) < 1e-9)
+        #expect(abs(second.bandWidth(itemWidth: half.width, progress: 0.5) - 402) < 1e-9)
+        #expect(abs(second.bandWidth(itemWidth: 118, progress: 0) - 402) < 1e-9)
+        #expect(abs(second.bandWidth(itemWidth: 402, progress: 1) - 402) < 1e-9)
+    }
+
+    @Test func aRailCardKeepsItsWidthInGalleryAndTakesTheRowInLedger() {
+        let third = DeckCardGeometry(column: 2, top: 12, rowHeight: 56, cellBox: .rail(count: 5))
+        #expect(third.frame(width: 402, progress: 0) == CGRect(x: 332, y: 12, width: 150, height: 226))
+        #expect(third.frame(width: 402, progress: 1) == CGRect(x: 0, y: 112, width: 402, height: 56))
+        let half = third.frame(width: 402, progress: 0.5)
+        #expect(abs(third.bandWidth(itemWidth: half.width, progress: 0.5) - 402) < 1e-9)
     }
 
     @Test func theWellShrinksFromTheCardToTheAvatarInAStraightLine() {

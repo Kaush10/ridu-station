@@ -8,13 +8,21 @@ public extension PublicSurface {
         .init(color: Color(rgba: 0x1C1D20FF), location: 1),
     ]
 
-    static func slab(shape: PublicShape = .continuous(PublicRadius.slab)) -> PublicSurface {
-        PublicSurface(shape: shape,
-                      paints: [.linear(angle: 180, stops: slabStops)],
-                      shadows: [.inset(0, 1, 0, 0, 0xFFFFFF33), .inset(0, 0, 0, 1, 0xFFFFFF14), .inset(0, -2, 3, 0, 0x00000059),
-                                .outer(0, 0, 0, 1, 0x000000FF), .outer(0, 16, 30, -12, 0x000000CC)],
-                      glassRole: .tile)
+    /// `contact` adds the two close drop shadows a deck's cover casts on the tabs tucked under it (05.1).
+    static func slab(shape: PublicShape = .continuous(PublicRadius.slab), contact: Bool = false) -> PublicSurface {
+        let close: [PublicShadow] = contact ? [.outer(0, 2, 3, 0, 0x000000B3), .outer(0, 6, 12, 0, 0x00000080)] : []
+        return PublicSurface(shape: shape,
+                             paints: [.linear(angle: 180, stops: slabStops)],
+                             shadows: [.inset(0, 1, 0, 0, 0xFFFFFF33), .inset(0, 0, 0, 1, 0xFFFFFF14),
+                                       .inset(0, -2, 3, 0, 0x00000059), .outer(0, 0, 0, 1, 0x000000FF)]
+                                 + close + [.outer(0, 16, 30, -12, 0x000000CC)],
+                             glassRole: .tile)
     }
+
+    /// The LCD's glass: the head's readout and every well that reads like it.
+    static let lcdReadout = PublicSurface(
+        shape: .rounded(PublicRadius.lcd), paints: [.solid(PublicColor.lcdGlass)],
+        shadows: [.inset(0, 2, 2, 0, 0x000000E6), .inset(0, 0, 0, 1, 0xFFFFFF0D), .outer(0, 1, 0, 0, 0xFFFFFF12)])
 
     static func well(radius: CGFloat = PublicRadius.well) -> PublicSurface {
         PublicSurface(shape: .rounded(radius), paints: [.vertical([(0x121315FF, 0), (0x17181BFF, 1)])],
@@ -306,10 +314,12 @@ extension PublicShape {
 /// A tall slab with a native gradient and stretchable shadow bitmaps at the display's scale.
 public struct PublicSlabBacking: View {
     private let cornerRadius: CGFloat
+    private let contact: Bool
     @Environment(\.self) private var environment
 
-    public init(cornerRadius: CGFloat) {
+    public init(cornerRadius: CGFloat, contact: Bool = false) {
         self.cornerRadius = cornerRadius
+        self.contact = contact
     }
 
     public var body: some View {
@@ -326,7 +336,7 @@ public struct PublicSlabBacking: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         #else
-        PublicSurface.slab(shape: .continuous(cornerRadius)).equatable()
+        PublicSurface.slab(shape: .continuous(cornerRadius), contact: contact).equatable()
         #endif
     }
 
@@ -351,7 +361,7 @@ public struct PublicSlabBacking: View {
     }
 
     func rasterLayers(in size: CGSize, scale: CGFloat) -> (outer: RasterLayer, inner: RasterLayer) {
-        let slab = PublicSurface.slab(shape: .continuous(cornerRadius))
+        let slab = PublicSurface.slab(shape: .continuous(cornerRadius), contact: contact)
         let outer = PublicSurface(shape: slab.shape, paints: [], shadows: slab.shadows.filter { !$0.inset })
         let inner = PublicSurface(shape: slab.shape, paints: [], shadows: slab.shadows.filter(\.inset))
         return (RasterLayer(surface: outer, size: size, radius: cornerRadius, scale: scale),

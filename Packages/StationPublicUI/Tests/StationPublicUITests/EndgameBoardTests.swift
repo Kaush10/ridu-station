@@ -81,8 +81,8 @@ struct EndgameBoardTests {
         #expect(assault.last?.score == 14_920)
         #expect(assault.best?.score == 16_380)
         #expect(assault.bossesTried == 0)
-        #expect(assault.bosses.map(\.name) == ["Dullahan", "Black Veil Marionette", "Abyssal Enforcer"])
-        #expect(assault.bosses.map(\.shortName) == ["Dullahan", "Marionette", "Abyssal Enforcer"])
+        #expect(assault.bosses.map(\.name) == ["Miasmic Fiend - Unfathomable", "Notorious - Marionette", "Sacrifice - Bringer"])
+        #expect(assault.bosses.map(\.shortName) == ["Unfathomable", "Marionette", "Bringer"])
         #expect(assault.bosses.map(\.fits) == [4, 7, 2])
     }
 
@@ -96,7 +96,7 @@ struct EndgameBoardTests {
         #expect(tally.change == 1_370)
         #expect(tally.cycle.topRankBasisPoints == 1_840)
         #expect(tally.next?.opens == america(12, 7, 4, 0))
-        #expect(tally.next?.bosses.map(\.shortName) == ["Dullahan", "Marionette", "Abyssal Enforcer"])
+        #expect(tally.next?.bosses.map(\.shortName) == ["Unfathomable", "Marionette", "Bringer"])
     }
 
     @Test func aPartialClearCountsTheBossesTried() async throws {
@@ -154,7 +154,7 @@ struct EndgameBoardTests {
             "Yixuan", "Ju Fufu", "Yuzuha", "Miyabi", "Yanagi", "Astra Yao", "\u{4a}ane", "Vivian", "Trigger",
         ])
         #expect(usage.rows.map(\.count) == [8, 6, 6, 8, 7, 8, 4, 4, 2])
-        #expect(usage.rematches.map(\.shortName) == ["Pompey", "Dead End Butcher", "Typhon Destroyer"])
+        #expect(usage.rematches.map(\.shortName) == ["Pompey", "Butcher", "Typhon"])
         #expect(usage.rematches.map(\.fights.count) == [3, 4, 2])
         #expect(usage.rematches.map(\.fights.first?.opens) == [america(8, 29, 4, 0), america(8, 15, 4, 0), america(11, 7, 4, 0)])
         #expect(usage.rematches.map(\.previous?.opens) == [america(9, 26, 4, 0), america(10, 24, 4, 0), america(11, 7, 4, 0)])

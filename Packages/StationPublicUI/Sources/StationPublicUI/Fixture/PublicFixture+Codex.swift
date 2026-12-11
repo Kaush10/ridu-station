@@ -84,7 +84,7 @@ extension PublicFixture {
 
         let title = (query("titles") ?? "").replacingOccurrences(of: "_", with: " ")
         if query("prop") == "imageinfo" {
-            if remoteArt, let resolved = bossPortraitURL(forImageTitle: title) {
+            if remoteArt, let resolved = buffIconURLs[title] ?? bossPortraitURL(forImageTitle: title) {
                 return wikiPage(["title": title, "imageinfo": [["url": resolved]]])
             }
             return wikiPage(["title": title, "missing": ""])
@@ -158,6 +158,12 @@ extension PublicFixture {
         return try? JSONSerialization.data(withJSONObject: root, options: [.withoutEscapingSlashes])
     }
 
+    nonisolated private static let buffIconURLs: [String: String] = [
+        "File:Icon Deadly Assault Buff (ATK).png": "https://static.wikia.nocookie.net/zenless-zone-zero/images/1/11/Icon_Deadly_Assault_Buff_%28ATK%29.png/revision/latest?cb=20250130111402",
+        "File:Icon Deadly Assault Buff (Disorder).png": "https://static.wikia.nocookie.net/zenless-zone-zero/images/f/fb/Icon_Deadly_Assault_Buff_%28Disorder%29.png/revision/latest?cb=20250130111320",
+        "File:Icon Deadly Assault Buff (Stun).png": "https://static.wikia.nocookie.net/zenless-zone-zero/images/d/db/Icon_Deadly_Assault_Buff_%28Stun%29.png/revision/latest?cb=20250130111842",
+    ]
+
     nonisolated private static func bossPortraitURL(forImageTitle title: String) -> String? {
         let lower = title.lowercased()
         if lower.contains("pompey") { return officialBossArtURLs["pompey"] }
@@ -190,10 +196,10 @@ extension PublicFixture {
         |-
         ! Icon !! Effect
         |-
-        | {{Icon|Deadly Assault Buff (Attack)|45}}
+        | {{Icon|Deadly Assault Buff (ATK)|45}}
         | {{Special Effect|United Strength}}
         |-
-        | {{Icon|Deadly Assault Buff (Anomaly)|45}}
+        | {{Icon|Deadly Assault Buff (Disorder)|45}}
         | {{Special Effect|Sneak Attack}}
         |-
         | {{Icon|Deadly Assault Buff (Stun)|45}}
@@ -202,12 +208,12 @@ extension PublicFixture {
         ==Challenges==
         ===Trial Mode: Stage 1===
         {{Deadly Assault Stage
-        |enemy=Dullahan
+        |enemy=Miasmic Fiend - Unfathomable
         |enemylv=70
         |weakness=Physical
         |resistance=Ice
         |suggspec=Bring an Agent with the {{Icon|Stun}}{{Color|Buzz|Stun}} specialty.
-        |mechanics1=When an Agent triggers a {{Color|Buzz|Defensive Assist}}, Dullahan takes {{Color|Green|20%}} more Daze for 12s.
+        |mechanics1=When an Agent triggers a {{Color|Buzz|Defensive Assist}}, Miasmic Fiend - Unfathomable takes {{Color|Green|20%}} more Daze for 12s.
         |mechanics2=Parry its heavy cleave to earn {{Color|Green|900 Performance Points}}.
         |target1=Reach 6,000 points.
         |target2=Reach 14,000 points.
@@ -215,7 +221,7 @@ extension PublicFixture {
         }}
         ===Trial Mode: Stage 2===
         {{Deadly Assault Stage
-        |enemy=Black Veil Marionette
+        |enemy=Notorious - Marionette
         |enemylv=70
         |weakness=Ether
         |resistance=Fire
@@ -228,7 +234,7 @@ extension PublicFixture {
         }}
         ===Trial Mode: Stage 3===
         {{Deadly Assault Stage
-        |enemy=Abyssal Enforcer
+        |enemy=Sacrifice - Bringer
         |enemylv=70
         |weakness=Ice
         |resistance=Electric
@@ -250,10 +256,10 @@ extension PublicFixture {
         |-
         ! Icon !! Effect
         |-
-        | {{Icon|Deadly Assault Buff (Attack)|45}}
+        | {{Icon|Deadly Assault Buff (ATK)|45}}
         | {{Special Effect|United Strength}}
         |-
-        | {{Icon|Deadly Assault Buff (Anomaly)|45}}
+        | {{Icon|Deadly Assault Buff (Disorder)|45}}
         | {{Special Effect|Sneak Attack}}
         |-
         | {{Icon|Deadly Assault Buff (Stun)|45}}
@@ -422,9 +428,9 @@ extension PublicFixture {
         ==Combat Info==
         {{Description|Break its '''stabilizer legs''' to topple the chassis and deal massive Daze.}}
         """,
-        "Dullahan": """
+        "Miasmic Fiend - Unfathomable": """
         {{Enemy Infobox
-        |name=Dullahan
+        |name=Miasmic Fiend - Unfathomable
         |faction=Hollow Raiders
         |type=Ethereal
         |tier=Heavy Boss
@@ -439,9 +445,9 @@ extension PublicFixture {
         ==Combat Info==
         {{Description|Parry its '''heavy cleave''' to break guard and accelerate Daze.}}
         """,
-        "Black Veil Marionette": """
+        "Notorious - Marionette": """
         {{Enemy Infobox
-        |name=Black Veil Marionette
+        |name=Notorious - Marionette
         |faction=Hollow Raiders
         |type=Ethereal
         |tier=Notorious Boss
@@ -456,9 +462,9 @@ extension PublicFixture {
         ==Combat Info==
         {{Description|Clear '''Marionette Clones''' to stack vulnerability before Stun.}}
         """,
-        "Abyssal Enforcer": """
+        "Sacrifice - Bringer": """
         {{Enemy Infobox
-        |name=Abyssal Enforcer
+        |name=Sacrifice - Bringer
         |faction=Autonomous Defense
         |type=Machine
         |tier=Heavy Boss

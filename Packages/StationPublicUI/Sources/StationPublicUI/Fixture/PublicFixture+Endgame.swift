@@ -170,19 +170,12 @@ extension PublicFixture {
                 .instant(atUTCOffset: -5 * 3600)
         }
         return CatalogEndgame(
-            bosses: [
-                .init(name: "Corrupted Overlord Pompey", shortName: "Pompey", weaknesses: [.fire]),
-                .init(name: "Dead End Butcher", weaknesses: [.ice]),
-                .init(name: "Typhon Destroyer", weaknesses: [.electric]),
-                .init(name: "Dullahan", weaknesses: [.physical]),
-                .init(name: "Black Veil Marionette", shortName: "Marionette", weaknesses: [.ether]),
-                .init(name: "Abyssal Enforcer", weaknesses: [.ice]),
-            ],
+            bosses: PublicCatalog.bundled.endgame.bosses,
             assaultLineups: [
                 .init(opens: day(11, 21), closes: day(12, 5),
                       bosses: ["Corrupted Overlord Pompey", "Dead End Butcher", "Typhon Destroyer"]),
                 .init(opens: day(12, 7), closes: day(12, 19),
-                      bosses: ["Dullahan", "Black Veil Marionette", "Abyssal Enforcer"]),
+                      bosses: ["Miasmic Fiend - Unfathomable", "Notorious - Marionette", "Sacrifice - Bringer"]),
             ],
             shiyuWindows: [
                 .init(opens: day(11, 27), closes: day(12, 11).addingTimeInterval(-1)),

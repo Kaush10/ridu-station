@@ -2,24 +2,6 @@ import Foundation
 import StationCore
 import StationDesignKit
 
-nonisolated public struct CodexQuery: Hashable, Sendable {
-    public var text = ""
-    public var weakness: Attribute?
-    public var specialty: Specialty?
-    public var rarity: Rarity?
-
-    public init(text: String = "", weakness: Attribute? = nil, specialty: Specialty? = nil, rarity: Rarity? = nil) {
-        self.text = text
-        self.weakness = weakness
-        self.specialty = specialty
-        self.rarity = rarity
-    }
-
-    public var isFiltered: Bool {
-        weakness != nil || specialty != nil || rarity != nil
-    }
-}
-
 public struct CodexBoard: Hashable, Sendable {
     /// One weakness (negative) or resistance (positive) percentage from the boss's first phase.
     public struct ResChip: Hashable, Sendable {
@@ -70,6 +52,8 @@ public struct CodexBoard: Hashable, Sendable {
         public let refinement: Int?
         public let baseATK: ClosedRange<Int>?
         public let secondaryStat: WEngineCodexEntry.SecondaryStat?
+        /// The Lv 60 second stat from the Enka tables, for an engine the wiki hasn't described yet.
+        public var tableSecondary: StatAmount?
     }
 
     public struct DriveDiscRow: Hashable, Identifiable, Sendable {
@@ -82,6 +66,9 @@ public struct CodexBoard: Hashable, Sendable {
         public let equippedCount: Int
         /// The one agent wearing the set; nil when none or several do.
         public let wearerName: String?
+        public var twoPieceStat: StatAmount?
+        /// The flat official face, fetched at runtime.
+        public var face: URL?
     }
 
     public struct BangbooRow: Hashable, Identifiable, Sendable {
@@ -104,14 +91,50 @@ public struct CodexBoard: Hashable, Sendable {
         public let specialty: Specialty
         public let faction: String?
         public let art: URL?
+        public var rarity: Rarity?
+        public var subAttribute: CatalogAgent.SubAttribute?
+        public var portrait: URL?
+        public var face: AgentArtFace?
+        public var owned: OwnedAgent?
     }
 
-    enum Rows {
-        case bosses([BossRow])
-        case wEngines([WEngineRow])
-        case driveDiscs([DriveDiscRow])
-        case bangboos([BangbooRow])
-        case agents([AgentRow])
+    public struct OwnedAgent: Hashable, Sendable {
+        public let level: Int
+        public let mindscape: Int
+    }
+
+    /// An agent the catalog lists as coming; one already released and in the catalog keeps its art.
+    public struct ComingRow: Hashable, Identifiable, Sendable {
+        public var id: String { name }
+        public let name: String
+        public let agentID: AgentID?
+        public let rarity: Rarity?
+        public let attribute: Attribute?
+        public let faction: String?
+        public let portrait: URL?
+        public let face: AgentArtFace?
+    }
+
+    /// The live Deadly Assault cycle and the account's runs in it.
+    public struct Cycle: Hashable, Sendable {
+        public let brief: DeadlyAssaultCycleBrief
+        public let buffIcons: [URL?]
+        public let stars: Int?
+        public let score: Int?
+
+        public var startsAt: Date { brief.startsAt }
+        public var endsAt: Date { brief.endsAt }
+
+        public static func == (lhs: Cycle, rhs: Cycle) -> Bool {
+            (lhs.brief, lhs.buffIcons, lhs.stars, lhs.score) == (rhs.brief, rhs.buffIcons, rhs.stars, rhs.score)
+        }
+
+        public func hash(into hasher: inout Hasher) {
+            hasher.combine(brief.cycleId)
+            hasher.combine(buffIcons)
+            hasher.combine(stars)
+            hasher.combine(score)
+        }
     }
 
     public let bosses: [BossRow]
@@ -119,6 +142,9 @@ public struct CodexBoard: Hashable, Sendable {
     public let driveDiscs: [DriveDiscRow]
     public let bangboos: [BangbooRow]
     public let agents: [AgentRow]
+    public let coming: [ComingRow]
+    public let cycle: Cycle?
+    public let region: ServerRegion
     public let currentCycleBuffCount: Int
     public let isOffline: Bool
 
@@ -134,6 +160,7 @@ public struct CodexBoard: Hashable, Sendable {
         let facts: CodexBoardFacts
         let remoteArt: Bool
         let isOffline: Bool
+        let region: ServerRegion
 
         init(_ inputs: PublicInputs) {
             catalog = inputs.catalog
@@ -149,6 +176,7 @@ public struct CodexBoard: Hashable, Sendable {
                                     archive: inputs.archive.endgame, uid: inputs.uid)
             remoteArt = inputs.remoteArt
             isOffline = inputs.isOffline || inputs.companion.isOffline
+            region = inputs.region
         }
     }
 
@@ -163,101 +191,10 @@ public struct CodexBoard: Hashable, Sendable {
         wEngines = Self.buildWEngines(input)
         driveDiscs = Self.buildDriveDiscs(input)
         bangboos = Self.buildBangboos(catalog: input.catalog, roster: input.roster, remoteArt: input.remoteArt)
-        agents = input.catalog.agents.map {
-            AgentRow(id: $0.id, name: $0.name, referenceName: $0.fullName, attribute: $0.attribute,
-                     specialty: $0.specialty, faction: $0.faction, art: input.remoteArt ? $0.circleIcon : nil)
-        }
-        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }
-
-    public func filteredBosses(_ query: CodexQuery) -> [BossRow] {
-        if query.text.isEmpty, query.weakness == nil, query.specialty == nil { return bosses }
-        return bosses.filter { row in
-            let matchesText = query.text.isEmpty
-                || row.name.localizedStandardContains(query.text)
-                || (row.faction?.localizedStandardContains(query.text) ?? false)
-                || (row.tier?.localizedStandardContains(query.text) ?? false)
-            let matchesWeakness = query.weakness.map { row.weaknesses.contains($0) } ?? true
-            let matchesSpecialty = query.specialty.map { row.suggestedSpecialty == $0 } ?? true
-            return matchesText && matchesWeakness && matchesSpecialty
-        }
-    }
-
-    public func filteredWEngines(_ query: CodexQuery) -> [WEngineRow] {
-        if query.text.isEmpty, query.specialty == nil, query.rarity == nil { return wEngines }
-        return wEngines.filter { row in
-            let matchesText = query.text.isEmpty
-                || row.name.localizedStandardContains(query.text)
-                || row.specialty.rawValue.localizedStandardContains(query.text)
-                || (row.signatureAgentName?.localizedStandardContains(query.text) ?? false)
-            let matchesSpecialty = query.specialty.map { row.specialty == $0 } ?? true
-            let matchesRarity = query.rarity.map { row.rarity == $0 } ?? true
-            return matchesText && matchesSpecialty && matchesRarity
-        }
-    }
-
-    public func filteredDriveDiscs(_ query: CodexQuery) -> [DriveDiscRow] {
-        if query.text.isEmpty { return driveDiscs }
-        return driveDiscs.filter { row in
-            row.name.localizedStandardContains(query.text)
-                || row.domainName.localizedStandardContains(query.text)
-                || row.twoPieceText.localizedStandardContains(query.text)
-                || (row.partnerName?.localizedStandardContains(query.text) ?? false)
-        }
-    }
-
-    public func filteredBangboos(_ query: CodexQuery) -> [BangbooRow] {
-        if query.text.isEmpty, query.weakness == nil, query.rarity == nil { return bangboos }
-        return bangboos.filter { row in
-            let matchesText = query.text.isEmpty
-                || row.name.localizedStandardContains(query.text)
-                || (row.faction?.localizedStandardContains(query.text) ?? false)
-            let matchesElement = query.weakness.map { row.attribute == $0 } ?? true
-            let matchesRarity = query.rarity.map { row.rarity == $0 } ?? true
-            return matchesText && matchesElement && matchesRarity
-        }
-    }
-
-    public func filteredAgents(_ query: CodexQuery) -> [AgentRow] {
-        if query.text.isEmpty { return agents }
-        return agents.filter { row in
-            row.name.localizedStandardContains(query.text)
-                || row.referenceName.localizedStandardContains(query.text)
-                || (row.faction?.localizedStandardContains(query.text) ?? false)
-        }
-    }
-
-    public func readout(category: CodexCategory, query: CodexQuery) -> String {
-        selection(category: category, query: query).readout
-    }
-
-    func selection(category: CodexCategory, query: CodexQuery) -> (rows: Rows, readout: String) {
-        let hasText = !query.text.isEmpty
-        let isFiltered = hasText || query.isFiltered
-        switch category {
-        case .bosses:
-            let rows = filteredBosses(query)
-            if isFiltered { return (.bosses(rows), "\(rows.count) OF \(bosses.count) BOSSES") }
-            let inCycle = bosses.count(where: \.isInCurrentCycle)
-            let readout = inCycle > 0 ? "\(bosses.count) BOSSES · \(inCycle) THIS CYCLE" : "\(bosses.count) BOSSES"
-            return (.bosses(rows), readout)
-        case .wEngines:
-            let rows = filteredWEngines(query)
-            let readout = isFiltered ? "\(rows.count) OF \(wEngines.count) W-ENGINES" : "\(wEngines.count) W-ENGINES"
-            return (.wEngines(rows), readout)
-        case .driveDiscs:
-            let rows = filteredDriveDiscs(query)
-            let readout = hasText ? "\(rows.count) OF \(driveDiscs.count) DISC SETS" : "\(driveDiscs.count) DISC SETS"
-            return (.driveDiscs(rows), readout)
-        case .bangboos:
-            let rows = filteredBangboos(query)
-            let readout = isFiltered ? "\(rows.count) OF \(bangboos.count) BANGBOOS" : "\(bangboos.count) BANGBOOS"
-            return (.bangboos(rows), readout)
-        case .agents:
-            let rows = filteredAgents(query)
-            let readout = hasText ? "\(rows.count) OF \(agents.count) AGENTS" : "\(agents.count) AGENTS"
-            return (.agents(rows), readout)
-        }
+        agents = Self.buildAgents(input)
+        coming = Self.buildComing(input)
+        cycle = Self.buildCycle(input)
+        region = input.region
     }
 
     private static func buildBosses(_ input: Input) -> [BossRow] {
@@ -308,7 +245,7 @@ public struct CodexBoard: Hashable, Sendable {
 
         var intelByKey = input.bossIntel
         for intel in input.bossIntel.values.sorted(by: { $0.name < $1.name }) {
-            let nameKey = register(intel.name)
+            let nameKey = bossKey(intel.name)
             if !nameKey.isEmpty, intelByKey[nameKey] == nil {
                 intelByKey[nameKey] = intel
             }
@@ -321,7 +258,7 @@ public struct CodexBoard: Hashable, Sendable {
         var runCountsByKey: [String: Int] = [:]
         var runArtByKey: [String: URL] = [:]
         func recordRun(_ run: AssaultCycle.Run) {
-            let key = register(run.boss)
+            let key = bossKey(run.boss)
             guard !key.isEmpty else { return }
             runCountsByKey[key, default: 0] += 1
             if runArtByKey[key] == nil, let art = run.portraitURL {
@@ -345,8 +282,9 @@ public struct CodexBoard: Hashable, Sendable {
 
             let name = intel?.name ?? stage?.bossName ?? catalogBoss?.name ?? fallbackName
             let shortName = catalogBoss?.shortName ?? name
-            let weaknesses = firstNonEmpty(stage?.weaknesses, intel?.weaknesses, recentStage?.weaknesses, catalogBoss?.weaknesses)
-            let resistances = firstNonEmpty(stage?.resistances, intel?.resistances, recentStage?.resistances, [])
+            let weaknesses = stage?.weaknesses
+                ?? firstNonEmpty(intel?.weaknesses, recentStage?.weaknesses, catalogBoss?.weaknesses)
+            let resistances = stage?.resistances ?? firstNonEmpty(intel?.resistances, recentStage?.resistances, [])
             let phase = intel?.phases.first
             let percents = phase?.elementalResistances ?? [:]
             let resChips = weaknesses.map { ResChip(attribute: $0, percent: Int((percents[$0] ?? -20).rounded())) }
@@ -382,6 +320,42 @@ public struct CodexBoard: Hashable, Sendable {
         }
     }
 
+    private static func buildAgents(_ input: Input) -> [AgentRow] {
+        let catalog = input.catalog
+        let owned = Dictionary((input.roster.agents?.value ?? []).map { ($0.id, OwnedAgent(level: $0.level, mindscape: $0.mindscape)) },
+                               uniquingKeysWith: { first, _ in first })
+        return catalog.agents.map { agent in
+            AgentRow(id: agent.id, name: agent.name, referenceName: agent.fullName, attribute: agent.attribute,
+                     specialty: agent.specialty, faction: agent.faction, art: input.remoteArt ? agent.circleIcon : nil,
+                     rarity: agent.rarity, subAttribute: agent.subAttribute,
+                     portrait: input.remoteArt ? agent.portrait : nil,
+                     face: input.remoteArt ? catalog.artFace(for: agent.id) : nil, owned: owned[agent.id])
+        }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private static func buildComing(_ input: Input) -> [ComingRow] {
+        let catalog = input.catalog
+        let rows = catalog.coming.map { entry in
+            let agent = entry.agentID.flatMap(catalog.agent) ?? catalog.agent(named: entry.name)
+            return ComingRow(name: entry.name, agentID: agent?.id, rarity: entry.rarity ?? agent?.rarity,
+                             attribute: entry.attribute ?? agent?.attribute, faction: entry.faction ?? agent?.faction,
+                             portrait: input.remoteArt ? agent?.portrait : nil,
+                             face: input.remoteArt ? agent.flatMap { catalog.artFace(for: $0.id) } : nil)
+        }
+        return rows.filter { $0.agentID != nil } + rows.filter { $0.agentID == nil }
+    }
+
+    private static func buildCycle(_ input: Input) -> Cycle? {
+        guard let brief = input.currentBrief else { return nil }
+        let played = input.assaultCycles.first { brief.startsAt <= $0.opens && $0.opens < brief.endsAt }
+        let runs = (played?.runs ?? []) + (played?.hardChallenges ?? [])
+        return Cycle(brief: brief,
+                     buffIcons: brief.selectableBuffs.map { input.remoteArt ? $0.iconURL : nil },
+                     stars: runs.isEmpty ? nil : runs.reduce(0) { $0 + $1.stars },
+                     score: runs.isEmpty ? nil : runs.reduce(0) { $0 + $1.score })
+    }
+
     private static func buildWEngines(_ input: Input) -> [WEngineRow] {
         let factsByID = Dictionary(input.facts.wEngines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let agentNameByID = Dictionary(input.catalog.agents.map { ($0.id, $0.name) },
@@ -403,7 +377,8 @@ public struct CodexBoard: Hashable, Sendable {
                     wearerName: facts?.primaryWearerName,
                     refinement: facts?.primaryRefinement,
                     baseATK: facts?.baseATK,
-                    secondaryStat: detail?.secondaryStat
+                    secondaryStat: detail?.secondaryStat,
+                    tableSecondary: EnkaTables.bundled.engineMaxLevelStats(id: engine.id)?.secondary
                 )
             }
     }
@@ -427,7 +402,9 @@ public struct CodexBoard: Hashable, Sendable {
                     partnerName: partner?.name,
                     icon: input.remoteArt ? detail?.iconURL : nil,
                     equippedCount: factsByID[set.id]?.equippedCount ?? 0,
-                    wearerName: factsByID[set.id]?.primaryWearerName
+                    wearerName: factsByID[set.id]?.primaryWearerName,
+                    twoPieceStat: detail?.twoPieceStat ?? set.twoPiece.stat,
+                    face: input.remoteArt ? DiscFace.url(for: set, detail: detail, size: DeckStyle.object) : nil
                 )
             }
     }

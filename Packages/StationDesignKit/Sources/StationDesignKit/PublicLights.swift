@@ -374,9 +374,7 @@ struct PublicLCD: View {
         .frame(maxWidth: .infinity)
         .frame(height: PublicMetric.lcdHeight)
         .background {
-            PublicSurface(shape: .rounded(PublicRadius.lcd), paints: [.solid(PublicColor.lcdGlass)],
-                          shadows: [.inset(0, 2, 2, 0, 0x000000E6), .inset(0, 0, 0, 1, 0xFFFFFF0D), .outer(0, 1, 0, 0, 0xFFFFFF12)])
-                .equatable()
+            PublicSurface.lcdReadout.equatable()
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(readoutStatus?.accessibilityValue ?? text.lowercased())

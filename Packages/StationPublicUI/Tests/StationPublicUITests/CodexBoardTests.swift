@@ -27,37 +27,44 @@ struct CodexBoardTests {
         #expect(EndgameLineups(inputs).boss(name, archive: nil).art == nil)
     }
 
-    @Test func codexRootFiltersBossesWEnginesDriveDiscsAndBangboos() async throws {
+    private func search(_ inputs: PublicInputs, _ category: CodexCategory, text: String = "",
+                        tokens: [CodexSearchToken] = []) -> CodexDeck {
+        let board = CodexBoard(inputs)
+        let query = CodexSearchQuery(category: category.searchCategory, text: text, tokens: tokens)
+        return CodexDeck.make(board, query: query, matches: CodexDeck.matches(query, engine: CodexSearchEngine(inputs), board: board),
+                              sort: CodexDeck.defaultSort(category), group: nil, equippedOnly: false, now: inputs.now)
+    }
+
+    private func names(_ deck: CodexDeck) -> [String] {
+        deck.sections.flatMap(\.cards).map(\.name)
+    }
+
+    @Test func codexRootSearchesBossesWEnginesDriveDiscsAndBangboos() async throws {
         let station = try await openScene(.codex)
         await station.readAgents()
-        let board = CodexBoard(station.inputs)
+        let inputs = station.inputs
+        let board = CodexBoard(inputs)
 
         #expect(!board.bosses.isEmpty)
         #expect(board.wEngines.count == PublicCatalog.bundled.wEngines.count)
         #expect(board.driveDiscs.count == PublicCatalog.bundled.discSets.count)
         #expect(board.bangboos.count == PublicCatalog.bundled.bangboos.count)
 
-        let windBosses = board.filteredBosses(CodexQuery(weakness: .wind))
-        #expect(windBosses.map(\.name) == ["Clockwork Sentinel"])
-        #expect(windBosses.first?.isAdversity == true)
-
-        let stunBosses = board.filteredBosses(CodexQuery(specialty: .stun))
-        #expect(stunBosses.map(\.name).contains("Corrupted Overlord Pompey"))
-        #expect(stunBosses.map(\.name).contains("Clockwork Sentinel"))
+        let windBosses = search(inputs, .bosses, tokens: [.weakness(.wind)])
+        #expect(names(windBosses) == ["Clockwork Sentinel", "Vesper", "Girtablullu", "Infernal Revenant", "Girtablullu",
+                                       "Phaethon of the Scorched Horizon", "Sanguine Sweeper", "Ye Shiyuan the Thrall"])
+        #expect(windBosses.readout == "8 MATCHES · BOSSES")
 
         let zeroResBoss = try #require(board.bosses.first { $0.name == "Unknown Corruption Complex" })
         #expect(zeroResBoss.weaknesses.isEmpty)
         #expect(zeroResBoss.resistances.isEmpty)
         #expect(zeroResBoss.showsAllResZero)
 
-        let attackEngines = board.filteredWEngines(CodexQuery(text: "Deep Sea", specialty: .attack))
-        #expect(attackEngines.map(\.name) == ["Deep Sea Visitor"])
-
-        let monsterDuetDiscs = board.filteredDriveDiscs(CodexQuery(text: "Monster Duet"))
-        #expect(monsterDuetDiscs.map(\.name).sorted() == ["Astral Voice", "Branch & Blade Song"])
+        #expect(names(search(inputs, .wEngines, text: "Deep Sea", tokens: [.specialty(.attack)])) == ["Deep Sea Visitor"])
+        #expect(names(search(inputs, .driveDiscs, text: "Monster Duet")).sorted() == ["Astral Voice", "Branch & Blade Song"])
     }
 
-    @Test func codexBossCardsShowPhaseOneResistancePercentsAndTheCycleReadout() async throws {
+    @Test func codexBossesCountTheCycleAndTheCatalogButNotRunsAlone() async throws {
         let station = try await openScene(.codex)
         await station.loadBossIntel(named: "Dead End Butcher")
         await station.loadBossIntel(named: "Clockwork Sentinel")
@@ -69,15 +76,10 @@ struct CodexBoardTests {
         #expect(sentinel.resChips == [.init(attribute: .wind, percent: -25), .init(attribute: .ice, percent: -20),
                                       .init(attribute: .physical, percent: 35)])
 
-        #expect(board.readout(category: .bosses, query: CodexQuery()) == "11 BOSSES · 5 THIS CYCLE")
-        let selection = board.selection(category: .bosses, query: CodexQuery(weakness: .wind))
-        guard case .bosses(let rows) = selection.rows else {
-            Issue.record("Boss selection should return boss rows")
-            return
-        }
-        #expect(rows.map(\.name) == ["Clockwork Sentinel"])
-        #expect(selection.readout == "1 OF 11 BOSSES")
-        #expect(board.readout(category: .wEngines, query: CodexQuery()) == "106 W-ENGINES")
+        #expect(search(station.inputs, .bosses).readout == "26 BOSSES · 5 THIS CYCLE")
+        #expect(board.bosses.count == 26)
+        #expect(!board.bosses.contains { ["Nineveh", "Hati"].contains($0.name) })
+        #expect(search(station.inputs, .wEngines).readout == "106 W-ENGINES · 0 YOURS")
     }
 
     @Test func bossDossierHidesHeroSignalsOnBossIntelTabAndBuildsResistanceMatrix() async throws {

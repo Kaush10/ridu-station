@@ -25,7 +25,7 @@ struct StationPerfGuardTests {
         station.inputs.now.addTimeInterval(-60)
         let initial = station.codexBoard
         #expect(!initial.isOffline)
-        #expect(initial.filteredWEngines(CodexQuery(text: "Deep Sea")).map(\.name) == ["Deep Sea Visitor"])
+        #expect(initial.wEngines.map(\.name).contains("Deep Sea Visitor"))
 
         station.tick()
         station.inputs.companion.isLoadingCycle.toggle()

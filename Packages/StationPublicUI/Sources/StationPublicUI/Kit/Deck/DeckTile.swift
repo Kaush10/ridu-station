@@ -8,9 +8,11 @@ struct DeckTile: View {
     var showsArt = true
     var showsName = true
     var onName: (CGRect) -> Void = { _ in }
+    @Environment(\.deckCell) private var cell
 
     var body: some View {
-        GlassTile(edge: edge, isSelected: isSelected, isComing: card.isComing) {
+        let plate = card.tile.resolvedPlate
+        GlassTile(edge: edge, height: cell.height, isSelected: isSelected, isComing: card.isComing) {
             Group {
                 if showsArt { DeckArtView(card: card) } else { Color.clear }
             }
@@ -20,12 +22,18 @@ struct DeckTile: View {
         } badge: {
             if case .wellChip(let rank) = card.rarity { PublicRankChip(rank.rawValue, color: rank.color, onGlass: true) }
         } plate: {
-            VStack(alignment: .leading, spacing: card.tile.isRoster ? 1 : 3) {
-                HStack(alignment: .top, spacing: 6) {
+            VStack(alignment: .leading, spacing: plate == .codex ? 3 : 1) {
+                HStack(alignment: plate == .compact ? .center : .top, spacing: 6) {
                     title
+                        .frame(minHeight: plate == .codex ? CGFloat(card.tile.nameLines) * DeckStyle.codexLine : nil,
+                               alignment: .leading)
                     if case .chip(let rank) = card.rarity { PublicRankChip(rank.rawValue, color: rank.color) }
                 }
                 meta
+                    .frame(minHeight: plate == .roster ? nil : DeckStyle.codexLine)
+                if let detail = card.tile.detail {
+                    Text(detail).publicText(DeckStyle.detail).lineLimit(1).frame(height: DeckStyle.codexLine)
+                }
             }
         }
         .coordinateSpace(.named(DeckTile.space))
@@ -51,14 +59,17 @@ struct DeckTile: View {
         let meta = card.tile.meta
         let roster = card.tile.isRoster
         let style = isSelected ? DeckStyle.selectedMeta : DeckStyle.meta
-        let ink = isSelected || roster || card.isComing ? nil : meta.isDim ? PublicColor.detail : PublicColor.text
+        let ink = isSelected || roster || card.isComing ? nil
+            : meta.lead == .hollowLamp ? PublicColor.muted : meta.isDim ? PublicColor.detail : PublicColor.text
+        let lift: CGFloat = roster ? -1 : 1.25
         return HStack(alignment: .firstTextBaseline, spacing: roster ? 0 : 5) {
             switch meta.lead {
             case .none: EmptyView()
-            case .lamp: DeckLamp().alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+            case .lamp: DeckLamp().alignmentGuide(.firstTextBaseline) { $0[.bottom] + lift }
+            case .hollowLamp: DeckLamp(isLit: false).alignmentGuide(.firstTextBaseline) { $0[.bottom] + lift }
             case .icon(let url): OfficialIcon(url: url, size: 14).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
             }
-            Text(meta.text).publicText(style, color: ink).lineLimit(1)
+            Text(meta.text).publicText(style, color: ink).lineLimit(1).allowsTightening(true)
             if let grade = card.tile.grade {
                 Spacer(minLength: 4)
                 Text(grade).publicText(DeckStyle.grade, color: isSelected ? PublicColor.ground
@@ -70,8 +81,17 @@ struct DeckTile: View {
 }
 
 struct DeckLamp: View {
+    var isLit = true
+
     var body: some View {
-        Circle().fill(PublicColor.liveGreen).frame(width: DeckStyle.lamp, height: DeckStyle.lamp)
+        Group {
+            if isLit {
+                Circle().fill(PublicColor.liveGreen)
+            } else {
+                Circle().strokeBorder(PublicColor.faint, lineWidth: 1)
+            }
+        }
+        .frame(width: DeckStyle.lamp, height: DeckStyle.lamp)
     }
 }
 
@@ -81,12 +101,14 @@ struct DeckTileName: View {
 
     var body: some View {
         let lines = card.tile.nameLines
-        let reserves = !card.tile.isRoster
+        let reserves = card.tile.resolvedPlate == .codex
         ViewThatFits(in: .horizontal) {
             breakingOnlyBetweenWords(lines: lines, reserves: reserves)
             ZStack(alignment: .topLeading) {
                 Text(" ").publicText(style).lineLimit(lines, reservesSpace: reserves).hidden()
-                text.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                text.lineLimit(1).minimumScaleFactor(card.tile.isRoster ? 1 : 0.85)
+                    .allowsTightening(!card.tile.isRoster)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

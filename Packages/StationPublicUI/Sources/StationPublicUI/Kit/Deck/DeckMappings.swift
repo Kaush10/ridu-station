@@ -67,25 +67,29 @@ extension DeckCard {
     init(boss: CodexBoard.BossRow) {
         let name = DeckFormat.bossName(boss.name)
         let weakness = boss.weaknesses.first
-        let stage: (tile: String, row: String)? = switch (boss.isInCurrentCycle, boss.isAdversity, boss.stageNumber) {
-        case (true, true, _): ("Adversity", "Adversity")
-        case let (true, false, number?): ("Stage \(number)", "Trial \(number)")
-        case (true, false, nil): ("This cycle", "This cycle")
-        case (false, _, _): nil
-        }
-        let catalog = weakness.map { "Weak · \($0.rawValue)" } ?? boss.tier ?? boss.faction ?? ""
-        let yours = stage.flatMap { DeckFormat.joined([$0.tile, boss.stars.map { "★ \($0)" }]) }
+        let stage = DeckFormat.stage(boss)
+        let stars = boss.stars.map { "★ \($0)" } ?? (stage?.isTrial == true ? "★ \(DeckFormat.ungraded)" : nil)
+        let tier = DeckFormat.bossTier(boss.name)
+        let catalog = tier ?? weakness.map { "Weak · \($0.rawValue)" } ?? boss.tier ?? boss.faction ?? ""
+        let yours = stage.flatMap { DeckFormat.joined([$0.tile, stars]) }
+        let unplayed = stage?.isTrial == true && boss.stars == nil
         let weak = boss.resChips.filter { $0.percent < 0 }
         let resists = boss.resChips.filter { $0.percent >= 0 }
+        let sub = DeckFormat.joined([stage?.row ?? tier ?? boss.tier, boss.level.map { "Lv \($0)" },
+                                     stage == nil ? nil : stars,
+                                     stage != nil && boss.showsAllResZero ? "all RES 0%" : nil])
         self.init(
             id: "boss-\(boss.id)", name: name,
             art: boss.art == nil ? .monogram(AgentsPortrait.monogram(name), label: "NO ART PUBLISHED") : .cutout(boss.art),
             mark: weakness.flatMap { CodexArtwork.icon(for: $0) },
-            edge: weakness.map { Attribute.tint($0) } ?? PublicColor.faint, rarity: .none,
-            tile: DeckTileText(nameLines: 3, meta: yours.map(DeckMeta.yours) ?? .catalog(catalog), grade: nil),
-            row: DeckRowText(sub: DeckFormat.joined([stage?.row ?? boss.tier, boss.level.map { "Lv \($0)" }])
-                                 .map(DeckSubLine.plain) ?? .none,
-                             lanes: [DeckFormat.res(weak), DeckFormat.res(resists)]),
+            edge: weakness.map { Attribute.tint($0) } ?? PublicColor.inactiveMetal, rarity: .none,
+            tile: DeckTileText(nameLines: boss.isInCurrentCycle ? 2 : 3,
+                               meta: yours.map { DeckMeta(text: $0, lead: unplayed ? .hollowLamp : .lamp, isDim: false) }
+                                   ?? .catalog(catalog),
+                               grade: nil),
+            row: DeckRowText(sub: sub.map(DeckSubLine.plain) ?? .none,
+                             lanes: boss.isInCurrentCycle ? [DeckFormat.res(weak), DeckFormat.res(resists)]
+                                 : [weak.isEmpty ? .dash : .icons(weak.map { CodexArtwork.icon(for: $0.attribute) }), .dash]),
             isComing: false, accessibilityLabel: DeckFormat.sentence([name, yours ?? catalog]))
     }
 
@@ -93,35 +97,39 @@ extension DeckCard {
         let rank = DeckRank(wEngine.rarity)
         let equipped = DeckFormat.on(wEngine.equippedCount, wearer: wEngine.wearerName,
                                      detail: wEngine.refinement.map { "R\($0)" })
-        let signature = wEngine.signatureAgentName
-        let stat = wEngine.secondaryStat.map { DeckLaneValue.stat(DeckFormat.stat($0), $0.name) } ?? .dash
+        let specialty = CodexArtwork.icon(for: wEngine.specialty)
+        let second = DeckFormat.secondStat(wEngine)
+        let atk = wEngine.baseATK.map { "\($0.upperBound)" }
+        let stats = DeckFormat.joined([atk, second.map { "\($0.name) \($0.value)" }])
         self.init(
             id: "wengine-\(wEngine.id)", name: wEngine.name, art: .object(wEngine.icon),
-            mark: CodexArtwork.icon(for: wEngine.specialty), edge: PublicColor.muted,
+            mark: specialty, edge: PublicColor.muted,
             rarity: rank.map(DeckRarity.wellChip) ?? .none,
-            tile: DeckTileText(nameLines: 2,
-                               meta: equipped.map(DeckMeta.yours)
-                                   ?? .catalog(signature.map { "Sig · \($0)" } ?? wEngine.specialty.rawValue),
+            tile: DeckTileText(nameLines: 2, meta: equipped.map(DeckMeta.yours) ?? .catalog(stats ?? wEngine.specialty.rawValue),
                                grade: nil),
-            row: DeckRowText(sub: equipped.map(DeckSubLine.lamp) ?? signature.map { .plain("\($0) signature") } ?? .none,
-                             lanes: [wEngine.baseATK.map { .figure("\($0.upperBound)") } ?? .dash, stat,
+            row: DeckRowText(sub: equipped.map(DeckSubLine.lamp) ?? .icons([specialty], wEngine.specialty.rawValue),
+                             lanes: [atk.map(DeckLaneValue.figure) ?? .dash,
+                                     second.map { .stat($0.value, $0.name) } ?? .dash,
                                      rank.map(DeckLaneValue.chip) ?? .dash]),
             isComing: false,
-            accessibilityLabel: DeckFormat.sentence([wEngine.name, rank.map { "rank \($0.rawValue)" }, equipped]))
+            accessibilityLabel: DeckFormat.sentence([wEngine.name, rank.map { "rank \($0.rawValue)" }, equipped ?? stats]))
     }
 
     init(disc: CodexBoard.DriveDiscRow, face: URL?) {
         let equipped = DeckFormat.on(disc.equippedCount, wearer: disc.wearerName)
-        let twoPiece = DeckFormat.twoPiece(disc.twoPieceText)
+        let label = DeckFormat.twoPieceLabel(disc.twoPieceStat, text: disc.twoPieceText)
+        let twoPiece = DeckFormat.twoPiece(label)
         self.init(
             id: "disc-\(disc.id)", name: disc.name, art: .discFace(face), mark: nil, edge: PublicColor.inactiveMetal,
             rarity: .none,
-            tile: DeckTileText(nameLines: 2,
-                               meta: DeckMeta(text: "2pc \(disc.twoPieceText)", lead: equipped == nil ? .none : .lamp,
+            tile: DeckTileText(nameLines: 1,
+                               meta: DeckMeta(text: equipped ?? DeckFormat.notInUse, lead: equipped == nil ? .hollowLamp : .lamp,
                                               isDim: equipped == nil),
-                               grade: nil),
-            row: DeckRowText(sub: equipped.map(DeckSubLine.lamp) ?? .none, lanes: [.stat(twoPiece.value, twoPiece.name)]),
-            isComing: false, accessibilityLabel: DeckFormat.sentence([disc.name, "2-piece \(disc.twoPieceText)", equipped]))
+                               grade: nil, detail: "2pc \(label)", plate: .codex),
+            row: DeckRowText(sub: equipped.map(DeckSubLine.lamp) ?? .hollowLamp(DeckFormat.notInUse),
+                             lanes: [.stat(twoPiece.value, twoPiece.name)]),
+            isComing: false,
+            accessibilityLabel: DeckFormat.sentence([disc.name, "2-piece \(label)", equipped ?? DeckFormat.notInUse]))
     }
 
     init(codexBangboo: CodexBoard.BangbooRow) {
@@ -130,40 +138,91 @@ extension DeckCard {
         let faction = codexBangboo.faction
         let factionIcon = faction.flatMap(CodexArtwork.icon(forFaction:))
         let owned = codexBangboo.ownedLevel.map { "Lv \($0) · R\(codexBangboo.ownedRank ?? 0)" }
+        let glyph = faction ?? codexBangboo.attribute?.rawValue
         self.init(
             id: "codex-bangboo-\(codexBangboo.id)", name: codexBangboo.name, art: .contained(codexBangboo.art),
             mark: attribute, edge: Attribute.tint(codexBangboo.attribute), rarity: rank.map(DeckRarity.chip) ?? .none,
             tile: DeckTileText(nameLines: 2, meta: owned.map(DeckMeta.yours) ?? .catalog(faction ?? "", icon: factionIcon),
                                grade: nil),
-            row: DeckRowText(sub: faction.map { .icons([factionIcon], $0) } ?? .none,
+            row: DeckRowText(sub: glyph.map { .icons([faction == nil ? attribute : factionIcon], $0) } ?? .none,
                              lanes: [.yours(owned), rank.map(DeckLaneValue.chip) ?? .dash]),
             isComing: false, accessibilityLabel: DeckFormat.sentence([codexBangboo.name, owned ?? "not owned"]))
     }
 
     init(codexAgent: CodexBoard.AgentRow, rarity: Rarity?, portrait: URL?, face: AgentArtFace?,
          owned: AgentsBoard.Agent?) {
-        let rank = DeckRank(rarity)
-        let attribute = CodexArtwork.icon(for: codexAgent.attribute, subAttribute: owned?.subAttribute)
+        var row = codexAgent
+        row.rarity = rarity
+        row.portrait = portrait
+        row.face = face
+        row.subAttribute = owned?.subAttribute
+        row.owned = owned.map { CodexBoard.OwnedAgent(level: $0.level, mindscape: $0.mindscape) }
+        self.init(codexAgent: row)
+    }
+
+    init(codexAgent: CodexBoard.AgentRow) {
+        let rank = DeckRank(codexAgent.rarity)
+        let attribute = CodexArtwork.icon(for: codexAgent.attribute, subAttribute: codexAgent.subAttribute)
         let faction = codexAgent.faction
         let factionIcon = faction.flatMap(CodexArtwork.icon(forFaction:))
-        let yours = owned.map { "Lv \(DeckFormat.level($0.level)) · M\($0.mindscape)" }
+        let yours = codexAgent.owned.map { "Lv \(DeckFormat.level($0.level)) · M\($0.mindscape)" }
         self.init(
-            id: "codex-agent-\(codexAgent.id.rawValue)", name: codexAgent.name, art: .portrait(portrait, face),
-            mark: attribute, edge: Attribute.tint(codexAgent.attribute, sub: owned?.subAttribute),
+            id: "codex-agent-\(codexAgent.id.rawValue)", name: codexAgent.name,
+            art: .portrait(codexAgent.portrait, codexAgent.face),
+            mark: attribute, edge: Attribute.tint(codexAgent.attribute, sub: codexAgent.subAttribute),
             rarity: rank.map(DeckRarity.chip) ?? .none,
-            tile: DeckTileText(nameLines: 2, meta: yours.map(DeckMeta.yours) ?? .catalog(faction ?? "", icon: factionIcon),
-                               grade: nil),
-            row: DeckRowText(sub: .icons([attribute] + (faction == nil ? [] : [factionIcon]),
+            tile: DeckTileText(nameLines: 1, meta: yours.map(DeckMeta.yours) ?? .catalog(faction ?? "", icon: factionIcon),
+                               grade: nil, plate: .compact),
+            row: DeckRowText(sub: .icons([attribute] + (factionIcon == nil ? [] : [factionIcon]),
                                          faction ?? codexAgent.attribute.rawValue),
                              lanes: [.yours(yours), rank.map(DeckLaneValue.chip) ?? .dash]),
             isComing: false, accessibilityLabel: DeckFormat.sentence([codexAgent.name, yours ?? "not owned"]))
+    }
+
+    init(codexComing coming: CodexBoard.ComingRow) {
+        let rank = DeckRank(coming.rarity)
+        let attribute = coming.attribute.flatMap { CodexArtwork.icon(for: $0) }
+        let factionIcon = coming.faction.flatMap(CodexArtwork.icon(forFaction:))
+        self.init(
+            id: "codex-coming-\(coming.name)", name: coming.name,
+            art: coming.portrait == nil ? .monogram(AgentsPortrait.monogram(coming.name), label: "NO ART YET")
+                : .portrait(coming.portrait, coming.face),
+            mark: attribute, edge: Attribute.tint(coming.attribute), rarity: rank.map(DeckRarity.chip) ?? .none,
+            tile: DeckTileText(nameLines: 1, meta: .catalog(DeckFormat.coming), grade: nil, plate: .compact),
+            row: DeckRowText(sub: .icons([attribute] + (factionIcon == nil ? [] : [factionIcon]),
+                                         coming.faction ?? coming.attribute?.rawValue ?? ""),
+                             lanes: [.word(DeckFormat.coming), rank.map(DeckLaneValue.chip) ?? .dash]),
+            isComing: true, accessibilityLabel: DeckFormat.sentence([coming.name, "coming"]))
     }
 }
 
 enum DeckFormat {
     static let ungraded = "–"
+    static let notInUse = "Not in use"
+    static let coming = "Coming"
+    static let trialCount = 3
+
+    struct Stage {
+        let tile: String
+        let row: String
+        let isTrial: Bool
+    }
+
+    static func stage(_ boss: CodexBoard.BossRow) -> Stage? {
+        guard boss.isInCurrentCycle else { return nil }
+        if boss.isAdversity { return Stage(tile: "Adversity", row: "Adversity", isTrial: false) }
+        guard let number = boss.stageNumber else { return Stage(tile: "This cycle", row: "This cycle", isTrial: false) }
+        if number > trialCount { return Stage(tile: "Bonus", row: "Bonus", isTrial: false) }
+        return Stage(tile: "Stage \(number)", row: "Trial \(number)", isTrial: true)
+    }
 
     static func level(_ level: Int) -> String { level > 0 ? "\(level)" : "–" }
+
+    static func bossTier(_ name: String) -> String? {
+        guard !name.contains("???"), let dash = name.range(of: " - ", options: .backwards) else { return nil }
+        let tier = name[..<dash.lowerBound].trimmingCharacters(in: .whitespaces)
+        return tier.isEmpty ? nil : tier
+    }
 
     static func bossName(_ name: String) -> String {
         guard !name.contains("???"), let dash = name.range(of: " - ", options: .backwards) else { return name }
@@ -177,9 +236,41 @@ enum DeckFormat {
         return joined(["On \(wearer)", detail])
     }
 
+    static func secondStat(_ engine: CodexBoard.WEngineRow) -> (value: String, name: String)? {
+        if let stat = engine.secondaryStat { return (self.stat(stat), shortStat(stat.name)) }
+        guard let amount = engine.tableSecondary else { return nil }
+        let figure = whole(amount.value)
+        return (amount.stat.isPercent ? "\(figure)%" : figure, shortStat(BuildFormat.mainName(amount.stat)))
+    }
+
+    /// The boards' short forms: "En. Regen" (05.4), "Anomaly Prof." and "Anomaly Mast." (04.9).
+    static func shortStat(_ name: String) -> String {
+        switch name {
+        case "Energy Regen": "En. Regen"
+        case "Anomaly Proficiency": "Anomaly Prof."
+        case "Anomaly Mastery": "Anomaly Mast."
+        default: name
+        }
+    }
+
+    static func twoPieceLabel(_ stat: StatAmount?, text: String) -> String {
+        if let stat { return BuildFormat.bonus(stat) }
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+        let increase = text.firstMatch(of: /^Increases (.+?) by (\d+(?:\.\d+)?%?)$/)
+            .map { (String($0.1), String($0.2)) }
+            ?? text.firstMatch(of: /^(.+?) (?:increases|is increased) by (\d+(?:\.\d+)?%?)$/).map { (String($0.1), String($0.2)) }
+        guard let (subject, value) = increase else { return text }
+        let named = subject.replacingOccurrences(of: " of attacks", with: "")
+            .replacingOccurrences(of: "Basic Attack", with: "Basic ATK")
+        return "\(named) +\(value)"
+    }
+
+    static func whole(_ value: Double) -> String {
+        value.rounded() == value ? "\(Int(value))" : value.formatted(.number.precision(.fractionLength(1)))
+    }
+
     static func stat(_ stat: WEngineCodexEntry.SecondaryStat) -> String {
-        let value = stat.values.upperBound
-        let figure = value.rounded() == value ? "\(Int(value))" : value.formatted(.number.precision(.fractionLength(1)))
+        let figure = whole(stat.values.upperBound)
         return stat.isPercent ? "\(figure)%" : figure
     }
 

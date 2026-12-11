@@ -151,7 +151,7 @@ private struct DeckLabList: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         DeckView(kind: kind, sections: sections, layout: layout, proxy: proxy, selected: selected,
-                                 pace: pace) { card in
+                                 pace: pace, chrome: [.agents, .bangboos].contains(kind) ? .agents : .codex) { card in
                             guard selecting else { return }
                             withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
                                 if selected.contains(card.id) { selected.remove(card.id) } else { selected.insert(card.id) }
