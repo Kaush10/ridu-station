@@ -180,7 +180,7 @@ struct AgentsScreen: View {
     private func openOnDeck(_ deck: AgentsOnDeck) {
         opens += 1
         switch deck.subject {
-        case .agent(let id): present(.build(id, .overview))
+        case .agent(let id): navigation.presentBuild(of: id, on: .agents)
         case .bangboo(let id): present(.bangboo(id))
         }
     }
@@ -304,7 +304,7 @@ struct AgentsScreen: View {
     private func go(_ place: AgentsDrawerPlace) {
         opens += 1
         switch place {
-        case .build(let agent): present(.build(agent, .overview))
+        case .build(let agent): navigation.presentBuild(of: agent, on: .agents)
         case .history(let agent): present(.buildHistory(agent))
         case .compare(let agents) where agents.count >= 2: present(.compare(Array(agents.prefix(AgentsFormat.compareLimit))))
         case .compare(let agents):
@@ -326,9 +326,9 @@ struct AgentsScreen: View {
     private func open(_ target: AgentsDeckTarget?) {
         switch target {
         case .agent(let id):
-            if selection != nil { toggle(id) } else { opens += 1; present(.build(id, .overview)) }
+            if selection != nil { toggle(id) } else { opens += 1; navigation.presentBuild(of: id, on: .agents) }
         case .kit(let id):
-            if selection == nil { opens += 1; present(.build(id, .overview)) }
+            if selection == nil { opens += 1; navigation.presentBuild(of: id, on: .agents) }
         case .bangboo(let id):
             opens += 1
             present(.bangboo(id))

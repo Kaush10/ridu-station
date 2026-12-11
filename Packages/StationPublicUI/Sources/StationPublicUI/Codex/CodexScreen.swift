@@ -186,7 +186,7 @@ struct CodexScreen: View {
             navigation.present(route, on: .codex)
         case .build(let agent):
             opens += 1
-            navigation.present(PublicSheetRoute.build(agent, .overview), on: .codex)
+            navigation.presentBuild(of: agent, on: .codex)
         case nil:
             break
         }
