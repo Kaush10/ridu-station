@@ -43,6 +43,7 @@ struct CodexAgentKitSheet: View {
                         .id(name)
                 }
             }
+            .presentationBackground { CodexSheetStyle.drawerGround }
         }
         .sensoryFeedback(PublicHaptics.selection, trigger: selection)
         .sensoryFeedback(PublicHaptics.failure, trigger: failures)

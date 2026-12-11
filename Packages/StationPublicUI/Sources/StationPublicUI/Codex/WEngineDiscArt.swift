@@ -14,7 +14,9 @@ struct WEngineDiscArt: View {
     @State private var frames: PublicAnimatedFrames?
     @State private var start = Date()
 
-    private let size: CGFloat = 60
+    private let ringSize: CGFloat = 176
+    private let artSize: CGFloat = 160
+    private let cropScale: CGFloat = 1.04
 
     var body: some View {
         let animated = !reduceMotion && playAnimatedImages
@@ -23,26 +25,17 @@ struct WEngineDiscArt: View {
             Circle().strokeBorder(PublicColor.amber.opacity(0.25), lineWidth: 1).padding(3)
             Circle().strokeBorder(PublicColor.hairline, lineWidth: 1).padding(8)
 
-            if let frames {
-                if !reduceMotion, playAnimatedImages, scenePhase == .active, frames.isAnimated {
-                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-                        artwork(frames.image(at: context.date.timeIntervalSince(start)))
-                    }
-                    .onAppear { start = Date() }
-                } else {
-                    artwork(frames.first)
-                }
-            } else {
-                CodexAssetIcon(url: fallback, fallback: EndgameArt.initials(of: name), size: size)
-                    .clipShape(Circle())
-            }
+            disc(animated: animated)
+                .frame(width: artSize, height: artSize)
+                .scaleEffect(cropScale)
+                .clipShape(Circle())
         }
-        .frame(width: 176, height: 176)
+        .frame(width: ringSize, height: ringSize)
         .accessibilityHidden(true)
         .task(id: Load(engine: engine?.id, animated: animated)) {
             frames = nil
             guard let engine else { return }
-            let maxPixels = Int((size * displayScale).rounded(.up))
+            let maxPixels = Int((artSize * cropScale * displayScale).rounded(.up))
             let result = await Self.load(engine, maxPixels: maxPixels, animated: animated)
             if !Task.isCancelled {
                 start = Date()
@@ -51,12 +44,29 @@ struct WEngineDiscArt: View {
         }
     }
 
+    @ViewBuilder
+    private func disc(animated: Bool) -> some View {
+        if let frames {
+            if animated, scenePhase == .active, frames.isAnimated {
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                    artwork(frames.image(at: context.date.timeIntervalSince(start)))
+                }
+                .onAppear { start = Date() }
+            } else {
+                artwork(frames.first)
+            }
+        } else {
+            PublicRemoteImage(fallback) {
+                Text(EndgameArt.initials(of: name)).publicText(PublicType.rowTitle)
+            }
+        }
+    }
+
     private func artwork(_ image: CGImage) -> some View {
         Image(decorative: image, scale: displayScale)
             .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .clipShape(Circle())
+            .interpolation(.high)
+            .scaledToFill()
     }
 
     @concurrent

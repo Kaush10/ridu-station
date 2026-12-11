@@ -3,6 +3,7 @@ import StationDesignKit
 import SwiftUI
 
 enum CodexSheetStyle {
+    static let drawerGround = Color(rgba: 0x2C2E34FF)
     static let kicker = PublicTextStyle(10, tracking: 0.08, color: PublicColor.muted)
     static let title = PublicTextStyle(24, .heavy, tracking: -0.01)
     static let cardTitle = PublicTextStyle(20, .bold)
@@ -363,11 +364,17 @@ struct CodexSpecialtyChip: View {
 }
 
 struct CodexLevelTable: View {
+    struct Bonus {
+        let label: String
+        let value: String?
+    }
+
     let values: [Int: String]
     var selected: Int?
     var midpoint: Int?
     var core = false
     var dazeDisclosure = false
+    var bonus: Bonus?
 
     @State private var expanded = false
     @State private var showsDaze = false
@@ -384,34 +391,48 @@ struct CodexLevelTable: View {
                 return columns.flatMap { $0.map(\.label) }.filter { seen.insert($0).inserted }
             }
             VStack(alignment: .leading, spacing: 8) {
-                ScrollView(.horizontal) {
-                    Grid(alignment: .trailing, horizontalSpacing: 0, verticalSpacing: 0) {
-                        GridRow {
-                            Text(core ? "BY CORE KEY" : "BY SKILL LEVEL")
-                                .publicText(PublicTextStyle(9, tracking: 0.08, color: PublicColor.faint))
-                                .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
-                            ForEach(shownLevels, id: \.self) { level in
-                                cell(core ? BuildFormat.core(level) : "Lv \(level)", level: level, header: true)
-                            }
-                        }
-                        ForEach(labels.filter { !dazeDisclosure || showsDaze || !$0.localizedCaseInsensitiveContains("daze") }, id: \.self) { label in
-                            EndgameHairline()
+                VStack(spacing: 0) {
+                    ScrollView(.horizontal) {
+                        Grid(alignment: .trailing, horizontalSpacing: 0, verticalSpacing: 0) {
                             GridRow {
-                                Text(label).publicText(PublicTextStyle(12, color: PublicColor.detail))
-                                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-                                ForEach(Array(zip(shownLevels, columns)), id: \.0) { level, lines in
-                                    cell(lines.first { $0.label == label }?.value ?? "–", level: level, header: false)
+                                Text(core ? "BY CORE KEY" : "BY SKILL LEVEL")
+                                    .publicText(PublicTextStyle(9, tracking: 0.08, color: PublicColor.faint))
+                                    .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+                                ForEach(shownLevels, id: \.self) { level in
+                                    cell(core ? BuildFormat.core(level) : "Lv \(level)", level: level, header: true)
+                                }
+                            }
+                            ForEach(labels.filter { !dazeDisclosure || showsDaze || !$0.localizedCaseInsensitiveContains("daze") }, id: \.self) { label in
+                                EndgameHairline()
+                                GridRow {
+                                    Text(label).publicText(PublicTextStyle(12, color: PublicColor.detail))
+                                        .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                                    ForEach(Array(zip(shownLevels, columns)), id: \.0) { level, lines in
+                                        cell(lines.first { $0.label == label }?.value ?? "–", level: level, header: false)
+                                    }
                                 }
                             }
                         }
+                        .padding(.horizontal, 10)
+                        .containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in
+                            max(width, CGFloat(shownLevels.count) * (core ? 31 : 56) + (core ? 100 : 108))
+                        }
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in
-                        max(width, CGFloat(shownLevels.count) * (core ? 31 : 56) + (core ? 100 : 108))
+                    .scrollIndicators(.hidden)
+                    if let bonus {
+                        EndgameHairline().padding(.horizontal, 10)
+                        HStack(spacing: 4) {
+                            Text(bonus.label).publicText(PublicTextStyle(12, color: PublicColor.detail))
+                            Spacer(minLength: 4)
+                            if let value = bonus.value {
+                                Text(value).publicText(PublicTextStyle(12, .bold, tabular: true, color: PublicColor.a1Green))
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 30)
                     }
                 }
-                .scrollIndicators(.hidden)
+                .padding(.vertical, 6)
                 .background(PublicColor.sidebarChamber, in: .rect(cornerRadius: PublicRadius.instrument))
 
                 if dazeDisclosure, labels.contains(where: { $0.localizedCaseInsensitiveContains("daze") }) {

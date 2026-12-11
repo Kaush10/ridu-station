@@ -92,6 +92,7 @@ struct BossDossierSheet: View {
         } footer: {
             BossDossierTabs(board: board, tab: tab, now: inputs.now, select: select)
         }
+        .presentationBackground { CodexSheetStyle.drawerGround }
         .sensoryFeedback(PublicHaptics.segment, trigger: tab)
         #if DEBUG
         .environment(\.stationOverhangFixtureHeight, CodexDrawerFixture.matches("06.2") ? 507 : nil)

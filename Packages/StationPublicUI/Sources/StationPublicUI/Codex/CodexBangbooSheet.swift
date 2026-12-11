@@ -42,6 +42,7 @@ struct CodexBangbooSheet: View {
             }
             .stationHero()
         }
+        .presentationBackground { CodexSheetStyle.drawerGround }
         .sensoryFeedback(PublicHaptics.failure, trigger: failures)
         .task(id: Read(name: activeName, attempt: attempt, offline: inputs.isOffline)) {
             detail = .loading
@@ -194,28 +195,19 @@ private struct BangbooCatalogSkills: View {
 
     private func skillCard(_ skill: BangbooSkill, title: String, active: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
+            HStack(alignment: .bottom) {
                 heading(title, skill.name)
                 Spacer(minLength: 4)
                 if active, let cooldown = cooldown(skill) {
-                    Text("\(cooldown) CD").publicText(PublicTextStyle(12, .semibold, color: PublicColor.figureDim))
+                    Text("\(cooldown) cooldown")
+                        .publicText(PublicTextStyle(11, tabular: true, color: PublicColor.detail))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .publicSurface(CodexSheetStyle.flat(PublicColor.bezel, shape: .rounded(PublicRadius.iconWell)))
                 }
             }
             CodexProse(paragraphs: skill.description.paragraphs)
-            CodexLevelTable(values: scaling(skill), midpoint: 5)
-            if active, let factor = energyFactor(skill) {
-                HStack {
-                    Text("+ Bangboo Lv × \(factor.formatted(.number))").publicText(CodexStyle.detail)
-                    Spacer(minLength: 4)
-                    if let level = owned?.level {
-                        let bonus = (Double(level) * factor).formatted(.number.precision(.fractionLength(1)))
-                        Text("+\(bonus) at Lv \(level)")
-                            .publicText(PublicTextStyle(12, .bold, tabular: true, color: PublicColor.a1Green))
-                    }
-                }
-                .padding(10)
-                .publicSurface(CodexSheetStyle.flat(PublicColor.sidebarChamber, shape: .rounded(PublicRadius.instrument)))
-            }
+            CodexLevelTable(values: scaling(skill), midpoint: 5, bonus: active ? energyBonus(skill) : nil)
         }
         .codexCard()
     }
@@ -236,6 +228,15 @@ private struct BangbooCatalogSkills: View {
     private func energyFactor(_ skill: BangbooSkill) -> Double? {
         let formula = /(?i)Bangboo(?: Level| Lv\.?)[\s×x*]+(0\.\d+)/
         return (skill.values[1] ?? skill.description.text).firstMatch(of: formula).flatMap { Double($0.1) }
+    }
+
+    private func energyBonus(_ skill: BangbooSkill) -> CodexLevelTable.Bonus? {
+        guard let factor = energyFactor(skill) else { return nil }
+        let value = owned.map { bangboo in
+            let bonus = (Double(bangboo.level) * factor).formatted(.number.precision(.fractionLength(1)))
+            return "+\(bonus) at Lv \(bangboo.level)"
+        }
+        return .init(label: "+ Bangboo Lv × \(factor.formatted(.number))", value: value)
     }
 
     private func cooldown(_ skill: BangbooSkill) -> String? {

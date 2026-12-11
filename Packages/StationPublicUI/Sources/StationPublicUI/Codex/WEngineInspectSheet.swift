@@ -58,6 +58,7 @@ struct WEngineInspectSheet: View {
                 wearerRow(wearer, isSignature: board.signatureAgentName == wearer.name)
             }
         }
+        .presentationBackground { CodexSheetStyle.drawerGround }
         .task(id: CompanionReadKey(attempt: attempt, offline: inputs.isOffline)) {
             loaded = false
             await station.loadWEngine(id: engineID, name: engineName)
