@@ -151,7 +151,7 @@ private struct CodexTrialCards: View {
                 .frame(maxHeight: .infinity, alignment: .bottom)
             VStack(alignment: .leading, spacing: 5) {
                 Text(boss.name).fontWidth(.condensed).publicText(CodexDrawerStyle.bossName)
-                    .lineLimit(3).minimumScaleFactor(0.8)
+                    .bossNameFit(BossNameFit(boss.name, lines: 3, minimumScale: 0.8))
                 HStack {
                     OfficialIcon(boss.weaknesses.first, size: 18)
                     Spacer(minLength: 4)
@@ -176,8 +176,8 @@ private struct CodexTrialCards: View {
     @ViewBuilder
     private func stars(_ stars: Int?) -> some View {
         if let stars {
-            (Text(String(repeating: "★", count: stars))
-                + Text(String(repeating: "★", count: max(0, 3 - stars))).foregroundStyle(PublicColor.inactiveMetal))
+            let unearned = Text(String(repeating: "★", count: max(0, 3 - stars))).foregroundStyle(PublicColor.inactiveMetal)
+            Text("\(String(repeating: "★", count: stars))\(unearned)")
                 .publicText(CodexDrawerStyle.bossStars)
         } else {
             Text("not run").publicText(CodexDrawerStyle.bossStars.colored(PublicColor.muted))
@@ -239,9 +239,10 @@ private struct CodexNextCycleRow: View {
                         HStack(spacing: 8) {
                             PublicRemoteImage(boss.art, focus: UnitPoint(x: 0.5, y: 0.2)).frame(width: 44, height: 52).clipped()
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(boss.shortName.isEmpty ? boss.name : boss.shortName).fontWidth(.condensed)
+                                let name = boss.shortName.isEmpty ? boss.name : boss.shortName
+                                Text(name).fontWidth(.condensed)
                                     .publicText(CodexDrawerStyle.nextName)
-                                    .lineLimit(2).minimumScaleFactor(0.85)
+                                    .bossNameFit(BossNameFit(name, lines: 2, minimumScale: 0.85))
                                 OfficialIcon(boss.weaknesses.first, size: 16)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -347,5 +348,23 @@ private struct CodexComingJump: View {
             .contentShape(.rect(cornerRadius: PublicRadius.drawerTile))
         }
         .buttonStyle(AgentsPressStyle())
+    }
+}
+
+/// A boss name wraps only between words: a one-word name keeps to one line and shrinks to fit instead of splitting.
+struct BossNameFit: Equatable {
+    let lines: Int
+    let minimumScale: CGFloat
+
+    init(_ name: String, lines: Int, minimumScale: CGFloat) {
+        let oneWord = !name.contains(" ")
+        self.lines = oneWord ? 1 : lines
+        self.minimumScale = oneWord ? 0.6 : minimumScale
+    }
+}
+
+private extension View {
+    func bossNameFit(_ fit: BossNameFit) -> some View {
+        lineLimit(fit.lines).minimumScaleFactor(fit.minimumScale)
     }
 }

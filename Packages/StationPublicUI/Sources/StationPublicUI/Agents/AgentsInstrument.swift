@@ -185,9 +185,9 @@ private struct AgentsUpgradeNext: View {
             HStack(spacing: 12) {
                 AgentsOnDeckAvatar(avatar: AgentsOnDeck.avatar(agent), size: 36, ring: DrawerStyle.divider)
                 Text(agent.name).publicText(DrawerStyle.name).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                (Text(upgrade.currentTier.rawValue)
-                    + Text(" → ").foregroundStyle(PublicColor.faint).fontWeight(.regular)
-                    + Text(next?.rawValue ?? "").foregroundStyle(PublicColor.text))
+                let arrow = Text(" → ").foregroundStyle(PublicColor.faint).fontWeight(.regular)
+                let nextTier = Text(next?.rawValue ?? "").foregroundStyle(PublicColor.text)
+                Text("\(upgrade.currentTier.rawValue)\(arrow)\(nextTier)")
                     .publicText(DrawerStyle.step)
                     .lineLimit(1)
                     .frame(width: 72, alignment: .leading)
@@ -281,12 +281,13 @@ private struct AgentsChangedRow: View {
     var body: some View {
         let history = BuildHistoryBoard(station.inputs, agent: agent.id)
         let delta = history?.delta.flatMap { abs($0) >= 0.05 ? $0 : nil }
+        let tier = agent.tier?.rawValue ?? "Ungraded"
+        let sign = delta.map { " · " + ($0 > 0 ? "+" : "\u{2212}") } ?? ""
+        let amount = Text(delta.map { abs($0).formatted(.number.precision(.fractionLength(1)).locale(EndgameFormat.locale)) } ?? "")
+            .foregroundStyle(delta.map { $0 > 0 ? PublicColor.up : PublicColor.down } ?? PublicColor.muted)
+        let since = history?.baseline.map { delta == nil ? "" : " since \(format.dayMonth($0.takenAt))" } ?? ""
         AgentsDrawerRow(title: "\(agent.name) · changed \(format.dayMonth(changedAt))",
-                        detail: Text(agent.tier?.rawValue ?? "Ungraded")
-                            + Text(delta.map { " · " + ($0 > 0 ? "+" : "\u{2212}") } ?? "")
-                            + Text(delta.map { abs($0).formatted(.number.precision(.fractionLength(1)).locale(EndgameFormat.locale)) } ?? "")
-                                .foregroundStyle(delta.map { $0 > 0 ? PublicColor.up : PublicColor.down } ?? PublicColor.muted)
-                            + Text(history?.baseline.map { delta == nil ? "" : " since \(format.dayMonth($0.takenAt))" } ?? "")) {
+                        detail: Text("\(tier)\(sign)\(amount)\(since)")) {
             AgentsOnDeckAvatar(avatar: AgentsOnDeck.avatar(agent), size: 28, ring: DrawerStyle.avatarRing)
         }
     }
