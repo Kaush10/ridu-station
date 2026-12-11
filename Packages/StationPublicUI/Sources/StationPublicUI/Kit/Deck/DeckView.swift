@@ -103,7 +103,8 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
                 }
                 .scrollIndicators(.hidden)
                 .scrollPosition($rail)
-                .scrollTargetBehavior(DeckRailSnap(stride: (cell.width ?? 0) + DeckBand.gap))
+                .contentMargins(.leading, DeckBand.gutter, for: .scrollContent)
+                .scrollTargetBehavior(.viewAligned)
                 .scrollClipDisabled()
                 .scrollDisabled(drawn == .ledger)
             }
@@ -138,17 +139,6 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
         .modifier(DeckProgress(progress: drawn == .ledger ? 1 : 0))
         .animation(timing.morph, value: drawn)
         .zIndex(Double(-column))
-    }
-}
-
-/// The rail settles with a card at the gutter, one card and gap at a time.
-private struct DeckRailSnap: ScrollTargetBehavior {
-    let stride: CGFloat
-
-    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-        guard stride > 0 else { return }
-        let last = max(0, context.contentSize.width - context.containerSize.width)
-        target.rect.origin.x = min(last, (target.rect.minX / stride).rounded() * stride)
     }
 }
 

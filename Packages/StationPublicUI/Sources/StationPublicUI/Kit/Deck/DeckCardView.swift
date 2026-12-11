@@ -150,7 +150,10 @@ nonisolated struct DeckBand: Layout {
     let rowHeight: CGFloat
     var cell = DeckCell.grid
     /// The page's width, for a band in a horizontal scroll view: a rail is as wide as its cards, and its rows as the page.
+    /// The rail's scroll view holds the leading gutter as its content margin, so its cards snap there (`.viewAligned`).
     var pageWidth: CGFloat?
+
+    private var margin: CGFloat { pageWidth == nil ? 0 : DeckBand.gutter }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let page = pageWidth ?? proposal.replacingUnspecifiedDimensions().width
@@ -159,7 +162,7 @@ nonisolated struct DeckBand: Layout {
             let p = CGFloat(subviews[column][DeckProgressKey.self])
             if pageWidth != nil {
                 let frame = geometry(column).frame(width: page, progress: Double(p))
-                width = max(width, frame.maxX + DeckBand.gutter * (1 - p))
+                width = max(width, frame.maxX - margin + DeckBand.gutter * (1 - p))
             }
             let card = top + cell.height + trail
             let rows = CGFloat(column + 1) * rowHeight
@@ -176,7 +179,7 @@ nonisolated struct DeckBand: Layout {
         let page = pageWidth ?? bounds.width
         for (column, subview) in subviews.enumerated() {
             let frame = geometry(column).frame(width: page, progress: subview[DeckProgressKey.self])
-            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX - margin, y: bounds.minY + frame.minY),
                           proposal: ProposedViewSize(frame.size))
         }
     }
