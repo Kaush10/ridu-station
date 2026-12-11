@@ -33,6 +33,18 @@ enum CodexFormat {
                                      timeZone: timeZone)
     }
 
+    static func resistance(_ value: Double) -> String {
+        String(percent(value).dropLast())
+    }
+
+    static func attributeShortName(_ attribute: Attribute) -> String {
+        switch attribute {
+        case .physical: "PHYS"
+        case .electric: "ELEC"
+        default: attribute.rawValue.uppercased()
+        }
+    }
+
     static func percent(_ value: Double) -> String {
         let rounded = Int(value.rounded())
         if rounded > 0 { return "+\(rounded)%" }

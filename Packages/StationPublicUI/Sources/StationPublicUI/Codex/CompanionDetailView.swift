@@ -1,3 +1,4 @@
+import StationCore
 import StationDesignKit
 import SwiftUI
 
@@ -10,6 +11,7 @@ struct CompanionDetailView<Value: Hashable & Sendable, Content: View>: View {
     @Environment(PublicStation.self) private var station
     @State private var detail: CompanionDetail<Value> = .loading
     @State private var attempt = 0
+    @State private var failures = 0
 
     init(subject: String, load: @escaping () async -> CompanionDetail<Value>, @ViewBuilder content: @escaping (Value) -> Content) {
         self.subject = subject
@@ -30,49 +32,41 @@ struct CompanionDetailView<Value: Hashable & Sendable, Content: View>: View {
         VStack(alignment: .leading, spacing: PublicMetric.sectionGap) {
             switch detail {
             case .loading:
-                ProgressView {
-                    Text("Loading \(subject)…").publicText(CodexStyle.detail)
-                }
+                CodexUnreadCard(heading: "FROM THE WIKI", subject: subject, loading: true, offline: false)
             case .ready(let value, let cachedAt):
                 if defaultCacheLabel, let cachedAt {
                     let region = station.inputs.region
-                    let day = EndgameFormat(region: region).day(cachedAt)
-                    let time = CodexFormat.savedTime(cachedAt, timeZone: region.timeZone)
-                    Text("Saved reference · \(day) · \(time)").publicText(CodexStyle.muted)
+                    Text(CodexSheetStyle.savedReference(cachedAt, region: region)).publicText(CodexStyle.muted)
                 }
                 content(value, cachedAt)
             case .unavailable(let offline):
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
-                        unavailable(offline: offline)
-                        Spacer(minLength: 0)
-                        retry
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        unavailable(offline: offline)
-                        retry
-                    }
-                }
+                CodexUnreadCard(heading: "FROM THE WIKI", subject: subject, loading: false,
+                                offline: offline) { attempt += 1 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: attempt) {
+        .sensoryFeedback(PublicHaptics.failure, trigger: failures)
+        .task(id: CompanionReadKey(attempt: attempt, offline: station.inputs.isOffline)) {
             detail = .loading
             let result = await load()
-            if !Task.isCancelled { detail = result }
+            if !Task.isCancelled {
+                withAnimation(PublicMotion.headFade) { detail = result }
+                if attempt == 1, case .unavailable(offline: false) = result { failures += 1 }
+            }
         }
     }
 
-    private func unavailable(offline: Bool) -> some View {
-        let title = subject.prefix(1).uppercased() + subject.dropFirst()
-        return Text(offline ? "Offline · no saved \(subject)" : "\(title) unavailable")
-            .publicText(CodexStyle.detail)
-    }
+}
 
-    private var retry: some View {
-        Button("Retry") { attempt += 1 }
-            .buttonStyle(.publicKey(.metal, compact: true))
-            .accessibilityLabel("Retry loading \(subject)")
+struct CompanionReadKey: Hashable {
+    let attempt: Int
+    let offline: Bool
+}
+
+extension CompanionDetail {
+    var value: Value? {
+        if case .ready(let value, _) = self { return value }
+        return nil
     }
 }
 

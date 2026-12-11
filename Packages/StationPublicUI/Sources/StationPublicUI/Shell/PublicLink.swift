@@ -144,12 +144,12 @@ nonisolated public enum CodexSheetRoute: Hashable, Identifiable, Sendable {
     case bangboo(name: String)
     case agentKit(name: String)
     case shiyuFrontiers(cycleID: String? = nil)
-    case stageBuffs(cycleId: String? = nil)
+    case stageBuffs(cycleId: String? = nil, buffName: String? = nil)
 
     public var id: String {
         switch self {
-        case .bossDossier(let boss, let cycleId, let tab):
-            "boss:\(boss):\(cycleId ?? ""):\(tab.rawValue)"
+        case .bossDossier(let boss, let cycleId, _):
+            "boss:\(boss):\(cycleId ?? "")"
         case .wEngine(let id, let name):
             "wEngine:\(id.map(String.init) ?? ""):\(name)"
         case .driveDisc(let id, let name):
@@ -160,8 +160,8 @@ nonisolated public enum CodexSheetRoute: Hashable, Identifiable, Sendable {
             "agentKit:\(name)"
         case .shiyuFrontiers(let cycleID):
             "shiyuFrontiers:\(cycleID ?? "")"
-        case .stageBuffs(let cycleId):
-            "stageBuffs:\(cycleId ?? "")"
+        case .stageBuffs(let cycleId, let buffName):
+            "stageBuffs:\(cycleId ?? ""):\(buffName ?? "")"
         }
     }
 
@@ -263,7 +263,8 @@ public struct PublicLink: Hashable, Sendable {
                 guard id != nil || !discName.isEmpty else { return nil }
                 codexSheet = .driveDisc(id: id, name: discName)
             case "buffs":
-                codexSheet = .stageBuffs(cycleId: query["cycleId"].flatMap { $0.isEmpty ? nil : $0 })
+                codexSheet = .stageBuffs(cycleId: query["cycleId"].flatMap { $0.isEmpty ? nil : $0 },
+                                        buffName: query["buff"].flatMap { $0.isEmpty ? nil : $0 })
             case "agentKit":
                 guard let name = query["name"], !name.isEmpty else { return nil }
                 codexSheet = .agentKit(name: name)
@@ -470,9 +471,10 @@ public struct PublicLink: Hashable, Sendable {
         case .bangboo(let name):
             items.append(URLQueryItem(name: "sheet", value: "bangboo"))
             items.append(URLQueryItem(name: "name", value: name))
-        case .stageBuffs(let cycleId):
+        case .stageBuffs(let cycleId, let buffName):
             items.append(URLQueryItem(name: "sheet", value: "buffs"))
             if let cycleId, !cycleId.isEmpty { items.append(URLQueryItem(name: "cycleId", value: cycleId)) }
+            if let buffName, !buffName.isEmpty { items.append(URLQueryItem(name: "buff", value: buffName)) }
         case .agentKit(let name):
             items.append(URLQueryItem(name: "sheet", value: "agentKit"))
             items.append(URLQueryItem(name: "name", value: name))

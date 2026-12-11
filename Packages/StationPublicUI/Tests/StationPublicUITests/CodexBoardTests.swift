@@ -11,6 +11,7 @@ struct CodexBoardTests {
         let portrait = try #require(row.art)
         let name = "Newborn Chain - ???"
         #expect(BossDossierBoard(inputs, bossName: name).art == portrait)
+        #expect(BossDossierBoard(inputs, bossName: name).bossName == "Newborn Chain - ???")
         #expect(EndgameLineups(inputs).boss(name, archive: nil).art == portrait)
         let cycle = AssaultCycle(id: 1, opens: inputs.now, closes: inputs.now.addingTimeInterval(86_400),
                                 stars: 0, score: 0, runs: [.init(boss: name, stars: 0, score: 0,
@@ -82,14 +83,10 @@ struct CodexBoardTests {
         #expect(search(station.inputs, .wEngines).readout == "106 W-ENGINES · 0 YOURS")
     }
 
-    @Test func bossDossierHidesHeroSignalsOnBossIntelTabAndBuildsResistanceMatrix() async throws {
+    @Test func bossDossierReadsPhaseStatsAndUsesRecordedStars() async throws {
         let station = try await openScene(.codex)
         await station.loadBossIntel(named: "Dead End Butcher")
         let board = BossDossierBoard(station.inputs, bossName: "Dead End Butcher")
-
-        #expect(board.showsHeroSignalStrip(on: .thisCycle))
-        #expect(!board.showsHeroSignalStrip(on: .bossIntel))
-        #expect(board.showsHeroSignalStrip(on: .yourRuns))
 
         #expect(board.intel?.faction == "Hollow Raiders")
         #expect(board.intel?.tier == "Notorious Boss")
@@ -108,6 +105,8 @@ struct CodexBoardTests {
         #expect(board.stageBrief?.targetScores == [6_000, 14_000, 20_000])
         #expect(!board.runs.isEmpty)
         #expect(board.runs.first?.opens == america(11, 21, 4, 0))
+        #expect(board.bestRun?.score == 4_860)
+        #expect(board.bestRun?.stars == 2)
     }
 
     @Test func bossDossierShowsEmptyRunsForUnfoughtBossAndWindFaderWhenPresent() async throws {
@@ -119,6 +118,16 @@ struct CodexBoardTests {
         let rows = board.resistanceRows(phaseIndex: 0)
         #expect(rows.map(\.attribute) == [.physical, .fire, .ice, .electric, .ether, .wind])
         #expect(rows.first(where: { $0.attribute == .wind })?.percent == -25)
+    }
+
+    @Test func stageBuffSpecialtyComesFromTheCondition() {
+        let mechanic = WikiTemplateParser.structured("""
+        Stun specialty Agents' Daze increases by 20%.
+
+        After the Agent uses an EX Special Attack, Sharp DMG increases by 30%.
+        """)
+        let buff = StageBuffsBoard.Item(id: "heartcrusher", name: "Heartcrusher", mechanic: mechanic, iconURL: nil)
+        #expect(buff.suggestedSpecialty == .stun)
     }
 
     @Test func wEngineInspectRewritesPassivesAcrossR1ToR5AndListsWearers() async throws {

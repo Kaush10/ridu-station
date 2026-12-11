@@ -17,7 +17,13 @@ extension PublicFixtureScene {
         case .codex:
             setup.agents = PublicFixture.AgentsSetup()
             setup.endgame = .init()
-            setup.endgameHistory = .season
+            let oneRun = ["06.1", "06.2", "06.3", "06.4", "06.4b", "06.5", "06.5b", "08.11"]
+            if let board = CodexDrawerFixture.board, oneRun.contains(board) {
+                setup.endgameHistory = PublicFixture.EndgameHistory.none
+            } else {
+                setup.endgameHistory = .season
+            }
+            setup.includeAdversity = CodexDrawerFixture.matches("06.6") || CodexDrawerFixture.matches("06.6b")
         case .codexOffline:
             setup.agents = PublicFixture.AgentsSetup()
             setup.endgame = .init()
@@ -69,8 +75,13 @@ extension PublicFixture {
 
         if query("action") == "expandtemplates" {
             let text = query("text") ?? ""
+            if let expansion = drawerWiki[text] {
+                return wikiJSON(["expandtemplates": ["wikitext": expansion]])
+            }
             let expanded: String
-            if text.contains("United Strength") {
+            if CodexDrawerFixture.matches("07.7"), let buff = drawerBuffs.first(where: { text.contains($0.key) }) {
+                expanded = "<big>\(buff.key)</big>\(buff.value)"
+            } else if text.contains("United Strength") {
                 expanded = "<big>United Strength</big><p>When an Agent triggers a <b>Chain Attack</b> or <b>Ultimate</b>, squad <span class=\"text-fire\"><b>DMG</b></span> increases by <b>25%</b> for 15s.</p>"
             } else if text.contains("Sneak Attack") {
                 expanded = "<big>Sneak Attack</big><p>When an Agent inflicts an <b>Attribute Anomaly</b>, Anomaly DMG increases by <b>30%</b> and Defense Shred increases by <b>15%</b>.</p>"
@@ -90,7 +101,10 @@ extension PublicFixture {
             return wikiPage(["title": title, "missing": ""])
         }
 
-        if let markup = wikiArticles[title] {
+        if CodexDrawerFixture.matches("06.6b"), title == "Clockwork Sentinel" {
+            return wikiPage(["title": title, "missing": ""])
+        }
+        if let markup = drawerWiki[title] ?? wikiArticles[title] {
             return wikiArticle(title: title, markup: markup)
         }
         return wikiPage(["title": title, "missing": ""])
@@ -113,6 +127,7 @@ extension PublicFixture {
         }
         _ = try? await gear.wEngine(id: 14119)
         _ = try? await gear.wEngine(id: 14109)
+        _ = try? await gear.wEngine(id: 14137)
         _ = try? await gear.driveDiscSet(id: 32700)
         _ = try? await gear.driveDiscSet(id: 32800)
     }
@@ -184,6 +199,24 @@ extension PublicFixture {
         let revision: [String: Any] = ["*": markup, "slots": ["main": ["content": markup, "*": markup]]]
         return wikiPage(["title": title, "revisions": [revision]])
     }
+
+    nonisolated private static let drawerBuffs = [
+        "United Strength": """
+        <p>Daze dealt to enemies by Agents increases by 20%.</p>
+        <p>Agents with the <b>Attack</b> specialty have their ATK increased by 20%. After using <b>Ultimate</b>, their CRIT DMG increases by 50% for 20s. Repeated triggers reset the duration.</p>
+        """,
+        "Sneak Attack": """
+        <p>If there are 2/3 <b>Anomaly</b> specialty Agents in your squad, the whole squad's Anomaly Proficiency increases by 20/50 respectively.</p>
+        <p>When an Anomaly specialty Agent deals <b>Attribute Anomaly DMG</b> and triggers a critical hit, Attribute Anomaly DMG dealt by the whole squad increases by 20%, and <b>Fire</b> Attribute Anomaly DMG increases by 10% for 15s; repeated triggers reset the duration.</p>
+        """,
+        "Heartcrusher": """
+        <p><b>Stun</b> specialty Agents' Daze increases by 20%, and Energy generation efficiency increases by 20%.</p>
+        <p>After the Agent uses an <b>EX Special Attack</b> or <b>Special Attack</b>, Sharp DMG increases by 30%, and attacks that hit enemies ignore 20% of their <b>Electric RES</b> and <b>Ether RES</b> for 15s; repeated triggers reset the duration.</p>
+        """,
+    ]
+
+    nonisolated private static let drawerWiki: [String: String] = FixtureFiles.data("codex-drawer-wiki.json")
+        .flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
 
     nonisolated private static let wikiArticles: [String: String] = [
         "Deadly Assault/2026-12-07": """
@@ -487,6 +520,8 @@ extension PublicFixture {
         |adv_stat=9.6%-24%
         |adv_stat_name=CRIT Rate
         |effect_name=Lord of Seas
+        |eff_att1=Ice DMG
+        |eff_att2=CRIT Rate on Basic hit
         |effect=Increases {{Color|Ice|Ice DMG}} by {{Color|Green|(var1)%}}. When hitting an enemy with a Basic Attack, the equipper's CRIT Rate increases by {{Color|Green|(var2)%}} for 8s. When dealing Ice DMG with a Dash Attack, the equipper's CRIT Rate increases by an additional {{Color|Green|(var2)%}} for 15s.
         |eff_var1_u1=25
         |eff_var1_u2=31.5

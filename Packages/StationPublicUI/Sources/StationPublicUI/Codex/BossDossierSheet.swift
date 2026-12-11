@@ -2,513 +2,458 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
+struct BossDossierPresentation {
+    var track = StationOverhang()
+    var pagedName: String?
+}
+
+struct BossDossierPageArt: View {
+    let route: CodexSheetRoute?
+    let presentation: BossDossierPresentation
+    @Environment(PublicStation.self) private var station
+
+    var body: some View {
+        if case .bossDossier(let name, let cycleID, _) = route, presentation.track.sheetTop != nil {
+            let board = BossDossierBoard(station.inputs, bossName: presentation.pagedName ?? name, cycleId: cycleID)
+            if let art = board.art {
+                OverhangArt(art, tint: board.weaknesses.first?.tint ?? PublicColor.lcdInk, crop: board.crop,
+                            overhang: presentation.track)
+            }
+        }
+    }
+}
+
 struct BossDossierSheet: View {
     let bossName: String
     let cycleId: String?
+    let requestedTab: BossDossierTab
     let root: PublicRoot
+    @Binding var presentation: BossDossierPresentation
     @State private var tab: BossDossierTab
     @State private var phaseIndex = 0
+    @State private var attempt = 0
+    @State private var failedRetries = 0
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
+    @Environment(\.publicLinkScheme) private var linkScheme
 
-    init(bossName: String, cycleId: String? = nil, initialTab: BossDossierTab = .thisCycle, root: PublicRoot) {
+    init(bossName: String, cycleId: String? = nil, initialTab: BossDossierTab = .thisCycle, root: PublicRoot,
+         presentation: Binding<BossDossierPresentation>) {
         self.bossName = bossName
         self.cycleId = cycleId
+        self.requestedTab = initialTab
         self.root = root
+        self._presentation = presentation
         self._tab = State(initialValue: initialTab)
     }
 
     var body: some View {
         let inputs = station.inputs
+        let name = presentation.pagedName ?? bossName
+        let board = BossDossierBoard(inputs, bossName: name, cycleId: cycleId)
         let format = EndgameFormat(region: inputs.region)
-        let board = BossDossierBoard(inputs, bossName: bossName, cycleId: cycleId)
+        let overhangs = root == .codex && board.art != nil
 
-        StationDrawer(.heroPeek, prefersFull: tab != .thisCycle) {
-            if let savedAt = board.offlineSavedAt {
-                StationOfflinePill(savedText: CodexFormat.savedTime(savedAt, timeZone: inputs.region.timeZone))
-            }
-            BossDossierHero(board: board, showsSignals: board.showsHeroSignalStrip(on: tab))
+        StationDrawer(overhangs ? .overhang : .heroPeek, layout: .plain,
+                      prefersFull: tab != .thisCycle || CodexDrawerFixture.opensFull, overhang: $presentation.track) {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let date = board.offlineSavedAt {
+                        CodexOfflinePill(reference: CodexSheetStyle.savedReference(date, region: inputs.region))
+                    }
+                    BossDossierFront(board: board, tab: tab, overhangs: overhangs, onPage: { page(board, direction: $0) })
+                }
                 .stationHero()
 
-            Picker("Section", selection: $tab) {
-                ForEach(BossDossierTab.allCases) { item in
-                    Text(item.title).tag(item)
+                BossDossierPanels(board: board, tab: tab, select: select) {
+                    switch tab {
+                    case .thisCycle:
+                        BossCyclePanel(board: board) { buff in
+                            navigation.present(.stageBuffs(cycleId: board.cycleBrief?.cycleId, buffName: buff), on: root)
+                        } showIntel: {
+                            select(.bossIntel)
+                        }
+                    case .bossIntel:
+                        BossIntelPanel(board: board, phaseIndex: $phaseIndex,
+                                       offline: inputs.isOffline || inputs.companion.isOffline) {
+                            attempt += 1
+                        }
+                    case .yourRuns:
+                        BossRunsPanel(board: board, format: format, presentBuild: { navigation.presentBuild(of: $0, on: root) },
+                                      openCycle: openCycle)
+                    }
                 }
             }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("bossDossier.tabs")
-            .sensoryFeedback(PublicHaptics.segment, trigger: tab)
+            .padding(.top, 22)
+            .padding(.horizontal, PublicMetric.gutter)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } footer: {
+            BossDossierTabs(board: board, tab: tab, now: inputs.now, select: select)
+        }
+        .presentationBackground { CodexSheetStyle.drawerGround }
+        .sensoryFeedback(PublicHaptics.segment, trigger: tab)
+        #if DEBUG
+        .environment(\.stationOverhangFixtureHeight, CodexDrawerFixture.matches("06.2") ? 507 : nil)
+        #endif
+        .task(id: Load(name: name, attempt: attempt, offline: inputs.isOffline)) {
+            guard !name.contains("???") else { return }
+            await station.loadBossIntel(named: name)
+            if attempt == 1, station.inputs.companion.bossIntel(named: name) == nil, !Task.isCancelled {
+                failedRetries += 1
+            }
+        }
+        .task {
+            if station.inputs.companion.currentAssaultBrief == nil { await station.loadAssaultBriefs() }
+        }
+        .sensoryFeedback(PublicHaptics.failure, trigger: failedRetries)
+        .onChange(of: requestedTab) { _, next in
+            withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) { tab = next }
+        }
+        .onDisappear { presentation = BossDossierPresentation() }
+    }
 
-            switch tab {
-            case .thisCycle:
-                BossDossierThisCycleTab(board: board, format: format) { cycleID in
-                    navigation.present(.stageBuffs(cycleId: cycleID), on: root)
-                } switchToIntel: {
-                    withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
-                        tab = .bossIntel
-                    }
-                }
-            case .bossIntel:
-                BossDossierIntelTab(board: board, phaseIndex: $phaseIndex)
-            case .yourRuns:
-                BossDossierRunsTab(board: board, format: format) {
-                    withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
-                        tab = .thisCycle
-                    }
-                }
-            }
+    private func select(_ next: BossDossierTab) {
+        guard next != tab else { return }
+        withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) { tab = next }
+        navigation.present(.bossDossier(bossName: bossName, cycleId: cycleId, tab: next), on: root)
+    }
+
+    private func page(_ board: BossDossierBoard, direction: Int) {
+        guard let index = board.cycleBossNames.firstIndex(of: board.bossName),
+              board.cycleBossNames.indices.contains(index + direction) else { return }
+        withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
+            presentation.pagedName = board.cycleBossNames[index + direction]
+            phaseIndex = 0
+            attempt = 0
         }
-        .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: tab)
-        .task(id: bossName) {
-            await station.loadBossIntel(named: bossName)
-            if station.inputs.companion.currentAssaultBrief == nil {
-                await station.loadAssaultBriefs()
-            }
+    }
+
+    private func openCycle(_ id: Int) {
+        let destination = PublicSheetRoute.cycle(EndgameCycleRef(.assault, id))
+        if root == .endgame {
+            navigation.present(destination, on: root)
+        } else {
+            navigation.present(nil as CodexSheetRoute?, on: root)
+            openURL(PublicLink(root: .endgame, sheet: destination).url(scheme: linkScheme))
         }
+    }
+
+    private struct Load: Hashable {
+        let name: String
+        let attempt: Int
+        let offline: Bool
     }
 }
 
-private struct BossDossierHero: View {
+private struct BossDossierFront: View {
     let board: BossDossierBoard
-    let showsSignals: Bool
+    let tab: BossDossierTab
+    let overhangs: Bool
+    let onPage: (Int) -> Void
+    @Environment(\.stationDock) private var dock
+    @Environment(\.stationDrawerLandedLarge) private var large
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let radius: CGFloat = 28
 
     var body: some View {
-        VStack(alignment: .leading, spacing: showsSignals ? 12 : 0) {
-            ZStack(alignment: .bottomLeading) {
-                EndgameArt(url: board.art, name: board.bossName,
-                           tint: board.weaknesses.first?.tint ?? PublicColor.muted,
-                           focus: UnitPoint(x: 0.5, y: 0.25), radius: PublicRadius.heroArt, depth: .hero,
-                           initials: EndgameStyle.bossInitials)
-                    .frame(height: showsSignals ? 186 : 196)
-                    .frame(maxWidth: .infinity)
-                    .overlay(alignment: .bottom) {
-                        LinearGradient(colors: [.clear, PublicColor.heroShadow.opacity(0.85)],
-                                       startPoint: .top, endPoint: .bottom)
-                            .frame(height: 92)
-                            .clipShape(.rect(cornerRadius: PublicRadius.heroArt))
+        Group {
+            if large, tab != .thisCycle {
+                compact
+            } else if !overhangs {
+                VStack(alignment: .leading, spacing: 16) {
+                    crt(showArt: board.art != nil)
+                    if !large, board.stageBrief != nil { halfCycle }
+                }
+            } else {
+                let shown = StationOverhang.shown(dock, reduceMotion: reduceMotion)
+                ZStack {
+                    Color.clear.frame(height: 248).accessibilityHidden(true)
+                    if shown > 0 {
+                        crt(showArt: true)
+                            .opacity(shown)
+                            .accessibilityHidden(!large)
                     }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    if showsSignals, board.stageBrief?.mode == .adversity {
-                        CodexAdversityBadge()
-                    }
-                    Text(board.bossName)
-                        .publicText(CodexStyle.heroTitle)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if showsSignals, let level = board.stageBrief?.enemyLevel {
-                        Text("Lv \(level) · \(board.stageBrief?.mode == .adversity ? "Adversity Mode" : "Trial Mode")")
-                            .publicText(CodexStyle.muted, color: PublicColor.figureDim)
+                    if !large {
+                        VStack(alignment: .leading, spacing: 16) {
+                            identity
+                            if board.stageBrief != nil { halfCycle }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .opacity(1 - shown)
+                        .accessibilityHidden(shown == 1)
                     }
                 }
-                .padding(14)
+                .transaction(value: shown) { if reduceMotion { $0.animation = PublicMotion.headFade } }
             }
+        }
+        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
+            guard large, abs(drag.translation.width) > abs(drag.translation.height) else { return }
+            onPage(drag.translation.width < 0 ? 1 : -1)
+        })
+        .accessibilityAdjustableAction {
+            guard large else { return }
+            switch $0 {
+            case .increment: onPage(1)
+            case .decrement: onPage(-1)
+            @unknown default: break
+            }
+        }
+    }
 
-            if showsSignals {
+    private var halfCycle: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            EndgameHairline()
+            BossCycleReadout(board: board)
+            if let headline = stageHeadline {
+                Text(headline)
+                    .publicText(PublicTextStyle(13, color: PublicColor.figureDim))
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    private var stageHeadline: String? {
+        guard let stage = board.stageBrief else { return nil }
+        guard case .triggerAndPayoff(_, let payoff) = stage.stageMechanic.summary,
+              let keyword = stage.stageMechanic.spans.first(where: { $0.kind == .keyword })?.text
+        else { return stage.stageHeadline }
+        let subject = "the \(board.shortName) "
+        let effect = payoff.lowercased().hasPrefix(subject.lowercased()) ? String(payoff.dropFirst(subject.count)) : payoff
+        return "\(keyword)  →  \(effect.trimmingCharacters(in: CharacterSet(charactersIn: ".")))"
+    }
+
+    private func crt(showArt: Bool) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            PublicColor.sidebarChamber
+            if showArt {
+                OverhangDockedArt(board.art, crop: board.crop,
+                                 size: CGSize(width: OverhangArt.size.width * board.dockedScale, height: 248),
+                                 radius: radius)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                LinearGradient(colors: [PublicColor.sidebarChamber, .clear], startPoint: .leading, endPoint: .trailing)
+            } else {
+                Text(EndgameArt.initials(of: board.bossName))
+                    .publicText(PublicTextStyle(100, .black, expanded: true, tracking: -0.02, color: PublicColor.bezel))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(.top, 36)
+                    .padding(.trailing, 18)
+                    .accessibilityHidden(true)
+                Color.clear.crtGlass(radius: radius, depth: .hero)
+            }
+            identity.padding(18)
+        }
+        .frame(height: 248)
+        .clipShape(.rect(cornerRadius: radius))
+        .overlay(alignment: .top) {
+            HStack {
+                Text(board.pager).publicText(PublicTextStyle(12, .bold, tabular: true, color: PublicColor.lcdInk))
+                Spacer(minLength: 0)
+                if !showArt { Text("NO ART ON FILE").publicText(CodexSheetStyle.kicker, color: PublicColor.faint) }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 16)
+        }
+    }
+
+    private var identity: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            let tags = [board.intel?.tier, board.intel?.type, board.intel?.faction].compactMap { $0 }
+            if !tags.isEmpty {
+                Text(tags.joined(separator: " · ").uppercased())
+                    .publicText(CodexSheetStyle.kicker)
+                    .padding(.bottom, 8)
+            }
+            title(size: 40, compact: false)
+            if board.intel != nil || board.stageBrief != nil {
                 PublicFlowLayout(spacing: 6, lineSpacing: 6) {
-                    if board.allResZero {
-                        CodexAllResZeroPill()
-                    } else {
-                        ForEach(board.weaknesses, id: \.self) { attribute in
-                            CodexAttributePill(attribute: attribute, role: .weak)
+                    let values = board.resistanceRows(phaseIndex: 0)
+                    ForEach(values.filter { $0.percent != 0 }) { value in
+                        let tint = value.percent < 0 ? PublicColor.up : PublicColor.down
+                        signal {
+                            CodexAssetIcon(url: CodexArtwork.icon(for: value.attribute), fallback: CodexFormat.attributeShortName(value.attribute), size: 16)
+                            Text(CodexFormat.resistance(value.percent)).publicText(PublicTextStyle(12, .bold, color: tint))
                         }
-                        ForEach(board.resistances, id: \.self) { attribute in
-                            CodexAttributePill(attribute: attribute, role: .resist)
-                        }
+                        .accessibilityLabel("\(value.attribute.rawValue) \(CodexFormat.percent(value.percent))")
                     }
                     if let duration = board.primaryStun.duration {
-                        let mult = board.primaryStun.multiplier.map { " · \(CodexFormat.stunMultiplier($0))" } ?? ""
-                        CodexBadgeChip(label: "Stun \(CodexFormat.stunDuration(duration))\(mult)")
-                    }
-                    if let specialty = board.stageBrief?.suggestedSpecialty {
-                        CodexBadgeChip(label: "Rec · \(specialty.rawValue)")
+                        signal {
+                            Text("STUN").publicText(CodexSheetStyle.kicker)
+                            let multiplier = board.primaryStun.multiplier.map { " · \(CodexFormat.stunMultiplier($0))" } ?? ""
+                            Text(CodexFormat.stunDuration(duration) + multiplier).publicText(PublicTextStyle(12, .bold))
+                        }
                     }
                 }
+                .padding(.top, 14)
                 .accessibilityIdentifier("bossDossier.hero.signals")
             }
         }
-        .padding(12)
-        .publicSurface(.slab(shape: .continuous(PublicRadius.heroSlab)))
-        .accessibilityIdentifier(showsSignals ? "bossDossier.hero.withSignals" : "bossDossier.hero.artOnly")
-    }
-}
-
-private struct BossDossierThisCycleTab: View {
-    let board: BossDossierBoard
-    let format: EndgameFormat
-    let openBuffs: (String?) -> Void
-    let switchToIntel: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if let stage = board.stageBrief {
-                let signalParts = [
-                    stage.mode == .adversity ? "Adversity" : "Trial",
-                    "Lv \(stage.enemyLevel)",
-                    stage.suggestedSpecialty.map { "Suggested \($0.rawValue)" },
-                ].compactMap { $0 }.joined(separator: " · ")
-
-                StructuredMechanicCard(
-                    kicker: "Stage mechanic",
-                    title: stage.mode == .adversity ? "Adversity Stage Rule" : "Stage Rule",
-                    signalText: signalParts,
-                    mechanic: stage.stageMechanic
-                )
-
-                if !stage.performanceRule.text.isEmpty || !stage.targetScores.isEmpty {
-                    PerformancePointsCard(stage: stage)
-                }
-
-                if let cycle = board.cycleBrief, !cycle.selectableBuffs.isEmpty {
-                    CycleBuffsPreviewCard(cycle: cycle, format: format) {
-                        openBuffs(cycle.cycleId)
-                    }
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("NOT IN CURRENT CYCLE").publicText(CodexStyle.kicker)
-                    Text("No active Deadly Assault stage brief is listed for \(board.bossName).")
-                        .publicText(CodexStyle.detail)
-                        .fixedSize(horizontal: false, vertical: true)
-                    MetalKey("View Boss Intel", compact: true, action: switchToIntel)
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .publicSurface(.slab())
-            }
-        }
-    }
-}
-
-private struct PerformancePointsCard: View {
-    let stage: DeadlyAssaultStageBrief
-    @State private var showsExact = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("PERFORMANCE POINTS").publicText(CodexStyle.kicker)
-                Spacer(minLength: 8)
-                if let badge = performanceBadge {
-                    CodexBadgeChip(label: badge, color: PublicColor.up)
-                }
-            }
-
-            if !stage.performanceRule.text.isEmpty {
-                switch stage.performanceRule.summary {
-                case .triggerAndPayoff(let trigger, let payoff):
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(alignment: .top, spacing: 8) {
-                            Text("TRIGGER")
-                                .publicText(CodexStyle.kicker, color: PublicColor.amber)
-                                .frame(width: 58, alignment: .leading)
-                                .padding(.top, 2)
-                            Text(trigger).publicText(CodexStyle.bodyStrong).fixedSize(horizontal: false, vertical: true)
-                        }
-                        HStack(alignment: .top, spacing: 8) {
-                            Text("PAYOFF")
-                                .publicText(CodexStyle.kicker, color: PublicColor.up)
-                                .frame(width: 58, alignment: .leading)
-                                .padding(.top, 2)
-                            Text(payoff).publicText(CodexStyle.body).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .publicSurface(CodexStyle.searchWell)
-                case .body:
-                    StructuredMechanicVerbatim(mechanic: stage.performanceRule, maxParagraphs: 1)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .publicSurface(CodexStyle.searchWell)
-                }
-
-                Button {
-                    withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) {
-                        showsExact.toggle()
-                    }
-                } label: {
-                    HStack {
-                        Text("Exact wording").publicText(CodexStyle.detail, color: PublicColor.figureDim)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .publicText(CodexStyle.muted)
-                            .rotationEffect(.degrees(showsExact ? 90 : 0))
-                    }
-                    .frame(minHeight: 28)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-
-                if showsExact {
-                    StructuredMechanicVerbatim(mechanic: stage.performanceRule)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .publicSurface(CodexStyle.searchWell)
-                }
-            }
-
-            if !stage.targetScores.isEmpty {
-                EndgameHairline()
-                HStack(spacing: 8) {
-                    ForEach(Array(stage.targetScores.enumerated()), id: \.offset) { index, score in
-                        VStack(alignment: .leading, spacing: 4) {
-                            EndgameStars(lit: index + 1, size: 10, spacing: 2)
-                            Text(EndgameFormat.number(score)).publicText(CodexStyle.statSmall)
-                        }
-                        .padding(EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .publicSurface(CodexStyle.searchWell)
-                    }
-                }
-            }
-        }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .publicSurface(.slab())
     }
 
-    private var performanceBadge: String? {
-        let text = stage.performanceRule.text
-        if let match = text.firstMatch(of: /(?i)([0-9][0-9,]*)\s+Performance\s+(?:Points|Score)/) {
-            return "+\(match.1) pts"
-        }
-        if let cap = stage.targetScores.last {
-            return "3★ \(EndgameFormat.number(cap))"
-        }
-        return nil
-    }
-}
-
-private struct CycleBuffsPreviewCard: View {
-    let cycle: DeadlyAssaultCycleBrief
-    let format: EndgameFormat
-    let openBuffs: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("CYCLE BUFFS").publicText(CodexStyle.kicker)
-                    Text(format.range(cycle.startsAt, cycle.endsAt)).publicText(CodexStyle.muted)
-                }
-                Spacer(minLength: 8)
-                MetalKey("Inspect all", compact: true, action: openBuffs)
-            }
-
-            VStack(spacing: 8) {
-                ForEach(Array(cycle.selectableBuffs.enumerated()), id: \.offset) { _, buff in
-                    HStack(alignment: .top, spacing: 10) {
-                        ZStack {
-                            Text(String(buff.name.prefix(1))).publicText(EndgameStyle.buffInitial)
-                            PublicRemoteImage(buff.iconURL, fit: true)
-                        }
-                        .frame(width: 24, height: 24)
-                        .padding(4)
-                        .publicSurface(.well(radius: PublicRadius.lcd))
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(buff.name).publicText(EndgameStyle.buffTitle)
-                            if !buff.description.text.isEmpty {
-                                Text(buff.description.text).publicText(CodexStyle.muted).lineLimit(2)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(10)
-                    .publicSurface(CodexStyle.searchWell)
-                }
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .publicSurface(.slab())
-    }
-}
-
-private struct BossDossierIntelTab: View {
-    let board: BossDossierBoard
-    @Binding var phaseIndex: Int
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            let phases = board.phases
-            let clamped = phases.indices.contains(phaseIndex) ? phaseIndex : 0
-            let phase = phases.indices.contains(clamped) ? phases[clamped] : nil
-
-            BossSpecPlate(board: board, phases: phases, phaseIndex: $phaseIndex, activePhase: phase)
-
-            BossResistanceMatrixCard(rows: board.resistanceRows(phaseIndex: clamped), allResZero: board.allResZero)
-
-            BossStunWindowCard(duration: phase?.stunDuration, multiplier: phase?.stunMultiplier)
-
-            if let intel = board.intel {
-                let primaryMechanic = intel.combatOverview ?? intel.overview
-                if !primaryMechanic.text.isEmpty {
-                    let meta = [intel.tier, intel.type, intel.faction].compactMap { $0 }.joined(separator: " · ")
-                    StructuredMechanicCard(
-                        kicker: "Battle overview",
-                        title: intel.combatOverview != nil ? "Combat Intel" : "Overview",
-                        signalText: meta.isEmpty ? nil : meta,
-                        mechanic: primaryMechanic
-                    )
-                }
-                if intel.combatOverview != nil, !intel.overview.text.isEmpty, intel.overview != intel.combatOverview {
-                    StructuredMechanicCard(
-                        kicker: "Field notes",
-                        title: "Dossier Entry",
-                        mechanic: intel.overview
-                    )
-                }
-            } else if board.isLoadingIntel {
-                HStack(spacing: 10) {
-                    ProgressView().tint(PublicColor.detail)
-                    Text("Loading boss intel...").publicText(CodexStyle.detail)
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .publicSurface(.slab())
-            }
-        }
-    }
-}
-
-private struct BossSpecPlate: View {
-    let board: BossDossierBoard
-    let phases: [BossPhaseStats]
-    @Binding var phaseIndex: Int
-    let activePhase: BossPhaseStats?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("SPEC PLATE").publicText(CodexStyle.kicker)
-                Spacer(minLength: 8)
-                if let intel = board.intel {
-                    let tags = [intel.tier, intel.type, intel.faction].compactMap { $0 }
-                    if !tags.isEmpty {
-                        Text(tags.joined(separator: " · ")).publicText(CodexStyle.muted).lineLimit(1)
-                    }
-                }
-            }
-
-            if phases.count > 1 {
-                HStack(spacing: 6) {
-                    ForEach(Array(phases.enumerated()), id: \.offset) { index, phase in
-                        Button(phase.name ?? "Phase \(phase.phase)") {
-                            phaseIndex = index
-                        }
-                        .buttonStyle(.publicKey(phaseIndex == index ? .lit : .metal, compact: true))
-                    }
-                }
-            }
-
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                statCell("HP", activePhase?.hp)
-                statCell("ATK", activePhase?.attack)
-                statCell("DEF", activePhase?.defense)
-                statCell("DAZE", activePhase?.daze)
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .publicSurface(.slab())
+    private func signal(@ViewBuilder content: () -> some View) -> some View {
+        HStack(spacing: 5, content: content)
+            .padding(.leading, 7)
+            .padding(.trailing, 10)
+            .frame(minHeight: 28)
+            .publicSurface(CodexSheetStyle.flat(PublicColor.lcdGlass.opacity(0.72), shape: .capsule))
+            .accessibilityElement(children: .combine)
     }
 
-    private func statCell(_ label: String, _ value: Int?) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label).publicText(CodexStyle.kicker)
-            PublicFigure(value.map(EndgameFormat.number) ?? "–", style: CodexStyle.statFigure)
+    private func title(size: CGFloat, compact: Bool) -> some View {
+        let name = switch (board.bossName, compact) {
+        case ("Dead End Butcher", false): "Dead End\nButcher"
+        case ("Clockwork Sentinel", false): "Clockwork\nSentinel"
+        default: board.bossName
         }
-        .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .publicSurface(CodexStyle.searchWell)
+        return StationDisplayHeading(name, size: size, lineLimit: compact ? 1 : 2)
+            .accessibilityLabel(board.bossName)
+            .accessibilityAddTraits(.isHeader)
     }
-}
 
-private struct BossResistanceMatrixCard: View {
-    let rows: [BossDossierBoard.ResistanceRow]
-    let allResZero: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("RESISTANCE MATRIX").publicText(CodexStyle.kicker)
-                Spacer(minLength: 8)
-                if allResZero {
-                    CodexAllResZeroPill()
+    private var compact: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                PublicColor.sidebarChamber
+                if let art = board.art {
+                    PublicRemoteImage(art, focus: UnitPoint(x: 0.5, y: 0.2))
                 } else {
-                    Text("\u{2212}40%  ·  0%  ·  +40%").publicText(CodexStyle.muted)
+                    Text(EndgameArt.initials(of: board.bossName))
+                        .publicText(PublicTextStyle(32, .black, expanded: true, color: PublicColor.machined))
                 }
             }
-
-            VStack(spacing: 10) {
-                ForEach(rows) { row in
-                    BossResistanceFaderRow(row: row)
+            .frame(width: 84, height: 74)
+            .clipped()
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                title(size: 22, compact: true)
+                let tags = [board.intel?.type, board.intel?.faction].compactMap { $0 }
+                if !tags.isEmpty {
+                    Text(tags.joined(separator: " · "))
+                        .publicText(PublicTextStyle(12, .semibold, color: PublicColor.figureDim))
+                        .lineLimit(1)
+                } else if board.art == nil {
+                    Text("NO ART ON FILE").publicText(CodexSheetStyle.kicker, color: PublicColor.faint)
                 }
             }
-            .padding(12)
-            .publicSurface(CodexStyle.searchWell)
+            Spacer(minLength: 0)
+            Text(board.pager).publicText(PublicTextStyle(10, .medium, tracking: 0.08, color: PublicColor.onAirPhosphor))
+                .lineLimit(1)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .publicSurface(.slab())
+        .padding(.trailing, 10)
+        .frame(height: 74)
+        .publicSurface(CodexSheetStyle.flat(PublicColor.sidebarChamber, shape: .rounded(PublicRadius.lcd)))
+        .crtGlass(radius: PublicRadius.lcd, depth: .strip)
+        .clipShape(.rect(cornerRadius: PublicRadius.lcd))
+        .padding(5)
+        .publicSurface(CodexSheetStyle.flat(PublicColor.bezel, shape: .rounded(PublicRadius.drawerTile)))
+        .padding(.trailing, 12)
+        .background(alignment: .trailing) {
+            Color.clear.publicSurface(CodexSheetStyle.flat(PublicColor.sidebarGround.opacity(0.7),
+                                                           shape: .rounded(PublicRadius.well)))
+                .frame(width: 40, height: 68)
+        }
     }
 }
 
-private struct BossDossierRunsTab: View {
+private struct BossDossierPanels<Content: View>: View {
     let board: BossDossierBoard
-    let format: EndgameFormat
-    let scoutThisCycle: () -> Void
+    let tab: BossDossierTab
+    let select: (BossDossierTab) -> Void
+    @ViewBuilder let content: () -> Content
+    @Environment(\.stationDrawerLandedLarge) private var large
 
     var body: some View {
-        LazyVStack(alignment: .leading, spacing: 12) {
-            if board.runs.isEmpty {
-                VStack(alignment: .leading, spacing: 14) {
-                    BossEmptyRunsLCD()
-
-                    Text("No recorded runs against \(board.bossName) yet.")
-                        .publicText(CodexStyle.detail)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    LitKey("Scout This Cycle", fillsWidth: true, action: scoutThisCycle)
-                        .accessibilityIdentifier("bossDossier.scoutThisCycle")
+        if large {
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14, content: content)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 14)
+                        .padding(.bottom, 16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .publicSurface(.slab())
-            } else {
-                ForEach(board.runs) { run in
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(format.range(run.opens, run.closes)).publicText(CodexStyle.detail)
-                            if run.isAdversity {
-                                CodexAdversityBadge()
-                            }
-                            Spacer(minLength: 8)
-                            EndgameStars(lit: run.stars, size: 12, spacing: 3)
-                        }
-
-                        HStack(alignment: .bottom) {
-                            PublicFigure(EndgameFormat.number(run.score), style: EndgameStyle.bossFigure)
-                            Spacer(minLength: 8)
-                            ForEach(run.buffs.prefix(2), id: \.name) { buff in
-                                CodexBadgeChip(label: buff.name)
-                            }
-                        }
-
-                        if let lineup = run.lineup {
-                            EndgameHairline()
-                            EndgameTeamRow(lineup: lineup)
-                        }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                .id(tab)
+                .task(id: board.intel != nil) {
+                    if CodexDrawerFixture.matches("06.4b"), board.intel != nil {
+                        await Task.yield()
+                        scroll.scrollTo("boss.stun", anchor: .top)
                     }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .publicSurface(.slab())
                 }
             }
+            .background { PublicSlabBacking(cornerRadius: 28, contact: true) }
+            .clipShape(.rect(cornerRadius: 28))
+            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded(changeTab))
+        }
+    }
+
+    private func changeTab(_ drag: DragGesture.Value) {
+        guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
+        let tabs = BossDossierTab.allCases
+        guard let index = tabs.firstIndex(of: tab) else { return }
+        let next = index + (drag.translation.width < 0 ? 1 : -1)
+        if tabs.indices.contains(next) { select(tabs[next]) }
+    }
+}
+
+private struct BossDossierTabs: View {
+    let board: BossDossierBoard
+    let tab: BossDossierTab
+    let now: Date
+    let select: (BossDossierTab) -> Void
+    @Environment(\.stationDrawerLandedLarge) private var large
+
+    var body: some View {
+        if large {
+            HStack(spacing: 6) {
+                ForEach(BossDossierTab.allCases) { item in
+                    let selected = item == tab
+                    let ink = selected ? PublicColor.chromePolishedInk : PublicColor.a1Green
+                    Button { select(item) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title.uppercased())
+                                .publicText(PublicTextStyle(11, .semibold, tracking: 0.06, color: ink.opacity(0.7)))
+                            Text(detail(item))
+                                .publicText(PublicTextStyle(13, selected ? .bold : .semibold, tracking: 0.02, color: ink))
+                        }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 11)
+                        .frame(maxWidth: .infinity, minHeight: 70, alignment: .bottomLeading)
+                        .publicSurface(selected ? DeckSlab.satinTab : DeckSlab.darkTab)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("bossDossier.tab.\(item.rawValue)")
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.horizontal, PublicMetric.gutter)
+            .padding(.bottom, 6)
+            .accessibilityIdentifier("bossDossier.tabs")
+        }
+    }
+
+    private func detail(_ item: BossDossierTab) -> String {
+        switch item {
+        case .thisCycle:
+            guard board.stageBrief != nil, let cycle = board.cycleBrief else { return "NOT LISTED" }
+            let hours = max(0, Int(cycle.endsAt.timeIntervalSince(now) / 3_600))
+            if hours >= 24 { return "\(hours / 24)D \(hours % 24)H LEFT" }
+            return "\(hours)H LEFT"
+        case .bossIntel:
+            let count = board.phases.count
+            if count == 0 { return "VIEW" }
+            return count == 1 ? "1 PHASE" : "\(count) PHASES"
+        case .yourRuns:
+            let count = board.runs.count
+            return count == 0 ? "NO RUNS" : count == 1 ? "1 RUN" : "\(count) RUNS"
         }
     }
 }

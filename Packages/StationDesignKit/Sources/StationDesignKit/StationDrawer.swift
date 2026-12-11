@@ -109,6 +109,9 @@ extension EnvironmentValues {
     /// True once a hero peek or overhang drawer has settled on `.large`, until it settles back on its half. Always true
     /// in a workspace drawer, and in a fitted one only at accessibility sizes. It never changes mid-drag.
     @Entry public var stationDrawerLandedLarge: Bool = false
+    #if DEBUG
+    @Entry public var stationOverhangFixtureHeight: CGFloat? = nil
+    #endif
 }
 
 public extension View {
@@ -138,6 +141,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     private let layout: StationDrawerLayout
     private let spacing: CGFloat
     private let prefersFull: Bool
+    private let fittedHeightCap: CGFloat?
     private let overhang: Binding<StationOverhang>?
     private let content: Content
     private let footer: Footer
@@ -154,12 +158,13 @@ public struct StationDrawer<Content: View, Footer: View>: View {
 
     /// `overhang` receives where a hero peek or overhang drawer sits, for art the presenting page draws over it.
     public init(_ kind: StationDrawerKind, layout: StationDrawerLayout = .scroll, spacing: CGFloat = 16,
-                prefersFull: Bool = false, overhang: Binding<StationOverhang>? = nil,
+                prefersFull: Bool = false, fittedHeightCap: CGFloat? = nil, overhang: Binding<StationOverhang>? = nil,
                 @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
         self.kind = kind
         self.layout = layout
         self.spacing = spacing
         self.prefersFull = prefersFull
+        self.fittedHeightCap = fittedHeightCap
         self.overhang = overhang
         self.content = content()
         self.footer = footer()
@@ -168,21 +173,48 @@ public struct StationDrawer<Content: View, Footer: View>: View {
         self._track = State(initialValue: StationOverhang(presenting: detent == .large ? .large : .half))
     }
 
-    private var accessibility: Bool { typeSize.isAccessibilitySize }
+    #if DEBUG
+    @Environment(\.stationOverhangFixtureHeight) private var fixtureHeight
+    #endif
+
+    private var accessibility: Bool { typeSize.isAccessibilitySize && (kind != .fitted || fittedHeightCap == nil) }
 
     private var effectiveMeasured: CGFloat? {
         guard let measuredHeight else { return nil }
-        return kind == .fitted ? measuredHeight + footerHeight : measuredHeight
+        guard kind == .fitted else { return measuredHeight }
+        let height = measuredHeight + footerHeight
+        return fittedHeightCap.map { min($0, height) } ?? height
     }
 
     private var activeSurface: StationSheetSurface {
         kind.surface(for: detent, accessibility: accessibility)
     }
 
-    private var activeDetents: Set<PresentationDetent> {
+    private var regularDetents: Set<PresentationDetent> {
         kind.detents(accessibility: accessibility, measured: effectiveMeasured, bottomSafeArea: bottomSafeArea,
                      screenHeight: screenHeight)
     }
+
+    private var activeDetents: Set<PresentationDetent> {
+        #if DEBUG
+        if let fixtureDetent { return [fixtureDetent] }
+        #endif
+        return regularDetents
+    }
+
+    private var detentSelection: Binding<PresentationDetent> {
+        #if DEBUG
+        if let fixtureDetent { return .constant(fixtureDetent) }
+        #endif
+        return $detent
+    }
+
+    #if DEBUG
+    private var fixtureDetent: PresentationDetent? {
+        guard kind == .overhang, let fixtureHeight else { return nil }
+        return .height(fixtureHeight)
+    }
+    #endif
 
     private var tracksFrame: Bool { kind == .heroPeek || kind == .overhang }
 
@@ -199,8 +231,11 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     }
 
     private var backgroundInteraction: PresentationBackgroundInteraction {
+        #if DEBUG
+        if fixtureDetent != nil { return .automatic }
+        #endif
         guard kind == .overhang, !accessibility,
-              let half = activeDetents.first(where: { $0 != .large }) else { return .automatic }
+              let half = regularDetents.first(where: { $0 != .large }) else { return .automatic }
         return .enabled(upThrough: half)
     }
 
@@ -213,7 +248,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
             .environment(\.stationDock, kind == .overhang ? track.dock : 1)
             .environment(\.stationDrawerLandedLarge, landedLarge)
             .preferredColorScheme(.dark)
-            .presentationDetents(activeDetents, selection: $detent)
+            .presentationDetents(activeDetents, selection: detentSelection)
             .presentationDragIndicator(.visible)
             .presentationBackgroundInteraction(backgroundInteraction)
             .onAppear {
@@ -334,6 +369,13 @@ public struct StationDrawer<Content: View, Footer: View>: View {
 
     private func reportFrame(_ frame: CGRect) {
         guard tracksFrame else { return }
+        #if DEBUG
+        if fixtureDetent != nil, let halfHeight, let large = track.largeEstimate {
+            let fixed = StationOverhang(sheetFrame: frame, half: halfHeight, large: large)
+            if fixed != track { publish(fixed) }
+            return
+        }
+        #endif
         var next = track
         next.halfHeight = halfHeight
         guard next.report(frame) else {
@@ -369,6 +411,12 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     }
 
     private func syncDetentAfterMeasurement() {
+        #if DEBUG
+        if fixtureDetent != nil {
+            if let frame = track.sheetFrame { reportFrame(frame) }
+            return
+        }
+        #endif
         guard kind.acceptsMeasurement(at: detent, accessibility: accessibility), !prefersFull else { return }
         if let height = kind.normalizedHeight(effectiveMeasured, bottomSafeArea: bottomSafeArea,
                                               screenHeight: screenHeight) {
@@ -397,8 +445,9 @@ private struct StationWindowMetrics {
 
 public extension StationDrawer where Footer == EmptyView {
     init(_ kind: StationDrawerKind, layout: StationDrawerLayout = .scroll, spacing: CGFloat = 16,
-         prefersFull: Bool = false, overhang: Binding<StationOverhang>? = nil, @ViewBuilder content: () -> Content) {
-        self.init(kind, layout: layout, spacing: spacing, prefersFull: prefersFull, overhang: overhang,
+         prefersFull: Bool = false, fittedHeightCap: CGFloat? = nil, overhang: Binding<StationOverhang>? = nil,
+         @ViewBuilder content: () -> Content) {
+        self.init(kind, layout: layout, spacing: spacing, prefersFull: prefersFull, fittedHeightCap: fittedHeightCap, overhang: overhang,
                   content: content, footer: { EmptyView() })
     }
 }

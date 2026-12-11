@@ -131,9 +131,9 @@ public actor GearCodexClient {
             ?? WikiTemplateParser.templates(in: page.markup, named: "Skill Table").first {
             skills = try await WikiSkillTable.skills(in: wiki.expand(table, defaultSubject: page.title))
         }
-        var stats: BangbooBaseStats?
+        var statsByLevel: [Int: BangbooBaseStats]?
         if let table = WikiTemplateParser.templates(in: page.markup, named: "Bangboo System Optimization and Stats").first {
-            stats = try await BangbooBaseStats(expanded: wiki.expand(table, defaultSubject: page.title))
+            statsByLevel = try await BangbooBaseStats.levels(in: wiki.expand(table, defaultSubject: page.title))
         }
         let active = skills.first { $0.type == "Active Skill" }.map { BangbooSkill($0) }
         let additional = skills.first { $0.type == "Additional Ability" }.map { BangbooSkill($0, hasRequirement: true) }
@@ -145,7 +145,8 @@ public actor GearCodexClient {
         return BangbooCodexEntry(id: known?.id ?? wikiID,
                                  name: known?.name ?? EncounterWikiMarkup.text(box["name"]) ?? page.title,
                                  rarity: rarity ?? known?.rarity, iconURL: icon, activeSkill: active,
-                                 additionalAbility: additional, chainAttack: chain, stats: stats, savedAt: nil)
+                                 additionalAbility: additional, chainAttack: chain, stats: statsByLevel?[60],
+                                 statsByLevel: statsByLevel, savedAt: nil)
     }
 
     private func engine(id: Int?, name: String) async throws -> WEngineCodexEntry? {
@@ -198,7 +199,8 @@ public actor GearCodexClient {
         return DriveDiscCodexEntry(id: resolvedID,
                                    name: tables.discSetName(id: resolvedID) ?? catalogued?.name ?? wiki?.name ?? name,
                                    twoPiece: twoPiece, twoPieceStat: stat, fourPiece: fourPiece,
-                                   iconURL: catalogIcon ?? wiki?.iconURL, domain: domain, savedAt: cached?.fetchedAt)
+                                   iconURL: catalogIcon ?? wiki?.iconURL, domain: domain, savedAt: cached?.fetchedAt,
+                                   flavor: wiki?.flavor, partitions: wiki?.partitions)
     }
 
     private func detail(named name: String, expectedID: Int?, category: WikiGearCategory,
@@ -218,13 +220,20 @@ public actor GearCodexClient {
                 }
                 var detail = WikiGearDetail(box: box, title: page.title, iconURL: nil, category: category)
                 guard detail.hasContent else { throw CatalogError.malformed }
+                let descriptions = WikiTemplateParser.templates(in: page.markup, named: "Description")
+                detail.flavor = descriptions.first.flatMap(WikiLore.init)
+                let sections = EncounterWikiMarkup.sections(in: page.markup)
                 if category == .wEngines {
-                    let descriptions = WikiTemplateParser.templates(in: page.markup, named: "Description")
-                    detail.flavor = descriptions.first.flatMap(WikiLore.init)
-                    let sections = EncounterWikiMarkup.sections(in: page.markup)
                     detail.lore = sections.first { $0.heading.caseInsensitiveCompare("Description") == .orderedSame }
                         .flatMap { WikiLore(markup: $0.body) }
                     if detail.flavor == detail.lore { detail.flavor = nil }
+                } else {
+                    detail.partitions = sections.compactMap { section in
+                        guard section.heading.lowercased().hasPrefix("partition ") else { return nil }
+                        let text = WikiTemplateParser.structured(section.body)
+                        guard !text.text.isEmpty else { return nil }
+                        return DriveDiscCodexEntry.Partition(title: section.heading, text: text)
+                    }
                 }
                 if needsIcon, let file = box["image"], !file.isEmpty {
                     detail.iconURL = try? await wiki.imageURL(file)
@@ -285,6 +294,7 @@ private struct WikiGearDetail: Codable, Sendable {
     var refinementLabels: [Int: String]?
     var flavor: WikiLore?
     var lore: WikiLore?
+    var partitions: [DriveDiscCodexEntry.Partition]?
 
     var hasContent: Bool {
         switch content {
