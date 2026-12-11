@@ -45,6 +45,8 @@ public extension View {
     /// never starts the swap to the expanded instrument.
     var capped = false
     var scrollRise: CGFloat = 0
+    private(set) var landed = 0
+    private(set) var crossed = 0
     var flashes = 0
     /// Stored, not derived from `held`, so the bar redraws when the drum turns instead of on every frame of a drag.
     private(set) var showsTitle = false
@@ -66,6 +68,34 @@ public extension View {
     /// Where the drawer is drawn: settles in flight add up, as interpolating springs do.
     func presented(at now: ContinuousClock.Instant) -> CGFloat {
         held ?? flights.reduce(depth) { $0 + $1.depth(at: now) - $1.to }
+    }
+
+    func hold(_ next: CGFloat, fromCompact: Bool, reduceMotion: Bool) {
+        if capped { capped = false }
+        if geometry.crosses(from: shown, to: next) {
+            crossed += 1
+            if HeadTune.live.crossGlint { glint(reduceMotion: reduceMotion) }
+        }
+        armed = fromCompact && next - PublicHeadGeometry.lipRow > PublicHeadGeometry.threshold
+        if held != next {
+            withAnimation(PublicMotion.takeOver) { held = next }
+        }
+    }
+
+    func scheduleLanding(after delay: TimeInterval, reduceMotion: Bool) {
+        landingTask = Task {
+            if delay > 0 {
+                try? await Task.sleep(for: .seconds(delay))
+            }
+            guard !Task.isCancelled else { return }
+            landed += 1
+            glint(reduceMotion: reduceMotion)
+        }
+    }
+
+    private func glint(reduceMotion: Bool) {
+        guard !reduceMotion else { return }
+        flashes += 1
     }
 
     private func turnDrum() {
@@ -180,6 +210,8 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             #if DEBUG && os(iOS)
             .overlay(alignment: .bottom) { HeadTunerPanel() }
             #endif
+            .sensoryFeedback(PublicHaptics.detent, trigger: model.landed)
+            .sensoryFeedback(PublicHaptics.detentCrossed, trigger: model.crossed)
             .sensoryFeedback(PublicHaptics.drawerArmed, trigger: model.armed) { _, armed in armed }
             .toolbarTitleDisplayMode(.inline)
             #if os(iOS)
@@ -311,21 +343,13 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             model.landingTask?.cancel()
             model.landingTask = nil
         }
-        hold(model.geometry.dragged(from: start, by: translation), fromCompact: start <= PublicHeadGeometry.lipRow + 1)
+        model.hold(model.geometry.dragged(from: start, by: translation),
+                   fromCompact: start <= PublicHeadGeometry.lipRow + 1, reduceMotion: reduceMotion)
     }
 
     private func dragEnded(_ velocity: CGFloat) {
         model.dragStart = nil
         release(velocity: velocity)
-    }
-
-    private func hold(_ next: CGFloat, fromCompact: Bool) {
-        if model.capped { model.capped = false }
-        if HeadTune.live.crossGlint, model.geometry.crosses(from: model.held ?? model.depth, to: next) { glint() }
-        model.armed = fromCompact && next - PublicHeadGeometry.lipRow > PublicHeadGeometry.threshold
-        if model.held != next {
-            withAnimation(PublicMotion.takeOver) { model.held = next }
-        }
     }
 
     private func release(velocity: CGFloat) {
@@ -357,19 +381,8 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         }
         if PublicHeadSettle.earnsDetentHaptic(from: previousDetent, to: target, touched: touched) {
             let delay = settle.landingDelay(from: presentedFrom, to: to)
-            model.landingTask = Task {
-                if delay > 0 {
-                    try? await Task.sleep(for: .seconds(delay))
-                }
-                guard !Task.isCancelled else { return }
-                glint()
-            }
+            model.scheduleLanding(after: delay, reduceMotion: reduceMotion)
         }
-    }
-
-    private func glint() {
-        guard !reduceMotion else { return }
-        model.flashes += 1
     }
 }
 
