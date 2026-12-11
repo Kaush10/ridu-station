@@ -10,9 +10,8 @@ struct PullsBody: View {
     @State private var starting = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PublicMetric.sectionGap) {
+        VStack(alignment: .leading, spacing: 30) {
             if let plan = board.plans.active {
-                planMenu(plan)
                 let avatar = PullsBoard.Avatar(plan.avatar, catalog: station.inputs.catalog,
                                                stickers: station.inputs.companion.riduStroll,
                                                remoteArt: station.inputs.remoteArt)
@@ -25,28 +24,37 @@ struct PullsBody: View {
                         PullsPlanAvatar(avatar: avatar, size: 78)
                     }
                     .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity)
                 }
-                targets
             } else {
                 coldStart
             }
-            PullsBanners(board: board)
-            if let next = board.next {
-                PullsSectionHeader(next.title, meta: next.detail).publicText(PullsStyle.sectionMeta)
-                PullsNextPhase(next: next) { target in Task { await station.addTarget(target) } }
-            }
-            PullsSectionHeader("Pity") {
-                Button(board.pitySource, action: openHistory)
-                    .publicText(PullsStyle.sectionMeta)
+            VStack(alignment: .leading, spacing: 12) {
+                PullsSectionHeader("Pity") {
+                    Button(action: openHistory) {
+                        HStack(spacing: 6) {
+                            PullsDot(color: board.pitySource.hasPrefix("Synced") ? PullsStyle.green : PublicColor.unlit)
+                            Text(board.pitySource)
+                            Image(systemName: "chevron.right").fixedPublicFont(.symbol(11, .semibold))
+                        }
+                        .publicText(PullsStyle.sectionMeta)
+                    }
+                    .buttonStyle(.plain)
                     .accessibilityHint("Opens History & Sync")
+                }
+                PullsDials(dials: board.dials,
+                           step: { channel, step in Task { await station.stepPity(on: channel, by: step) } },
+                           toggle: { channel in Task { await station.toggleGuarantee(on: channel) } })
+                if let note = board.pityNote { PullsPityNoteCard(note: note) }
+                if board.bangboo.boopons > 0 || board.bangboo.pity > 0 { PullsBangbooBay(bangboo: board.bangboo) }
             }
-            PullsDials(dials: board.dials,
-                       step: { channel, step in Task { await station.stepPity(on: channel, by: step) } },
-                       toggle: { channel in Task { await station.toggleGuarantee(on: channel) } })
-            if let note = board.pityNote { PullsPityNoteCard(note: note) }
-            PullsBangbooBay(bangboo: board.bangboo)
-            PullsSectionHeader("Resources", meta: board.wallet.setLabel).publicText(PullsStyle.sectionMeta)
-            PullsWalletCard(wallet: board.wallet, editWallet: { present(.wallet) }, forecast: { present(.forecast) })
+            VStack(alignment: .leading, spacing: 12) {
+                PullsSectionHeader("Resources")
+                PullsResourcesCard(wallet: board.wallet, farming: board.farming, now: board.odds?.now,
+                                   horizon: board.odds?.horizon, planID: board.plans.active?.id,
+                                   editWallet: { present(.wallet) }, forecast: { present(.forecast) })
+            }
+            if let plan = board.plans.active { targets(plan) }
         }
         .task(id: board.plans.active?.avatar) {
             if case .riduStroll? = board.plans.active?.avatar {
@@ -55,51 +63,7 @@ struct PullsBody: View {
         }
     }
 
-    private func planMenu(_ plan: SavedPullPlan) -> some View {
-        HStack(spacing: 12) {
-            Text(plan.name).publicText(PublicTextStyle(28, .bold))
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 8)
-            Menu {
-                Section("Active Plans") {
-                    ForEach(board.plans.available) { option in
-                        Button {
-                            Task { await station.selectPlan(option.id) }
-                        } label: {
-                            if option.id == plan.id { Label(option.name, systemImage: "checkmark") }
-                            else { Text(option.name) }
-                        }
-                    }
-                }
-                if !board.plans.archived.isEmpty {
-                    Section("Archived") {
-                        ForEach(board.plans.archived) { archived in
-                            Button {
-                                present(.archivedPlan(archived.id))
-                            } label: {
-                                let spent = archived.archiveReceipt.map { " · \($0.pullsSpent) pulls" } ?? ""
-                                Text(archived.name + spent)
-                            }
-                        }
-                    }
-                }
-                Button("Start Next Plan", systemImage: "plus") { present(.planEditor(.new)) }
-                Button("Archive Plan", systemImage: "archivebox") { Task { await station.archivePlan(plan.id) } }
-            } label: {
-                HStack(spacing: 5) {
-                    Text("Plan")
-                    Image(systemName: "chevron.up.chevron.down").accessibilityHidden(true)
-                }
-                .publicText(PullsStyle.keyLabel)
-                .frame(minHeight: PublicMetric.tap)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-        }
-    }
-
-    private var targets: some View {
+    private func targets(_ plan: SavedPullPlan) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             PullsSectionHeader("Targets") {
                 if !board.targets.isEmpty {
@@ -109,26 +73,11 @@ struct PullsBody: View {
             if let alert = board.alert {
                 PullsCallout(target: alert.target, title: alert.title, detail: alert.detail)
             }
-            if let odds = board.odds {
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(odds.goals) { goal in
-                        PullsGoalRow(goal: goal) { present(.markGoal(goal.id)) }
-                        PullsHairline()
-                    }
-                    addTarget
-                }
-                .padding(14)
-                .publicSurface(.slab())
-            } else {
-                addTarget
-            }
+            PullsTargetsCard(goals: board.odds?.goals ?? [], targets: board.targets,
+                             markPulled: { present(.markPulled(nil)) },
+                             archive: { Task { await station.archivePlan(plan.id) } },
+                             addTarget: { present(.addTarget) })
         }
-    }
-
-    private var addTarget: some View {
-        Button("Add an agent or W-Engine", systemImage: "plus") { present(.addTarget) }
-            .publicText(PullsStyle.detail)
-            .frame(minHeight: 44)
     }
 
     private var coldStart: some View {
@@ -180,47 +129,190 @@ struct PullsBody: View {
     }
 }
 
+/// The plan picker beside the mode switch: the plan's name and a chevron, no housing, opening the native menu.
+struct PullsPlanMenu: View {
+    let plans: PullsBoard.Plans
+    let present: (PullsSheet) -> Void
+    @Environment(PublicStation.self) private var station
+
+    var body: some View {
+        if let plan = plans.active {
+            Menu {
+                Section("Active Plans") {
+                    ForEach(plans.available) { option in
+                        Button {
+                            Task { await station.selectPlan(option.id) }
+                        } label: {
+                            if option.id == plan.id { Label(option.name, systemImage: "checkmark") }
+                            else { Text(option.name) }
+                        }
+                    }
+                }
+                if !plans.archived.isEmpty {
+                    Section("Archived") {
+                        ForEach(plans.archived) { archived in
+                            Button {
+                                present(.archivedPlan(archived.id))
+                            } label: {
+                                let spent = archived.archiveReceipt.map { " · \($0.pullsSpent) pulls" } ?? ""
+                                Text(archived.name + spent)
+                            }
+                        }
+                    }
+                }
+                Button("Start Next Plan", systemImage: "plus") { present(.planEditor(.new)) }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(plan.name).publicText(PullsStyle.menuLabel).lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .fixedPublicFont(.symbol(12, .semibold))
+                        .foregroundStyle(PullsStyle.menuChevron)
+                        .accessibilityHidden(true)
+                }
+                .padding(.trailing, 2)
+                .frame(minHeight: PublicMetric.tap)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .accessibilityLabel("Plan, \(plan.name)")
+        }
+    }
+}
+
+/// Every goal of the plan as a CRT portrait, its odds now and a meter ticked at 50, 75 and 95%, over one footer of
+/// plan actions.
+private struct PullsTargetsCard: View {
+    let goals: [PullsBoard.Goal]
+    let targets: [PullsBoard.Target]
+    let markPulled: () -> Void
+    let archive: () -> Void
+    let addTarget: () -> Void
+    @State private var confirmsArchive = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(goals.enumerated()), id: \.element.id) { index, goal in
+                if index > 0 { PullsTargetsRule() }
+                row(goal, number: index + 1)
+                    .padding(.top, 12)
+                    .padding(.bottom, 14)
+            }
+            if !goals.isEmpty { PullsTargetsRule() }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    keys
+                    Spacer(minLength: 8)
+                    addKey
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    keys
+                    addKey
+                }
+            }
+            .padding(.leading, goals.isEmpty ? 0 : 24)
+            .padding(.top, 6)
+            .padding(.bottom, 4)
+        }
+        .padding(.vertical, 6)
+        .padding(.leading, 14)
+        .padding(.trailing, 16)
+        .publicSurface(.slab())
+        .confirmationDialog("Archive Plan?", isPresented: $confirmsArchive, titleVisibility: .visible) {
+            Button("Archive Plan", role: .destructive, action: archive)
+        } message: {
+            Text("It moves to Archived Plans with its receipt.")
+        }
+    }
+
+    private var keys: some View {
+        HStack(spacing: 8) {
+            if goals.first?.canMarkPulled == true {
+                key("Mark pulled", symbol: "checkmark.circle", action: markPulled)
+            }
+            key("Archive Plan", symbol: "archivebox") { confirmsArchive = true }
+        }
+    }
+
+    private var addKey: some View {
+        Button("+ Target", action: addTarget)
+            .publicText(PullsStyle.footerLink)
+            .buttonStyle(.plain)
+            .frame(minHeight: PublicMetric.tap)
+            .fixedSize()
+    }
+
+    private func row(_ goal: PullsBoard.Goal, number: Int) -> some View {
+        let target = targets.first { $0.target == goal.target }
+        return HStack(alignment: .top, spacing: 12) {
+            Text("\(number)").publicText(PullsStyle.number)
+                .frame(width: 12, alignment: .leading)
+                .padding(.top, 16)
+            AgentsPortrait(name: goal.name, art: target?.art, attribute: target?.attribute, radius: 14, monogram: 18)
+                .frame(width: 52, height: 52)
+                .overlay(alignment: .bottom) { PullsStyle.color(goal.nowTone).frame(height: 3) }
+                .clipShape(.rect(cornerRadius: 14))
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(goal.name).publicText(PullsStyle.rowTitle).lineLimit(1)
+                        if let copy = goal.copy { PullsMono(copy, size: 12, weight: .medium) }
+                    }
+                    Spacer(minLength: 0)
+                    Text(PullsFormat.odds(goal.nowProbability)).publicText(PullsStyle.targetFigure).fixedSize()
+                }
+                Text(goal.summary).publicText(PullsStyle.detail).fixedSize(horizontal: false, vertical: true)
+                PullsScopeBar(fraction: goal.nowProbability, fill: .tone(goal.nowTone), height: 8, ticks: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func key(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .publicText(PullsStyle.footerKey)
+                .labelStyle(PullsKeyLabelStyle())
+                .fixedSize()
+                .padding(.leading, 8)
+                .padding(.trailing, 12)
+                .frame(height: 32)
+                .publicSurface(.glass())
+                .contentShape(.capsule)
+        }
+        .buttonStyle(PullsPressStyle())
+        .frame(minHeight: PublicMetric.tap)
+    }
+}
+
+private struct PullsKeyLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon.fixedPublicFont(.symbol(15, .regular))
+            configuration.title.lineLimit(1)
+        }
+    }
+}
+
+private struct PullsTargetsRule: View {
+    var body: some View {
+        PullsStyle.rule.frame(height: 1)
+    }
+}
+
+/// The Top Drawer's Live Banners sheet: what runs now and the next phase's agents, addable as targets.
 struct PullsBanners: View {
     let board: PullsBoard
+    @Environment(PublicStation.self) private var station
 
     var body: some View {
         if let onNow = board.onNow {
             PullsSectionHeader("Live Banners", meta: onNow.detail).publicText(PullsStyle.sectionMeta)
             PullsOnNow(onNow: onNow)
         }
-    }
-}
-
-private struct PullsGoalRow: View {
-    let goal: PullsBoard.Goal
-    let markPulled: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(goal.name).publicText(PullsStyle.rowTitle)
-                Spacer(minLength: 8)
-                Text(PullsFormat.odds(goal.probability)).publicText(PullsStyle.body)
-            }
-            Canvas { context, size in
-                let rail = CGRect(x: 0, y: 4, width: size.width, height: 5)
-                let color = switch goal.lip {
-                case .crimson: PullsStyle.red
-                case .amber: PullsStyle.amber
-                default: PullsStyle.green
-                }
-                context.fill(Path(roundedRect: rail, cornerRadius: 2), with: .color(PullsStyle.well))
-                context.fill(Path(roundedRect: CGRect(x: 0, y: 4, width: size.width * goal.probability, height: 5),
-                                  cornerRadius: 2), with: .color(color))
-                for milestone in [0.50, 0.75, 0.95] {
-                    let tick = CGRect(x: size.width * milestone, y: 1, width: 1, height: 11)
-                    context.fill(Path(tick), with: .color(PublicColor.detail))
-                }
-            }
-            .frame(height: 13)
-            .accessibilityHidden(true)
-            Text(goal.detail).publicText(PullsStyle.muted)
-            if goal.canMarkPulled { PullsMarkPulledKey(action: markPulled) }
+        if let next = board.next {
+            PullsSectionHeader(next.title, meta: next.detail).publicText(PullsStyle.sectionMeta)
+            PullsNextPhase(next: next) { target in Task { await station.addTarget(target) } }
         }
     }
 }

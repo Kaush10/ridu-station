@@ -416,3 +416,58 @@ struct PullsPhase4BTests {
         #expect(station.pullsBoard().plans.archived.map(\.name) == ["First Plan"])
     }
 }
+
+@MainActor
+struct PullsScopeFaceTests {
+    private func rawOdds() async throws -> PullsBoard.Odds {
+        var inputs = try await openScene(.pulls).inputs
+        inputs.archive.plans.update(for: inputs.uid) { $0.setCashback(enabled: false) }
+        return try #require(await PullsBoard(inputs).odds)
+    }
+
+    @Test func whereYouStopRunsFromEveryTargetDownToNone() async throws {
+        let odds = try await rawOdds()
+
+        #expect(odds.stops.map(\.title) == ["All 3 targets", "First 2", "Lighter only", "None"])
+        #expect(odds.stops.map(\.isComplete) == [true, false, false, false])
+        #expect(odds.stops.map(\.isEmpty) == [false, false, false, true])
+        #expect(odds.stops.map { PullsFormat.odds($0.probability) } == ["6.0%", "74.5%", "19.5%", "0.0%"])
+    }
+
+    @Test func laterTargetsReadAsThePullsThatLandEveryTargetThreeTimesInFour() async throws {
+        let odds = try await rawOdds()
+
+        #expect(odds.goals.map(\.copy) == ["M0", "W1", "M0"])
+        #expect(odds.goals.dropFirst().map(\.summary)
+            == ["Signature · all targets 75% at 77", "Agent · all targets 75% at 207"])
+        #expect(odds.goals[0].summary == "Guaranteed — even at worst luck.")
+    }
+
+    @Test func theRefundsFaceCentresNineBarsOnTheMedianRefund() async throws {
+        let refunds = try await rawOdds().refunds
+
+        let spread: [Int] = [refunds.budget, refunds.median, refunds.low, refunds.high, refunds.signal]
+        #expect(spread == [84, 10, 7, 12, 200])
+        #expect(refunds.bars.map(\.pulls) == [6, 7, 8, 9, 10, 11, 12, 13, 14])
+    }
+
+    @Test func theCurveAxisEndsOnARoundFifty() async throws {
+        let odds = try await rawOdds()
+
+        #expect(odds.horizon?.budget == 134)
+        #expect(odds.axisEnd == 400)
+        #expect(odds.budget(at: 0.2) == 80)
+        #expect(odds.horizonDay == "DEC 31")
+    }
+
+    @Test func resourcesCountResidualSignalTapesOnHand() async throws {
+        var inputs = try await openScene(.pulls).inputs
+        inputs.archive.plans.update(for: inputs.uid) { planner in
+            planner.setWallet(PullWallet(polychromes: 1_600, encryptedMasterTapes: 3, residualSignal: 45)!, at: inputs.now)
+        }
+        let wallet = await PullsBoard(inputs).wallet
+
+        let counts = [wallet.polychromePulls, wallet.encrypted, wallet.signalTapes, wallet.onHand, wallet.now]
+        #expect(counts == [10, 3, 2, 15, 13])
+    }
+}

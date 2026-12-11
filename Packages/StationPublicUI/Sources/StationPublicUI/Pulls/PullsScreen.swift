@@ -20,12 +20,18 @@ struct PullsScreen: View {
         } expanded: {
             PullsInstrument(overview: board.overview, expanded: true, open: open)
         } content: {
-            Picker("Pulls mode", selection: $mode) {
-                ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            HStack(spacing: 12) {
+                Picker("Pulls mode", selection: $mode) {
+                    ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 150)
+                Spacer(minLength: 0)
+                if mode == .plan { PullsPlanMenu(plans: board.plans, present: present) }
             }
-            .pickerStyle(.segmented)
             .padding(.horizontal, PublicMetric.gutter)
-            .padding(.vertical, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 12)
 
             Group {
                 switch mode {
@@ -110,7 +116,7 @@ private struct PullsSheetView: View {
         case .archivedPlan(let id): PullsArchiveSheet(plans: board.plans.archived.filter { $0.id == id })
         case .liveBanners:
             StationDrawer(.heroPeek) {
-                if board.onNow == nil { StationDrawerHeader("No live banners") }
+                if board.onNow == nil && board.next == nil { StationDrawerHeader("No live banners") }
                 PullsBanners(board: board)
             }
         }

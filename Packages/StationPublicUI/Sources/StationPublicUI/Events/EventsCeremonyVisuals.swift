@@ -592,7 +592,9 @@ struct EventsCooldownLCD: View {
                         .publicGlow(EventsStyle.lcdCellGlow, radius: 3)
                         .lineLimit(1)
                     HStack(alignment: .lastTextBaseline, spacing: 3) {
-                        EventsDotMatrixLCD(text: valueText)
+                        StationDotMatrix(text: valueText,
+                                         metrics: StationDotMatrix.Metrics(dot: 4.6, step: 6.0, gap: 6.0, corner: 1.4),
+                                         glow: EventsStyle.lcdNumeralGlow, glowRadius: 5)
                             .frame(height: 44)
                         if let unitSuffix {
                             Text(unitSuffix)
@@ -642,70 +644,6 @@ struct EventsCooldownLCD: View {
                 .clipShape(.rect(cornerRadius: 3))
             }
         }
-    }
-}
-
-struct EventsDotMatrixLCD: View, Equatable {
-    let text: String
-
-    private static let glyphs: [Character: [UInt8]] = [
-        "0": [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
-        "1": [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
-        "2": [0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111],
-        "3": [0b01110, 0b10001, 0b00001, 0b00110, 0b00001, 0b10001, 0b01110],
-        "4": [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
-        "5": [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
-        "6": [0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110],
-        "7": [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
-        "8": [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
-        "9": [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100],
-        "/": [0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000],
-    ]
-
-    var body: some View {
-        let chars = Array(text)
-        let dot: CGFloat = 4.6
-        let step: CGFloat = 6.0
-        let charGap: CGFloat = 6.0
-        let totalWidth: CGFloat = chars.enumerated().reduce(0) { acc, item in
-            let w: CGFloat = item.element == "." ? step * 1.4 : step * 5
-            return acc + w + (item.offset > 0 ? charGap : 0)
-        }
-        Canvas { context, size in
-            let yOrigin = (size.height - step * 7) / 2
-            var cursor: CGFloat = 0
-            var path = Path()
-            for (index, ch) in chars.enumerated() {
-                if index > 0 { cursor += charGap }
-                if ch == "." {
-                    let dotSize = dot * 1.35
-                    let rect = CGRect(x: cursor + (step * 1.4 - dotSize) / 2,
-                                      y: yOrigin + step * 5.8,
-                                      width: dotSize, height: dotSize)
-                    path.addEllipse(in: rect)
-                    cursor += step * 1.4
-                    continue
-                }
-                if let rows = Self.glyphs[ch] {
-                    for (rowIndex, bits) in rows.enumerated() {
-                        for col in 0..<5 {
-                            if (bits & (1 << (4 - col))) != 0 {
-                                let rect = CGRect(x: cursor + CGFloat(col) * step,
-                                                  y: yOrigin + CGFloat(rowIndex) * step,
-                                                  width: dot, height: dot)
-                                path.addRoundedRect(in: rect, cornerSize: CGSize(width: 1.4, height: 1.4))
-                            }
-                        }
-                    }
-                }
-                cursor += step * 5
-            }
-            var glowing = context
-            glowing.addFilter(.shadow(color: EventsStyle.lcdNumeralGlow, radius: 5))
-            glowing.fill(path, with: .color(PublicColor.lcdInk))
-        }
-        .frame(width: max(20, totalWidth), height: 44)
-        .accessibilityHidden(true)
     }
 }
 

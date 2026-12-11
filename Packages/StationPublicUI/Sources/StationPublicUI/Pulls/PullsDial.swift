@@ -78,24 +78,18 @@ struct PullsDial: View {
         let ink = dial.pity == 0 ? PublicColor.faint : PublicColor.text
         let glow = warm ? PullsStyle.amber : PublicColor.lcdInk
         ZStack {
-            Circle()
-                .fill(RadialGradient(stops: [.init(color: PullsStyle.dialLight, location: 0),
-                                             .init(color: PublicColor.lcdGlass, location: 0.62),
-                                             .init(color: PullsStyle.dialShade, location: 1)],
-                                     center: .center, startRadius: 0, endRadius: 74))
-                .overlay(Circle().strokeBorder(PublicColor.black.opacity(0.7), lineWidth: 1))
-                .background { Circle().fill(PublicColor.white.opacity(0.07)).offset(y: 1) }
+            PullsScopeWell(circle: true, tint: PullsStyle.dialLight, center: UnitPoint(x: 0.5, y: 0.42), glow: 0x39D35314)
             PullsDialFace(pity: Double(dial.pity), hardPity: dial.hardPity, softPityStart: dial.softPityStart,
                           warm: warm)
                 .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: dial.pity)
-            VStack(spacing: 0) {
-                Text("\(dial.pity)")
-                    .publicText(PullsStyle.dialFigure, color: ink)
-                    .publicGlow(glow.opacity(dial.pity == 0 ? 0 : 0.25), radius: 14)
-                    .publicRoll(number: Double(dial.pity))
+            VStack(spacing: 4) {
+                StationDotMatrix(text: "\(dial.pity)", metrics: PullsStyle.dialNumeral, ink: ink,
+                                 glow: dial.pity == 0 ? nil : glow.opacity(0.25), glowRadius: 7, diamondZero: true)
+                    .frame(height: 38)
                 Text(dial.caption)
                     .publicText(PullsStyle.muted, color: warm ? PullsStyle.amber : PublicColor.muted)
             }
+            .padding(.top, 4)
         }
         .frame(width: 148, height: 148)
         .accessibilityElement(children: .ignore)

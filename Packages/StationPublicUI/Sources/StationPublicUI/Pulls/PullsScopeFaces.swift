@@ -1,0 +1,227 @@
+import StationCore
+import StationDesignKit
+import SwiftUI
+
+/// The Table face: each goal's odds now and the pulls that reach 50, 75 and 95%, the run's expected spend, and where a
+/// run of the wallet stops.
+struct PullsTableFace: View {
+    let odds: PullsBoard.Odds
+
+    private static let now: CGFloat = 60
+    private static let column: CGFloat = 38
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    PullsMono("TARGET", size: 10, tracking: 0.08).frame(maxWidth: .infinity, alignment: .leading)
+                    PullsMono("NOW", size: 10, tracking: 0.08, color: PullsStyle.scopeMarker)
+                        .frame(width: Self.now, alignment: .trailing)
+                    ForEach(["50%", "75%", "95%"], id: \.self) { level in
+                        PullsMono(level, size: 10, tracking: 0.08,
+                                  color: level == "75%" ? PullsStyle.scopeGreen : PullsStyle.scopeLabel)
+                            .frame(width: Self.column, alignment: .trailing)
+                    }
+                }
+                .accessibilityHidden(true)
+                ForEach(Array(odds.goals.enumerated()), id: \.element.id) { index, goal in
+                    row(goal, index: index)
+                }
+            }
+            PullsScopeRule()
+            HStack(alignment: .top, spacing: 12) {
+                stat(PullsFormat.decimal(odds.outcome.expectedPullsSpent), "Expected spent")
+                stat(odds.outcome.expectedRemainingOnSuccess.map(PullsFormat.decimal) ?? "—", "Left on success")
+                stat("\(odds.initialTapeRange.lowerBound)–\(odds.initialTapeRange.upperBound)", "Middle 50%")
+            }
+            PullsScopeRule()
+            VStack(alignment: .leading, spacing: 6) {
+                PullsMono("WHERE YOU STOP", size: 10, tracking: 0.08).accessibilityAddTraits(.isHeader)
+                ForEach(odds.stops, id: \.self) { stop in
+                    HStack(spacing: 10) {
+                        Text(stop.title)
+                            .publicText(PullsStyle.scopeRow.colored(stop.isComplete ? PullsStyle.scopeBody : PullsStyle.scopeLegend))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(width: 112, alignment: .leading)
+                        PullsScopeBar(fraction: stop.probability,
+                                      fill: stop.isComplete ? .tone(odds.now.verdict.tone)
+                                          : .flat(stop.isEmpty ? PullsStyle.barMid : PullsStyle.scopeLabel))
+                        PullsMono(PullsFormat.odds(stop.probability), size: 12, weight: stop.isComplete ? .semibold : .regular,
+                                  color: stop.isComplete ? PullsStyle.scopeInk : PullsStyle.scopeLegend)
+                            .frame(width: 46, alignment: .trailing)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(stop.title)
+                    .accessibilityValue(PullsFormat.odds(stop.probability))
+                }
+            }
+        }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 16)
+    }
+
+    private func row(_ goal: PullsBoard.Goal, index: Int) -> some View {
+        let milestones = [goal.milestones.p50, goal.milestones.p75, goal.milestones.p95]
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text((index > 0 ? "+ " : "") + goal.name).publicText(PullsStyle.scopeName).lineLimit(1)
+                if let copy = goal.copy { PullsMono(copy, size: 11, weight: .medium) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(PullsFormat.odds(goal.nowProbability))
+                .publicText(PullsStyle.scopeFigure.colored(PullsStyle.color(goal.nowTone)))
+                .lineLimit(1)
+                .fixedSize()
+                .frame(width: Self.now, alignment: .trailing)
+            ForEach(Array(milestones.enumerated()), id: \.offset) { _, pulls in
+                let reached = pulls <= odds.now.budget
+                PullsMono(PullsFormat.number(pulls), size: 13, weight: reached ? .regular : .semibold,
+                          color: reached ? PullsStyle.scopeLabel : PullsStyle.scopeInk)
+                    .frame(width: Self.column, alignment: .trailing)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(goal.name + (goal.copy.map { " " + $0 } ?? ""))
+        .accessibilityValue("\(PullsFormat.odds(goal.nowProbability)) now, 50% by \(milestones[0]), 75% by "
+                            + "\(milestones[1]), 95% by \(milestones[2]) pulls")
+    }
+
+    private func stat(_ value: String, _ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(value).publicText(PullsStyle.scopeStat).lineLimit(1).minimumScaleFactor(0.7)
+            Text(title).publicText(PullsStyle.scopeCaption).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The Refunds face: the median Signal cashback a run of the wallet pays back, its spread, and the payout rates.
+struct PullsRefundsFace: View {
+    let refunds: PullsBoard.Odds.Refunds
+
+    var body: some View {
+        let peak = refunds.bars.map(\.probability).max() ?? 0
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .bottom, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    PullsMono("MEDIAN REFUND AT \(PullsFormat.number(refunds.budget))", size: 10, tracking: 0.08)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("+\(PullsFormat.number(refunds.median))").publicText(PullsStyle.refundFigure)
+                        Text("pulls").publicText(PullsStyle.refundUnit)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text("+\(PullsFormat.number(refunds.signal)) Signal").publicText(PullsStyle.refundSignal)
+                    PullsMono("P10–P90 · +\(refunds.low) to +\(refunds.high)", size: 10)
+                }
+                .padding(.bottom, 3)
+                .accessibilityElement(children: .combine)
+            }
+            VStack(spacing: 6) {
+                HStack(alignment: .bottom, spacing: 5) {
+                    ForEach(refunds.bars, id: \.pulls) { column($0, peak: peak) }
+                }
+                .frame(height: 38, alignment: .bottom)
+                .overlay(alignment: .bottom) { PublicColor.white.opacity(0.22).frame(height: 1) }
+                HStack(spacing: 5) {
+                    ForEach(refunds.bars, id: \.pulls) { bar in
+                        let median = bar.pulls == refunds.median
+                        PullsMono("+\(bar.pulls)", size: 9.5, weight: median ? .bold : .regular,
+                                  color: median ? PullsStyle.cashback : PublicColor.faint)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .accessibilityHidden(true)
+            PullsScopeRule()
+            PullsMono("\(ResidualSignalPayout.sRankNonM6) per S-rank · \(ResidualSignalPayout.aRankNonM6)–"
+                      + "\(ResidualSignalPayout.aRankM6) per A-rank · \(ResidualSignalPayout.perTape) = 1 tape",
+                      size: 10, tracking: 0.02)
+                .padding(.top, -2)
+        }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 16)
+    }
+
+    private func column(_ bar: PullsBoard.Odds.Refunds.Bar, peak: Double) -> some View {
+        let ratio = peak > 0 ? bar.probability / peak : 0
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 2, topTrailingRadius: 2)
+        return Group {
+            if bar.pulls == refunds.median {
+                shape.fill(LinearGradient(stops: [.init(color: PullsStyle.cashbackHigh, location: 0),
+                                                  .init(color: PullsStyle.cashback, location: 0.55),
+                                                  .init(color: PullsStyle.cashbackLow, location: 1)],
+                                          startPoint: .top, endPoint: .bottom))
+                    .publicGlow(PullsStyle.cashback.opacity(0.4), radius: 5)
+            } else {
+                shape.fill(ratio < 0.2 ? PullsStyle.barLow : ratio < 0.65 ? PullsStyle.barMid : PullsStyle.barHigh)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: ratio > 0 ? max(2, 38 * ratio) : 0)
+    }
+}
+
+/// A hairline across an oscilloscope face.
+struct PullsScopeRule: View {
+    var body: some View {
+        PublicColor.white.opacity(0.06).frame(height: 1)
+    }
+}
+
+/// A recessed bar in the scope's ink: lit in its verdict's colour for the outcome that matters, flat grey otherwise.
+struct PullsScopeBar: View {
+    enum Fill: Hashable {
+        case tone(PullOddsTone)
+        case flat(Color)
+    }
+
+    let fraction: Double
+    let fill: Fill
+    var height: CGFloat = 6
+    var ticks = false
+
+    var body: some View {
+        let fraction = fraction.isFinite ? min(max(fraction, 0), 1) : 0, fill = fill, ticks = ticks
+        Canvas { context, size in
+            let inset: CGFloat = ticks ? 1 : 0
+            let track = CGRect(x: 0, y: (size.height - height) / 2, width: size.width, height: height)
+            PublicDraw.surface(&context, in: track, shape: .rounded(height / 2), paints: [.solid(PullsStyle.scopeTrack)],
+                               shadows: [.inset(0, 1, 2, 0, 0x000000E6)] + (ticks ? [.inset(0, 0, 0, 1, 0x00000099)] : [])
+                                   + [.outer(0, 1, 0, 0, 0xFFFFFF12)])
+            let width = ((track.width - inset * 2) * fraction).rounded()
+            if width > 0 {
+                let bar = CGRect(x: inset, y: track.minY + inset, width: max(width, height - inset * 2),
+                                 height: height - inset * 2)
+                let path = Path(roundedRect: bar, cornerRadius: bar.height / 2)
+                switch fill {
+                case .tone(let tone):
+                    let base = PullsStyle.color(tone), edge = PullsStyle.edge(tone)
+                    var lit = context
+                    lit.addFilter(.shadow(color: base.opacity(0.55), radius: 4))
+                    lit.fill(path, with: .linearGradient(
+                        Gradient(stops: [.init(color: edge, location: 0), .init(color: base, location: 0.45),
+                                         .init(color: base, location: 0.6), .init(color: edge, location: 1)]),
+                        startPoint: CGPoint(x: 0, y: bar.minY), endPoint: CGPoint(x: 0, y: bar.maxY)))
+                    if ticks {
+                        context.fill(Path(CGRect(x: bar.minX + 1, y: bar.minY, width: max(0, bar.width - 2), height: 1)),
+                                     with: .color(PublicColor.white.opacity(0.35)))
+                    }
+                case .flat(let color):
+                    context.fill(path, with: .color(color))
+                }
+            }
+            guard ticks else { return }
+            for (level, opacity) in [(0.5, 0.35), (0.75, 0.6), (0.95, 0.35)] {
+                let mark = CGRect(x: (size.width * level).rounded(), y: track.minY - 2, width: 1, height: height + 4)
+                context.fill(Path(mark), with: .color(PullsStyle.scopeInk.opacity(opacity)))
+            }
+        }
+        .frame(height: ticks ? height + 4 : height)
+        .accessibilityHidden(true)
+    }
+}

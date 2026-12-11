@@ -64,29 +64,30 @@ extension PullsBoard {
         let id: UUID
         let target: PullTarget?
         let name: String
-        let detail: String
+        /// M0, W1: the copy a named target asks for.
+        let copy: String?
+        /// The first goal's verdict now; each later goal, the pulls that land every goal up to it three times in four.
+        let summary: String
         let probability: Double
         let nowProbability: Double
+        let nowTone: PullOddsTone
         let milestones: PullMilestones
         let canMarkPulled: Bool
-
-        var lip: LipTone {
-            switch probability {
-            case ..<0.40: .red
-            case ..<0.75: .amber
-            default: .green
-            }
-        }
 
         init(_ breakdown: PullGoalBreakdown, now: PullGoalBreakdown, context: PullsContext, includeCashback: Bool) {
             let goal = breakdown.goal
             target = goal.namedTarget
             id = goal.id
             name = target.map(context.name(of:)) ?? goal.displayTitle
+            copy = target?.description
             probability = includeCashback ? breakdown.cashbackProbability : breakdown.rawProbability
             nowProbability = includeCashback ? now.cashbackProbability : now.rawProbability
             milestones = includeCashback ? breakdown.cashbackMilestones : breakdown.rawMilestones
-            detail = "\(target?.description ?? goal.channel.pullsTitle) · 50% by \(milestones.p50) · 95% by \(milestones.p95)"
+            let verdict = now.verdict(atPulls: context.walletNow, includeCashback: includeCashback)
+            nowTone = verdict.tone
+            let kind = goal.channel == .wEngine ? "Signature" : "Agent"
+            summary = breakdown.goalIndex == 0 ? verdict.headline
+                : "\(kind) · all targets 75% at \(milestones.p75)"
             let banner = target.map(context.banner(for:)) ?? .unknown
             canMarkPulled = breakdown.goalIndex == 0 && (banner == .unknown || banner.isOn)
         }
@@ -96,8 +97,12 @@ extension PullsBoard {
         struct Marker: Hashable, Sendable {
             let title: String
             let budget: Int
+            /// The median pulls Signal cashback refunds at this budget, whether or not the plan counts it.
+            let refund: Int
             let bonus: Int
             let probability: Double
+            /// The odds with cashback flipped the other way.
+            let alternate: Double
             let verdict: PullOddsVerdict
 
             var budgetLabel: String { "\(budget)" + (bonus > 0 ? "+\(bonus)" : "") }
@@ -105,22 +110,74 @@ extension PullsBoard {
             init(title: String, report: PullSimulationReport, includeCashback: Bool) {
                 self.title = title
                 budget = report.budget
-                bonus = includeCashback ? report.refundDistribution.medianRefundedPulls : 0
-                probability = includeCashback ? report.summary.cashbackProbability : report.summary.rawProbability
+                refund = report.refundDistribution.medianRefundedPulls
+                bonus = includeCashback ? refund : 0
+                let raw = report.summary.rawProbability, cashback = report.summary.cashbackProbability
+                probability = includeCashback ? cashback : raw
+                alternate = includeCashback ? raw : cashback
                 verdict = report.summary.verdict(includeCashback: includeCashback)
+            }
+        }
+
+        /// Where a run of pulls stops: every goal landed, the first few, or none.
+        struct Stop: Hashable, Sendable {
+            let title: String
+            let probability: Double
+            let isComplete: Bool
+            let isEmpty: Bool
+        }
+
+        /// The Signal cashback a run of the current wallet refunds: its median, the P10–P90 spread and nine bars around
+        /// the median.
+        struct Refunds: Hashable, Sendable {
+            struct Bar: Hashable, Sendable {
+                let pulls: Int
+                let probability: Double
+            }
+
+            let budget: Int
+            let median: Int
+            let low: Int
+            let high: Int
+            let bars: [Bar]
+
+            var signal: Int {
+                let (signal, overflow) = median.multipliedReportingOverflow(by: ResidualSignalPayout.perTape)
+                return overflow ? .max : signal
+            }
+
+            init(_ distribution: RefundDistribution, budget: Int) {
+                self.budget = budget
+                median = distribution.medianRefundedPulls
+                low = distribution.pullsNeeded(confidence: 0.1)
+                high = distribution.pullsNeeded(confidence: 0.9)
+                let first = max(0, min(median, Int.max - 8) - 4)
+                bars = (first...(first + 8)).map { pulls in
+                    Bar(pulls: pulls, probability: distribution.probabilities.indices.contains(pulls)
+                        ? distribution.probabilities[pulls] : 0)
+                }
             }
         }
 
         let now: Marker
         let horizon: Marker?
+        /// The horizon's day as the curve labels it: MAY 12.
+        let horizonDay: String
         let includesCashback: Bool
         let raw: [Double]
         let cashback: [Double]
         let outcome: PullOutcomeStats
         let initialTapeRange: ClosedRange<Int>
         let goals: [Goal]
+        let stops: [Stop]
+        let refunds: Refunds
 
-        var axisEnd: Int { max(raw.count - 1, horizon?.budget ?? now.budget, 1) }
+        /// The x axis ends on a multiple of 50, so its fifths read as round pulls.
+        var axisEnd: Int {
+            let end = max(raw.count - 1, horizon?.budget ?? now.budget, 1)
+            return end.isMultiple(of: 50) || end > Int.max - 50 ? end : (end / 50 + 1) * 50
+        }
+
         var selectedCurve: [Double] { includesCashback ? cashback : raw }
 
         func budget(at fraction: Double) -> Int {
@@ -142,6 +199,7 @@ extension PullsBoard {
                 Marker(title: "BY \(context.format.dayCaps(budget.horizon))", report: $0,
                        includeCashback: planner.cashbackEnabled)
             } : nil
+            horizonDay = context.format.dayCaps(budget.horizon)
             raw = current.rawCDF
             cashback = current.cashbackCDF
             outcome = includesCashback ? current.cashbackOutcome : current.rawOutcome
@@ -149,6 +207,21 @@ extension PullsBoard {
             initialTapeRange = milestones.p25...milestones.p75
             goals = zip((future ?? current).goalBreakdowns, current.goalBreakdowns).map {
                 Goal($0, now: $1, context: context, includeCashback: planner.cashbackEnabled)
+            }
+            stops = Self.stops(outcome.milestoneStopProbabilities, goals: goals)
+            refunds = Refunds(current.refundDistribution, budget: current.budget)
+        }
+
+        private static func stops(_ probabilities: [Double], goals: [Goal]) -> [Stop] {
+            let total = probabilities.count - 1
+            return probabilities.enumerated().reversed().map { reached, probability in
+                let title = switch reached {
+                case total: total == 1 ? "Got it" : total == 2 ? "Both targets" : "All \(total) targets"
+                case 0: total == 2 ? "Neither" : "None"
+                case 1: "\(goals.first?.name ?? "First") only"
+                default: "First \(reached)"
+                }
+                return Stop(title: title, probability: probability, isComplete: reached == total, isEmpty: reached == 0)
             }
         }
     }

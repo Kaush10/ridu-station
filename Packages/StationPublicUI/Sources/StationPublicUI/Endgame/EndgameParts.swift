@@ -127,7 +127,8 @@ struct EndgameDotMatrixClock: View {
 
     var body: some View {
         VStack(spacing: 3) {
-            EndgameDotMatrixGlyphs(text: digits)
+            StationDotMatrix(text: digits, metrics: digits.count > 5 ? Self.compact : Self.regular,
+                             glow: EndgameStyle.lcdDigitGlow)
                 .frame(height: 34)
             Text(caption)
                 .fixedPublicFont(.lcd(9.5, .medium))
@@ -145,82 +146,9 @@ struct EndgameDotMatrixClock: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(digits), \(caption.lowercased())")
     }
-}
 
-private struct EndgameDotMatrixGlyphs: View, Equatable {
-    let text: String
-
-    private static let glyphs: [Character: [UInt8]] = [
-        "0": [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
-        "1": [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
-        "2": [0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111],
-        "3": [0b01110, 0b10001, 0b00001, 0b00110, 0b00001, 0b10001, 0b01110],
-        "4": [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
-        "5": [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
-        "6": [0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110],
-        "7": [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
-        "8": [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
-        "9": [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100],
-        ":": [0b00000, 0b00100, 0b00100, 0b00000, 0b00100, 0b00100, 0b00000],
-        "D": [0b11100, 0b10010, 0b10001, 0b10001, 0b10001, 0b10010, 0b11100],
-        "H": [0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
-        " ": [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000],
-    ]
-
-    var body: some View {
-        let chars = Array(text)
-        let compact = chars.count > 5
-        let dot: CGFloat = compact ? 2.6 : 3.2
-        let step: CGFloat = compact ? 3.4 : 4.2
-        let charGap: CGFloat = compact ? 2.6 : 4.0
-        Canvas { context, size in
-            func charWidth(_ ch: Character) -> CGFloat {
-                if ch == ":" { return step * 2 }
-                if ch == " " { return step * 1.4 }
-                return step * 5
-            }
-            let totalWidth = chars.enumerated().reduce(CGFloat(0)) { acc, item in
-                acc + charWidth(item.element) + (item.offset > 0 ? charGap : 0)
-            }
-            let xOrigin = (size.width - totalWidth) / 2
-            let yOrigin = (size.height - step * 7) / 2
-            var cursor = xOrigin
-            var path = Path()
-            for (index, ch) in chars.enumerated() {
-                if index > 0 { cursor += charGap }
-                if ch == ":" {
-                    let dotX = cursor + (step * 2 - dot) / 2
-                    for row in [1.6, 4.6] {
-                        let rect = CGRect(x: dotX, y: yOrigin + row * step, width: dot, height: dot)
-                        path.addRoundedRect(in: rect, cornerSize: CGSize(width: dot / 2, height: dot / 2))
-                    }
-                    cursor += step * 2
-                    continue
-                }
-                if ch == " " {
-                    cursor += step * 1.4
-                    continue
-                }
-                if let rows = Self.glyphs[ch] {
-                    for (rowIndex, bits) in rows.enumerated() {
-                        for col in 0..<5 {
-                            if (bits & (1 << (4 - col))) != 0 {
-                                let rect = CGRect(x: cursor + CGFloat(col) * step,
-                                                  y: yOrigin + CGFloat(rowIndex) * step,
-                                                  width: dot, height: dot)
-                                path.addRoundedRect(in: rect, cornerSize: CGSize(width: dot / 2, height: dot / 2))
-                            }
-                        }
-                    }
-                }
-                cursor += step * 5
-            }
-            var glowing = context
-            glowing.addFilter(.shadow(color: EndgameStyle.lcdDigitGlow, radius: 4))
-            glowing.fill(path, with: .color(PublicColor.lcdInk))
-        }
-        .accessibilityHidden(true)
-    }
+    private static let regular = StationDotMatrix.Metrics(dot: 3.2, step: 4.2, gap: 4.0, corner: 1.6)
+    private static let compact = StationDotMatrix.Metrics(dot: 2.6, step: 3.4, gap: 2.6, corner: 1.3)
 }
 
 struct EndgameBossStage: View {
