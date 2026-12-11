@@ -128,9 +128,9 @@ nonisolated final class VisorRenderCore: @unchecked Sendable {
         let composite: MTLRenderPipelineState
     }
 
-    /// Compiles the pipelines on this thread. Tests and lab snapshots only: the live hatch uses `prewarmed()`.
-    convenience init?(colorFormat: MTLPixelFormat, device: MTLDevice? = MTLCreateSystemDefaultDevice()) {
-        guard let setup = Self.setup(colorFormat: colorFormat, device: device),
+    /// Compiles the pipelines on the main actor. Tests and lab snapshots only: the live hatch uses `prewarmed()`.
+    @MainActor convenience init?(colorFormat: MTLPixelFormat, device: MTLDevice? = MTLCreateSystemDefaultDevice()) {
+        guard let setup = Self.setup(colorFormat: colorFormat, device: device, bundle: .module),
               let hatch = try? setup.device.makeRenderPipelineState(descriptor: setup.hatch),
               let bake = try? setup.device.makeRenderPipelineState(descriptor: setup.bake),
               let composite = try? setup.device.makeRenderPipelineState(descriptor: setup.composite) else { return nil }
@@ -145,13 +145,15 @@ nonisolated final class VisorRenderCore: @unchecked Sendable {
     /// The live hatch's core, once Metal has built it.
     static func prewarmed() async -> VisorRenderCore? { await live.value }
 
+    /// Reads the package bundle on the main actor, where SwiftPM's generated `Bundle.module` lives under the
+    /// package's default isolation, and hands it to the off-main compile.
     private static let live = Task { @MainActor () -> VisorRenderCore? in
-        await build(colorFormat: .bgra8Unorm_srgb)
+        await build(colorFormat: .bgra8Unorm_srgb, bundle: .module)
     }
 
     /// Loads the library and compiles the pipelines off the main actor.
-    nonisolated private static func build(colorFormat: MTLPixelFormat) async -> VisorRenderCore? {
-        guard let setup = setup(colorFormat: colorFormat, device: MTLCreateSystemDefaultDevice()),
+    nonisolated private static func build(colorFormat: MTLPixelFormat, bundle: Bundle) async -> VisorRenderCore? {
+        guard let setup = setup(colorFormat: colorFormat, device: MTLCreateSystemDefaultDevice(), bundle: bundle),
               let hatch = try? await setup.device.makeRenderPipelineState(descriptor: setup.hatch),
               let bake = try? await setup.device.makeRenderPipelineState(descriptor: setup.bake),
               let composite = try? await setup.device.makeRenderPipelineState(descriptor: setup.composite) else {
@@ -161,11 +163,11 @@ nonisolated final class VisorRenderCore: @unchecked Sendable {
                                pipelines: Pipelines(hatch: hatch, bake: bake, composite: composite))
     }
 
-    nonisolated private static func setup(colorFormat: MTLPixelFormat, device: MTLDevice?)
+    nonisolated private static func setup(colorFormat: MTLPixelFormat, device: MTLDevice?, bundle: Bundle)
         -> (device: MTLDevice, queue: MTLCommandQueue, hatch: MTLRenderPipelineDescriptor,
             bake: MTLRenderPipelineDescriptor, composite: MTLRenderPipelineDescriptor)? {
         guard let device, let queue = device.makeCommandQueue(),
-              let library = try? device.makeDefaultLibrary(bundle: .module),
+              let library = try? device.makeDefaultLibrary(bundle: bundle),
               let vertex = library.makeFunction(name: "visorVertex"),
               let fragment = library.makeFunction(name: "visorFragment"),
               let bakeFragment = library.makeFunction(name: "visorBakePlate"),
