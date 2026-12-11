@@ -25,7 +25,7 @@ nonisolated struct VisorUniforms {
     var misc: SIMD4<Float>
     var door: SIMD4<Float>
     var viewport: SIMD4<Float>
-    var reserved = SIMD4<Float>.zero
+    var readout = SIMD4<Float>.zero
 
     /// Where the aperture sits on a viewport, in points: its center and the bezel's outer radius.
     static func geometry(for size: CGSize) -> (center: SIMD2<Double>, radius: Double) {
@@ -34,7 +34,8 @@ nonisolated struct VisorUniforms {
     }
 
     init(_ frame: VisorFrame, size: CGSize, scale: Double, finish: VisorFinish, texture: VisorTexture = .beadBlasted,
-         glare: Double = VisorFinish.defaultGlare, tilt: SIMD2<Double>, time: Double) {
+         glare: Double = VisorFinish.defaultGlare, hardware: VisorHardware = .standard, tilt: SIMD2<Double>,
+         time: Double) {
         let pose = frame.pose
         let (center, radius) = Self.geometry(for: size)
         let dissolve = VisorSpring.smooth((pose.arrival - 0.3) / 0.62)
@@ -53,9 +54,12 @@ nonisolated struct VisorUniforms {
         eyeL1 = shape(eyes.left)
         eyeR0 = place(eyes.right)
         eyeR1 = shape(eyes.right)
-        misc = SIMD4(Float(time.truncatingRemainder(dividingBy: 3600)), Float(pose.hatchOpacity), Float(frame.face.sweep), 0)
+        misc = SIMD4(Float(time.truncatingRemainder(dividingBy: 3600)), Float(pose.hatchOpacity),
+                     Float(frame.face.sweep), Float(frame.face.sweepGain))
         door = Self.doorBounds(degrees: pose.swing)
-        viewport = SIMD4(Float(size.width), Float(size.height), 0, 0)
+        viewport = SIMD4(Float(size.width), Float(size.height), hardware.index, 0)
+        let shown = frame.readout
+        readout = SIMD4(shown.style.index, Float(shown.steps), Float(shown.lit), Float(shown.alpha))
     }
 
     /// The door's screen footprint in object space, from its eight box corners through the camera.
@@ -78,7 +82,7 @@ nonisolated struct VisorUniforms {
     }
 }
 
-/// The Metal passes: the faceplate bake (only when the viewport, finish or texture changes), the per-frame hatch, and
+/// The Metal passes: the faceplate bake (only when the viewport, finish, texture or hardware changes), the per-frame hatch, and
 /// for the focus pull a half-resolution blur of the hatch laid back over the screen. Built on the main actor, then
 /// used only by the render thread.
 nonisolated final class VisorRenderCore: @unchecked Sendable {
@@ -106,6 +110,7 @@ nonisolated final class VisorRenderCore: @unchecked Sendable {
         let height: Int
         let finish: Float
         let texture: Float
+        let hardware: Float
         let radius: Float
     }
 
@@ -257,11 +262,11 @@ nonisolated final class VisorRenderCore: @unchecked Sendable {
         return kernel
     }
 
-    /// Bakes the faceplate when the viewport, finish or texture changed.
+    /// Bakes the faceplate when the viewport, finish, texture or hardware changed.
     private func bakePlate(_ uniforms: VisorUniforms, width: Int, height: Int, into buffer: MTLCommandBuffer) {
         var uniforms = uniforms
         let key = PlateKey(width: width, height: height, finish: uniforms.camera.w, texture: uniforms.power.x,
-                           radius: uniforms.frame.z)
+                           hardware: uniforms.viewport.z, radius: uniforms.frame.z)
         if key != plateKey || plate == nil {
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: width,
                                                                       height: height, mipmapped: false)
@@ -510,7 +515,8 @@ nonisolated final class VisorMetalRenderer: @unchecked Sendable {
             waited = CACurrentMediaTime() - began
             guard let drawable, let buffer = core.queue.makeCommandBuffer() else { return false }
             let uniforms = VisorUniforms(output.frame, size: target.points, scale: target.scale, finish: output.finish,
-                                         texture: output.texture, glare: output.glare, tilt: output.light, time: time)
+                                         texture: output.texture, glare: output.glare, hardware: output.hardware,
+                                         tilt: output.light, time: time)
             let blur = output.frame.pose.hatchBlur * VisorPose.hatchBlurRadius * target.scale
             core.encode(uniforms, blur: blur, into: buffer, target: drawable.texture)
             let gpu = engine.gpu
@@ -669,14 +675,19 @@ final class VisorHatchView: UIView {
         controller.poke(at: pointwiseMin(pointwiseMax(offset, SIMD2(-1, -1)), SIMD2(1, 1)), began: began)
     }
 
-    /// For the cold-launch UI test: the stage's host phase, and when the opening started in seconds since 1970.
+    /// For the cold-launch UI tests: the stage's host phase, when the boot drew its first frame, which opening it
+    /// chose, the progress readout on screen (stages lit of stages), and when the opening started, in seconds since
+    /// 1970. `unlock` stays last.
     override var accessibilityValue: String? {
         get {
-            let opening = controller.engine.stage.withLock { $0.openingWall }
-            let unlock = opening.map { wall in
+            let (opening, boot, shown) = controller.engine.stage.withLock { ($0.openingWall, $0.bootWall, $0.lastFrame.readout) }
+            let readout = shown.alpha > 0.5 ? String(format: "%.0f/%d", shown.lit.rounded(.down), shown.steps) : "-"
+            func epoch(_ wall: Double) -> String {
                 String(format: "%.3f", Date().timeIntervalSince1970 - (CACurrentMediaTime() - wall))
             }
-            return "\(controller.engine.hostPhase);unlock=\(unlock ?? "-")"
+            let kind = boot?.kind.map { "\($0)" } ?? "-"
+            return "\(controller.engine.hostPhase);first=\(boot.map { epoch($0.first) } ?? "-");kind=\(kind)"
+                + ";readout=\(readout);unlock=\(opening.map(epoch) ?? "-")"
         }
         set {}
     }

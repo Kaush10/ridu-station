@@ -210,6 +210,9 @@ ceremony_lab_files = {public_ui + path for path in (
     "Shell/PublicNavigation.swift",
     "Shell/PublicRoot.swift",
     "Shell/SidebarSettingsSheet.swift",
+    # The launch hands its real stages to the Visor Hatch, and logs them for -visorPerfLog.
+    "Station/PublicLaunchTimeline.swift",
+    "Station/PublicStation.swift",
     "Today/TodayBroadcastDeck.swift",
     "Today/TodayClaimStage.swift",
     "Today/TodayEngagementRow.swift",

@@ -3,6 +3,7 @@ import Foundation
 import Metal
 import QuartzCore
 import StationDesignKit
+import StationCore
 @testable import StationPublicUI
 import Synchronization
 import Testing
@@ -83,30 +84,22 @@ struct VisorHatchScriptTests {
         #expect(script.duration < 0.9)
     }
 
-    // Option A: a cached launch speaks the same language, tighter.
-    @Test func theCachedSnapPlaysTheSameBeatsInUnderSevenTenths() throws {
+    // Option A (Kaush, run 9): a cached daily open goes straight to Today with at most a crisp quarter-second pop.
+    @Test func theCachedPopIsAQuarterSecondWithNoCeremony() throws {
         let snap = VisorScript.snap
-        #expect(snap.duration < 0.7)
+        #expect(snap.duration <= 0.25)
         // A bright wake pulse, then back to the resting glow.
-        let brightest = stride(from: 0.0, through: 0.2, by: 0.001).map { snap.pose(at: $0).level }.max() ?? 0
+        let brightest = stride(from: 0.0, through: 0.1, by: 0.001).map { snap.pose(at: $0).level }.max() ?? 0
         #expect(brightest > 1.25)
-        #expect(snap.pose(at: 0.2).level == 1)
-        // The eyes pop on the medal impulse as they wake.
-        let widest = stride(from: 0.0, through: 0.1, by: 0.001).map { snap.pose(at: $0).widen }.max() ?? 0
-        #expect(widest > PublicImpulse.medalPop.peak * 0.95)
-        // The squash and snick, then the grow past full and the clip's elastic pop.
-        let click = try #require(snap.click)
-        #expect(snap.pose(at: click).pop < -0.15 && abs(snap.pose(at: click).scale - VisorScript.squash) < 1e-9)
-        #expect((1.05...1.15).contains(peak(of: \.pop, in: snap, from: click, to: snap.duration).value))
-        #expect((1.02...1.06).contains(peak(of: \.scale, in: snap, from: click, to: snap.duration).value))
-        // The door bounces past open while the camera is already pushing, landing as the lens racks.
-        let door = peak(of: \.swing, in: snap, from: 0.15, to: snap.duration)
-        #expect((117...120).contains(door.value))
-        let pushes = snap.time(where: \.zoom, reaches: 1.0001)
-        #expect(pushes < door.at)
-        #expect(stillestStep(in: snap, from: click, to: snap.duration - 0.01) > 1e-3)
-        #expect(snap.pose(at: snap.duration).arrival == 1)
-        #expect(abs(snap.time(where: \.focus, reaches: 0.001) - pushes) < 0.005)
+        // No clip, no door: the hatch dips, then lifts toward the camera as the lens racks onto the app.
+        let times = Array(stride(from: 0.0, through: snap.duration, by: 0.001))
+        #expect(times.allSatisfy { snap.pose(at: $0).swing == 0 && snap.pose(at: $0).pop == 0 })
+        #expect(abs(snap.pose(at: try #require(snap.click)).scale - 0.96) < 1e-9)
+        #expect(snap.pose(at: snap.duration).zoom > 1.5)
+        #expect(snap.pose(at: snap.duration).hatchOpacity == 0)
+        #expect(snap.pose(at: snap.duration).focus == 1)
+        // Moving every frame until the hardware has faded out (the last 30 ms only ease the invisible tail).
+        #expect(stillestStep(in: snap, from: 0.05, to: snap.duration - 0.03) > 1e-3)
     }
 
     @Test func theHatchSpringsAreTheAppsOwn() {
@@ -318,10 +311,12 @@ struct VisorBootChoreographyTests {
         boot.dataReady(at: 100.32)
         boot.ready(at: 100.35)
         #expect(!boot.isFast)
+        // The ready look runs into the wake's last beat: the door goes as soon as both are done.
         let opening = try #require(boot.opening)
-        #expect(opening.kind == .unlock && opening.at == 100 + VisorWake.scan.awake)
-        #expect(abs(try #require(boot.end) - (100.4 + VisorScript.unlock.duration)) < 1e-9)
-        #expect(abs(try #require(boot.click) - 100.665) < 1e-9)
+        let at = 100.35 + VisorBootChoreography.readyLook
+        #expect(opening.kind == .unlock && abs(opening.at - at) < 1e-9)
+        #expect(abs(try #require(boot.end) - (at + VisorScript.unlock.duration)) < 1e-9)
+        #expect(abs(try #require(boot.click) - (at + 0.265)) < 1e-9)
         #expect(boot.frame(at: try #require(boot.end), rig: rig).pose.arrival == 1)
     }
 
@@ -342,7 +337,18 @@ struct VisorBootChoreographyTests {
         #expect(abs(try #require(boot.end) - (opening.at + VisorScript.snap.duration)) < 1e-9)
         // The wake pulse lights the eyes within a few frames of the snap.
         #expect(boot.frame(at: opening.at + 0.05, rig: rig).level > 1)
-        #expect(boot.frame(at: try #require(boot.end), rig: rig).pose.arrival == 1)
+        #expect(boot.frame(at: try #require(boot.end), rig: rig).pose.hatchOpacity == 0)
+    }
+
+    // Kaush on 1af46c5: every daily open played the whole ceremony. A launch Today drew from its cache pops, however
+    // long the archive took to open; only an uncached one plays the ceremony.
+    @Test func aCachedOpenPopsEvenWhenTheArchiveIsSlow() throws {
+        for cached in [true, false] {
+            var boot = VisorBootChoreography(start: 0, wake: .peek)
+            boot.dataReady(at: 1.4, cached: cached)
+            boot.ready(at: 1.45)
+            #expect(try #require(boot.opening).kind == (cached ? .snap : .unlock))
+        }
     }
 
     @Test func dataWithinThreeTenthsSnapsAndLaterDataPlaysTheCeremony() throws {
@@ -370,10 +376,14 @@ struct VisorBootChoreographyTests {
         #expect(boot.phase(at: 1.2) == .waiting)
         boot.ready(at: 1.3)
         boot.ready(at: 1.4)
-        #expect(try #require(boot.opening).at == 1.3)
-        #expect(boot.phase(at: 1.35) == .opening)
+        // Ready: the eyes look up at the user first, then the clip goes.
+        let at = 1.3 + VisorBootChoreography.readyLook
+        #expect(try #require(boot.opening).at == at)
+        #expect(boot.phase(at: 1.35) == .waiting && boot.phase(at: at + 0.01) == .opening)
+        let looking = boot.frame(at: at - 0.01, rig: rig)
+        #expect((looking.face.gaze * looking.face.gaze).sum().squareRoot() < 0.05, "\(looking.face.gaze)")
         // By the end of the notice beat the live face has handed the eyes to the clip.
-        let noticed = boot.frame(at: 1.3 + VisorBootChoreography.steer, rig: rig)
+        let noticed = boot.frame(at: at + VisorBootChoreography.steer, rig: rig)
         #expect(noticed.face == VisorFace().scaled(by: 0) && noticed.pose.glance > 0.99)
     }
 
@@ -683,8 +693,9 @@ struct VisorHatchControllerTests {
         let paced = stride(from: 0.0, through: script.duration, by: 1.0 / 120).map { script.pose(at: $0) }
         let pacedSwing = zip(paced, paced.dropFirst()).map { abs($1.swing - $0.swing) }.max() ?? 0
         let pacedArrival = zip(paced, paced.dropFirst()).map { abs($1.arrival - $0.arrival) }.max() ?? 0
-        #expect(try #require(steps.max()) <= pacedSwing + 1e-6)
-        #expect(try #require(arrivalSteps.max()) <= pacedArrival + 1e-6)
+        // Within a few percent: the opening lands between 120 Hz slots, so a step can straddle the peak speed.
+        #expect(try #require(steps.max()) <= pacedSwing * 1.05)
+        #expect(try #require(arrivalSteps.max()) <= pacedArrival * 1.05)
     }
 
     // The render thread keeps a steady 120 Hz through any main-thread stall, so its frames prove nothing about the
@@ -729,7 +740,7 @@ struct VisorHatchControllerTests {
             let opening = try #require(boot.opening)
             #expect(opening.kind == (cached ? .snap : .unlock))
             #expect(controller.hostPhase == .open)
-            let opened = try #require(frames.firstIndex { $0.pose.arrival >= 1 })
+            let opened = try #require(frames.firstIndex { $0.pose.hatchOpacity == 0 })
             if cached {
                 // Dark while the app lays out, then open about half a second after the first frame.
                 #expect(frames.prefix(10).allSatisfy { $0.level == 0 })
@@ -919,7 +930,7 @@ struct VisorFinishTests {
         let core = try #require(VisorRenderCore(colorFormat: .bgra8Unorm_srgb))
         let width = Int(Self.size.width * Self.scale), height = Int(Self.size.height * Self.scale)
         let uniforms = VisorUniforms(VisorFrame(), size: Self.size, scale: Self.scale, finish: .dark, texture: texture,
-                                     tilt: .zero, time: 0)
+                                     hardware: .none, tilt: .zero, time: 0)
         return (try #require(core.snapshot(uniforms, width: width, height: height)), width)
     }
 
@@ -1035,15 +1046,17 @@ struct VisorFinishTests {
         #expect(lightPeak > 0.4, "light keeps its crisp glare")
     }
 
-    // Space-black gunmetal: #131519 across the lower plate, lifting toward #1F2229 under the softbox, never #333740.
+    // Kaush on run 8: the gunmetal "does not match the sidebar or the app's hardware looks". The plate is the app's
+    // chassis: sidebarGround #141518 across the lower plate, lifting toward the Top Drawer's slab #24262A under the
+    // softbox, neutral like both, never the blue cast of #1F2229.
     @Test(arguments: VisorTexture.allCases)
-    func theDarkPlateIsGunmetalNotObsidian(_ texture: VisorTexture) throws {
+    func theDarkPlateIsTheSidebarsChassis(_ texture: VisorTexture) throws {
         let image = try plate(texture)
         let lower = mean(image, x: image.width / 2 - 20, y: 1_500)
         let topLeft = mean(image, x: 20, y: 40)
-        #expect(abs(lower.x - 0x13) <= 3 && abs(lower.y - 0x15) <= 3 && abs(lower.z - 0x19) <= 3, "\(lower)")
-        #expect(abs(topLeft.x - 0x1F) <= 4 && abs(topLeft.y - 0x22) <= 4 && abs(topLeft.z - 0x29) <= 4, "\(topLeft)")
-        #expect(topLeft.z < 0x37)
+        #expect(abs(lower.x - 0x14) <= 3 && abs(lower.y - 0x15) <= 3 && abs(lower.z - 0x18) <= 3, "\(lower)")
+        #expect(abs(topLeft.x - 0x24) <= 5 && abs(topLeft.y - 0x26) <= 5 && abs(topLeft.z - 0x2A) <= 5, "\(topLeft)")
+        #expect(topLeft.z - topLeft.x < 9, "neutral, not blue: \(topLeft)")
     }
 
     // Fine brushed runs in hairlines: along a line the grain barely changes, across the lines it does.
@@ -1091,6 +1104,55 @@ struct PublicLaunchReadinessTests {
         await start.value
     }
 
+    // Kaush on 1af46c5: every daily open waited on HoYoLAB (5 to 7 s on his phone) and played the whole ceremony.
+    // With an earlier session's launch cache, Today is ready the moment the archive opens, every first-screen card
+    // drawn: the check-in, the pass, the battery and the broadcast. The reads that land later bring newer values
+    // (the fixture's archive is a day older than its network), but no card appears or goes.
+    @Test @MainActor func aCachedOpenIsReadyBeforeAnyReadAndTheReadsAddOrRemoveNoCard() async throws {
+        func cards(_ station: PublicStation) -> [String] {
+            let board = TodayBoard(station.inputs), account = TodayAccountCards(in: station.inputs)
+            return [board.battery != nil ? "battery" : nil, board.engagement != nil ? "engagement" : nil,
+                    board.thisWeek != nil ? "this week" : nil, account.pass != nil ? "pass" : nil,
+                    account.checkIn != nil ? "check-in" : nil, station.inputs.events != nil ? "broadcast" : nil,
+                    station.inputs.banners != nil ? "banners" : nil, "slabs \(board.slabs.count)",
+                    "active \(String(describing: board.activeNow).count > 0)"].compactMap(\.self)
+        }
+        for offline in [false, true] {
+            let station = PublicStation(services: try PublicFixture.services(for: .today, latency: 0.4,
+                                                                              offline: offline, warmCache: true))
+            let start = Task { await station.start() }
+            // What the station had in hand the moment it said ready.
+            var atSignal: PublicLaunchProgress?
+            station.onLaunchChange = { readiness, progress in
+                if readiness.isReady, atSignal == nil { atSignal = progress }
+            }
+            while !station.launchReadiness.isReady { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(station.launchReadiness == .cachedReady)
+            #expect(atSignal?.cache == true && atSignal?.feeds == false && atSignal?.refresh == false
+                && atSignal?.checkIn == false, "\(String(describing: atSignal))")
+            let atReady = cards(station)
+            #expect(atReady.contains("check-in") && atReady.contains("broadcast") && atReady.contains("battery"))
+            await start.value
+            #expect(cards(station) == atReady)
+            #expect(station.inputs.isOffline == offline)
+        }
+    }
+
+    @Test func aKeptCheckInCarriesItsStreakIntoANewDayAndStartsANewMonthOver() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "launch-cache-\(UUID().uuidString)")
+        let cache = PublicLaunchCache(folder: folder)
+        let account = try #require(HoYoLABAccountID(rawValue: "123456"))
+        let rewards = [CheckIn.Reward(name: "Polychrome", count: 20)]
+        let day = try #require(GameDay(year: 2026, month: 12, day: 9))
+        cache.keep(CheckIn(signedToday: true, totalDays: 9, rewards: rewards), for: account, on: day)
+        #expect(cache.checkIn(for: account, on: day) == CheckIn(signedToday: true, totalDays: 9, rewards: rewards))
+        let tomorrow = try #require(GameDay(year: 2026, month: 12, day: 10))
+        #expect(cache.checkIn(for: account, on: tomorrow) == CheckIn(signedToday: false, totalDays: 9, rewards: rewards))
+        let nextMonth = try #require(GameDay(year: 2027, month: 1, day: 1))
+        #expect(cache.checkIn(for: account, on: nextMonth) == CheckIn(signedToday: false, totalDays: 0, rewards: []))
+        #expect(cache.checkIn(for: try #require(HoYoLABAccountID(rawValue: "999")), on: day) == nil)
+    }
+
     @Test @MainActor func aStationIsReadyOnceItStarts() async throws {
         let station = PublicStation(services: try PublicFixture.services(for: .today))
         #expect(station.launchReadiness == .booting)
@@ -1098,3 +1160,105 @@ struct PublicLaunchReadinessTests {
         #expect(station.launchReadiness == .liveReady)
     }
 }
+
+#if DEBUG || TESTFLIGHT
+// Run 9: the wait reads as work, not a stare, and the display never reads as "no signal".
+struct VisorWaitTests {
+    // Kaush on 1af46c5: a scan bar every 1.7 s "reads as mechanical". The bar is rare, and no two gaps, speeds or
+    // brightnesses repeat, on any seed.
+    @Test(arguments: 0..<12)
+    func theScanBarIsRareAndNeverPeriodic(_ seed: Int) throws {
+        let director = VisorDirector(seed: UInt64(seed), span: 120)
+        let sweeps = director.sweeps
+        try #require(sweeps.count >= 6)
+        #expect(try #require(sweeps.first).at >= 2.5)
+        let gaps = zip(sweeps, sweeps.dropFirst()).map { $1.at - $0.at }
+        #expect(gaps.allSatisfy { $0 >= 4 }, "\(gaps)")
+        func spread(_ values: [Double]) -> Double {
+            let mean = values.reduce(0, +) / Double(values.count)
+            return (values.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(values.count)).squareRoot()
+        }
+        #expect(spread(gaps) > 1.5, "gaps \(gaps)")
+        #expect(spread(sweeps.map(\.duration)) > 0.1 && spread(sweeps.map(\.gain)) > 0.1)
+        // About one pass every ten seconds, never the 1.7 s loop.
+        #expect(Double(sweeps.count) / 120 < 0.2)
+        // Between passes the display has no bar at all.
+        #expect(director.face(at: try #require(sweeps.first).at - 0.1).sweep == -1)
+    }
+
+    // The readout shows only what the station reported: nothing before the first stage, each stage as it lands.
+    @Test func theReadoutLightsOnlyTheStagesTheStationReported() {
+        let rig = VisorCharacterRig(seed: 5)
+        var boot = VisorBootChoreography(start: 0, wake: .scan, hasCeiling: false)
+        #expect(boot.frame(at: 2, rig: rig).readout.alpha == 0)
+        boot.progressed(done: 1, steps: 3, at: 0.1)
+        let one = boot.frame(at: 2, rig: rig).readout
+        #expect(one.style == .pips && one.steps == 3 && abs(one.lit - 1) < 1e-9 && one.alpha > 0.99)
+        boot.progressed(done: 2, steps: 3, at: 3)
+        #expect(abs(boot.frame(at: 3.1, rig: rig).readout.lit - 1.5) < 0.2)
+        #expect(abs(boot.frame(at: 4, rig: rig).readout.lit - 2) < 1e-9)
+        // A repeat report adds nothing.
+        boot.progressed(done: 2, steps: 3, at: 5)
+        #expect(boot.progress.stamps.count == 2)
+    }
+
+    // The reading eyes go to the readout's pending pip, then back up to check in.
+    @Test func readingEyesWorkTheReadoutAndCheckBackIn() {
+        let rig = VisorCharacterRig(seed: 9)
+        var boot = VisorBootChoreography(start: 0, wake: .scan, hasCeiling: false)
+        boot.progressed(done: 1, steps: 3, at: 0.1)
+        let gazes = stride(from: 1.5, through: 20, by: 0.05).map { boot.frame(at: $0, rig: rig).face.gaze }
+        #expect(gazes.contains { $0.y > 0.5 }, "the eyes read the readout")
+        #expect(gazes.contains { abs($0.x) < 0.1 && abs($0.y) < 0.1 }, "and look back up")
+        #expect(!gazes.contains { $0.y < -0.3 }, "no looks up and away while reading")
+        var stare = VisorBootChoreography(start: 0, wake: .scan, hasCeiling: false)
+        stare.waitStyle = .stare
+        stare.progressed(done: 1, steps: 3, at: 0.1)
+        #expect(!stride(from: 1.5, through: 20, by: 0.05).contains { stare.frame(at: $0, rig: rig).face.gaze.y > 0.5 })
+    }
+
+    // Run 9 on the Simulator: the live reads landing kept the main thread busy and held a cached pop 1.3 to 2 s.
+    // Today is already drawn from the cache, so the pop goes by the cap even with no main-thread beat at all.
+    @Test func aCachedPopNeverWaitsOnABusyMainThread() throws {
+        var stage = VisorStage()
+        stage.boot(wake: .scan, seed: 1, readyAfter: nil, ceiling: true)
+        stage.ready(cached: true)
+        var opened: Double?
+        for frame in 0..<180 {
+            _ = stage.render(at: 10 + Double(frame) / 120)
+            if opened == nil, case .boot(let boot?) = stage.playback, let opening = boot.opening, opening.at <= stage.now {
+                #expect(opening.kind == .snap)
+                opened = stage.now - boot.start
+            }
+        }
+        #expect(try #require(opened) <= VisorCalmGate.cachedCap + 0.02)
+    }
+
+    // Run 9: the unlock's host phase reads open as the camera arrives, a few frames before the boot is done, and the
+    // slow path never wrote its frame trace or its end. Every opening hands both over, once.
+    @Test(arguments: [0.05, 0.5])
+    func everyOpeningHandsOverItsTraceAndEndOnce(_ readyAfter: Double) {
+        var stage = VisorStage()
+        stage.tracing = true
+        stage.boot(wake: .scan, seed: 1, readyAfter: readyAfter, ceiling: true)
+        var traces = 0
+        for frame in 0..<720 {
+            let t = 20 + Double(frame) / 120
+            stage.mainBeat(at: t, interval: 1.0 / 120)
+            if stage.render(at: t).events.trace != nil { traces += 1 }
+        }
+        #expect(traces == 1 && stage.doneWall != nil)
+    }
+
+    // A cached open pops: no readout, no ready look.
+    @Test func aCachedPopShowsNoReadout() {
+        let rig = VisorCharacterRig(seed: 2)
+        var boot = VisorBootChoreography(start: 0, wake: .scan)
+        boot.progressed(done: 1, steps: 3, at: 0)
+        boot.dataReady(at: 0, cached: true)
+        boot.ready(at: 0.05)
+        #expect(boot.opening?.kind == .snap)
+        #expect(stride(from: 0.0, through: 0.5, by: 0.01).allSatisfy { boot.frame(at: $0, rig: rig).readout.alpha == 0 })
+    }
+}
+#endif

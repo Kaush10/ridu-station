@@ -45,6 +45,9 @@ nonisolated struct VisorStage {
     var texture = VisorTexture.beadBlasted
     /// How much studio the dark glass reflects, 0...1.
     var glare = VisorFinish.defaultGlare
+    var hardware = VisorHardware.standard
+    var waitStyle = VisorWaitStyle.standard
+    var readoutStyle = VisorReadoutStyle.standard
     var reduceMotion = false
     /// Record the boot's frame trace (`-visorPerfLog`).
     var tracing = false
@@ -58,6 +61,11 @@ nonisolated struct VisorStage {
     private var gate = VisorCalmGate()
     /// The app said its data is in. The render side stamps it in animation time, the main beat in wall time.
     private var readyRequested = false
+    /// The ready signal came from the launch cache: the hatch pops instead of playing the ceremony.
+    private var readyCached = false
+    /// The launch's real stages so far: how many are in, of how many.
+    private var launchProgress = (done: 0, steps: 0)
+    private var sweepsLogged = 0
     /// The main thread's heartbeat has proved the app ready and calm.
     private var calm = false
     private var lastBeat: Double?
@@ -68,6 +76,8 @@ nonisolated struct VisorStage {
     /// The wall time of the last frame, so animation times map back onto the display's clock.
     private var lastWall: Double?
     private var trace: [String] = []
+    /// When the boot's last frame was drawn, on the display's clock: the moment the hatch stopped covering the app.
+    private(set) var doneWall: Double?
 
     init(hostPhase: HostPhase = .closed) {
         self.hostPhase = hostPhase
@@ -85,11 +95,20 @@ nonisolated struct VisorStage {
 
     // MARK: Commands
 
+    /// `done` of the launch's `steps` real stages are in (`PublicLaunchProgress`): the readout and the eyes follow.
+    mutating func progressed(done: Int, steps: Int) {
+        launchProgress = (max(done, launchProgress.done), steps)
+    }
+
     mutating func boot(wake: VisorWake, seed: UInt64, readyAfter: Double?, ceiling: Bool) {
         pendingWake = wake
         rig = VisorCharacterRig(seed: seed)
         gate = VisorCalmGate()
         readyRequested = false
+        readyCached = false
+        launchProgress = (0, 0)
+        sweepsLogged = 0
+        doneWall = nil
         calm = false
         lastBeat = nil
         simulatedReady = readyAfter
@@ -98,16 +117,18 @@ nonisolated struct VisorStage {
         play(.boot(nil))
     }
 
-    /// The app's data is ready (or offline-ready). The door opens once the main thread is calm too.
-    mutating func ready() {
+    /// The app's data is ready (or offline-ready), `cached` when Today drew it from the launch cache. The hatch opens
+    /// once the main thread is calm too.
+    mutating func ready(cached: Bool = false) {
         readyRequested = true
+        readyCached = readyCached || cached
     }
 
     /// One main-thread display-link callback, at wall time `time` on a display refreshing every `interval` seconds.
     /// The render thread keeps its cadence through any main-thread stall, so only these beats can prove the app calm.
     mutating func mainBeat(at time: Double, interval: Double) {
         defer { lastBeat = time }
-        if readyRequested { gate.ready(at: time) }
+        if readyRequested { gate.ready(at: time, cached: readyCached) }
         if gate.frame(gap: lastBeat.map { time - $0 }, at: time, interval: interval) { calm = true }
     }
 
@@ -156,6 +177,13 @@ nonisolated struct VisorStage {
         guard case .boot(let choreography?) = playback, let opening = choreography.opening, opening.at <= clock.time,
               let lastWall else { return nil }
         return lastWall + opening.at - clock.time
+    }
+
+    /// The boot's first frame on the display's clock, and which opening it chose once one has started.
+    var bootWall: (first: Double, kind: VisorBootChoreography.Opening?)? {
+        guard case .boot(let choreography?) = playback, let lastWall else { return nil }
+        let kind = choreography.opening.flatMap { $0.at <= clock.time ? $0.kind : nil }
+        return (lastWall + choreography.start - clock.time, kind)
     }
 
     /// The living loop's clock, while one is on screen.
@@ -228,7 +256,11 @@ nonisolated struct VisorStage {
         case .boot(let choreography?):
             if let click = choreography.click, let lastDraw, lastDraw < click, now >= click { events.click = true }
             if choreography.phase(at: now) == .done {
-                if hostPhase != .open, tracing, trace.count > 1 { events.trace = trace }
+                // Once per boot. The host phase can read open a few frames early, as the camera arrives.
+                if doneWall == nil {
+                    doneWall = lastWall
+                    if tracing, trace.count > 1 { events.trace = trace }
+                }
                 hostPhase = .open
                 events.done = true
             } else {
@@ -251,20 +283,49 @@ nonisolated struct VisorStage {
     /// One boot frame: start the choreography on the first, stamp the data and the calm signal, open once both are in.
     private mutating func advanceBoot(_ choreography: VisorBootChoreography?, gap: Double?, at now: Double)
         -> VisorBootChoreography {
-        var running = choreography
-            ?? VisorBootChoreography(start: now, wake: pendingWake, reduceMotion: reduceMotion, hasCeiling: hasCeiling)
+        var running = choreography ?? {
+            var fresh = VisorBootChoreography(start: now, wake: pendingWake, reduceMotion: reduceMotion,
+                                              hasCeiling: hasCeiling)
+            fresh.waitStyle = waitStyle
+            fresh.readoutStyle = readoutStyle
+            return fresh
+        }()
         var event = choreography == nil ? "first-frame wake=\(running.wake.rawValue)" : ""
+        if choreography == nil { PublicLaunchTimeline.mark("hatch-first-frame") }
+        if let after = simulatedReady, after > 1 {
+            // A lab boot's stand-in for the station: cache at once, sync and check-in partway through the wait.
+            let local = now - running.start
+            launchProgress = (1 + (local >= after * 0.45 ? 1 : 0) + (local >= after * 0.85 ? 1 : 0), 3)
+        }
         if let after = simulatedReady, now >= running.start + after {
             readyRequested = true
             simulatedReady = nil
         }
+        if launchProgress.steps > 0, launchProgress.done > running.progress.stamps.count {
+            running.progressed(done: launchProgress.done, steps: launchProgress.steps, at: now)
+            event += " stage=\(launchProgress.done)/\(launchProgress.steps)"
+        }
+        // Log each scan bar pass as it starts, so a run can prove the gaps never repeat.
+        let started = rig.director.sweeps.prefix { $0.at <= running.loopTime(at: now) }
+        if started.count > sweepsLogged, let pass = started.last, running.phase(at: now) == .waiting {
+            sweepsLogged = started.count
+            event += String(format: " sweep=%.2fs/%.2f", pass.duration, pass.gain)
+            PublicLaunchTimeline.mark(String(format: "sweep %.2fs gain %.2f", pass.duration, pass.gain))
+        }
         if readyRequested, running.dataAt == nil {
-            running.dataReady(at: now)
+            running.dataReady(at: now, cached: readyCached)
             event += running.isFast ? " ready fast" : " ready"
+            PublicLaunchTimeline.mark(running.isFast ? "hatch-ready-fast" : "hatch-ready")
+        }
+        if !calm, readyCached, let dataAt = running.dataAt, now - dataAt >= VisorCalmGate.cachedCap {
+            // A cached open never waits on the live reads' main-thread work: Today is already drawn from the cache.
+            calm = true
+            event += " cached-cap"
         }
         if calm, running.readyAt == nil {
             running.ready(at: now)
             event += " calm-open"
+            PublicLaunchTimeline.mark("hatch-opening")
         }
         playback = .boot(running)
         if tracing {
@@ -354,6 +415,7 @@ nonisolated final class VisorEngine: Sendable {
         var texture: VisorTexture
         var light: SIMD2<Double>
         var glare: Double
+        var hardware: VisorHardware
         var isStill: Bool
         /// The boot has opened: tear the render thread down after this frame.
         var done: Bool
@@ -382,9 +444,9 @@ nonisolated final class VisorEngine: Sendable {
 
     /// The render thread's frame at wall time `wall`: step the stage under the lock, then act on what it asked for.
     func render(at wall: Double) -> Output {
-        let (frame, events, finish, texture, glare, still) = stage.withLock { stage in
+        let (frame, events, finish, texture, glare, hardware, still) = stage.withLock { stage in
             let (frame, events) = stage.render(at: wall)
-            return (frame, events, stage.finish, stage.texture, stage.glare, stage.isStill)
+            return (frame, events, stage.finish, stage.texture, stage.glare, stage.hardware, stage.isStill)
         }
         if !still, var sample = stats.withLock({ $0.tick(at: wall) }) {
             sample.gpuMilliseconds = gpu.drain()
@@ -392,7 +454,7 @@ nonisolated final class VisorEngine: Sendable {
         }
         handle(events)
         return Output(frame: frame, finish: finish, texture: texture, light: still ? .zero : tilt.light(at: wall),
-                      glare: glare, isStill: still, done: events.done)
+                      glare: glare, hardware: hardware, isStill: still, done: events.done)
     }
 
     func noteDraw(wait: Double, encode: Double) {

@@ -15,6 +15,9 @@ struct CeremonyLab: View {
     @AppStorage(TodayEngagementRow.replayKey) private var engagementOnce = false
     @AppStorage(TodayPass.showcaseKey) private var showcasePolychromes = 0
     @AppStorage(VisorColdLaunch.glareKey) private var visorGlare = VisorFinish.defaultGlare
+    @AppStorage(VisorColdLaunch.hardwareKey) private var visorHardware = VisorHardware.standard
+    @AppStorage(VisorColdLaunch.waitKey) private var visorWait = VisorWaitStyle.standard
+    @AppStorage(VisorColdLaunch.readoutKey) private var visorReadout = VisorReadoutStyle.standard
     @FocusState private var editsPolychromes: Bool
 
     private enum Replay: String, Identifiable {
@@ -69,6 +72,9 @@ struct CeremonyLab: View {
                 Button("Check-In Stamp Ritual") { replay = .checkIn }
                     .buttonStyle(.publicKey(.metal, fillsWidth: true))
                 VisorGlareSlider(glare: $visorGlare)
+                VisorHardwarePicker(hardware: $visorHardware)
+                VisorWaitPicker(wait: $visorWait)
+                VisorReadoutPicker(readout: $visorReadout)
                 Button("Visor Hatch 3D Prototype") { showsVisorHatch = true }
                     .buttonStyle(.publicKey(.metal, fillsWidth: true))
                 #if DEBUG
@@ -210,6 +216,51 @@ struct VisorGlareSlider: View {
             Text("Glare \(Int((glare * 100).rounded()))%").publicText(PublicType.detail)
             Slider(value: $glare, in: 0...1)
                 .tint(PublicColor.liveGreen)
+        }
+    }
+}
+
+/// The faceplate's hardware, saved for the cold launch. In the Ceremony Lab and the hatch's HUD.
+struct VisorHardwarePicker: View {
+    @Binding var hardware: VisorHardware
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Hardware").publicText(PublicType.detail)
+            Picker("Hardware", selection: $hardware) {
+                ForEach(VisorHardware.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+}
+
+/// How the eyes spend the wait, saved for the cold launch.
+struct VisorWaitPicker: View {
+    @Binding var wait: VisorWaitStyle
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Wait").publicText(PublicType.detail)
+            Picker("Wait", selection: $wait) {
+                ForEach(VisorWaitStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+}
+
+/// The progress readout under the eyes, saved for the cold launch.
+struct VisorReadoutPicker: View {
+    @Binding var readout: VisorReadoutStyle
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Readout").publicText(PublicType.detail)
+            Picker("Readout", selection: $readout) {
+                ForEach(VisorReadoutStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
         }
     }
 }

@@ -33,13 +33,23 @@ public struct PublicEventsFeedClient: Sendable {
         self.url = url
     }
 
-    public func fetch() async -> CatalogFeed<Snapshot> {
+    /// The live feed, or the bundled one when it can't be read. A live read is also kept at `cache`, so the next
+    /// launch can draw from it before the network answers.
+    public func fetch(caching cache: URL? = nil) async -> CatalogFeed<Snapshot> {
         do throws(CatalogError) {
             let data = try await CatalogHTTP.get(URLRequest(url: url), session: session)
-            return CatalogFeed(content: try Self.parse(data), origin: .live(fetchedAt: now()))
+            let feed = CatalogFeed(content: try Self.parse(data), origin: .live(fetchedAt: now()))
+            if let cache { CatalogCache.keep(data, at: cache) }
+            return feed
         } catch {
             return CatalogFeed(content: Self.bundled, origin: .bundled(fallbackFrom: error))
         }
+    }
+
+    /// The last live read kept at `cache`, dated when it was fetched. Nil when there is none or it no longer parses.
+    public static func cached(at cache: URL) -> CatalogFeed<Snapshot>? {
+        guard let (data, fetchedAt) = CatalogCache.read(cache), let snapshot = try? parse(data) else { return nil }
+        return CatalogFeed(content: snapshot, origin: .live(fetchedAt: fetchedAt))
     }
 
     static func parse(_ data: Data) throws(CatalogError) -> Snapshot {

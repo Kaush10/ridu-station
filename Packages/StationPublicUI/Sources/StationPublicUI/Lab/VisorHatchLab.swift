@@ -23,6 +23,9 @@ final class VisorHatchController {
     var wakeStore = UserDefaults.standard
     /// The wake the latest boot opened with, for the lab HUD.
     private(set) var lastWake: VisorWake?
+    /// The finished boot, for the cold-launch UI tests: which opening, and its first frame, unlock and end, in
+    /// seconds since 1970. A cached pop is over before a test can find the hatch.
+    private(set) var report: String?
 
     init(hostPhase: HostPhase = .closed) {
         engine = VisorEngine(stage: VisorStage(hostPhase: hostPhase))
@@ -47,6 +50,21 @@ final class VisorHatchController {
     var glare: Double {
         get { engine.stage.withLock { $0.glare } }
         set { engine.stage.withLock { $0.glare = newValue } }
+    }
+
+    var hardware: VisorHardware {
+        get { engine.stage.withLock { $0.hardware } }
+        set { engine.stage.withLock { $0.hardware = newValue } }
+    }
+
+    var waitStyle: VisorWaitStyle {
+        get { engine.stage.withLock { $0.waitStyle } }
+        set { engine.stage.withLock { $0.waitStyle = newValue } }
+    }
+
+    var readoutStyle: VisorReadoutStyle {
+        get { engine.stage.withLock { $0.readoutStyle } }
+        set { engine.stage.withLock { $0.readoutStyle = newValue } }
     }
 
     var reduceMotion: Bool {
@@ -85,7 +103,17 @@ final class VisorHatchController {
     }
 
     /// The app's data is ready (or offline-ready). The door opens once the main thread is calm too.
-    func ready() { command { $0.ready() } }
+    func ready(cached: Bool = false) { command { $0.ready(cached: cached) } }
+
+    /// The station's launch moved on: its real stages feed the readout and the eyes, and readiness opens the door.
+    /// Called synchronously from `PublicStation`, so the hatch hears it the moment it happens, not after Today's
+    /// first layout.
+    func launch(_ readiness: PublicLaunchReadiness, _ progress: PublicLaunchProgress) {
+        command {
+            $0.progressed(done: progress.done, steps: progress.steps)
+            if readiness.isReady { $0.ready(cached: readiness == .cachedReady) }
+        }
+    }
 
     /// One main-thread display-link callback: the calm gate's heartbeat.
     func mainBeat(at time: Double, interval: Double) { engine.mainBeat(at: time, interval: interval) }
@@ -140,6 +168,17 @@ final class VisorHatchController {
         let phase = engine.stage.withLock { $0.hostPhase }
         guard phase != hostPhase else { return }
         hostPhase = phase
+        if phase == .open {
+            PublicLaunchTimeline.mark("today-interactive")
+            let (boot, opening, done) = engine.stage.withLock { ($0.bootWall, $0.openingWall, $0.doneWall) }
+            func epoch(_ wall: Double) -> String {
+                String(format: "%.3f", Date().timeIntervalSince1970 - (CACurrentMediaTime() - wall))
+            }
+            if let boot {
+                report = "kind=\(boot.kind.map { "\($0)" } ?? "-");first=\(epoch(boot.first));unlock="
+                    + (opening.map(epoch) ?? "-") + ";gone=\(done.map(epoch) ?? "-");heard=\(epoch(CACurrentMediaTime()))"
+            }
+        }
         #if os(iOS)
         view?.apply(phase: phase)
         #endif
@@ -156,6 +195,8 @@ final class VisorHatchController {
 struct VisorHatchHost<Content: View>: View {
     let controller: VisorHatchController
     var revision = 0
+    /// Leaves the finished boot's report on screen for the UI tests (`-visorColdLaunch`).
+    var reports = false
     @ViewBuilder var content: Content
     @State private var phase: VisorHatchController.HostPhase?
 
@@ -166,6 +207,15 @@ struct VisorHatchHost<Content: View>: View {
                 if phase != .open {
                     VisorMetalView(controller: controller, revision: revision)
                         .ignoresSafeArea()
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if reports, phase == .open, let report = controller.report {
+                    Color.clear
+                        .frame(width: 1, height: 1)
+                        .accessibilityElement()
+                        .accessibilityIdentifier("visor.report")
+                        .accessibilityValue(report)
                 }
             }
             .onAppear {
@@ -181,9 +231,11 @@ private struct VisorColdLaunchModifier: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var controller: VisorHatchController
     private let runs: Bool
+    private let reports: Bool
 
-    init(runs: Bool, traces: Bool) {
+    init(runs: Bool, traces: Bool, reports: Bool) {
         self.runs = runs
+        self.reports = reports
         let controller = VisorHatchController(hostPhase: runs ? .closed : .open)
         if runs { VisorRenderCore.prewarm() }
         if traces {
@@ -195,20 +247,26 @@ private struct VisorColdLaunchModifier: ViewModifier {
         controller.texture = defaults.string(forKey: VisorColdLaunch.textureKey).flatMap(VisorTexture.init(rawValue:))
             ?? .beadBlasted
         controller.glare = defaults.object(forKey: VisorColdLaunch.glareKey) as? Double ?? VisorFinish.defaultGlare
+        controller.hardware = defaults.string(forKey: VisorColdLaunch.hardwareKey).flatMap(VisorHardware.init(rawValue:))
+            ?? .standard
+        controller.waitStyle = defaults.string(forKey: VisorColdLaunch.waitKey).flatMap(VisorWaitStyle.init(rawValue:))
+            ?? .standard
+        controller.readoutStyle = defaults.string(forKey: VisorColdLaunch.readoutKey)
+            .flatMap(VisorReadoutStyle.init(rawValue:)) ?? .standard
         _controller = State(initialValue: controller)
     }
 
     func body(content: Content) -> some View {
-        VisorHatchHost(controller: controller) { content }
+        VisorHatchHost(controller: controller, reports: reports) { content }
             .onAppear {
                 guard runs else { return }
                 controller.reduceMotion = reduceMotion
                 controller.boot()
-                if station.launchReadiness.isReady { controller.ready() }
+                let controller = controller
+                station.onLaunchChange = { controller.launch($0, $1) }
+                controller.launch(station.launchReadiness, station.launchProgress)
             }
-            .onChange(of: station.launchReadiness.isReady) { _, ready in
-                if runs, ready { controller.ready() }
-            }
+            .onDisappear { station.onLaunchChange = nil }
     }
 }
 
@@ -233,6 +291,9 @@ struct VisorHatchLab: View {
     @AppStorage(VisorColdLaunch.finishKey) private var savedFinish = VisorFinish.dark.rawValue
     @AppStorage(VisorColdLaunch.textureKey) private var savedTexture = VisorTexture.beadBlasted.rawValue
     @AppStorage(VisorColdLaunch.glareKey) private var glare = VisorFinish.defaultGlare
+    @AppStorage(VisorColdLaunch.hardwareKey) private var hardware = VisorHardware.standard
+    @AppStorage(VisorColdLaunch.waitKey) private var wait = VisorWaitStyle.standard
+    @AppStorage(VisorColdLaunch.readoutKey) private var readout = VisorReadoutStyle.standard
 
     var body: some View {
         VisorHatchHost(controller: controller, revision: revision) {
@@ -261,6 +322,9 @@ struct VisorHatchLab: View {
         controller.finish = finish
         controller.texture = texture
         controller.glare = glare
+        controller.hardware = hardware
+        controller.waitStyle = wait
+        controller.readoutStyle = readout
         controller.reduceMotion = reduceMotion
         hidesHUD = launch.hidesHUD
         if launch.logsPerf { logPerf() }
@@ -309,7 +373,7 @@ struct VisorHatchLab: View {
         let size = scene.screen.bounds.size, scale = Double(scene.screen.scale)
         let now = CACurrentMediaTime()
         let uniforms = VisorUniforms(controller.frame(at: now), size: size, scale: scale, finish: controller.finish,
-                                     texture: controller.texture, tilt: controller.engine.tilt.light(at: now), time: now)
+                                     texture: controller.texture, glare: controller.glare, hardware: controller.hardware, tilt: controller.engine.tilt.light(at: now), time: now)
         let width = Int(Double(size.width) * scale), height = Int(Double(size.height) * scale)
         if let pixels = core.snapshot(uniforms, width: width, height: height) {
             try? Data(pixels).write(to: folder.appending(path: "visor-dump.bgra"))
@@ -358,6 +422,16 @@ struct VisorHatchLab: View {
                         controller.glare = glare
                         revision += 1
                     }
+                VisorHardwarePicker(hardware: $hardware)
+                    .onChange(of: hardware) { _, hardware in
+                        controller.hardware = hardware
+                        revision += 1
+                    }
+                // Each takes hold on the next boot.
+                VisorWaitPicker(wait: $wait)
+                    .onChange(of: wait) { _, wait in controller.waitStyle = wait }
+                VisorReadoutPicker(readout: $readout)
+                    .onChange(of: readout) { _, readout in controller.readoutStyle = readout }
                 keys([
                     ("Cached Fast", { boot(readyAfter: 0.05) }),
                     ("Slow Net", { boot(readyAfter: 20, ceiling: false) }),
@@ -439,7 +513,8 @@ public extension View {
     func visorColdLaunch(arguments: [String], environment: [String: String]) -> some View {
         let enabled = UserDefaults.standard.object(forKey: VisorColdLaunch.enabledKey) as? Bool ?? true
         let runs = VisorColdLaunch.runs(arguments: arguments, environment: environment, enabled: enabled)
-        return modifier(VisorColdLaunchModifier(runs: runs, traces: arguments.contains("-visorPerfLog")))
+        return modifier(VisorColdLaunchModifier(runs: runs, traces: arguments.contains("-visorPerfLog"),
+                                                reports: arguments.contains(VisorColdLaunch.forceArgument)))
     }
 }
 #endif

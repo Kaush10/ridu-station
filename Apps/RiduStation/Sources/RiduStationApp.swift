@@ -32,10 +32,14 @@ struct RiduStationApp: App {
         #if DEBUG
         if let scene = fixtureScene {
             let remoteArt = UserDefaults.standard.bool(forKey: "PublicFixtureRemoteArt")
-            let checkInLatency = UserDefaults.standard.double(forKey: "PublicFixtureCheckInLatency")
+            let defaults = UserDefaults.standard
             do {
-                return PublicStation(services: try PublicFixture.services(for: scene, remoteArt: remoteArt,
-                                                                          checkInLatency: checkInLatency))
+                return PublicStation(services: try PublicFixture.services(
+                    for: scene, remoteArt: remoteArt,
+                    checkInLatency: defaults.double(forKey: "PublicFixtureCheckInLatency"),
+                    latency: defaults.double(forKey: "PublicFixtureLatency"),
+                    offline: defaults.bool(forKey: "PublicFixtureOffline"),
+                    warmCache: defaults.bool(forKey: "PublicFixtureWarmCache")))
             } catch {
                 preconditionFailure("Could not load preview data: \(error)")
             }

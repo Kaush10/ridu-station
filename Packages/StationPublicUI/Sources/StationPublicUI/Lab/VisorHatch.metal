@@ -23,10 +23,10 @@ struct VisorUniforms {
     float4 eyeL1;     // bow, arc (happy), tilt, comet
     float4 eyeR0;
     float4 eyeR1;
-    float4 misc;      // time (s), alpha, scan sweep (-1 off), unused
+    float4 misc;      // time (s), alpha, scan bar progress 0...1 (-1 none), scan bar gain
     float4 door;      // the door's projected bounds in object space: min xy, max xy
-    float4 viewport;  // size in points, unused, unused
-    float4 reserved;
+    float4 viewport;  // size in points, hardware (0 none, 1 straps + Torx, 2 plates + hex nuts), unused
+    float4 readout;   // style (0 off, 1 pips, 2 bar), stages, stages lit (fractional), alpha
 };
 
 struct VisorVertexOut {
@@ -246,7 +246,6 @@ float eyeField(float2 p, float2 radii, float4 shape, float side, float time) {
 half3 display(float2 uv, constant VisorUniforms& u, float pixel) {
     float level = u.power.z;
     float time = u.misc.x;
-    float sweep = u.misc.z;
     // The panel sits behind the dome: it slides against the glass as the phone tilts.
     float2 parallax = u.light.xy * 0.035;
     float r2 = dot(uv, uv);
@@ -282,12 +281,6 @@ half3 display(float2 uv, constant VisorUniforms& u, float pixel) {
     float dOut = max(best, 0.0);
     half near = half(exp(-dOut / 0.011));
     half3 emit = mix(lime, hot, spine * 0.65h) * core * 1.35h + lime * near * 0.5h;
-    if (sweep >= 0.0) {
-        float sy = mix(-1.05, 1.05, sweep);
-        half band = half(exp(-abs(b.y - sy) / 0.05));
-        emit += lime * band * 0.12h * matrix;
-        color += half3(0.012h, 0.03h, 0.008h) * band * matrix;
-    }
     // Glow diffused in the glass sits above the matrix, so it is not quantized.
     half3 bloom = mix(lime, emerald, 0.5h) * half(exp(-dOut / 0.034)) * 0.17h;
     bloom += emerald * half(exp(-dOut / 0.1)) * 0.045h;
@@ -295,6 +288,43 @@ half3 display(float2 uv, constant VisorUniforms& u, float pixel) {
 
     half energy = half(level * vignette);
     color += (emit * scan + bloom) * energy;
+
+    // The progress readout under the eyes: whole matrix cells, lit by the launch's real stages.
+    float style = u.readout.x;
+    if (style > 0.5 && u.readout.w > 0.001) {
+        float steps = u.readout.y, lit = u.readout.z;
+        float2 cellCenter = (floor(b / float2(cellPitch, rowPitch)) + 0.5) * float2(cellPitch, rowPitch);
+        float2 q = cellCenter - float2(0.0, 0.56);
+        float glyph = 0.0;
+        if (style < 1.5) {
+            // Pips: a three-by-two block of cells per stage. Waiting ones show as a dim base; a pending one breathes.
+            float slot = floor(q.x / 0.17 + steps * 0.5);
+            float2 c = q - float2((slot - (steps - 1.0) * 0.5) * 0.17, 0.0);
+            if (slot >= 0.0 && slot < steps && abs(c.x) < cellPitch * 1.51 && abs(c.y) < rowPitch * 1.01) {
+                float fill = saturate(lit - slot);
+                float pending = step(lit, slot) * step(slot, lit + 0.999);
+                glyph = 0.16 + 0.84 * fill + pending * 0.1 * (0.5 + 0.5 * sin(time * 3.1));
+            }
+        } else {
+            // Bar: one row, a segment per stage, filling left to right.
+            float width = steps * 0.12;
+            float x = q.x + width * 0.5;
+            if (x > 0.0 && x < width && abs(q.y) < rowPitch * 0.51) {
+                float seg = x / 0.12;
+                float gap = step(0.82, fract(seg));
+                glyph = (1.0 - gap) * (0.16 + 0.84 * step(seg, lit));
+            }
+        }
+        color += lime * half(glyph * u.readout.w * matrix * level * vignette) * scan * 0.9h;
+    }
+
+    // The rare scan bar: a soft band of brighter cells drifting down the display at its own speed and gain.
+    float sweep = u.misc.z;
+    if (sweep >= 0.0) {
+        float y = mix(-1.15, 1.15, sweep);
+        float band = exp(-pow((b.y - y) / 0.09, 2.0)) + 0.35 * exp(-pow((b.y - y + 0.12) / 0.16, 2.0));
+        color += lime * half(band * u.misc.w * 0.05 * matrix * vignette * level);
+    }
     return color;
 }
 
@@ -431,20 +461,133 @@ struct Finish {
 Finish finishFor(float finish) {
     Finish f;
     if (finish < 0.5) {
-        // Space-black gunmetal: #131519 across the lower and middle plate, lifting to #1F2229 under the softbox.
-        f.low = half3(0.0056h, 0.0064h, 0.0083h);
-        f.high = half3(0.0078h, 0.0091h, 0.0126h);
-        f.spec = half3(0.052h, 0.06h, 0.078h);       // half of the #5B616E rim: machined catch-lights
+        // The app's own chassis: sidebarGround #141518 across the plate, lifting to the Top Drawer's slab #24262A
+        // under the softbox, so the hatch reads as the same hardware as the sidebar and the drawer.
+        f.low = half3(0.0070h, 0.0075h, 0.0091h);
+        f.high = half3(0.0176h, 0.0194h, 0.0232h);
+        f.spec = half3(0.052h, 0.06h, 0.078h);       // half of chromeGraphiteRim #5B616E: machined catch-lights
         f.grain = 0.16;
         f.sheen = 0.2;    // a broad dark sheen reads as milky haze on obsidian
     } else {
-        f.low = half3(0.552h, 0.577h, 0.631h);       // #C4C8D0
-        f.high = half3(0.6726h, 0.694h, 0.738h);     // #D6D9DF
-        f.spec = half3(0.26h, 0.27h, 0.29h);
+        f.low = half3(0.5395h, 0.5647h, 0.6584h);    // chromeSatinShade #C2C6D4
+        f.high = half3(0.6445h, 0.6724h, 0.7305h);   // chromeSatinLit #D2D6DE
+        f.spec = half3(0.28h, 0.285h, 0.296h);       // a third of chromeSatinRim #ECEEF2
         f.grain = 0.045;
         f.sheen = 1.0;
     }
     return f;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Hardware: the straps or plates that hold the faceplate on, raised off it and fixed with Torx screws or hex nuts.
+// Drawn per frame in screen space so the bevels and heads catch the tilting key light.
+
+float sdHexagon(float2 p, float r) {
+    const float3 k = float3(-0.866025404, 0.5, 0.577350269);
+    p = abs(p);
+    p -= 2.0 * min(dot(k.xy, p), 0.0) * k.xy;
+    p -= float2(clamp(p.x, -k.z * r, k.z * r), r);
+    return length(p) * sign(p.y);
+}
+
+struct Part {
+    float d;          // signed distance to the part's outline, in glass units
+    float2 local;     // relative to the part's center
+    float2 head;      // the nearest fastener's offset
+};
+
+Part hardwarePart(float2 s, float kind) {
+    Part part;
+    float side = s.y < 0.0 ? -1.0 : 1.0;
+    if (kind < 1.5) {
+        // Straps: full-width bands, 0.21 tall, crossing above and below the bezel. Torx screws near the edges.
+        float2 c = float2(0.0, side * 1.46);
+        part.local = s - c;
+        part.d = sdRoundBox(part.local, float2(6.0, 0.105), 0.02);
+        part.head = part.local - float2(sign(part.local.x) * 1.08, 0.0);
+    } else {
+        // Plates: short bolted tabs, 1.0 wide, two hex nuts each.
+        float2 c = float2(0.0, side * 1.42);
+        part.local = s - c;
+        part.d = sdRoundBox(part.local, float2(0.5, 0.125), 0.045);
+        part.head = part.local - float2(sign(part.local.x) * 0.37, 0.0);
+    }
+    return part;
+}
+
+half3 hardware(float2 s, half3 base, float kind, Finish look, float finish, float3 eye, float3 keyPos, float key,
+               float pixel) {
+    if (abs(s.y) < 1.18 || abs(s.y) > 1.78) return base;
+    Part part = hardwarePart(s, kind);
+    float2 keyDir = normalize(keyPos.xy);
+    // Drop shadow on the plate, thrown away from the key light; the part stands 0.03 off the face.
+    Part shadowPart = hardwarePart(s + keyDir * 0.03, kind);
+    float shadow = (1.0 - smoothstep(-0.01, 0.045, shadowPart.d)) * 0.55;
+    half3 color = base * half(1.0 - shadow * step(0.0, part.d));
+    float coverage = smoothfall(pixel, -pixel, part.d);
+    if (coverage <= 0.0) return color;
+
+    bool light = finish > 0.5;
+    half3 low = light ? half3(0.5149h, 0.5333h, 0.6724h) : half3(0.0194h, 0.0212h, 0.0252h);    // polished shade / bezel
+    half3 high = light ? half3(0.7913h, 0.8228h, 0.8796h) : half3(0.0423h, 0.0467h, 0.0545h);   // polished lit / machined
+    half3 recess = light ? half3(0.06h, 0.062h, 0.07h) : half3(0.0086h, 0.0091h, 0.0110h);     // recess #17181B
+
+    // A 45 degree bevel round the edge, then a flat machined top brushed along its length.
+    float inside = -part.d;
+    float bevelT = saturate(inside / 0.022);
+    float2 grad = normalize(float2(hardwarePart(s + float2(0.002, 0), kind).d - hardwarePart(s - float2(0.002, 0), kind).d,
+                                   hardwarePart(s + float2(0, 0.002), kind).d - hardwarePart(s - float2(0, 0.002), kind).d) + 1e-6);
+    float2 slope = grad * (1.0 - smoothstep(0.0, 1.0, bevelT)) * 1.1;
+    float sp = s.y * 260.0;
+    float brushed = (hash(float2(floor(sp), 3.0)) - 0.5) * (0.6 + 0.4 * noise(float2(s.x * 9.0, floor(sp) * 0.37)));
+    slope.y += brushed * 0.02 * bevelT;
+    float tone = 1.0 + brushed * (light ? 0.05 : 0.12);
+
+    // The fastener: a domed Torx head with its six-lobe socket, or a chamfered hex nut on a threaded stud.
+    float2 h = part.head;
+    float socket = 0.0, headMask = 0.0;
+    if (kind < 1.5) {
+        float hr = length(h);
+        headMask = smoothfall(0.052 + pixel, 0.052 - pixel, hr);
+        float dome = saturate(hr / 0.052);
+        slope = mix(slope, h / 0.052 * 0.9 * dome, headMask);
+        float a = atan2(h.y, h.x);
+        float star = 0.021 + 0.0065 * cos(6.0 * a);
+        socket = smoothfall(star + pixel, star - pixel, hr) * headMask;
+        // The socket's lit wall faces the key light.
+        slope += normalize(h + 1e-5) * -0.8 * socket;
+    } else {
+        float hd = sdHexagon(h, 0.05);
+        headMask = smoothfall(pixel, -pixel, hd);
+        float chamfer = 1.0 - smoothstep(0.0, 0.012, -hd);
+        float2 hg = normalize(float2(sdHexagon(h + float2(0.001, 0), 0.05) - sdHexagon(h - float2(0.001, 0), 0.05),
+                                     sdHexagon(h + float2(0, 0.001), 0.05) - sdHexagon(h - float2(0, 0.001), 0.05)) + 1e-6);
+        slope = mix(slope, hg * chamfer * 1.2, headMask);
+        float stud = length(h);
+        socket = smoothfall(0.022 + pixel, 0.022 - pixel, stud) * headMask * 0.75;
+        // Thread rings on the stud.
+        socket *= 0.8 + 0.2 * step(0.5, fract(stud * 220.0));
+    }
+    // The head's own contact shadow on the strap.
+    float headShadow = (1.0 - smoothstep(0.045, 0.075, length(h + keyDir * 0.012))) * (1.0 - headMask) * 0.45;
+
+    // `slope` here is the normal's lean: outward on the bevels and the dome, inward on the socket walls.
+    float3 n = normalize(float3(slope, 1.0));
+    float3 p = float3(s, 0.03);
+    float3 l = normalize(keyPos - p);
+    float3 v = normalize(eye - p);
+    float3 hv = normalize(l + v);
+    float diff = saturate(dot(n, l)) / max(l.z, 0.25);
+    float nh = saturate(dot(n, hv));
+    float nh2 = nh * nh, nh4 = nh2 * nh2, nh8 = nh4 * nh4, nh16 = nh8 * nh8;
+    float spec = nh16 * nh16 * 0.9 + nh8 * 0.12;
+    half3 c = mix(low, high, half(key)) * half(diff * tone * (1.0 - headShadow));
+    c += (light ? half3(0.5h, 0.5h, 0.52h) : half3(0.16h, 0.17h, 0.2h)) * half(spec * (0.4 + 0.6 * key));
+    // The bevel's outer edge catches a hairline toward the light.
+    float edgeLine = exp(-pow((inside - 0.003) / 0.003, 2.0)) * saturate(dot(grad, keyDir) * 0.5 + 0.5);
+    c += look.spec * half(edgeLine * 1.6);
+    c = mix(c, recess, half(socket));
+    return mix(color, c, half(coverage));
 }
 
 } // namespace visor
@@ -624,6 +767,7 @@ fragment half4 visorFragment(VisorVertexOut in [[stage_in]], constant VisorUnifo
         float satin = nh16 * nh8 * 0.7 + nh4 * nh2 * 0.12;
         color = mix(look.low, look.high, half(key)) * half(albedo * shadeTerm)
               + look.spec * half(satin * float(t.a) * (0.35 + 0.65 * key) * look.sheen);
+        if (u.viewport.z > 0.5) color = hardware(s, color, u.viewport.z, look, finish, eye, keyPos, key, pixel);
 
         float2 lightDir = normalize(studio.key.xy);
         if (r < 0.93) {
