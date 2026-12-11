@@ -30,6 +30,38 @@ extension View {
     }
 }
 
+struct CodexOfflinePill: View {
+    private let reference: String?
+
+    init(reference: String? = nil) {
+        self.reference = reference
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(PublicColor.amber)
+                .frame(width: 7, height: 7)
+                .publicCastShadow(PublicColor.amber.opacity(0.7), radius: 3, shape: .capsule)
+            Text("Offline").publicText(PublicTextStyle(13, .semibold, maxScale: 1.15))
+            if let reference {
+                Text("·").publicText(PublicTextStyle(13, color: PublicColor.muted, maxScale: 1.15))
+                Text(reference)
+                    .publicText(PublicTextStyle(13, tabular: true, color: PublicColor.detail, maxScale: 1.15))
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 22)
+        .publicSurface(.drawerPill())
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(reference.map { "Offline, \($0)" } ?? "Offline")
+        .accessibilityIdentifier("companion.offline.status")
+    }
+}
+
 struct CodexAssetIcon: View {
     let url: URL?
     let fallback: String

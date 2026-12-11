@@ -61,7 +61,7 @@ struct BossDossierSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 12) {
                     if let date = board.offlineSavedAt {
-                        StationOfflinePill(reference: CodexSheetStyle.savedReference(date, region: inputs.region))
+                        CodexOfflinePill(reference: CodexSheetStyle.savedReference(date, region: inputs.region))
                     }
                     BossDossierFront(board: board, tab: tab, overhangs: overhangs, onPage: { page(board, direction: $0) })
                 }

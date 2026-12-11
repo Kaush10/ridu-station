@@ -190,9 +190,13 @@ public struct StationDrawer<Content: View, Footer: View>: View {
         kind.surface(for: detent, accessibility: accessibility)
     }
 
+    private var regularDetents: Set<PresentationDetent> {
+        kind.detents(accessibility: accessibility, measured: effectiveMeasured, bottomSafeArea: bottomSafeArea,
+                     screenHeight: screenHeight)
+    }
+
     private var activeDetents: Set<PresentationDetent> {
-        var detents = kind.detents(accessibility: accessibility, measured: effectiveMeasured, bottomSafeArea: bottomSafeArea,
-                                   screenHeight: screenHeight)
+        var detents = regularDetents
         #if DEBUG
         if let fixtureDetent { detents.insert(fixtureDetent) }
         #endif
@@ -222,7 +226,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
 
     private var backgroundInteraction: PresentationBackgroundInteraction {
         guard kind == .overhang, !accessibility,
-              let half = halfHeight.map(PresentationDetent.height) ?? activeDetents.first(where: { $0 != .large }) else { return .automatic }
+              let half = regularDetents.first(where: { $0 != .large }) else { return .automatic }
         return .enabled(upThrough: half)
     }
 
@@ -368,7 +372,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
             publish(next)
             return
         }
-        withAnimation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), completionCriteria: .logicallyComplete) {
+        withAnimation(PublicMotion.land, completionCriteria: .logicallyComplete) {
             publish(next)
         } completion: {
             var settled = track
@@ -478,14 +482,10 @@ public extension View {
 }
 
 public struct StationOfflinePill: View {
-    private let reference: String?
+    private let savedText: String
 
     public init(savedText: String) {
-        self.reference = "Saved reference · \(savedText)"
-    }
-
-    public init(reference: String? = nil) {
-        self.reference = reference
+        self.savedText = savedText
     }
 
     public var body: some View {
@@ -494,21 +494,20 @@ public struct StationOfflinePill: View {
                 .fill(PublicColor.amber)
                 .frame(width: 7, height: 7)
                 .publicCastShadow(PublicColor.amber.opacity(0.7), radius: 3, shape: .capsule)
-            Text("Offline").publicText(PublicTextStyle(13, .semibold, maxScale: 1.15))
-            if let reference {
-                Text("·").publicText(PublicTextStyle(13, color: PublicColor.muted, maxScale: 1.15))
-                Text(reference)
-                    .publicText(PublicTextStyle(13, tabular: true, color: PublicColor.detail, maxScale: 1.15))
+            HStack(spacing: 5) {
+                Text("Offline").publicText(PublicTextStyle(12.5, .semibold, maxScale: 1.15))
+                Text("·").publicText(PublicTextStyle(12.5, color: PublicColor.muted, maxScale: 1.15))
+                Text("saved \(savedText)").publicText(PublicTextStyle(12.5, tabular: true, color: PublicColor.muted, maxScale: 1.15))
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
         .padding(.horizontal, 12)
-        .frame(minHeight: 22)
+        .frame(height: 28)
         .publicSurface(.drawerPill())
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(reference.map { "Offline, \($0)" } ?? "Offline")
+        .accessibilityLabel("Offline, saved \(savedText)")
         .accessibilityIdentifier("companion.offline.status")
     }
 }

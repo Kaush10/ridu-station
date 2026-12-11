@@ -27,11 +27,11 @@ struct WEngineInspectSheet: View {
         StationDrawer(.heroPeek, spacing: 12, prefersFull: CodexDrawerFixture.opensFull) {
             VStack(alignment: .leading, spacing: 14) {
                 if fixtureFailure {
-                    StationOfflinePill()
+                    CodexOfflinePill()
                 } else if let savedAt = board.offlineSavedAt {
-                    StationOfflinePill(reference: CodexSheetStyle.savedReference(savedAt, region: inputs.region))
+                    CodexOfflinePill(reference: CodexSheetStyle.savedReference(savedAt, region: inputs.region))
                 } else if offline, unavailable {
-                    StationOfflinePill()
+                    CodexOfflinePill()
                 }
                 identity(board)
                 if unavailable || (attempt > 0 && !loaded) {

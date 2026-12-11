@@ -26,7 +26,7 @@ struct DriveDiscInspectSheet: View {
             StationDrawer(.heroPeek, spacing: 14, prefersFull: CodexDrawerFixture.opensFull) {
                 VStack(alignment: .leading, spacing: 14) {
                     if let saved = board.offlineSavedAt {
-                        StationOfflinePill(reference: CodexSheetStyle.savedReference(saved, region: inputs.region))
+                        CodexOfflinePill(reference: CodexSheetStyle.savedReference(saved, region: inputs.region))
                     }
                     hero(board, ordered: ordered, index: index, loading: loading)
                         .id("disc.top")
