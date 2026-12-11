@@ -27,6 +27,8 @@ nonisolated public enum PublicMotion {
     /// rather than wobbling. The slab's total height never moves, because every box rides the same spring.
     public static let deckMorph = Animation.spring(response: 0.28, dampingFraction: 0.84)
     public static let passLatchSpring = Spring(response: 0.34, dampingRatio: 0.66)
+    public static let hatchSwingSpring = Spring(response: 0.34, dampingRatio: 0.55)
+    public static let hatchPushSpring = Spring(response: 0.69, dampingRatio: 0.75)
     public static let passLatch = Animation.spring(response: 0.34, dampingFraction: 0.66)
     /// Today mode switch: the pass deck shooting in, and the battery tab snapping to its tuck.
     public static let passShootSpring = Spring(response: 0.30, dampingRatio: 0.80)
@@ -52,7 +54,8 @@ nonisolated public enum PublicMotion {
     /// Raised chrome under a finger: the face drops onto its wall in 50 ms and springs back on release, peaking about
     /// 0.19 pt over at 113 ms and settled by 180 ms. Reduce Motion: no travel, a 0.08 s fade of the rim.
     public static let chromePress = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.05)
-    public static let chromeRelease = Animation.spring(response: 0.18, dampingFraction: 0.6)
+    public static let chromeReleaseSpring = Spring(response: 0.18, dampingRatio: 0.6)
+    public static let chromeRelease = Animation.spring(chromeReleaseSpring)
     public static let chromePressReduced = Animation.easeInOut(duration: 0.08)
     /// Today entries: rail tiles rise 8 pt into place; pass-well tiles and bars rise on a wave; the CRT powers on.
     public static let railRise = Animation.spring(response: 0.36, dampingFraction: 0.62)

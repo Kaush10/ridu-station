@@ -41,6 +41,21 @@ public struct CatalogFeed<Content: Sendable>: Sendable {
 
 extension CatalogFeed: Equatable where Content: Equatable {}
 
+/// A feed's last live bytes on disk, dated by the file's modification time.
+enum CatalogCache {
+    static func keep(_ data: Data, at url: URL) {
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
+    }
+
+    static func read(_ url: URL) -> (Data, Date)? {
+        guard let data = try? Data(contentsOf: url),
+              let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        else { return nil }
+        return (data, modified)
+    }
+}
+
 enum CatalogHTTP {
     static func get(_ request: URLRequest, session: URLSession) async throws(CatalogError) -> Data {
         try await response(for: request, session: session).0

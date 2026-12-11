@@ -32,8 +32,14 @@ struct RiduStationApp: App {
         #if DEBUG
         if let scene = fixtureScene {
             let remoteArt = UserDefaults.standard.bool(forKey: "PublicFixtureRemoteArt")
+            let defaults = UserDefaults.standard
             do {
-                return PublicStation(services: try PublicFixture.services(for: scene, remoteArt: remoteArt))
+                return PublicStation(services: try PublicFixture.services(
+                    for: scene, remoteArt: remoteArt,
+                    checkInLatency: defaults.double(forKey: "PublicFixtureCheckInLatency"),
+                    latency: defaults.double(forKey: "PublicFixtureLatency"),
+                    offline: defaults.bool(forKey: "PublicFixtureOffline"),
+                    warmCache: defaults.bool(forKey: "PublicFixtureWarmCache")))
             } catch {
                 preconditionFailure("Could not load preview data: \(error)")
             }
@@ -66,8 +72,11 @@ struct RiduStationApp: App {
             })
             .background { PublicWidgetHost() }
             .overlay { PublicStageHost(stage: stage) }
-            #if DEBUG
+            #if DEBUG || TESTFLIGHT
+            .visorColdLaunch(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment)
             .visorHatchLabLaunch(arguments: ProcessInfo.processInfo.arguments)
+            #endif
+            #if DEBUG
             .officialArtLabLaunch(arguments: ProcessInfo.processInfo.arguments)
             .overhangLabLaunch(arguments: ProcessInfo.processInfo.arguments)
             .deckLabLaunch()

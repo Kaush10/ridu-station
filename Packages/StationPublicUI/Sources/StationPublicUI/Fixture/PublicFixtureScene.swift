@@ -282,8 +282,13 @@ public enum PublicFixture {
     }
 
     /// A fixture scene's services. Pins the default time zone to the scene's server so times read consistently on
-    /// any Mac, and writes the scene's archive into a fresh temporary store.
-    public static func services(for scene: PublicFixtureScene, remoteArt: Bool = false) throws -> PublicServices {
+    /// any Mac, and writes the scene's archive into a fresh temporary store. `checkInLatency` holds each HoYoLAB
+    /// check-in reply that many seconds and `latency` every reply, like a slow network on launch; `offline` fails
+    /// every request as if the phone had no connection. `warmCache` leaves the launch cache an earlier session would
+    /// have: the feeds and the check-in, as the scene's network serves them.
+    public static func services(for scene: PublicFixtureScene, remoteArt: Bool = false, checkInLatency: Double = 0,
+                                latency: Double = 0, offline: Bool = false, warmCache: Bool = false)
+        throws -> PublicServices {
         NSTimeZone.default = region.timeZone
         var setup = scene.setup
         setup.remoteArt = remoteArt
@@ -303,9 +308,22 @@ public enum PublicFixture {
         }
         let gate = setup.gate
         let (notifier, notify) = accountServices(setup)
+        if warmCache {
+            seedLaunchCache(PublicLaunchCache(folder: folder.appending(path: "CompanionCache/Launch", directoryHint: .isDirectory)),
+                            router: accountRouter(setup), linked: setup.account && setup.linked, now: now)
+        }
         let requestRouter: @Sendable (URLRequest) -> FixtureReply?
-        if setup.codexOffline {
+        if setup.codexOffline || offline {
             requestRouter = { _ in .failure(.notConnectedToInternet) }
+        } else if checkInLatency > 0 || latency > 0 {
+            let router = accountRouter(setup)
+            requestRouter = { request in
+                let reply = router(request)
+                let checkIn = request.url?.host() == "sg-public-api.hoyolab.com"
+                let delay = latency + (checkIn ? checkInLatency : 0)
+                guard delay > 0, let reply else { return reply }
+                return .late(delay, reply)
+            }
         } else {
             requestRouter = accountRouter(setup)
         }
@@ -331,6 +349,34 @@ public enum PublicFixture {
                               webPages: webPages, cloudKit: .noEntitlement,
                               prepareCompanionCache: prepareCache,
                               buildRequestPause: .zero)
+    }
+
+    /// What an earlier session's reads would have left in the launch cache.
+    private static func seedLaunchCache(_ cache: PublicLaunchCache, router: (URLRequest) -> FixtureReply?, linked: Bool,
+                                        now: Date) {
+        func body(_ url: URL) -> Data? {
+            switch router(URLRequest(url: url)) {
+            case .file(let name): FixtureFiles.data(name)
+            case .data(let data): data
+            default: nil
+            }
+        }
+        try? FileManager.default.createDirectory(at: cache.folder, withIntermediateDirectories: true)
+        try? body(PublicEventsFeedClient.feedURL)?.write(to: cache.events)
+        try? FixtureFiles.data("banners.json")?.write(to: cache.banners)
+        guard linked else { return }
+        let checkIn = URL(string: "https://sg-public-api.hoyolab.com/event/luna/zzz/os")!
+        func payload(_ data: Data?) -> [String: Any]? {
+            (data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any])?["data"] as? [String: Any]
+        }
+        guard let info = payload(body(checkIn.appending(path: "info"))),
+              let total = info["total_sign_day"] as? Int, let signed = info["is_sign"] as? Bool else { return }
+        let awards = payload(body(checkIn.appending(path: "home")))?["awards"] as? [[String: Any]] ?? []
+        let rewards = awards.compactMap { award in
+            (award["name"] as? String).flatMap { name in (award["cnt"] as? Int).map { CheckIn.Reward(name: name, count: $0) } }
+        }
+        cache.keep(CheckIn(signedToday: signed, totalDays: total, rewards: rewards), for: jar.accountID,
+                   on: region.clock.day(containing: now))
     }
 
     static func at(day: Int, hour: Int, minute: Int, month: Int = 12) -> Date {

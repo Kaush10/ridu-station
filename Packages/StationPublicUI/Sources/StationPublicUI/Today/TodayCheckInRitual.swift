@@ -27,7 +27,7 @@ nonisolated enum TodayCheckInRitualPhase: Equatable, Sendable {
     }
 }
 
-struct TodayCheckInWindow {
+struct TodayCheckInWindow: Equatable {
     nonisolated struct Day: Identifiable, Equatable {
         enum State: Equatable {
             case complete

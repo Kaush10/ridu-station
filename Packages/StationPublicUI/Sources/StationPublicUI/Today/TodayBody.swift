@@ -5,7 +5,7 @@ import SwiftUI
 import UIKit
 #endif
 
-struct TodayAccountCards {
+struct TodayAccountCards: Equatable {
     /// Any active pass, its last day included. An expired or missing pass hides the tab.
     let pass: TodayPass?
     let checkIn: TodayCheckInWindow?

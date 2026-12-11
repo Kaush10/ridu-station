@@ -23,15 +23,25 @@ public struct PublicBannersFeedClient: Sendable {
         self.api = api
     }
 
-    public func banners(on region: ServerRegion) async -> CatalogFeed<[SignalBanner]> {
+    /// The live banners, or the bundled ones when they can't be read. A live read is also kept at `cache`, so the
+    /// next launch can draw from it before the network answers.
+    public func banners(on region: ServerRegion, caching cache: URL? = nil) async -> CatalogFeed<[SignalBanner]> {
         do throws(CatalogError) {
             let data = try await CatalogHTTP.get(request, session: session)
             let banners = try Self.parse(data)
+            if let cache { CatalogCache.keep(data, at: cache) }
             return CatalogFeed(content: Self.current(banners, at: now(), on: region), origin: .live(fetchedAt: now()))
         } catch {
             return CatalogFeed(content: Self.current(Self.bundled, at: now(), on: region),
                                origin: .bundled(fallbackFrom: error))
         }
+    }
+
+    /// The last live read kept at `cache`, current at `now`, dated when it was fetched. Nil when there is none or it
+    /// no longer parses.
+    public static func cached(at cache: URL, now: Date, on region: ServerRegion) -> CatalogFeed<[SignalBanner]>? {
+        guard let (data, fetchedAt) = CatalogCache.read(cache), let banners = try? parse(data) else { return nil }
+        return CatalogFeed(content: current(banners, at: now, on: region), origin: .live(fetchedAt: fetchedAt))
     }
 
     public static func current(_ banners: [SignalBanner], at now: Date, on region: ServerRegion) -> [SignalBanner] {

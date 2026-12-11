@@ -2,6 +2,54 @@ import Foundation
 import Observation
 import StationCore
 
+/// How far the first launch has come. The launch hatch opens only onto a first screen that is complete, so it never
+/// rearranges under the user: at once from the launch cache when that holds everything Today's first screen shows,
+/// otherwise once the feeds and the linked account's HoYoLAB reads (the pass, the battery and the check-in card) have
+/// landed or failed.
+nonisolated public enum PublicLaunchReadiness: Hashable, Sendable {
+    /// The archive is opening or the launch reads are still out.
+    case booting
+    /// The archive and the launch cache hold the whole first screen. The reads update it in place.
+    case cachedReady
+    /// Every launch read landed.
+    case liveReady
+    /// The launch reads ran without a network: Today draws from cached and bundled data.
+    case offlineReady
+
+    public var isReady: Bool { self != .booting }
+
+    /// Once every launch read has landed or failed.
+    static func settled(offline: Bool) -> PublicLaunchReadiness {
+        offline ? .offlineReady : .liveReady
+    }
+}
+
+/// The cold launch's real stages, for the hatch's progress readout: the archive (the cache), the feeds and the
+/// account's HoYoLAB refresh (the sync), then the check-in read. A stage that failed still counts as resolved.
+nonisolated public struct PublicLaunchProgress: Hashable, Sendable {
+    public var cache = false
+    public var feeds = false
+    public var refresh = false
+    public var checkIn = false
+    /// Without a linked account there is no HoYoLAB refresh or check-in to wait for.
+    public var linked = true
+    /// Today has laid out its first screen from everything the readiness promised, art included. The launch hatch
+    /// opens only after this, never on readiness alone.
+    public var drawn = false
+
+    public init() {}
+
+    public var sync: Bool { feeds && (refresh || !linked) }
+    /// How many stages the readout shows: cache and sync, plus the check-in for a linked account.
+    public var steps: Int { linked ? 3 : 2 }
+    /// How many of them are in, in order.
+    public var done: Int {
+        guard cache else { return 0 }
+        guard sync else { return 1 }
+        return linked && !checkIn ? 2 : steps
+    }
+}
+
 nonisolated public enum CheckInAction: Hashable, Sendable {
     case idle
     case signing
@@ -18,6 +66,15 @@ public final class PublicStation {
 
     public internal(set) var inputs: PublicInputs
     public private(set) var checkInAction = CheckInAction.idle
+    public private(set) var launchReadiness = PublicLaunchReadiness.booting
+    public private(set) var launchProgress = PublicLaunchProgress()
+    #if DEBUG || TESTFLIGHT
+    /// The launch hatch hears each readiness and progress change the moment it happens, not on SwiftUI's next pass:
+    /// on a cold launch that pass waits behind Today's first layout.
+    @ObservationIgnored public var onLaunchChange: ((PublicLaunchReadiness, PublicLaunchProgress) -> Void)?
+    /// The sections Today drew in the pass that proved its first screen, for the launch logs and the UI tests.
+    @ObservationIgnored public private(set) var launchSections: [String] = []
+    #endif
     /// The last write that failed, or the archive that could not open: then nothing is read from or written to disk.
     public internal(set) var writeError: StationPublicStoreError?
 
@@ -139,20 +196,62 @@ public final class PublicStation {
             inputs.catalogCheckedAt = fetchedAt
         }
         await openArchiveIfNeeded()
+        restoreLaunchCache()
+        launchProgress.cache = true
+        launchProgress.linked = inputs.account.isLinked
+        if holdsFirstScreen { launchReadiness = .cachedReady }
+        launchChanged(launchReadiness.isReady ? "archive-opened cached-ready" : "archive-opened")
         startNotifications()
         publishWidgetFactsWhenTheyChange()
         if let prepare = services.prepareCompanionCache {
             await prepare(services.companionCacheDirectory)
         }
-        async let feeds: Void = refreshFeeds()
-        async let reads: Void = refreshHoYoLAB()
+        async let feeds: Void = refreshLaunchFeeds()
+        async let reads: Void = refreshLaunchReads()
         async let permissions: Void = refreshSystemPermissions()
-        _ = await (feeds, reads, permissions)
+        _ = await (feeds, reads)
+        if !launchReadiness.isReady {
+            launchReadiness = .settled(offline: inputs.isOffline)
+            launchChanged("ready")
+        }
+        await permissions
+    }
+
+    private var launchCache: PublicLaunchCache {
+        PublicLaunchCache(folder: services.companionCacheDirectory.appending(path: "Launch", directoryHint: .isDirectory))
+    }
+
+    /// The feeds and check-in from the last session, until this launch's reads land.
+    private func restoreLaunchCache() {
+        #if DEBUG
+        // Measures the launch as 1af46c5 gated it: no cache, so readiness waits on the reads.
+        if UserDefaults.standard.bool(forKey: "PublicLaunchCacheOff") { return }
+        #endif
+        let cache = launchCache
+        if inputs.events == nil { inputs.events = PublicEventsFeedClient.cached(at: cache.events) }
+        if inputs.banners == nil {
+            inputs.banners = PublicBannersFeedClient.cached(at: cache.banners, now: inputs.now, on: inputs.region)
+        }
+        if inputs.checkIn == nil, case .hoyolab(_, let account) = inputs.account {
+            inputs.checkIn = cache.checkIn(for: account, on: inputs.clock.day(containing: inputs.now))
+        }
+    }
+
+    /// An earlier session's archive and launch cache draw every card Today's first screen shows.
+    private var holdsFirstScreen: Bool {
+        store != nil && inputs.archive != PublicArchive() && inputs.events != nil && inputs.banners != nil
+            && (!inputs.account.isLinked || inputs.checkIn != nil)
+    }
+
+    private func keepCheckIn(_ checkIn: CheckIn) {
+        inputs.checkIn = checkIn
+        guard case .hoyolab(_, let account) = inputs.account else { return }
+        launchCache.keep(checkIn, for: account, on: inputs.clock.day(containing: inputs.now))
     }
 
     nonisolated private static func openArchive(_ services: PublicServices)
         -> Task<Result<OpenedArchive, StationPublicStoreError>, Never> {
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .userInitiated) {
             do throws(StationPublicStoreError) {
                 let store = try StationPublicStore(folder: services.storeFolder, migratingFrom: services.legacyFolders,
                                                    now: services.now)
@@ -193,6 +292,7 @@ public final class PublicStation {
                 services.migrateGate(account)
             }
             resolveAccount(sessions: opened.sessions, force: true)
+            catchUpClock(toReadsIn: opened.archive)
         case .failure(let error):
             writeError = error
             StationLog.record(.store(.archiveOpenFailed))
@@ -254,7 +354,18 @@ public final class PublicStation {
     }
 
     public func tick() {
-        let now = services.now()
+        advanceClock(to: services.now())
+    }
+
+    /// A live read stamps its snapshot with the read's own clock. Today projects the pass only for reads at or before
+    /// `inputs.now`, so the station's clock catches up to every adopted read instead of waiting for the next minute.
+    private func catchUpClock(toReadsIn archive: PublicArchive) {
+        tick()
+        guard let uid = inputs.uid, let readAt = archive.today[uid]?.readAt, readAt > inputs.now else { return }
+        advanceClock(to: readAt)
+    }
+
+    private func advanceClock(to now: Date) {
         guard now != inputs.now else { return }
         let dayChanged = inputs.clock.day(containing: now) != inputs.clock.day(containing: inputs.now)
         inputs.now = now
@@ -283,7 +394,7 @@ public final class PublicStation {
             guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
             let checkIn = try await client.checkIn()
             guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
-            inputs.checkIn = checkIn
+            keepCheckIn(checkIn)
         } catch {
             guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
             checkInAction = .failed(error)
@@ -429,21 +540,54 @@ public final class PublicStation {
         }
     }
 
+    private func refreshLaunchFeeds() async {
+        await refreshFeeds()
+        launchProgress.feeds = true
+        launchChanged("feeds-done")
+    }
+
+    private func refreshLaunchReads() async {
+        await refreshHoYoLAB()
+        launchProgress.refresh = true
+        launchProgress.checkIn = true
+        launchChanged("hoyolab-reads-done")
+    }
+
+    #if DEBUG || TESTFLIGHT
+    /// Today laid out a pass. The first one that ran after readiness, with no art still loading, proves the first
+    /// screen drawn: the hatch may open onto it. Earlier passes drew from data the readiness had not yet vouched for.
+    func todayDrew(_ screen: TodayFirstScreen) {
+        guard screen.ready, screen.artPending == 0, launchReadiness.isReady, !launchProgress.drawn else { return }
+        launchProgress.drawn = true
+        launchSections = screen.sections
+        launchChanged("today-drawn " + screen.sections.joined(separator: " "))
+    }
+    #endif
+
+    /// Tells the launch hatch, and the `-visorPerfLog` timeline, that the launch moved on.
+    private func launchChanged(_ mark: String) {
+        #if DEBUG || TESTFLIGHT
+        PublicLaunchTimeline.mark(mark)
+        onLaunchChange?(launchReadiness, launchProgress)
+        #endif
+    }
+
     private func refreshFeeds() async {
         let revision = UUID()
         feedRevision = revision
         let events = PublicEventsFeedClient(session: services.session, now: services.now, url: services.eventsFeed)
         let banners = PublicBannersFeedClient(session: services.session, now: services.now, api: services.bannersAPI)
         let region = inputs.region
-        async let eventsFeed = events.fetch()
-        async let bannersFeed = banners.banners(on: region)
+        let cache = launchCache
+        async let eventsFeed = events.fetch(caching: cache.events)
+        async let bannersFeed = banners.banners(on: region, caching: cache.banners)
         async let catalog: Void = refreshCatalog()
         async let companion: Void = loadAssaultBriefs()
         async let stickers: Void = loadRiduStrollIfRemoteArt()
         let (eventResult, bannerResult) = await (eventsFeed, bannersFeed)
         if !Task.isCancelled, revision == feedRevision, region == inputs.region {
-            inputs.events = eventResult
-            inputs.banners = bannerResult
+            inputs.events = Self.keepingCached(inputs.events, over: eventResult)
+            inputs.banners = Self.keepingCached(inputs.banners, over: bannerResult)
             if inputs.remoteArt {
                 await loadEventArtwork(for: eventResult.content.current(at: inputs.now, on: region),
                                        fallback: eventResult.content.versionCover)
@@ -452,6 +596,14 @@ public final class PublicStation {
         await catalog
         await companion
         await stickers
+    }
+
+    /// A failed read falls back to the bundled feed. When a feed is already on screen (the launch cache's), it stays:
+    /// the screen keeps what it showed, and the fallback's origin still marks the station offline.
+    nonisolated static func keepingCached<Content>(_ shown: CatalogFeed<Content>?, over result: CatalogFeed<Content>)
+        -> CatalogFeed<Content> {
+        guard case .bundled = result.origin, let shown else { return result }
+        return CatalogFeed(content: shown.content, origin: result.origin)
     }
 
     private func loadRiduStrollIfRemoteArt() async {
@@ -499,6 +651,10 @@ public final class PublicStation {
         let previous = inputs.today
         let startingGateRevision = gateRevision
         let refresh = await client.refresh(role, gate: inputs.gate)
+        if !launchProgress.refresh {
+            launchProgress.refresh = true
+            launchChanged("hoyolab-refresh")
+        }
         guard !Task.isCancelled, accountRevision == revision, gateRevision == startingGateRevision else { return }
         setGate(refresh.gate)
         let readGateRevision = gateRevision
@@ -530,7 +686,11 @@ public final class PublicStation {
         do throws(HoYoLABError) {
             let checkIn = try await client.checkIn()
             guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return }
-            inputs.checkIn = checkIn
+            keepCheckIn(checkIn)
+            if !launchProgress.checkIn {
+                launchProgress.checkIn = true
+                launchChanged("check-in")
+            }
         } catch {
             guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return }
             if error.isGlobalFailure {
@@ -628,6 +788,7 @@ public final class PublicStation {
         } else {
             inputs.archive = archive
         }
+        catchUpClock(toReadsIn: inputs.archive)
     }
 
     public func runForegroundClock() async {

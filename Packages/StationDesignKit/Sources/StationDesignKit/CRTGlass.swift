@@ -74,6 +74,18 @@ public struct CRTArt: View {
     }
 }
 
+/// Something on screen covers the app while it launches (the launch hatch). Views that would animate their arrival
+/// land at rest instead, so the screen under the cover is already still when it is revealed.
+public extension EnvironmentValues {
+    @Entry var publicLaunchCovered = false
+}
+
+/// How many remote images in a subtree are still loading. A failed load is not pending: its placeholder is final.
+public struct PublicRemoteImagePending: PreferenceKey {
+    public static let defaultValue = 0
+    public static func reduce(value: inout Int, nextValue: () -> Int) { value += nextValue() }
+}
+
 public struct PublicRemoteImage<Placeholder: View>: View {
     private struct LoadKey: Equatable {
         let url: URL?
@@ -85,8 +97,10 @@ public struct PublicRemoteImage<Placeholder: View>: View {
     let fit: Bool
     private let placeholder: Placeholder
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.publicLaunchCovered) private var launchCovered
     @State private var pixelSize = 0
     @State private var loaded: (url: URL, image: CGImage)?
+    @State private var failed: URL?
 
     public init(_ url: URL?, focus: UnitPoint = .center, fit: Bool = false,
                 @ViewBuilder placeholder: () -> Placeholder) {
@@ -145,13 +159,24 @@ public struct PublicRemoteImage<Placeholder: View>: View {
             }
             if loaded?.url != url { loaded = nil }
             let fetched = await PublicImageCache.shared.image(for: url, maxPixelSize: pixelSize)
-            guard !Task.isCancelled, let fetched else { return }
-            withAnimation(PublicMotion.unfold) {
+            guard !Task.isCancelled else { return }
+            guard let fetched else {
+                failed = url
+                return
+            }
+            // Under the launch cover the art lands drawn; the unfold is for art arriving in view.
+            withAnimation(launchCovered ? nil : PublicMotion.unfold) {
                 loaded = (url, fetched)
             }
         }
         .clipped()
         .accessibilityHidden(true)
+        .preference(key: PublicRemoteImagePending.self, value: isPending ? 1 : 0)
+    }
+
+    private var isPending: Bool {
+        guard let url else { return false }
+        return loaded?.url != url && failed != url
     }
 }
 
