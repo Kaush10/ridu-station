@@ -93,6 +93,9 @@ extension SignalChannel {
         }
     }
 
+    /// What a pull on the channel gets you: Agent, W-Engine, Bangboo.
+    var pullsKind: String { self == .exclusive ? "Agent" : pullsTitle }
+
     static let pullsOrder: [SignalChannel] = [.exclusive, .wEngine, .bangboo, .stable]
 }
 

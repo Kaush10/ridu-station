@@ -24,6 +24,24 @@ struct KitTypographyTests {
         return typography.specs
     }
 
+    /// Paper sets the Pulls Table's figures at wdth 112 and 120, between SF Pro's named widths, which `Font.width`
+    /// snaps to.
+    @Test func aWidthBetweenTheNamedOnesSetsBetweenThem() {
+        func points(_ style: PublicTextStyle) -> Int {
+            let renderer = ImageRenderer(content: Text("70.7%").publicText(style).fixedSize())
+            renderer.scale = 1
+            return renderer.cgImage?.width ?? 0
+        }
+        let standard = points(PublicTextStyle(15, .semibold, tabular: true))
+        let paper = points(PublicTextStyle(15, .semibold, axes: .init(width: 112, weight: 650), tabular: true))
+        let expanded = points(PublicTextStyle(15, .semibold, expanded: true, tabular: true))
+        #expect(standard == 49)
+        #expect(paper == 53)
+        #expect(expanded == 60)
+        #expect(render(Text("70.7%").publicText(PublicTextStyle(15, .semibold, axes: .init(width: 112, weight: 650), tabular: true)))
+                == [.text(15, .semibold, axes: .init(width: 112, weight: 650), tabular: true)])
+    }
+
     @Test func textAsksTheInjectedTypography() {
         #expect(render(Text("Notorious Hunt").publicText(PublicType.rowTitle)) == [.text(15, .semibold)])
         #expect(render(Text("Station").publicText(PublicType.displayName)) == [.text(40, .black)])

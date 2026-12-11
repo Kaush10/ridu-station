@@ -20,23 +20,32 @@ struct PullsScreen: View {
         } expanded: {
             PullsInstrument(overview: board.overview, expanded: true, open: open)
         } content: {
-            Picker("Pulls mode", selection: $mode) {
-                ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            HStack(spacing: 12) {
+                StationSegments(title: "Pulls mode", options: Mode.allCases.map { .init(value: $0, title: $0.rawValue) },
+                                selection: $mode)
+                    .frame(width: 150)
+                Spacer(minLength: 0)
+                if mode == .plan { PullsPlanMenu(plans: board.plans, present: present) }
             }
-            .pickerStyle(.segmented)
+            // Paper puts the 32 pt switch 23 pt under the drawer and 13 pt above the scope. The row keeps the menu's 44 pt
+            // tap height in both modes, which adds 6 pt each side.
+            .frame(minHeight: PublicMetric.tap)
             .padding(.horizontal, PublicMetric.gutter)
-            .padding(.vertical, 12)
+            .padding(.top, mode == .plan ? 17 : 12)
+            .padding(.bottom, mode == .plan ? 7 : 6)
+            .background(PullsStyle.ground)
 
             Group {
                 switch mode {
                 case .plan:
                     PullsBody(board: board, present: present) { open(.history) }
                 case .history:
-                    PullsHistoryPage(channel: $channel) { present(.importHistory) }
+                    PullsHistoryPage(channel: $channel, bangboo: board.bangboo) { present(.importHistory) }
                 }
             }
             .padding(.horizontal, PublicMetric.gutter)
             .padding(.bottom, 32)
+            .background(PullsStyle.ground)
         }
         .task(id: board.simulation) { await station.preparePullsOdds(board.simulation) }
         .sheet(item: navigation.sheet(of: .pulls, where: Self.presentsSheet)) { route in
@@ -110,7 +119,7 @@ private struct PullsSheetView: View {
         case .archivedPlan(let id): PullsArchiveSheet(plans: board.plans.archived.filter { $0.id == id })
         case .liveBanners:
             StationDrawer(.heroPeek) {
-                if board.onNow == nil { StationDrawerHeader("No live banners") }
+                if board.onNow == nil && board.next == nil { StationDrawerHeader("No live banners") }
                 PullsBanners(board: board)
             }
         }
