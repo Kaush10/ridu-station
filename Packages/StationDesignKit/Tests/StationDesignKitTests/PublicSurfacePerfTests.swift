@@ -22,6 +22,18 @@ struct PublicSurfacePerfTests {
         #expect(cache.counts.oversizedFallbacks == 0)
     }
 
+    @Test func coverSlabCastsPapersSevenShadows() {
+        let size = CGSize(width: 370, height: 136)
+        let cover = PublicSlabBacking(cornerRadius: 28, contact: true).rasterLayers(in: size, scale: 3)
+        let seven: [PublicShadow] = [.outer(0, 0, 0, 1, 0x000000FF), .outer(0, 2, 3, 0, 0x000000B3),
+                                     .outer(0, 6, 12, 0, 0x00000080), .outer(0, 16, 30, -12, 0x000000CC)]
+        #expect(cover.outer.surface.shadows == seven)
+        #expect(cover.inner.surface.shadows.count == 3)
+        let plain = PublicSlabBacking(cornerRadius: 28).rasterLayers(in: size, scale: 3)
+        let five: [PublicShadow] = [.outer(0, 0, 0, 1, 0x000000FF), .outer(0, 16, 30, -12, 0x000000CC)]
+        #expect(plain.outer.surface.shadows == five)
+    }
+
     @Test(arguments: [393.0, 402.0])
     func broadcastSlabCachesAtPhoneWidth(phoneWidth: CGFloat) throws {
         let cache = PublicSurfaceRasterCache()

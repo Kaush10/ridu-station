@@ -112,7 +112,7 @@ private struct CodexCoverSlab: View {
         .padding(EdgeInsets(top: 14, leading: PublicMetric.slabPadding, bottom: PublicMetric.slabPadding,
                             trailing: PublicMetric.slabPadding))
         .frame(width: AgentsOnDeckLayout.width, height: CodexCoverLayout.cover, alignment: .top)
-        .background { PublicSlabBacking(cornerRadius: DeckSlab.radius) }
+        .background { PublicSlabBacking(cornerRadius: DeckSlab.radius, contact: true) }
         .contentShape(.rect(cornerRadius: DeckSlab.radius))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(cover.figure) \(cover.unit)")
