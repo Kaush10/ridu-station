@@ -160,6 +160,26 @@ struct CodexBoardTests {
         #expect(board.buffs.first?.mechanic.text.contains("25%") == true)
     }
 
+    @Test func drawerBossNamesWrapOnlyBetweenWords() {
+        #expect(BossNameFit("Unfathomable", lines: 2, minimumScale: 0.85) == BossNameFit("Marionette", lines: 3, minimumScale: 0.8))
+        #expect(BossNameFit("Unfathomable", lines: 2, minimumScale: 0.85).lines == 1)
+        #expect(BossNameFit("Unfathomable", lines: 2, minimumScale: 0.85).minimumScale == 0.6)
+        #expect(BossNameFit("Corrupted Overlord Pompey", lines: 3, minimumScale: 0.8).lines == 3)
+        #expect(BossNameFit("Corrupted Overlord Pompey", lines: 3, minimumScale: 0.8).minimumScale == 0.8)
+    }
+
+    @Test func drawerShowsTheCycleTrialsInStageOrderAndWhatIsYours() async throws {
+        let station = try await openScene(.codex)
+        let board = CodexBoard(station.inputs)
+
+        #expect(board.trials.map(\.name) == ["Corrupted Overlord Pompey", "Dead End Butcher", "Typhon Destroyer"])
+        #expect(board.trials.map(\.stars) == [3, 2, 1])
+        #expect(board.cycle?.stars == 6)
+        #expect(board.cycle?.score == 14_920)
+        #expect(board.cycle?.rankPercent == 18.4)
+        #expect(CodexCategory.allCases.map(board.yours) == [5, 0, 0, 14, 36])
+    }
+
     @Test func offlineScenePreservesCompanionCacheSavedAtTimestamps() async throws {
         let station = try await openScene(.codexOffline)
         await station.loadBossIntel(named: "Dead End Butcher")

@@ -3,7 +3,6 @@ import SwiftUI
 /// Every number and switch that decides how the head feels. The defaults are Elastic, the chosen feel.
 nonisolated struct HeadTune: Codable, Equatable, Sendable {
     enum Slab: String, Codable, CaseIterable, Sendable { case rigid, stretch }
-    enum Tap: String, Codable, CaseIterable, Sendable { case soft, solid, rigid, light, medium, heavy }
 
     var preset = "Elastic"
 
@@ -21,12 +20,7 @@ nonisolated struct HeadTune: Codable, Equatable, Sendable {
     var catchStrength: CGFloat = 0.2
     var catchRadius: CGFloat = 30
 
-    var crossClick = true
-    var crossTap = Tap.soft
-    var crossIntensity = 0.5
     var crossGlint = false
-    var landTap = Tap.soft
-    var landIntensity = 0.7
 
     var slab = Slab.stretch
     var band: CGFloat = 72
@@ -44,20 +38,6 @@ nonisolated struct HeadTune: Codable, Equatable, Sendable {
 
     var spring: Spring { Spring(response: response, dampingRatio: damping) }
     var endSpring: Spring { Spring(response: response, dampingRatio: endDamping) }
-    var crossFeedback: SensoryFeedback { Self.feedback(crossTap, crossIntensity) }
-    var landFeedback: SensoryFeedback { Self.feedback(landTap, landIntensity) }
-
-    static func feedback(_ tap: Tap, _ intensity: Double) -> SensoryFeedback {
-        switch tap {
-        case .soft: .impact(flexibility: .soft, intensity: intensity)
-        case .solid: .impact(flexibility: .solid, intensity: intensity)
-        case .rigid: .impact(flexibility: .rigid, intensity: intensity)
-        case .light: .impact(weight: .light, intensity: intensity)
-        case .medium: .impact(weight: .medium, intensity: intensity)
-        case .heavy: .impact(weight: .heavy, intensity: intensity)
-        }
-    }
-
     static func timed(_ animation: Animation) -> Animation {
         speed == 1 ? animation : animation.speed(speed)
     }
@@ -75,27 +55,24 @@ nonisolated struct HeadTune: Codable, Equatable, Sendable {
 nonisolated extension HeadTune {
     static let presets: [HeadTune] = [HeadTune(), latch, shutter, shipped]
 
-    /// Quick and exact: a light slab that clicks past each stop and lands without a wobble.
+    /// Quick and exact: a light slab that lights its lamp at each stop and lands without a wobble.
     static let latch = HeadTune(
         preset: "Latch", response: 0.30, damping: 0.88, endDamping: 1.0,
         rubber: 0.45, stretch: 40, flick: 380, threshold: 48, catchStrength: 0.55, catchRadius: 18,
-        crossClick: true, crossTap: .rigid, crossIntensity: 0.8, crossGlint: true, landTap: .rigid, landIntensity: 0.5,
-        footFeather: 12, swapShare: 0.35, flashLength: 0.28,
+        crossGlint: true, footFeather: 12, swapShare: 0.35, flashLength: 0.28,
         dim: 0.35, expandedDim: 0.45, blur: 4, expandedBlur: 6, recede: 0)
 
     /// The spring and drag the head shipped with, under the same frost, swap and lamp.
     static let shipped = HeadTune(
         preset: "Shipped", response: 0.42, damping: 0.86, endDamping: 1.0,
         rubber: 0.55, stretch: 64, flick: 500, threshold: 56, catchStrength: 0, catchRadius: 24,
-        crossClick: false, crossTap: .rigid, crossIntensity: 0.7, crossGlint: false, landTap: .soft, landIntensity: 0.6,
-        swapShare: 0.6, flashLength: 0.32)
+        crossGlint: false, swapShare: 0.6, flashLength: 0.32)
 
-    /// Heavy hardware: slow to start, damped, a deep catch at each stop and a thunk on landing.
+    /// Heavy hardware: slow to start, damped, a deep catch at each stop.
     static let shutter = HeadTune(
         preset: "Shutter", response: 0.48, damping: 0.96, endDamping: 1.0,
         rubber: 0.32, stretch: 28, flick: 650, threshold: 64, catchStrength: 0.8, catchRadius: 28,
-        crossClick: true, crossTap: .heavy, crossIntensity: 0.9, crossGlint: true, landTap: .heavy, landIntensity: 0.7,
-        slab: .rigid, footFeather: 16,
+        crossGlint: true, slab: .rigid, footFeather: 16,
         swapShare: 0.5, flashLength: 0.45,
         dim: 0.45, expandedDim: 0.55, blur: 6, expandedBlur: 9, recede: 0.03)
 
@@ -108,7 +85,7 @@ nonisolated extension HeadTune {
         spring    response \(n(response))  damping \(n(damping))  endDamping \(n(endDamping))
         drag      rubber \(n(rubber))  stretch \(n(stretch))  flick \(n(flick))  throw \(n(throwing))  openPull \(n(threshold))  reach \(n(reach))
         catch     strength \(n(catchStrength))  radius \(n(catchRadius))
-        clicks    cross \(crossClick ? "on" : "off") \(crossTap.rawValue) \(n(crossIntensity))  glint \(crossGlint ? "on" : "off")  land \(landTap.rawValue) \(n(landIntensity))
+        cross     glint \(crossGlint ? "on" : "off")
         slab      \(slab.rawValue)  flash \(n(flashLength))  flashPeak \(n(flashPeak))
         frost     band \(n(band))  footFeather \(n(footFeather))
         deepen    swapShare \(n(swapShare))

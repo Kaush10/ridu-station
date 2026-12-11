@@ -157,7 +157,7 @@ StationDrawer(.heroPeek) {
 
     def test_top_drawer_allows_overviews_and_navigation(self):
         result = self.run_check({
-            PUBLIC_UI + "Agents/AgentsInstrument.swift": "Button(action: action) { Text(title) }",
+            PUBLIC_UI + "Agents/AgentsInstrument.swift": "TopDrawerJump(to: .domains, go: go) { Text(title) }",
             PUBLIC_UI + "Today/TodayInstrument.swift": '''
 VStack {
     Text("Battery")
@@ -173,6 +173,15 @@ VStack {
 ''',
         })
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_top_drawer_rejects_an_action_button_beside_its_jumps(self):
+        path = PUBLIC_UI + "Agents/AgentsInstrument.swift"
+        result = self.run_check({path: '''VStack {
+    TopDrawerJump(to: .domains, go: go) { Text("Area Patrol") }
+    Button(action: action) { Text("Refresh") }
+}'''})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{path}:3: top-drawer-overview-only", result.stderr)
 
     def test_top_drawer_requires_a_reason_on_the_button(self):
         path = PUBLIC_UI + "Today/TodayInstrument.swift"

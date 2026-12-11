@@ -3,12 +3,6 @@ import StationDesignKit
 import SwiftUI
 
 enum AgentsStyle {
-    static let count = PublicTextStyle(34, .bold, expanded: true, tracking: -0.02, tabular: true, maxScale: 1.2)
-    static let countUnit = PublicTextStyle(15, color: PublicColor.detail, maxScale: 1.2)
-    static let averageLabel = PublicTextStyle(15, color: PublicColor.detail, maxScale: 1.2)
-    static let averageTier = PublicTextStyle(22, .bold, expanded: true, maxScale: 1.2)
-    static let legendFigure = PublicTextStyle(13, .semibold, tabular: true, maxScale: 1.3)
-    static let legendLabel = PublicTextStyle(13, color: PublicColor.detail, maxScale: 1.3)
     static let wellLabel = PublicTextStyle(13, .medium, color: PublicColor.muted, maxScale: 1.3)
     static let wellFigure = PublicTextStyle(24, .bold, expanded: true, tabular: true, maxScale: 1.2)
     static let readinessTitle = PublicTextStyle(15, .semibold, maxScale: 1.3)
@@ -46,30 +40,18 @@ enum AgentsStyle {
     static let gradeStrong = Color(hex: 0xC2C4C9)
     static let gradeWeak = Color(hex: 0x8E9197)
     static let historyArrow = Color(hex: 0x5A5E65)
+    static let drawerAvatarRing = Color(hex: 0x25272B)
+    static let lcdCellOff = Color(hex: 0x171B18)
+    static let lcdCountOff = Color(hex: 0x3A3F3B)
 
     static func discTint(_ hue: Double) -> Color {
         Color(hue: hue, saturation: 0.45, brightness: 0.85)
     }
 
-    static let levelCells: [Color] = [PublicColor.text, Color(hex: 0x7A7D83), Color(hex: 0x2E3035)]
-    static let levelLegend: [Color] = [PublicColor.text, Color(hex: 0x7A7D83), PublicColor.machined]
-
     /// Core stats and the ZERO grade.
     static let gold = PublicColor.sidebarAmber
 
     static func tierInk(_ tier: BuildGrade.Tier) -> Color { tier == .zero ? gold : PublicColor.text }
-
-    static func tierCell(_ tier: BuildGrade.Tier?) -> Color {
-        switch tier {
-        case .zero: gold
-        case .god, .sss: PublicColor.text
-        case .ss: AgentsStyle.gradeStrong
-        case .s: AgentsStyle.gradeWeak
-        case .a: Color(hex: 0x62656B)
-        case .b: Color(hex: 0x45484D)
-        case nil: PublicColor.unlit
-        }
-    }
 
     static func rarity(_ rarity: Rarity?) -> PublicRarity? {
         switch rarity {
@@ -103,8 +85,6 @@ enum AgentsStyle {
     static let attributes: [Attribute] = [.physical, .fire, .ice, .electric, .ether, .wind]
     static let specialties: [Specialty] = [.attack, .stun, .anomaly, .support, .defense, .rupture]
 
-    static let domainRow = PublicSurface.metalKey(shape: .rounded(22))
-    static let discPair = PublicSurface.instrumentWell(radius: 999)
     static let card = PublicSurface.slab(shape: .continuous(PublicRadius.slab))
 }
 

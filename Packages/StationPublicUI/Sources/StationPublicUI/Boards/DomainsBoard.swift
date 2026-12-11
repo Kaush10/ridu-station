@@ -35,7 +35,12 @@ public struct DomainsBoard: Hashable, Sendable {
                          sets: inputs.catalog.discSets(in: domain).sorted { $0.id < $1.id })
             }
             .sorted { $0.name < $1.name }
-        doubleDropEnds = inputs.activeDoubleDrops
+        doubleDropEnds = Self.doubleDropEnds(inputs)
+    }
+
+    /// When the soonest Area Patrol double-drop window closes, while one is open.
+    static func doubleDropEnds(_ inputs: PublicInputs) -> Date? {
+        inputs.activeDoubleDrops
             .filter { $0.kind == .doubleDrop(.areaPatrol) || $0.kind == .doubleDrop(.routineCleanup) }
             .map { $0.window.interval(on: inputs.region).end }
             .min()

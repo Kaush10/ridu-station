@@ -115,10 +115,22 @@ struct AgentsBoardTests {
         #expect(AgentsFormat.headStatus(board, query: AgentsQuery(), list: .agents, selected: 2, linked: true, reading: false) == nil)
     }
 
+    @Test func drawerGradesCountGradedAgentsPerTierAndTheClosestUpgrades() async throws {
+        let board = try await board(.agents)
+        let grades = board.gradeOverview
+
+        #expect(grades.gradedCount == 19)
+        #expect(board.count - board.fullBuilds == 17)
+        #expect(grades.averageTier == .s)
+        #expect(grades.histogram.map(\.count) == [4, 4, 6, 4, 1, 0, 0])
+        #expect(grades.upgradeNext.map { board.agent($0.agentID)?.name } == ["Astra Yao", "Evelyn", "Ju Fufu"])
+        #expect(grades.upgradeNext.map(\.currentTier) == [.b, .s, .s])
+        #expect(AgentsFormat.rolls(grades.upgradeNext[0].rollsToNextTier) == "<0.1")
+        #expect([0.04, 0.1, 2.36].map(AgentsFormat.rolls) == ["<0.1", "0.1", "2.4"])
+    }
+
     @Test func zeroGradeIsGoldAndSetApartFromGod() {
-        #expect(AgentsStyle.tierCell(.zero) == AgentsStyle.gold)
         #expect(AgentsStyle.tierInk(.zero) == AgentsStyle.gold)
-        #expect(AgentsStyle.tierCell(.zero) != AgentsStyle.tierCell(.god))
         #expect(AgentsStyle.tierInk(.zero) != AgentsStyle.tierInk(.god))
         #expect(AgentsStyle.tierInk(.sss) == PublicColor.text)
     }

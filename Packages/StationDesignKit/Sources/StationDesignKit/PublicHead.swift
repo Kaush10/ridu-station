@@ -45,8 +45,6 @@ public extension View {
     /// never starts the swap to the expanded instrument.
     var capped = false
     var scrollRise: CGFloat = 0
-    var landed = 0
-    var crossed = 0
     var flashes = 0
     /// Stored, not derived from `held`, so the bar redraws when the drum turns instead of on every frame of a drag.
     private(set) var showsTitle = false
@@ -179,8 +177,6 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                     move(to: new, velocity: 0, touched: false)
                 }
             }
-            .sensoryFeedback(PublicHaptics.detent, trigger: model.landed)
-            .sensoryFeedback(trigger: model.crossed) { _, _ in PublicHaptics.detentCrossed }
             #if DEBUG && os(iOS)
             .overlay(alignment: .bottom) { HeadTunerPanel() }
             #endif
@@ -325,10 +321,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
 
     private func hold(_ next: CGFloat, fromCompact: Bool) {
         if model.capped { model.capped = false }
-        if model.geometry.crosses(from: model.held ?? model.depth, to: next) {
-            model.crossed += 1
-            if HeadTune.live.crossGlint { glint() }
-        }
+        if HeadTune.live.crossGlint, model.geometry.crosses(from: model.held ?? model.depth, to: next) { glint() }
         model.armed = fromCompact && next - PublicHeadGeometry.lipRow > PublicHeadGeometry.threshold
         if model.held != next {
             withAnimation(PublicMotion.takeOver) { model.held = next }
@@ -369,7 +362,6 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                     try? await Task.sleep(for: .seconds(delay))
                 }
                 guard !Task.isCancelled else { return }
-                model.landed += 1
                 glint()
             }
         }

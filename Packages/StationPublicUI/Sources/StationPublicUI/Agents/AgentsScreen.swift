@@ -7,7 +7,6 @@ struct AgentsScreen: View {
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var list = AgentsList.agents
-    @State private var face = AgentsHeadFace.levels
     @State private var agentSearch = AgentSearchQuery()
     @State private var bangbooSearch = AgentSearchQuery()
     @State private var starredFirst = true
@@ -43,13 +42,13 @@ struct AgentsScreen: View {
                        title: wordmark.title, pageContentOwnsLayout: true) {
                 BrushWordmark(wordmark)
             } medium: {
-                AgentsInstrument(board: board, face: $face, expanded: false)
+                instrument(board, expanded: false)
                     .publicHeadReadout(AgentsFormat.headStatus(board, query: query, list: list, selected: selected,
                                                                linked: inputs.account.isLinked,
                                                                reading: inputs.agentReads.isReading)
                         .map(PublicHeadReadout.agents))
             } expanded: {
-                AgentsInstrument(board: board, face: $face, expanded: true) { present(.discDomains) }
+                instrument(board, expanded: true)
             } content: {
                 DeckView(kind: deck.kind, sections: deck.sections, layout: layout.wrappedValue, proxy: proxy,
                          selected: selectedCards(deck), onOpen: { open(deck.targets[$0.id]) },
@@ -294,6 +293,36 @@ struct AgentsScreen: View {
         navigation.present(route, on: .agents)
     }
 
+    private func instrument(_ board: AgentsBoard, expanded: Bool) -> some View {
+        let inputs = station.inputs
+        return AgentsInstrument(board: board, expanded: expanded, reading: inputs.agentReads.isReading,
+                                format: EndgameFormat(region: inputs.region),
+                                doubleDropEnds: expanded ? DomainsBoard.doubleDropEnds(inputs) : nil, now: inputs.now,
+                                go: go)
+    }
+
+    private func go(_ place: AgentsDrawerPlace) {
+        opens += 1
+        switch place {
+        case .build(let agent): present(.build(agent, .overview))
+        case .history(let agent): present(.buildHistory(agent))
+        case .compare(let agents) where agents.count >= 2: present(.compare(Array(agents.prefix(AgentsFormat.compareLimit))))
+        case .compare(let agents):
+            navigation.setDetent(.compact, of: .agents)
+            list = .agents
+            setSelecting(true, picking: agents.first)
+        case .bangboos:
+            navigation.setDetent(.compact, of: .agents)
+            withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
+                selection = nil
+                list = .bangboos
+            }
+        case .domains: present(.discDomains)
+        case .kit(let name): navigation.present(CodexSheetRoute.agentKit(name: name), on: .agents)
+        case .account: present(.account)
+        }
+    }
+
     private func open(_ target: AgentsDeckTarget?) {
         switch target {
         case .agent(let id):
@@ -340,7 +369,6 @@ struct AgentsScreen: View {
         opened = extras
         let options = AgentsLinkOptions(extras: extras)
         if let list = options.list { self.list = list }
-        if let face = options.face { self.face = face }
         if let sort = options.sort { agentsSort = sort.rawValue }
         agentSearch = options.applied(to: agentSearch)
         if options.opensSearch { searching = true }
