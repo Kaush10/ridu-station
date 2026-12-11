@@ -40,20 +40,19 @@ struct CompareSheet: View {
             if let board = CompareBoard(station.inputs, agents: selected) {
                 HStack(alignment: .top, spacing: 8) {
                     ForEach(Array(board.columns.enumerated()), id: \.element.id) { index, column in
-                        Button {
-                            navigation.presentBuild(of: column.id, on: root)
-                        } label: {
-                            CompareCard(column: column, compact: board.columns.count > 2,
-                                        leads: board.best(board.columns.map { $0.agent.report?.score }) == index)
-                        }
-                        .buttonStyle(.plain)
-                        .simultaneousGesture(LongPressGesture().onEnded { _ in
-                            selection = selected.filter { $0 != column.id }
-                        })
-                        .accessibilityAction(named: "Drop from comparison") {
-                            selection = selected.filter { $0 != column.id }
-                        }
-                        .accessibilityHint("Opens the build")
+                        CompareCard(column: column, compact: board.columns.count > 2,
+                                    leads: board.best(board.columns.map { $0.agent.report?.score }) == index)
+                            .contentShape(.rect)
+                            .gesture(LongPressGesture().exclusively(before: TapGesture()).onEnded { action in
+                                switch action {
+                                case .first: drop(column.id)
+                                case .second: openBuild(column.id)
+                                }
+                            })
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAction { openBuild(column.id) }
+                            .accessibilityAction(named: "Drop from comparison") { drop(column.id) }
+                            .accessibilityHint("Opens the build")
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -69,7 +68,7 @@ struct CompareSheet: View {
                 }
             } else {
                 if let id = selected.first, let agent = roster.agent(id) ?? roster.kits.first(where: { $0.id == id }) {
-                    Button("Open \(agent.name)’s build") { navigation.presentBuild(of: id, on: root) }
+                    Button("Open \(agent.name)’s build") { openBuild(id) }
                         .buttonStyle(.publicKey(.metal, compact: true))
                 }
                 Text("Add an agent to compare builds.").publicText(BuildStyle.body)
@@ -77,6 +76,14 @@ struct CompareSheet: View {
         }
         .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: selected)
         .sensoryFeedback(PublicHaptics.selection, trigger: selected)
+    }
+
+    private func drop(_ id: AgentID) {
+        selection = selected.filter { $0 != id }
+    }
+
+    private func openBuild(_ id: AgentID) {
+        navigation.presentBuild(of: id, on: root)
     }
 }
 
