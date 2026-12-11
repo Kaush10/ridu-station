@@ -9,6 +9,7 @@ struct CodexCoverDeck: View {
     let category: CodexCategory
     let counts: [CodexCategory: Int]
     let select: (CodexCategory) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: -AgentsOnDeckLayout.tuck) {
@@ -50,6 +51,8 @@ struct CodexCoverDeck: View {
             .padding(.bottom, CodexCoverLayout.tabFloor)
             .frame(width: CodexCoverLayout.tabWidth, height: AgentsOnDeckLayout.tabHeight, alignment: .bottomLeading)
             .publicSurface(on ? DeckSlab.satinTab : DeckSlab.darkTab)
+            // 08.16 M3 under Reduce Motion: the sections cross-fade, the fill jumps.
+            .transaction { if reduceMotion { $0.animation = nil } }
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
