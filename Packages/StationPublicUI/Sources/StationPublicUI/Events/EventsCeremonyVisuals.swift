@@ -594,8 +594,7 @@ struct EventsCooldownLCD: View {
                     HStack(alignment: .lastTextBaseline, spacing: 3) {
                         StationDotMatrix(text: valueText,
                                          metrics: StationDotMatrix.Metrics(dot: 4.6, step: 6.0, gap: 6.0, corner: 1.4),
-                                         glow: EventsStyle.lcdNumeralGlow, glowRadius: 5)
-                            .frame(height: 44)
+                                         height: 44, minWidth: 20, glow: EventsStyle.lcdNumeralGlow, glowRadius: 5)
                         if let unitSuffix {
                             Text(unitSuffix)
                                 .fixedPublicFont(.lcd(12, .medium))

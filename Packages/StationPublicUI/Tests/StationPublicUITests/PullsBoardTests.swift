@@ -443,6 +443,19 @@ struct PullsScopeFaceTests {
         #expect(odds.goals[0].summary == "Guaranteed — even at worst luck.")
     }
 
+    @Test func onlyASignatureWEngineReadsAsSignature() async throws {
+        var inputs = try await openScene(.pulls).inputs
+        inputs.archive.plans.update(for: inputs.uid) { planner in
+            planner.setCashback(enabled: false)
+            planner.createPlan(name: "Generic", goals: [.generic(channel: .exclusive), .generic(channel: .wEngine)],
+                               at: inputs.now)
+        }
+        let odds = try #require(await PullsBoard(inputs).odds)
+
+        #expect(odds.goals.map(\.name) == ["Featured Agent", "Featured W-Engine"])
+        #expect(odds.goals[1].summary == "W-Engine · all targets 75% at 77")
+    }
+
     @Test func theRefundsFaceCentresNineBarsOnTheMedianRefund() async throws {
         let refunds = try await rawOdds().refunds
 

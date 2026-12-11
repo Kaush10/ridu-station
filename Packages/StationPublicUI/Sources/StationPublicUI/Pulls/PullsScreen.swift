@@ -21,17 +21,18 @@ struct PullsScreen: View {
             PullsInstrument(overview: board.overview, expanded: true, open: open)
         } content: {
             HStack(spacing: 12) {
-                Picker("Pulls mode", selection: $mode) {
-                    ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 150)
+                StationSegments(title: "Pulls mode", options: Mode.allCases.map { .init(value: $0, title: $0.rawValue) },
+                                selection: $mode)
+                    .frame(width: 150)
                 Spacer(minLength: 0)
                 if mode == .plan { PullsPlanMenu(plans: board.plans, present: present) }
             }
+            // Paper puts the 32 pt switch 23 pt under the drawer and 13 pt above the scope. The row keeps the menu's 44 pt
+            // tap height in both modes, which adds 6 pt each side.
+            .frame(minHeight: PublicMetric.tap)
             .padding(.horizontal, PublicMetric.gutter)
-            .padding(.top, 10)
-            .padding(.bottom, 12)
+            .padding(.top, 17)
+            .padding(.bottom, 7)
 
             Group {
                 switch mode {

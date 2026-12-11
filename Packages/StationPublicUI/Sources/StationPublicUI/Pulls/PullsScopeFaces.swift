@@ -29,10 +29,9 @@ struct PullsTableFace: View {
                 }
             }
             PullsScopeRule()
-            HStack(alignment: .top, spacing: 12) {
-                stat(PullsFormat.decimal(odds.outcome.expectedPullsSpent), "Expected spent")
-                stat(odds.outcome.expectedRemainingOnSuccess.map(PullsFormat.decimal) ?? "—", "Left on success")
-                stat("\(odds.initialTapeRange.lowerBound)–\(odds.initialTapeRange.upperBound)", "Middle 50%")
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) { stats(flexible: true) }
+                VStack(alignment: .leading, spacing: 10) { stats(flexible: false) }
             }
             PullsScopeRule()
             VStack(alignment: .leading, spacing: 6) {
@@ -87,12 +86,20 @@ struct PullsTableFace: View {
                             + "\(milestones[1]), 95% by \(milestones[2]) pulls")
     }
 
-    private func stat(_ value: String, _ title: String) -> some View {
+    /// Expected spend, what is left on success and the middle half, at one size and on one baseline. When the three
+    /// will not fit side by side they stack.
+    @ViewBuilder private func stats(flexible: Bool) -> some View {
+        stat(PullsFormat.decimal(odds.outcome.expectedPullsSpent), "Expected spent", flexible: flexible)
+        stat(odds.outcome.expectedRemainingOnSuccess.map(PullsFormat.decimal) ?? "—", "Left on success", flexible: flexible)
+        stat("\(odds.initialTapeRange.lowerBound)–\(odds.initialTapeRange.upperBound)", "Middle 50%", flexible: flexible)
+    }
+
+    private func stat(_ value: String, _ title: String, flexible: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(value).publicText(PullsStyle.scopeStat).lineLimit(1).minimumScaleFactor(0.7)
-            Text(title).publicText(PullsStyle.scopeCaption).lineLimit(1).minimumScaleFactor(0.8)
+            Text(value).publicText(PullsStyle.scopeStat).fixedSize()
+            Text(title).publicText(PullsStyle.scopeCaption).fixedSize()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: flexible ? .infinity : nil, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 }
@@ -108,7 +115,9 @@ struct PullsRefundsFace: View {
                 VStack(alignment: .leading, spacing: 4) {
                     PullsMono("MEDIAN REFUND AT \(PullsFormat.number(refunds.budget))", size: 10, tracking: 0.08)
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        // Paper sets the figure in a 34 pt line box; SF Pro's natural leading is about 6.5 pt taller.
                         Text("+\(PullsFormat.number(refunds.median))").publicText(PullsStyle.refundFigure)
+                            .padding(.vertical, -3.25)
                         Text("pulls").publicText(PullsStyle.refundUnit)
                     }
                 }

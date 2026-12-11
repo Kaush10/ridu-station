@@ -30,13 +30,9 @@ struct PullsResourcesCard: View {
             .accessibilityHint("Edits your wallet")
             sums
             HStack(spacing: 10) {
-                Picker("Income", selection: income) {
-                    Text("Now").tag(nil as PatchIncomeCalculator.Plan?)
-                    ForEach(PatchIncomeCalculator.Plan.allCases, id: \.self) { plan in
-                        Text(plan.pullsKey).tag(plan as PatchIncomeCalculator.Plan?)
-                    }
-                }
-                .pickerStyle(.segmented)
+                StationSegments(title: "Income", options: [.init(value: nil, title: "Now")]
+                                    + PatchIncomeCalculator.Plan.allCases.map { .init(value: $0, title: $0.pullsKey) },
+                                selection: income)
                 dateMenu
             }
             Button(action: forecast) {

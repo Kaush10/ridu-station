@@ -33,8 +33,8 @@ enum PullsStyle {
     static let date = PublicTextStyle(11, .bold, tracking: 0.04, color: PublicColor.text, maxScale: 1.3)
     static let year = PublicTextStyle(10, tabular: true, color: PublicColor.muted, maxScale: 1.3)
 
-    static let scopeNumeral = StationDotMatrix.Metrics(dot: 4.8, step: 5.8, gap: 8, corner: 0.6)
-    static let dialNumeral = StationDotMatrix.Metrics(dot: 3.6, step: 4.4, gap: 6, corner: 0.5)
+    static let scopeNumeral = StationDotMatrix.Metrics(dot: 4.8, step: 5.8, gap: 8, corner: 0.6, pointCorner: 0.8)
+    static let dialNumeral = StationDotMatrix.Metrics(dot: 3.6, step: 4.4, gap: 6, corner: 0.5, pointCorner: 0.7)
     static let scopeUnit = PublicTextStyle(26, .light, expanded: true, color: scopeLabel, maxScale: 1)
     static let scopeVerdict = PublicTextStyle(17, .medium, color: scopeBody, maxScale: 1.3)
     static let scopeNote = PublicTextStyle(13, tabular: true, color: scopeLabel, maxScale: 1.3)

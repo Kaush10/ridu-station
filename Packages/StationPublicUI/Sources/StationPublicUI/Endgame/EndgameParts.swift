@@ -127,9 +127,8 @@ struct EndgameDotMatrixClock: View {
 
     var body: some View {
         VStack(spacing: 3) {
-            StationDotMatrix(text: digits, metrics: digits.count > 5 ? Self.compact : Self.regular,
-                             glow: EndgameStyle.lcdDigitGlow)
-                .frame(height: 34)
+            StationDotMatrix(text: digits, metrics: digits.count > 5 ? Self.compact : Self.regular, height: 34,
+                             minWidth: Self.width, glow: EndgameStyle.lcdDigitGlow)
             Text(caption)
                 .fixedPublicFont(.lcd(9.5, .medium))
                 .tracking(1.14)
@@ -137,7 +136,7 @@ struct EndgameDotMatrixClock: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
-        .frame(width: 118, height: 78)
+        .frame(width: Self.width, height: 78)
         .background {
             PublicSurface(shape: .rounded(PublicRadius.instrument), paints: [.solid(PublicColor.lcdGlass)],
                           shadows: [.inset(0, 2, 3, 0, 0x000000E6), .inset(0, 0, 0, 1, 0xFFFFFF0D), .outer(0, 1, 0, 0, 0xFFFFFF12)])
@@ -147,6 +146,7 @@ struct EndgameDotMatrixClock: View {
         .accessibilityLabel("\(digits), \(caption.lowercased())")
     }
 
+    private static let width: CGFloat = 118
     private static let regular = StationDotMatrix.Metrics(dot: 3.2, step: 4.2, gap: 4.0, corner: 1.6)
     private static let compact = StationDotMatrix.Metrics(dot: 2.6, step: 3.4, gap: 2.6, corner: 1.3)
 }

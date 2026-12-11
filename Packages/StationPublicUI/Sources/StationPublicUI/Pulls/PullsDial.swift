@@ -25,12 +25,28 @@ private struct PullsDialColumn: View {
     let toggle: () -> Void
     @State private var flips = 0
 
+    /// W‑Engine with a non-breaking hyphen, so large text never splits it as W- / Engine.
+    private var title: some View {
+        Text(dial.title.replacing("-", with: "\u{2011}")).publicText(PullsStyle.cardTitle).fixedSize()
+    }
+
+    private var hardPity: some View {
+        Text("Hard \(dial.hardPity)").publicText(PullsStyle.muted).fixedSize()
+    }
+
     var body: some View {
         VStack(spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(dial.title).publicText(PullsStyle.cardTitle)
-                Spacer(minLength: 4)
-                Text("Hard \(dial.hardPity)").publicText(PullsStyle.muted)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    title
+                    Spacer(minLength: 4)
+                    hardPity
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    title
+                    hardPity
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 4)
             PullsDial(dial: dial, step: step)
@@ -83,9 +99,8 @@ struct PullsDial: View {
                           warm: warm)
                 .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: dial.pity)
             VStack(spacing: 4) {
-                StationDotMatrix(text: "\(dial.pity)", metrics: PullsStyle.dialNumeral, ink: ink,
+                StationDotMatrix(text: "\(dial.pity)", metrics: PullsStyle.dialNumeral, height: 38, ink: ink,
                                  glow: dial.pity == 0 ? nil : glow.opacity(0.25), glowRadius: 7, diamondZero: true)
-                    .frame(height: 38)
                 Text(dial.caption)
                     .publicText(PullsStyle.muted, color: warm ? PullsStyle.amber : PublicColor.muted)
             }

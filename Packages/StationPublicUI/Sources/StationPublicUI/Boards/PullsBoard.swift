@@ -160,7 +160,7 @@ struct PullsBoard: Hashable, Sendable {
             odds = "\(featured)/\(100 - featured)"
         }
 
-        var title: String { channel == .exclusive ? "Agent" : "W-Engine" }
+        var title: String { channel.pullsKind }
         var toGo: Int { max(0, hardPity - pity) }
         var verdict: Verdict { pity >= hardPity - 1 ? .hard : pity >= softPityStart ? .soft : .calm }
         var caption: String { verdict == .hard ? "Next pull" : "\(toGo) to go" }

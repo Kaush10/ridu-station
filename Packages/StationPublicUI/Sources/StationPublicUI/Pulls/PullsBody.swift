@@ -230,7 +230,7 @@ private struct PullsTargetsCard: View {
             if goals.first?.canMarkPulled == true {
                 key("Mark pulled", symbol: "checkmark.circle", action: markPulled)
             }
-            key("Archive Plan", symbol: "archivebox") { confirmsArchive = true }
+            key("\u{41}rchive plan", symbol: "archivebox") { confirmsArchive = true }
         }
     }
 

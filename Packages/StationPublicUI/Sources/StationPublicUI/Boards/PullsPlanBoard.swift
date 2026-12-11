@@ -85,7 +85,8 @@ extension PullsBoard {
             milestones = includeCashback ? breakdown.cashbackMilestones : breakdown.rawMilestones
             let verdict = now.verdict(atPulls: context.walletNow, includeCashback: includeCashback)
             nowTone = verdict.tone
-            let kind = goal.channel == .wEngine ? "Signature" : "Agent"
+            let isSignature = target.map { $0.channel == .wEngine && context.catalog.signatureWEngine(of: $0.agent) != nil }
+            let kind = isSignature == true ? "Signature" : goal.channel.pullsKind
             summary = breakdown.goalIndex == 0 ? verdict.headline
                 : "\(kind) · all targets 75% at \(milestones.p75)"
             let banner = target.map(context.banner(for:)) ?? .unknown

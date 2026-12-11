@@ -18,10 +18,8 @@ struct PullsScope: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack(spacing: 8) {
-                Picker("Oscilloscope", selection: $face) {
-                    ForEach(Face.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                StationSegments(title: "Oscilloscope", options: Face.allCases.map { .init(value: $0, title: $0.rawValue) },
+                                selection: $face)
                 PullsCashbackKey(isOn: odds.includesCashback, set: setCashback)
             }
             Group {
@@ -241,6 +239,14 @@ private struct PullsPlotFrame: Hashable {
     func y(_ probability: Double) -> CGFloat { Self.floor - (Self.floor - Self.top) * probability }
 
     func fraction(_ x: CGFloat) -> Double { Double((x - Self.left) / plotWidth) }
+
+    /// The axis's fifths, less any that would sit under a badge.
+    func ticks(avoiding badges: [CGFloat]) -> [Int] {
+        let values = (0...5).map { Int((Double(axisEnd) * Double($0) / 5).rounded()) }
+        return values.reduce(into: [Int]()) { kept, value in
+            if !kept.contains(value), !badges.contains(where: { abs($0 - x(value)) < 28 }) { kept.append(value) }
+        }
+    }
 }
 
 private struct PullsScopePlot: View {
@@ -283,7 +289,7 @@ private struct PullsScopePlot: View {
                 .frame(width: 26, alignment: .trailing)
                 .position(x: 14, y: frame.y(level))
         }
-        ForEach(Self.ticks(frame, avoiding: [nowX] + (horizonX.map { [$0] } ?? [])), id: \.self) { value in
+        ForEach(frame.ticks(avoiding: [nowX] + (horizonX.map { [$0] } ?? [])), id: \.self) { value in
             PullsMono("\(value)", size: 9.5).position(x: frame.x(value), y: 157)
         }
         marker(odds.now, x: nowX, leading: nowX < 96, frame: frame)
@@ -330,14 +336,6 @@ private struct PullsScopePlot: View {
                 .position(x: min(frame.width - 44, max(44, x)), y: 6)
         }
         .allowsHitTesting(false)
-    }
-
-    /// The axis's fifths, less any that would sit under a badge.
-    private static func ticks(_ frame: PullsPlotFrame, avoiding badges: [CGFloat]) -> [Int] {
-        let values = (0...5).map { Int((Double(frame.axisEnd) * Double($0) / 5).rounded()) }
-        return values.reduce(into: [Int]()) { kept, value in
-            if !kept.contains(value), !badges.contains(where: { abs($0 - frame.x(value)) < 28 }) { kept.append(value) }
-        }
     }
 }
 
@@ -397,6 +395,11 @@ private struct PullsScopeTraces: View, Equatable {
             }
             context.stroke(line(CGPoint(x: left, y: floor), CGPoint(x: right, y: floor)),
                            with: .color(PublicColor.white.opacity(0.22)), lineWidth: 1)
+            var stubs = Path()
+            for value in frame.ticks(avoiding: [nowX] + (horizonX.map { [$0] } ?? [])) {
+                stubs.addPath(line(CGPoint(x: frame.x(value), y: floor), CGPoint(x: frame.x(value), y: floor + 4)))
+            }
+            context.stroke(stubs, with: .color(PublicColor.white.opacity(0.3)), lineWidth: 1)
             let dash = StrokeStyle(lineWidth: 1, dash: [2, 3])
             for level in [0.5, 0.95] {
                 context.stroke(line(CGPoint(x: left, y: frame.y(level)), CGPoint(x: right, y: frame.y(level))),
