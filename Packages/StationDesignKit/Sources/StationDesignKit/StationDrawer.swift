@@ -109,6 +109,9 @@ extension EnvironmentValues {
     /// True once a hero peek or overhang drawer has settled on `.large`, until it settles back on its half. Always true
     /// in a workspace drawer, and in a fitted one only at accessibility sizes. It never changes mid-drag.
     @Entry public var stationDrawerLandedLarge: Bool = false
+    #if DEBUG
+    @Entry public var stationOverhangFixtureProgress: CGFloat? = nil
+    #endif
 }
 
 public extension View {
@@ -138,6 +141,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     private let layout: StationDrawerLayout
     private let spacing: CGFloat
     private let prefersFull: Bool
+    private let fittedHeightCap: CGFloat?
     private let overhang: Binding<StationOverhang>?
     private let content: Content
     private let footer: Footer
@@ -154,12 +158,13 @@ public struct StationDrawer<Content: View, Footer: View>: View {
 
     /// `overhang` receives where a hero peek or overhang drawer sits, for art the presenting page draws over it.
     public init(_ kind: StationDrawerKind, layout: StationDrawerLayout = .scroll, spacing: CGFloat = 16,
-                prefersFull: Bool = false, overhang: Binding<StationOverhang>? = nil,
+                prefersFull: Bool = false, fittedHeightCap: CGFloat? = nil, overhang: Binding<StationOverhang>? = nil,
                 @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
         self.kind = kind
         self.layout = layout
         self.spacing = spacing
         self.prefersFull = prefersFull
+        self.fittedHeightCap = fittedHeightCap
         self.overhang = overhang
         self.content = content()
         self.footer = footer()
@@ -168,11 +173,17 @@ public struct StationDrawer<Content: View, Footer: View>: View {
         self._track = State(initialValue: StationOverhang(presenting: detent == .large ? .large : .half))
     }
 
-    private var accessibility: Bool { typeSize.isAccessibilitySize }
+    #if DEBUG
+    @Environment(\.stationOverhangFixtureProgress) private var fixtureProgress
+    #endif
+
+    private var accessibility: Bool { typeSize.isAccessibilitySize && (kind != .fitted || fittedHeightCap == nil) }
 
     private var effectiveMeasured: CGFloat? {
         guard let measuredHeight else { return nil }
-        return kind == .fitted ? measuredHeight + footerHeight : measuredHeight
+        guard kind == .fitted else { return measuredHeight }
+        let height = measuredHeight + footerHeight
+        return fittedHeightCap.map { min($0, height) } ?? height
     }
 
     private var activeSurface: StationSheetSurface {
@@ -180,9 +191,20 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     }
 
     private var activeDetents: Set<PresentationDetent> {
-        kind.detents(accessibility: accessibility, measured: effectiveMeasured, bottomSafeArea: bottomSafeArea,
-                     screenHeight: screenHeight)
+        var detents = kind.detents(accessibility: accessibility, measured: effectiveMeasured, bottomSafeArea: bottomSafeArea,
+                                   screenHeight: screenHeight)
+        #if DEBUG
+        if let fixtureDetent { detents.insert(fixtureDetent) }
+        #endif
+        return detents
     }
+
+    #if DEBUG
+    private var fixtureDetent: PresentationDetent? {
+        guard kind == .overhang, let fixtureProgress, let halfHeight, let fullHeight = track.largeEstimate else { return nil }
+        return .height(halfHeight + (fullHeight - halfHeight) * fixtureProgress)
+    }
+    #endif
 
     private var tracksFrame: Bool { kind == .heroPeek || kind == .overhang }
 
@@ -200,7 +222,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
 
     private var backgroundInteraction: PresentationBackgroundInteraction {
         guard kind == .overhang, !accessibility,
-              let half = activeDetents.first(where: { $0 != .large }) else { return .automatic }
+              let half = halfHeight.map(PresentationDetent.height) ?? activeDetents.first(where: { $0 != .large }) else { return .automatic }
         return .enabled(upThrough: half)
     }
 
@@ -334,13 +356,19 @@ public struct StationDrawer<Content: View, Footer: View>: View {
 
     private func reportFrame(_ frame: CGRect) {
         guard tracksFrame else { return }
+        #if DEBUG
+        if let fixtureDetent, detent == fixtureDetent, let halfHeight, let large = track.largeEstimate {
+            publish(StationOverhang(sheetFrame: frame, half: halfHeight, large: large))
+            return
+        }
+        #endif
         var next = track
         next.halfHeight = halfHeight
         guard next.report(frame) else {
             publish(next)
             return
         }
-        withAnimation(PublicMotion.land, completionCriteria: .logicallyComplete) {
+        withAnimation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), completionCriteria: .logicallyComplete) {
             publish(next)
         } completion: {
             var settled = track
@@ -372,7 +400,11 @@ public struct StationDrawer<Content: View, Footer: View>: View {
         guard kind.acceptsMeasurement(at: detent, accessibility: accessibility), !prefersFull else { return }
         if let height = kind.normalizedHeight(effectiveMeasured, bottomSafeArea: bottomSafeArea,
                                               screenHeight: screenHeight) {
+            #if DEBUG
+            detent = fixtureDetent ?? .height(height)
+            #else
             detent = .height(height)
+            #endif
         }
     }
 }
@@ -397,8 +429,9 @@ private struct StationWindowMetrics {
 
 public extension StationDrawer where Footer == EmptyView {
     init(_ kind: StationDrawerKind, layout: StationDrawerLayout = .scroll, spacing: CGFloat = 16,
-         prefersFull: Bool = false, overhang: Binding<StationOverhang>? = nil, @ViewBuilder content: () -> Content) {
-        self.init(kind, layout: layout, spacing: spacing, prefersFull: prefersFull, overhang: overhang,
+         prefersFull: Bool = false, fittedHeightCap: CGFloat? = nil, overhang: Binding<StationOverhang>? = nil,
+         @ViewBuilder content: () -> Content) {
+        self.init(kind, layout: layout, spacing: spacing, prefersFull: prefersFull, fittedHeightCap: fittedHeightCap, overhang: overhang,
                   content: content, footer: { EmptyView() })
     }
 }
@@ -445,10 +478,14 @@ public extension View {
 }
 
 public struct StationOfflinePill: View {
-    private let savedText: String
+    private let reference: String?
 
     public init(savedText: String) {
-        self.savedText = savedText
+        self.reference = "Saved reference · \(savedText)"
+    }
+
+    public init(reference: String? = nil) {
+        self.reference = reference
     }
 
     public var body: some View {
@@ -457,20 +494,21 @@ public struct StationOfflinePill: View {
                 .fill(PublicColor.amber)
                 .frame(width: 7, height: 7)
                 .publicCastShadow(PublicColor.amber.opacity(0.7), radius: 3, shape: .capsule)
-            HStack(spacing: 5) {
-                Text("Offline").publicText(PublicTextStyle(12.5, .semibold, maxScale: 1.15))
-                Text("·").publicText(PublicTextStyle(12.5, color: PublicColor.muted, maxScale: 1.15))
-                Text("saved \(savedText)").publicText(PublicTextStyle(12.5, tabular: true, color: PublicColor.muted, maxScale: 1.15))
+            Text("Offline").publicText(PublicTextStyle(13, .semibold, maxScale: 1.15))
+            if let reference {
+                Text("·").publicText(PublicTextStyle(13, color: PublicColor.muted, maxScale: 1.15))
+                Text(reference)
+                    .publicText(PublicTextStyle(13, tabular: true, color: PublicColor.detail, maxScale: 1.15))
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.85)
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
         .padding(.horizontal, 12)
-        .frame(height: 28)
+        .frame(minHeight: 22)
         .publicSurface(.drawerPill())
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Offline, saved \(savedText)")
+        .accessibilityLabel(reference.map { "Offline, \($0)" } ?? "Offline")
         .accessibilityIdentifier("companion.offline.status")
     }
 }

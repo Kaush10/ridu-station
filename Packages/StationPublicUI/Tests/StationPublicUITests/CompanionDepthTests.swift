@@ -20,6 +20,8 @@ struct CompanionDepthTests {
         #expect(board.skills.first { $0.label == "Additional Ability" }?.description.text
             == "When there are 2 Victoria Housekeeping Agents: Restores more Energy.")
         #expect(board.stats == [.init(.hp, 5_095), .init(.atk, 7_896), .init(.critRate, 50)])
+        let level50 = board.entry.statsByLevel?[50].map(BangbooDepthBoard.amounts)
+        #expect(level50 == [.init(.hp, 4_273), .init(.atk, 4_012), .init(.critRate, 50)])
     }
 
     @Test func agentKitOrdersPrimaryAndCoreSkillsAndAllSixMindscapes() async throws {
@@ -148,6 +150,7 @@ struct CompanionDepthTests {
             case "{{Bangboo System Optimization and Stats|Butler}}":
                 return expansion("""
                 <table><tr><th>Level</th><th>Base HP</th><th>Base ATK</th><th>Base Crit RATE</th></tr>
+                <tr><td>50/50</td><td>4,273</td><td>4,012</td><td>50%</td></tr>
                 <tr><td>60/60</td><td>5,095</td><td>7,896</td><td>50%</td></tr></table>
                 """)
             case "{{Skill Table|Nicole Demara}}":

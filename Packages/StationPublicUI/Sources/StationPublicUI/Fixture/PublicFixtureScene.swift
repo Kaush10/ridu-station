@@ -392,6 +392,14 @@ public enum PublicFixture {
         archive.profiles.upsert(role, linkedAccount: setup.linked ? jar.accountID : nil)
         try archive.profiles.select(role.uid)
         if let agents = setup.agents { try seed(agents, on: &archive) }
+        if CodexDrawerFixture.matches("08.8b") {
+            let agent = AgentID(1371)
+            let engine = EquippedEngine(id: 14137, rarity: .s, level: 60, modification: 5, refinement: 2)
+            if let build = AgentBuild(agentID: agent, source: .hoyolab, level: 60, mindscape: 0, engine: engine,
+                                      discs: [], skills: [:], stats: [:]) {
+                archive.recordBuilds([build], for: role.uid, readAt: now)
+            }
+        }
         if setup.history {
             try seedHistory(&archive, before: region.clock.day(containing: now), milestones: setup.agents == nil)
             for name in setup.claimed {

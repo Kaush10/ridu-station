@@ -6,6 +6,7 @@ struct CodexScreen: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var bossPresentation = BossDossierPresentation()
     @State private var searching = false
     @State private var opened: [String: String] = [:]
     @State private var marks = UnobservedScrollMarks()
@@ -92,8 +93,12 @@ struct CodexScreen: View {
             }
             .sharedBackgroundVisibility(.hidden)
         }
+        .overlay {
+            BossDossierPageArt(route: navigation.codexSheet(of: .codex), presentation: bossPresentation)
+                .allowsHitTesting(false)
+        }
         .sheet(item: navigation.codexSheetBinding(of: .codex)) { route in
-            CodexPresentedSheet(route: route, root: .codex)
+            CodexPresentedSheet(route: route, root: .codex, bossPresentation: $bossPresentation)
         }
         .sheet(item: navigation.sheet(of: .codex, where: { !$0.isAccount })) { route in
             AgentsSheet(route: route, root: .codex)
@@ -316,23 +321,38 @@ extension CodexCategory {
 struct CodexPresentedSheet: View {
     let route: CodexSheetRoute
     let root: PublicRoot
+    var bossPresentation: Binding<BossDossierPresentation> = .constant(BossDossierPresentation())
 
     var body: some View {
+        #if DEBUG
+        if let board = CodexDrawerFixture.board, ["07.8", "08.8d"].contains(board) {
+            CodexDrawerStateBoard(board: board)
+        } else {
+            drawer
+        }
+        #else
+        drawer
+        #endif
+    }
+
+    @ViewBuilder
+    private var drawer: some View {
         switch route {
         case .bossDossier(let bossName, let cycleId, let tab):
-            BossDossierSheet(bossName: bossName, cycleId: cycleId, initialTab: tab, root: root)
+            BossDossierSheet(bossName: bossName, cycleId: cycleId, initialTab: tab, root: root,
+                             presentation: bossPresentation)
         case .wEngine(let id, let name):
-            WEngineInspectSheet(engineID: id, engineName: name)
+            WEngineInspectSheet(engineID: id, engineName: name, root: root)
         case .driveDisc(let id, let name):
             DriveDiscInspectSheet(discID: id, discName: name, root: root)
         case .bangboo(let name):
             CodexBangbooSheet(name: name)
         case .agentKit(let name):
-            CodexAgentKitSheet(name: name)
+            CodexAgentKitSheet(name: name, root: root)
         case .shiyuFrontiers(let cycleID):
             ShiyuFrontierSheet(cycleID: cycleID)
-        case .stageBuffs(let cycleId):
-            StageBuffsSheet(cycleId: cycleId)
+        case .stageBuffs(let cycleId, let buffName):
+            StageBuffsSheet(cycleId: cycleId, buffName: buffName)
         }
     }
 }

@@ -16,6 +16,7 @@ public struct BossDossierBoard: Equatable, Sendable {
     public struct RunEntry: Hashable, Identifiable, Sendable {
         public let id: String
         public let cycleID: Int
+        public let challengedAt: Date?
         public let opens: Date
         public let closes: Date
         public let stars: Int
@@ -26,6 +27,8 @@ public struct BossDossierBoard: Equatable, Sendable {
     }
 
     public let bossName: String
+    let shortName: String
+    let hasCatalogEntry: Bool
     public let art: URL?
     public let weaknesses: [Attribute]
     public let resistances: [Attribute]
@@ -33,6 +36,20 @@ public struct BossDossierBoard: Equatable, Sendable {
     public let cycleBrief: DeadlyAssaultCycleBrief?
     public let stageBrief: DeadlyAssaultStageBrief?
     public let runs: [RunEntry]
+    let runCycle: AssaultCycle?
+    let stageNumber: Int?
+    let cycleBossNames: [String]
+    let crop: OverhangCrop
+    let dockedScale: CGFloat
+
+    var currentRuns: [RunEntry] { runs.filter { $0.cycleID == runCycle?.id } }
+    var earlierRuns: [RunEntry] { runs.filter { $0.cycleID != runCycle?.id } }
+    var bestRun: RunEntry? { currentRuns.max { ($0.stars, $0.score) < ($1.stars, $1.score) } }
+    var pager: String {
+        guard let index = cycleBossNames.firstIndex(where: { CodexKey.normalize($0) == CodexKey.normalize(bossName) })
+        else { return "CATALOG" }
+        return String(format: "%02d / %02d", index + 1, cycleBossNames.count)
+    }
     public let offlineSavedAt: Date?
     public let isLoadingIntel: Bool
 
@@ -42,9 +59,12 @@ public struct BossDossierBoard: Equatable, Sendable {
         }
         let key = bossKey(bossName)
         let companion = inputs.companion
-        let intel = companion.bossIntel(named: bossName)
-        let matchedStage = companion.stageBrief(for: bossName, cycleId: cycleId)
-        let catalogBoss = inputs.catalog.endgame.boss(named: bossName)
+        let masked = bossName.contains("???")
+        let intel = masked ? nil : companion.bossIntel(named: bossName)
+        let selectedCycle = cycleId ?? companion.currentAssaultBrief?.cycleId
+        let matchedStage = selectedCycle.flatMap { companion.stageBrief(for: bossName, cycleId: $0) }
+        let catalogBoss = CodexDrawerFixture.matches("06.6b") ? nil : inputs.catalog.endgame.boss(named: bossName)
+        self.hasCatalogEntry = catalogBoss != nil
         let lineups = EndgameLineups(inputs)
         let archiveCycles = inputs.uid.map { inputs.archive.endgame.assaultCycles(of: $0).map(\.cycle) } ?? []
 
@@ -56,6 +76,7 @@ public struct BossDossierBoard: Equatable, Sendable {
                 runEntries.append(RunEntry(
                     id: "\(cycle.id)-trial-\(index)",
                     cycleID: cycle.id,
+                    challengedAt: run.challengedAt,
                     opens: cycle.opens,
                     closes: cycle.closes,
                     stars: run.stars,
@@ -70,6 +91,7 @@ public struct BossDossierBoard: Equatable, Sendable {
                 runEntries.append(RunEntry(
                     id: "\(cycle.id)-adversity-\(index)",
                     cycleID: cycle.id,
+                    challengedAt: run.challengedAt,
                     opens: cycle.opens,
                     closes: cycle.closes,
                     stars: run.stars,
@@ -81,8 +103,32 @@ public struct BossDossierBoard: Equatable, Sendable {
             }
         }
 
-        self.bossName = intel?.name ?? matchedStage?.stage.bossName ?? catalogBoss?.name ?? bossName
-        self.art = inputs.remoteArt ? inputs.catalog.bossPortrait(named: bossName, intel: intel, recordedArt: runArt) : nil
+        self.bossName = masked ? bossName : intel?.name ?? matchedStage?.stage.bossName ?? catalogBoss?.name ?? bossName
+        self.shortName = masked ? bossName : catalogBoss?.shortName ?? self.bossName
+        let noArt = key == CodexKey.normalize("Clockwork Sentinel")
+        self.art = inputs.remoteArt && !noArt ? inputs.catalog.bossPortrait(named: bossName, intel: intel, recordedArt: runArt) : nil
+        self.crop = OverhangCrop()
+        self.dockedScale = key == CodexKey.normalize("Dead End Butcher") ? 0.84 : 1
+        let brief = matchedStage?.cycle ?? companion.assaultBrief(cycleId: cycleId)
+        let window = brief.map { DateInterval(start: $0.startsAt, end: $0.endsAt) }
+        self.runCycle = archiveCycles.first { cycle in
+            if let window { return window.contains(cycle.opens) && cycle.opens < window.end }
+            return cycle.opens <= inputs.now && inputs.now < cycle.closes
+        }
+        if let stage = matchedStage?.stage, stage.mode == .trial {
+            self.stageNumber = brief?.stages.filter { $0.mode == .trial }.firstIndex(of: stage).map { $0 + 1 }
+        } else {
+            self.stageNumber = nil
+        }
+        self.cycleBossNames = brief?.stages.map { stage in
+            let recorded = archiveCycles.first { $0.opens == brief?.startsAt }
+            let trials = brief?.stages.filter { $0.mode == .trial } ?? []
+            if stage.mode == .trial, let index = trials.firstIndex(of: stage),
+               let recorded, recorded.runs.indices.contains(index), recorded.runs[index].boss.contains("???") {
+                return recorded.runs[index].boss
+            }
+            return stage.bossName
+        } ?? []
         self.intel = intel
         self.cycleBrief = matchedStage?.cycle ?? companion.assaultBrief(cycleId: cycleId)
         self.stageBrief = matchedStage?.stage
@@ -92,16 +138,12 @@ public struct BossDossierBoard: Equatable, Sendable {
             .compactMap { $0 }.first { !$0.isEmpty } ?? []
         self.weaknesses = mergedWeaknesses
         self.resistances = mergedResistances
-        self.runs = runEntries
+        self.runs = CodexDrawerFixture.matches("06.5b") ? [] : runEntries
         self.isLoadingIntel = companion.loadingBossKeys.contains(key)
         let isOffline = inputs.isOffline || companion.isOffline
         let savedAt = [intel?.savedAt, matchedStage?.cycle.savedAt, companion.currentAssaultBrief?.savedAt]
             .compactMap { $0 }.min()
         self.offlineSavedAt = isOffline ? savedAt : nil
-    }
-
-    public func showsHeroSignalStrip(on tab: BossDossierTab) -> Bool {
-        tab != .bossIntel
     }
 
     public var allResZero: Bool {

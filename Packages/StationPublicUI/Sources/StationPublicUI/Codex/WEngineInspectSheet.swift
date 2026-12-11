@@ -5,176 +5,299 @@ import SwiftUI
 struct WEngineInspectSheet: View {
     let engineID: Int?
     let engineName: String
-    @State private var refinement = WEngineRefinement.r1
+    let root: PublicRoot
+
+    @State private var selection: WEngineRefinement?
+    @State private var attempt = 0
+    @State private var loaded = false
+    @State private var failures = 0
     @Environment(PublicStation.self) private var station
+    @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let inputs = station.inputs
         let board = WEngineInspectBoard(inputs, id: engineID, name: engineName)
-        let activePassive = board.passive(for: refinement)
+        let owned = board.wearers.first.flatMap { WEngineRefinement(rawValue: $0.refinement) }
+        let refinement = selection ?? owned ?? .r1
+        let offline = inputs.isOffline || inputs.companion.isOffline
+        let fixtureFailure = CodexDrawerFixture.matches("08.8c")
+        let unavailable = fixtureFailure || (loaded && board.baseATK == nil && board.passives.isEmpty)
 
-        StationDrawer(.heroPeek) {
-            if let savedAt = board.offlineSavedAt {
-                StationOfflinePill(savedText: CodexFormat.savedTime(savedAt, timeZone: inputs.region.timeZone))
-            }
+        StationDrawer(.heroPeek, spacing: 12, prefersFull: CodexDrawerFixture.opensFull) {
             VStack(alignment: .leading, spacing: 14) {
-                headerSlab(board)
-                statsPlate(board)
+                if fixtureFailure {
+                    StationOfflinePill()
+                } else if let savedAt = board.offlineSavedAt {
+                    StationOfflinePill(reference: CodexSheetStyle.savedReference(savedAt, region: inputs.region))
+                } else if offline, unavailable {
+                    StationOfflinePill()
+                }
+                identity(board)
+                if unavailable || (attempt > 0 && !loaded) {
+                    unavailableStats(loading: !loaded, offline: fixtureFailure || offline)
+                } else {
+                    stats(board)
+                }
+                owner(board)
             }
             .stationHero()
-            refinementSection(board: board, passive: activePassive)
-            equippedSection(board)
-        }
-        .task(id: "\(engineID ?? -1)|\(engineName)") {
-            await station.loadWEngine(id: engineID, name: engineName)
-        }
-        .task(id: station.inputs.uid) {
-            await loadRosterIfNeeded()
-        }
-    }
 
-    private func loadRosterIfNeeded() async {
-        if station.inputs.roster?.builtAgents.isEmpty ?? true {
-            await station.readAgents()
-        }
-    }
-
-    private func headerSlab(_ board: WEngineInspectBoard) -> some View {
-        HStack(spacing: 14) {
-            ZStack(alignment: .bottom) {
-                AgentsPortrait(name: board.name, art: board.icon, radius: 18, depth: .card, monogram: 28)
-                if let rarity = AgentsStyle.rarity(board.rarity) {
-                    RarityLine(rarity)
-                }
+            if let passive = board.passive(for: refinement), !CodexDrawerFixture.matches("08.8c") {
+                passiveCard(board, passive: passive, refinement: refinement, owned: owned)
+                    .id("passive")
+            } else if board.isLoading {
+                CodexLoadingRows().codexCard()
             }
-            .frame(width: 72, height: 72)
-            .clipShape(.rect(cornerRadius: 18))
+            if let lore = board.lore, !CodexDrawerFixture.matches("08.8c") {
+                CodexLoreBlock(title: "Story", pullQuote: lore.pullQuote.text, paragraphs: lore.body.paragraphs,
+                               closingQuote: lore.closingQuote?.text, attribution: lore.attribution)
+                    .id("story")
+            }
+            ForEach(board.wearers.dropFirst()) { wearer in
+                wearerRow(wearer, isSignature: board.signatureAgentName == wearer.name)
+            }
+        }
+        .task(id: CompanionReadKey(attempt: attempt, offline: inputs.isOffline)) {
+            loaded = false
+            await station.loadWEngine(id: engineID, name: engineName)
+            guard !Task.isCancelled else { return }
+            if attempt == 1, WEngineInspectBoard(station.inputs, id: engineID, name: engineName).passives.isEmpty {
+                failures += 1
+            }
+            withAnimation(PublicMotion.headFade) { loaded = true }
+        }
+        .sensoryFeedback(PublicHaptics.failure, trigger: failures)
+        .animation(PublicMotion.headFade, value: unavailable)
+        .task(id: station.inputs.uid) {
+            if station.inputs.uid != nil, station.inputs.roster?.builtAgents.isEmpty ?? true { await station.readAgents() }
+        }
+    }
 
-            VStack(alignment: .leading, spacing: 6) {
+    private func identity(_ board: WEngineInspectBoard) -> some View {
+        HStack(spacing: 16) {
+            WEngineDiscArt(engine: board.catalogEngine, fallback: board.icon, name: board.name)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("W-ENGINE").publicText(PublicTextStyle(10, tracking: 0.12, color: PublicColor.muted))
                 Text(board.name)
-                    .publicText(CodexStyle.sectionTitle)
-                    .lineLimit(2)
+                    .publicText(CodexSheetStyle.title)
                     .fixedSize(horizontal: false, vertical: true)
-                PublicFlowLayout(spacing: 6, lineSpacing: 6) {
+                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: 10) {
                     if let rarity = board.rarity {
-                        CodexBadgeChip(label: "\(rarity.rawValue)-Rank",
-                                       color: rarity == .s ? PublicColor.rankS : rarity == .a ? PublicColor.rankA : PublicColor.detail)
+                        Text(rarity.rawValue.uppercased())
+                            .publicText(PublicTextStyle(22, .black, italic: true,
+                                                       color: rarity == .s ? PublicColor.rankS : PublicColor.figureDim))
+                            .frame(width: 22, height: 22)
+                            .accessibilityLabel("\(rarity.rawValue.uppercased()) rank")
                     }
                     if let specialty = board.specialty {
-                        CodexBadgeChip(label: specialty.rawValue)
-                    }
-                    if let signature = board.signatureAgentName {
-                        CodexBadgeChip(label: "Sig · \(signature)", color: PublicColor.amber)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(14)
-        .publicSurface(.slab())
-    }
-
-    private func statsPlate(_ board: WEngineInspectBoard) -> some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("BASE ATK").publicText(CodexStyle.kicker)
-                PublicFigure(board.baseATK.map(CodexFormat.baseATKRange) ?? "–", style: CodexStyle.statSmall)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .publicSurface(CodexStyle.searchWell)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text((board.secondaryStat?.name ?? "SECONDARY").uppercased())
-                    .publicText(CodexStyle.kicker)
-                    .lineLimit(1)
-                let text = board.secondaryStat.map { CodexFormat.statRange($0.values, isPercent: $0.isPercent) } ?? "–"
-                PublicFigure(text, style: CodexStyle.statSmall)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .publicSurface(CodexStyle.searchWell)
-        }
-        .padding(12)
-        .publicSurface(.slab())
-    }
-
-    private func refinementSection(board: WEngineInspectBoard, passive: WEngineCodexEntry.Passive?) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                ForEach(WEngineRefinement.allCases, id: \.self) { rank in
-                    let selected = refinement == rank
-                    Button("R\(rank.rawValue)") {
-                        withAnimation(PublicMotion.unlessReduced(PublicMotion.light, reduceMotion)) {
-                            refinement = rank
+                        HStack(spacing: 5) {
+                            CodexAssetIcon(url: CodexArtwork.icon(for: specialty), fallback: "·", size: 18)
+                            Text(specialty.rawValue)
+                                .publicText(PublicTextStyle(14, color: PublicColor.figureDim))
                         }
                     }
-                    .buttonStyle(.publicKey(selected ? .lit : .metal, compact: true, fillsWidth: true))
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityIdentifier("wEngine.refinement.r\(rank.rawValue)")
                 }
+                .padding(.top, 2)
             }
-            .sensoryFeedback(PublicHaptics.selection, trigger: refinement)
-
-            if let passive {
-                let signalValues = passive.values.keys.sorted().compactMap { passive.values[$0] }.joined(separator: " · ")
-                StructuredMechanicCard(
-                    kicker: "Refinement R\(refinement.rawValue)",
-                    title: board.passiveName ?? "W-Engine Effect",
-                    signalText: signalValues.isEmpty ? nil : signalValues,
-                    mechanic: passive.mechanic
-                )
-            } else if board.isLoading {
-                HStack(spacing: 10) {
-                    ProgressView().tint(PublicColor.detail)
-                    Text("Loading W-Engine effect...").publicText(CodexStyle.detail)
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .publicSurface(.slab())
-            } else {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("PASSIVE EFFECT").publicText(CodexStyle.kicker)
-                    Text("No cached refinement text for this W-Engine yet.").publicText(CodexStyle.detail)
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .publicSurface(.slab())
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private func equippedSection(_ board: WEngineInspectBoard) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("EQUIPPED BY").publicText(CodexStyle.kicker)
-                Spacer(minLength: 8)
-                Text("\(board.wearers.count)").publicText(CodexStyle.muted)
-            }
-
-            if board.wearers.isEmpty {
-                Text("No synced agent currently equips this W-Engine.")
+    private func unavailableStats(loading: Bool, offline: Bool) -> some View {
+        HStack(spacing: 12) {
+            if loading {
+                ProgressView().controlSize(.small)
+                Text("Loading W-Engine details…").publicText(CodexStyle.detail)
+            } else {
+                Text(offline ? "Offline · no saved W-Engine details" : "W-Engine details unavailable")
                     .publicText(CodexStyle.detail)
-            } else {
-                PublicFlowLayout(spacing: 8, lineSpacing: 8) {
-                    ForEach(board.wearers) { wearer in
-                        HStack(spacing: 8) {
-                            AgentsPortrait(name: wearer.name, art: wearer.art, attribute: wearer.attribute,
-                                           radius: 13, depth: .strip, monogram: 10)
-                                .frame(width: 26, height: 26)
-                                .clipShape(Circle())
-                            Text(wearer.name).publicText(CodexStyle.bodyStrong)
-                            Text("R\(wearer.refinement)").publicText(CodexStyle.muted)
-                        }
-                        .padding(EdgeInsets(top: 5, leading: 6, bottom: 5, trailing: 10))
-                        .publicSurface(CodexStyle.searchWell)
-                    }
-                }
+                Spacer(minLength: 0)
+                MetalKey("Retry", compact: true) { attempt += 1 }
+                    .accessibilityLabel("Retry loading W-Engine details")
             }
         }
-        .padding(14)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+        .publicSurface(CodexSheetStyle.flat(PublicColor.lcdGlass, shape: .rounded(PublicRadius.drawerTile)))
+    }
+
+    private func stats(_ board: WEngineInspectBoard) -> some View {
+        HStack(spacing: 0) {
+            stat("BASE ATK", board.baseATK.map { EndgameFormat.number($0.upperBound) } ?? "–")
+            PublicColor.hairline.frame(width: 1, height: 32)
+            let secondary = board.secondaryStat
+            let value = secondary.map {
+                $0.values.upperBound.formatted(.number.precision(.fractionLength(0...1)).locale(CodexFormat.locale))
+                    + ($0.isPercent ? "%" : "")
+            } ?? "–"
+            stat((secondary?.name ?? "SECONDARY").uppercased(), value)
+            Text("AT LV 60").publicText(CodexSheetStyle.kicker).padding(.trailing, 16)
+        }
+        .frame(minHeight: 62)
+        .publicSurface(CodexSheetStyle.flat(PublicColor.lcdGlass.opacity(0.72), shape: .rounded(PublicRadius.drawerTile)))
+    }
+
+    private func stat(_ name: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(name).publicText(PublicTextStyle(9, tracking: 0.1, color: PublicColor.muted))
+            Text(value).publicText(PublicTextStyle(22, .heavy, tabular: true))
+        }
+        .padding(.leading, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .publicSurface(.slab())
+    }
+
+    @ViewBuilder
+    private func owner(_ board: WEngineInspectBoard) -> some View {
+        if let wearer = board.wearers.first {
+            wearerRow(wearer, isSignature: board.signatureAgentName == wearer.name)
+        } else {
+            HStack(spacing: 12) {
+                face(board.signatureArt, name: board.signatureAgentName ?? "").opacity(0.45)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Not on your agents").publicText(PublicType.rowTitle)
+                    if let name = board.signatureAgentName {
+                        Text(board.signatureOnRoster ? "Signature · \(name)" : "Signature · \(name), not on your roster")
+                            .publicText(CodexStyle.detail)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 2)
+            .frame(minHeight: 52)
+        }
+    }
+
+    private func wearerRow(_ wearer: WEngineInspectBoard.Wearer, isSignature: Bool) -> some View {
+        Button {
+            navigation.openBuild(wearer.id, from: root)
+        } label: {
+            HStack(spacing: 12) {
+                face(wearer.art, name: wearer.name)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("On \(wearer.name) · R\(wearer.refinement)").publicText(PublicType.rowTitle)
+                    HStack(spacing: 6) {
+                        if isSignature {
+                            Text("Signature").publicText(PublicTextStyle(13, .semibold, color: PublicColor.amber))
+                        }
+                        HStack(spacing: 3) {
+                            ForEach(1...5, id: \.self) { index in
+                                RoundedRectangle(cornerRadius: PublicRadius.pip)
+                                    .fill(index <= wearer.refinement ? PublicColor.a1Green : PublicColor.dimMetal)
+                                    .frame(width: 8, height: 3)
+                            }
+                        }
+                        .accessibilityHidden(true)
+                    }
+                }
+                Spacer(minLength: 4)
+                Text("Build ›").publicText(PublicTextStyle(15, .semibold, color: PublicColor.figureDim))
+            }
+            .padding(.leading, 2)
+            .frame(minHeight: 52)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("wEngine.build.\(wearer.id.rawValue)")
+    }
+
+    private func face(_ art: URL?, name: String) -> some View {
+        CodexAssetIcon(url: art, fallback: String(name.prefix(1)), size: 40)
+            .publicSurface(CodexSheetStyle.face)
+            .clipShape(Circle())
+    }
+
+    private func passiveCard(_ board: WEngineInspectBoard, passive: WEngineCodexEntry.Passive,
+                             refinement: WEngineRefinement, owned: WEngineRefinement?) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("W-ENGINE PASSIVE").publicText(CodexSheetStyle.kicker)
+            Text(board.passiveName ?? "W-Engine effect").publicText(CodexSheetStyle.cardTitle)
+            refinementKeys(refinement, owned: owned)
+            CodexProse(paragraphs: passive.mechanic.paragraphs, litVariables: true, rollValues: true)
+            if !board.refinementRows.isEmpty { scalingTable(board.refinementRows, refinement: refinement) }
+            if let flavor = board.flavor {
+                VStack(alignment: .leading, spacing: 6) {
+                    EndgameHairline()
+                    Text("FLAVOUR").publicText(CodexSheetStyle.kicker, color: PublicColor.faint)
+                    Text(flavor.pullQuote.text)
+                        .publicText(PublicTextStyle(14, italic: true, color: PublicColor.detail))
+                        .lineSpacing(3)
+                }
+                .padding(.top, 6)
+            }
+        }
+        .codexCard()
+    }
+
+    private func refinementKeys(_ refinement: WEngineRefinement, owned: WEngineRefinement?) -> some View {
+        HStack(spacing: 2) {
+            ForEach(WEngineRefinement.allCases, id: \.self) { rank in
+                Button {
+                    withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) { selection = rank }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text("R\(rank.rawValue)")
+                            .publicText(PublicTextStyle(12, refinement == rank ? .bold : .semibold,
+                                                       color: refinement == rank ? PublicColor.text : PublicColor.muted))
+                        if rank == owned {
+                            PublicColor.lcdInk.clipShape(Circle()).frame(width: 5, height: 5)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 28)
+                    .background(refinement == rank ? PublicColor.machined : .clear,
+                                in: .rect(cornerRadius: PublicRadius.iconWell))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(refinement == rank ? .isSelected : [])
+                .accessibilityValue(rank == owned ? "Yours" : "")
+                .accessibilityIdentifier("wEngine.refinement.r\(rank.rawValue)")
+            }
+        }
+        .padding(2)
+        .publicSurface(CodexSheetStyle.flat(PublicColor.sidebarChamber, shape: .rounded(PublicRadius.lcd)))
+        .sensoryFeedback(PublicHaptics.selection, trigger: selection)
+    }
+
+    private func scalingTable(_ rows: [WEngineCodexEntry.RefinementRow], refinement: WEngineRefinement) -> some View {
+        let ranks = WEngineRefinement.allCases
+        return VStack(spacing: 0) {
+            tableRow("BY REFINEMENT", values: ranks.map { "R\($0.rawValue)" }, refinement: refinement, header: true)
+            ForEach(rows, id: \.variable) { row in
+                EndgameHairline()
+                tableRow(row.label ?? "Value \(row.variable)", values: ranks.map { row.values[$0] ?? "–" },
+                         refinement: refinement, header: false)
+            }
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+        .background(alignment: .trailing) {
+            Color.clear.publicSurface(CodexSheetStyle.flat(PublicColor.a1Green.opacity(0.08),
+                                                           shape: .rounded(PublicRadius.iconWell)))
+                .frame(width: 46)
+                .padding(.vertical, 4)
+                .padding(.trailing, 10 + CGFloat(5 - refinement.rawValue) * 46)
+        }
+        .publicSurface(CodexSheetStyle.flat(PublicColor.sidebarChamber, shape: .rounded(PublicRadius.instrument)))
+    }
+
+    private func tableRow(_ label: String, values: [String], refinement: WEngineRefinement, header: Bool) -> some View {
+        HStack(spacing: 0) {
+            Text(label)
+                .publicText(header ? PublicTextStyle(9, tracking: 0.08, color: PublicColor.faint) : CodexStyle.detail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ForEach(Array(values.enumerated()), id: \.offset) { index, value in
+                let picked = index + 1 == refinement.rawValue
+                Text(value)
+                    .publicText(PublicTextStyle(header ? 10 : 12, picked ? .bold : .regular, tabular: true,
+                                               color: picked ? (header ? PublicColor.text : PublicColor.a1Green) : PublicColor.muted))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(width: 46, alignment: .trailing)
+            }
+        }
+        .frame(minHeight: header ? 26 : 34)
     }
 }

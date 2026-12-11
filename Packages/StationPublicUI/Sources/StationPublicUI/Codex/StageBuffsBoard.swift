@@ -10,6 +10,8 @@ public struct StageBuffsBoard: Hashable, Sendable {
         public let iconURL: URL?
     }
 
+    let window: DateInterval?
+    let isLoading: Bool
     public let cycleID: String?
     public let buffs: [Item]
     public let offlineSavedAt: Date?
@@ -17,6 +19,8 @@ public struct StageBuffsBoard: Hashable, Sendable {
     public init(_ inputs: PublicInputs, cycleId: String? = nil) {
         let companion = inputs.companion
         let brief = companion.assaultBrief(cycleId: cycleId)
+        self.window = brief.map { DateInterval(start: $0.startsAt, end: $0.endsAt) }
+        self.isLoading = companion.isLoadingCycle
         self.cycleID = brief?.cycleId ?? cycleId
         if let brief, !brief.selectableBuffs.isEmpty {
             self.buffs = brief.selectableBuffs.enumerated().map { index, buff in

@@ -68,6 +68,14 @@ public struct DriveDiscCodexEntry: Identifiable, Hashable, Codable, Sendable {
     public let domain: DiscSet.CleanupDomain?
     public let savedAt: Date?
 
+    public internal(set) var flavor: WikiLore? = nil
+    public internal(set) var partitions: [Partition]? = nil
+
+    public struct Partition: Hashable, Codable, Sendable {
+        public let title: String
+        public let text: StructuredMechanic
+    }
+
     /// An agent appears once even when they wear several discs from the set.
     public func equippedBy(in roster: AgentRoster) -> [AgentID] {
         equippedBy(in: roster, minimumPieces: 1)
@@ -87,6 +95,7 @@ public struct BangbooCodexEntry: Identifiable, Hashable, Codable, Sendable {
     public let additionalAbility: BangbooSkill?
     public let chainAttack: BangbooSkill?
     public let stats: BangbooBaseStats?
+    public internal(set) var statsByLevel: [Int: BangbooBaseStats]? = nil
     public internal(set) var savedAt: Date?
 }
 
@@ -130,17 +139,29 @@ extension BangbooSkill {
 }
 
 extension BangbooBaseStats {
-    init?(expanded markup: String) {
+    static func levels(in markup: String) -> [Int: Self] {
         let rows = WikiHTMLTable.rows(in: markup)
         guard let header = rows.first,
-              let levelColumn = header.firstIndex(where: { EncounterWikiMarkup.text($0.markup) == "Level" }),
-              let maxLevel = rows.last(where: { $0.contains { EncounterWikiMarkup.text($0.markup) == "60/60" } }),
-              let levelCell = maxLevel.firstIndex(where: { EncounterWikiMarkup.text($0.markup) == "60/60" })
-        else { return nil }
-        let stats = zip(header.dropFirst(levelColumn + 1), maxLevel.dropFirst(levelCell + 1)).reduce(into: [String: Double]()) {
+              let levelColumn = header.firstIndex(where: { EncounterWikiMarkup.text($0.markup) == "Level" })
+        else { return [:] }
+        var levels: [Int: Self] = [:]
+        for row in rows.dropFirst() {
+            guard let levelCell = row.firstIndex(where: {
+                EncounterWikiMarkup.text($0.markup)?.wholeMatch(of: /[0-9]{1,2}\/[0-9]{1,2}/) != nil
+            }), let text = EncounterWikiMarkup.text(row[levelCell].markup),
+               let level = text.split(separator: "/").first.flatMap({ Int($0) }),
+               (1...60).contains(level) else { continue }
+            levels[level] = Self(labels: header.dropFirst(levelColumn + 1).map(\.markup),
+                                 values: row.dropFirst(levelCell + 1).map(\.markup)) ?? levels[level]
+        }
+        return levels
+    }
+
+    private init?(labels: [String], values: [String]) {
+        let stats = zip(labels, values).reduce(into: [String: Double]()) {
             values, pair in
-            guard let label = EncounterWikiMarkup.text(pair.0.markup),
-                  let text = EncounterWikiMarkup.text(pair.1.markup) else { return }
+            guard let label = EncounterWikiMarkup.text(pair.0),
+                  let text = EncounterWikiMarkup.text(pair.1) else { return }
             let key = label.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
                 .replacingOccurrences(of: "base ", with: "")
             if let number = Double(text.filter { $0 != "," && $0 != "%" }), number.isFinite, number >= 0 {

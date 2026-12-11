@@ -9,6 +9,9 @@ public struct DriveDiscInspectBoard: Hashable, Sendable {
         public let attribute: Attribute?
         public let art: URL?
         public let pieces: Int
+        let slots: [DiscSlot]
+        let level: Int?
+        let mindscape: Int?
     }
 
     public let id: Int?
@@ -17,6 +20,11 @@ public struct DriveDiscInspectBoard: Hashable, Sendable {
     public let domain: DiscSet.CleanupDomain?
     public let domainSets: [DiscSet]
     public let partner: DiscSet?
+    let twoPieceStat: StatAmount?
+    let flavor: WikiLore?
+    let partitions: [DriveDiscCodexEntry.Partition]
+    let rosterReadAt: Date?
+    let hasWikiText: Bool
     public let twoPiece: StructuredMechanic
     public let fourPiece: StructuredMechanic
     public let wearers: [Wearer]
@@ -34,7 +42,12 @@ public struct DriveDiscInspectBoard: Hashable, Sendable {
 
         self.id = resolvedID
         self.name = entry?.name ?? catalogSet?.name ?? name
-        self.icon = inputs.remoteArt ? entry?.iconURL : nil
+        self.icon = inputs.remoteArt ? (catalogSet.map { CodexArtwork.discFace(for: $0, detail: entry) } ?? entry?.iconURL) : nil
+        self.twoPieceStat = entry?.twoPieceStat ?? catalogSet?.twoPiece.stat
+        self.flavor = entry?.flavor
+        self.partitions = entry?.partitions ?? []
+        self.rosterReadAt = inputs.roster?.agents?.readAt
+        self.hasWikiText = entry?.savedAt != nil
         self.domain = resolvedDomain
         let setsInDomain = resolvedDomain.map { catalog.discSets(in: $0) } ?? []
         self.domainSets = setsInDomain
@@ -47,28 +60,23 @@ public struct DriveDiscInspectBoard: Hashable, Sendable {
         self.fourPiece = entry.flatMap { $0.fourPiece.text.isEmpty ? nil : $0.fourPiece } ?? fallbackFour
 
         let roster = inputs.roster ?? AgentRoster()
-        let wearerIDs: [AgentID] = if let entry {
-            entry.equippedBy(in: roster)
-        } else if let resolvedID {
-            roster.builtAgents.filter { agent in
-                roster.build(of: agent)?.value.discs.contains { $0.setID == resolvedID } == true
+        self.wearers = resolvedID.map { setID in
+            CodexInventory.discSetWearers(for: setID, in: roster).map { wearer in
+                let agentID = wearer.agentID
+                let known = catalog.agent(agentID)
+                let build = roster.build(of: agentID)?.value
+                return Wearer(
+                    id: agentID,
+                    name: known?.name ?? roster.agents?.value.first(where: { $0.id == agentID })?.name ?? "Agent \(agentID.rawValue)",
+                    attribute: known?.attribute,
+                    art: inputs.remoteArt ? known?.circleIcon : nil,
+                    pieces: wearer.pieceCount,
+                    slots: build?.discs.filter { $0.setID == setID }.map(\.slot) ?? [],
+                    level: build?.level,
+                    mindscape: build?.mindscape
+                )
             }
-        } else {
-            []
-        }
-        self.wearers = wearerIDs.map { agentID in
-            let known = catalog.agent(agentID)
-            let count = resolvedID.map { setID in
-                roster.build(of: agentID)?.value.discs.count { $0.setID == setID } ?? 0
-            } ?? 0
-            return Wearer(
-                id: agentID,
-                name: known?.name ?? roster.agents?.value.first(where: { $0.id == agentID })?.name ?? "Agent \(agentID.rawValue)",
-                attribute: known?.attribute,
-                art: inputs.remoteArt ? known?.portrait : nil,
-                pieces: count
-            )
-        }
+        } ?? []
         let loadKey = id.map { "id:\($0)" } ?? "name:\(CodexKey.normalize(name))"
         self.isLoading = companion.loadingDriveDiscKeys.contains(loadKey)
         let isOffline = inputs.isOffline || companion.isOffline

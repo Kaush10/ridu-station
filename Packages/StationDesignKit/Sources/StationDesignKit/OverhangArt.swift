@@ -163,19 +163,24 @@ public struct OverhangDockedArt: View {
 
     private let art: URL?
     private let crop: OverhangCrop
+    private let size: CGSize
+    private let radius: CGFloat
     @Environment(\.stationDock) private var dock
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(_ art: URL?, crop: OverhangCrop = OverhangCrop()) {
+    public init(_ art: URL?, crop: OverhangCrop = OverhangCrop(), size: CGSize = Self.size,
+                radius: CGFloat = Self.radius) {
         self.art = art
         self.crop = crop
+        self.size = size
+        self.radius = radius
     }
 
     public var body: some View {
         let shown = StationOverhang.shown(dock, reduceMotion: reduceMotion)
         PublicFramedImage(art, framing: crop.cacheName, fade: .overhang, place: crop.place) { Color.clear }
-            .frame(width: Self.size.width, height: Self.size.height)
-            .crtGlass(radius: Self.radius, depth: .hero)
+            .frame(width: size.width, height: size.height)
+            .crtGlass(radius: radius, depth: .hero)
             .opacity(shown)
             .transaction(value: shown) { if reduceMotion { $0.animation = PublicMotion.headFade } }
             .allowsHitTesting(false)

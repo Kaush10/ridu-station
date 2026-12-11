@@ -11,8 +11,10 @@ nonisolated struct CodexSkillRow: Hashable, Identifiable, Sendable {
 nonisolated struct BangbooDepthBoard: Hashable, Sendable {
     let skills: [CodexSkillRow]
     let stats: [StatAmount]
+    let entry: BangbooCodexEntry
 
     init?(_ entry: BangbooCodexEntry) {
+        self.entry = entry
         let skills: [(String, BangbooSkill?)] = [
             ("Active Skill", entry.activeSkill),
             ("Additional Ability", entry.additionalAbility),
@@ -21,21 +23,27 @@ nonisolated struct BangbooDepthBoard: Hashable, Sendable {
         self.skills = skills.compactMap { label, skill in
             skill.map { CodexSkillRow(label: label, name: $0.name, description: $0.description) }
         }
-        let stats: [(StatKind, Double?)] = [
-            (.hp, entry.stats?.hp), (.atk, entry.stats?.attack), (.def, entry.stats?.defense),
-            (.impact, entry.stats?.impact), (.anomalyMastery, entry.stats?.anomalyMastery),
-            (.critRate, entry.stats?.critRate), (.critDMG, entry.stats?.critDamage),
-        ]
-        self.stats = stats.compactMap { kind, value in value.map { StatAmount(kind, $0) } }
+        self.stats = entry.stats.map(Self.amounts) ?? []
         guard !self.skills.isEmpty || !self.stats.isEmpty else { return nil }
+    }
+
+    static func amounts(_ stats: BangbooBaseStats) -> [StatAmount] {
+        let pairs: [(StatKind, Double?)] = [
+            (.hp, stats.hp), (.atk, stats.attack), (.def, stats.defense),
+            (.impact, stats.impact), (.anomalyMastery, stats.anomalyMastery),
+            (.critRate, stats.critRate), (.critDMG, stats.critDamage),
+        ]
+        return pairs.compactMap { kind, value in value.map { StatAmount(kind, $0) } }
     }
 }
 
 nonisolated struct AgentKitBoard: Hashable, Sendable {
     let skills: [CodexSkillRow]
     let mindscapes: [CodexSkillRow]
+    let entry: AgentKitCodexEntry
 
     init?(_ entry: AgentKitCodexEntry) {
+        self.entry = entry
         let skills: [(String, AgentSkillSummary?)] = [
             ("Basic Attack", entry.skills[.basic]), ("Dodge", entry.skills[.dodge]),
             ("Assist", entry.skills[.assist]), ("Special Attack", entry.skills[.special]),

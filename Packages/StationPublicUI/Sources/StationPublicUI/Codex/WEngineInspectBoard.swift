@@ -18,6 +18,12 @@ public struct WEngineInspectBoard: Hashable, Sendable {
     public let specialty: Specialty?
     public let icon: URL?
     public let signatureAgentName: String?
+    let signatureArt: URL?
+    let signatureOnRoster: Bool
+    let catalogEngine: CatalogWEngine?
+    let refinementRows: [WEngineCodexEntry.RefinementRow]
+    let flavor: WikiLore?
+    let lore: WikiLore?
     public let baseATK: ClosedRange<Int>?
     public let secondaryStat: WEngineCodexEntry.SecondaryStat?
     public let passiveName: String?
@@ -39,7 +45,16 @@ public struct WEngineInspectBoard: Hashable, Sendable {
         self.rarity = entry?.rarity ?? catalogEngine?.rarity
         self.specialty = entry?.specialty ?? catalogEngine?.specialty
         self.icon = inputs.remoteArt ? (entry?.iconURL ?? catalogEngine?.icon) : nil
-        self.signatureAgentName = catalogEngine?.signatureAgent.flatMap { catalog.agent($0)?.name }
+        let signature = catalogEngine?.signatureAgent.flatMap(catalog.agent)
+        self.signatureAgentName = signature?.name
+        self.signatureArt = inputs.remoteArt ? signature?.circleIcon : nil
+        self.signatureOnRoster = signature.map { artist in
+            inputs.roster?.agents?.value.contains { $0.id == artist.id } == true
+        } ?? false
+        self.catalogEngine = inputs.remoteArt ? catalogEngine : nil
+        self.refinementRows = entry?.refinementRows ?? []
+        self.flavor = entry?.flavor
+        self.lore = entry?.lore
         self.baseATK = entry?.baseATK
         self.secondaryStat = entry?.secondaryStat
         self.passiveName = entry?.passiveName
@@ -60,7 +75,7 @@ public struct WEngineInspectBoard: Hashable, Sendable {
                 id: agentID,
                 name: known?.name ?? roster.agents?.value.first(where: { $0.id == agentID })?.name ?? "Agent \(agentID.rawValue)",
                 attribute: known?.attribute,
-                art: inputs.remoteArt ? known?.portrait : nil,
+                art: inputs.remoteArt ? known?.circleIcon : nil,
                 level: build?.engine?.level ?? 60,
                 refinement: build?.engine?.refinement ?? 1
             )
