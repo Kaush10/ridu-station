@@ -91,6 +91,36 @@ nonisolated public enum CodexCategory: String, CaseIterable, Identifiable, Hasha
         case .agents: "Agents"
         }
     }
+
+    init(_ category: CodexSearchCategory) {
+        switch category {
+        case .bosses: self = .bosses
+        case .wEngines: self = .wEngines
+        case .driveDiscs: self = .driveDiscs
+        case .bangboos: self = .bangboos
+        case .agents: self = .agents
+        }
+    }
+
+    var searchCategory: CodexSearchCategory {
+        switch self {
+        case .bosses: .bosses
+        case .wEngines: .wEngines
+        case .driveDiscs: .driveDiscs
+        case .bangboos: .bangboos
+        case .agents: .agents
+        }
+    }
+
+    var listScope: CodexListScope.Category {
+        switch self {
+        case .bosses: .bosses
+        case .wEngines: .wEngines
+        case .driveDiscs: .driveDiscs
+        case .bangboos: .bangboos
+        case .agents: .agents
+        }
+    }
 }
 
 nonisolated public enum BossDossierTab: String, CaseIterable, Identifiable, Hashable, Sendable {
