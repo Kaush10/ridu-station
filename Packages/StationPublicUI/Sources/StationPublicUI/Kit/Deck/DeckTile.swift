@@ -56,6 +56,7 @@ struct DeckTile: View {
             switch meta.lead {
             case .none: EmptyView()
             case .lamp: DeckLamp().alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+            case .hollowLamp: DeckLamp(isLit: false).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
             case .icon(let url): OfficialIcon(url: url, size: 14).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
             }
             Text(meta.text).publicText(style, color: ink).lineLimit(1)
@@ -70,8 +71,17 @@ struct DeckTile: View {
 }
 
 struct DeckLamp: View {
+    var isLit = true
+
     var body: some View {
-        Circle().fill(PublicColor.liveGreen).frame(width: DeckStyle.lamp, height: DeckStyle.lamp)
+        Group {
+            if isLit {
+                Circle().fill(PublicColor.liveGreen)
+            } else {
+                Circle().strokeBorder(PublicColor.faint, lineWidth: 1)
+            }
+        }
+        .frame(width: DeckStyle.lamp, height: DeckStyle.lamp)
     }
 }
 

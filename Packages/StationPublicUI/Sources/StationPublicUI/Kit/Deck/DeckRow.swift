@@ -84,6 +84,11 @@ private struct DeckSubLineView: View {
                 DeckLamp()
                 Text(text).publicText(DeckStyle.sub).lineLimit(1)
             }
+        case .hollowLamp(let text):
+            HStack(spacing: 6) {
+                DeckLamp(isLit: false)
+                Text(text).publicText(DeckStyle.sub, color: PublicColor.muted).lineLimit(1)
+            }
         case .plain(let text):
             Text(text).publicText(DeckStyle.sub).lineLimit(1)
         }

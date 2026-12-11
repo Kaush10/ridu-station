@@ -63,6 +63,8 @@ struct DeckTileText: Hashable, Sendable {
     let nameLines: Int
     let meta: DeckMeta
     let grade: String?
+    /// A third line under the meta, such as a disc set's "2pc ATK +10%".
+    var detail: String?
 
     var isRoster: Bool { nameLines == 1 }
 }
@@ -71,6 +73,7 @@ struct DeckMeta: Hashable, Sendable {
     enum Lead: Hashable, Sendable {
         case none
         case lamp
+        case hollowLamp
         case icon(URL?)
     }
 
@@ -94,6 +97,7 @@ enum DeckSubLine: Hashable, Sendable {
     case none
     case icons([URL?], String)
     case lamp(String)
+    case hollowLamp(String)
     case plain(String)
 }
 
@@ -121,6 +125,17 @@ enum DeckSectionIcon: Hashable, Sendable {
     case lamp
 }
 
+enum DeckSectionForm: Hashable, Sendable {
+    case grid(columns: Int)
+    /// One horizontal row of wide cards, as the bosses of this cycle. The Ledger draws it as rows.
+    case rail
+}
+
+enum DeckSectionTrailing: Hashable, Sendable {
+    case note(String)
+    case stageBuffs(icons: [URL?])
+}
+
 struct DeckSection: Identifiable, Hashable, Sendable {
     let id: String
     let title: String
@@ -128,6 +143,8 @@ struct DeckSection: Identifiable, Hashable, Sendable {
     let icon: DeckSectionIcon?
     let cards: [DeckCard]
     var note: String?
+    var form = DeckSectionForm.grid(columns: 3)
+    var trailing: DeckSectionTrailing?
 }
 
 struct DeckLane: Hashable, Sendable {
