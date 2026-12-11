@@ -4,6 +4,8 @@ nonisolated public struct PublicTextStyle: Hashable, Sendable {
     public var size: CGFloat
     public var weight: Font.Weight
     public var expanded: Bool
+    /// A point on SF Pro's width axis (100 standard, 150 widest); set, it wins over `expanded`.
+    public var width: CGFloat?
     /// Tracking in em.
     public var tracking: CGFloat
     public var tabular: Bool
@@ -12,11 +14,13 @@ nonisolated public struct PublicTextStyle: Hashable, Sendable {
     /// The largest Dynamic Type scale this style follows; figures stop early so a head keeps its shape.
     public var maxScale: CGFloat
 
-    public init(_ size: CGFloat, _ weight: Font.Weight = .regular, expanded: Bool = false, tracking: CGFloat = 0,
-                tabular: Bool = false, italic: Bool = false, color: Color = PublicColor.text, maxScale: CGFloat = 1.6) {
+    public init(_ size: CGFloat, _ weight: Font.Weight = .regular, expanded: Bool = false, width: CGFloat? = nil,
+                tracking: CGFloat = 0, tabular: Bool = false, italic: Bool = false, color: Color = PublicColor.text,
+                maxScale: CGFloat = 1.6) {
         self.size = size
         self.weight = weight
         self.expanded = expanded
+        self.width = width
         self.tracking = tracking
         self.tabular = tabular
         self.italic = italic

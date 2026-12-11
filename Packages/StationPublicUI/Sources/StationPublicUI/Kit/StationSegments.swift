@@ -13,6 +13,8 @@ struct StationSegments<Value: Hashable>: View {
     let title: String
     let options: [Option]
     @Binding var selection: Value
+    /// The switches stand 32 pt tall; the History channel switch, inside its slab, 30.
+    var height: CGFloat = 32
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var thumb
 
@@ -25,7 +27,7 @@ struct StationSegments<Value: Hashable>: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(options) { option in
+            ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
                 let isSelected = option.value == selection
                 Button {
                     guard !isSelected else { return }
@@ -34,7 +36,7 @@ struct StationSegments<Value: Hashable>: View {
                     Text(option.title)
                         .publicText(isSelected ? Self.selected : Self.unselected)
                         .lineLimit(1)
-                        .padding(.horizontal, 4)
+                        .padding(.horizontal, 2)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background {
                             if isSelected {
@@ -48,10 +50,11 @@ struct StationSegments<Value: Hashable>: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityValue("\(index + 1) of \(options.count)")
             }
         }
         .padding(2)
-        .frame(minHeight: 32)
+        .frame(minHeight: height)
         .fixedSize(horizontal: false, vertical: true)
         .background { PublicSurface(shape: .rounded(9), paints: [.solid(Self.track)], shadows: []) }
         .sensoryFeedback(.selection, trigger: selection)

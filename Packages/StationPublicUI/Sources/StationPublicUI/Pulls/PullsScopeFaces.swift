@@ -3,10 +3,11 @@ import StationDesignKit
 import SwiftUI
 
 /// The Table face: each goal's odds now and the pulls that reach 50, 75 and 95%, the run's expected spend, and where a
-/// run of the wallet stops.
+/// run of the wallet stops. Every line sits in a fixed line box (`pullsLineBox`), so the rows keep the board's pitch.
 struct PullsTableFace: View {
     let odds: PullsBoard.Odds
 
+    /// The NOW column. A wider figure ("100.0%") takes its room from the name, which truncates first.
     private static let now: CGFloat = 60
     private static let column: CGFloat = 38
 
@@ -23,6 +24,7 @@ struct PullsTableFace: View {
                             .frame(width: Self.column, alignment: .trailing)
                     }
                 }
+                .pullsLineBox(12)
                 .accessibilityHidden(true)
                 ForEach(Array(odds.goals.enumerated()), id: \.element.id) { index, goal in
                     row(goal, index: index)
@@ -35,19 +37,20 @@ struct PullsTableFace: View {
             }
             PullsScopeRule()
             VStack(alignment: .leading, spacing: 6) {
-                PullsMono("WHERE YOU STOP", size: 10, tracking: 0.08).accessibilityAddTraits(.isHeader)
+                PullsMono("WHERE YOU STOP", size: 10, tracking: 0.08).pullsLineBox(12).accessibilityAddTraits(.isHeader)
                 ForEach(odds.stops, id: \.self) { stop in
                     HStack(spacing: 10) {
                         Text(stop.title)
                             .publicText(PullsStyle.scopeRow.colored(stop.isComplete ? PullsStyle.scopeBody : PullsStyle.scopeLegend))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .pullsLineBox(18, maxScale: PullsStyle.scopeRow.maxScale)
                             .frame(width: 112, alignment: .leading)
                         PullsScopeBar(fraction: stop.probability,
                                       fill: stop.isComplete ? .tone(odds.now.verdict.tone)
                                           : .flat(stop.isEmpty ? PullsStyle.barMid : PullsStyle.scopeLabel))
                         PullsMono(PullsFormat.odds(stop.probability), size: 12, weight: stop.isComplete ? .semibold : .regular,
                                   color: stop.isComplete ? PullsStyle.scopeInk : PullsStyle.scopeLegend)
+                            .pullsLineBox(18)
                             .frame(width: 46, alignment: .trailing)
                     }
                     .accessibilityElement(children: .ignore)
@@ -62,21 +65,25 @@ struct PullsTableFace: View {
 
     private func row(_ goal: PullsBoard.Goal, index: Int) -> some View {
         let milestones = [goal.milestones.p50, goal.milestones.p75, goal.milestones.p95]
+        let scale = PullsStyle.scopeName.maxScale
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text((index > 0 ? "+ " : "") + goal.name).publicText(PullsStyle.scopeName).lineLimit(1)
-                if let copy = goal.copy { PullsMono(copy, size: 11, weight: .medium) }
+                    .pullsLineBox(20, maxScale: scale)
+                if let copy = goal.copy { PullsMono(copy, size: 11, weight: .medium).pullsLineBox(20) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(PullsFormat.odds(goal.nowProbability))
                 .publicText(PullsStyle.scopeFigure.colored(PullsStyle.color(goal.nowTone)))
                 .lineLimit(1)
                 .fixedSize()
-                .frame(width: Self.now, alignment: .trailing)
+                .pullsLineBox(20, maxScale: scale)
+                .frame(minWidth: Self.now, alignment: .trailing)
             ForEach(Array(milestones.enumerated()), id: \.offset) { _, pulls in
                 let reached = pulls <= odds.now.budget
                 PullsMono(PullsFormat.number(pulls), size: 13, weight: reached ? .regular : .semibold,
                           color: reached ? PullsStyle.scopeLabel : PullsStyle.scopeInk)
+                    .pullsLineBox(20)
                     .frame(width: Self.column, alignment: .trailing)
             }
         }
@@ -96,8 +103,12 @@ struct PullsTableFace: View {
 
     private func stat(_ value: String, _ title: String, flexible: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
+            // The board seats the 20 pt figure 2/3 pt lower in its 24 pt line than SwiftUI centres it (measured at @3x).
             Text(value).publicText(PullsStyle.scopeStat).fixedSize()
+                .offset(y: 2.0 / 3)
+                .pullsLineBox(24, maxScale: PullsStyle.scopeStat.maxScale)
             Text(title).publicText(PullsStyle.scopeCaption).fixedSize()
+                .pullsLineBox(15, maxScale: PullsStyle.scopeCaption.maxScale)
         }
         .frame(maxWidth: flexible ? .infinity : nil, alignment: .leading)
         .accessibilityElement(children: .combine)

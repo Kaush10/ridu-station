@@ -16,24 +16,21 @@ struct PullsHistoryPage: View {
                 let result = await PullsHistoryBoard.Percentile.calculate(input)
                 if !Task.isCancelled { percentile = result }
             }
-        Picker("Channel", selection: $channel) {
-            ForEach(SignalChannel.pullsOrder, id: \.self) { channel in
-                Text(channel.pullsTitle).tag(channel)
+        PullsSectionHeader("Luck Telemetry")
+        // Paper's History board puts the channel switch at the head of the telemetry slab it filters.
+        VStack(alignment: .leading, spacing: 12) {
+            StationSegments(title: "Channel", options: SignalChannel.pullsOrder.map { .init(value: $0, title: $0.pullsTitle) },
+                            selection: $channel, height: 30)
+            if board.isEmpty {
+                Text("No \(channel.pullsTitle) pulls in your archive yet.")
+                    .publicText(PullsStyle.detail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                PullsLuckCard(board: board)
             }
         }
-        .pickerStyle(.segmented)
-        .sensoryFeedback(PublicHaptics.segment, trigger: channel)
-        .padding(.vertical, 12)
-        PullsSectionHeader("Luck Telemetry")
-        if board.isEmpty {
-            Text("No \(channel.pullsTitle) pulls in your archive yet.")
-                .publicText(PullsStyle.detail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
-                .publicSurface(.slab())
-        } else {
-            PullsLuckCard(board: board)
-        }
+        .padding(EdgeInsets(top: 14, leading: 16, bottom: 16, trailing: 16))
+        .publicSurface(.slab())
         PullsSectionHeader(board.rowsTitle, meta: board.rowsMeta).publicText(PullsStyle.sectionMeta)
             .padding(.top, 16)
         if board.rows.isEmpty {
@@ -47,23 +44,34 @@ struct PullsHistoryPage: View {
         }
     }
 
+    private func pityTile(_ row: PullsHistoryBoard.Sync.Pity) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(row.channel.pullsTitle).publicText(PullsStyle.caption).fixedSize()
+            Text("\(row.pity)").publicText(PullsStyle.statFigure)
+            Text(row.detail).publicText(PullsStyle.caption).fixedSize()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(7)
+        .publicSurface(.well(radius: 9))
+        .accessibilityElement(children: .combine)
+    }
+
     private func syncCard(_ status: PullsHistoryBoard.Sync) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("History & Sync").publicText(PullsStyle.sectionTitle)
                 .accessibilityAddTraits(.isHeader)
             Text(status.timestamp).publicText(PullsStyle.detail)
-            HStack(alignment: .top, spacing: 6) {
-                ForEach(status.pity, id: \.channel) { row in
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(row.channel.pullsTitle).publicText(PullsStyle.caption).lineLimit(1).minimumScaleFactor(0.7)
-                        Text("\(row.pity)").publicText(PullsStyle.statFigure)
-                        Text(row.detail).publicText(PullsStyle.caption).lineLimit(1).minimumScaleFactor(0.65)
+            // Four across while the words fit whole, then two by two, then one column.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 6) { ForEach(status.pity, id: \.channel, content: pityTile) }
+                Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+                    ForEach(Array(stride(from: 0, to: status.pity.count, by: 2)), id: \.self) { start in
+                        GridRow {
+                            ForEach(status.pity[start..<min(start + 2, status.pity.count)], id: \.channel, content: pityTile)
+                        }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(7)
-                    .publicSurface(.well(radius: 9))
-                    .accessibilityElement(children: .combine)
                 }
+                VStack(spacing: 6) { ForEach(status.pity, id: \.channel, content: pityTile) }
             }
             if let confirmation = status.confirmation {
                 Label(confirmation, systemImage: "checkmark.circle")
@@ -124,8 +132,6 @@ private struct PullsLuckCard: View {
                 Text(narrative).publicText(PullsStyle.detail).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(16)
-        .publicSurface(.slab())
     }
 }
 

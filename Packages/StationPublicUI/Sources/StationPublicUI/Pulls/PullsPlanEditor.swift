@@ -104,12 +104,7 @@ struct PullsPlanEditor: View {
                         .textFieldStyle(.roundedBorder)
                 }
             }
-            Picker("Avatar", selection: $mode) {
-                Text("Empty +").tag(Mode.empty)
-                Text("Catalog").tag(Mode.catalog)
-                Text("Chibi").tag(Mode.chibi)
-            }
-            .pickerStyle(.segmented)
+            modeTiles
             switch mode {
             case .empty: EmptyView()
             case .catalog: agentPicker
@@ -125,6 +120,67 @@ struct PullsPlanEditor: View {
                 .padding(.horizontal, PublicMetric.gutter)
                 .padding(.bottom, 8)
         }
+    }
+
+    /// The three avatar sources as glass tiles, each with a CRT preview of what it would show.
+    private var modeTiles: some View {
+        HStack(spacing: 8) {
+            modeTile(.empty, title: "Empty +", subtitle: "Generic", preview: .none)
+            modeTile(.catalog, title: "Catalog", subtitle: "Agent face", preview: catalogPreview)
+            modeTile(.chibi, title: "Chibi", subtitle: "Unreleased", preview: chibiPreview)
+        }
+        .sensoryFeedback(.selection, trigger: mode)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Avatar")
+    }
+
+    /// The chosen agent, or the first the agent picker lists.
+    private var catalogPreview: PlanAvatar {
+        if case .agent = avatar { return avatar }
+        let first = catalog.agents.filter { $0.rarity == .s }.min { $0.name < $1.name }
+        return first.map { .agent($0.id) } ?? .none
+    }
+
+    /// The chosen sticker, or the first Ridu Stroll sticker once the catalog loads.
+    private var chibiPreview: PlanAvatar {
+        if case .riduStroll = avatar { return avatar }
+        return .riduStroll(stickerID: stickers?.packs.first?.stickers.first?.id, customLabel: nil)
+    }
+
+    private func modeTile(_ tile: Mode, title: String, subtitle: String, preview: PlanAvatar) -> some View {
+        let isSelected = mode == tile
+        return Button { mode = tile } label: {
+            VStack(spacing: 8) {
+                PullsPlanAvatar(avatar: .init(preview, catalog: catalog, stickers: stickers,
+                                               remoteArt: station.inputs.remoteArt), size: 48)
+                    .accessibilityHidden(true)
+                VStack(spacing: 1) {
+                    Text(title).publicText(isSelected ? PullsStyle.modeTitleOn : PullsStyle.modeTitle)
+                    Text(subtitle).publicText(isSelected ? PullsStyle.modeDetailOn : PullsStyle.modeDetail)
+                }
+                .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(EdgeInsets(top: 12, leading: 6, bottom: 10, trailing: 6))
+            .background {
+                PublicSurface(shape: .rounded(18), paints: [.solid(isSelected ? PullsStyle.modeTileOn : PullsStyle.modeTile)],
+                              shadows: [isSelected ? .inset(0, 0, 0, 1.5, 0xFFFFFF59) : .inset(0, 0, 0, 1, 0xFFFFFF14)])
+            }
+            .overlay(alignment: .topTrailing) {
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .fixedPublicFont(.symbol(9, .bold))
+                        .foregroundStyle(PullsStyle.modeCheck)
+                        .frame(width: 18, height: 18)
+                        .background(PullsStyle.scopeInk, in: .circle)
+                        .padding(8)
+                }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var agentPicker: some View {

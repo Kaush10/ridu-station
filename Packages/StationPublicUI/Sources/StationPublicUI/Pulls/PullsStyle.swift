@@ -13,6 +13,8 @@ enum PullsStyle {
     static let body = PublicTextStyle(15)
     static let detail = PublicTextStyle(13, tabular: true, color: PublicColor.detail)
     static let muted = PublicTextStyle(12, tabular: true, color: PublicColor.muted)
+    /// "28 to go" under a dial's numeral, capped so the largest text sizes stay inside the tick ring.
+    static let dialCaption = PublicTextStyle(12, tabular: true, color: PublicColor.muted, maxScale: 1.2)
     static let caption = PublicTextStyle(11, tabular: true, color: PublicColor.muted)
     static let kicker = PublicTextStyle(12, .semibold, tracking: 0.08, color: PublicColor.muted, maxScale: 1.3)
     static let number = PublicTextStyle(13, .semibold, tabular: true, color: PublicColor.faint)
@@ -39,9 +41,8 @@ enum PullsStyle {
     static let scopeVerdict = PublicTextStyle(17, .medium, color: scopeBody, maxScale: 1.3)
     static let scopeNote = PublicTextStyle(13, tabular: true, color: scopeLabel, maxScale: 1.3)
     static let scopeName = PublicTextStyle(15, .semibold, maxScale: 1.2)
-    static let scopeFigure = PublicTextStyle(15, .semibold, expanded: true, tabular: true, maxScale: 1.2)
-    static let scopeStat = PublicTextStyle(20, .semibold, expanded: true, tabular: true, color: scopeInk,
-                                           maxScale: 1.2)
+    static let scopeFigure = PublicTextStyle(15, .semibold, width: 112, tabular: true, maxScale: 1.2)
+    static let scopeStat = PublicTextStyle(20, .semibold, width: 120, tabular: true, color: scopeInk, maxScale: 1.2)
     static let scopeCaption = PublicTextStyle(12, color: scopeLabel, maxScale: 1.2)
     static let scopeRow = PublicTextStyle(13, maxScale: 1.2)
     static let refundFigure = PublicTextStyle(34, .light, expanded: true, tracking: -0.03, tabular: true,
@@ -56,6 +57,13 @@ enum PullsStyle {
                                               maxScale: 1.3)
     static let footerKey = PublicTextStyle(13, .semibold, color: scopeInk, maxScale: 1.3)
     static let footerLink = PublicTextStyle(13, .medium, color: scopeMarker, maxScale: 1.3)
+    static let modeTitle = PublicTextStyle(13, .semibold, color: menuTitle, maxScale: 1.3)
+    static let modeTitleOn = PublicTextStyle(13, .semibold, color: PublicColor.white, maxScale: 1.3)
+    static let modeDetail = PublicTextStyle(11, color: Color(hex: 0x8A8A8A), maxScale: 1.3)
+    static let modeDetailOn = PublicTextStyle(11, color: Color(hex: 0xA3A7AE), maxScale: 1.3)
+    static let modeTile = Color(rgba: 0xFFFFFF0F)
+    static let modeTileOn = Color(rgba: 0xFFFFFF1F)
+    static let modeCheck = Color(hex: 0x0B0B0B)
 
     static let dialLight = Color(hex: 0x112016)
     static let dialAmber = Color(hex: 0xFFD27A)
@@ -309,5 +317,25 @@ struct PullsBooponGlyph: View {
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// A CSS line box: the text's own line centred in `height` points, growing with Dynamic Type as far as the text does
+/// (`maxScale`). SwiftUI's natural lines are shorter than the board's line heights, so rows built from bare text run
+/// tight; a row of these boxes stands as tall as the board's.
+private struct PullsLineBox: ViewModifier {
+    let height: CGFloat
+    let maxScale: CGFloat
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
+    func body(content: Content) -> some View {
+        content.frame(minHeight: height * min(scale, maxScale))
+    }
+}
+
+extension View {
+    /// Sets the text in the board's line height. `maxScale` matches the text's own style; fixed-size text leaves it at 1.
+    func pullsLineBox(_ height: CGFloat, maxScale: CGFloat = 1) -> some View {
+        modifier(PullsLineBox(height: height, maxScale: maxScale))
     }
 }

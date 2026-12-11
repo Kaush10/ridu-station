@@ -218,8 +218,8 @@ private struct PullsTargetsCard: View {
         .padding(.leading, 14)
         .padding(.trailing, 16)
         .publicSurface(.slab())
-        .confirmationDialog("Archive Plan?", isPresented: $confirmsArchive, titleVisibility: .visible) {
-            Button("Archive Plan", role: .destructive, action: archive)
+        .confirmationDialog("\u{41}rchive plan?", isPresented: $confirmsArchive, titleVisibility: .visible) {
+            Button("\u{41}rchive plan", role: .destructive, action: archive)
         } message: {
             Text("It moves to Archived Plans with its receipt.")
         }

@@ -1,4 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
 
 /// Turns what a piece of text asks for into a font. The package ships `SystemTypography`; a host can set its own
 /// through `\.stationTypography`, for example a licensed family the package must never bundle. Conform a
@@ -22,20 +27,25 @@ nonisolated public struct StationFontSpec: Hashable, Sendable {
     public let weight: Font.Weight
     /// Uses the expanded width of the selected family.
     public let expanded: Bool
+    /// A point on SF Pro's width axis, from 100 (standard) to 150, for a figure Paper sets between the named widths.
+    /// Set, it wins over `expanded`.
+    public let width: CGFloat?
     public let tabular: Bool
     public let italic: Bool
 
     public static func text(_ size: CGFloat, _ weight: Font.Weight = .regular, expanded: Bool = false,
-                            tabular: Bool = false, italic: Bool = false) -> StationFontSpec {
-        StationFontSpec(role: .text, size: size, weight: weight, expanded: expanded, tabular: tabular, italic: italic)
+                            width: CGFloat? = nil, tabular: Bool = false, italic: Bool = false) -> StationFontSpec {
+        StationFontSpec(role: .text, size: size, weight: weight, expanded: expanded, width: width, tabular: tabular,
+                        italic: italic)
     }
 
     public static func lcd(_ size: CGFloat, _ weight: Font.Weight = .regular) -> StationFontSpec {
-        StationFontSpec(role: .lcd, size: size, weight: weight, expanded: false, tabular: false, italic: false)
+        StationFontSpec(role: .lcd, size: size, weight: weight, expanded: false, width: nil, tabular: false, italic: false)
     }
 
     public static func symbol(_ size: CGFloat, _ weight: Font.Weight = .regular) -> StationFontSpec {
-        StationFontSpec(role: .symbol, size: size, weight: weight, expanded: false, tabular: false, italic: false)
+        StationFontSpec(role: .symbol, size: size, weight: weight, expanded: false, width: nil, tabular: false,
+                        italic: false)
     }
 }
 
@@ -46,10 +56,50 @@ nonisolated public struct SystemTypography: StationTypography {
         var font = spec.role == .lcd
             ? Font.system(size: spec.size, weight: spec.weight, design: .monospaced)
             : Font.system(size: spec.size, weight: spec.weight)
-        if spec.expanded { font = font.width(.expanded) }
+        if spec.role == .text, let width = spec.width {
+            font = Self.system(size: spec.size, weight: spec.weight, width: width)
+        } else if spec.expanded {
+            font = font.width(.expanded)
+        }
         if spec.tabular { font = font.monospacedDigit() }
         if spec.italic { font = font.italic() }
         return font
+    }
+}
+
+private extension SystemTypography {
+    /// `Font.width` snaps to SF Pro's named widths, so a width between them goes to the variable axis directly.
+    static func system(size: CGFloat, weight: Font.Weight, width: CGFloat) -> Font {
+        let axis = [0x7764_7468 /* 'wdth' */: width]
+        #if canImport(UIKit)
+        let base = UIFont.systemFont(ofSize: size, weight: platformWeight(weight))
+        let descriptor = base.fontDescriptor.addingAttributes([.init(rawValue: kCTFontVariationAttribute as String): axis])
+        return Font(UIFont(descriptor: descriptor, size: size))
+        #else
+        let base = NSFont.systemFont(ofSize: size, weight: platformWeight(weight))
+        let descriptor = base.fontDescriptor.addingAttributes([.init(rawValue: kCTFontVariationAttribute as String): axis])
+        return Font(NSFont(descriptor: descriptor, size: size) ?? base)
+        #endif
+    }
+
+    #if canImport(UIKit)
+    typealias PlatformWeight = UIFont.Weight
+    #else
+    typealias PlatformWeight = NSFont.Weight
+    #endif
+
+    static func platformWeight(_ weight: Font.Weight) -> PlatformWeight {
+        switch weight {
+        case .ultraLight: .ultraLight
+        case .thin: .thin
+        case .light: .light
+        case .medium: .medium
+        case .semibold: .semibold
+        case .bold: .bold
+        case .heavy: .heavy
+        case .black: .black
+        default: .regular
+        }
     }
 }
 
@@ -59,7 +109,7 @@ public extension EnvironmentValues {
 
 public extension StationTypography {
     nonisolated func font(_ style: PublicTextStyle, scale: CGFloat = 1) -> Font {
-        font(.text(style.size * min(scale, style.maxScale), style.weight, expanded: style.expanded,
+        font(.text(style.size * min(scale, style.maxScale), style.weight, expanded: style.expanded, width: style.width,
                    tabular: style.tabular, italic: style.italic))
     }
 }

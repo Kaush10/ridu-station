@@ -61,6 +61,14 @@ ui_regression_rules = {
          "sidebar Account: present directly from the Account button"),
     ),
 }
+pulls_sources = public_ui + 'Pulls/'
+# Paper draws every Pulls control and sets every Pulls figure at a fixed size.
+pulls_rules = (
+    (re.compile(r'\.\s*pickerStyle\s*\(\s*\.segmented\b'),
+     "stock segmented picker: Paper draws its own switch, use StationSegments"),
+    (re.compile(r'\.\s*minimumScaleFactor\s*\('),
+     "shrinking text: Paper sets a fixed type size, so give the text room or let it wrap"),
+)
 glass_effect = re.compile(r'\bglassEffect\s*\(')
 painted_surface = re.compile(r'\bPublic(?:Morph)?Surface\b|\.\s*publicSurface\s*\(')
 painted_glass = "Liquid Glass gets no painted wash; delete the PublicSurface background"
@@ -560,6 +568,11 @@ def ui_regression_problems(filename, source):
             line = source.count("\n", 0, match.start()) + 1
             yield (f"{filename}:{line}: strict-3-font-law: Tektur is reserved for CRT poster headings. "
                    "Use StationTypography for SF Pro or StationDrawerHeader in a drawer.")
+    if filename.startswith(pulls_sources):
+        for pattern, message in pulls_rules:
+            for match in pattern.finditer(source):
+                line = source.count("\n", 0, match.start()) + 1
+                yield f"{filename}:{line}: {message}"
     if "/Pulls/" in filename:
         return
     for prefixes, ruleset in ui_regression_rules.items():

@@ -7,10 +7,21 @@ struct PullsDials: View {
     let step: (SignalChannel, Int) -> Void
     let toggle: (SignalChannel) -> Void
 
+    /// Rows, not columns: a header that wraps at large text grows its whole row, so the dials still line up.
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            ForEach(dials, id: \.channel) { dial in
-                PullsDialColumn(dial: dial, step: { step(dial.channel, $0) }, toggle: { toggle(dial.channel) })
+        Grid(horizontalSpacing: 10, verticalSpacing: 12) {
+            GridRow(alignment: .top) {
+                ForEach(dials, id: \.channel) { PullsDialHeader(dial: $0) }
+            }
+            GridRow {
+                ForEach(dials, id: \.channel) { dial in
+                    PullsDial(dial: dial) { step(dial.channel, $0) }
+                }
+            }
+            GridRow {
+                ForEach(dials, id: \.channel) { dial in
+                    PullsDialKeys(dial: dial, step: { step(dial.channel, $0) }, toggle: { toggle(dial.channel) })
+                }
             }
         }
         .padding(EdgeInsets(top: 16, leading: 12, bottom: 14, trailing: 12))
@@ -19,11 +30,8 @@ struct PullsDials: View {
     }
 }
 
-private struct PullsDialColumn: View {
+private struct PullsDialHeader: View {
     let dial: PullsBoard.Dial
-    let step: (Int) -> Void
-    let toggle: () -> Void
-    @State private var flips = 0
 
     /// W‑Engine with a non-breaking hyphen, so large text never splits it as W- / Engine.
     private var title: some View {
@@ -35,49 +43,56 @@ private struct PullsDialColumn: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline) {
-                    title
-                    Spacer(minLength: 4)
-                    hardPity
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    title
-                    hardPity
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                title
+                Spacer(minLength: 4)
+                hardPity
             }
-            .padding(.horizontal, 4)
-            PullsDial(dial: dial, step: step)
-            HStack(spacing: 6) {
-                PullsStepKey(symbol: "minus", label: "One fewer pull", enabled: dial.pity > dial.range.lowerBound) {
-                    step(-1)
+            VStack(alignment: .leading, spacing: 2) {
+                title
+                hardPity
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct PullsDialKeys: View {
+    let dial: PullsBoard.Dial
+    let step: (Int) -> Void
+    let toggle: () -> Void
+    @State private var flips = 0
+
+    var body: some View {
+        HStack(spacing: 6) {
+            PullsStepKey(symbol: "minus", label: "One fewer pull", enabled: dial.pity > dial.range.lowerBound) {
+                step(-1)
+            }
+            Button {
+                flips += 1
+                toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    PullsDot(color: dial.guaranteed ? PullsStyle.green : PublicColor.unlit)
+                    Text(dial.keyTitle)
+                        .publicText(dial.guaranteed ? PullsStyle.keyLabel : PullsStyle.keyLabelOff)
+                        .lineLimit(1)
                 }
-                Button {
-                    flips += 1
-                    toggle()
-                } label: {
-                    HStack(spacing: 6) {
-                        PullsDot(color: dial.guaranteed ? PullsStyle.green : PublicColor.unlit)
-                        Text(dial.keyTitle)
-                            .publicText(dial.guaranteed ? PullsStyle.keyLabel : PullsStyle.keyLabelOff)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    .padding(.horizontal, 8)
-                    .frame(maxWidth: .infinity, minHeight: 30)
-                    .publicSurface(.metalKey())
-                    .contentShape(.capsule)
-                }
-                .buttonStyle(PullsPressStyle())
-                .sensoryFeedback(PublicHaptics.metalKey, trigger: flips)
-                .accessibilityLabel("\(dial.title) next S-rank")
-                .accessibilityValue(dial.guaranteed ? "Guaranteed" : dial.odds)
-                .accessibilityHint("Switches between guaranteed and \(dial.odds)")
-                PullsStepKey(symbol: "plus", label: "One more pull", enabled: dial.pity < dial.range.upperBound) {
-                    step(1)
-                }
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: 30)
+                .publicSurface(.metalKey())
+                .contentShape(.capsule)
+            }
+            .buttonStyle(PullsPressStyle())
+            .sensoryFeedback(PublicHaptics.metalKey, trigger: flips)
+            .accessibilityLabel("\(dial.title) next S-rank")
+            .accessibilityValue(dial.guaranteed ? "Guaranteed" : dial.odds)
+            .accessibilityHint("Switches between guaranteed and \(dial.odds)")
+            PullsStepKey(symbol: "plus", label: "One more pull", enabled: dial.pity < dial.range.upperBound) {
+                step(1)
             }
         }
         .frame(maxWidth: .infinity)
@@ -102,7 +117,7 @@ struct PullsDial: View {
                 StationDotMatrix(text: "\(dial.pity)", metrics: PullsStyle.dialNumeral, height: 38, ink: ink,
                                  glow: dial.pity == 0 ? nil : glow.opacity(0.25), glowRadius: 7, diamondZero: true)
                 Text(dial.caption)
-                    .publicText(PullsStyle.muted, color: warm ? PullsStyle.amber : PublicColor.muted)
+                    .publicText(PullsStyle.dialCaption, color: warm ? PullsStyle.amber : PublicColor.muted)
             }
             .padding(.top, 4)
         }
