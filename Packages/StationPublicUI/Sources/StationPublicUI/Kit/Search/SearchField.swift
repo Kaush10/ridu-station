@@ -34,7 +34,7 @@ enum SearchFieldStyle {
     static let tokenTrailing: CGFloat = 10
     static let textLeading: CGFloat = 2
     static let rowGap: CGFloat = 10
-    /// The idle bar is 118 tall with the 34 pt home indicator inset, so the fade starts 36 above the field.
+    /// The idle bar is 118 tall with the 34 pt home indicator inset, so it insets the page 36 above the field.
     static let idleTop: CGFloat = 36
     static let focusedTop: CGFloat = 24
     static let keyboardGap: CGFloat = 10
@@ -110,7 +110,6 @@ struct StationSearchBar<Token: SearchToken>: View {
         .frame(minHeight: SearchFieldStyle.height)
         .contentShape(.capsule)
         .onTapGesture { focused = true }
-        .background { PublicMorphSurface(.searchGlass(focused: focused)) }
         .glassEffect(.regular, in: .capsule)
         .glassEffectID("field", in: glass)
     }
@@ -159,7 +158,6 @@ struct StationSearchBar<Token: SearchToken>: View {
                 .stroke(PublicColor.text, style: StrokeStyle(lineWidth: SearchFieldStyle.closeStroke, lineCap: .round))
                 .frame(width: SearchFieldStyle.closeGlyph, height: SearchFieldStyle.closeGlyph)
                 .frame(width: SearchFieldStyle.height, height: SearchFieldStyle.height)
-                .background { PublicMorphSurface(.searchGlass(focused: true, bottomRim: false)) }
                 .contentShape(.circle)
                 .glassEffect(.regular, in: .circle)
                 .glassEffectID("close", in: glass)
@@ -168,27 +166,16 @@ struct StationSearchBar<Token: SearchToken>: View {
         .accessibilityLabel("Close search")
     }
 
-    /// Idle, the fade runs down past the home indicator. Editing, it ends at the keyboard and ground fills behind it,
-    /// because the system keyboard is translucent and the results would show through it.
+    /// The page runs under the glass. Editing, ground fills from the bar down behind the keyboard, because the system
+    /// keyboard is translucent and the results would show through it.
     @ViewBuilder private var veil: some View {
         if focused {
             VStack(spacing: 0) {
-                fade.frame(height: height)
+                Color.clear.frame(height: height)
                 PublicColor.ground
             }
             .ignoresSafeArea(.all, edges: .bottom)
-        } else {
-            fade.ignoresSafeArea(.container, edges: .bottom)
         }
-    }
-
-    private var fade: LinearGradient {
-        let ground = PublicColor.ground
-        let stops: [Gradient.Stop] = focused
-            ? [.init(color: ground.opacity(0), location: 0), .init(color: ground.opacity(PublicInkLevel.searchVeil), location: 1)]
-            : [.init(color: ground.opacity(0), location: 0), .init(color: ground.opacity(PublicInkLevel.drawerDot), location: 0.45),
-               .init(color: ground, location: 1)]
-        return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
     }
 }
 

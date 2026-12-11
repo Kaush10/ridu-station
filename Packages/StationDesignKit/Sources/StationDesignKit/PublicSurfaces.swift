@@ -71,17 +71,6 @@ public extension PublicSurface {
                       shadows: [.inset(0, 1, 0, 0, 0xFFFFFF38), .inset(0, 0, 0, 1, 0xFFFFFF14), .outer(0, 0, 0, 1, 0x000000B3)])
     }
 
-    /// The search field and its close circle: a dark wash over Liquid Glass, rimmed, with a drop shadow. Focus darkens
-    /// the wash and brightens the rims. The circle has no bottom rim.
-    static func searchGlass(focused: Bool, shape: PublicShape = .capsule, bottomRim: Bool = true) -> PublicSurface {
-        let wash: UInt32 = focused ? 0xA8 : 0x99
-        var shadows: [PublicShadow] = [.inset(0, 1, 0, 0, focused ? 0xFFFFFF42 : 0xFFFFFF3D)]
-        if bottomRim { shadows.append(.inset(0, -1, 0, 0, 0xFFFFFF0F)) }
-        shadows += [.inset(0, 0, 0, 1, focused ? 0xFFFFFF1F : 0xFFFFFF1A), .outer(0, 10, 28, 0, 0x00000080)]
-        return PublicSurface(shape: shape, paints: [.vertical([(0x40434A00 | wash, 0), (0x282A2F00 | wash, 1)])],
-                             shadows: shadows)
-    }
-
     static func glassGroup(shape: PublicShape = .continuous(PublicRadius.drawerGroup)) -> PublicSurface {
         PublicSurface(shape: shape, paints: [.solid(Color(rgba: 0xFFFFFF0D))],
                       shadows: [.inset(0, 0, 0, 1, 0xFFFFFF12)])
