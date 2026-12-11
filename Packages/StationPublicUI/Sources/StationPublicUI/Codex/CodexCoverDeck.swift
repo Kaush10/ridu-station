@@ -1,0 +1,166 @@
+import StationCore
+import StationDesignKit
+import SwiftUI
+
+/// The Codex's category deck (05.1): the front category's cover slab, with the five categories' tabs tucked under it.
+/// A tab, or a swipe across the cover, brings its category to the front.
+struct CodexCoverDeck: View {
+    let cover: CodexCover
+    let category: CodexCategory
+    let counts: [CodexCategory: Int]
+    let select: (CodexCategory) -> Void
+
+    var body: some View {
+        VStack(spacing: -AgentsOnDeckLayout.tuck) {
+            CodexCoverSlab(cover: cover)
+                .zIndex(1)
+                .simultaneousGesture(DragGesture(minimumDistance: CodexCoverLayout.swipe).onEnded(swipe))
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: step(1)
+                    case .decrement: step(-1)
+                    @unknown default: break
+                    }
+                }
+            HStack(spacing: CodexCoverLayout.tabGap) {
+                ForEach(CodexCategory.allCases) { tab($0) }
+            }
+            .padding(.leading, CodexCoverLayout.tabInset)
+            .frame(width: AgentsOnDeckLayout.width, height: AgentsOnDeckLayout.tabHeight, alignment: .leading)
+        }
+        .modifier(AgentsDeckFit(height: CodexCoverLayout.height))
+    }
+
+    private func tab(_ item: CodexCategory) -> some View {
+        let on = item == category
+        let ink = on ? PublicColor.chromePolishedInk : PublicColor.a1Green
+        return Button { if !on { select(item) } } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(CodexCoverLayout.tabTitle(item))
+                    .fixedPublicFont(.lcd(10, on ? .bold : .semibold))
+                    .foregroundStyle(ink.opacity(on ? CodexCoverLayout.selectedLabel : PublicInkLevel.label))
+                    .frame(height: 12)
+                Text("\(counts[item] ?? 0)")
+                    .fixedPublicFont(.lcd(13, on ? .bold : .semibold))
+                    .foregroundStyle(ink)
+                    .frame(height: 16)
+            }
+            .lineLimit(1)
+            .padding(.horizontal, CodexCoverLayout.tabPadding)
+            .padding(.bottom, CodexCoverLayout.tabFloor)
+            .frame(width: CodexCoverLayout.tabWidth, height: AgentsOnDeckLayout.tabHeight, alignment: .bottomLeading)
+            .publicSurface(on ? DeckSlab.satinTab : DeckSlab.darkTab)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(item.title)
+        .accessibilityValue("\(counts[item] ?? 0)")
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("codex.category.\(item.rawValue)")
+    }
+
+    private func swipe(_ drag: DragGesture.Value) {
+        let dx = drag.translation.width
+        guard abs(dx) > CodexCoverLayout.swipe, abs(dx) > abs(drag.translation.height) else { return }
+        step(dx < 0 ? 1 : -1)
+    }
+
+    private func step(_ by: Int) {
+        let all = CodexCategory.allCases
+        guard let index = all.firstIndex(of: category), all.indices.contains(index + by) else { return }
+        select(all[index + by])
+    }
+}
+
+private struct CodexCoverSlab: View {
+    let cover: CodexCover
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack(alignment: .bottom, spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    TodayLCDText(cover.kicker, size: 10, weight: .medium, tracking: 0.14, ink: PublicColor.muted)
+                        .lineLimit(1)
+                        .frame(height: 12)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        DeckChromeLetters(text: "\(cover.figure)", size: 40, lineHeight: 44)
+                            .publicRoll(cover.figure)
+                        Text(cover.unit).publicText(PublicType.unitLarge).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                if let label = cover.sideLabel, let value = cover.sideValue {
+                    VStack(alignment: .trailing, spacing: 3) {
+                        TodayLCDText(label, size: 10, weight: .semibold, tracking: 0.08, ink: PublicColor.muted)
+                            .frame(height: 12)
+                        Text(value).publicText(PublicType.tileName).frame(height: 16)
+                    }
+                    .lineLimit(1)
+                    .padding(.bottom, 4)
+                }
+            }
+            .frame(height: 60)
+            HStack(spacing: 8) {
+                CodexWellText(cover.well.lead)
+                Spacer(minLength: 0)
+                CodexWellText(cover.well.trail)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: CodexCoverLayout.well)
+            .background { PublicSurface.lcdReadout.equatable() }
+        }
+        .padding(EdgeInsets(top: 14, leading: PublicMetric.slabPadding, bottom: PublicMetric.slabPadding,
+                            trailing: PublicMetric.slabPadding))
+        .frame(width: AgentsOnDeckLayout.width, height: CodexCoverLayout.cover, alignment: .top)
+        .background { PublicSlabBacking(cornerRadius: DeckSlab.radius) }
+        .contentShape(.rect(cornerRadius: DeckSlab.radius))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(cover.figure) \(cover.unit)")
+        .accessibilityValue([cover.sideLabel.map { "\($0.capitalized) \(cover.sideValue ?? "")" }, cover.well.lead,
+                             cover.well.trail].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityHint("Swipe up or down to change category")
+    }
+}
+
+/// The cover's LCD line: mono 11 bold in A1 phosphor, glowing.
+struct CodexWellText: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(text).fixedPublicFont(.lcd(11, .bold))
+            .tracking(11 * 0.08)
+            .foregroundStyle(PublicColor.a1Green)
+            .publicGlow(PublicColor.a1Green.opacity(PublicInkLevel.glow), radius: 3)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(height: 14)
+    }
+}
+
+nonisolated enum CodexCoverLayout {
+    static let cover: CGFloat = 136
+    static let well: CGFloat = 32
+    static let tabWidth: CGFloat = 68
+    static let tabGap: CGFloat = 3
+    static let tabInset: CGFloat = 8
+    static let tabPadding: CGFloat = 7
+    static let tabFloor: CGFloat = 11
+    /// The selected tab's label: polished ink at 0xB3.
+    static let selectedLabel: Double = 0xB3 / 255
+    static let swipe: CGFloat = 24
+    static var height: CGFloat { cover + AgentsOnDeckLayout.peek }
+
+    static func tabTitle(_ category: CodexCategory) -> String {
+        switch category {
+        case .bosses: "BOSSES"
+        case .wEngines: "ENGINES"
+        case .driveDiscs: "DISCS"
+        case .bangboos: "BANGBOOS"
+        case .agents: "AGENTS"
+        }
+    }
+}
