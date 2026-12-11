@@ -180,7 +180,7 @@ private struct AgentsUpgradeNext: View {
 
     private func row(_ agent: AgentsBoard.Agent, _ upgrade: AgentsGradeOverview.Upgrade, last: Bool) -> some View {
         let next = BuildGrade.Tier.allCases.first { $0 > upgrade.currentTier }
-        let rolls = upgrade.rollsToNextTier.formatted(.number.precision(.fractionLength(1)).locale(EndgameFormat.locale))
+        let rolls = AgentsFormat.rolls(upgrade.rollsToNextTier)
         return TopDrawerJump(to: AgentsDrawerPlace.build(agent.id), go: go) {
             HStack(spacing: 12) {
                 AgentsOnDeckAvatar(avatar: AgentsOnDeck.avatar(agent), size: 36, ring: DrawerStyle.divider)

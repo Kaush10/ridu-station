@@ -125,6 +125,8 @@ struct AgentsBoardTests {
         #expect(grades.histogram.map(\.count) == [4, 4, 6, 4, 1, 0, 0])
         #expect(grades.upgradeNext.map { board.agent($0.agentID)?.name } == ["Astra Yao", "Evelyn", "Ju Fufu"])
         #expect(grades.upgradeNext.map(\.currentTier) == [.b, .s, .s])
+        #expect(AgentsFormat.rolls(grades.upgradeNext[0].rollsToNextTier) == "<0.1")
+        #expect([0.04, 0.1, 2.36].map(AgentsFormat.rolls) == ["<0.1", "0.1", "2.4"])
     }
 
     @Test func zeroGradeIsGoldAndSetApartFromGod() {

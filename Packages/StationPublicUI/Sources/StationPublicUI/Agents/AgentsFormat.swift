@@ -9,6 +9,11 @@ enum AgentsList: String, Hashable, CaseIterable {
 enum AgentsFormat {
     static let compareLimit = 4
 
+    /// Effective rolls to the next tier, to one decimal; a gap too small to show at that precision reads "<0.1".
+    static func rolls(_ value: Double) -> String {
+        value < 0.1 ? "<0.1" : value.formatted(.number.precision(.fractionLength(1)).locale(EndgameFormat.locale))
+    }
+
     static func trayNames(_ names: [String]) -> String {
         switch names.count {
         case 0: "Select agents to compare"

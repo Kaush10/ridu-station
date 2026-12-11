@@ -121,13 +121,8 @@ struct HeadTunerPanel: View {
             slider("Catch", \.catchStrength, 0...1, step: 0.05)
             slider("Catch radius", \.catchRadius, 6...60, step: 1)
 
-            section("CLICKS")
-            toggle("Click on cross", \.crossClick)
-            tapPicker(\.crossTap)
-            slider("Cross power", \.crossIntensity, 0.1...1, step: 0.05)
+            section("CROSS")
             toggle("Lamp on cross", \.crossGlint)
-            tapPicker(\.landTap)
-            slider("Land power", \.landIntensity, 0.1...1, step: 0.05)
 
             section("FROST UNDER THE BAR")
             slider("Frost depth", \.band, 0...160, step: 2)
@@ -174,13 +169,6 @@ struct HeadTunerPanel: View {
     private func toggle(_ name: String, _ path: WritableKeyPath<HeadTune, Bool>) -> some View {
         Toggle(isOn: bind(path)) { Text(name).publicText(Self.label) }
             .tint(PublicColor.up)
-    }
-
-    private func tapPicker(_ path: WritableKeyPath<HeadTune, HeadTune.Tap>) -> some View {
-        Picker("Tap", selection: bind(path)) {
-            ForEach(HeadTune.Tap.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-        }
-        .pickerStyle(.segmented)
     }
 
     private func chipButton(_ title: String, lit: Bool = false, action: @escaping () -> Void) -> some View {
