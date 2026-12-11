@@ -69,7 +69,7 @@ struct DeckTile: View {
             case .hollowLamp: DeckLamp(isLit: false).alignmentGuide(.firstTextBaseline) { $0[.bottom] + lift }
             case .icon(let url): OfficialIcon(url: url, size: 14).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
             }
-            Text(meta.text).publicText(style, color: ink).lineLimit(1)
+            Text(meta.text).publicText(style, color: ink).lineLimit(1).allowsTightening(true)
             if let grade = card.tile.grade {
                 Spacer(minLength: 4)
                 Text(grade).publicText(DeckStyle.grade, color: isSelected ? PublicColor.ground
