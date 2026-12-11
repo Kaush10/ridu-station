@@ -41,7 +41,6 @@ struct CodexAgentKitSheet: View {
                         .id(name)
                 }
             }
-            .presentationBackground { CodexSheetStyle.drawerGround }
         }
         .sensoryFeedback(PublicHaptics.selection, trigger: selection)
         .codexRead($read, resource: name, offline: inputs.isOffline) {

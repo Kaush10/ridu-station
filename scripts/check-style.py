@@ -165,7 +165,7 @@ modal_files = {
 }
 builds_drawer = re.compile(r'\bStationDrawer\(|\bStationModal\(')
 retired_sheet = re.compile(r'\b(PublicSheet|CompanionSheet|OfflineNavStatusWindow)\b')
-raw_presentation = re.compile(r'\.presentation(Detents|Background|DragIndicator|CornerRadius)\(')
+raw_presentation = re.compile(r'\.presentation(Detents|Background|DragIndicator|CornerRadius)\s*[({]')
 drawer_close = re.compile(r'Button\(role:\s*\.close\)|placement:\s*\.cancellationAction|Image\(systemName:\s*"xmark"\)')
 drawer_title_bar = re.compile(r'\.navigationTitle\(|TitleDisplayMode\(|\.toolbar\(removing:\s*\.title\)|\.navigationSubtitle\(')
 drawer_nav_stack = re.compile(r'\bNavigationStack\s*\{')

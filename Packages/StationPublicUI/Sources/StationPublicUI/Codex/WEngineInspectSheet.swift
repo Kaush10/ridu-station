@@ -33,7 +33,7 @@ struct WEngineInspectSheet: View {
                 owner(board)
             }
             .fixedSize(horizontal: false, vertical: true)
-            .frame(minHeight: offline ? 360 : nil, alignment: .top)
+            .frame(minHeight: offline ? 360 : 326, alignment: .top)
             .stationHero()
 
             if let passive = board.passive(for: refinement), !unavailable {
@@ -51,7 +51,6 @@ struct WEngineInspectSheet: View {
                 wearerRow(wearer, isSignature: board.signatureAgentName == wearer.name)
             }
         }
-        .presentationBackground { Color(rgba: 0x2C2E348C).background(.ultraThinMaterial) }
         .codexRead($read, resource: engineName, offline: inputs.isOffline) {
             await station.loadWEngine(id: engineID, name: engineName)
             let entry = station.inputs.companion.wEngine(id: engineID, name: engineName)

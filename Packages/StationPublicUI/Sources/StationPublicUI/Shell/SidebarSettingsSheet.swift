@@ -35,7 +35,6 @@ struct SidebarSettingsSheet: View {
                 developer
                 #endif
             }
-            .padding(.bottom, 12)
         }
         .backupTransfer(exporting: $exporting, importing: $importing)
         .task { await station.loadSettings() }

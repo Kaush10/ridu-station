@@ -27,7 +27,7 @@ struct AccountContent: View {
             proxiesOnPhone
             privacy
         }
-        .padding(.bottom, 12)
+        .padding(.bottom, 14)
         .disabled(station.isChangingAccount)
         .animation(PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion), value: board)
         .sensoryFeedback(PublicHaptics.selection, trigger: picks)
@@ -133,7 +133,7 @@ private struct AccountHeader: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, sheetSurface == .glass ? 4 : 0)
-        .padding(.top, sheetSurface == .glass ? 0 : 2)
+        .padding(.top, sheetSurface == .glass ? 1 : -2)
     }
 
     @ViewBuilder private var uidPicker: some View {

@@ -138,26 +138,28 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
 
     @MainActor func testStageBuffsDismissFromCard() {
         open("codex", route: "codex?sheet=buffs")
-        let card = text("United Strength")
-        interruptThenDismiss(card)
+        interruptThenDismiss(text("United Strength"))
     }
 
     @MainActor func testCappedBuffsScrollAndDismiss() {
         open("codex", route: "codex?sheet=buffs", board: "07.7")
         let title = text("Stage buffs")
         scrollAndReturn(title)
-        dismiss(title)
+        dismiss(text("United Strength"))
     }
 
     @MainActor func testSettingsScrollAndDismiss() {
         open("settings")
         let title = text("Settings")
         scrollAndReturn(title)
-        interruptThenDismiss(title)
+        let rest = title.frame.minY
+        drag(from: rest + 180, by: 140, speed: .fast, hold: 0.4)
+        XCTAssertEqual(title.frame.minY, rest, accuracy: 3)
+        dismiss(title)
     }
 
     @MainActor func testAccountDismissFromSources() {
-        open("account")
+        open("account", route: "today?sheet=account")
         interruptThenDismiss(text("Enka showcase"))
     }
 
@@ -179,6 +181,7 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
 
     @MainActor private func open(_ fixture: String, route: String? = nil, board: String? = nil) {
         continueAfterFailure = false
+        if app.state != .notRunning { app.terminate() }
         app.launchArguments = ["-PublicFixture", fixture, "-PublicFixtureRemoteArt", "0", "-StationPerfHUD", "0"]
         if let route { app.launchArguments += ["-PublicRoute", route] }
         if let board { app.launchArguments += ["-CodexDrawerBoard", board] }
@@ -201,7 +204,7 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
 
     @MainActor private func interruptThenDismiss(_ marker: XCUIElement) {
         let rest = marker.frame.minY
-        drag(from: marker.frame.midY, by: 42, speed: .slow, hold: 0.3)
+        drag(from: min(marker.frame.midY, app.frame.height - 100), by: 42, speed: .slow, hold: 0.3)
         XCTAssertEqual(marker.frame.minY, rest, accuracy: 3)
         dismiss(marker)
     }

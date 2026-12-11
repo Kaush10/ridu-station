@@ -8,7 +8,8 @@ struct PullsImportSheet: View {
 
     var body: some View {
         let board = PullsImportBoard(station.pullImport, inputs: station.inputs)
-        StationDrawer(.heroPeek, prefersFull: station.pullImport.isReading) {
+        StationDrawer(.heroPeek, prefersFull: station.pullImport.isReading,
+                      dismissDisabled: station.isSavingPullImport) {
             StationDrawerHeader("Sync Signal Search")
             HStack(spacing: 10) {
                 Image(systemName: "link")
@@ -49,7 +50,6 @@ struct PullsImportSheet: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
         }
-        .interactiveDismissDisabled(station.isSavingPullImport)
         .onDisappear { station.closeImport() }
         .sensoryFeedback(PublicHaptics.success, trigger: board.lamp == .green && board.key == .done) { _, done in done }
     }
