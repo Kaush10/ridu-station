@@ -171,8 +171,7 @@ drawer_opaque_box = re.compile(r'\.(background|fill)\(PublicColor\.')
 top_drawer_button = re.compile(r'\bButton\s*(?:<[^<>{}\n]+>\s*)?(?:\.\s*init\s*)?(?=[({])')
 top_drawer_nav_comment = re.compile(r'// style: allow-top-drawer-nav:\s*\S.*')
 top_drawer_navigation = {
-    # AgentsScreen opens Area Patrol. PullsScreen opens the selected overview destination.
-    public_ui + 'Agents/AgentsInstrument.swift': re.compile(r'Button\s*\(\s*action\s*:\s*action\s*\)\s*\{'),
+    # PullsScreen opens the selected overview destination.
     public_ui + 'Pulls/PullsInstrument.swift': re.compile(
         r'Button\s*\{\s*open\s*\(\s*row\s*\.\s*destination\s*\)\s*\}\s*label\s*:'
     ),
@@ -315,7 +314,7 @@ def top_drawer_problems(filename, source, lines, style_comments):
             continue
         yield (
             f"{filename}:{line}: top-drawer-overview-only: move the action to the page or a sheet. "
-            "Use a NavigationLink for navigation or add '// style: allow-top-drawer-nav: <reason>' "
+            "Use a TopDrawerJump or NavigationLink for navigation, or add '// style: allow-top-drawer-nav: <reason>' "
             "on or directly above a navigation Button."
         )
 

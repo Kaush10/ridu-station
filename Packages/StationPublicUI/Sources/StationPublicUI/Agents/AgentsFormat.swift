@@ -6,12 +6,6 @@ enum AgentsList: String, Hashable, CaseIterable {
     case agents, bangboos
 }
 
-enum AgentsHeadFace: String, Hashable, CaseIterable {
-    case levels, grades
-
-    var title: String { self == .levels ? "Levels" : "Build grades" }
-}
-
 enum AgentsFormat {
     static let compareLimit = 4
 
@@ -88,35 +82,6 @@ enum AgentsFormat {
         case .showcase: "Showcase"
         case .kits: "All agents"
         }
-    }
-
-    struct Legend: Hashable {
-        let figure: Int
-        let label: String
-        let cell: Int
-    }
-
-    static func levelLegend(_ board: AgentsBoard) -> [Legend] {
-        [Legend(figure: board.atSixty, label: "at 60", cell: 0), Legend(figure: board.fifties, label: "at 50–59", cell: 1),
-         Legend(figure: board.underFifty, label: "under 50", cell: 2)]
-    }
-
-    static func gradeLegend(_ board: AgentsBoard) -> [(tier: BuildGrade.Tier?, figure: Int, label: String)] {
-        let tiers = BuildGrade.Tier.allCases.reversed().map { tier in
-            (tier: Optional(tier), figure: board.count(of: tier), label: tier.rawValue)
-        }
-        let ungraded = board.agents.filter { $0.tier == nil }
-        let label = ungraded.contains(where: \.isBuilt) ? "ungraded" : "unbuilt"
-        return tiers.filter { $0.figure > 0 } + (ungraded.isEmpty ? [] : [(nil, ungraded.count, label)])
-    }
-
-    static func levelCells(_ board: AgentsBoard) -> [Int] {
-        board.agents.map { $0.level >= 60 ? 0 : $0.level >= 50 ? 1 : 2 }.sorted()
-    }
-
-    static func gradeCells(_ board: AgentsBoard) -> [BuildGrade.Tier?] {
-        let rank = { (tier: BuildGrade.Tier?) in tier.map { BuildGrade.Tier.allCases.firstIndex(of: $0) ?? 0 } ?? -1 }
-        return board.agents.map(\.tier).sorted { rank($0) > rank($1) }
     }
 
     static func domainDetail(_ domain: AgentsBoard.Domain?, starred: Int) -> String {

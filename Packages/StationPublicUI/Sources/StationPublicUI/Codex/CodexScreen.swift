@@ -35,9 +35,9 @@ struct CodexScreen: View {
                        readout: deck.readout, title: wordmark.title, pageContentOwnsLayout: true) {
                 BrushWordmark(wordmark)
             } medium: {
-                CodexInstrument(board: board, category: Binding { category } set: { select($0, from: deck) })
+                instrument(board, category: category, deck: deck, expanded: false)
             } expanded: {
-                EmptyView()
+                instrument(board, category: category, deck: deck, expanded: true)
             } content: {
                 VStack(spacing: 0) {
                     lead(deck, board: board, surface: surface, searched: searched)
@@ -140,6 +140,30 @@ struct CodexScreen: View {
 
     private var tokens: Binding<[CodexSearchToken]> {
         Binding { navigation.codexSearch.tokens } set: { navigation.codexSearch.setTokens($0) }
+    }
+
+    private func instrument(_ board: CodexBoard, category: CodexCategory, deck: CodexDeck, expanded: Bool) -> some View {
+        let inputs = station.inputs
+        let catalog = inputs.catalog.endgame
+        let lineup = catalog.nextAssaultLineup(after: inputs.now)
+            ?? PublicCatalog.bundled.endgame.nextAssaultLineup(after: inputs.now)
+        let next = lineup.map { lineup in
+            CodexNextCycle(opens: lineup.opens, bosses: lineup.bosses.compactMap { name in
+                let canonical = catalog.boss(named: name)?.name ?? PublicCatalog.bundled.endgame.boss(named: name)?.name ?? name
+                return board.bosses.first { $0.name == canonical }
+            })
+        }
+        return CodexInstrument(board: board, category: category, next: next?.bosses.isEmpty == false ? next : nil,
+                               linked: inputs.account.isLinked, expanded: expanded) { place in
+            switch place {
+            case .sheet(let route):
+                opens += 1
+                navigation.present(route, on: .codex)
+            case .category(let next):
+                navigation.setDetent(.compact, of: .codex)
+                select(next, from: deck)
+            }
+        }
     }
 
     private func select(_ next: CodexCategory, from deck: CodexDeck) {
@@ -310,56 +334,6 @@ struct CodexPresentedSheet: View {
         case .stageBuffs(let cycleId):
             StageBuffsSheet(cycleId: cycleId)
         }
-    }
-}
-
-private struct CodexInstrument: View {
-    let board: CodexBoard
-    @Binding var category: CodexCategory
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                metric(.bosses, board.bosses.count)
-                metric(.wEngines, board.wEngines.count)
-            }
-            HStack(spacing: 8) {
-                metric(.driveDiscs, board.driveDiscs.count)
-                metric(.bangboos, board.bangboos.count)
-                metric(.agents, board.agents.count)
-            }
-        }
-        .padding(EdgeInsets(top: 16, leading: PublicMetric.gutter, bottom: 6, trailing: PublicMetric.gutter))
-    }
-
-    private func metric(_ item: CodexCategory, _ count: Int) -> some View {
-        let active = category == item
-        // style: allow-top-drawer-nav: select a Codex category
-        return Button {
-            category = item
-        } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.title.uppercased())
-                    .publicText(CodexStyle.kicker, color: active ? PublicColor.onLit : PublicColor.muted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                PublicFigure("\(count)", style: CodexStyle.statFigure,
-                             color: active ? PublicColor.onLit : PublicColor.text)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, minHeight: PublicMetric.tap, alignment: .leading)
-            .background {
-                if active {
-                    PublicSurface.litKey(shape: .rounded(PublicRadius.instrument)).equatable()
-                } else {
-                    PublicSurface.well(radius: PublicRadius.instrument).equatable()
-                }
-            }
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 

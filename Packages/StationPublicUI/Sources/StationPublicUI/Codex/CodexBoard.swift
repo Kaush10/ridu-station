@@ -121,12 +121,15 @@ public struct CodexBoard: Hashable, Sendable {
         public let buffIcons: [URL?]
         public let stars: Int?
         public let score: Int?
+        /// The account's place in the cycle's ranking, as a top percent.
+        public let rankPercent: Double?
 
         public var startsAt: Date { brief.startsAt }
         public var endsAt: Date { brief.endsAt }
 
         public static func == (lhs: Cycle, rhs: Cycle) -> Bool {
-            (lhs.brief, lhs.buffIcons, lhs.stars, lhs.score) == (rhs.brief, rhs.buffIcons, rhs.stars, rhs.score)
+            (lhs.brief, lhs.buffIcons, lhs.stars, lhs.score, lhs.rankPercent)
+                == (rhs.brief, rhs.buffIcons, rhs.stars, rhs.score, rhs.rankPercent)
         }
 
         public func hash(into hasher: inout Hasher) {
@@ -134,6 +137,7 @@ public struct CodexBoard: Hashable, Sendable {
             hasher.combine(buffIcons)
             hasher.combine(stars)
             hasher.combine(score)
+            hasher.combine(rankPercent)
         }
     }
 
@@ -334,6 +338,25 @@ public struct CodexBoard: Hashable, Sendable {
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    /// The scored trial bosses of the live cycle, in stage order: three stars each, up to the cycle's nine.
+    public var trials: [BossRow] {
+        Array(bosses.filter { $0.isInCurrentCycle && !$0.isAdversity }
+            .sorted { ($0.stageNumber ?? .max) < ($1.stageNumber ?? .max) }
+            .prefix(AssaultCycle.maxStars / 3))
+    }
+
+    /// What is the account's in a category: bosses live this cycle, W-Engines and disc sets worn, Bangboos and
+    /// agents owned.
+    public func yours(_ category: CodexCategory) -> Int {
+        switch category {
+        case .bosses: bosses.filter(\.isInCurrentCycle).count
+        case .wEngines: wEngines.filter { $0.equippedCount > 0 }.count
+        case .driveDiscs: driveDiscs.filter { $0.equippedCount > 0 }.count
+        case .bangboos: bangboos.filter { $0.ownedLevel != nil }.count
+        case .agents: agents.filter { $0.owned != nil }.count
+        }
+    }
+
     private static func buildComing(_ input: Input) -> [ComingRow] {
         let catalog = input.catalog
         let rows = catalog.coming.map { entry in
@@ -353,7 +376,8 @@ public struct CodexBoard: Hashable, Sendable {
         return Cycle(brief: brief,
                      buffIcons: brief.selectableBuffs.map { input.remoteArt ? $0.iconURL : nil },
                      stars: runs.isEmpty ? nil : runs.reduce(0) { $0 + $1.stars },
-                     score: runs.isEmpty ? nil : runs.reduce(0) { $0 + $1.score })
+                     score: runs.isEmpty ? nil : runs.reduce(0) { $0 + $1.score },
+                     rankPercent: played?.rankPercent)
     }
 
     private static func buildWEngines(_ input: Input) -> [WEngineRow] {

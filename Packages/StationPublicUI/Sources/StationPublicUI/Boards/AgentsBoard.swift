@@ -188,6 +188,12 @@ public struct AgentsBoard: Hashable, Sendable {
 
     public var averageTier: BuildGrade.Tier? { BuildGrade.rosterTier(agents.compactMap(\.grade)) }
 
+    /// E1: the graded agents per tier and the three closest to their next tier.
+    public var gradeOverview: AgentsGradeOverview {
+        AgentsGradeOverview(grades: Dictionary(agents.compactMap { agent in agent.grade.map { (agent.id, $0) } },
+                                               uniquingKeysWith: { first, _ in first }))
+    }
+
     public var atSixty: Int { agents.filter { $0.level >= 60 }.count }
     public var fifties: Int { agents.filter { (50..<60).contains($0.level) }.count }
     public var underFifty: Int { agents.filter { $0.level < 50 }.count }

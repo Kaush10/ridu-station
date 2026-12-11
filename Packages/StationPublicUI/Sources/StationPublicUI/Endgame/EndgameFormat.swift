@@ -59,6 +59,10 @@ struct EndgameFormat {
 
     func longDay(_ date: Date) -> String { string(date, "EEE MMM d") }
 
+    func dayMonth(_ date: Date) -> String { string(date, "d MMM") }
+
+    func dayMonthClock(_ date: Date) -> String { string(date, "d MMM, HH:mm") }
+
     func range(_ opens: Date, _ closes: Date) -> String {
         "\(day(opens)) – \(day(closes.addingTimeInterval(-1)))"
     }

@@ -489,7 +489,6 @@ public extension EnvironmentValues {
 
 struct AgentsLinkOptions: Hashable {
     var list: AgentsList?
-    var face: AgentsHeadFace?
     var sort: AgentsQuery.Sort?
     var attribute: Attribute?
     var search: String?
@@ -497,7 +496,7 @@ struct AgentsLinkOptions: Hashable {
 
     var extras: [String: String] {
         let keys: [String: String?] = [
-            "list": list?.rawValue, "head": face?.rawValue, "sort": sort?.rawValue, "attribute": attribute?.rawValue,
+            "list": list?.rawValue, "sort": sort?.rawValue, "attribute": attribute?.rawValue,
             "search": search, "select": select?.map { String($0.rawValue) }.joined(separator: ","),
         ]
         return keys.compactMapValues(\.self)
@@ -517,7 +516,6 @@ struct AgentsLinkOptions: Hashable {
 extension AgentsLinkOptions {
     init(extras: [String: String]) {
         self.init(list: extras["list"].flatMap(AgentsList.init(rawValue:)),
-                  face: extras["head"].flatMap(AgentsHeadFace.init(rawValue:)),
                   sort: extras["sort"].flatMap(AgentsQuery.Sort.init(rawValue:)),
                   attribute: extras["attribute"].map(Attribute.init(rawValue:)),
                   search: extras["search"],

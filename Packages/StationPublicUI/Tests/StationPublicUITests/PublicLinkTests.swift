@@ -89,12 +89,12 @@ struct PublicLinkTests {
     }
 
     @Test func agentsOptionsReadTheirKeysAndWriteThemBack() throws {
-        let link = try #require(PublicLink(path: "agents?list=agents&head=grades&sort=grade&attribute=Fire&search=Soldier%2011&select=1371,1091"))
+        let link = try #require(PublicLink(path: "agents?list=agents&sort=grade&attribute=Fire&search=Soldier%2011&select=1371,1091"))
         let options = AgentsLinkOptions(extras: link.extras)
 
-        #expect(options == AgentsLinkOptions(list: .agents, face: .grades, sort: .grade, attribute: .fire, search: "Soldier 11",
+        #expect(options == AgentsLinkOptions(list: .agents, sort: .grade, attribute: .fire, search: "Soldier 11",
                                              select: [AgentID(1371), AgentID(1091)]))
-        #expect(options.extras == ["list": "agents", "head": "grades", "sort": "grade", "attribute": "Fire",
+        #expect(options.extras == ["list": "agents", "sort": "grade", "attribute": "Fire",
                                    "search": "Soldier 11", "select": "1371,1091"])
         #expect(PublicLink(root: .agents, extras: options.extras) == link)
         #expect(AgentsLinkOptions(extras: options.extras) == options)
@@ -128,7 +128,7 @@ struct PublicLinkTests {
         let searched = AgentsLinkOptions(search: "Miyabi").applied(to: query)
         #expect(searched.text == "Miyabi")
         #expect(searched.tokens == [.specialty(.attack), .rank(.s), .built])
-        #expect(AgentsLinkOptions(list: .bangboos, face: .grades).applied(to: query) == query)
+        #expect(AgentsLinkOptions(list: .bangboos).applied(to: query) == query)
     }
 
     @Test func agentsSheetsNeedWhatTheyShow() {
