@@ -132,3 +132,90 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
         return app
     }
 }
+
+nonisolated final class DrawerInteractionTests: XCTestCase {
+    @MainActor private lazy var app = XCUIApplication()
+
+    @MainActor func testStageBuffsDismissFromCard() {
+        open("codex", route: "codex?sheet=buffs")
+        let card = text("United Strength")
+        interruptThenDismiss(card)
+    }
+
+    @MainActor func testCappedBuffsScrollAndDismiss() {
+        open("codex", route: "codex?sheet=buffs", board: "07.7")
+        let title = text("Stage buffs")
+        scrollAndReturn(title)
+        dismiss(title)
+    }
+
+    @MainActor func testSettingsScrollAndDismiss() {
+        open("settings")
+        let title = text("Settings")
+        scrollAndReturn(title)
+        interruptThenDismiss(title)
+    }
+
+    @MainActor func testAccountDismissFromSources() {
+        open("account")
+        interruptThenDismiss(text("Enka showcase"))
+    }
+
+    @MainActor func testColdAccountDismissFromContent() {
+        open("account-cold-start")
+        interruptThenDismiss(text("LINK YOUR PROXY"))
+    }
+
+    @MainActor func testEngineExpandsCollapsesAndDismisses() {
+        open("codex", route: "codex?sheet=wEngine&id=14137&name=Qingming+Birdcage", board: "06.7")
+        let title = text("W-ENGINE")
+        let half = title.frame.minY
+        drag(from: half + 40, by: -310, speed: .fast)
+        XCTAssertLessThan(title.frame.minY, half - 180)
+        drag(from: title.frame.minY + 70, by: 280, speed: .slow)
+        XCTAssertEqual(title.frame.minY, half, accuracy: 12)
+        interruptThenDismiss(title)
+    }
+
+    @MainActor private func open(_ fixture: String, route: String? = nil, board: String? = nil) {
+        continueAfterFailure = false
+        app.launchArguments = ["-PublicFixture", fixture, "-PublicFixtureRemoteArt", "0", "-StationPerfHUD", "0"]
+        if let route { app.launchArguments += ["-PublicRoute", route] }
+        if let board { app.launchArguments += ["-CodexDrawerBoard", board] }
+        app.launch()
+    }
+
+    @MainActor private func text(_ label: String) -> XCUIElement {
+        let element = app.staticTexts.matching(NSPredicate(format: "label == %@", label)).firstMatch
+        XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 15), app.debugDescription)
+        return element
+    }
+
+    @MainActor private func scrollAndReturn(_ title: XCUIElement) {
+        let top = title.frame.minY
+        drag(from: top + 210, by: -120, speed: .slow, hold: 0.3)
+        XCTAssertLessThan(title.frame.minY, top - 35)
+        drag(from: top + 140, by: 165, speed: .slow, hold: 0.3)
+        XCTAssertEqual(title.frame.minY, top, accuracy: 3)
+    }
+
+    @MainActor private func interruptThenDismiss(_ marker: XCUIElement) {
+        let rest = marker.frame.minY
+        drag(from: marker.frame.midY, by: 42, speed: .slow, hold: 0.3)
+        XCTAssertEqual(marker.frame.minY, rest, accuracy: 3)
+        dismiss(marker)
+    }
+
+    @MainActor private func dismiss(_ marker: XCUIElement) {
+        let start = min(marker.frame.midY + 80, app.frame.height - 210)
+        drag(from: start, by: 175, speed: .fast)
+        XCTAssertTrue(marker.waitForNonExistence(timeout: 3), "Content swipe left the sheet open")
+        XCTAssertTrue(app.buttons["sidebar.open"].wait(for: \.isHittable, toEqual: true, timeout: 4))
+    }
+
+    @MainActor private func drag(from y: CGFloat, by distance: CGFloat, speed: XCUIGestureVelocity, hold: TimeInterval = 0) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.43, dy: y / app.frame.height))
+        start.press(forDuration: 0.04, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)),
+                    withVelocity: speed, thenHoldForDuration: hold)
+    }
+}

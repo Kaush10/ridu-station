@@ -275,6 +275,7 @@ let type = OldGearCodexClient.self
         modifiers = [
             ".presentationDetents([.medium, .large]) // style: allow",
             ".presentationBackground(PublicColor.ground) // style: allow",
+            ".presentationBackground { PublicColor.ground }",
             ".presentationDragIndicator(.visible) // style: allow",
             ".presentationCornerRadius(38) // style: allow",
         ]
