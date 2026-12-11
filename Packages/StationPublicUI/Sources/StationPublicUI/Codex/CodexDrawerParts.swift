@@ -77,6 +77,32 @@ struct CodexAssetIcon: View {
     }
 }
 
+enum CodexDrawerArt {
+    static func rankCoin(_ rank: Rarity) -> URL? {
+        switch rank {
+        case .s: asset("b/bf/Icon_Item_Rank_S.png")
+        case .a: asset("4/45/Icon_Item_Rank_A.png")
+        case .b: asset("4/47/Icon_Item_Rank_B.png")
+        case .unknown: nil
+        }
+    }
+
+    static func skill(_ kind: SkillKind) -> URL? {
+        switch kind {
+        case .basic: asset("b/bb/Icon_Basic_Attack.png")
+        case .dodge: asset("b/bb/Icon_Dodge.png")
+        case .assist: asset("5/56/Icon_Assist_Attack.png")
+        case .special: asset("d/dd/Icon_Special_Attack.png")
+        case .chain: asset("2/20/Icon_Chain_Attack.png")
+        case .core: asset("b/bc/Icon_Core_Skill.png")
+        }
+    }
+
+    private static func asset(_ path: String) -> URL? {
+        URL(string: "https://static.wikia.nocookie.net/zenless-zone-zero/images/\(path)/revision/latest")
+    }
+}
+
 struct CodexProse: View {
     let paragraphs: [StructuredMechanic.Paragraph]
     var litVariables = false
@@ -217,6 +243,7 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
     let art: URL?
     let artSize: CGSize
     let artOffset: CGSize
+    var agentFraming: AgentsOnDeckArtFraming? = nil
     let position: Int?
     let count: Int
     let page: (Int) -> Void
@@ -224,37 +251,41 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
     @ViewBuilder let action: () -> Action
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            PublicColor.sidebarChamber
-            PublicRemoteImage(art, fit: true)
-                .frame(width: artSize.width, height: artSize.height)
-                .offset(artOffset)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                .accessibilityHidden(true)
+        PublicColor.sidebarChamber
+        .frame(height: 232)
+        .overlay(alignment: .topLeading) {
+            portrait.accessibilityHidden(true)
+        }
+        .overlay(alignment: .leading) {
             LinearGradient(colors: [PublicColor.sidebarChamber.opacity(0.96), .clear],
                            startPoint: .leading, endPoint: .trailing)
                 .frame(width: 200)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .allowsHitTesting(false)
+        }
+        .overlay(alignment: .top) {
             LinearGradient(colors: [PublicColor.sidebarChamber.opacity(0.65), .clear],
                            startPoint: .top, endPoint: .bottom)
                 .frame(height: 52)
-                .frame(maxHeight: .infinity, alignment: .top)
-            Color.clear.crtGlass(radius: PublicRadius.well, depth: .hero).allowsHitTesting(false)
+                .allowsHitTesting(false)
+        }
+        .crtGlass(radius: PublicRadius.well, depth: .hero)
+        .overlay(alignment: .bottomLeading) {
             identity().padding(.leading, 16).padding(.bottom, 16)
+        }
+        .overlay(alignment: .top) {
             HStack(alignment: .top, spacing: 0) {
                 if let position {
                     pageButton(-1, at: position)
                     Text(String(format: "%02d / %02d", position + 1, count))
                         .publicText(PublicTextStyle(12, .medium, tracking: 0.08, tabular: true, color: PublicColor.onAirPhosphor))
+                        .publicGlow(PublicColor.onAirGlow, radius: 3)
                         .frame(height: 44)
                     pageButton(1, at: position)
                 }
                 Spacer(minLength: 0)
                 action()
             }
-            .frame(maxHeight: .infinity, alignment: .top)
         }
-        .frame(height: 232)
         .clipShape(.rect(cornerRadius: PublicRadius.well))
         .padding(6)
         .background(PublicColor.bezel, in: .rect(cornerRadius: PublicRadius.drawerGroup))
@@ -270,6 +301,23 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
             guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
             page(drag.translation.width < 0 ? 1 : -1)
         })
+    }
+
+    @ViewBuilder
+    private var portrait: some View {
+        if let agentFraming, art != nil {
+            PublicFramedImage(art, framing: agentFraming.cacheName) {
+                agentFraming.place(image: $0, frame: $1)
+            } placeholder: {
+                EmptyView()
+            }
+        } else {
+            Color.clear.overlay(alignment: .topTrailing) {
+                PublicRemoteImage(art, fit: true)
+                    .frame(width: artSize.width, height: artSize.height)
+                    .offset(artOffset)
+            }
+        }
     }
 
     private func pageButton(_ direction: Int, at position: Int) -> some View {

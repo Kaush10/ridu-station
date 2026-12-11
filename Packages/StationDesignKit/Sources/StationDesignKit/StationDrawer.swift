@@ -110,7 +110,7 @@ extension EnvironmentValues {
     /// in a workspace drawer, and in a fitted one only at accessibility sizes. It never changes mid-drag.
     @Entry public var stationDrawerLandedLarge: Bool = false
     #if DEBUG
-    @Entry public var stationOverhangFixtureProgress: CGFloat? = nil
+    @Entry public var stationOverhangFixtureHeight: CGFloat? = nil
     #endif
 }
 
@@ -174,7 +174,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     }
 
     #if DEBUG
-    @Environment(\.stationOverhangFixtureProgress) private var fixtureProgress
+    @Environment(\.stationOverhangFixtureHeight) private var fixtureHeight
     #endif
 
     private var accessibility: Bool { typeSize.isAccessibilitySize && (kind != .fitted || fittedHeightCap == nil) }
@@ -196,17 +196,23 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     }
 
     private var activeDetents: Set<PresentationDetent> {
-        var detents = regularDetents
         #if DEBUG
-        if let fixtureDetent { detents.insert(fixtureDetent) }
+        if let fixtureDetent { return [fixtureDetent] }
         #endif
-        return detents
+        return regularDetents
+    }
+
+    private var detentSelection: Binding<PresentationDetent> {
+        #if DEBUG
+        if let fixtureDetent { return .constant(fixtureDetent) }
+        #endif
+        return $detent
     }
 
     #if DEBUG
     private var fixtureDetent: PresentationDetent? {
-        guard kind == .overhang, let fixtureProgress, let halfHeight, let fullHeight = track.largeEstimate else { return nil }
-        return .height(halfHeight + (fullHeight - halfHeight) * fixtureProgress)
+        guard kind == .overhang, let fixtureHeight else { return nil }
+        return .height(fixtureHeight)
     }
     #endif
 
@@ -225,6 +231,9 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     }
 
     private var backgroundInteraction: PresentationBackgroundInteraction {
+        #if DEBUG
+        if fixtureDetent != nil { return .automatic }
+        #endif
         guard kind == .overhang, !accessibility,
               let half = regularDetents.first(where: { $0 != .large }) else { return .automatic }
         return .enabled(upThrough: half)
@@ -239,7 +248,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
             .environment(\.stationDock, kind == .overhang ? track.dock : 1)
             .environment(\.stationDrawerLandedLarge, landedLarge)
             .preferredColorScheme(.dark)
-            .presentationDetents(activeDetents, selection: $detent)
+            .presentationDetents(activeDetents, selection: detentSelection)
             .presentationDragIndicator(.visible)
             .presentationBackgroundInteraction(backgroundInteraction)
             .onAppear {
@@ -361,8 +370,9 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     private func reportFrame(_ frame: CGRect) {
         guard tracksFrame else { return }
         #if DEBUG
-        if let fixtureDetent, detent == fixtureDetent, let halfHeight, let large = track.largeEstimate {
-            publish(StationOverhang(sheetFrame: frame, half: halfHeight, large: large))
+        if fixtureDetent != nil, let halfHeight, let large = track.largeEstimate {
+            let fixed = StationOverhang(sheetFrame: frame, half: halfHeight, large: large)
+            if fixed != track { publish(fixed) }
             return
         }
         #endif
@@ -401,14 +411,16 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     }
 
     private func syncDetentAfterMeasurement() {
+        #if DEBUG
+        if fixtureDetent != nil {
+            if let frame = track.sheetFrame { reportFrame(frame) }
+            return
+        }
+        #endif
         guard kind.acceptsMeasurement(at: detent, accessibility: accessibility), !prefersFull else { return }
         if let height = kind.normalizedHeight(effectiveMeasured, bottomSafeArea: bottomSafeArea,
                                               screenHeight: screenHeight) {
-            #if DEBUG
-            detent = fixtureDetent ?? .height(height)
-            #else
             detent = .height(height)
-            #endif
         }
     }
 }

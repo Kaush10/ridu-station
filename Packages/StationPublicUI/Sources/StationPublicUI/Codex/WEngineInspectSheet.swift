@@ -85,11 +85,12 @@ struct WEngineInspectSheet: View {
                     .accessibilityAddTraits(.isHeader)
                 HStack(spacing: 10) {
                     if let rarity = board.rarity {
-                        Text(rarity.rawValue.uppercased())
-                            .publicText(PublicTextStyle(22, .black, italic: true,
-                                                       color: rarity == .s ? PublicColor.rankS : PublicColor.figureDim))
-                            .frame(width: 22, height: 22)
-                            .accessibilityLabel("\(rarity.rawValue.uppercased()) rank")
+                        PublicRemoteImage(station.inputs.remoteArt ? CodexDrawerArt.rankCoin(rarity) : nil, fit: true) {
+                            CodexRankStamp(rank: rarity)
+                        }
+                        .frame(width: 22, height: 22)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(rarity.rawValue.uppercased()) rank")
                     }
                     if let specialty = board.specialty {
                         HStack(spacing: 5) {
@@ -185,8 +186,10 @@ struct WEngineInspectSheet: View {
                         HStack(spacing: 3) {
                             ForEach(1...5, id: \.self) { index in
                                 RoundedRectangle(cornerRadius: PublicRadius.pip)
-                                    .fill(index <= wearer.refinement ? PublicColor.a1Green : PublicColor.dimMetal)
-                                    .frame(width: 8, height: 3)
+                                    .fill(index <= wearer.refinement
+                                          ? (isSignature ? PublicColor.amber : PublicColor.a1Green)
+                                          : PublicColor.white.opacity(0.14))
+                                    .frame(width: 8, height: 4)
                             }
                         }
                         .accessibilityHidden(true)

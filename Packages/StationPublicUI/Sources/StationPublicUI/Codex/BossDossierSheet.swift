@@ -67,7 +67,7 @@ struct BossDossierSheet: View {
                 }
                 .stationHero()
 
-                BossDossierPanels(board: board, tab: tab, now: inputs.now, select: select) {
+                BossDossierPanels(board: board, tab: tab, select: select) {
                     switch tab {
                     case .thisCycle:
                         BossCyclePanel(board: board) { buff in
@@ -85,14 +85,16 @@ struct BossDossierSheet: View {
                                       openCycle: openCycle)
                     }
                 }
-                .sensoryFeedback(PublicHaptics.segment, trigger: tab)
             }
             .padding(.top, 22)
             .padding(.horizontal, PublicMetric.gutter)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } footer: {
+            BossDossierTabs(board: board, tab: tab, now: inputs.now, select: select)
         }
+        .sensoryFeedback(PublicHaptics.segment, trigger: tab)
         #if DEBUG
-        .environment(\.stationOverhangFixtureProgress, CodexDrawerFixture.matches("06.2") ? 0.5 : nil)
+        .environment(\.stationOverhangFixtureHeight, CodexDrawerFixture.matches("06.2") ? 507 : nil)
         #endif
         .task(id: Load(name: name, attempt: attempt, offline: inputs.isOffline)) {
             guard !name.contains("???") else { return }
@@ -358,63 +360,81 @@ private struct BossDossierFront: View {
 private struct BossDossierPanels<Content: View>: View {
     let board: BossDossierBoard
     let tab: BossDossierTab
-    let now: Date
     let select: (BossDossierTab) -> Void
     @ViewBuilder let content: () -> Content
     @Environment(\.stationDrawerLandedLarge) private var large
 
     var body: some View {
         if large {
-            VStack(spacing: -20) {
-                HStack(spacing: 6) {
-                    ForEach(BossDossierTab.allCases) { item in
-                        let selected = item == tab
-                        let ink = selected ? PublicColor.chromePolishedInk : PublicColor.a1Green
-                        Button { select(item) } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.title.uppercased())
-                                    .publicText(PublicTextStyle(11, .semibold, tracking: 0.06, color: ink.opacity(0.7)))
-                                Text(detail(item))
-                                    .publicText(PublicTextStyle(13, selected ? .bold : .semibold, tracking: 0.02, color: ink))
-                            }
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.72)
-                            .padding(.horizontal, 12)
-                            .padding(.top, 12)
-                            .frame(maxWidth: .infinity, minHeight: 70, alignment: .topLeading)
-                            .publicSurface(selected ? DeckSlab.satinTab : DeckSlab.darkTab)
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        .accessibilityIdentifier("bossDossier.tab.\(item.rawValue)")
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14, content: content)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 14)
+                        .padding(.bottom, 16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                .id(tab)
+                .task(id: board.intel != nil) {
+                    if CodexDrawerFixture.matches("06.4b"), board.intel != nil {
+                        await Task.yield()
+                        scroll.scrollTo("boss.stun", anchor: .top)
                     }
                 }
-                .padding(.horizontal, 12)
-
-                ScrollViewReader { scroll in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 14, content: content)
-                            .padding(.horizontal, 16)
-                            .padding(.top, 14)
-                            .padding(.bottom, 16)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .scrollIndicators(.hidden)
-                    .scrollBounceBehavior(.basedOnSize)
-                    .id(tab)
-                    .task(id: board.intel != nil) {
-                        if CodexDrawerFixture.matches("06.4b"), board.intel != nil {
-                            await Task.yield()
-                            scroll.scrollTo("boss.stun", anchor: .top)
-                        }
-                    }
-                }
-                .background { PublicSlabBacking(cornerRadius: 28, contact: true) }
-                .clipShape(.rect(cornerRadius: 28))
-                .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded(changeTab))
             }
-            .padding(.bottom, 40)
+            .background { PublicSlabBacking(cornerRadius: 28, contact: true) }
+            .clipShape(.rect(cornerRadius: 28))
+            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded(changeTab))
+        }
+    }
+
+    private func changeTab(_ drag: DragGesture.Value) {
+        guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
+        let tabs = BossDossierTab.allCases
+        guard let index = tabs.firstIndex(of: tab) else { return }
+        let next = index + (drag.translation.width < 0 ? 1 : -1)
+        if tabs.indices.contains(next) { select(tabs[next]) }
+    }
+}
+
+private struct BossDossierTabs: View {
+    let board: BossDossierBoard
+    let tab: BossDossierTab
+    let now: Date
+    let select: (BossDossierTab) -> Void
+    @Environment(\.stationDrawerLandedLarge) private var large
+
+    var body: some View {
+        if large {
+            HStack(spacing: 6) {
+                ForEach(BossDossierTab.allCases) { item in
+                    let selected = item == tab
+                    let ink = selected ? PublicColor.chromePolishedInk : PublicColor.a1Green
+                    Button { select(item) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title.uppercased())
+                                .publicText(PublicTextStyle(11, .semibold, tracking: 0.06, color: ink.opacity(0.7)))
+                            Text(detail(item))
+                                .publicText(PublicTextStyle(13, selected ? .bold : .semibold, tracking: 0.02, color: ink))
+                        }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 11)
+                        .frame(maxWidth: .infinity, minHeight: 70, alignment: .bottomLeading)
+                        .publicSurface(selected ? DeckSlab.satinTab : DeckSlab.darkTab)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("bossDossier.tab.\(item.rawValue)")
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.horizontal, PublicMetric.gutter)
+            .padding(.bottom, 6)
             .accessibilityIdentifier("bossDossier.tabs")
         }
     }
@@ -434,13 +454,5 @@ private struct BossDossierPanels<Content: View>: View {
             let count = board.runs.count
             return count == 0 ? "NO RUNS" : count == 1 ? "1 RUN" : "\(count) RUNS"
         }
-    }
-
-    private func changeTab(_ drag: DragGesture.Value) {
-        guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
-        let tabs = BossDossierTab.allCases
-        guard let index = tabs.firstIndex(of: tab) else { return }
-        let next = index + (drag.translation.width < 0 ? 1 : -1)
-        if tabs.indices.contains(next) { select(tabs[next]) }
     }
 }

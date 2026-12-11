@@ -69,9 +69,10 @@ struct CodexAgentKitSheet: View {
     }
 
     private func hero(_ agent: CatalogAgent?, name: String, index: Int?, deck: [CatalogAgent], remoteArt: Bool) -> some View {
-        CodexCatalogHero(art: remoteArt ? agent?.portrait : nil,
-                         artSize: CGSize(width: 300, height: 414), artOffset: CGSize(width: 34, height: -10),
-                         position: index, count: deck.count) { direction in
+        let framing = agent.flatMap { station.inputs.catalog.artFace(for: $0.id) }.flatMap(AgentsOnDeckArtFraming.init(face:))
+        return CodexCatalogHero(art: remoteArt ? agent?.portrait : nil,
+                                artSize: CGSize(width: 254, height: 350), artOffset: CGSize(width: 0, height: -6),
+                                agentFraming: framing, position: index, count: deck.count) { direction in
             guard let index, deck.indices.contains(index + direction) else { return }
             withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
                 activeName = deck[index + direction].name
@@ -175,14 +176,18 @@ struct CodexAgentKitSheet: View {
                         }
                     } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: icon(kind))
-                                .publicText(PublicTextStyle(16, .semibold, color: PublicColor.figureDim))
-                                .frame(width: 20, height: 20)
+                            CodexAssetIcon(url: station.inputs.remoteArt ? CodexDrawerArt.skill(kind) : nil, fallback: "", size: 20)
+                                .saturation(kind == .chain ? 0 : 1)
+                                .opacity(0.85)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(BuildFormat.skill(kind)).publicText(PublicTextStyle(13, .semibold))
                                 let level = build?.skills[kind].map { kind == .core ? BuildFormat.core($0) : "Lv \($0)" }
-                                Text("\(count)" + (level.map { " · \($0)" } ?? ""))
-                                    .publicText(PublicTextStyle(10, color: PublicColor.muted))
+                                if let level {
+                                    Text("\(count) · \(Text(level).foregroundStyle(PublicColor.a1Green))")
+                                        .publicText(PublicTextStyle(10, color: PublicColor.muted))
+                                } else {
+                                    Text("\(count)").publicText(PublicTextStyle(10, color: PublicColor.muted))
+                                }
                             }
                             .lineLimit(1)
                             .minimumScaleFactor(0.72)
@@ -221,17 +226,6 @@ struct CodexAgentKitSheet: View {
             }
         case .ready:
             EmptyView()
-        }
-    }
-
-    private func icon(_ kind: SkillKind) -> String {
-        switch kind {
-        case .basic: "circle.circle"
-        case .dodge: "arrow.up.right"
-        case .assist: "arrowshape.turn.up.right"
-        case .special: "sparkle"
-        case .chain: "moon"
-        case .core: "circle.dotted"
         }
     }
 

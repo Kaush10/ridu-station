@@ -238,7 +238,7 @@ struct BossIntelPanel: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(PublicColor.lcdGlass, in: .rect(cornerRadius: PublicRadius.instrument))
+            .publicSurface(.lcdReadout)
         }
     }
 
@@ -249,6 +249,7 @@ struct BossIntelPanel: View {
                 .publicText(PublicTextStyle(15, .semibold, tabular: true,
                                            color: value == nil ? PublicColor.faint : PublicColor.lcdInk))
                 .publicRoll(value)
+                .publicGlow(PublicColor.lcdInk.opacity(value == nil ? 0 : 0.4), radius: 6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .lineLimit(1)
@@ -271,7 +272,7 @@ struct BossIntelPanel: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(PublicColor.sidebarChamber, in: .rect(cornerRadius: PublicRadius.instrument))
+            .publicSurface(.instrumentWell())
         }
     }
 }
@@ -284,16 +285,24 @@ private struct BossResistanceChannel: View {
     var body: some View {
         let tint = row.percent < 0 ? PublicColor.up : row.percent > 0 ? PublicColor.down : PublicColor.muted
         let short = CodexFormat.attributeShortName(row.attribute)
-        let offset = filled ? -row.clampedFraction * 24 : 0
+        let offset = filled ? -row.clampedFraction * 42 : 0
         VStack(spacing: 6) {
             Text(CodexFormat.resistance(row.percent))
                 .publicText(PublicTextStyle(13, .bold, tabular: true, color: tint))
             ZStack {
-                Capsule().fill(PublicColor.lampOff).frame(width: 4, height: 56)
-                Rectangle().fill(PublicColor.glassHairline).frame(height: 1)
-                Capsule().fill(tint).frame(width: 10, height: 4).offset(y: offset)
+                ticks
+                Capsule().fill(PublicColor.tabFaceTop).frame(width: 4, height: 84)
+                Rectangle()
+                    .fill(tint)
+                    .frame(width: 4, height: abs(offset))
+                    .offset(y: offset / 2)
+                RoundedRectangle(cornerRadius: PublicRadius.pip)
+                    .fill(row.percent == 0 ? PublicColor.chromeGraphiteInk : PublicColor.chromePolishedLit)
+                    .frame(width: 22, height: 8)
+                    .overlay { Rectangle().fill(PublicColor.black.opacity(0.5)).frame(width: 14, height: 1) }
+                    .offset(y: offset)
             }
-            .frame(height: 56)
+            .frame(height: 100)
             VStack(spacing: 4) {
                 CodexAssetIcon(url: CodexArtwork.icon(for: row.attribute), fallback: String(short.prefix(1)), size: 18)
                     .opacity(row.percent == 0 ? 0.55 : 1)
@@ -308,6 +317,18 @@ private struct BossResistanceChannel: View {
             withAnimation(PublicMotion.unlessReduced(PublicMotion.fill, reduceMotion)) { filled = true }
         }
     }
+
+    private var ticks: some View {
+        Canvas { context, size in
+            for y in [CGFloat(29), 50, 71] {
+                var line = Path()
+                line.move(to: CGPoint(x: 0, y: y))
+                line.addLine(to: CGPoint(x: size.width, y: y))
+                context.stroke(line, with: .color(.white.opacity(y == 50 ? 0.18 : 0.05)),
+                               style: StrokeStyle(lineWidth: 1, dash: y == 50 ? [2, 3] : []))
+            }
+        }
+    }
 }
 
 private struct BossStunReadout: View {
@@ -315,23 +336,24 @@ private struct BossStunReadout: View {
     let multiplier: Double?
 
     var body: some View {
-        let lit = duration.map { min(12, max(1, Int(($0 / 20 * 12).rounded()))) } ?? 0
         let text = [
             duration.map { CodexFormat.stunDuration($0) },
             multiplier.map { "\(CodexFormat.stunMultiplier($0)) DMG" },
         ].compactMap { $0 }.joined(separator: " · ")
+        let hasWindow = !text.isEmpty
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(text.isEmpty ? "STUN WINDOW —" : "STUN \(text)")
-                    .publicText(PublicTextStyle(13, .semibold, tracking: 0.04, color: lit > 0 ? PublicColor.lcdInk : PublicColor.faint))
+                    .publicText(PublicTextStyle(13, .semibold, tracking: 0.04, color: hasWindow ? PublicColor.lcdInk : PublicColor.faint))
+                    .publicGlow(PublicColor.lcdInk.opacity(hasWindow ? 0.4 : 0), radius: 6)
                 Spacer(minLength: 0)
                 Text("WINDOW").publicText(CodexSheetStyle.kicker, color: PublicColor.a1Green.opacity(0.56))
             }
             HStack(spacing: 4) {
-                ForEach(0..<12, id: \.self) { index in
-                    RoundedRectangle(cornerRadius: PublicRadius.indicator)
-                        .fill(index < lit ? PublicColor.lcdInk : PublicColor.lampOff)
-                        .frame(height: 6)
+                ForEach(0..<12, id: \.self) { _ in
+                    Rectangle()
+                        .fill(hasWindow ? PublicColor.lcdInk : PublicColor.lampOff)
+                        .frame(height: 12)
                 }
             }
             .accessibilityHidden(true)
@@ -339,7 +361,7 @@ private struct BossStunReadout: View {
         .padding(.horizontal, 12)
         .padding(.top, 11)
         .padding(.bottom, 12)
-        .background(PublicColor.lcdGlass, in: .rect(cornerRadius: PublicRadius.instrument))
+        .publicSurface(.lcdReadout)
     }
 }
 
