@@ -166,6 +166,21 @@ struct DeckCardTests {
         #expect(order == ["boss-Pompey": 0, "boss-Butcher": 1, "boss-Typhon": 2, "boss-Vesper": 3])
     }
 
+    @Test func aDecksPlaceIsItsFirstBandInViewAndTheAnchorThatLandsItThere() {
+        let catalog = DeckSection(id: "catalog", title: "Catalog", count: "6", icon: nil,
+                                  cards: ["Vesper", "Truvia", "Girtablullu", "Marionette", "Typhon", "Pompey"]
+                                      .map { DeckCard(boss: boss($0)) })
+        let bands = DeckBandCards.bands(in: catalog)
+        let marks = UnobservedScrollMarks()
+        marks.viewport = 600
+        marks.bands = [bands[0].id: CGRect(x: 0, y: -100, width: 402, height: 200),
+                       bands[1].id: CGRect(x: 0, y: 100, width: 402, height: 200),
+                       "another-deck": CGRect(x: 0, y: 10, width: 402, height: 200)]
+
+        #expect(marks.place(in: [catalog]) == DeckPlace(id: bands[1].id, anchor: UnitPoint(x: 0.5, y: 0.25)))
+        #expect(UnobservedScrollMarks().place(in: [catalog]) == nil)
+    }
+
     @Test func ownedCodexItemsLightTheLamp() {
         func bangboo(level: Int?) -> CodexBoard.BangbooRow {
             CodexBoard.BangbooRow(id: "b", catalogID: 1, name: "Butler", rarity: .s, attribute: .ice, faction: nil,

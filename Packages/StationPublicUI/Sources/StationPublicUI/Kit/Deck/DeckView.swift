@@ -39,7 +39,13 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
                 .animation(lead.morph, value: drawn)
             ForEach(sections) { section in
                 Section {
-                    ForEach(DeckBandCards.bands(in: section)) { band($0, section: section) }
+                    ForEach(DeckBandCards.bands(in: section)) { band in
+                        self.band(band, section: section)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView(axis: .vertical)) } action: {
+                                visible.bands[band.id] = $0
+                            }
+                            .onDisappear { visible.bands[band.id] = nil }
+                    }
                     if section.cards.isEmpty, let note = section.note {
                         Text(note).publicText(DeckStyle.note)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -187,8 +193,27 @@ struct DeckBandCards: Identifiable {
 final class UnobservedScrollMarks {
     var cards: Set<String> = []
     var pinned: Set<String> = []
+    /// Each drawn band's frame from the pin line, where a scroll to `.top` lands a view.
+    var bands: [String: CGRect] = [:]
+    /// The page's height between its insets (its container), the span a scroll anchor is measured in.
+    var viewport: CGFloat = 0
 
     func anchor(in sections: [DeckSection]) -> String? {
         sections.last { pinned.contains($0.id) }?.id
     }
+
+    /// The first band whose top is in view, and the anchor that lands it back at the same offset.
+    func place(in sections: [DeckSection]) -> DeckPlace? {
+        let ids = Set(sections.flatMap { DeckBandCards.bands(in: $0).map(\.id) })
+        guard let (id, frame) = bands.filter({ ids.contains($0.key) && $0.value.minY >= 0 })
+                .min(by: { $0.value.minY < $1.value.minY }),
+              viewport > frame.height
+        else { return nil }
+        return DeckPlace(id: id, anchor: UnitPoint(x: 0.5, y: frame.minY / (viewport - frame.height)))
+    }
+}
+
+struct DeckPlace: Equatable {
+    let id: String
+    let anchor: UnitPoint
 }

@@ -20,7 +20,7 @@ public final class PublicNavigation {
     /// Roots whose once-per-launch entry has played. A root's screen is rebuilt on every visit, so it can't keep this.
     @ObservationIgnored private var entered: Set<PublicRoot> = []
     var codexSearch = CodexSearchQuery(category: .bosses)
-    @ObservationIgnored var codexAnchors: [CodexCategory: String] = [:]
+    @ObservationIgnored var codexPlaces: [CodexCategory: DeckPlace] = [:]
 
     public init() {}
 

@@ -61,12 +61,18 @@ struct CodexScreen: View {
                 .stationSearchResults()
             }
             .scrollPosition($position)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, height in
+                marks.viewport = height
+            }
             .onChange(of: category) { _, next in
                 guard arriving == next else { return }
                 arriving = nil
+                let place = navigation.codexPlaces[next].flatMap { place in
+                    deck.sections.contains { DeckBandCards.bands(in: $0).contains { $0.id == place.id } } ? place : nil
+                }
                 withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
-                    if let anchor = navigation.codexAnchors[next] {
-                        position.scrollTo(id: anchor, anchor: .top)
+                    if let place {
+                        position.scrollTo(id: place.id, anchor: place.anchor)
                     } else {
                         position.scrollTo(edge: .top)
                     }
@@ -139,8 +145,9 @@ struct CodexScreen: View {
     private func select(_ next: CodexCategory, from deck: CodexDeck) {
         let current = CodexCategory(navigation.codexSearch.category)
         guard next != current else { return }
-        navigation.codexAnchors[current] = marks.anchor(in: deck.sections)
+        navigation.codexPlaces[current] = marks.place(in: deck.sections)
         marks.pinned.removeAll()
+        marks.bands.removeAll()
         switches += 1
         arriving = next
         withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
