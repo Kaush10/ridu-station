@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import SwiftUI
 import Testing
 @testable import StationDesignKit
@@ -58,6 +59,57 @@ struct KitMotionTests {
         #expect(PublicHeadSettle.earnsDetentHaptic(from: .expanded, to: .compact, touched: true))
         #expect(!PublicHeadSettle.earnsDetentHaptic(from: .compact, to: .medium, touched: false))
         #expect(!PublicHeadSettle.earnsDetentHaptic(from: .medium, to: .medium, touched: true))
+    }
+
+    @Test func onlyTheTopDrawerAttachesDetentFeedback() throws {
+        let sources = PublicBoundaryTests.packageRoot.appending(path: "Sources/StationDesignKit")
+        let head = try String(contentsOf: sources.appending(path: "PublicHead.swift"), encoding: .utf8)
+        let drawer = try String(contentsOf: sources.appending(path: "StationDrawer.swift"), encoding: .utf8)
+        #expect(head.contains(/\.sensoryFeedback\(\s*PublicHaptics\.detent,\s*trigger:\s*model\.landed\s*\)/))
+        #expect(head.contains(/\.sensoryFeedback\(\s*PublicHaptics\.detentCrossed,\s*trigger:\s*model\.crossed\s*\)/))
+        #expect(head.contains(/\.sensoryFeedback\(\s*PublicHaptics\.drawerArmed,\s*trigger:\s*model\.armed\s*\)/))
+        #expect(!drawer.contains(".sensoryFeedback"))
+        #expect(!drawer.contains("PublicHaptics"))
+    }
+
+    @Test func draggingTheTopDrawerArmsAndTicksAtTheDetent() {
+        let head = PublicHeadModel()
+        head.mediumHeight = 400
+        head.expandedHeight = 600
+        head.frame = PublicHeadFrame(viewport: CGRect(x: 0, y: 0, width: 402, height: 874),
+                                     safeTop: 106, bottomInset: 34, barBottom: 106)
+
+        head.hold(40, fromCompact: true, reduceMotion: true)
+        #expect(!head.armed)
+        #expect(head.crossed == 0)
+
+        head.hold(100, fromCompact: true, reduceMotion: true)
+        #expect(head.armed)
+        #expect(head.crossed == 0)
+
+        head.hold(440, fromCompact: true, reduceMotion: true)
+        #expect(head.crossed == 1)
+        head.hold(460, fromCompact: true, reduceMotion: true)
+        #expect(head.crossed == 1)
+
+        head.hold(420, fromCompact: false, reduceMotion: true)
+        #expect(!head.armed)
+        #expect(head.crossed == 2)
+    }
+
+    @Test func theTopDrawerTicksOnLandingEvenWithReduceMotion() async throws {
+        let head = PublicHeadModel()
+        head.scheduleLanding(after: 1, reduceMotion: false)
+        let interruptedLanding = try #require(head.landingTask)
+        interruptedLanding.cancel()
+        await interruptedLanding.value
+        #expect(head.landed == 0)
+
+        head.scheduleLanding(after: 0, reduceMotion: true)
+        let landing = try #require(head.landingTask)
+        await landing.value
+        #expect(head.landed == 1)
+        #expect(head.flashes == 0)
     }
 
     @Test func aFingerCatchesTheDrawerWhereItIsDrawn() {

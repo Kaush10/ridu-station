@@ -161,6 +161,8 @@ nonisolated public enum PublicHaptics {
     public static let metalKey = SensoryFeedback.impact(weight: .medium, intensity: 0.7)
     public static let glassKey = SensoryFeedback.impact(weight: .light, intensity: 0.6)
     public static let segment = SensoryFeedback.impact(flexibility: .rigid, intensity: 0.5)
+    public static let detent = SensoryFeedback.impact(flexibility: .soft, intensity: 0.7)
+    static let detentCrossed = SensoryFeedback.impact(flexibility: .soft, intensity: 0.5)
     public static let drawerArmed = SensoryFeedback.impact(weight: .medium, intensity: 0.5)
     public static let passOpen = SensoryFeedback.impact(flexibility: .rigid)
     /// Engagement: the fill reaching a checkpoint. The full bar lands on `success`.
