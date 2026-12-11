@@ -16,6 +16,11 @@ public extension PublicSurface {
                       glassRole: .tile)
     }
 
+    /// The LCD's glass: the head's readout and every well that reads like it.
+    static let lcdReadout = PublicSurface(
+        shape: .rounded(PublicRadius.lcd), paints: [.solid(PublicColor.lcdGlass)],
+        shadows: [.inset(0, 2, 2, 0, 0x000000E6), .inset(0, 0, 0, 1, 0xFFFFFF0D), .outer(0, 1, 0, 0, 0xFFFFFF12)])
+
     static func well(radius: CGFloat = PublicRadius.well) -> PublicSurface {
         PublicSurface(shape: .rounded(radius), paints: [.vertical([(0x121315FF, 0), (0x17181BFF, 1)])],
                       shadows: wellFrame, glassRole: .well)

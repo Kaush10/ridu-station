@@ -40,7 +40,7 @@ enum DeckRank: String, Hashable, Sendable {
         switch self {
         case .s: PublicColor.rankS
         case .a: PublicColor.rankA
-        case .b: PublicColor.detail
+        case .b: PublicColor.muted
         }
     }
 }
@@ -65,8 +65,20 @@ struct DeckTileText: Hashable, Sendable {
     let grade: String?
     /// A third line under the meta, such as a disc set's "2pc ATK +10%".
     var detail: String?
+    /// Nil takes the plate from `nameLines`: one line is the roster's 15 pt name, more is the Codex's 13 pt.
+    var plate: DeckPlate?
 
-    var isRoster: Bool { nameLines == 1 }
+    var resolvedPlate: DeckPlate { plate ?? (nameLines == 1 ? .roster : .codex) }
+    var isRoster: Bool { resolvedPlate == .roster }
+}
+
+enum DeckPlate: Hashable, Sendable {
+    /// A 15 pt name on one line, plate gap 1 (02.1).
+    case roster
+    /// A 13 pt name on `nameLines` lines, the chip on its first line, plate gap 3 (05.1, 05.3).
+    case codex
+    /// One 13 pt line centred on the chip, plate gap 1 (05.9).
+    case compact
 }
 
 struct DeckMeta: Hashable, Sendable {
@@ -110,6 +122,8 @@ enum DeckLaneValue: Hashable, Sendable {
     case chip(DeckRank)
     case yours(String?)
     case res([DeckRes])
+    /// Attribute icons with no figure, for a boss whose percentages aren't known (05.2 catalog rows).
+    case icons([URL?])
     case dash
 }
 
@@ -129,11 +143,64 @@ enum DeckSectionForm: Hashable, Sendable {
     case grid(columns: Int)
     /// One horizontal row of wide cards, as the bosses of this cycle. The Ledger draws it as rows.
     case rail
+
+    func cell(count: Int) -> DeckCell {
+        switch self {
+        case .grid(let columns) where columns == 2: .pair
+        case .grid(let columns): DeckCell(columns: max(columns, 1))
+        case .rail: DeckCell.rail(count: count)
+        }
+    }
+}
+
+/// One card's box in a Gallery band. A nil width shares the band's width between the columns.
+nonisolated struct DeckCell: Hashable, Sendable {
+    var columns: Int
+    var width: CGFloat?
+    var height = GlassTileMetric.height
+    var object = DeckStyle.object
+    var objectTop = DeckStyle.objectTop
+    /// The no-art monogram's top in the card; nil centres it a little high (02.x).
+    var monogramTop: CGFloat?
+
+    static let grid = DeckCell(columns: 3)
+    /// 05.5: a disc pair, two 181 × 198 tiles with the 104 pt flat face 14 from the top.
+    static let pair = DeckCell(columns: 2, height: 198, object: 104, objectTop: 14)
+
+    /// 05.1: 150 × 226 cards, the no-art monogram 54 from the top.
+    static func rail(count: Int) -> DeckCell {
+        DeckCell(columns: max(count, 1), width: 150, height: 226, monogramTop: 54)
+    }
 }
 
 enum DeckSectionTrailing: Hashable, Sendable {
     case note(String)
     case stageBuffs(icons: [URL?])
+}
+
+/// What a page draws around its deck's cards. Agents keeps 02.x's; the Codex draws 05.x's: a 24 pt Gallery header with
+/// the count after the title, 8 pt between rows, 22 pt to the next section, and a mono Ledger header.
+nonisolated struct DeckChrome: Hashable, Sendable {
+    let galleryHeader: CGFloat
+    let countFollowsTitle: Bool
+    let rowGap: CGFloat
+    let sectionGap: CGFloat
+    let monoLedger: Bool
+
+    static let agents = DeckChrome(galleryHeader: DeckStyle.galleryHeaderHeight, countFollowsTitle: false,
+                                   rowGap: DeckBand.trail, sectionGap: DeckBand.trail, monoLedger: false)
+    static let codex = DeckChrome(galleryHeader: 24, countFollowsTitle: true, rowGap: DeckBand.gap, sectionGap: 22,
+                                  monoLedger: true)
+
+    /// 05.1's header grows to the Stage buffs button; 05.5's disc header is 22 with its 17 pt title.
+    func galleryHeight(_ section: DeckSection) -> CGFloat {
+        guard countFollowsTitle else { return galleryHeader }
+        switch section.trailing {
+        case .stageBuffs: return DeckStyle.stageBuffsHeight
+        case .note: return DeckStyle.noteHeaderHeight
+        case nil: return galleryHeader
+        }
+    }
 }
 
 struct DeckSection: Identifiable, Hashable, Sendable {

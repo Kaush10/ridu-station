@@ -103,7 +103,7 @@ struct DeckCardTests {
         let card = DeckCard(boss: boss("Notorious - Pompey", cycle: true, stage: 1, level: 70, stars: 3))
         #expect(card.tile.meta == .yours("Stage 1 · ★ 3"))
         #expect(card.row.sub == .plain("Trial 1 · Lv 70 · ★ 3"))
-        #expect(card.tile.nameLines == 3)
+        #expect(card.tile.nameLines == 2)
 
         let adversity = DeckCard(boss: boss("Clockwork Sentinel", cycle: true, adversity: true, level: 75))
         #expect(adversity.art == .monogram("CS", label: "NO ART PUBLISHED"))
@@ -160,7 +160,7 @@ struct DeckCardTests {
         }
         let owned = DeckCard(codexBangboo: bangboo(level: 50))
         #expect(owned.tile.meta == DeckMeta(text: "Lv 50 · R1", lead: .lamp, isDim: false))
-        #expect(owned.row.lanes == [.yours("Lv 50 · R1"), .chip(.s)])
+        #expect(owned.row.lanes == [.yours("Lv 50"), .chip(.s)])
         let catalog = DeckCard(codexBangboo: bangboo(level: nil))
         #expect(catalog.tile.meta.lead == .none)
         #expect(catalog.tile.meta.isDim)
@@ -249,9 +249,17 @@ struct DeckMorphTests {
         #expect(second.frame(width: 402, progress: 1) == CGRect(x: 0, y: 56, width: 402, height: 56))
         let half = second.frame(width: 402, progress: 0.5)
         #expect(half == CGRect(x: 71, y: 34, width: 260, height: 117))
-        #expect(abs(DeckCardGeometry.bandWidth(itemWidth: half.width, progress: 0.5) - 402) < 1e-9)
-        #expect(abs(DeckCardGeometry.bandWidth(itemWidth: 118, progress: 0) - 402) < 1e-9)
-        #expect(abs(DeckCardGeometry.bandWidth(itemWidth: 402, progress: 1) - 402) < 1e-9)
+        #expect(abs(second.bandWidth(itemWidth: half.width, progress: 0.5) - 402) < 1e-9)
+        #expect(abs(second.bandWidth(itemWidth: 118, progress: 0) - 402) < 1e-9)
+        #expect(abs(second.bandWidth(itemWidth: 402, progress: 1) - 402) < 1e-9)
+    }
+
+    @Test func aRailCardKeepsItsWidthInGalleryAndTakesTheRowInLedger() {
+        let third = DeckCardGeometry(column: 2, top: 12, rowHeight: 56, cellBox: .rail(count: 5))
+        #expect(third.frame(width: 402, progress: 0) == CGRect(x: 332, y: 12, width: 150, height: 226))
+        #expect(third.frame(width: 402, progress: 1) == CGRect(x: 0, y: 112, width: 402, height: 56))
+        let half = third.frame(width: 402, progress: 0.5)
+        #expect(abs(third.bandWidth(itemWidth: half.width, progress: 0.5) - 402) < 1e-9)
     }
 
     @Test func theWellShrinksFromTheCardToTheAvatarInAStraightLine() {

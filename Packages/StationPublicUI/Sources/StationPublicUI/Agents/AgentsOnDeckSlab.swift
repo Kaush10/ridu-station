@@ -77,8 +77,8 @@ struct AgentsOnDeckSlab: View {
             }
             .padding(12)
             .frame(width: AgentsOnDeckLayout.width, height: AgentsOnDeckLayout.slabHeight)
-            .background { PublicSlabBacking(cornerRadius: 28) }
-            .contentShape(.rect(cornerRadius: 28))
+            .background { PublicSlabBacking(cornerRadius: DeckSlab.radius) }
+            .contentShape(.rect(cornerRadius: DeckSlab.radius))
         }
         .buttonStyle(AgentsPressStyle())
         .accessibilityElement(children: .ignore)
@@ -359,7 +359,7 @@ struct AgentsOnDeckStateRow: View {
 
     private func gradeCell(_ grade: AgentsOnDeck.Grade) -> some View {
         HStack(spacing: 6) {
-            AgentsChromeLetters(text: grade.tier, size: 22)
+            DeckChromeLetters(text: grade.tier, size: 22)
             if let lead = grade.lead {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(lead)
@@ -395,7 +395,7 @@ struct AgentsOnDeckStateRow: View {
 
     private func rankCell(_ rank: Int) -> some View {
         HStack(spacing: 8) {
-            AgentsChromeLetters(text: "R\(rank)", size: 30)
+            DeckChromeLetters(text: "R\(rank)", size: 30)
             VStack(alignment: .leading, spacing: 5) {
                 label("RANK")
                 HStack(spacing: 3) {
@@ -425,31 +425,6 @@ struct AgentsOnDeckStateRow: View {
             }
         }
         .frame(maxHeight: .infinity)
-    }
-}
-
-struct AgentsChromeLetters: View {
-    let text: String
-    let size: CGFloat
-
-    var body: some View {
-        let letters = Text(text)
-            .fixedPublicFont(.text(size, .black, expanded: true))
-            .tracking(size * -0.02)
-            .lineLimit(1)
-            .fixedSize()
-            .frame(height: 34)
-        letters
-            .foregroundStyle(PublicColor.chromePolishedWall)
-            .offset(y: 2)
-            .overlay {
-                letters.foregroundStyle(LinearGradient(stops: [.init(color: PublicColor.chromePolishedLit, location: 0),
-                                                               .init(color: PublicColor.chromePolishedLit, location: 0.63),
-                                                               .init(color: PublicColor.chromePolishedShade, location: 0.63),
-                                                               .init(color: PublicColor.chromePolishedShade, location: 1)],
-                                                       startPoint: .top, endPoint: .bottom))
-            }
-            .accessibilityHidden(true)
     }
 }
 

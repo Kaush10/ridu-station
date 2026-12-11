@@ -8,9 +8,9 @@ nonisolated enum DeckMorph {
     static let stagger = 0.02
     static let staggerCap = 7
 
-    static func progress(_ size: CGSize) -> Double {
-        let span = GlassTileMetric.height - avatar
-        return Double(min(1, max(0, (GlassTileMetric.height - size.height) / span)))
+    static func progress(_ size: CGSize, cellHeight: CGFloat = GlassTileMetric.height) -> Double {
+        let span = cellHeight - avatar
+        return Double(min(1, max(0, (cellHeight - size.height) / span)))
     }
 
     static func late(_ progress: Double) -> Double { min(1, max(0, (progress - 0.6) / 0.4)) }

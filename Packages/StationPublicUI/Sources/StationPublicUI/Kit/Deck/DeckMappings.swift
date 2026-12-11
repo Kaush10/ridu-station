@@ -70,7 +70,7 @@ extension DeckCard {
         let weakness = boss.weaknesses.first
         let stage = DeckFormat.stage(boss)
         let stars = boss.stars.map { "★ \($0)" } ?? (stage?.isTrial == true ? "★ \(DeckFormat.ungraded)" : nil)
-        let catalog = weakness.map { "Weak · \($0.rawValue)" } ?? boss.tier ?? boss.faction ?? ""
+        let catalog = DeckFormat.bossTier(boss.name) ?? weakness.map { "Weak · \($0.rawValue)" } ?? boss.tier ?? boss.faction ?? ""
         let yours = stage.flatMap { DeckFormat.joined([$0.tile, stars]) }
         let unplayed = stage?.isTrial == true && boss.stars == nil
         let weak = boss.resChips.filter { $0.percent < 0 }
@@ -81,13 +81,16 @@ extension DeckCard {
             id: "boss-\(boss.id)", name: name,
             art: boss.art == nil ? .monogram(AgentsPortrait.monogram(name), label: "NO ART PUBLISHED") : .cutout(boss.art),
             mark: weakness.flatMap { CodexArtwork.icon(for: $0) },
-            edge: weakness.map { Attribute.tint($0) } ?? PublicColor.faint, rarity: .none,
-            tile: DeckTileText(nameLines: 3,
+            edge: weakness.map { Attribute.tint($0) } ?? PublicColor.inactiveMetal, rarity: .none,
+            // 05.1: a rail card reserves two lines for the name, a catalog card three.
+            tile: DeckTileText(nameLines: boss.isInCurrentCycle ? 2 : 3,
                                meta: yours.map { DeckMeta(text: $0, lead: unplayed ? .hollowLamp : .lamp, isDim: false) }
                                    ?? .catalog(catalog),
                                grade: nil),
             row: DeckRowText(sub: sub.map(DeckSubLine.plain) ?? .none,
-                             lanes: [DeckFormat.res(weak), DeckFormat.res(resists)]),
+                             // 05.2: a catalog boss's percentages aren't known, so its weaknesses are icons alone.
+                             lanes: boss.isInCurrentCycle ? [DeckFormat.res(weak), DeckFormat.res(resists)]
+                                 : [weak.isEmpty ? .dash : .icons(weak.map { CodexArtwork.icon(for: $0.attribute) }), .dash]),
             isComing: false, accessibilityLabel: DeckFormat.sentence([name, yours ?? catalog]))
     }
 
@@ -122,10 +125,10 @@ extension DeckCard {
         self.init(
             id: "disc-\(disc.id)", name: disc.name, art: .discFace(face), mark: nil, edge: PublicColor.inactiveMetal,
             rarity: .none,
-            tile: DeckTileText(nameLines: 2,
+            tile: DeckTileText(nameLines: 1,
                                meta: DeckMeta(text: equipped ?? DeckFormat.notInUse, lead: equipped == nil ? .hollowLamp : .lamp,
                                               isDim: equipped == nil),
-                               grade: nil, detail: "2pc \(label)"),
+                               grade: nil, detail: "2pc \(label)", plate: .codex),
             row: DeckRowText(sub: equipped.map(DeckSubLine.lamp) ?? .hollowLamp(DeckFormat.notInUse),
                              lanes: [.stat(twoPiece.value, twoPiece.name)]),
             isComing: false,
@@ -145,7 +148,7 @@ extension DeckCard {
             tile: DeckTileText(nameLines: 2, meta: owned.map(DeckMeta.yours) ?? .catalog(faction ?? "", icon: factionIcon),
                                grade: nil),
             row: DeckRowText(sub: glyph.map { .icons([faction == nil ? attribute : factionIcon], $0) } ?? .none,
-                             lanes: [.yours(owned), rank.map(DeckLaneValue.chip) ?? .dash]),
+                             lanes: [.yours(codexBangboo.ownedLevel.map { "Lv \($0)" }), rank.map(DeckLaneValue.chip) ?? .dash]),
             isComing: false, accessibilityLabel: DeckFormat.sentence([codexBangboo.name, owned ?? "not owned"]))
     }
 
@@ -171,9 +174,9 @@ extension DeckCard {
             art: .portrait(codexAgent.portrait, codexAgent.face),
             mark: attribute, edge: Attribute.tint(codexAgent.attribute, sub: codexAgent.subAttribute),
             rarity: rank.map(DeckRarity.chip) ?? .none,
-            tile: DeckTileText(nameLines: 2, meta: yours.map(DeckMeta.yours) ?? .catalog(faction ?? "", icon: factionIcon),
-                               grade: nil),
-            row: DeckRowText(sub: .icons([attribute] + (faction == nil ? [] : [factionIcon]),
+            tile: DeckTileText(nameLines: 1, meta: yours.map(DeckMeta.yours) ?? .catalog(faction ?? "", icon: factionIcon),
+                               grade: nil, plate: .compact),
+            row: DeckRowText(sub: .icons([attribute] + (factionIcon == nil ? [] : [factionIcon]),
                                          faction ?? codexAgent.attribute.rawValue),
                              lanes: [.yours(yours), rank.map(DeckLaneValue.chip) ?? .dash]),
             isComing: false, accessibilityLabel: DeckFormat.sentence([codexAgent.name, yours ?? "not owned"]))
@@ -189,8 +192,8 @@ extension DeckCard {
             art: coming.portrait == nil ? .monogram(AgentsPortrait.monogram(coming.name), label: "NO ART YET")
                 : .portrait(coming.portrait, coming.face),
             mark: attribute, edge: Attribute.tint(coming.attribute), rarity: rank.map(DeckRarity.chip) ?? .none,
-            tile: DeckTileText(nameLines: 2, meta: .catalog(DeckFormat.coming), grade: nil),
-            row: DeckRowText(sub: .icons([attribute] + (coming.faction == nil ? [] : [factionIcon]),
+            tile: DeckTileText(nameLines: 1, meta: .catalog(DeckFormat.coming), grade: nil, plate: .compact),
+            row: DeckRowText(sub: .icons([attribute] + (factionIcon == nil ? [] : [factionIcon]),
                                          coming.faction ?? coming.attribute?.rawValue ?? ""),
                              lanes: [.unit(DeckFormat.coming), rank.map(DeckLaneValue.chip) ?? .dash]),
             isComing: true, accessibilityLabel: DeckFormat.sentence([coming.name, "coming"]))
@@ -219,6 +222,13 @@ enum DeckFormat {
     }
 
     static func level(_ level: Int) -> String { level > 0 ? "\(level)" : "–" }
+
+    /// A catalog name's family, "Discordant Solo" in "Discordant Solo - Vesper"; nil for a plain or masked name.
+    static func bossTier(_ name: String) -> String? {
+        guard !name.contains("???"), let dash = name.range(of: " - ", options: .backwards) else { return nil }
+        let tier = name[..<dash.lowerBound].trimmingCharacters(in: .whitespaces)
+        return tier.isEmpty ? nil : tier
+    }
 
     static func bossName(_ name: String) -> String {
         guard !name.contains("???"), let dash = name.range(of: " - ", options: .backwards) else { return name }

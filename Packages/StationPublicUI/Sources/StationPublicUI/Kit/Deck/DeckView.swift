@@ -11,17 +11,24 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
     var proxy: ScrollViewProxy?
     var selected: Set<String> = []
     var pace: Double = 1
+    var chrome = DeckChrome.agents
+    /// Where the reader's place is kept, for a page that restores it; the deck keeps its own otherwise.
+    var marks: DeckScrollMarks?
     var onOpen: (DeckCard) -> Void = { _ in }
+    var onTrailing: (DeckSection) -> Void = { _ in }
     var menu: (DeckCard) -> CardMenu? = { _ in nil }
     @ViewBuilder var top: () -> Top
     @ViewBuilder var footer: (DeckSection) -> Footer
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drawnLayout: CodexListLayout?
-    @State private var visible = UnobservedScrollMarks()
+    @State private var ownMarks = DeckScrollMarks()
     @State private var order: [String: Int] = [:]
+    @State private var width: CGFloat = 0
+    @State private var rail = ScrollPosition()
 
     private var drawn: CodexListLayout { drawnLayout ?? layout }
+    private var visible: DeckScrollMarks { marks ?? ownMarks }
 
     private var crossfadeIdentity: CodexListLayout? { reduceMotion ? drawn : nil }
 
@@ -30,7 +37,7 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
             top()
             ForEach(sections) { section in
                 Section {
-                    ForEach(DeckBandCards.bands(in: section)) { band($0) }
+                    ForEach(DeckBandCards.bands(in: section)) { band($0, section: section) }
                     if section.cards.isEmpty, let note = section.note {
                         Text(note).publicText(DeckStyle.note)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -41,7 +48,7 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
                 } header: {
                     crossfading {
                         DeckHeader(section: section, lanes: kind.lanes, showsLanes: drawn == .ledger,
-                                   lanesAnimation: lead.morph) { pinned in
+                                   lanesAnimation: lead.morph, chrome: chrome, onTrailing: { onTrailing(section) }) { pinned in
                             if pinned { visible.pinned.insert(section.id) } else { visible.pinned.remove(section.id) }
                         }
                     }
@@ -50,17 +57,20 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
             }
         }
         .padding(.bottom, 8)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onAppear { if drawnLayout == nil { drawnLayout = layout } }
         .onChange(of: layout) { _, next in
             let ids = sections.flatMap(\.cards).map(\.id).filter(visible.cards.contains)
             order = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
             // The pinned header is the reader's place. With none pinned the page is at its top, and stays there.
-            let anchor = sections.last { visible.pinned.contains($0.id) }?.id
+            let anchor = visible.anchor(in: sections)
             // One transaction: the proxy places the anchor against the new layout, at the content margin where
             // headers pin, and the scroll eases along with the morph.
             withAnimation(lead.crossfade) {
                 drawnLayout = next
                 if let anchor { proxy?.scrollTo(anchor, anchor: .top) }
+                // A rail's rows are the page's rows, so it comes back to its first card.
+                if next == .ledger { rail.scrollTo(edge: .leading) }
             }
         }
         .sensoryFeedback(PublicHaptics.segment, trigger: layout)
@@ -75,14 +85,37 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
         }
     }
 
-    private func band(_ band: DeckBandCards) -> some View {
+    @ViewBuilder
+    private func band(_ band: DeckBandCards, section: DeckSection) -> some View {
         let top = band.isFirst ? DeckBand.lead : 0
-        return crossfading {
-            DeckBand(top: top, rowHeight: kind.rowHeight) {
-                ForEach(Array(band.cards.enumerated()), id: \.element.id) { column, card in
-                    item(card, column: column, top: top)
+        let cell = section.form.cell(count: section.cards.count)
+        let trail = band.isLast ? chrome.sectionGap : chrome.rowGap
+        if section.form == .rail {
+            crossfading {
+                ScrollView(.horizontal) {
+                    DeckBand(top: top, trail: trail, rowHeight: kind.rowHeight, cell: cell, pageWidth: max(width, 1)) {
+                        cards(band, top: top)
+                    }
+                    .scrollTargetLayout()
                 }
+                .scrollIndicators(.hidden)
+                .scrollPosition($rail)
+                .scrollTargetBehavior(DeckRailSnap(stride: (cell.width ?? 0) + DeckBand.gap))
+                .scrollClipDisabled()
+                .scrollDisabled(drawn == .ledger)
             }
+            .environment(\.deckCell, cell)
+        } else {
+            crossfading {
+                DeckBand(top: top, trail: trail, rowHeight: kind.rowHeight, cell: cell) { cards(band, top: top) }
+            }
+            .environment(\.deckCell, cell)
+        }
+    }
+
+    private func cards(_ band: DeckBandCards, top: CGFloat) -> some View {
+        ForEach(Array(band.cards.enumerated()), id: \.element.id) { column, card in
+            item(card, column: column, top: top)
         }
     }
 
@@ -105,11 +138,23 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
     }
 }
 
+/// The rail settles with a card at the gutter, one card and gap at a time.
+private struct DeckRailSnap: ScrollTargetBehavior {
+    let stride: CGFloat
+
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        guard stride > 0 else { return }
+        let last = max(0, context.contentSize.width - context.containerSize.width)
+        target.rect.origin.x = min(last, (target.rect.minX / stride).rounded() * stride)
+    }
+}
+
 extension DeckView where Top == EmptyView, Footer == EmptyView, CardMenu == EmptyView {
     init(kind: DeckKind, sections: [DeckSection], layout: CodexListLayout, proxy: ScrollViewProxy? = nil,
-         selected: Set<String> = [], pace: Double = 1, onOpen: @escaping (DeckCard) -> Void = { _ in }) {
+         selected: Set<String> = [], pace: Double = 1, chrome: DeckChrome = .agents,
+         onOpen: @escaping (DeckCard) -> Void = { _ in }) {
         self.init(kind: kind, sections: sections, layout: layout, proxy: proxy, selected: selected, pace: pace,
-                  onOpen: onOpen, top: { EmptyView() }, footer: { _ in EmptyView() })
+                  chrome: chrome, onOpen: onOpen, top: { EmptyView() }, footer: { _ in EmptyView() })
     }
 }
 
@@ -134,19 +179,28 @@ struct DeckBandCards: Identifiable {
     let section: String
     let cards: [DeckCard]
     let isFirst: Bool
+    var isLast = false
 
     var id: String { section + "/" + cards.map(\.id).joined(separator: "|") }
 
     static func bands(in section: DeckSection) -> [DeckBandCards] {
         let cards = section.cards
-        return stride(from: 0, to: cards.count, by: 3).map { start in
-            DeckBandCards(section: section.id, cards: Array(cards[start..<min(start + 3, cards.count)]),
-                          isFirst: start == 0)
+        let columns = section.form.cell(count: cards.count).columns
+        return stride(from: 0, to: cards.count, by: columns).map { start in
+            let end = min(start + columns, cards.count)
+            return DeckBandCards(section: section.id, cards: Array(cards[start..<end]), isFirst: start == 0,
+                                 isLast: end == cards.count)
         }
     }
 }
 
-private final class UnobservedScrollMarks {
+/// What the deck sees as it scrolls, kept out of observation so a scroll never re-renders the page.
+final class DeckScrollMarks {
     var cards: Set<String> = []
     var pinned: Set<String> = []
+
+    /// The reader's place: the last pinned header among `sections`, nil at the top.
+    func anchor(in sections: [DeckSection]) -> String? {
+        sections.last { pinned.contains($0.id) }?.id
+    }
 }

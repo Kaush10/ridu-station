@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// The V2 Glass card: art filling a 178 pt card, a glass disc top-leading, an optional badge top-trailing, and a
-/// Liquid Glass plate along the bottom with an optional lit edge on its top. The art lenses through the glass, so the
-/// card draws no blur, mask or shadow of its own. The art draws its own shape and the card never clips it, so a morph
-/// can carry the art out of the card.
+/// The V2 Glass card: art filling a 178 pt card (or the height a wider card asks for), a glass disc top-leading, an
+/// optional badge top-trailing, and a Liquid Glass plate along the bottom with an optional lit edge on its top. The art
+/// lenses through the glass, so the card draws no blur, mask or shadow of its own. The art draws its own shape and the
+/// card never clips it, so a morph can carry the art out of the card.
 public struct GlassTile<Art: View, Disc: View, Badge: View, Plate: View>: View {
     private let edge: Color?
+    private let height: CGFloat
     private let isSelected: Bool
     private let isComing: Bool
     private let art: Art
@@ -14,11 +15,13 @@ public struct GlassTile<Art: View, Disc: View, Badge: View, Plate: View>: View {
     private let plate: Plate
 
     /// `edge` lights the plate's top. A selected card tints its plate white, so its text should turn dark. A coming card
-    /// greys its art and dims its disc and edge.
-    public init(edge: Color? = nil, isSelected: Bool = false, isComing: Bool = false,
+    /// greys its art and dims its disc and edge. `height` is the 178 pt card's unless a wider card asks for its own.
+    public init(edge: Color? = nil, height: CGFloat = GlassTileMetric.height, isSelected: Bool = false,
+                isComing: Bool = false,
                 @ViewBuilder art: () -> Art,
                 @ViewBuilder disc: () -> Disc, @ViewBuilder badge: () -> Badge, @ViewBuilder plate: () -> Plate) {
         self.edge = edge
+        self.height = height
         self.isSelected = isSelected
         self.isComing = isComing
         self.art = art()
@@ -49,7 +52,7 @@ public struct GlassTile<Art: View, Disc: View, Badge: View, Plate: View>: View {
                 }
                 .padding(GlassTileMetric.plateInset)
         }
-        .frame(height: GlassTileMetric.height)
+        .frame(height: height)
         .overlay(alignment: .topLeading) {
             disc.padding(GlassTileMetric.discInset)
                 .opacity(isComing ? GlassTileMetric.comingDisc : 1)

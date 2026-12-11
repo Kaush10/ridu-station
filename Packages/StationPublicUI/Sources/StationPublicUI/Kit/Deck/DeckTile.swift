@@ -8,9 +8,11 @@ struct DeckTile: View {
     var showsArt = true
     var showsName = true
     var onName: (CGRect) -> Void = { _ in }
+    @Environment(\.deckCell) private var cell
 
     var body: some View {
-        GlassTile(edge: edge, isSelected: isSelected, isComing: card.isComing) {
+        let plate = card.tile.resolvedPlate
+        GlassTile(edge: edge, height: cell.height, isSelected: isSelected, isComing: card.isComing) {
             Group {
                 if showsArt { DeckArtView(card: card) } else { Color.clear }
             }
@@ -20,12 +22,15 @@ struct DeckTile: View {
         } badge: {
             if case .wellChip(let rank) = card.rarity { PublicRankChip(rank.rawValue, color: rank.color, onGlass: true) }
         } plate: {
-            VStack(alignment: .leading, spacing: card.tile.isRoster ? 1 : 3) {
-                HStack(alignment: .top, spacing: 6) {
+            VStack(alignment: .leading, spacing: plate == .codex ? 3 : 1) {
+                HStack(alignment: plate == .compact ? .center : .top, spacing: 6) {
                     title
                     if case .chip(let rank) = card.rarity { PublicRankChip(rank.rawValue, color: rank.color) }
                 }
                 meta
+                if let detail = card.tile.detail {
+                    Text(detail).publicText(DeckStyle.detail).lineLimit(1)
+                }
             }
         }
         .coordinateSpace(.named(DeckTile.space))
@@ -51,7 +56,9 @@ struct DeckTile: View {
         let meta = card.tile.meta
         let roster = card.tile.isRoster
         let style = isSelected ? DeckStyle.selectedMeta : DeckStyle.meta
-        let ink = isSelected || roster || card.isComing ? nil : meta.isDim ? PublicColor.detail : PublicColor.text
+        // 05.5: an unused set's "Not in use" sits a step dimmer than a catalog line.
+        let ink = isSelected || roster || card.isComing ? nil
+            : meta.lead == .hollowLamp ? PublicColor.muted : meta.isDim ? PublicColor.detail : PublicColor.text
         return HStack(alignment: .firstTextBaseline, spacing: roster ? 0 : 5) {
             switch meta.lead {
             case .none: EmptyView()
@@ -91,12 +98,14 @@ struct DeckTileName: View {
 
     var body: some View {
         let lines = card.tile.nameLines
-        let reserves = !card.tile.isRoster
+        let reserves = card.tile.resolvedPlate == .codex
         ViewThatFits(in: .horizontal) {
             breakingOnlyBetweenWords(lines: lines, reserves: reserves)
             ZStack(alignment: .topLeading) {
                 Text(" ").publicText(style).lineLimit(lines, reservesSpace: reserves).hidden()
-                text.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                // 05.7: a Codex name too long for its card shrinks a little before it gives up its tail.
+                text.lineLimit(1).minimumScaleFactor(card.tile.isRoster ? 1 : 0.85)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
