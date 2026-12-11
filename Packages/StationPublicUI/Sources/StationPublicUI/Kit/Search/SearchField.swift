@@ -25,6 +25,11 @@ enum SearchFieldStyle {
     static let tokenHeight: CGFloat = 30
     static let tokenGap: CGFloat = 6
     static let tokenIconGap: CGFloat = 5
+    static let rankGap: CGFloat = 6
+    static let rankStamp: CGFloat = 18
+    static let rankRadius: CGFloat = 5
+    static let rankRing: CGFloat = 1.5
+    static let rankLetter = PublicTextStyle(11, .black, maxScale: 1)
     static let tokenLeading: CGFloat = 6
     static let tokenTrailing: CGFloat = 10
     static let textLeading: CGFloat = 2
@@ -51,6 +56,7 @@ struct StationSearchBar<Token: SearchToken>: View {
     let backspace: () -> Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var glass
+    @State private var height: CGFloat = 0
 
     var body: some View {
         GlassEffectContainer(spacing: SearchFieldStyle.rowGap) {
@@ -62,7 +68,8 @@ struct StationSearchBar<Token: SearchToken>: View {
         .padding(.horizontal, PublicMetric.gutter)
         .padding(.top, focused ? SearchFieldStyle.focusedTop : SearchFieldStyle.idleTop)
         .padding(.bottom, focused ? SearchFieldStyle.keyboardGap : 0)
-        .background { fade.ignoresSafeArea(.container, edges: .bottom) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        .background { veil }
         .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: focused)
     }
 
@@ -161,6 +168,20 @@ struct StationSearchBar<Token: SearchToken>: View {
         .accessibilityLabel("Close search")
     }
 
+    /// Idle, the fade runs down past the home indicator. Editing, it ends at the keyboard and ground fills behind it,
+    /// because the system keyboard is translucent and the results would show through it.
+    @ViewBuilder private var veil: some View {
+        if focused {
+            VStack(spacing: 0) {
+                fade.frame(height: height)
+                PublicColor.ground
+            }
+            .ignoresSafeArea(.all, edges: .bottom)
+        } else {
+            fade.ignoresSafeArea(.container, edges: .bottom)
+        }
+    }
+
     private var fade: LinearGradient {
         let ground = PublicColor.ground
         let stops: [Gradient.Stop] = focused
@@ -180,8 +201,12 @@ private struct SearchFieldToken: View {
     let remove: () -> Void
 
     var body: some View {
-        HStack(spacing: SearchFieldStyle.tokenIconGap) {
-            SearchTokenIconView(icon: icon, size: SearchStyle.chipIcon)
+        HStack(spacing: isRank ? SearchFieldStyle.rankGap : SearchFieldStyle.tokenIconGap) {
+            if case let .rank(rank) = icon {
+                SearchFieldRankStamp(rank: rank)
+            } else {
+                SearchTokenIconView(icon: icon, size: SearchStyle.chipIcon)
+            }
             Text(title).publicText(SearchStyle.chip).lineLimit(1)
         }
         .padding(.leading, icon == .none ? SearchFieldStyle.tokenTrailing : SearchFieldStyle.tokenLeading)
@@ -199,6 +224,24 @@ private struct SearchFieldToken: View {
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(.default, select)
         .accessibilityAction(named: "Remove filter", remove)
+    }
+
+    private var isRank: Bool {
+        if case .rank = icon { true } else { false }
+    }
+}
+
+/// A rank token's stamp, at the field's 18 pt rather than the 20 pt chip a tile carries.
+private struct SearchFieldRankStamp: View {
+    let rank: Rarity
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: SearchFieldStyle.rankRadius)
+        let ink = SearchRankStamp.ink(rank)
+        Text(rank.rawValue)
+            .publicText(SearchFieldStyle.rankLetter, color: ink)
+            .frame(width: SearchFieldStyle.rankStamp, height: SearchFieldStyle.rankStamp)
+            .overlay { shape.strokeBorder(ink, lineWidth: SearchFieldStyle.rankRing) }
     }
 }
 
