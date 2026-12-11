@@ -66,7 +66,7 @@ struct CodexScreen: View {
                 arriving = nil
                 withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
                     if let anchor = navigation.codexAnchors[next] {
-                        proxy.scrollTo(anchor, anchor: .top)
+                        position.scrollTo(id: anchor, anchor: .top)
                     } else {
                         position.scrollTo(edge: .top)
                     }
