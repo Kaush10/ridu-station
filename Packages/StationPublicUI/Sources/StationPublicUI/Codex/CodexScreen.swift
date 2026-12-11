@@ -8,7 +8,7 @@ struct CodexScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var searching = false
     @State private var opened: [String: String] = [:]
-    @State private var marks = DeckScrollMarks()
+    @State private var marks = UnobservedScrollMarks()
     @State private var position = ScrollPosition()
     @State private var arriving: CodexCategory?
     @State private var switches = 0
@@ -98,8 +98,6 @@ struct CodexScreen: View {
         .onChange(of: navigation.extras(of: .codex)) { _, extras in apply(extras) }
     }
 
-    /// Above the sections: the category deck, or with a search the way back from no matches. The deck hides while a
-    /// search is active (S3).
     @ViewBuilder
     private func lead(_ deck: CodexDeck, board: CodexBoard, surface: CodexSearchSurface, searched: Bool) -> some View {
         if !searched {
@@ -132,8 +130,6 @@ struct CodexScreen: View {
         Binding { navigation.codexSearch.tokens } set: { navigation.codexSearch.setTokens($0) }
     }
 
-    /// M3: the reader's place in the old category is kept, the new one comes to the front in one land, and the page
-    /// returns to that category's place, or to the top on a first visit.
     private func select(_ next: CodexCategory, from deck: CodexDeck) {
         let current = CodexCategory(navigation.codexSearch.category)
         guard next != current else { return }
@@ -165,7 +161,6 @@ struct CodexScreen: View {
                            on: .codex)
     }
 
-    /// A suggestion row opens what its card would.
     private func openSuggestion(_ id: String, deck: CodexDeck) {
         let card: String? = switch id {
         case let id where id.hasPrefix("boss-"):
@@ -208,7 +203,6 @@ struct CodexScreen: View {
     }
 }
 
-/// 05.11 STATES: no matches and no near miss to offer.
 private struct CodexEmptySearch: View {
     let category: CodexCategory
     let hasTokens: Bool
@@ -228,7 +222,6 @@ private struct CodexEmptySearch: View {
     }
 }
 
-/// Each category's Gallery or Ledger, sort, grouping and Equipped only, kept on this device.
 struct CodexPreferences: DynamicProperty {
     @AppStorage(CodexListScope.codex(.bosses).layoutKey) private var bossesLayout = CodexListLayout.gallery
     @AppStorage(CodexListScope.codex(.wEngines).layoutKey) private var wEnginesLayout = CodexListLayout.gallery
@@ -265,7 +258,6 @@ struct CodexPreferences: DynamicProperty {
         }
     }
 
-    /// Nil for a category with nothing to group by.
     func group(_ category: CodexCategory) -> Binding<String>? {
         switch category {
         case .bosses: $bossesGroup
@@ -279,7 +271,6 @@ struct CodexPreferences: DynamicProperty {
 }
 
 extension CodexCategory {
-    /// StationCore keys bosses and W-Engines; the discs' Domain / None has its key here (lead decision 6).
     var groupByKey: String? {
         self == .driveDiscs ? "codex.groupBy.driveDiscs" : listScope.groupByKey
     }

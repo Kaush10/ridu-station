@@ -4,7 +4,6 @@ import Testing
 @testable import StationPublicUI
 
 struct CodexDeckTests {
-    /// The fixture's clock: Friday Dec 4, 09:41 server time, 18 h 19 min before the cycle ends.
     private let now = america(12, 4, 9, 41)
 
     private func inputs() async throws -> PublicInputs {

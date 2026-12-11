@@ -12,8 +12,7 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
     var selected: Set<String> = []
     var pace: Double = 1
     var chrome = DeckChrome.agents
-    /// Where the reader's place is kept, for a page that restores it; the deck keeps its own otherwise.
-    var marks: DeckScrollMarks?
+    var marks: UnobservedScrollMarks?
     var onOpen: (DeckCard) -> Void = { _ in }
     var onTrailing: (DeckSection) -> Void = { _ in }
     var menu: (DeckCard) -> CardMenu? = { _ in nil }
@@ -22,13 +21,13 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drawnLayout: CodexListLayout?
-    @State private var ownMarks = DeckScrollMarks()
+    @State private var ownMarks = UnobservedScrollMarks()
     @State private var order: [String: Int] = [:]
     @State private var width: CGFloat = 0
     @State private var rail = ScrollPosition()
 
     private var drawn: CodexListLayout { drawnLayout ?? layout }
-    private var visible: DeckScrollMarks { marks ?? ownMarks }
+    private var visible: UnobservedScrollMarks { marks ?? ownMarks }
 
     private var crossfadeIdentity: CodexListLayout? { reduceMotion ? drawn : nil }
 
@@ -63,12 +62,7 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onAppear { if drawnLayout == nil { drawnLayout = layout } }
         .onChange(of: layout) { _, next in
-            let ids = sections.flatMap { section in
-                // A rail's cards past the screen's edge land as on-screen rows, so they morph with the ones in view.
-                let rail = section.form == .rail && section.cards.contains { visible.cards.contains($0.id) }
-                return section.cards.map(\.id).filter { rail || visible.cards.contains($0) }
-            }
-            order = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+            order = DeckMorph.order(sections, visible: visible.cards)
             // The pinned header is the reader's place. With none pinned the page is at its top, and stays there.
             let anchor = visible.anchor(in: sections)
             // One transaction: the proxy places the anchor against the new layout, at the content margin where
@@ -76,7 +70,6 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
             withAnimation(lead.crossfade) {
                 drawnLayout = next
                 if let anchor { proxy?.scrollTo(anchor, anchor: .top) }
-                // A rail's rows are the page's rows, so it comes back to its first card.
                 if next == .ledger { rail.scrollTo(edge: .leading) }
             }
         }
@@ -191,12 +184,10 @@ struct DeckBandCards: Identifiable {
     }
 }
 
-/// What the deck sees as it scrolls, kept out of observation so a scroll never re-renders the page.
-final class DeckScrollMarks {
+final class UnobservedScrollMarks {
     var cards: Set<String> = []
     var pinned: Set<String> = []
 
-    /// The reader's place: the last pinned header among `sections`, nil at the top.
     func anchor(in sections: [DeckSection]) -> String? {
         sections.last { pinned.contains($0.id) }?.id
     }

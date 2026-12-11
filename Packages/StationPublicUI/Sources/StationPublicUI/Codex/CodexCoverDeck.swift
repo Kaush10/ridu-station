@@ -2,8 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-/// The Codex's category deck (05.1): the front category's cover slab, with the five categories' tabs tucked under it.
-/// A tab, or a swipe across the cover, brings its category to the front.
 struct CodexCoverDeck: View {
     let cover: CodexCover
     let category: CodexCategory
@@ -51,7 +49,6 @@ struct CodexCoverDeck: View {
             .padding(.bottom, CodexCoverLayout.tabFloor)
             .frame(width: CodexCoverLayout.tabWidth, height: AgentsOnDeckLayout.tabHeight, alignment: .bottomLeading)
             .publicSurface(on ? DeckSlab.satinTab : DeckSlab.darkTab)
-            // 08.16 M3 under Reduce Motion: the sections cross-fade, the fill jumps.
             .transaction { if reduceMotion { $0.animation = nil } }
             .contentShape(.rect)
         }
@@ -125,7 +122,6 @@ private struct CodexCoverSlab: View {
     }
 }
 
-/// The cover's LCD line: mono 11 bold in A1 phosphor, glowing.
 struct CodexWellText: View {
     let text: String
 
@@ -152,7 +148,6 @@ nonisolated enum CodexCoverLayout {
     static let tabInset: CGFloat = 8
     static let tabPadding: CGFloat = 7
     static let tabFloor: CGFloat = 11
-    /// The selected tab's label: polished ink at 0xB3.
     static let selectedLabel: Double = 0xB3 / 255
     static let swipe: CGFloat = 24
     static var height: CGFloat { cover + AgentsOnDeckLayout.peek }

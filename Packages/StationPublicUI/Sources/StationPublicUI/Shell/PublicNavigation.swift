@@ -19,10 +19,7 @@ public final class PublicNavigation {
     private var extras: [PublicRoot: [String: String]] = [:]
     /// Roots whose once-per-launch entry has played. A root's screen is rebuilt on every visit, so it can't keep this.
     @ObservationIgnored private var entered: Set<PublicRoot> = []
-    /// The Codex's category, search text and tokens. They outlive the root's screen, and the query's category is the
-    /// one the Codex shows: switching category clears the tokens and keeps the text.
     var codexSearch = CodexSearchQuery(category: .bosses)
-    /// Each Codex category's first visible section header, restored when the reader comes back to it.
     @ObservationIgnored var codexAnchors: [CodexCategory: String] = [:]
 
     public init() {}

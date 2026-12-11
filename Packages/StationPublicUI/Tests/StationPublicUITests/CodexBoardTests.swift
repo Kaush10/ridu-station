@@ -27,7 +27,6 @@ struct CodexBoardTests {
         #expect(EndgameLineups(inputs).boss(name, archive: nil).art == nil)
     }
 
-    /// The Codex root as the reader searches it: the search engine's matches, drawn by the deck.
     private func search(_ inputs: PublicInputs, _ category: CodexCategory, text: String = "",
                         tokens: [CodexSearchToken] = []) -> CodexDeck {
         let board = CodexBoard(inputs)

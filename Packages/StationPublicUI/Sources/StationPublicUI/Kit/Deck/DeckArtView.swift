@@ -19,7 +19,7 @@ enum DeckStyle {
     static let yours = PublicTextStyle(13, tabular: true, maxScale: 1.2)
     static let res = PublicTextStyle(13, .semibold, tabular: true, maxScale: 1.2)
     static let headerTitle = PublicTextStyle(13, .semibold, maxScale: 1.2)
-    /// The board's 650 has no SwiftUI weight; bold (700) is the nearer of the two either side of it.
+    /// The board sets 650, which SwiftUI's `Font.Weight` has no case or initializer for.
     static let monoHeaderTitle = PublicTextStyle(13, .bold, maxScale: 1.2)
     static let headerCount = PublicTextStyle(11, .medium, tabular: true, color: PublicColor.muted, maxScale: 1.2)
     static let laneLabel = PublicTextStyle(9, .medium, tracking: 0.12, color: PublicColor.faint, maxScale: 1.1)
@@ -38,7 +38,6 @@ enum DeckStyle {
     static let noArt = PublicTextStyle(9, .medium, tracking: 0.12, color: PublicColor.faint, maxScale: 1)
 
     static let lamp: CGFloat = 6
-    /// 05.x plates set every line 16 tall (lh 16), a little more than the 12 and 13 pt text's own line.
     static let codexLine: CGFloat = 16
     static let buffRing: CGFloat = 2
     /// The glass capsule's own side padding, trimmed to Paper's: 05.1 holds the icons 7 from its left edge and the
@@ -69,7 +68,6 @@ struct DeckArtView: View {
     var body: some View {
         GeometryReader { box in
             let p = DeckMorph.progress(box.size, cellHeight: cell.height)
-            // 05.6: a disc's face sits in a plain rounded square, with no chamfer.
             let late = isDisc ? 0 : DeckMorph.late(p)
             let shape = ChamferedRect(radius: DeckMorph.radius(p), cut: DeckMorph.cut * late)
             art(p, size: box.size)
@@ -153,8 +151,6 @@ struct DeckArtView: View {
         .frame(width: size.width, height: size.height)
     }
 
-    /// How far the centred monogram rises in the card: to the cell's monogram top when it names one (05.1 draws it
-    /// 54 from the top of the 226 rail card), else a little above the middle.
     private func lift(_ size: CGSize, labelled: Bool) -> CGFloat {
         guard let top = cell.monogramTop else { return max(0, size.height / 2 - (labelled ? 55 : 46)) }
         let stack: CGFloat = labelled ? 58 : 40

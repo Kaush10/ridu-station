@@ -3,11 +3,9 @@ import StationCore
 
 enum CodexDeckTarget: Hashable {
     case route(CodexSheetRoute)
-    /// An agent on the roster opens their build.
     case build(AgentID)
 }
 
-/// The slab in front of the Codex's five tucked tabs.
 struct CodexCover: Hashable {
     struct Well: Hashable {
         let lead: String
@@ -22,7 +20,6 @@ struct CodexCover: Hashable {
     let well: Well
 }
 
-/// One Codex category as the deck draws it: the same sections, in the same order, in Gallery and in Ledger.
 struct CodexDeck: Hashable {
     let category: CodexCategory
     let kind: DeckKind
@@ -33,7 +30,6 @@ struct CodexDeck: Hashable {
 
     var isEmpty: Bool { sections.allSatisfy(\.cards.isEmpty) }
 
-    /// `matches` holds the board row IDs a search leaves (see `matches(_:engine:board:)`); nil when nothing is searched.
     static func make(_ board: CodexBoard, query: CodexSearchQuery, matches: Set<String>?, sort: String, group: String?,
                      equippedOnly: Bool, now: Date) -> CodexDeck {
         let category = CodexCategory(query.category)
@@ -53,7 +49,6 @@ struct CodexDeck: Hashable {
                          targets: built.targets, cover: built.cover, readout: readout)
     }
 
-    /// The board rows the search engine leaves for `query`, or nil when the query has no text and no tokens.
     static func matches(_ query: CodexSearchQuery, engine: CodexSearchEngine, board: CodexBoard) -> Set<String>? {
         guard !query.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !query.tokens.isEmpty else {
             return nil
@@ -120,8 +115,6 @@ struct CodexDeck: Hashable {
         }
     }
 
-    // MARK: Bosses
-
     private static func bosses(_ board: CodexBoard, _ options: Options, now: Date) -> Built {
         let inCycle = board.bosses.filter(\.isInCurrentCycle)
         let cycle = board.cycle.flatMap { inCycle.isEmpty ? nil : $0 }
@@ -159,7 +152,6 @@ struct CodexDeck: Hashable {
         return built
     }
 
-    /// Cycle order is the board's: this cycle's stages first, in stage order, then the catalog.
     private static func sortedBosses(_ rows: [CodexBoard.BossRow], by sort: String) -> [CodexBoard.BossRow] {
         switch sort {
         case "name": rows.sorted { DeckFormat.bossName($0.name).localizedStandardCompare(DeckFormat.bossName($1.name)) == .orderedAscending }
@@ -167,8 +159,6 @@ struct CodexDeck: Hashable {
         default: rows
         }
     }
-
-    // MARK: W-Engines
 
     private static func wEngines(_ board: CodexBoard, _ options: Options) -> Built {
         let engines = board.wEngines
@@ -217,8 +207,6 @@ struct CodexDeck: Hashable {
         return built
     }
 
-    // MARK: Drive Discs
-
     private static func driveDiscs(_ board: CodexBoard, _ options: Options) -> Built {
         let sets = board.driveDiscs
         let inUse = sets.filter { $0.equippedCount > 0 }
@@ -258,8 +246,6 @@ struct CodexDeck: Hashable {
         return built
     }
 
-    // MARK: Bangboos
-
     private static func bangboos(_ board: CodexBoard, _ options: Options) -> Built {
         let all = board.bangboos
         let owned = all.filter { $0.ownedLevel != nil }
@@ -297,9 +283,6 @@ struct CodexDeck: Hashable {
         return built
     }
 
-    // MARK: Agents
-
-    /// A coming agent already in the catalog (Kafka) shows once, under Coming, unless the roster holds her.
     private static func agents(_ board: CodexBoard, _ options: Options) -> Built {
         let all = board.agents
         let owned = all.filter { $0.owned != nil }
@@ -340,7 +323,6 @@ struct CodexDeck: Hashable {
         return built
     }
 
-    /// "S 52 · A 38 · B 16": each rank the catalog holds, highest first.
     private static func rankSplit(_ ranks: [Rarity]) -> String {
         [Rarity.s, .a, .b].compactMap { rank in
             let count = ranks.count { $0 == rank }
@@ -351,7 +333,6 @@ struct CodexDeck: Hashable {
 }
 
 extension CodexBoard {
-    /// The rows a Codex search found, by the IDs the deck keys its rows with.
     func rowIDs(_ items: [CodexSearchItem]) -> Set<String> {
         var ids = Set<String>()
         for item in items {

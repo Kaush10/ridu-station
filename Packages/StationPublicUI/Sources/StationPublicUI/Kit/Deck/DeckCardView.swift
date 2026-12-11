@@ -93,8 +93,6 @@ nonisolated struct DeckCardGeometry {
         DeckMorph.lerp(cell(width: width), row(width: width), progress)
     }
 
-    /// The band's width, from one card's width part way through the morph: the card runs from its cell to a full row.
-    /// A fixed-width cell doesn't depend on it, so at 0 any width serves.
     func bandWidth(itemWidth: CGFloat, progress: Double) -> CGFloat {
         let p = CGFloat(progress)
         if let fixed = cellBox.width { return p > 0 ? (itemWidth - fixed * (1 - p)) / p : itemWidth }
@@ -149,8 +147,6 @@ nonisolated struct DeckBand: Layout {
     var trail = DeckBand.trail
     let rowHeight: CGFloat
     var cell = DeckCell.grid
-    /// The page's width, for a band in a horizontal scroll view: a rail is as wide as its cards, and its rows as the page.
-    /// The rail's scroll view holds the leading gutter as its content margin, so its cards snap there (`.viewAligned`).
     var pageWidth: CGFloat?
 
     private var margin: CGFloat { pageWidth == nil ? 0 : DeckBand.gutter }

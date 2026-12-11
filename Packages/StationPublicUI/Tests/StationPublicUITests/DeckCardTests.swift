@@ -153,6 +153,19 @@ struct DeckCardTests {
         #expect(!DeckCard(agent: agent()).isComing)
     }
 
+    @Test func aRailWithACardInViewMorphsEveryCardAndAGridOnlyItsCardsInView() {
+        let rail = DeckSection(id: "cycle", title: "This cycle", count: "3", icon: nil,
+                               cards: ["Pompey", "Butcher", "Typhon"].map { DeckCard(boss: boss($0)) }, form: .rail)
+        let hidden = DeckSection(id: "hidden", title: "Hidden", count: "1", icon: nil,
+                                 cards: [DeckCard(boss: boss("Sentinel"))], form: .rail)
+        let grid = DeckSection(id: "catalog", title: "Catalog", count: "2", icon: nil,
+                               cards: ["Vesper", "Truvia"].map { DeckCard(boss: boss($0)) })
+
+        let order = DeckMorph.order([rail, hidden, grid], visible: ["boss-Pompey", "boss-Vesper"])
+
+        #expect(order == ["boss-Pompey": 0, "boss-Butcher": 1, "boss-Typhon": 2, "boss-Vesper": 3])
+    }
+
     @Test func ownedCodexItemsLightTheLamp() {
         func bangboo(level: Int?) -> CodexBoard.BangbooRow {
             CodexBoard.BangbooRow(id: "b", catalogID: 1, name: "Butler", rarity: .s, attribute: .ice, faction: nil,

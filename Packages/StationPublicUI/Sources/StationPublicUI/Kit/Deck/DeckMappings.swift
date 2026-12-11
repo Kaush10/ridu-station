@@ -64,7 +64,6 @@ extension DeckCard {
             isComing: false, accessibilityLabel: "\(bangboo.name), level \(level), R\(bangboo.rank)")
     }
 
-    /// A trial's stars read "★ –" on an unlit lamp until this cycle has a run of it.
     init(boss: CodexBoard.BossRow) {
         let name = DeckFormat.bossName(boss.name)
         let weakness = boss.weaknesses.first
@@ -76,7 +75,6 @@ extension DeckCard {
         let unplayed = stage?.isTrial == true && boss.stars == nil
         let weak = boss.resChips.filter { $0.percent < 0 }
         let resists = boss.resChips.filter { $0.percent >= 0 }
-        // 05.2: a catalog row reads its tier ("Discordant Solo"); its weaknesses are in the WEAK lane.
         let sub = DeckFormat.joined([stage?.row ?? tier ?? boss.tier, boss.level.map { "Lv \($0)" },
                                      stage == nil ? nil : stars,
                                      stage != nil && boss.showsAllResZero ? "all RES 0%" : nil])
@@ -85,19 +83,16 @@ extension DeckCard {
             art: boss.art == nil ? .monogram(AgentsPortrait.monogram(name), label: "NO ART PUBLISHED") : .cutout(boss.art),
             mark: weakness.flatMap { CodexArtwork.icon(for: $0) },
             edge: weakness.map { Attribute.tint($0) } ?? PublicColor.inactiveMetal, rarity: .none,
-            // 05.1: a rail card reserves two lines for the name, a catalog card three.
             tile: DeckTileText(nameLines: boss.isInCurrentCycle ? 2 : 3,
                                meta: yours.map { DeckMeta(text: $0, lead: unplayed ? .hollowLamp : .lamp, isDim: false) }
                                    ?? .catalog(catalog),
                                grade: nil),
             row: DeckRowText(sub: sub.map(DeckSubLine.plain) ?? .none,
-                             // 05.2: a catalog boss's percentages aren't known, so its weaknesses are icons alone.
                              lanes: boss.isInCurrentCycle ? [DeckFormat.res(weak), DeckFormat.res(resists)]
                                  : [weak.isEmpty ? .dash : .icons(weak.map { CodexArtwork.icon(for: $0.attribute) }), .dash]),
             isComing: false, accessibilityLabel: DeckFormat.sentence([name, yours ?? catalog]))
     }
 
-    /// A catalog engine reads its Lv 60 base ATK and second stat ("713 · HP 30%"); one on your agents, who wears it.
     init(wEngine: CodexBoard.WEngineRow) {
         let rank = DeckRank(wEngine.rarity)
         let equipped = DeckFormat.on(wEngine.equippedCount, wearer: wEngine.wearerName,
@@ -120,7 +115,6 @@ extension DeckCard {
             accessibilityLabel: DeckFormat.sentence([wEngine.name, rank.map { "rank \($0.rawValue)" }, equipped ?? stats]))
     }
 
-    /// The lamp says who wears the set, or "Not in use" unlit; the 2-piece bonus reads short ("ATK +10%").
     init(disc: CodexBoard.DriveDiscRow, face: URL?) {
         let equipped = DeckFormat.on(disc.equippedCount, wearer: disc.wearerName)
         let label = DeckFormat.twoPieceLabel(disc.twoPieceStat, text: disc.twoPieceText)
@@ -151,7 +145,6 @@ extension DeckCard {
             tile: DeckTileText(nameLines: 2, meta: owned.map(DeckMeta.yours) ?? .catalog(faction ?? "", icon: factionIcon),
                                grade: nil),
             row: DeckRowText(sub: glyph.map { .icons([faction == nil ? attribute : factionIcon], $0) } ?? .none,
-                             // 05.8 draws "Lv 60 · R3" in the YOURS lane (its caption says "Lv 60"; the board wins).
                              lanes: [.yours(owned), rank.map(DeckLaneValue.chip) ?? .dash]),
             isComing: false, accessibilityLabel: DeckFormat.sentence([codexBangboo.name, owned ?? "not owned"]))
     }
@@ -186,7 +179,6 @@ extension DeckCard {
             isComing: false, accessibilityLabel: DeckFormat.sentence([codexAgent.name, yours ?? "not owned"]))
     }
 
-    /// A coming agent in the Codex: the YOURS lane reads "Coming", and an agent without a render shows its initials.
     init(codexComing coming: CodexBoard.ComingRow) {
         let rank = DeckRank(coming.rarity)
         let attribute = coming.attribute.flatMap { CodexArtwork.icon(for: $0) }
@@ -208,7 +200,6 @@ enum DeckFormat {
     static let ungraded = "–"
     static let notInUse = "Not in use"
     static let coming = "Coming"
-    /// A cycle's scored trials; a trial after them is the bonus stage.
     static let trialCount = 3
 
     struct Stage {
@@ -227,7 +218,6 @@ enum DeckFormat {
 
     static func level(_ level: Int) -> String { level > 0 ? "\(level)" : "–" }
 
-    /// A catalog name's family, "Discordant Solo" in "Discordant Solo - Vesper"; nil for a plain or masked name.
     static func bossTier(_ name: String) -> String? {
         guard !name.contains("???"), let dash = name.range(of: " - ", options: .backwards) else { return nil }
         let tier = name[..<dash.lowerBound].trimmingCharacters(in: .whitespaces)
@@ -246,7 +236,6 @@ enum DeckFormat {
         return joined(["On \(wearer)", detail])
     }
 
-    /// The engine's Lv 60 second stat, from the wiki when it has one, else from the Enka tables.
     static func secondStat(_ engine: CodexBoard.WEngineRow) -> (value: String, name: String)? {
         if let stat = engine.secondaryStat { return (self.stat(stat), shortStat(stat.name)) }
         guard let amount = engine.tableSecondary else { return nil }
@@ -254,12 +243,10 @@ enum DeckFormat {
         return (amount.stat.isPercent ? "\(figure)%" : figure, shortStat(BuildFormat.mainName(amount.stat)))
     }
 
-    /// Long stat names shortened to fit the 60 pt lane.
     static func shortStat(_ name: String) -> String {
         name == "Energy Regen" ? "En. Regen" : name
     }
 
-    /// The 2-piece bonus as a stat and a signed value: "ATK +10%", "Daze +6%", "Basic ATK DMG +15%".
     static func twoPieceLabel(_ stat: StatAmount?, text: String) -> String {
         if let stat { return BuildFormat.bonus(stat) }
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))

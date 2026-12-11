@@ -41,6 +41,16 @@ nonisolated enum DeckMorph {
 
     static func delay(_ visibleIndex: Int) -> Double { Double(min(visibleIndex, staggerCap)) * stagger }
 
+    /// Each card's place in the morph's stagger: the cards in view, and every card of a rail with one in view, since
+    /// its offscreen cards land as on-screen rows.
+    @MainActor static func order(_ sections: [DeckSection], visible: Set<String>) -> [String: Int] {
+        let ids = sections.flatMap { section in
+            let rail = section.form == .rail && section.cards.contains { visible.contains($0.id) }
+            return section.cards.map(\.id).filter { rail || visible.contains($0) }
+        }
+        return Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
     struct Timing {
         let morph: Animation?
         let crossfade: Animation?

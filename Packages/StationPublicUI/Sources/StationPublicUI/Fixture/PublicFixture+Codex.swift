@@ -158,7 +158,6 @@ extension PublicFixture {
         return try? JSONSerialization.data(withJSONObject: root, options: [.withoutEscapingSlashes])
     }
 
-    /// The wiki's own Deadly Assault buff icons, as production reads them through `imageinfo`.
     nonisolated private static let buffIconURLs: [String: String] = [
         "File:Icon Deadly Assault Buff (ATK).png": "https://static.wikia.nocookie.net/zenless-zone-zero/images/1/11/Icon_Deadly_Assault_Buff_%28ATK%29.png/revision/latest?cb=20250130111402",
         "File:Icon Deadly Assault Buff (Disorder).png": "https://static.wikia.nocookie.net/zenless-zone-zero/images/f/fb/Icon_Deadly_Assault_Buff_%28Disorder%29.png/revision/latest?cb=20250130111320",

@@ -70,7 +70,6 @@ struct DeckLabData {
         }
     }
 
-    /// The Codex root's own deck for `category`, so the lab draws what the screen draws.
     private func codexSections(_ category: CodexCategory, _ options: Options) -> [DeckSection] {
         let query = CodexSearchQuery(category: category.searchCategory, text: options.text, tokens: options.codexTokens)
         let matches = CodexDeck.matches(query, engine: CodexSearchEngine(inputs), board: codex)

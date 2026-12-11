@@ -243,8 +243,6 @@ public struct CodexBoard: Hashable, Sendable {
             }
         }
 
-        // Intel and runs only feed stars, score and art: a boss earns a row from this cycle, the catalog or a recent
-        // brief, never from a run alone.
         var intelByKey = input.bossIntel
         for intel in input.bossIntel.values.sorted(by: { $0.name < $1.name }) {
             let nameKey = bossKey(intel.name)
@@ -284,7 +282,6 @@ public struct CodexBoard: Hashable, Sendable {
 
             let name = intel?.name ?? stage?.bossName ?? catalogBoss?.name ?? fallbackName
             let shortName = catalogBoss?.shortName ?? name
-            // This cycle's stage is the truth for its boss, as on Endgame: a bonus stage at all RES 0% names none.
             let weaknesses = stage?.weaknesses
                 ?? firstNonEmpty(intel?.weaknesses, recentStage?.weaknesses, catalogBoss?.weaknesses)
             let resistances = stage?.resistances ?? firstNonEmpty(intel?.resistances, recentStage?.resistances, [])
@@ -337,7 +334,6 @@ public struct CodexBoard: Hashable, Sendable {
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    /// Catalog order, except that an agent already in the catalog, with art to show, leads.
     private static func buildComing(_ input: Input) -> [ComingRow] {
         let catalog = input.catalog
         let rows = catalog.coming.map { entry in

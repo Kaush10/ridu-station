@@ -141,7 +141,6 @@ nonisolated public struct PublicStar: Shape {
     public init() {}
 
     public func path(in rect: CGRect) -> Path {
-        // A regular star's points span 2 sin 72° wide by 1 + cos 36° tall, radius 1; the inner radius is 0.382.
         let width = 2 * sin(Double.pi * 2 / 5)
         let height = 1 + cos(Double.pi / 5)
         var path = Path()

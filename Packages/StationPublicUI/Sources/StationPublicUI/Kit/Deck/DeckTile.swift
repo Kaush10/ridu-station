@@ -59,10 +59,8 @@ struct DeckTile: View {
         let meta = card.tile.meta
         let roster = card.tile.isRoster
         let style = isSelected ? DeckStyle.selectedMeta : DeckStyle.meta
-        // 05.5: an unused set's "Not in use" sits a step dimmer than a catalog line.
         let ink = isSelected || roster || card.isComing ? nil
             : meta.lead == .hollowLamp ? PublicColor.muted : meta.isDim ? PublicColor.detail : PublicColor.text
-        // A Codex plate centres its 6 pt lamp on the 12 pt line (05.3, 05.5: its foot 1.25 over the baseline).
         let lift: CGFloat = roster ? -1 : 1.25
         return HStack(alignment: .firstTextBaseline, spacing: roster ? 0 : 5) {
             switch meta.lead {
@@ -108,8 +106,6 @@ struct DeckTileName: View {
             breakingOnlyBetweenWords(lines: lines, reserves: reserves)
             ZStack(alignment: .topLeading) {
                 Text(" ").publicText(style).lineLimit(lines, reservesSpace: reserves).hidden()
-                // 05.7: a Codex name too long for its card shrinks to 0.85 and tightens, and never breaks: Penguinboo
-                // is 65 pt at 0.85 in a 64 pt slot.
                 text.lineLimit(1).minimumScaleFactor(card.tile.isRoster ? 1 : 0.85)
                     .allowsTightening(!card.tile.isRoster)
                     .frame(maxWidth: .infinity, alignment: .leading)

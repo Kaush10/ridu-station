@@ -1,8 +1,6 @@
 import StationCore
 import SwiftUI
 
-/// The Codex view menu's sort, group and filter sections for one category (menus.md §3). Every pick lands through
-/// `animation`, so the deck re-flows in one move (M4).
 struct CodexViewMenu: View {
     let category: CodexCategory
     let preferences: CodexPreferences
@@ -42,7 +40,6 @@ struct CodexViewMenu: View {
             group([("domain", "Domain"), ("none", "None")])
             DeckClearFilters(tokens: tokens)
         case .bangboos:
-            // 01b.2c also names a Faction filter; the bundle carries no Bangboo factions (05.8), so it waits for data.
             DeckChoiceSection(title: "Sort by", options: [("level", "Level"), ("rank", "Rank"), ("name", "Name")],
                               selection: sort)
             Section {
@@ -51,7 +48,6 @@ struct CodexViewMenu: View {
             }
             DeckClearFilters(tokens: tokens)
         case .agents:
-            // No board draws this menu; menus.md §5 #4 mirrors the Bangboos menu plus the agent filters.
             DeckChoiceSection(title: "Sort by", options: [("level", "Level"), ("rank", "Rank"), ("name", "Name")],
                               selection: sort)
             Section {
@@ -72,7 +68,6 @@ struct CodexViewMenu: View {
         }
     }
 
-    /// Inside a Weakness or Resists submenu the attribute alone names the pick.
     private static func attribute(_ token: CodexSearchToken) -> String {
         switch token {
         case .weakness(let attribute), .resists(let attribute), .attribute(let attribute): attribute.rawValue

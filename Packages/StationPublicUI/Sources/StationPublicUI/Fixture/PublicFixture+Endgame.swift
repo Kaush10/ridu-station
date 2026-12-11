@@ -170,7 +170,6 @@ extension PublicFixture {
                 .instant(atUTCOffset: -5 * 3600)
         }
         return CatalogEndgame(
-            // The bundled catalog's bosses, so the Codex counts what ships (GAR-37 U8 lead decision 1).
             bosses: PublicCatalog.bundled.endgame.bosses,
             assaultLineups: [
                 .init(opens: day(11, 21), closes: day(12, 5),

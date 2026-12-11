@@ -63,9 +63,7 @@ struct DeckTileText: Hashable, Sendable {
     let nameLines: Int
     let meta: DeckMeta
     let grade: String?
-    /// A third line under the meta, such as a disc set's "2pc ATK +10%".
     var detail: String?
-    /// Nil takes the plate from `nameLines`: one line is the roster's 15 pt name, more is the Codex's 13 pt.
     var plate: DeckPlate?
 
     var resolvedPlate: DeckPlate { plate ?? (nameLines == 1 ? .roster : .codex) }
@@ -73,11 +71,8 @@ struct DeckTileText: Hashable, Sendable {
 }
 
 enum DeckPlate: Hashable, Sendable {
-    /// A 15 pt name on one line, plate gap 1 (02.1).
     case roster
-    /// A 13 pt name on `nameLines` lines, the chip on its first line, plate gap 3 (05.1, 05.3).
     case codex
-    /// One 13 pt line centred on the chip, plate gap 1 (05.9).
     case compact
 }
 
@@ -116,7 +111,6 @@ enum DeckSubLine: Hashable, Sendable {
 enum DeckLaneValue: Hashable, Sendable {
     case figure(String)
     case unit(String)
-    /// A word in place of a figure, set as a plain detail line: 05.10's "Coming".
     case word(String)
     case pips(filled: Int, of: Int)
     case grade(String?)
@@ -124,7 +118,6 @@ enum DeckLaneValue: Hashable, Sendable {
     case chip(DeckRank)
     case yours(String?)
     case res([DeckRes])
-    /// Attribute icons with no figure, for a boss whose percentages aren't known (05.2 catalog rows).
     case icons([URL?])
     case dash
 }
@@ -143,7 +136,6 @@ enum DeckSectionIcon: Hashable, Sendable {
 
 enum DeckSectionForm: Hashable, Sendable {
     case grid(columns: Int)
-    /// One horizontal row of wide cards, as the bosses of this cycle. The Ledger draws it as rows.
     case rail
 
     func cell(count: Int) -> DeckCell {
@@ -155,21 +147,17 @@ enum DeckSectionForm: Hashable, Sendable {
     }
 }
 
-/// One card's box in a Gallery band. A nil width shares the band's width between the columns.
 nonisolated struct DeckCell: Hashable, Sendable {
     var columns: Int
     var width: CGFloat?
     var height = GlassTileMetric.height
     var object = DeckStyle.object
     var objectTop = DeckStyle.objectTop
-    /// The no-art monogram's top in the card; nil centres it a little high (02.x).
     var monogramTop: CGFloat?
 
     static let grid = DeckCell(columns: 3)
-    /// 05.5: a disc pair, two 181 × 198 tiles with the 104 pt flat face 14 from the top.
     static let pair = DeckCell(columns: 2, height: 198, object: 104, objectTop: 14)
 
-    /// 05.1: 150 × 226 cards, the no-art monogram 54 from the top.
     static func rail(count: Int) -> DeckCell {
         DeckCell(columns: max(count, 1), width: 150, height: 226, monogramTop: 54)
     }
@@ -180,8 +168,6 @@ enum DeckSectionTrailing: Hashable, Sendable {
     case stageBuffs(icons: [URL?])
 }
 
-/// What a page draws around its deck's cards. Agents keeps 02.x's; the Codex draws 05.x's: a 24 pt Gallery header with
-/// the count after the title, 8 pt between rows, 22 pt to the next section, and a mono Ledger header.
 nonisolated struct DeckChrome: Hashable, Sendable {
     let galleryHeader: CGFloat
     let countFollowsTitle: Bool
@@ -189,7 +175,7 @@ nonisolated struct DeckChrome: Hashable, Sendable {
     let sectionGap: CGFloat
     let monoLedger: Bool
     /// The Ledger list's own top pad above its first header, which the Gallery has none of: 02.2 lists from 516 and
-    /// pins its first header at 522. Codex keeps 14 above both forms (lead decision 2).
+    /// pins its first header at 522. Codex keeps 14 above both forms.
     var ledgerLead: CGFloat = 0
 
     static let agents = DeckChrome(galleryHeader: DeckStyle.galleryHeaderHeight, countFollowsTitle: false,
@@ -197,7 +183,6 @@ nonisolated struct DeckChrome: Hashable, Sendable {
     static let codex = DeckChrome(galleryHeader: 24, countFollowsTitle: true, rowGap: DeckBand.gap, sectionGap: 22,
                                   monoLedger: true)
 
-    /// 05.1's header grows to the Stage buffs button; 05.5's disc header is 22 with its 17 pt title.
     func galleryHeight(_ section: DeckSection) -> CGFloat {
         guard countFollowsTitle else { return galleryHeader }
         switch section.trailing {
@@ -207,8 +192,6 @@ nonisolated struct DeckChrome: Hashable, Sendable {
         }
     }
 
-    /// Header to first card: 12, but 05.7 and 05.9 set Bangboos and Agents 14 under theirs, and 05.5's disc pairs sit
-    /// 8 under their 22 pt header.
     func cardLead(_ section: DeckSection, kind: DeckKind) -> CGFloat {
         guard countFollowsTitle else { return DeckBand.lead }
         if case .note = section.trailing { return DeckBand.gap }

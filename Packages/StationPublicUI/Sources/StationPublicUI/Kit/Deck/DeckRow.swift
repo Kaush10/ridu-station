@@ -129,7 +129,6 @@ private struct DeckLaneView: View {
         case .stat(let figure, let name):
             VStack(alignment: .trailing, spacing: 0) {
                 Text(figure).publicText(DeckStyle.laneFigure).lineLimit(1).minimumScaleFactor(0.7)
-                // 05.6: a long stat name ("Basic ATK DMG") runs left out of its lane at full size.
                 Text(name).publicText(DeckStyle.statName).lineLimit(1).fixedSize()
             }
         case .chip(let rank):
@@ -186,10 +185,13 @@ struct DeckHeader: View {
                 pinned = $0
                 onPin($0)
             }
-            // A header with a button keeps it reachable; any other reads as one.
-            .accessibilityElement(children: section.trailing.map { if case .stageBuffs = $0 { true } else { false } } == true
-                ? .contain : .combine)
+            .accessibilityElement(children: hasButton ? .contain : .combine)
             .accessibilityAddTraits(.isHeader)
+    }
+
+    private var hasButton: Bool {
+        if case .stageBuffs = section.trailing { return true }
+        return false
     }
 }
 
@@ -214,8 +216,6 @@ private struct DeckHeaderFaces: View, Animatable {
             galleryFace.opacity(gallery).accessibilityHidden(gallery < 0.5)
             ledgerFace.opacity(ledger).accessibilityHidden(ledger < 0.5)
         }
-        // The header's frame is the height: 05.1's 36 pt Stage buffs button rides the hidden face and must not
-        // stretch 05.2's 28 pt Ledger band.
         .frame(minHeight: 0, maxHeight: .infinity)
         .background {
             ZStack {
@@ -239,10 +239,9 @@ private struct DeckHeaderFaces: View, Animatable {
 
     @ViewBuilder private var galleryFace: some View {
         if chrome.countFollowsTitle {
-            // 05.5: a domain's "9 on agents" shares the title's baseline; the Stage buffs pill centres on it.
             HStack(alignment: hasNote ? .firstTextBaseline : .center, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if case .note = section.trailing {
+                    if hasNote {
                         Text(section.title).publicText(DeckStyle.noteTitle).lineLimit(1)
                     } else {
                         Text(section.title).publicText(DeckStyle.galleryTitle).lineLimit(1)
@@ -319,8 +318,6 @@ private struct DeckHeaderFaces: View, Animatable {
     }
 }
 
-/// 05.1's Stage buffs: the system glass button, the cycle's three official buff icons overlapped and ringed so each
-/// reads, then the label. The small control size is 05.2's Ledger header.
 struct DeckStageBuffsButton: View {
     let icons: [URL?]
     let action: () -> Void
