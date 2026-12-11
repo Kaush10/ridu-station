@@ -2,60 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-struct AgentsColdStartCard: View {
-    let addUID: () -> Void
-    let signIn: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Grade your own builds").publicText(AgentsStyle.cardTitle)
-            Text("Add a UID to read your showcase, or sign in to HoYoLAB for the full roster.")
-                .publicText(AgentsStyle.cardDetail)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                Button(action: addUID) { Text("Add UID").minimumScaleFactor(0.8) }
-                    .buttonStyle(.publicKey(.lit, fillsWidth: true))
-                Button(action: signIn) { Text("HoYoLAB sign-in").minimumScaleFactor(0.8) }
-                    .buttonStyle(.publicKey(.metal, fillsWidth: true))
-            }
-            .padding(.top, 12)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background { AgentsStyle.card.equatable() }
-    }
-}
-
-struct AgentsBuildsErrorCard: View {
-    let error: HoYoLABError
-    let isReading: Bool
-    let retry: () -> Void
-    let present: (PublicSheetRoute) -> Void
-
-    var body: some View {
-        let copy = AgentsFormat.buildsError(error)
-        VStack(alignment: .leading, spacing: 6) {
-            Text(copy.title).publicText(AgentsStyle.cardTitle)
-            Text(copy.detail)
-                .publicText(AgentsStyle.cardDetail)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(copy.actionTitle) {
-                switch copy.action {
-                case .retry: retry()
-                case .signIn: present(.accountPage(.signIn))
-                case .verify, .openHoYoLAB: present(.accountPage(.verify))
-                }
-            }
-            .buttonStyle(.publicKey(.metal, compact: true))
-            .disabled(copy.action == .retry && isReading)
-            .padding(.top, 6)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background { AgentsStyle.card.equatable() }
-    }
-}
-
 struct AgentsLinkRow: View {
     let action: () -> Void
 

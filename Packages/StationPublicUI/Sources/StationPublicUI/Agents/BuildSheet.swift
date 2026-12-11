@@ -14,11 +14,15 @@ struct BuildSheet: View {
         let id = currentAgent ?? agent
         if let board = BuildBoard(station.inputs, agent: id) {
             StationDrawer(.overhang, layout: .plain, prefersFull: tab != .overview || expandRequested || AgentDrawerFixture.fullBuild) {
-                BuildDrawerContent(board: board, root: root, tab: $tab, expandRequested: $expandRequested,
-                                   onStep: { currentAgent = $0 })
+                GeometryReader { _ in
+                    BuildDrawerContent(board: board, root: root, tab: $tab, expandRequested: $expandRequested,
+                                       onStep: { currentAgent = $0 })
+                }
             }
-            .presentationBackground { AgentSheetStyle.halfGround }
-            .task(id: id) { await station.readBuild(of: id) }
+            .presentationBackground { Color(rgba: 0x2C2E348C).background(.ultraThinMaterial) }
+            .task(id: station.inputs.roster?.agents?.value.contains(where: { $0.id == id }) == true ? id : nil) {
+                await station.readBuild(of: id)
+            }
         }
     }
 }
@@ -59,34 +63,26 @@ private struct BuildDrawerContent: View {
                         .modifier(BuildGeometry(id: "hero", namespace: morph, reduceMotion: reduceMotion))
                         .simultaneousGesture(pageGesture)
                     wells
-                    if let engine = board.engine {
-                        Button {
-                            navigation.present(.wEngine(id: engine.id, name: engine.name), on: root)
-                        } label: {
-                            BuildEngineRow(engine: engine, hasBuild: true)
-                        }
-                        .buttonStyle(AgentsPressStyle())
+                    if case let .failed(error) = loadState, !full {
+                        errorCard(error)
                     } else {
-                        BuildEngineRow(engine: nil, hasBuild: board.build != nil, isReading: isReading)
-                    }
-                    if !full {
-                        Button { expandRequested = true } label: {
-                            gradeLine.contentShape(.rect)
+                        engineRow
+                        if !full {
+                            halfGrade
+                                .modifier(BuildGeometry(id: "grade", namespace: morph, reduceMotion: reduceMotion))
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Expands build overview")
-                        .modifier(BuildGeometry(id: "grade", namespace: morph, reduceMotion: reduceMotion))
                     }
                 }
-                .padding(.bottom, full ? 0 : 10)
+                .frame(minHeight: full ? nil : minimumHero, alignment: .top)
                 .fixedSize(horizontal: false, vertical: true)
                 .stationHero()
+                .animation(PublicMotion.headFade, value: loadState)
             }
             if full { deck }
-            if !full { Spacer(minLength: 0) }
         }
         .padding(.top, 22)
-        .padding(.horizontal, full ? 16 : 24)
+        .padding(.horizontal, 16)
+        .fixedSize(horizontal: false, vertical: !full)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: full)
         .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: tab)
@@ -104,6 +100,58 @@ private struct BuildDrawerContent: View {
         }
     }
 
+    private var minimumHero: CGFloat {
+        // Reserve the same half when an engine or a grade gives way to its state row.
+        let height: CGFloat
+        switch board.state {
+        case .unbuilt, .ungraded: height = 512
+        default: height = 494
+        }
+        return height - 22 - StationDrawerKind.heroPeekBottomPadding
+    }
+
+    private var loadState: AgentsLoadState.Build {
+        .init(grade: board.agent.grade, engine: board.build?.engine,
+              error: station.inputs.agentReads.agentBuildErrors[id], reading: isReading)
+    }
+
+    private func errorCard(_ error: HoYoLABError) -> some View {
+        BuildReadErrorCard(error: error, isReading: isReading,
+                           retry: { Task { await station.retryBuilds(of: id) } },
+                           present: { navigation.present($0, on: root) })
+    }
+
+    @ViewBuilder private var engineRow: some View {
+        let signature = board.build != nil && board.engine == nil ? station.inputs.catalog.signatureWEngine(of: id) : nil
+        if let engineID = board.engine?.id ?? signature?.id, let name = board.engine?.name ?? signature?.name {
+            Button {
+                navigation.present(.wEngine(id: engineID, name: name), on: root)
+            } label: {
+                BuildEngineRow(engine: board.engine, hasBuild: true, isReading: isReading, signature: signature)
+            }
+            .buttonStyle(AgentsPressStyle())
+        } else {
+            BuildEngineRow(engine: nil, hasBuild: board.build != nil, isReading: isReading)
+        }
+    }
+
+    @ViewBuilder private var halfGrade: some View {
+        switch board.state {
+        case .unbuilt(let discs):
+            BuildProgressLine(board: board, discs: discs, root: root)
+        case .ungraded(let count):
+            BuildUngradedLine(board: board, count: count) { slot in
+                picked = slot
+                tab = .discs
+                expandRequested = true
+            }
+        default:
+            Button { expandRequested = true } label: { gradeLine.contentShape(.rect) }
+                .buttonStyle(.plain)
+                .accessibilityHint("Expands build overview")
+        }
+    }
+
     private var hero: some View {
         let agent = board.agent
         return ZStack(alignment: .trailing) {
@@ -112,7 +160,9 @@ private struct BuildDrawerContent: View {
                 .overlay(alignment: .top) {
                     HStack(spacing: 0) {
                         pagerKey(-1)
-                        Text(board.position).publicText(PublicTextStyle(12, .semibold, tabular: true))
+                        Text(board.position).fixedPublicFont(.lcd(12, .medium)).tracking(0.96)
+                            .foregroundStyle(PublicColor.onAirPhosphor)
+                            .publicGlow(PublicColor.lcdGlow, radius: 3)
                         pagerKey(1)
                         Spacer()
                         star
@@ -123,9 +173,7 @@ private struct BuildDrawerContent: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
                             if let rarity = agent.rarity {
-                                Text(rarity.rawValue).publicText(PublicTextStyle(13, .black, italic: true, color: PublicColor.onLit))
-                                    .frame(width: 20, height: 20)
-                                    .background(rarity == .s ? PublicColor.rankS : PublicColor.rankA, in: .rect(cornerRadius: 4))
+                                PublicRankChip(rarity.rawValue, color: rarity == .s ? PublicColor.rankS : PublicColor.rankA)
                             }
                             if let faction = board.faction {
                                 Text(faction.uppercased()).publicText(AgentSheetStyle.factionLabel)
@@ -146,7 +194,7 @@ private struct BuildDrawerContent: View {
                         .publicText(AgentSheetStyle.identity)
                         .lineLimit(1)
                     }
-                    .padding(12)
+                    .padding(16)
                 }
                 .clipShape(.rect(cornerRadius: 12))
                 .padding(6)
@@ -176,6 +224,8 @@ private struct BuildDrawerContent: View {
                         .frame(width: reference.width, height: reference.height)
                         .offset(x: reference.minX, y: reference.minY)
                 }
+                LinearGradient(colors: [PublicColor.crtInk.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 52)
                 LinearGradient(stops: [.init(color: PublicColor.crtInk.opacity(0.85), location: 0),
                                        .init(color: PublicColor.crtInk.opacity(0.65), location: 0.60),
                                        .init(color: PublicColor.crtInk.opacity(0), location: 1)],
@@ -195,7 +245,7 @@ private struct BuildDrawerContent: View {
         } label: {
             Image(systemName: board.agent.isStarred ? "star.fill" : "star")
                 .fixedPublicFont(.text(compact ? 13 : 15, .medium))
-                .foregroundStyle(board.agent.isStarred ? PublicColor.amber : PublicColor.text)
+                .foregroundStyle(PublicColor.text)
                 .frame(width: compact ? 30 : 34, height: compact ? 30 : 34)
                 .glassEffect(.regular, in: .circle)
                 .frame(width: 44, height: 44)
@@ -242,7 +292,7 @@ private struct BuildDrawerContent: View {
                 BuildCells(lit: agent.mindscape, of: 6, height: 10)
             }
             AgentDrawerWell(title: "Core skill", value: core.map { BuildFormat.core($0) } ?? "–") {
-                BuildCells(lit: max(0, (core ?? 1) - 1), of: 6, height: 10)
+                BuildCells(lit: max(0, (core ?? 1) - 1), of: 6, height: 10, color: PublicColor.liveGreen)
             }
         }
         .frame(height: 64)
@@ -313,11 +363,7 @@ private struct BuildDrawerContent: View {
             .padding(.horizontal, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    if let error = station.inputs.agentReads.agentBuildErrors[id], board.build == nil {
-                        BuildReadErrorCard(error: error, isReading: isReading,
-                                           retry: { Task { await station.readBuild(of: id, force: true) } },
-                                           present: { navigation.present($0, on: root) })
-                    }
+                    if case let .failed(error) = loadState { errorCard(error) }
                     switch tab {
                     case .overview:
                         BuildOverview(board: board, region: station.inputs.region, morph: morph,
@@ -400,13 +446,14 @@ struct BuildCells: View {
     var height: CGFloat = 8
     var color = PublicColor.lampGreen
     var unlit = BuildStyle.skillUnlit
+    var spacing: CGFloat = 4
     @Environment(\.stationSheetSurface) private var sheetSurface
 
     var body: some View {
         let off = sheetSurface == .glass ? PublicColor.glassCellUnlit : unlit
-        HStack(spacing: 4) {
+        HStack(spacing: spacing) {
             ForEach(0..<max(of, 0), id: \.self) { index in
-                Rectangle().fill(index < lit ? color : off).frame(maxWidth: .infinity)
+                RoundedRectangle(cornerRadius: PublicRadius.indicator).fill(index < lit ? color : off).frame(maxWidth: .infinity)
             }
         }
         .frame(height: height)
@@ -418,6 +465,7 @@ struct BuildEngineRow: View {
     let engine: BuildBoard.Engine?
     let hasBuild: Bool
     var isReading = false
+    var signature: CatalogWEngine?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -434,20 +482,28 @@ struct BuildEngineRow: View {
             .publicSurface(AgentSheetStyle.lcd(24))
             .clipShape(.circle)
             VStack(alignment: .leading, spacing: 3) {
-                Text(engine?.name ?? "No W-Engine").publicText(BuildStyle.title).lineLimit(1)
+                Text(engine?.name ?? "No W-Engine")
+                    .publicText(PublicTextStyle(17, .semibold, color: engine == nil ? PublicColor.detail : PublicColor.text))
+                    .lineLimit(1)
                 if let engine {
                     HStack(spacing: 8) {
-                        Text("Lv \(engine.level) · R\(engine.refinement)").publicText(BuildStyle.small)
-                        if engine.isSignature { Text("Signature").publicText(BuildStyle.small, color: PublicColor.amber) }
-                        BuildCells(lit: engine.refinement, of: 5, height: 8, color: PublicColor.amber).frame(width: 48)
+                        Text("Lv \(engine.level) · R\(engine.refinement)").publicText(BuildStyle.body)
+                        if engine.isSignature { Text("Signature").publicText(PublicTextStyle(13, .semibold, color: PublicColor.amber)) }
+                        BuildCells(lit: engine.refinement, of: 5, height: 8, color: PublicColor.amber, spacing: 3).frame(width: 52)
                     }
                 } else {
-                    Text(isReading ? "Reading build…" : hasBuild ? "No engine equipped" : "Not read yet")
-                        .publicText(BuildStyle.small)
+                    Text(isReading ? "Reading build…" : hasBuild ? "Equip one in game, then refresh" : "Not read yet")
+                        .publicText(BuildStyle.label)
                 }
             }
             Spacer(minLength: 4)
-            if engine != nil {
+            if let signature {
+                VStack(spacing: 2) {
+                    PublicRemoteImage(signature.icon, fit: true).frame(width: 30, height: 30).opacity(0.5)
+                    Text("SIG").fixedPublicFont(.lcd(8)).tracking(0.8).foregroundStyle(PublicColor.amber)
+                }
+            }
+            if engine != nil || signature != nil {
                 Image(systemName: "chevron.right")
                     .fixedPublicFont(.text(13, .semibold))
                     .foregroundStyle(PublicColor.muted)
@@ -457,36 +513,6 @@ struct BuildEngineRow: View {
         .frame(height: 52)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
-    }
-}
-
-struct BuildReadErrorCard: View {
-    let error: HoYoLABError
-    let isReading: Bool
-    let retry: () -> Void
-    let present: (PublicSheetRoute) -> Void
-
-    var body: some View {
-        let copy = AgentsFormat.buildsError(error, singleAgent: true)
-        VStack(alignment: .leading, spacing: 6) {
-            Text(copy.title).publicText(BuildStyle.title)
-            Text(copy.detail)
-                .publicText(BuildStyle.body)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(copy.actionTitle) {
-                switch copy.action {
-                case .retry: retry()
-                case .signIn: present(.accountPage(.signIn))
-                case .verify, .openHoYoLAB: present(.accountPage(.verify))
-                }
-            }
-            .buttonStyle(.publicKey(.metal, compact: true))
-            .disabled(copy.action == .retry && isReading)
-            .padding(.top, 4)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .publicSurface(BuildStyle.card)
     }
 }
 

@@ -60,8 +60,8 @@ struct AgentsDeck: Hashable {
         var sections = board.sections(query).map { section in
             let title = AgentsFormat.sectionTitle(section.kind)
             let cards = section.agents.map { agent in
-                let card = section.kind == .kits ? DeckCard(kit: agent) : DeckCard(agent: agent)
-                targets[card.id] = section.kind == .kits ? .kit(agent.id) : .agent(agent.id)
+                let card = board.agents.isEmpty ? DeckCard(kit: agent) : DeckCard(agent: agent)
+                targets[card.id] = board.agents.isEmpty ? .kit(agent.id) : .agent(agent.id)
                 return card
             }
             return DeckSection(id: "agents-\(title)", title: title, count: "\(cards.count)",
@@ -76,7 +76,7 @@ struct AgentsDeck: Hashable {
                                         cards: cards))
         }
         var deck = AgentsDeck(kind: .agents, sections: sections, targets: targets)
-        guard board.source != .none, !query.text.isEmpty || query.isFiltered else { return deck }
+        guard !board.agents.isEmpty, !query.text.isEmpty || query.isFiltered else { return deck }
         let owned = sections.reduce(0) { $0 + $1.cards.count }
         let named = query.text.isEmpty ? "" : " · “\(query.text)”"
         deck.summary = Summary(filters: filterWords(query).joined(separator: " · "),

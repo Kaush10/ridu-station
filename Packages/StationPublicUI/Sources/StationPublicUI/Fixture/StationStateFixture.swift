@@ -76,9 +76,12 @@ nonisolated public enum StationStateFixture: String, CaseIterable, Sendable {
                                                       tokens: [.specialty(.rupture), .rank(.b)])
         }
         let layout = self == .ledger ? CodexListLayout.ledger : .gallery
-        UserDefaults.standard.setVolatileDomain([CodexListScope.agents.layoutKey: layout.rawValue]
-            .merging(UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)) { _, arg in arg },
-            forName: UserDefaults.argumentDomain)
+        var values: [String: Any] = [CodexListScope.agents.layoutKey: layout.rawValue]
+        if self == .saved || self == .retry {
+            values[CodexListScope.codex(.wEngines).layoutKey] = CodexListLayout.ledger.rawValue
+        }
+        let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        UserDefaults.standard.setVolatileDomain(values.merging(arguments) { _, arg in arg }, forName: UserDefaults.argumentDomain)
     }
 
     var singleBuildFailure: FixtureReply? {

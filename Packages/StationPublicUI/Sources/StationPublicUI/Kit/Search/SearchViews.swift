@@ -119,12 +119,13 @@ private struct SearchRowLabel: View {
     var detail: String?
     var detailStyle = SearchStyle.detail
     var showsIcons = true
+    var nameLines = 1
 
     var body: some View {
         HStack(spacing: 12) {
             SearchAvatarView(avatar: row.avatar)
             VStack(alignment: .leading, spacing: 1) {
-                Self.name(row.name, matched: matched).publicText(SearchStyle.name).lineLimit(1)
+                Self.name(row.name, matched: matched).publicText(SearchStyle.name).lineLimit(nameLines)
                 HStack(spacing: 4) {
                     if showsIcons {
                         ForEach(row.icons, id: \.self) { OfficialIcon(url: $0, size: SearchStyle.detailIcon) }
@@ -288,18 +289,18 @@ struct SearchRecoveryCard<Token: SearchToken>: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 7) {
                     Circle().fill(PublicColor.lampOff).frame(width: SearchStyle.lamp, height: SearchStyle.lamp)
-                    Text(card.kicker).publicText(SearchStyle.kicker)
+                    Text(card.kicker).fixedPublicFont(.lcd(11, .semibold)).tracking(1.1).foregroundStyle(PublicColor.muted)
                 }
                 Text(card.title).publicText(SearchStyle.title).fixedSize(horizontal: false, vertical: true)
                 if !card.body.isEmpty {
-                    Text(card.body).publicText(SearchStyle.body).fixedSize(horizontal: false, vertical: true)
+                    Text(card.body).publicText(SearchStyle.body).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                 }
             }
             if !card.fixes.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(card.fixes) { row in
                         HStack(spacing: 12) {
-                            SearchRowLabel(row: row.row, detailStyle: SearchStyle.wellDetail, showsIcons: false)
+                            SearchRowLabel(row: row.row, detailStyle: SearchStyle.wellDetail, showsIcons: false, nameLines: 2)
                             SearchFixButton(fix: row.fix, height: 32, leading: 8, trailing: 11, apply: tap)
                         }
                         .padding(.horizontal, 12)

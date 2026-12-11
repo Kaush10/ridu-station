@@ -6,12 +6,13 @@ struct CodexCoverDeck: View {
     let cover: CodexCover
     let category: CodexCategory
     let counts: [CodexCategory: Int]
+    @Binding var tokens: [CodexSearchToken]
     let select: (CodexCategory) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: -AgentsOnDeckLayout.tuck) {
-            CodexCoverSlab(cover: cover)
+            CodexCoverSlab(cover: cover, tokens: $tokens)
                 .zIndex(1)
                 .simultaneousGesture(DragGesture(minimumDistance: CodexCoverLayout.swipe).onEnded(swipe))
                 .accessibilityAdjustableAction { direction in
@@ -74,6 +75,7 @@ struct CodexCoverDeck: View {
 
 private struct CodexCoverSlab: View {
     let cover: CodexCover
+    @Binding var tokens: [CodexSearchToken]
 
     var body: some View {
         VStack(spacing: 14) {
@@ -84,12 +86,23 @@ private struct CodexCoverSlab: View {
                         .frame(height: 12)
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         DeckChromeLetters(text: "\(cover.figure)", size: 40, lineHeight: 44)
-                            .publicRoll(cover.figure)
                         Text(cover.unit).publicText(PublicType.unitLarge).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 0)
-                if let label = cover.sideLabel, let value = cover.sideValue {
+                if cover.specialty != nil {
+                    HStack(spacing: 0) {
+                        ForEach([Rarity.s, .a, .b], id: \.self) { rank in
+                            HStack(spacing: 3) {
+                                Text(rank.rawValue).publicText(PublicTextStyle(12, .heavy, expanded: true, color: SearchRankStamp.ink(rank)))
+                                Text("\(cover.ranks[rank, default: 0])").publicText(PublicTextStyle(11, tabular: true, color: PublicColor.muted))
+                            }
+                            .frame(width: 44, height: 28)
+                        }
+                    }
+                    .padding(2)
+                    .background(PublicColor.black, in: .rect(cornerRadius: PublicRadius.lcd))
+                } else if let label = cover.sideLabel, let value = cover.sideValue {
                     VStack(alignment: .trailing, spacing: 3) {
                         TodayLCDText(label, size: 10, weight: .semibold, tracking: 0.08, ink: PublicColor.muted)
                             .frame(height: 12)
@@ -100,21 +113,47 @@ private struct CodexCoverSlab: View {
                 }
             }
             .frame(height: 60)
-            HStack(spacing: 8) {
-                CodexWellText(cover.well.lead)
-                Spacer(minLength: 0)
-                CodexWellText(cover.well.trail)
+            if let specialty = cover.specialty {
+                HStack(spacing: 2) {
+                    ForEach(CodexStyle.filterSpecialties, id: \.self) { item in
+                        let selected = item == specialty
+                        Button {
+                            tokens = selected ? [] : [.specialty(item)]
+                        } label: {
+                            HStack(spacing: 6) {
+                                OfficialIcon(item, size: 16)
+                                if selected { Text(item.rawValue).publicText(PublicTextStyle(13, .bold)) }
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 32)
+                            .frame(width: selected ? 100 : nil)
+                            .background(selected ? Color(rgba: 0x3A3D44FF) : .clear, in: .rect(cornerRadius: PublicRadius.lcd))
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(AgentsPressStyle())
+                        .accessibilityLabel(item.rawValue)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                .padding(2)
+                .background(PublicColor.black, in: .rect(cornerRadius: PublicRadius.instrument))
+                .sensoryFeedback(PublicHaptics.selection, trigger: specialty)
+            } else {
+                HStack(spacing: 8) {
+                    CodexWellText(cover.well.lead)
+                    Spacer(minLength: 0)
+                    CodexWellText(cover.well.trail)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: CodexCoverLayout.well)
+                .background { PublicSurface.lcdReadout.equatable() }
             }
-            .padding(.horizontal, 12)
-            .frame(height: CodexCoverLayout.well)
-            .background { PublicSurface.lcdReadout.equatable() }
         }
         .padding(EdgeInsets(top: 14, leading: PublicMetric.slabPadding, bottom: PublicMetric.slabPadding,
                             trailing: PublicMetric.slabPadding))
         .frame(width: AgentsOnDeckLayout.width, height: CodexCoverLayout.cover, alignment: .top)
         .background { PublicSlabBacking(cornerRadius: DeckSlab.radius, contact: true) }
         .contentShape(.rect(cornerRadius: DeckSlab.radius))
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: cover.specialty == nil ? .ignore : .contain)
         .accessibilityLabel("\(cover.figure) \(cover.unit)")
         .accessibilityValue([cover.sideLabel.map { "\($0.capitalized) \(cover.sideValue ?? "")" }, cover.well.lead,
                              cover.well.trail].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", "))

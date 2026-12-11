@@ -6,8 +6,7 @@ struct CodexBangbooSheet: View {
     let name: String
     @State private var pagedName: String?
     @State private var detail: CompanionDetail<BangbooDepthBoard> = .loading
-    @State private var attempt = 0
-    @State private var failures = 0
+    @State private var read = CodexRead()
     @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -22,6 +21,8 @@ struct CodexBangbooSheet: View {
 
         StationDrawer(.heroPeek, spacing: 14, prefersFull: CodexDrawerFixture.opensFull) {
             VStack(alignment: .leading, spacing: 14) {
+                CodexSavedStatus(offline: detail.offline || inputs.companion.isOffline || inputs.isOffline,
+                                 date: detail.savedAt, region: inputs.region)
                 CodexCatalogHero(art: inputs.remoteArt ? catalog.flatMap(CodexArtwork.bangbooPortrait) ?? catalog?.portrait : nil,
                                  artSize: CGSize(width: 212, height: 212), artOffset: CGSize(width: 4, height: 4),
                                  position: position, count: deck.count) { direction in
@@ -29,7 +30,6 @@ struct CodexBangbooSheet: View {
                     withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
                         detail = .loading
                         pagedName = deck[position + direction].name
-                        attempt = 0
                     }
                 } identity: {
                     identity(name: activeName, entry: catalog, rank: catalog?.rarity ?? owned?.rarity)
@@ -38,18 +38,17 @@ struct CodexBangbooSheet: View {
                 }
                 ownership(owned)
                 BangbooCatalogSkills(detail: detail, owned: owned, roster: roster, catalog: inputs.catalog,
-                                     region: inputs.region, remoteArt: inputs.remoteArt) { attempt += 1 }
+                                     remoteArt: inputs.remoteArt) { read.retry() }
             }
             .stationHero()
         }
         .presentationBackground { CodexSheetStyle.drawerGround }
-        .sensoryFeedback(PublicHaptics.failure, trigger: failures)
-        .task(id: Read(name: activeName, attempt: attempt, offline: inputs.isOffline)) {
+        .codexRead($read, resource: activeName, offline: inputs.isOffline) {
             detail = .loading
             let result = await station.loadBangbooDepth(named: activeName)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return false }
             withAnimation(PublicMotion.headFade) { detail = result }
-            if attempt == 1, case .unavailable(offline: false) = result { failures += 1 }
+            return result.value != nil
         }
         .task(id: inputs.uid) {
             if inputs.uid != nil, inputs.roster?.bangboos == nil { await station.readAgents() }
@@ -112,11 +111,6 @@ struct CodexBangbooSheet: View {
         .publicSurface(CodexSheetStyle.flat(PublicColor.lcdGlass, shape: .rounded(PublicRadius.instrument)))
     }
 
-    private struct Read: Hashable {
-        let name: String
-        let attempt: Int
-        let offline: Bool
-    }
 }
 
 private struct BangbooCatalogSkills: View {
@@ -124,7 +118,6 @@ private struct BangbooCatalogSkills: View {
     let owned: HoYoLABBangboo?
     let roster: AgentRoster
     let catalog: PublicCatalog
-    let region: ServerRegion
     let remoteArt: Bool
     let retry: () -> Void
     @Environment(\.stationDrawerLandedLarge) private var large
@@ -135,9 +128,8 @@ private struct BangbooCatalogSkills: View {
             CodexUnreadCard(heading: "SKILLS · FROM THE WIKI", subject: "Bangboo skills", loading: true, offline: false)
         case .unavailable(let offline):
             CodexUnreadCard(heading: "SKILLS · FROM THE WIKI", subject: "Bangboo skills", loading: false, offline: offline, retry: retry)
-        case .ready(let board, let date):
+        case .ready(let board, _):
             VStack(alignment: .leading, spacing: 14) {
-                if let date { Text(CodexSheetStyle.savedReference(date, region: region)).publicText(CodexStyle.muted) }
                 if large {
                     if let skill = board.entry.activeSkill { skillCard(skill, title: "ACTIVE SKILL", active: true) }
                     if let skill = board.entry.additionalAbility { additional(skill) }

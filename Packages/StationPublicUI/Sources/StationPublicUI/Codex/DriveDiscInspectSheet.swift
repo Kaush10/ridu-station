@@ -8,9 +8,7 @@ struct DriveDiscInspectSheet: View {
     let root: PublicRoot
 
     @State private var picked: DiscSet?
-    @State private var attempt = 0
-    @State private var loaded = false
-    @State private var failures = 0
+    @State private var read = CodexRead()
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -20,21 +18,25 @@ struct DriveDiscInspectSheet: View {
         let board = DriveDiscInspectBoard(inputs, id: picked?.id ?? discID, name: picked?.name ?? discName)
         let ordered = deck(inputs)
         let index = ordered.firstIndex { $0.id == board.id }
-        let loading = CodexDrawerFixture.matches("08.8d-disc") || (!board.hasWikiText && (board.isLoading || !loaded))
+        let loading = CodexDrawerFixture.matches("08.8d-disc") || (!board.hasWikiText && (board.isLoading || read.loading))
 
         ScrollViewReader { scroll in
             StationDrawer(.heroPeek, spacing: 14, prefersFull: CodexDrawerFixture.opensFull) {
                 VStack(alignment: .leading, spacing: 14) {
-                    if let saved = board.offlineSavedAt {
-                        CodexOfflinePill(reference: CodexSheetStyle.savedReference(saved, region: inputs.region))
-                    }
-                    hero(board, ordered: ordered, index: index, loading: loading)
-                        .id("disc.top")
+                    CodexSavedStatus(offline: inputs.isOffline || inputs.companion.isOffline,
+                                     date: board.offlineSavedAt, region: inputs.region)
                     if loading {
-                        loadingCard
+                        CodexDiscLoading(name: board.name)
                     } else {
-                        twoPiece(board)
-                        fourPiece(board)
+                        hero(board, ordered: ordered, index: index).id("disc.top")
+                        if read.failed && !board.hasWikiText {
+                            CodexStatusRow(subject: "disc set", offline: inputs.isOffline || inputs.companion.isOffline) {
+                                read.retry()
+                            }
+                        } else {
+                            twoPiece(board)
+                            fourPiece(board)
+                        }
                     }
                 }
                 .stationHero()
@@ -50,26 +52,17 @@ struct DriveDiscInspectSheet: View {
                     if board.flavor != nil || !board.partitions.isEmpty {
                         DiscPartitionCard(flavor: board.flavor, partitions: board.partitions)
                             .id(board.id)
-                    } else if !board.hasWikiText {
-                        CodexUnreadCard(heading: "DISC SET · FROM THE WIKI", subject: "disc set", loading: false,
-                                        offline: inputs.isOffline || inputs.companion.isOffline) { attempt += 1 }
                     }
                     if !board.wearers.isEmpty { equipped(board, region: inputs.region) }
                 }
             }
             .presentationBackground { CodexSheetStyle.drawerGround }
-            .task(id: Read(id: board.id, attempt: attempt, offline: inputs.isOffline)) {
-                guard !CodexDrawerFixture.matches("08.8d-disc") else { return }
+            .codexRead($read, resource: board.name, offline: inputs.isOffline) {
+                guard !CodexDrawerFixture.matches("08.8d-disc") else { return true }
                 await station.loadDriveDisc(id: board.id, name: board.name)
-                guard !Task.isCancelled else { return }
-                if attempt == 1,
-                   station.inputs.companion.driveDisc(id: board.id, name: board.name)?.savedAt == nil {
-                    failures += 1
-                }
-                loaded = true
+                return station.inputs.companion.driveDisc(id: board.id, name: board.name)?.savedAt != nil
             }
         }
-        .sensoryFeedback(PublicHaptics.failure, trigger: failures)
         .task(id: inputs.uid) {
             if inputs.uid != nil, inputs.roster?.builtAgents.isEmpty ?? true { await station.readAgents() }
         }
@@ -88,16 +81,15 @@ struct DriveDiscInspectSheet: View {
 
     private func select(_ item: DiscSet) {
         withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
-            loaded = false
-            attempt = 0
+
             picked = item
         }
     }
 
-    private func hero(_ board: DriveDiscInspectBoard, ordered: [DiscSet], index: Int?, loading: Bool) -> some View {
+    private func hero(_ board: DriveDiscInspectBoard, ordered: [DiscSet], index: Int?) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 14) {
-                CodexAssetIcon(url: loading ? nil : board.icon, fallback: "", size: 112)
+                CodexAssetIcon(url: board.icon, fallback: "", size: 112)
                     .clipShape(Circle())
                     .frame(width: 124, height: 124)
                     .publicSurface(.well(radius: PublicRadius.slab))
@@ -160,18 +152,6 @@ struct DriveDiscInspectSheet: View {
             guard let index else { return }
             let next = direction == .increment ? index + 1 : index - 1
             if ordered.indices.contains(next) { select(ordered[next]) }
-        }
-    }
-
-    private var loadingCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            CodexLoadingRows(widths: [0.45]).padding(16).frame(minHeight: 52)
-                .publicSurface(CodexSheetStyle.flat(PublicColor.lcdGlass, shape: .rounded(PublicRadius.drawerTile)))
-            CodexLoadingRows().frame(minHeight: 92).codexCard()
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text("Loading disc set…").publicText(CodexStyle.muted)
-            }
         }
     }
 
@@ -302,11 +282,6 @@ struct DriveDiscInspectSheet: View {
                 grade == nil ? wearer.mindscape.map { "M\($0)" } : nil].compactMap(\.self).joined(separator: " · ")
     }
 
-    private struct Read: Hashable {
-        let id: Int?
-        let attempt: Int
-        let offline: Bool
-    }
 }
 
 private struct DiscPartitionCard: View {

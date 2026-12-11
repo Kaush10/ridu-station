@@ -57,6 +57,25 @@ struct AgentsDeckFit: ViewModifier {
     }
 }
 
+struct AgentsSlab<Screen: View, Controls: View>: View {
+    @ViewBuilder let screen: () -> Screen
+    @ViewBuilder let controls: () -> Controls
+
+    var body: some View {
+        VStack(spacing: 10) {
+            screen()
+                .clipShape(.rect(cornerRadius: 10))
+                .padding(6)
+                .background { PublicMorphSurface(.tvBezel) }
+            controls().frame(height: 46)
+        }
+        .padding(12)
+        .frame(width: AgentsOnDeckLayout.width, height: AgentsOnDeckLayout.slabHeight)
+        .background { PublicSlabBacking(cornerRadius: DeckSlab.radius) }
+        .contentShape(.rect(cornerRadius: DeckSlab.radius))
+    }
+}
+
 struct AgentsOnDeckSlab: View {
     let deck: AgentsOnDeck
     var lit = true
@@ -65,20 +84,12 @@ struct AgentsOnDeckSlab: View {
 
     var body: some View {
         Button(action: onOpen) {
-            VStack(spacing: 10) {
+            AgentsSlab {
                 AgentsOnDeckScreen(deck: deck)
                     .modifier(AgentsCRTPower(lit: lit, pace: pace))
-                    .clipShape(.rect(cornerRadius: 10))
-                    .padding(6)
-                    .background { PublicMorphSurface(.tvBezel) }
-                AgentsOnDeckStateRow(deck: deck)
-                    .frame(height: 46)
-                    .padding(.horizontal, 6)
+            } controls: {
+                AgentsOnDeckStateRow(deck: deck).padding(.horizontal, 6)
             }
-            .padding(12)
-            .frame(width: AgentsOnDeckLayout.width, height: AgentsOnDeckLayout.slabHeight)
-            .background { PublicSlabBacking(cornerRadius: DeckSlab.radius) }
-            .contentShape(.rect(cornerRadius: DeckSlab.radius))
         }
         .buttonStyle(AgentsPressStyle())
         .accessibilityElement(children: .ignore)
@@ -504,7 +515,7 @@ struct AgentsTuckedTab: View {
         .accessibilityLabel(tab.title.capitalized)
         .accessibilityValue([tab.line.lowercased(), tab.last.map { "last \($0.capitalized)" }]
             .compactMap(\.self).joined(separator: ", "))
-        .accessibilityHint("Swaps the deck")
+        .accessibilityHint(tab.avatars.isEmpty ? "Opens HoYoLAB sign-in" : "Swaps the deck")
         .accessibilityAddTraits(.isButton)
     }
 
@@ -526,7 +537,7 @@ struct AgentsTuckedTab: View {
                         .frame(height: 16)
                 }
             }
-            Spacer(minLength: 0)
+            if !tab.avatars.isEmpty || tab.title.contains("+") { Spacer(minLength: 0) }
             if let last = tab.last {
                 VStack(alignment: .trailing, spacing: 3) {
                     TodayLCDText("LAST", size: 11, weight: .semibold, tracking: 0.08,
@@ -538,6 +549,7 @@ struct AgentsTuckedTab: View {
             }
         }
         .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity)
         .frame(height: 38)
         .padding(.top, 22)
         .publicSurface(.batteryTabFace)

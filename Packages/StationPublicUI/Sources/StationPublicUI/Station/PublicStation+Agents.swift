@@ -30,6 +30,16 @@ extension PublicStation {
         _ = await (showcase, builds)
     }
 
+    /// A manual retry can resume a transient failure. Account actions still need sign-in or verification.
+    func retryBuilds(of agent: AgentID? = nil) async {
+        if case .retryLater = inputs.gate { setGate(inputs.gate.on(.youRetried)) }
+        if let agent {
+            await readBuild(of: agent, force: true)
+        } else {
+            await readAgents(force: true)
+        }
+    }
+
     /// Reads a single owned agent's build on demand when it is missing or stale, or now when `force`d.
     public func readBuild(of agent: AgentID, force: Bool = false) async {
         guard !Task.isCancelled, let role = inputs.account.role, let account = inputs.account.hoYoLABID,
@@ -48,7 +58,6 @@ extension PublicStation {
         guard !inputs.agentReads.readingAgents.contains(agent) else { return }
         let revision = accountRevision
         inputs.agentReads.readingAgents.insert(agent)
-        inputs.agentReads.agentBuildErrors[agent] = nil
         defer {
             if accountRevision == revision {
                 inputs.agentReads.readingAgents.remove(agent)

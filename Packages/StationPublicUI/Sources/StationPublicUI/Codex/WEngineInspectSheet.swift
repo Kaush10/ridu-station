@@ -8,9 +8,7 @@ struct WEngineInspectSheet: View {
     let root: PublicRoot
 
     @State private var selection: WEngineRefinement?
-    @State private var attempt = 0
-    @State private var loaded = false
-    @State private var failures = 0
+    @State private var read = CodexRead()
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -21,35 +19,30 @@ struct WEngineInspectSheet: View {
         let owned = board.wearers.first.flatMap { WEngineRefinement(rawValue: $0.refinement) }
         let refinement = selection ?? owned ?? .r1
         let offline = inputs.isOffline || inputs.companion.isOffline
-        let fixtureFailure = CodexDrawerFixture.matches("08.8c")
-        let unavailable = fixtureFailure || (loaded && board.baseATK == nil && board.passives.isEmpty)
+        let unavailable = read.failed || (read.loading && board.baseATK == nil && board.passives.isEmpty)
 
         StationDrawer(.heroPeek, spacing: 12, prefersFull: CodexDrawerFixture.opensFull) {
             VStack(alignment: .leading, spacing: 14) {
-                if fixtureFailure {
-                    CodexOfflinePill()
-                } else if let savedAt = board.offlineSavedAt {
-                    CodexOfflinePill(reference: CodexSheetStyle.savedReference(savedAt, region: inputs.region))
-                } else if offline, unavailable {
-                    CodexOfflinePill()
-                }
+                CodexSavedStatus(offline: offline, date: board.offlineSavedAt, region: inputs.region)
                 identity(board)
-                if unavailable || (attempt > 0 && !loaded) {
-                    unavailableStats(loading: !loaded, offline: fixtureFailure || offline)
+                if unavailable {
+                    CodexStatusRow(subject: "W-Engine details", loading: read.loading, offline: offline) { read.retry() }
                 } else {
                     stats(board)
                 }
                 owner(board)
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: offline ? 360 : nil, alignment: .top)
             .stationHero()
 
-            if let passive = board.passive(for: refinement), !CodexDrawerFixture.matches("08.8c") {
+            if let passive = board.passive(for: refinement), !unavailable {
                 passiveCard(board, passive: passive, refinement: refinement, owned: owned)
                     .id("passive")
             } else if board.isLoading {
                 CodexLoadingRows().codexCard()
             }
-            if let lore = board.lore, !CodexDrawerFixture.matches("08.8c") {
+            if let lore = board.lore, !unavailable {
                 CodexLoreBlock(title: "Story", pullQuote: lore.pullQuote.text, paragraphs: lore.body.paragraphs,
                                closingQuote: lore.closingQuote?.text, attribution: lore.attribution)
                     .id("story")
@@ -58,17 +51,12 @@ struct WEngineInspectSheet: View {
                 wearerRow(wearer, isSignature: board.signatureAgentName == wearer.name)
             }
         }
-        .presentationBackground { CodexSheetStyle.drawerGround }
-        .task(id: CompanionReadKey(attempt: attempt, offline: inputs.isOffline)) {
-            loaded = false
+        .presentationBackground { Color(rgba: 0x2C2E348C).background(.ultraThinMaterial) }
+        .codexRead($read, resource: engineName, offline: inputs.isOffline) {
             await station.loadWEngine(id: engineID, name: engineName)
-            guard !Task.isCancelled else { return }
-            if attempt == 1, WEngineInspectBoard(station.inputs, id: engineID, name: engineName).passives.isEmpty {
-                failures += 1
-            }
-            withAnimation(PublicMotion.headFade) { loaded = true }
+            let entry = station.inputs.companion.wEngine(id: engineID, name: engineName)
+            return entry?.savedAt != nil || entry?.passives.isEmpty == false
         }
-        .sensoryFeedback(PublicHaptics.failure, trigger: failures)
         .animation(PublicMotion.headFade, value: unavailable)
         .task(id: station.inputs.uid) {
             if station.inputs.uid != nil, station.inputs.roster?.builtAgents.isEmpty ?? true { await station.readAgents() }
@@ -81,7 +69,7 @@ struct WEngineInspectSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("W-ENGINE").publicText(PublicTextStyle(10, tracking: 0.12, color: PublicColor.muted))
                 Text(board.name)
-                    .publicText(CodexSheetStyle.title)
+                    .publicText(PublicTextStyle(24, .heavy, expanded: true, tracking: -0.01))
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 HStack(spacing: 10) {
@@ -107,25 +95,6 @@ struct WEngineInspectSheet: View {
         }
     }
 
-    private func unavailableStats(loading: Bool, offline: Bool) -> some View {
-        HStack(spacing: 12) {
-            if loading {
-                ProgressView().controlSize(.small)
-                Text("Loading W-Engine details…").publicText(CodexStyle.detail)
-            } else {
-                Text(offline ? "Offline · no saved W-Engine details" : "W-Engine details unavailable")
-                    .publicText(CodexStyle.detail)
-                Spacer(minLength: 0)
-                MetalKey("Retry", compact: true) { attempt += 1 }
-                    .accessibilityLabel("Retry loading W-Engine details")
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
-        .publicSurface(CodexSheetStyle.flat(PublicColor.lcdGlass, shape: .rounded(PublicRadius.drawerTile)))
-    }
-
     private func stats(_ board: WEngineInspectBoard) -> some View {
         HStack(spacing: 0) {
             stat("BASE ATK", board.baseATK.map { EndgameFormat.number($0.upperBound) } ?? "–")
@@ -139,13 +108,13 @@ struct WEngineInspectSheet: View {
             Text("AT LV 60").publicText(CodexSheetStyle.kicker).padding(.trailing, 16)
         }
         .frame(minHeight: 62)
-        .publicSurface(CodexSheetStyle.flat(PublicColor.lcdGlass.opacity(0.72), shape: .rounded(PublicRadius.drawerTile)))
+        .publicSurface(CodexSheetStyle.flat(PublicColor.lcdGlass, shape: .rounded(PublicRadius.drawerTile)))
     }
 
     private func stat(_ name: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(name).publicText(PublicTextStyle(9, tracking: 0.1, color: PublicColor.muted))
-            Text(value).publicText(PublicTextStyle(22, .heavy, tabular: true))
+            Text(value).publicText(PublicTextStyle(22, .heavy, expanded: true, tabular: true))
         }
         .padding(.leading, 16)
         .frame(maxWidth: .infinity, alignment: .leading)

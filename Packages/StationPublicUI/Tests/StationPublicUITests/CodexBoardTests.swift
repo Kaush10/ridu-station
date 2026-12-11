@@ -191,6 +191,8 @@ struct CodexBoardTests {
 
     @Test func offlineScenePreservesCompanionCacheSavedAtTimestamps() async throws {
         let station = try await openScene(.codexOffline)
+        #expect(station.codexBoard.cycle?.stars == 6)
+        #expect(station.codexBoard.cycle?.score == 14_920)
         await station.loadBossIntel(named: "Dead End Butcher")
         await station.loadWEngine(id: 14119, name: "Deep Sea Visitor")
         await station.loadDriveDisc(id: 32700, name: "Branch & Blade Song")
@@ -271,10 +273,13 @@ struct CodexBoardTests {
                                       webPages: base.webPages, cloudKit: .noEntitlement)
         let station = PublicStation(services: services)
         await station.start()
+        #expect(await station.readCodex() == false)
         await station.loadBossIntel(named: "Dead End Butcher")
         #expect(station.inputs.companion.isOffline)
 
         offline.withLock { $0 = false }
+        #expect(await station.readCodex())
+        #expect(station.inputs.catalogCheckedAt != nil)
         await station.loadBossIntel(named: "Dead End Butcher")
         #expect(!station.inputs.companion.isOffline)
         #expect(station.inputs.companion.bossIntel(named: "Dead End Butcher") != nil)

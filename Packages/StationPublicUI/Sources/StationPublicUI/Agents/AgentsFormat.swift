@@ -4,6 +4,8 @@ import StationDesignKit
 
 enum AgentsList: String, Hashable, CaseIterable {
     case agents, bangboos
+
+    var scope: CodexListScope { self == .agents ? .agents : .bangboos }
 }
 
 enum AgentsFormat {
@@ -41,7 +43,8 @@ enum AgentsFormat {
             }
         }.sorted { $0.rawValue > $1.rawValue }
         let summary = readout(board, query: query, list: list, selected: selected, linked: linked, reading: reading)
-        return PublicHeadAgentsStatus(count: board.count, tiers: tiers, averageGrade: board.averageTier?.rawValue,
+        return PublicHeadAgentsStatus(count: board.count, tiers: board.source == .showcase ? [] : tiers,
+                                      averageGrade: board.averageTier?.rawValue,
                                       accessibilitySummary: summary.lowercased())
     }
 

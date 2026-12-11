@@ -24,6 +24,13 @@ struct CodexDeckTests {
                               group: group, equippedOnly: equippedOnly, now: now)
     }
 
+    @Test func engineSpecialtyCoverKeepsTheCatalogTotal() async throws {
+        let selected = try await deck(.wEngines, tokens: [.specialty(.rupture)])
+        #expect(selected.cover.kicker == "W-ENGINES · RUPTURE")
+        #expect(selected.cover.figure == 9)
+        #expect(selected.cover.unit == "of 106")
+    }
+
     private func outline(_ deck: CodexDeck) -> [String] {
         deck.sections.map { "\($0.title) \($0.count)".trimmingCharacters(in: .whitespaces) }
     }

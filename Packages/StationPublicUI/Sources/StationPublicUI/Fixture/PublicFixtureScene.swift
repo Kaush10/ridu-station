@@ -330,7 +330,7 @@ public enum PublicFixture {
         let prepareCache: (@Sendable (URL) async -> Void)?
         if setup.codexOffline {
             prepareCache = { @Sendable directory in
-                await seedOfflineCompanionCache(in: directory)
+                await seedOfflineCompanionCache(in: directory, remoteArt: remoteArt)
             }
         } else {
             prepareCache = nil

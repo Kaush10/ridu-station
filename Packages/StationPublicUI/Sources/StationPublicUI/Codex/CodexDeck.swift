@@ -18,6 +18,8 @@ struct CodexCover: Hashable {
     let sideLabel: String?
     let sideValue: String?
     let well: Well
+    var specialty: Specialty?
+    var ranks: [Rarity: Int] = [:]
 }
 
 struct CodexDeck: Hashable {
@@ -37,14 +39,19 @@ struct CodexDeck: Hashable {
                               equippedOnly: equippedOnly)
         let built = switch category {
         case .bosses: bosses(board, options, now: now)
-        case .wEngines: wEngines(board, options)
+        case .wEngines: wEngines(board, options, query: query)
         case .driveDiscs: driveDiscs(board, options)
         case .bangboos: bangboos(board, options)
         case .agents: agents(board, options)
         }
         let shown = Set(built.sections.flatMap { $0.cards.map(\.id) }).count
-        let readout = matches == nil ? built.readout
+        var readout = matches == nil ? built.readout
             : "\(shown) \(shown == 1 ? "MATCH" : "MATCHES") · \(noun(category))"
+        if shown == 0, matches != nil, !query.tokens.isEmpty {
+            let total = CodexScreen.counts(board)[category] ?? 0
+            let filters = query.tokens.map { CodexSearchSurface.shortTitle($0).uppercased() }
+            readout = (["0 OF \(total)"] + filters).joined(separator: " · ")
+        }
         return CodexDeck(category: category, kind: built.kind, sections: built.sections.filter { !$0.cards.isEmpty },
                          targets: built.targets, cover: built.cover, readout: readout)
     }
@@ -160,14 +167,23 @@ struct CodexDeck: Hashable {
         }
     }
 
-    private static func wEngines(_ board: CodexBoard, _ options: Options) -> Built {
+    private static func wEngines(_ board: CodexBoard, _ options: Options, query: CodexSearchQuery) -> Built {
         let engines = board.wEngines
         let owned = engines.filter { $0.equippedCount > 0 }
         let wearers = owned.reduce(0) { $0 + $1.equippedCount }
-        let cover = CodexCover(kicker: "W-ENGINES · ALL RANKS", figure: engines.count, unit: "W-Engines",
+        let cover: CodexCover
+        if query.text.isEmpty, query.tokens.count == 1, case let .specialty(specialty) = query.tokens.first {
+            let matching = engines.filter { $0.specialty == specialty }
+            cover = CodexCover(kicker: "W-ENGINES · \(specialty.rawValue.uppercased())", figure: matching.count,
+                               unit: "of \(engines.count)", sideLabel: nil, sideValue: nil,
+                               well: .init(lead: rankSplit(matching.map(\.rarity)), trail: ""),
+                               specialty: specialty, ranks: Dictionary(grouping: matching, by: \.rarity).mapValues(\.count))
+        } else {
+            cover = CodexCover(kicker: "W-ENGINES · ALL RANKS", figure: engines.count, unit: "W-Engines",
                                sideLabel: "ON YOUR AGENTS", sideValue: "\(owned.count) of \(engines.count)",
                                well: CodexCover.Well(lead: rankSplit(engines.map(\.rarity)),
                                                      trail: "WORN BY \(wearers) \(wearers == 1 ? "AGENT" : "AGENTS")"))
+        }
         var built = Built(kind: .wEngines, cover: cover,
                           readout: "\(engines.count) W-ENGINES · \(owned.count) YOURS")
         let rows = engines

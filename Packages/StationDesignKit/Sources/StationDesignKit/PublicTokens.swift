@@ -300,6 +300,8 @@ nonisolated public enum PublicRadius {
     public static let sidebarRow: CGFloat = 14
     public static let tick: CGFloat = 1
     public static let indicator: CGFloat = 2
+    public static let placeholder: CGFloat = 3
+    public static let loadingBar: CGFloat = 4
     public static let pip: CGFloat = 1.5
     static let activityCell: CGFloat = 2.5
 
