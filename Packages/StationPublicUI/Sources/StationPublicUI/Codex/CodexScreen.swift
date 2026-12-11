@@ -39,12 +39,18 @@ struct CodexScreen: View {
             } expanded: {
                 EmptyView()
             } content: {
-                DeckView(kind: deck.kind, sections: deck.sections, layout: layout.wrappedValue, proxy: proxy,
-                         chrome: .codex, marks: marks, onOpen: { open(deck.targets[$0.id]) },
-                         onTrailing: { _ in openStageBuffs() }, menu: { _ -> EmptyView? in nil }) {
+                VStack(spacing: 0) {
                     lead(deck, board: board, surface: surface, searched: searched)
-                } footer: { _ in
-                    EmptyView()
+                    // A category's sections are its own deck: a switch cross-fades them in place, where a lazy stack
+                    // would hold the old sections' space as they fade and slide the new ones up.
+                    DeckView(kind: deck.kind, sections: deck.sections, layout: layout.wrappedValue, proxy: proxy,
+                             chrome: .codex, marks: marks, onOpen: { open(deck.targets[$0.id]) },
+                             onTrailing: { _ in openStageBuffs() }, menu: { _ -> EmptyView? in nil }) {
+                        EmptyView()
+                    } footer: { _ in
+                        EmptyView()
+                    }
+                    .id(category)
                 }
                 .sensoryFeedback(PublicHaptics.selection, trigger: Reflow(category: category, sort: preferences.sort(category).wrappedValue,
                                                                          group: preferences.group(category)?.wrappedValue,
