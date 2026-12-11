@@ -26,6 +26,8 @@ enum DeckStyle {
     static let headerStar = PublicTextStyle(10, .semibold, maxScale: 1.1)
     static let galleryTitle = PublicTextStyle(20, .bold, maxScale: 1.2)
     static let galleryCount = PublicTextStyle(15, tabular: true, color: PublicColor.muted, maxScale: 1.2)
+    /// 05.x sets the count after a Codex title in proportional figures: a lone "1" sits close.
+    static let codexCount = PublicTextStyle(15, color: PublicColor.muted, maxScale: 1.2)
     static let noteTitle = PublicTextStyle(17, .bold, maxScale: 1.2)
     static let detail = PublicTextStyle(12, color: PublicColor.uidInk, maxScale: 1.2)
     static let stageBuffs = PublicTextStyle(15, .semibold, maxScale: 1.2)

@@ -232,9 +232,15 @@ private struct DeckHeaderFaces: View, Animatable {
         }
     }
 
+    private var hasNote: Bool {
+        if case .note = section.trailing { return true }
+        return false
+    }
+
     @ViewBuilder private var galleryFace: some View {
         if chrome.countFollowsTitle {
-            HStack(alignment: .center, spacing: 8) {
+            // 05.5: a domain's "9 on agents" shares the title's baseline; the Stage buffs pill centres on it.
+            HStack(alignment: hasNote ? .firstTextBaseline : .center, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     if case .note = section.trailing {
                         Text(section.title).publicText(DeckStyle.noteTitle).lineLimit(1)
@@ -242,7 +248,7 @@ private struct DeckHeaderFaces: View, Animatable {
                         Text(section.title).publicText(DeckStyle.galleryTitle).lineLimit(1)
                     }
                     if !section.count.isEmpty {
-                        Text(section.count).publicText(DeckStyle.galleryCount).lineLimit(1)
+                        Text(section.count).publicText(DeckStyle.codexCount).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 0)
