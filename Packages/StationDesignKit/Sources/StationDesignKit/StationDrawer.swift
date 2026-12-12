@@ -102,6 +102,8 @@ private final class StationHeroReporter: Equatable {
 
 extension EnvironmentValues {
     @Entry fileprivate var stationHeroReporter: StationHeroReporter? = nil
+    /// The surface a drawer's hero takes its inset from. It follows landings only; nil outside a drawer.
+    @Entry fileprivate var stationHeroSurface: StationSheetSurface? = nil
     /// How far an overhang drawer's art has docked into its card, from 0 at the half to 1 at `.large`.
     /// 1 in every other drawer.
     @Entry public var stationDock: CGFloat = 1
@@ -121,6 +123,7 @@ public extension View {
 
 private struct StationHeroMarker: ViewModifier {
     @Environment(\.stationHeroReporter) private var reporter
+    @Environment(\.stationHeroSurface) private var heroSurface
     @Environment(\.stationSheetSurface) private var sheetSurface
 
     func body(content: Content) -> some View {
@@ -131,7 +134,7 @@ private struct StationHeroMarker: ViewModifier {
                 guard bottom > 0 else { return }
                 reporter?.report(CGFloat(bottom))
             }
-            .padding(.bottom, sheetSurface == .glass ? StationDrawerKind.heroPeekBottomPadding : 0)
+            .padding(.bottom, (heroSurface ?? sheetSurface) == .glass ? StationDrawerKind.heroPeekBottomPadding : 0)
     }
 }
 
@@ -189,7 +192,13 @@ public struct StationDrawer<Content: View, Footer: View>: View {
         return fittedHeightCap.map { min($0, height) } ?? height
     }
 
+    /// The ground: glass from the moment a drag leaves the large stop, solid again once the sheet lands back on it.
     private var activeSurface: StationSheetSurface {
+        reduceTransparency ? .solid : kind.surface(onLarge: tracksFrame && track.restsOnLarge, accessibility: accessibility)
+    }
+
+    /// The hero's inset changes only when the sheet lands, so a drag never moves the content under the finger.
+    private var heroSurface: StationSheetSurface {
         reduceTransparency ? .solid : kind.surface(onLarge: tracksFrame && track.onLarge, accessibility: accessibility)
     }
 
@@ -258,6 +267,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
             .presentationContentInteraction(.resizes)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { reportFrame($0) }
             .environment(\.stationHeroReporter, heroReporter)
+            .environment(\.stationHeroSurface, heroSurface)
             .environment(\.stationDock, kind == .overhang ? track.dock : 1)
             .environment(\.stationDrawerLandedLarge, landedLarge)
             .preferredColorScheme(.dark)

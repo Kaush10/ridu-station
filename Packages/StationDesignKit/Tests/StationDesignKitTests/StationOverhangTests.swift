@@ -218,8 +218,11 @@ struct StationOverhangTests {
     }
 
     /// 04.6: glass at the half and through the drag; the ground changes only when the sheet lands.
-    @Test func theGroundChangesOnlyWhenTheSheetLands() {
+    @Test func theGroundIsSolidOnlyWhileTheSheetRestsOnItsLargeStop() {
         func ground(_ state: StationOverhang) -> StationSheetSurface {
+            StationDrawerKind.overhang.surface(onLarge: state.restsOnLarge, accessibility: false)
+        }
+        func heroInset(_ state: StationOverhang) -> StationSheetSurface {
             StationDrawerKind.overhang.surface(onLarge: state.onLarge, accessibility: false)
         }
         var state = landedAtHalf()
@@ -229,14 +232,25 @@ struct StationOverhangTests {
         state.select(.large)
         _ = state.report(large)
         #expect(ground(state) == .glass)
+        #expect(heroInset(state) == .glass)
         state.completeSettle()
+        #expect(ground(state) == .solid)
+        #expect(heroInset(state) == .solid)
+
+        _ = state.report(CGRect(x: 0, y: 102, width: 402, height: 738))
+        #expect(ground(state) == .glass)
+        #expect(heroInset(state) == .solid)
+        _ = state.report(large)
         #expect(ground(state) == .solid)
 
+        _ = state.report(CGRect(x: 0, y: 300, width: 402, height: 540))
         state.select(.half)
         _ = state.report(half)
-        #expect(ground(state) == .solid)
+        #expect(ground(state) == .glass)
+        #expect(heroInset(state) == .solid)
         state.completeSettle()
         #expect(ground(state) == .glass)
+        #expect(heroInset(state) == .glass)
 
         #expect(ground(StationOverhang(presenting: .large)) == .solid)
         #expect(ground(StationOverhang(presenting: .half)) == .glass)

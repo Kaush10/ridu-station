@@ -179,8 +179,9 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         interruptThenDismiss(title)
     }
 
-    /// 04.6: the ground stays glass at the half and through the drag, and changes only once the sheet lands.
-    @MainActor func testBuildGroundChangesOnlyOnLanding() {
+    /// 04.6: the ground stays glass at the half and through every drag. It turns solid once the sheet lands on full,
+    /// and a pull down from full turns it glass again before the release.
+    @MainActor func testBuildGroundIsSolidOnlyAtRestOnFull() {
         open("agents", route: Self.build, extra: ["-StationDrawerTrace"])
         let trace = drawerTrace()
         var log = waitFor("land.half", in: trace)
@@ -194,13 +195,23 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         log = waitFor("ground.solid", in: trace)
         XCTAssertLessThan(log.lastIndex(of: "land.large") ?? .max, log.lastIndex(of: "ground.solid") ?? -1,
                           "The ground turned solid before the sheet landed on full: \(log)")
+        let top = trace.frame.minY
 
-        let full = log.count
-        drag(from: trace.frame.minY + 110, by: 340, speed: .slow)
-        log = waitFor("ground.glass", in: trace, after: full)
-        let pulled = Array(log[full...])
-        XCTAssertLessThan(pulled.firstIndex(of: "land.half") ?? .max, pulled.firstIndex(of: "ground.glass") ?? -1,
-                          "The ground turned glass before the sheet landed on its half: \(pulled)")
+        var mark = log.count
+        drag(from: top + 110, by: 120, speed: .slow, hold: 0.4)
+        log = waitFor("ground.solid", in: trace, after: mark)
+        let held = Array(log[mark...])
+        XCTAssertEqual(held.first, "ground.glass", "A pull down from full kept the solid ground: \(held)")
+        XCTAssertFalse(held.contains("select.half"), "An interrupted pull down left full: \(held)")
+        XCTAssertEqual(trace.frame.minY, top, accuracy: 3, "An interrupted pull down did not spring back to full")
+
+        mark = log.count
+        drag(from: top + 110, by: 340, speed: .slow)
+        log = waitFor("land.half", in: trace, after: mark)
+        let pulled = Array(log[mark...])
+        XCTAssertLessThan(pulled.firstIndex(of: "ground.glass") ?? .max, pulled.firstIndex(of: "select.half") ?? -1,
+                          "The ground stayed solid after the pull left full: \(pulled)")
+        XCTAssertFalse(pulled.contains("ground.solid"), "The ground turned solid on the way to the half: \(pulled)")
         XCTAssertEqual(trace.frame.minY, half, accuracy: 3)
     }
 

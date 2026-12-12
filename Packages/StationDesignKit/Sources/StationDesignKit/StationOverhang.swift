@@ -62,6 +62,13 @@ nonisolated public struct StationOverhang: Equatable, Sendable {
     /// True once the drawer lands on its large stop, or while it presents straight onto it, until it lands on its half.
     /// A selection alone never changes it.
     public var onLarge: Bool { (landed ?? settling) == .large }
+    /// `onLarge` while the sheet stays on the large stop's rest frame. A drag or a settle that moves it off turns it
+    /// false at once, and a frame back on that rest turns it true again.
+    public var restsOnLarge: Bool {
+        guard onLarge else { return false }
+        guard landed == .large, let largeRest, let sheetFrame else { return true }
+        return abs(sheetFrame.minY - largeRest.minY) <= Self.restTolerance
+    }
 
     /// 0 at the half, 1 at the large stop.
     public var progress: CGFloat {
