@@ -42,7 +42,7 @@ struct AgentsScreen: View {
             PublicHead(detent: navigation.detentBinding(for: .agents), lip: .unlit,
                        readout: AgentsFormat.readout(board, query: query, list: list, selected: selected,
                                                      linked: inputs.account.isLinked, reading: inputs.agentReads.isReading),
-                       title: wordmark.title, pageContentOwnsLayout: true) {
+                       title: wordmark.title, pageContentOwnsLayout: true, backdrop: .scrim) {
                 BrushWordmark(wordmark, finish: .white)
             } medium: {
                 instrument(board, expanded: false)
@@ -102,7 +102,9 @@ struct AgentsScreen: View {
             }
         }
         .stationSearch(list == .agents ? $agentSearch : $bangbooSearch, in: searchFace(board),
-                       isPresented: $searching, placesField: selection == nil) { open(deck.targets[$0]) }
+                       isPresented: $searching, placesField: selection == nil, underHead: .agents) {
+            open(deck.targets[$0])
+        }
         .safeAreaBar(edge: .bottom) {
             if let selection {
                 AgentsCompareTray(agents: selection.agents.compactMap(board.agent)) { compare(selection) }

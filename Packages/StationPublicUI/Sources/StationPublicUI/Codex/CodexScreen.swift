@@ -37,7 +37,8 @@ struct CodexScreen: View {
         let wordmark = BrushWordmark.Name.codex
         ScrollViewReader { proxy in
             PublicHead(detent: navigation.detentBinding(for: .codex), lip: board.isOffline ? .amber : .unlit,
-                       readout: reference.readout(in: inputs.region.timeZone) ?? deck.readout, title: wordmark.title, pageContentOwnsLayout: true) {
+                       readout: reference.readout(in: inputs.region.timeZone) ?? deck.readout, title: wordmark.title,
+                       pageContentOwnsLayout: true, backdrop: .scrim) {
                 BrushWordmark(wordmark, finish: .white)
             } medium: {
                 instrument(board, category: category, deck: deck, expanded: false)
@@ -89,7 +90,9 @@ struct CodexScreen: View {
                 }
             }
         }
-        .stationSearch($navigation.codexSearch, in: surface, isPresented: $searching) { openSuggestion($0, deck: deck) }
+        .stationSearch($navigation.codexSearch, in: surface, isPresented: $searching, underHead: .codex) {
+            openSuggestion($0, deck: deck)
+        }
         .scrollDismissesKeyboard(.immediately)
         .sensoryFeedback(PublicHaptics.segment, trigger: switches)
         .sensoryFeedback(PublicHaptics.selection, trigger: opens)

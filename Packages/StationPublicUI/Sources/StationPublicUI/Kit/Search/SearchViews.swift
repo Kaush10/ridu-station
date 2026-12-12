@@ -368,6 +368,7 @@ struct StationSearch<Query: StationSearchQuery>: ViewModifier {
     /// Whether the field is editing. A caller sets it to open the keyboard, as a search link does.
     @Binding var focused: Bool
     var placesField = true
+    var underHead: PublicRoot?
     var open: (String) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
@@ -394,6 +395,7 @@ struct StationSearch<Query: StationSearchQuery>: ViewModifier {
                     StationSearchBar(prompt: surface.prompt, text: text, tokens: query.tokens, selected: selected,
                                      focused: $focused, dictation: dictation, title: surface.title, icon: surface.icon,
                                      edit: edit, backspace: backspace)
+                        .modifier(SearchUnderHeadScrim(root: underHead))
                 }
             }
             .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: query.tokens)
@@ -504,18 +506,37 @@ private struct StationSearchResults: ViewModifier {
     }
 }
 
+/// The open Top Drawer's scrim covers the search field too (03.9). The field dims with it, and a tap there falls
+/// through to the scrim, which closes the drawer.
+private struct SearchUnderHeadScrim: ViewModifier {
+    let root: PublicRoot?
+    @Environment(PublicNavigation.self) private var navigation: PublicNavigation?
+
+    func body(content: Content) -> some View {
+        let open = root.flatMap { navigation?.detent(of: $0) }.map { $0 != .compact } ?? false
+        content
+            .opacity(open ? 1 - PublicHeadBackdrop.scrimOpacity : 1)
+            .allowsHitTesting(!open)
+            .animation(PublicMotion.headFade, value: open)
+    }
+}
+
 extension View {
+    /// `underHead` names the root whose Top Drawer scrim also covers the field (Paper 03.9).
     func stationSearch<Surface: StationSearchSurface>(_ query: Binding<Surface.Query>, in surface: Surface,
                                                       isPresented: Binding<Bool>, placesField: Bool = true,
+                                                      underHead: PublicRoot? = nil,
                                                       open: @escaping (String) -> Void = { _ in }) -> some View {
         stationSearch(query, in: StationSearchFace(surface), isPresented: isPresented, placesField: placesField,
-                      open: open)
+                      underHead: underHead, open: open)
     }
 
     func stationSearch<Query: StationSearchQuery>(_ query: Binding<Query>, in face: StationSearchFace<Query>,
                                                   isPresented: Binding<Bool>, placesField: Bool = true,
+                                                  underHead: PublicRoot? = nil,
                                                   open: @escaping (String) -> Void = { _ in }) -> some View {
-        modifier(StationSearch(query: query, surface: face, focused: isPresented, placesField: placesField, open: open))
+        modifier(StationSearch(query: query, surface: face, focused: isPresented, placesField: placesField,
+                               underHead: underHead, open: open))
     }
 
     /// The page's results, which give way to the field's suggestions while it edits.
