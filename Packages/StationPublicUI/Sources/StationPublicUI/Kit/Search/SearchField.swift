@@ -6,8 +6,10 @@ enum StationSearchEdit<Token> {
     case select(Token)
     case remove(Token)
     case clear
-    /// Return and the close circle: editing ends, the text and tokens stay.
+    /// Return: editing ends, the text and tokens stay.
     case end
+    /// The close circle: editing ends, the text and tokens clear (Paper 08.12).
+    case cancel
     case dictate
 }
 
@@ -153,7 +155,7 @@ struct StationSearchBar<Token: SearchToken>: View {
     }
 
     private var close: some View {
-        Button { edit(.end) } label: {
+        Button { edit(.cancel) } label: {
             SearchCloseGlyph()
                 .stroke(PublicColor.text, style: StrokeStyle(lineWidth: SearchFieldStyle.closeStroke, lineCap: .round))
                 .frame(width: SearchFieldStyle.closeGlyph, height: SearchFieldStyle.closeGlyph)

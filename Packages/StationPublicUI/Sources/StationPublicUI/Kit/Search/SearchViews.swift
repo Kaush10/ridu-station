@@ -460,6 +460,10 @@ struct StationSearch<Query: StationSearchQuery>: ViewModifier {
             dictation.stop()
             change { $0.end() }
             focused = false
+        case .cancel:
+            dictation.stop()
+            change { $0.clear() }
+            focused = false
         case .dictate: dictate()
         }
     }
