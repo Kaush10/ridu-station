@@ -299,18 +299,12 @@ enum ShareStyle {
 
 
 private struct ShareImageLabel: View {
-    @Environment(\.publicChromePressed) private var pressed
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
         Label("Share image", systemImage: "square.and.arrow.up")
             .publicText(PublicTextStyle(17, .semibold, color: PublicColor.chromePolishedInk))
             .frame(maxWidth: .infinity, minHeight: 54)
             .publicSurface(ShareStyle.key)
             .contentShape(.rect)
-            .offset(y: pressed && !reduceMotion ? PublicMotion.pressSink : 0)
-            .opacity(pressed && reduceMotion ? PublicMotion.pressDim : 1)
-            .animation(reduceMotion ? PublicMotion.chromePressReduced
-                       : pressed ? PublicMotion.chromePress : PublicMotion.chromeRelease, value: pressed)
+            .publicChromeSink()
     }
 }

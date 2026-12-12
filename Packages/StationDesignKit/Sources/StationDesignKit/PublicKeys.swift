@@ -8,17 +8,23 @@ public struct PublicKeyStyle: ButtonStyle {
     private let kind: PublicKeyKind
     private let compact: Bool
     private let fillsWidth: Bool
+    private let chromePress: Bool
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.stationSheetSurface) private var sheetSurface
 
-    public init(_ kind: PublicKeyKind = .metal, compact: Bool = false, fillsWidth: Bool = false) {
+    /// `chromePress` presses the key as raised chrome (08.16 M13): `PublicChromePressStyle` timing, no scale.
+    public init(_ kind: PublicKeyKind = .metal, compact: Bool = false, fillsWidth: Bool = false, chromePress: Bool = false) {
         self.kind = kind
         self.compact = compact
         self.fillsWidth = fillsWidth
+        self.chromePress = chromePress
     }
 
+    private var haptic: SensoryFeedback { kind == .lit ? PublicHaptics.litKey : PublicHaptics.metalKey }
+
+    @ViewBuilder
     public func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let face = configuration.label
             .publicText(PublicType.keyLabel, color: kind == .lit ? PublicColor.onLit : PublicColor.text)
             .lineLimit(1)
             .padding(.horizontal, compact ? 14 : 22)
@@ -33,9 +39,15 @@ public struct PublicKeyStyle: ButtonStyle {
             .contentShape([.interaction, .accessibility], compact
                 ? AnyShape(PublicHitArea(vertical: (PublicMetric.tap - PublicMetric.keyCompact) / 2))
                 : AnyShape(Capsule()))
-            .publicPressed(configuration.isPressed)
-            .opacity(isEnabled ? 1 : 0.5)
-            .sensoryFeedback(kind == .lit ? PublicHaptics.litKey : PublicHaptics.metalKey, trigger: configuration.isPressed) { _, down in down }
+        if chromePress {
+            PublicChromePressBody(label: face.publicChromeSink().opacity(isEnabled ? 1 : 0.5),
+                                  isPressed: configuration.isPressed, haptic: haptic)
+        } else {
+            face
+                .publicPressed(configuration.isPressed)
+                .opacity(isEnabled ? 1 : 0.5)
+                .sensoryFeedback(haptic, trigger: configuration.isPressed) { _, down in down }
+        }
     }
 }
 
@@ -61,8 +73,9 @@ public extension View {
 }
 
 public extension ButtonStyle where Self == PublicKeyStyle {
-    static func publicKey(_ kind: PublicKeyKind = .metal, compact: Bool = false, fillsWidth: Bool = false) -> PublicKeyStyle {
-        PublicKeyStyle(kind, compact: compact, fillsWidth: fillsWidth)
+    static func publicKey(_ kind: PublicKeyKind = .metal, compact: Bool = false, fillsWidth: Bool = false,
+                          chromePress: Bool = false) -> PublicKeyStyle {
+        PublicKeyStyle(kind, compact: compact, fillsWidth: fillsWidth, chromePress: chromePress)
     }
 }
 

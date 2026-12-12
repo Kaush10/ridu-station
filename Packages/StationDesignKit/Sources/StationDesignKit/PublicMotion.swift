@@ -211,21 +211,26 @@ public extension EnvironmentValues {
     @Entry var publicChromeSunk = false
 }
 
-/// A button whose label is raised chrome: held, the face sinks onto its wall with the metalKey haptic at press-down;
-/// released, it springs back and the action fires. Nothing scales.
+/// A button whose label is raised chrome: held, the face sinks onto its wall with its haptic at press-down; released,
+/// it springs back and the action fires. Nothing scales.
 public struct PublicChromePressStyle: ButtonStyle {
-    public init() {}
+    private let haptic: SensoryFeedback
+
+    public init(haptic: SensoryFeedback = PublicHaptics.metalKey) {
+        self.haptic = haptic
+    }
 
     public func makeBody(configuration: Configuration) -> some View {
-        PublicChromePressBody(label: configuration.label, isPressed: configuration.isPressed)
+        PublicChromePressBody(label: configuration.label, isPressed: configuration.isPressed, haptic: haptic)
     }
 }
 
 /// A scroll view hands a quick tap's press and release over in the same moment, which would skip the sink. The face
 /// stays down for at least the press's own 50 ms plus a beat, so every tap shows it land on the wall.
-private struct PublicChromePressBody<Label: View>: View {
+struct PublicChromePressBody<Label: View>: View {
     let label: Label
     let isPressed: Bool
+    let haptic: SensoryFeedback
     @State private var held = false
     @State private var downAt = Date.distantPast
 
@@ -234,7 +239,7 @@ private struct PublicChromePressBody<Label: View>: View {
     var body: some View {
         label
             .environment(\.publicChromePressed, held)
-            .sensoryFeedback(trigger: held) { _, held in held ? PublicHaptics.metalKey : nil }
+            .sensoryFeedback(trigger: held) { _, held in held ? haptic : nil }
             .onChange(of: isPressed, initial: true) { _, pressed in
                 guard pressed else { return }
                 downAt = .now
@@ -255,12 +260,31 @@ public extension View {
         modifier(PublicPressEffect(pressed: pressed))
     }
 
+    /// The face of raised chrome under `PublicChromePressStyle`: it sinks onto its wall on chromePress and springs
+    /// back on chromeRelease. Reduce Motion: no travel, a chromePressReduced dim.
+    func publicChromeSink() -> some View {
+        modifier(PublicChromeSink())
+    }
+
     func publicRoll<Value: Equatable>(_ value: Value, countsDown: Bool = false) -> some View {
         modifier(PublicRoll(value: value, roll: .numericText(countsDown: countsDown)))
     }
 
     func publicRoll(number: Double) -> some View {
         modifier(PublicRoll(value: number, roll: .numericText(value: number)))
+    }
+}
+
+private struct PublicChromeSink: ViewModifier {
+    @Environment(\.publicChromePressed) private var pressed
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .offset(y: pressed && !reduceMotion ? PublicMotion.pressSink : 0)
+            .opacity(pressed && reduceMotion ? PublicMotion.pressDim : 1)
+            .animation(reduceMotion ? PublicMotion.chromePressReduced
+                       : pressed ? PublicMotion.chromePress : PublicMotion.chromeRelease, value: pressed)
     }
 }
 
