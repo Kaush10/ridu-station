@@ -76,14 +76,17 @@ public struct AgentsBoard: Hashable, Sendable {
         public let of: Int
     }
 
-    public enum Source: Hashable, Sendable {
-        case none
-        case showcase
-        case hoyolab
+    public typealias Source = AgentsLoadState.Source
+
+    func loadState(_ inputs: PublicInputs) -> AgentsLoadState.Roster {
+        let reads = inputs.agentReads
+        let empty = source == .none ? reads.showcaseError == .unavailable : agents.isEmpty
+        return .init(source: source, linked: inputs.account.isLinked, reading: reads.isReading,
+                     empty: empty, error: reads.buildsError)
     }
 
     public let agents: [Agent]
-    /// With no account to read, every released agent from the catalog, so their kits can still be opened.
+    /// The catalog remains browsable until there are owned agents to show.
     public let kits: [Agent]
     public let bangboos: [Bangboo]
     public let coming: [Coming]
@@ -164,14 +167,11 @@ public struct AgentsBoard: Hashable, Sendable {
             source = .none
         }
         let owned = Set(agents.map(\.id))
-        let coming = Self.coming(owned: owned, input: input)
-        self.coming = coming
-        let comingNames = Set(coming.map(\.name))
-        kits = source != .none ? [] : catalog.agents
-            .filter { !comingNames.contains($0.name) }
+        coming = source == .hoyolab && !agents.isEmpty ? Self.coming(owned: owned, input: input) : []
+        kits = agents.isEmpty ? catalog.agents
             .sorted { ($0.rarity, $0.id) > ($1.rarity, $1.id) }
             .map { entry($0.id, name: $0.name, level: nil, mindscape: nil, rarity: $0.rarity, attribute: $0.attribute,
-                         specialty: $0.specialty) }
+                         specialty: $0.specialty) } : []
         bangboos = (roster.bangboos?.value ?? []).map { bangboo in
             let known = catalog.bangboos.first { $0.id == bangboo.id }
             return Bangboo(id: bangboo.id, name: bangboo.name, rarity: bangboo.rarity ?? known?.rarity,
@@ -211,10 +211,12 @@ public struct AgentsBoard: Hashable, Sendable {
     public func agent(_ id: AgentID) -> Agent? { agents.first { $0.id == id } }
 
     public func sections(_ query: AgentsQuery) -> [Section] {
-        switch source {
-        case .none:
+        if agents.isEmpty {
             let kits = kits.filter(query.admits)
             return kits.isEmpty ? [] : [Section(kind: query.text.isEmpty ? .kits : .matches, agents: kits)]
+        }
+        switch source {
+        case .none: return []
         case .showcase:
             let shown = agents.filter(query.admits)
             return shown.isEmpty ? [] : [Section(kind: query.text.isEmpty ? .showcase : .matches, agents: shown)]
@@ -257,7 +259,7 @@ public struct AgentsBoard: Hashable, Sendable {
         return (source == .none ? kits : agents).filter(words.admits)
     }
 
-    public var searchable: Int { source == .none ? kits.count : agents.count }
+    public var searchable: Int { agents.isEmpty ? kits.count : agents.count }
 
     public func comingShown(_ query: AgentsQuery) -> [Coming] { query.isPlain ? coming : [] }
 

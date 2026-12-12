@@ -95,7 +95,7 @@ extension StationSearchSurface {
                        fix: fix(candidate.action))
         }
         return Model(filters: filters, matches: matches, outside: outside,
-                     recovery: results.recovery.map { card($0, query: query, total: total) },
+                     recovery: results.recovery.map { card($0, query: query, total: total, clash: clash(results, query: query)) },
                      isEmpty: text.isEmpty)
     }
 
@@ -135,7 +135,7 @@ extension StationSearchSurface {
 
     private func fix(_ action: SearchRecoveryAction<Query.Token>) -> SearchSuggestions<Query.Token>.Fix {
         if case let .replaceToken(_, replacement) = action {
-            return .init(label: action.label, icon: icon(of: replacement), action: action)
+            return .init(label: "Use \(title(of: replacement))", icon: icon(of: replacement), action: action)
         }
         return .init(label: action.label, icon: .none, action: action)
     }
@@ -148,7 +148,8 @@ extension StationSearchSurface {
         }
     }
 
-    private func card(_ recovery: SearchRecovery<Item, Query.Token>, query: Query, total: Int)
+    private func card(_ recovery: SearchRecovery<Item, Query.Token>, query: Query, total: Int,
+                      clash: (title: String, detail: String)?)
         -> SearchRecoveryCardModel<Query.Token>
     {
         typealias Card = SearchRecoveryCardModel<Query.Token>
@@ -170,10 +171,14 @@ extension StationSearchSurface {
             let row = row(candidate.item, focus: nil)
             let nouns = nouns(query)
             let kind = query.tokens.map(title(of:)).joined(separator: " ")
-            let kept = count(query, text: "", tokens: query.tokens)
+            let kept = recovery.tokenMatchCount
             lines.append(kept == 1 ? "\(row.name) is \(owner) only \(kind) \(nouns.singular)."
                                    : "\(row.name) is one of \(kept) \(kind) \(nouns.plural).")
             fixes.append(.init(row: row, fix: fix(candidate.action)))
+        }
+        if let clash {
+            return Card(kicker: "NO MATCH IN \(total) \(nouns(query).plural.uppercased())", title: clash.title,
+                        body: clash.detail, fixes: fixes, actions: recovery.actions.map(fix))
         }
         return Card(kicker: "NO MATCH IN \(total)", title: recovery.title, body: lines.joined(separator: " "),
                     fixes: fixes, actions: recovery.actions.map(fix))

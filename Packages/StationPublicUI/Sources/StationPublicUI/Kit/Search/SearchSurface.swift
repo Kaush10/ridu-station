@@ -19,6 +19,7 @@ protocol StationSearchSurface {
     var prompt: String { get }
     var owner: String { get }
     func nouns(_ query: Query) -> SearchNouns
+    func clash(_ results: SearchResults<Item, Query.Token>, query: Query) -> (title: String, detail: String)?
     func search(_ query: Query) -> SearchResults<Item, Query.Token>
     func row(_ item: Item, focus: Query.Token?) -> SearchRowFacts
     func title(of token: Query.Token) -> String
@@ -30,6 +31,8 @@ protocol StationSearchSurface {
 }
 
 extension StationSearchSurface {
+    func clash(_ results: SearchResults<Item, Query.Token>, query: Query) -> (title: String, detail: String)? { nil }
+
     func chipTitle(of token: Query.Token) -> String { title(of: token) }
 
     func heading(_ tokens: [Query.Token], in query: Query) -> String {

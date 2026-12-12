@@ -10,8 +10,7 @@ struct CompanionDetailView<Value: Hashable & Sendable, Content: View>: View {
 
     @Environment(PublicStation.self) private var station
     @State private var detail: CompanionDetail<Value> = .loading
-    @State private var attempt = 0
-    @State private var failures = 0
+    @State private var read = CodexRead()
 
     init(subject: String, load: @escaping () async -> CompanionDetail<Value>, @ViewBuilder content: @escaping (Value) -> Content) {
         self.subject = subject
@@ -41,26 +40,18 @@ struct CompanionDetailView<Value: Hashable & Sendable, Content: View>: View {
                 content(value, cachedAt)
             case .unavailable(let offline):
                 CodexUnreadCard(heading: "FROM THE WIKI", subject: subject, loading: false,
-                                offline: offline) { attempt += 1 }
+                                offline: offline) { read.retry() }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .sensoryFeedback(PublicHaptics.failure, trigger: failures)
-        .task(id: CompanionReadKey(attempt: attempt, offline: station.inputs.isOffline)) {
+        .codexRead($read, resource: subject, offline: station.inputs.isOffline) {
             detail = .loading
             let result = await load()
-            if !Task.isCancelled {
-                withAnimation(PublicMotion.headFade) { detail = result }
-                if attempt == 1, case .unavailable(offline: false) = result { failures += 1 }
-            }
+            guard !Task.isCancelled else { return false }
+            withAnimation(PublicMotion.headFade) { detail = result }
+            return result.value != nil
         }
     }
-
-}
-
-struct CompanionReadKey: Hashable {
-    let attempt: Int
-    let offline: Bool
 }
 
 extension CompanionDetail {

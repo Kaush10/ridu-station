@@ -31,8 +31,7 @@ struct BossDossierSheet: View {
     @Binding var presentation: BossDossierPresentation
     @State private var tab: BossDossierTab
     @State private var phaseIndex = 0
-    @State private var attempt = 0
-    @State private var failedRetries = 0
+    @State private var read = CodexRead()
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -60,9 +59,8 @@ struct BossDossierSheet: View {
                       prefersFull: tab != .thisCycle || CodexDrawerFixture.opensFull, overhang: $presentation.track) {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 12) {
-                    if let date = board.offlineSavedAt {
-                        CodexOfflinePill(reference: CodexSheetStyle.savedReference(date, region: inputs.region))
-                    }
+                    CodexSavedStatus(offline: inputs.isOffline || inputs.companion.isOffline,
+                                     date: board.offlineSavedAt, region: inputs.region)
                     BossDossierFront(board: board, tab: tab, overhangs: overhangs, onPage: { page(board, direction: $0) })
                 }
                 .stationHero()
@@ -76,9 +74,9 @@ struct BossDossierSheet: View {
                             select(.bossIntel)
                         }
                     case .bossIntel:
-                        BossIntelPanel(board: board, phaseIndex: $phaseIndex,
+                        BossIntelPanel(board: board, phaseIndex: $phaseIndex, loading: read.loading,
                                        offline: inputs.isOffline || inputs.companion.isOffline) {
-                            attempt += 1
+                            read.retry()
                         }
                     case .yourRuns:
                         BossRunsPanel(board: board, format: format, presentBuild: { navigation.presentBuild(of: $0, on: root) },
@@ -97,17 +95,14 @@ struct BossDossierSheet: View {
         #if DEBUG
         .environment(\.stationOverhangFixtureHeight, CodexDrawerFixture.matches("06.2") ? 507 : nil)
         #endif
-        .task(id: Load(name: name, attempt: attempt, offline: inputs.isOffline)) {
-            guard !name.contains("???") else { return }
+        .codexRead($read, resource: name, offline: inputs.isOffline) {
+            guard !name.contains("???") else { return true }
             await station.loadBossIntel(named: name)
-            if attempt == 1, station.inputs.companion.bossIntel(named: name) == nil, !Task.isCancelled {
-                failedRetries += 1
-            }
+            return station.inputs.companion.bossIntel(named: name) != nil
         }
         .task {
             if station.inputs.companion.currentAssaultBrief == nil { await station.loadAssaultBriefs() }
         }
-        .sensoryFeedback(PublicHaptics.failure, trigger: failedRetries)
         .onChange(of: requestedTab) { _, next in
             withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) { tab = next }
         }
@@ -126,7 +121,6 @@ struct BossDossierSheet: View {
         withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
             presentation.pagedName = board.cycleBossNames[index + direction]
             phaseIndex = 0
-            attempt = 0
         }
     }
 
@@ -138,12 +132,6 @@ struct BossDossierSheet: View {
             navigation.present(nil as CodexSheetRoute?, on: root)
             openURL(PublicLink(root: .endgame, sheet: destination).url(scheme: linkScheme))
         }
-    }
-
-    private struct Load: Hashable {
-        let name: String
-        let attempt: Int
-        let offline: Bool
     }
 }
 

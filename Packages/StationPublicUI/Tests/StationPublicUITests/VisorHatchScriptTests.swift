@@ -604,7 +604,7 @@ struct VisorColdLaunchTests {
     @Test func coldLaunchStaysOutOfLabsFixturesAndTests() {
         #expect(VisorColdLaunch.runs(arguments: ["app"], environment: [:], enabled: true))
         #expect(!VisorColdLaunch.runs(arguments: ["app"], environment: [:], enabled: false))
-        for flag in ["-artLab", "-visorHatchLab", "-PublicFixture"] {
+        for flag in ["-artLab", "-visorHatchLab", "-PublicFixture", "-stationState"] {
             #expect(!VisorColdLaunch.runs(arguments: ["app", flag, "today"], environment: [:], enabled: true))
         }
         #expect(!VisorColdLaunch.runs(arguments: ["app"], environment: ["XCTestConfigurationFilePath": "/x"], enabled: true))

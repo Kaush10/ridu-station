@@ -6,6 +6,8 @@ struct AgentsScreen: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var marks = UnobservedScrollMarks()
+    @AppStorage("agents.lastList") private var lastList = AgentsList.agents.rawValue
     @State private var list = AgentsList.agents
     @State private var agentSearch = AgentSearchQuery()
     @State private var bangbooSearch = AgentSearchQuery()
@@ -28,11 +30,12 @@ struct AgentsScreen: View {
     var body: some View {
         let inputs = station.inputs
         let board = station.agentsBoard
+        let state = board.loadState(inputs)
         let query = AgentsDeck.query(agentSearch, sort: agentsSort, starredFirst: starredFirst)
         let deck = deck(board, query: query)
         let searched = isSearched
         let onDeck = searched ? nil : onDeck(board, query: query)
-        let band = onDeck?.deck == nil ? 0 : stripBand
+        let band = onDeck?.deck == nil || board.source == .showcase ? 0 : stripBand
         let wordmark = BrushWordmark.Name.agents
         let selected = selection?.agents.count
         ScrollViewReader { proxy in
@@ -43,30 +46,43 @@ struct AgentsScreen: View {
                 BrushWordmark(wordmark)
             } medium: {
                 instrument(board, expanded: false)
-                    .publicHeadReadout(AgentsFormat.headStatus(board, query: query, list: list, selected: selected,
+                    .publicHeadReadout(state == .firstRead ? .readingAgents : AgentsFormat.headStatus(board, query: query, list: list, selected: selected,
                                                                linked: inputs.account.isLinked,
                                                                reading: inputs.agentReads.isReading)
                         .map(PublicHeadReadout.agents))
             } expanded: {
                 instrument(board, expanded: true)
             } content: {
-                DeckView(kind: deck.kind, sections: deck.sections, layout: layout.wrappedValue, proxy: proxy,
-                         selected: selectedCards(deck), onOpen: { open(deck.targets[$0.id]) },
-                         menu: { menu(deck.targets[$0.id], board: board) }) {
-                    if let onDeck {
-                        anchor(onDeck, band: band)
+                Group {
+                    if state == .firstRead && !searched {
+                        AgentsReadingDeck(layout: layout.wrappedValue, present: present)
+                            .onAppear { navigation.markEntered(.agents) }
+                    } else {
+                        DeckView(kind: deck.kind, sections: deck.sections, layout: layout.wrappedValue, proxy: proxy,
+                                 selected: selectedCards(deck), chrome: chrome(board, searched: searched),
+                                 marks: marks, onOpen: { open(deck.targets[$0.id]) },
+                                 menu: { menu(deck.targets[$0.id], board: board) }) {
+                            if let onDeck {
+                                anchor(onDeck, band: band)
+                            }
+                            if !searched, list == .agents, [.coldStart, .unread, .emptyShowcase, .emptyRoster].contains(state) {
+                                AgentsReadSlab(state: state, kits: board.kits.count, present: present)
+                                    .padding(.bottom, layout.wrappedValue == .gallery ? 30 : 20)
+                            }
+                            lead(board, deck: deck, query: query, searched: searched)
+                        } footer: { section in
+                            footer(section, deck: deck)
+                        }
+                        .deckReflow(on: Reflow(sort: agentsSort, bangbooSort: bangboosSort, starredFirst: starredFirst,
+                                               starred: board.starred),
+                                    settled: board.source, reduceMotion: reduceMotion)
                     }
-                    lead(board, deck: deck, query: query, searched: searched)
-                } footer: { section in
-                    footer(section, deck: deck)
                 }
-                .deckReflow(on: Reflow(sort: agentsSort, bangbooSort: bangboosSort, starredFirst: starredFirst,
-                                       starred: board.starred),
-                            settled: board.source, reduceMotion: reduceMotion)
+                .animation(PublicMotion.headFade, value: state)
                 .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: searched)
                 .stationSearchResults()
             } pinned: {
-                if let deck = onDeck?.deck {
+                if let deck = onDeck?.deck, board.source != .showcase {
                     AgentsStripBand(deck: deck, progress: strip) {
                         stripTaps += 1
                         withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
@@ -78,6 +94,11 @@ struct AgentsScreen: View {
             }
             // Scrolling to the anchor by id snapped the next drag back to it; the edge does not.
             .scrollPosition($position)
+            .modifier(DeckRestore(scope: list.scope, sections: deck.sections, marks: marks, position: $position))
+            .onChange(of: list) { _, next in
+                if CodexListPreferences.restoresLists { lastList = next.rawValue }
+                position.scrollTo(edge: .top)
+            }
         }
         .stationSearch(list == .agents ? $agentSearch : $bangbooSearch, in: searchFace(board),
                        isPresented: $searching, placesField: selection == nil) { open(deck.targets[$0]) }
@@ -93,6 +114,7 @@ struct AgentsScreen: View {
         .sensoryFeedback(PublicHaptics.segment, trigger: swaps)
         .sensoryFeedback(PublicHaptics.selection, trigger: stripTaps)
         .sensoryFeedback(PublicHaptics.selection, trigger: opens)
+        .sensoryFeedback(trigger: rosterFailures, Self.failureHaptic)
         .task {
             await OfficialIcon.warm(AgentsStyle.attributes.map { CodexArtwork.icon(for: $0) }
                 + AgentsStyle.specialties.map { CodexArtwork.icon(for: $0) })
@@ -100,7 +122,7 @@ struct AgentsScreen: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 ViewSortMenu(layout: layout) {
-                    AgentsViewMenu(list: list, sort: list == .agents ? $agentsSort : $bangboosSort,
+                    AgentsViewMenu(list: list, owned: board.source == .hoyolab, sort: list == .agents ? $agentsSort : $bangboosSort,
                                    tokens: tokens, starredFirst: $starredFirst)
                 }
             }
@@ -112,11 +134,44 @@ struct AgentsScreen: View {
         .sheet(item: navigation.codexSheetBinding(of: .agents)) { route in
             CodexPresentedSheet(route: route, root: .agents)
         }
+        .onAppear {
+            guard CodexListPreferences.restoresLists, navigation.extras(of: .agents).isEmpty else { return }
+            let store = CodexListPreferences()
+            agentSearch = store.agentSearch(.agents)
+            bangbooSearch = store.agentSearch(.bangboos)
+            if inputs.account.isLinked { list = AgentsList(rawValue: lastList) ?? .agents }
+        }
+        .onChange(of: inputs.account.isLinked) { _, linked in
+            if !linked { list = .agents }
+        }
+        #if DEBUG
+        .task(id: board.source) {
+            guard StationStateFixture.current == .enka, board.source == .showcase else { return }
+            await Task.yield()
+            position.scrollTo(y: 262)
+        }
+        #endif
+        .onChange(of: agentSearch) { _, query in save(query, in: .agents) }
+        .onChange(of: bangbooSearch) { _, query in save(query, in: .bangboos) }
         .task(id: inputs.uid) {
             open(navigation.extras(of: .agents))
             await station.readAgents()
         }
         .onChange(of: navigation.extras(of: .agents)) { _, extras in open(extras) }
+    }
+
+    /// M12: the roster read's second failure in a row plays PublicHaptics.failure once. A reset never does.
+    private var rosterFailures: Int { station.inputs.agentReads.rosterFailures.feedback }
+
+    private static func failureHaptic(_ old: Int, _ new: Int) -> SensoryFeedback? {
+        new > old ? PublicHaptics.failure : nil
+    }
+
+    private func save(_ query: AgentSearchQuery, in scope: CodexListScope) {
+        guard CodexListPreferences.restoresLists else { return }
+        let store = CodexListPreferences()
+        guard store.agentSearch(scope) != query else { return }
+        store[restore: scope] = ListRestore(text: query.text, filters: .agents(query.tokens))
     }
 
     private var isSearched: Bool {
@@ -133,7 +188,9 @@ struct AgentsScreen: View {
         switch list {
         case .agents:
             let deck = AgentsOnDeck(agentsIn: board, sections: sections, inputs: inputs)
-            let tab = board.bangboos.isEmpty ? nil : AgentsDeckTab(bangboosIn: board, inputs: inputs)
+            let tab = board.source == .showcase && deck != nil
+                ? AgentsDeckTab(lockedWhileReading: false, showcase: true)
+                : (board.bangboos.isEmpty ? nil : AgentsDeckTab(bangboosIn: board, inputs: inputs))
             return deck == nil && tab == nil ? nil : (deck, tab)
         case .bangboos:
             let deck = AgentsOnDeck(bangboosIn: board, agentSections: sections, inputs: inputs)
@@ -170,6 +227,10 @@ struct AgentsScreen: View {
     }
 
     private func swap() {
+        if station.agentsBoard.source == .showcase {
+            present(.accountPage(.signIn))
+            return
+        }
         swaps += 1
         withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
             selection = nil
@@ -190,23 +251,18 @@ struct AgentsScreen: View {
         let reads = station.inputs.agentReads
         if list == .agents, !board.agents.isEmpty, !searched {
             AgentsSelectRow(selecting: selection != nil) { setSelecting(selection == nil) }
+                .padding(.bottom, board.source == .showcase && layout.wrappedValue == .gallery ? 10 : 0)
         }
         if let summary = deck.summary {
             AgentsSearchSummary(summary: summary, layout: layout.wrappedValue)
         }
         if list == .agents {
-            Group {
-                if board.source == .none {
-                    AgentsColdStartCard(addUID: { present(.accountPage(.uid)) },
-                                        signIn: { present(.accountPage(.signIn)) })
-                }
-                if station.inputs.account.isLinked, let buildsError = reads.buildsError {
-                    AgentsBuildsErrorCard(error: buildsError, isReading: reads.isReading,
-                                          retry: { Task { await station.readAgents(force: true) } }, present: present)
-                }
+            if station.inputs.account.isLinked, let error = reads.buildsError {
+                BuildReadErrorCard(error: error, isReading: reads.isReading, singleAgent: false,
+                                   retry: { Task { await station.retryBuilds() } }, present: present)
+                    .padding(.horizontal, PublicMetric.gutter)
+                    .padding(.top, 16)
             }
-            .padding(.horizontal, PublicMetric.gutter)
-            .padding(.top, 16)
             if deck.isEmpty, searched {
                 emptySearch(board, query: query).padding(.horizontal, PublicMetric.gutter)
             }
@@ -233,12 +289,21 @@ struct AgentsScreen: View {
     @ViewBuilder
     private func footer(_ section: DeckSection, deck: AgentsDeck) -> some View {
         if section.id == Self.showcaseID {
-            AgentsLinkRow { present(.accountPage(.signIn)) }
+            AgentsLinkRow {
+                opens += 1
+                present(.accountPage(.signIn))
+            }
                 .padding(.horizontal, PublicMetric.gutter)
-                .padding(.bottom, 20)
+                .padding(.bottom, 64)
         } else if section.id == AgentsDeck.codexSectionID, let note = deck.codexNote {
             AgentsCodexNote(note: note, layout: layout.wrappedValue, beside: section.cards.count == 1)
         }
+    }
+
+    private func chrome(_ board: AgentsBoard, searched: Bool) -> DeckChrome {
+        guard list == .agents, !searched else { return .agents }
+        if board.agents.isEmpty { return .kits }
+        return board.source == .showcase ? .showcase : .agents
     }
 
     private func deck(_ board: AgentsBoard, query: AgentsQuery) -> AgentsDeck {
@@ -266,7 +331,7 @@ struct AgentsScreen: View {
 
     private func agentSurface(_ board: AgentsBoard) -> AgentSearchSurface {
         let catalog = station.inputs.catalog
-        let roster = board.source == .none ? board.kits : board.agents
+        let roster = board.agents.isEmpty ? board.kits : board.agents
         return AgentSearchSurface(agents: roster.compactMap { catalog.agent($0.id) },
                                   builtAgentIDs: Set(board.agents.filter(\.isBuilt).map(\.id)),
                                   remoteArt: station.inputs.remoteArt)

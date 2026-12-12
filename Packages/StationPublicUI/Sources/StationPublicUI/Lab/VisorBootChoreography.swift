@@ -878,7 +878,7 @@ enum VisorColdLaunch {
     static let waitKey = "visorWait"
     static let readoutKey = "visorReadout"
     /// Labs, fixtures and tests own the screen at launch: the hatch stays out of their way.
-    static let bypassArguments: Set<String> = ["-artLab", "-visorHatchLab", "-PublicFixture"]
+    static let bypassArguments: Set<String> = ["-artLab", "-visorHatchLab", "-PublicFixture", "-stationState"]
     /// Plays the hatch anyway, over a fixture: the UI tests that drive the real cold launch.
     static let forceArgument = "-visorColdLaunch"
 

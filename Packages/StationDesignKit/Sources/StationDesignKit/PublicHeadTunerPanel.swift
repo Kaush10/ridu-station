@@ -12,9 +12,11 @@ struct HeadTunerPanel: View {
         Group {
             switch tuner.panel {
             case .closed:
-                HStack {
-                    Spacer()
-                    key("slider.horizontal.3") { tuner.panel = .open }
+                if !ProcessInfo.processInfo.arguments.contains("-stationState") {
+                    HStack {
+                        Spacer()
+                        key("slider.horizontal.3") { tuner.panel = .open }
+                    }
                 }
             case .mini:
                 VStack(spacing: 8) {

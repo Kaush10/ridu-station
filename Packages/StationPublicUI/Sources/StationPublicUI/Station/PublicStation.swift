@@ -106,6 +106,7 @@ public final class PublicStation {
     @ObservationIgnored var backupReadRevision = UUID()
     @ObservationIgnored private var feedRevision = UUID()
     @ObservationIgnored var regionRevision = UUID()
+    @ObservationIgnored private var catalogRefresh: Task<Void, Never>?
     @ObservationIgnored var assaultBriefsTask: Task<Void, Never>?
     var authenticatedUIDs: [GameUID] = []
     var isChangingAccount = false
@@ -611,12 +612,28 @@ public final class PublicStation {
         await loadRiduStroll()
     }
 
+    func readCodex() async -> Bool {
+        async let briefs: Void = loadAssaultBriefs()
+        if inputs.catalogCheckedAt == nil { await refreshCatalog() }
+        await briefs
+        return inputs.catalogCheckedAt != nil || inputs.companion.currentAssaultBrief != nil
+    }
+
     private func refreshCatalog() async {
+        if let catalogRefresh {
+            await catalogRefresh.value
+            return
+        }
         guard let url = services.catalogURL else { return }
-        do {
-            inputs.catalog = try await catalogStore.value.refresh(session: services.session, from: url)
-            inputs.catalogCheckedAt = services.now()
-        } catch {}
+        let task = Task {
+            defer { catalogRefresh = nil }
+            do {
+                inputs.catalog = try await catalogStore.value.refresh(session: services.session, from: url)
+                inputs.catalogCheckedAt = services.now()
+            } catch {}
+        }
+        catalogRefresh = task
+        await task.value
     }
 
     private func refreshHoYoLAB(inBackground: Bool = false) async {

@@ -158,7 +158,7 @@ extension AgentsOnDeck {
 
     private static func grade(_ agent: AgentsBoard.Agent, inputs: PublicInputs) -> Grade {
         let tier = agent.tier?.rawValue ?? "—"
-        if let since = BuildBoard.sinceBaseline(of: agent.id, in: inputs), since.delta.magnitude >= 0.05 {
+        if inputs.roster?.agents != nil, let since = BuildBoard.sinceBaseline(of: agent.id, in: inputs), since.delta.magnitude >= 0.05 {
             return Grade(tier: tier, lead: BuildFormat.delta(since.delta), tone: since.delta > 0 ? .up : .down,
                          note: "SINCE \(EventsFormat(region: inputs.region).day(since.since).uppercased())")
         }
@@ -184,6 +184,13 @@ struct AgentsDeckTab: Hashable, Sendable {
     /// The other list's On Deck subject, the one a swap brings up.
     let last: String?
     let avatars: [AgentsOnDeck.Avatar]
+
+    init(lockedWhileReading reading: Bool, showcase: Bool = false) {
+        title = showcase ? "BANGBOOS + FULL ROSTER" : "BANGBOOS"
+        line = reading ? "READING" : (showcase ? "LINK HOYOLAB" : "LINK HOYOLAB TO READ")
+        last = nil
+        avatars = []
+    }
 
     init(bangboosIn board: AgentsBoard, inputs: PublicInputs) {
         let order = AgentsOnDeck.bangboos(board)

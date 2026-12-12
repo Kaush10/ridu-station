@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AgentsViewMenu: View {
     let list: AgentsList
+    var owned = true
     @Binding var sort: String
     @Binding var tokens: [AgentSearchToken]
     @Binding var starredFirst: Bool
@@ -19,7 +20,7 @@ struct AgentsViewMenu: View {
                               tokens: $tokens)
                 DeckTokenMenu(title: "Rank", options: [.rank(.s), .rank(.a)], tokens: $tokens)
             }
-            Section {
+            if owned {
                 Toggle("Starred first", isOn: $starredFirst)
                 Toggle("Built only", isOn: Binding { tokens.contains(.built) } set: { on in
                     tokens.removeAll { $0 == .built }

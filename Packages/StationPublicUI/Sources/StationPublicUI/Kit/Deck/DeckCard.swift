@@ -180,6 +180,10 @@ nonisolated struct DeckChrome: Hashable, Sendable {
 
     static let agents = DeckChrome(galleryHeader: DeckStyle.galleryHeaderHeight, countFollowsTitle: false,
                                    rowGap: DeckBand.trail, sectionGap: DeckBand.trail, monoLedger: false, ledgerLead: 6)
+    static let showcase = DeckChrome(galleryHeader: 24, countFollowsTitle: false, rowGap: 8, sectionGap: 12,
+                                     monoLedger: false, ledgerLead: 6)
+    static let kits = DeckChrome(galleryHeader: 24, countFollowsTitle: false, rowGap: 18, sectionGap: 20,
+                                 monoLedger: false, ledgerLead: 6)
     static let codex = DeckChrome(galleryHeader: 24, countFollowsTitle: true, rowGap: DeckBand.gap, sectionGap: 22,
                                   monoLedger: true)
 

@@ -80,6 +80,20 @@ struct AccessibilityTests {
         #expect(UIHostingController(rootView: key).sizeThatFits(in: CGSize(width: 300, height: 300)).height == PublicMetric.keyCompact)
     }
 
+    @Test func aRaisedChromeKeyKeepsTheKeysSizeTouchAndOneAction() async throws {
+        var retries = 0
+        let plain = Button("Try again") {}.buttonStyle(.publicKey(.metal, compact: true))
+        let chrome = Button("Try again") { retries += 1 }.buttonStyle(.publicKey(.metal, compact: true, chromePress: true))
+
+        let element = try #require(try await accessibilityElements(of: chrome).first)
+
+        #expect(element.accessibilityFrame.height == PublicMetric.tap)
+        #expect(UIHostingController(rootView: chrome).sizeThatFits(in: CGSize(width: 300, height: 300))
+            == UIHostingController(rootView: plain).sizeThatFits(in: CGSize(width: 300, height: 300)))
+        #expect(element.accessibilityActivate())
+        #expect(retries == 1)
+    }
+
     private func accessibilityElements(of view: some View,
                                        in root: KeyPath<Hosted, UIView> = \.view) async throws -> [NSObject] {
         #if targetEnvironment(simulator)

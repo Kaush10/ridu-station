@@ -21,6 +21,30 @@ public enum CodexReference: Hashable, Sendable {
     }
 }
 
+/// M12. One resource's failures in a row: the second asks for failure feedback once, and a success starts again.
+public struct FailureStreak: Hashable, Sendable {
+    /// Rises by one each time a second failure in a row asks for feedback and never falls, so a view plays the
+    /// feedback when it rises.
+    public private(set) var feedback = 0
+    private var failures = 0
+
+    public init() {}
+
+    public mutating func record(success: Bool) {
+        guard !success else {
+            failures = 0
+            return
+        }
+        failures += 1
+        if failures == 2 { feedback += 1 }
+    }
+
+    /// A new resource counts its failures from zero. `feedback` keeps its value, so the switch plays nothing.
+    public mutating func restart() {
+        failures = 0
+    }
+}
+
 /// GP1. A request belongs to one resource. Only that request may settle the current load.
 public struct CodexRead: Sendable {
     public enum Phase: Hashable, Sendable {
@@ -29,8 +53,8 @@ public struct CodexRead: Sendable {
 
     public private(set) var phase = Phase.idle
     public private(set) var request: UUID?
-    public private(set) var failureFeedback = 0
-    private var failures = 0
+    private var failures = FailureStreak()
+    public var failureFeedback: Int { failures.feedback }
 
     public init() {}
 
@@ -57,15 +81,12 @@ public struct CodexRead: Sendable {
         guard request == id else { return }
         request = nil
         phase = success ? .loaded : .failed(retryable: retryable)
-        if !success {
-            failures += 1
-            if failures == 2 { failureFeedback += 1 }
-        }
+        failures.record(success: success)
     }
 
     public mutating func reset() {
         request = nil
         phase = .idle
-        failures = 0
+        failures.restart()
     }
 }

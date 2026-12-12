@@ -794,6 +794,101 @@ struct StationReliabilityTests {
         #expect(AgentsFormat.buildsError(.decodeError).action == .retry)
     }
 
+    /// M12: a Build read asks for failure feedback once, on its second failure in a row. Each agent counts alone.
+    @Test func aBuildReadAsksForFailureFeedbackOnlyOnItsSecondFailureInARow() async throws {
+        let (station, build, session) = try await agentsWithScriptedBuilds()
+        defer { session.invalidateAndCancel() }
+        let yixuan = AgentID(1371), yuzuha = AgentID(1411)
+        func feedback(_ agent: AgentID) -> Int { station.inputs.agentReads.buildFailures[agent]?.feedback ?? 0 }
+
+        build.withLock { $0 = Self.failedRead }
+        await station.retryBuilds(of: yixuan)
+        #expect(station.inputs.agentReads.agentBuildErrors[yixuan] == .decodeError)
+        #expect(feedback(yixuan) == 0)
+        await station.retryBuilds(of: yuzuha)
+        #expect(feedback(yuzuha) == 0)
+        await station.retryBuilds(of: yixuan)
+        #expect(feedback(yixuan) == 1)
+        await station.retryBuilds(of: yixuan)
+        #expect(feedback(yixuan) == 1)
+        #expect(feedback(yuzuha) == 0)
+
+        build.withLock { $0 = .hold }
+        let held = Task { await station.retryBuilds(of: yuzuha) }
+        try await until { station.inputs.agentReads.readingAgents.contains(yuzuha) }
+        held.cancel()
+        await held.value
+        build.withLock { $0 = Self.failedRead }
+        await station.retryBuilds(of: yuzuha)
+        #expect(feedback(yuzuha) == 1)
+
+        build.withLock { $0 = nil }
+        await station.retryBuilds(of: yixuan)
+        #expect(station.inputs.agentReads.agentBuildErrors[yixuan] == nil)
+        build.withLock { $0 = Self.failedRead }
+        await station.retryBuilds(of: yixuan)
+        #expect(feedback(yixuan) == 1)
+        await station.retryBuilds(of: yixuan)
+        #expect(feedback(yixuan) == 2)
+    }
+
+    /// M12: the roster read follows the same rule, and a cancelled read neither counts nor starts the count again.
+    @Test func theRosterReadAsksForFailureFeedbackOnlyOnItsSecondFailureInARow() async throws {
+        let (station, build, session) = try await agentsWithScriptedBuilds()
+        defer { session.invalidateAndCancel() }
+        func feedback() -> Int { station.inputs.agentReads.rosterFailures.feedback }
+
+        build.withLock { $0 = Self.failedRead }
+        await station.retryBuilds()
+        #expect(station.inputs.agentReads.buildsError == .decodeError)
+        #expect(feedback() == 0)
+
+        build.withLock { $0 = .hold }
+        let held = Task { await station.retryBuilds() }
+        try await until { station.inputs.agentReads.isReading }
+        held.cancel()
+        await held.value
+        #expect(feedback() == 0)
+
+        build.withLock { $0 = Self.failedRead }
+        await station.retryBuilds()
+        #expect(feedback() == 1)
+        await station.retryBuilds()
+        #expect(feedback() == 1)
+
+        build.withLock { $0 = nil }
+        await station.retryBuilds()
+        #expect(station.inputs.agentReads.buildsError == nil)
+        build.withLock { $0 = Self.failedRead }
+        await station.retryBuilds()
+        #expect(feedback() == 1)
+        await station.retryBuilds()
+        #expect(feedback() == 2)
+    }
+
+    private static let failedRead = FixtureReply.data(Data(#"{"retcode":-1}"#.utf8))
+
+    nonisolated private final class ScriptedReply: Sendable {
+        private let reply = Mutex<FixtureReply?>(nil)
+        func withLock<T>(_ body: (inout FixtureReply?) -> T) -> T { reply.withLock { body(&$0) } }
+    }
+
+    /// The agents scene, read once, with HoYoLAB build replies the test sets. Nil answers from the fixture.
+    private func agentsWithScriptedBuilds() async throws -> (PublicStation, ScriptedReply, URLSession) {
+        let scene = PublicFixtureScene.agents
+        let base = try PublicFixture.services(for: scene)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let build = ScriptedReply()
+        let session = PublicFixtureProtocol.session { request in
+            if request.url?.path().hasSuffix("/avatar/info") == true, let reply = build.withLock({ $0 }) { return reply }
+            return fixture(request)
+        }
+        let station = PublicStation(services: replacingSession(in: base, with: session))
+        await station.start()
+        await station.readAgents(force: true)
+        return (station, build, session)
+    }
+
     private func replacingSession(in base: PublicServices, with session: URLSession,
                                   loadGate: (@Sendable (HoYoLABAccountID) -> HoYoLABReadGate)? = nil,
                                   now: (@Sendable () -> Date)? = nil) -> PublicServices {

@@ -18,6 +18,11 @@ struct CodexSearchSurface: StationSearchSurface {
         }
     }
 
+    func clash(_ results: SearchResults<CodexSearchItem, CodexSearchToken>, query: CodexSearchQuery)
+        -> (title: String, detail: String)? {
+        results.clash(for: query)
+    }
+
     func search(_ query: CodexSearchQuery) -> SearchResults<CodexSearchItem, CodexSearchToken> {
         engine.search(query)
     }
@@ -89,7 +94,7 @@ struct CodexSearchSurface: StationSearchSurface {
             .art(CodexArtwork.icon(for: attribute))
         case let .specialty(specialty): .art(CodexArtwork.icon(for: specialty))
         case let .faction(faction): .art(CodexArtwork.icon(forFaction: faction))
-        case let .rank(rank): .rank(rank)
+        case let .rank(rank): remoteArt ? .art(CodexDrawerArt.rankCoin(rank)) : .rank(rank)
         case .domain: .none
         }
     }

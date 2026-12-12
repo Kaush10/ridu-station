@@ -28,6 +28,7 @@ extension PublicFixtureScene {
             setup.agents = PublicFixture.AgentsSetup()
             setup.endgame = .init()
             setup.endgameHistory = .season
+            setup.endgameAfterglow = .sealed
             setup.codexOffline = true
         case .endgameAdversity:
             setup.endgame = .init()
@@ -112,10 +113,10 @@ extension PublicFixture {
         return wikiPage(["title": title, "missing": ""])
     }
 
-    nonisolated static func seedOfflineCompanionCache(in directory: URL) async {
+    nonisolated static func seedOfflineCompanionCache(in directory: URL, remoteArt: Bool) async {
         let session = PublicFixtureProtocol.session { request in
             guard let url = request.url else { return nil }
-            return codexWikiReply(for: url)
+            return codexWikiReply(for: url, remoteArt: remoteArt)
         }
         let savedAt = codexCachedAt
         let cycles = DeadlyAssaultCycleClient(session: session, cacheDirectory: directory, now: { savedAt })

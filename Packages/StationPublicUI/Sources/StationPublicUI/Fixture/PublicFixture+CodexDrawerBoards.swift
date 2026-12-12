@@ -92,59 +92,20 @@ struct CodexDrawerStateBoard: View {
 
     private var loadingHalves: some View {
         VStack(spacing: 16) {
-            loadingHalf("A · DRIVE DISC · DriveDiscInspectBoard.isLoading", subject: "disc set") {
-                HStack(spacing: 16) {
-                    Color.clear.frame(width: 120, height: 120)
-                        .publicSurface(CodexSheetStyle.flat(PublicColor.lcdGlass, shape: .capsule))
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("DRIVE DISC").publicText(CodexSheetStyle.kicker)
-                        Text("Woodpecker Electro").publicText(PublicTextStyle(22, .bold))
-                    }
-                    Spacer(minLength: 0)
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("2-PIECE").publicText(CodexSheetStyle.kicker)
-                    CodexLoadingRows(widths: [0.52])
-                    Text("4-PIECE").publicText(CodexSheetStyle.kicker)
-                    CodexLoadingRows(widths: [0.92, 0.8])
-                }
-                .padding(14)
-                .publicSurface(CodexSheetStyle.flat(PublicColor.lcdGlass, shape: .rounded(PublicRadius.drawerTile)))
+            loadingHalf("A · DRIVE DISC · DriveDiscInspectBoard.isLoading") {
+                CodexDiscLoading(name: "Woodpecker Electro")
             }
-            loadingHalf("B · STAGE BUFFS · companion.isLoadingCycle", subject: "stage buffs") {
-                HStack {
-                    Text("Stage buffs").publicText(PublicTextStyle(22, .bold))
-                    Spacer()
-                    CodexLoadingRows(widths: [1]).frame(width: 80, height: 8)
-                }
-                VStack(spacing: 0) {
-                    ForEach(0..<3, id: \.self) { index in
-                        if index > 0 { EndgameHairline() }
-                        HStack(alignment: .top, spacing: 12) {
-                            Color.clear.frame(width: 32, height: 32)
-                                .publicSurface(CodexSheetStyle.flat(PublicColor.recess, shape: .rounded(PublicRadius.iconWell)))
-                            CodexLoadingRows(widths: [0.46, 1, 0.78])
-                        }
-                        .padding(.vertical, 12)
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 4)
-                .publicSurface(CodexSheetStyle.flat(PublicColor.lcdGlass, shape: .rounded(PublicRadius.drawerTile)))
+            loadingHalf("B · STAGE BUFFS · companion.isLoadingCycle") {
+                CodexBuffsLoading()
             }
         }
         .padding(16)
     }
 
-    private func loadingHalf<Body: View>(_ title: String, subject: String, @ViewBuilder content: () -> Body) -> some View {
+    private func loadingHalf<Body: View>(_ title: String, @ViewBuilder content: () -> Body) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(title).publicText(CodexSheetStyle.kicker)
             content()
-            HStack(spacing: 10) {
-                ProgressView().controlSize(.small)
-                Text("Loading \(subject)...").publicText(CodexStyle.detail)
-            }
-            .padding(.horizontal, 4)
         }
         .padding(.horizontal, 16)
         .padding(.top, 22)

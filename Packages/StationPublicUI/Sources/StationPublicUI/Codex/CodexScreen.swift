@@ -6,6 +6,8 @@ struct CodexScreen: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var read = CodexRead()
+    @AppStorage("codex.lastCategory") private var lastCategory = CodexCategory.bosses.rawValue
     @State private var bossPresentation = BossDossierPresentation()
     @State private var searching = false
     @State private var opened: [String: String] = [:]
@@ -30,10 +32,12 @@ struct CodexScreen: View {
         let surface = CodexSearchSurface(engine: engine, remoteArt: inputs.remoteArt)
         let searched = matches != nil
         let layout = preferences.layout(category)
+        let reference = CodexReference(offline: board.isOffline, catalog: inputs.catalogCheckedAt,
+                                       cycle: inputs.companion.currentAssaultBrief?.savedAt)
         let wordmark = BrushWordmark.Name.codex
         ScrollViewReader { proxy in
             PublicHead(detent: navigation.detentBinding(for: .codex), lip: board.isOffline ? .amber : .unlit,
-                       readout: deck.readout, title: wordmark.title, pageContentOwnsLayout: true) {
+                       readout: reference.readout(in: inputs.region.timeZone) ?? deck.readout, title: wordmark.title, pageContentOwnsLayout: true) {
                 BrushWordmark(wordmark)
             } medium: {
                 instrument(board, category: category, deck: deck, expanded: false)
@@ -41,6 +45,10 @@ struct CodexScreen: View {
                 instrument(board, category: category, deck: deck, expanded: true)
             } content: {
                 VStack(spacing: 0) {
+                    if read.failed || (read.loading && reference == .offline) {
+                        CodexStatusRow(subject: "Codex", loading: read.loading, offline: board.isOffline) { read.retry() }
+                            .padding(.horizontal, PublicMetric.gutter).padding(.top, 12)
+                    }
                     lead(deck, board: board, surface: surface, searched: searched)
                     // A category's sections are its own deck: a switch cross-fades them in place, where a lazy stack
                     // would hold the old sections' space as they fade and slide the new ones up.
@@ -62,10 +70,10 @@ struct CodexScreen: View {
                 .stationSearchResults()
             }
             .scrollPosition($position)
-            .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, height in
-                marks.viewport = height
-            }
+            .modifier(DeckRestore(scope: .codex(category.listScope), sections: deck.sections,
+                                  marks: marks, position: $position))
             .onChange(of: category) { _, next in
+                if CodexListPreferences.restoresLists { lastCategory = next.rawValue }
                 guard arriving == next else { return }
                 arriving = nil
                 let place = navigation.codexPlaces[next].flatMap { place in
@@ -103,9 +111,22 @@ struct CodexScreen: View {
         .sheet(item: navigation.sheet(of: .codex, where: { !$0.isAccount })) { route in
             AgentsSheet(route: route, root: .codex)
         }
-        .task {
-            apply(navigation.extras(of: .codex))
-            await station.loadAssaultBriefs()
+        .onAppear {
+            let extras = navigation.extras(of: .codex)
+            if CodexListPreferences.restoresLists, extras.isEmpty, let last = CodexCategory(rawValue: lastCategory) {
+                navigation.codexSearch = CodexListPreferences().codexSearch(last)
+            }
+            apply(extras)
+        }
+        .onChange(of: query) { _, next in
+            guard CodexListPreferences.restoresLists else { return }
+            let store = CodexListPreferences()
+            let category = CodexCategory(next.category)
+            guard store.codexSearch(category) != next else { return }
+            store[restore: .codex(category.listScope)] = ListRestore(text: next.text, filters: .codex(next.tokens))
+        }
+        .codexRead($read, resource: inputs.region, offline: inputs.isOffline) {
+            await station.readCodex()
         }
         .task(id: station.inputs.uid) {
             if station.inputs.roster?.builtAgents.isEmpty ?? true {
@@ -117,12 +138,15 @@ struct CodexScreen: View {
 
     @ViewBuilder
     private func lead(_ deck: CodexDeck, board: CodexBoard, surface: CodexSearchSurface, searched: Bool) -> some View {
-        if !searched {
-            CodexCoverDeck(cover: deck.cover, category: deck.category, counts: Self.counts(board)) { select($0, from: deck) }
+        if !searched || deck.isEmpty || deck.cover.specialty != nil {
+            CodexCoverDeck(cover: deck.cover, category: deck.category, counts: Self.counts(board), tokens: tokens) {
+                select($0, from: deck)
+            }
                 .padding(.horizontal, PublicMetric.gutter)
                 .padding(.top, AgentsOnDeckLayout.slabTop)
                 .transition(.opacity)
-        } else if deck.isEmpty {
+        }
+        if searched && deck.isEmpty {
             Group {
                 if let card = surface.suggestions(for: navigation.codexSearch).recovery {
                     SearchRecoveryCard(card, query: Bindable(navigation).codexSearch)
@@ -133,7 +157,7 @@ struct CodexScreen: View {
                 }
             }
             .padding(.horizontal, PublicMetric.gutter)
-            .padding(.top, AgentsOnDeckLayout.slabTop)
+            .padding(.top, 14)
         }
         Color.clear.frame(height: PublicMetric.sectionGap + (searched ? AgentsOnDeckLayout.slabTop : 0))
     }
@@ -180,7 +204,8 @@ struct CodexScreen: View {
         switches += 1
         arriving = next
         withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
-            navigation.codexSearch.selectCategory(next.searchCategory)
+            navigation.codexSearch = CodexListPreferences.restoresLists
+                ? CodexListPreferences().codexSearch(next) : CodexSearchQuery(category: next.searchCategory)
         }
     }
 

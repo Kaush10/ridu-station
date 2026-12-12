@@ -145,6 +145,7 @@ struct BossCyclePanel: View {
 struct BossIntelPanel: View {
     let board: BossDossierBoard
     @Binding var phaseIndex: Int
+    let loading: Bool
     let offline: Bool
     let retry: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -174,25 +175,10 @@ struct BossIntelPanel: View {
         } else if !board.bossName.contains("???") {
             VStack(alignment: .leading, spacing: 10) {
                 Text("BATTLE OVERVIEW").publicText(CodexSheetStyle.kicker)
-                if board.isLoadingIntel {
-                    HStack(spacing: 10) {
-                        ProgressView().controlSize(.small)
-                        Text("Loading boss intel…").publicText(CodexStyle.detail)
-                    }
-                } else {
-                    HStack(alignment: .center, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(offline ? "Offline · no saved boss intel" : "Boss intel unavailable")
-                                .publicText(PublicType.rowTitle)
-                            if !board.hasCatalogEntry {
-                                Text("\(board.bossName) has no catalog entry yet, so only its name and stage brief show.")
-                                    .publicText(CodexStyle.detail)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                        MetalKey("Retry", compact: true, action: retry)
-                            .accessibilityLabel("Retry loading boss intel")
-                    }
+                CodexStatusRow(subject: "boss intel", loading: board.isLoadingIntel || loading, offline: offline, retry: retry)
+                if !board.hasCatalogEntry {
+                    Text("\(board.bossName) has no catalog entry yet, so only its name and stage brief show.")
+                        .publicText(CodexStyle.detail)
                 }
             }
             .codexCard()

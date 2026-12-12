@@ -32,7 +32,7 @@ struct BuildDiscs: View {
                     Button {
                         withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) { picked = slot }
                     } label: {
-                        BuildSlotCard(slot: disc, selected: slot == shown && board.report != nil, weakest: weakest == slot)
+                        BuildSlotCard(slot: disc, selected: slot == shown && (board.report != nil || picked != nil), weakest: weakest == slot)
                     }
                     .buttonStyle(.plain)
                     .disabled(board.report == nil)

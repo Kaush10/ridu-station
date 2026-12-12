@@ -314,13 +314,14 @@ nonisolated public enum PublicHeadReadout: Equatable, Sendable {
     case events(PublicHeadEventsStatus)
     case endgame(PublicHeadEndgameStatus)
     case agents(PublicHeadAgentsStatus)
+    case readingAgents
     case today(PublicHeadTodayStatus)
 
     var lip: LipTone? {
         switch self {
         case .battery(let status): status.lip
         case .today(let status): status.lip
-        case .events, .endgame, .agents: nil
+        case .events, .endgame, .agents, .readingAgents: nil
         }
     }
 
@@ -330,6 +331,7 @@ nonisolated public enum PublicHeadReadout: Equatable, Sendable {
         case .events(let status): status.accessibilitySummary
         case .endgame(let status): status.accessibilitySummary
         case .agents(let status): status.accessibilitySummary
+        case .readingAgents: "Reading agents"
         case .today(let status): status.accessibilityValue
         }
     }
@@ -351,6 +353,16 @@ struct PublicLCD: View {
                 endgame(status)
             case .agents(let status):
                 agents(status)
+            case .readingAgents:
+                HStack(spacing: 2) {
+                    Text(text).fixedPublicFont(.lcd(12, .bold)).tracking(0.48)
+                        .foregroundStyle(PublicColor.lcdInk).publicGlow(PublicColor.lcdGlow, radius: 3)
+                    Spacer(minLength: 4)
+                    ForEach(0..<6, id: \.self) { cell in
+                        PublicColor.lcdInk.opacity(cell < 3 ? 1 : 0.2).frame(width: 6, height: 10)
+                    }
+                }
+                .padding(.horizontal, 2)
             case .today(let status):
                 PublicHeadTodayReadout(status: status)
                     .padding(.horizontal, -10)
@@ -480,6 +492,11 @@ struct PublicLCD: View {
                 .fixedSize()
             if !status.tiers.isEmpty {
                 PublicAgentsSpectrumCanvas(tiers: status.tiers).equatable()
+            } else {
+                Spacer(minLength: 4)
+                Text("SHOWCASE ·").fixedPublicFont(.lcd(12, .medium)).tracking(1)
+                    .foregroundStyle(PublicColor.lcdInk)
+                    .publicGlow(PublicColor.lcdGlow, radius: 3)
             }
             if let averageGrade = status.averageGrade {
                 Text("AVG \(averageGrade)")

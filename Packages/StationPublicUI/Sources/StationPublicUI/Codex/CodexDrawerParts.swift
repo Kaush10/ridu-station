@@ -17,9 +17,7 @@ enum CodexSheetStyle {
     }
 
     static func savedReference(_ date: Date, region: ServerRegion) -> String {
-        let stamp = CachedFormatters.shared.date(date, format: "EEE d MMM, HH:mm",
-                                                 locale: Locale(identifier: "en_US_POSIX"), timeZone: region.timeZone)
-        return "Saved reference · \(stamp)"
+        CodexReference.saved(date).drawerText(in: region.timeZone) ?? ""
     }
 }
 
@@ -53,10 +51,8 @@ struct CodexOfflinePill: View {
         }
         .lineLimit(1)
         .minimumScaleFactor(0.8)
-        .padding(.horizontal, 12)
         .frame(minHeight: 22)
-        .publicSurface(.drawerPill())
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(reference.map { "Offline, \($0)" } ?? "Offline")
         .accessibilityIdentifier("companion.offline.status")
@@ -212,31 +208,18 @@ struct CodexUnreadCard: View {
     var retry: (() -> Void)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
+        if loading {
+            VStack(alignment: .leading, spacing: 12) {
                 Text(heading).publicText(CodexSheetStyle.kicker)
-                Spacer(minLength: 4)
-                if loading { Text("Loading \(subject)…").publicText(CodexStyle.muted) }
-            }
-            if loading {
                 CodexLoadingRows()
-            } else {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(offline ? "LOADS WHEN YOU’RE BACK ONLINE" : "NOTHING SAVED YET")
-                            .publicText(CodexSheetStyle.kicker)
-                        Text(offline ? "Offline · no saved \(subject)" : "\(subject.prefix(1).uppercased())\(subject.dropFirst()) unavailable")
-                            .publicText(CodexStyle.detail)
-                    }
-                    Spacer(minLength: 0)
-                    if let retry, !offline {
-                        MetalKey("Retry", compact: true, action: retry)
-                            .accessibilityLabel("Retry loading \(subject)")
-                    }
-                }
+                CodexLoadingStatus(subject: subject)
             }
+            .codexCard()
+        } else if let retry {
+            CodexStatusRow(subject: subject, offline: offline, retry: retry)
+        } else {
+            Text("Offline · no saved \(subject)").publicText(CodexStyle.detail).codexCard()
         }
-        .codexCard()
     }
 }
 

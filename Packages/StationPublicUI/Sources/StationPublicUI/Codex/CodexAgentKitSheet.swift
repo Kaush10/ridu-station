@@ -10,8 +10,7 @@ struct CodexAgentKitSheet: View {
     @State private var selection: SkillKind?
     @State private var jump: SkillKind?
     @State private var expanded = false
-    @State private var attempt = 0
-    @State private var failures = 0
+    @State private var read = CodexRead()
     @State private var detail: CompanionDetail<AgentKitBoard> = .loading
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
@@ -29,12 +28,11 @@ struct CodexAgentKitSheet: View {
         ScrollViewReader { scroll in
             StationDrawer(.heroPeek, spacing: 14, prefersFull: expanded || CodexDrawerFixture.opensFull) {
                 VStack(alignment: .leading, spacing: 14) {
+                    CodexSavedStatus(offline: detail.offline || inputs.companion.isOffline || inputs.isOffline,
+                                     date: detail.savedAt, region: inputs.region)
                     hero(agent, name: name, index: index, deck: deck, remoteArt: inputs.remoteArt)
                     ownedRow(agent, build: build, remoteArt: inputs.remoteArt)
                     if let entry { tileGrid(entry, build: build) }
-                    if case .ready(_, let date?) = detail {
-                        Text(CodexSheetStyle.savedReference(date, region: inputs.region)).publicText(CodexStyle.muted)
-                    }
                     if entry == nil { status }
                 }
                 .stationHero()
@@ -46,14 +44,13 @@ struct CodexAgentKitSheet: View {
             .presentationBackground { CodexSheetStyle.drawerGround }
         }
         .sensoryFeedback(PublicHaptics.selection, trigger: selection)
-        .sensoryFeedback(PublicHaptics.failure, trigger: failures)
-        .task(id: Read(name: name, attempt: attempt, offline: inputs.isOffline)) {
-            if CodexDrawerFixture.matches("07.8-loading") { return }
+        .codexRead($read, resource: name, offline: inputs.isOffline) {
             detail = .loading
-            let read = await station.loadAgentKit(named: name)
-            guard !Task.isCancelled else { return }
-            withAnimation(PublicMotion.headFade) { detail = fixtureState(read) }
-            if attempt == 1, case .unavailable(offline: false) = detail { failures += 1 }
+            guard !CodexDrawerFixture.matches("07.8-loading") else { return true }
+            let result = fixtureState(await station.loadAgentKit(named: name))
+            guard !Task.isCancelled else { return false }
+            withAnimation(PublicMotion.headFade) { detail = result }
+            return result.value != nil
         }
         .task(id: inputs.uid) {
             if inputs.uid != nil, inputs.roster?.builtAgents.isEmpty ?? true { await station.readAgents() }
@@ -81,7 +78,7 @@ struct CodexAgentKitSheet: View {
                 selection = nil
                 jump = nil
                 detail = .loading
-                attempt = 0
+
             }
         } identity: {
             VStack(alignment: .leading, spacing: 6) {
@@ -224,18 +221,13 @@ struct CodexAgentKitSheet: View {
             CodexUnreadCard(heading: "KIT · FROM THE WIKI", subject: "agent kit", loading: true, offline: false)
         case .unavailable(let offline):
             CodexUnreadCard(heading: "KIT · FROM THE WIKI", subject: "agent kit", loading: false, offline: offline) {
-                attempt += 1
+                read.retry()
             }
         case .ready:
             EmptyView()
         }
     }
 
-    private struct Read: Hashable {
-        let name: String
-        let attempt: Int
-        let offline: Bool
-    }
 }
 
 private func moves(_ entry: AgentKitCodexEntry, _ kind: SkillKind) -> [AgentSkillSummary] {
