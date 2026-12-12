@@ -6,6 +6,39 @@ struct CodexBoardFactsTests {
     private let catalog = PublicCatalog.bundled
     private let now = Date(timeIntervalSince1970: 100)
 
+    @Test func canonicalBossWinsAliasCollisionsAcrossBoardSearchAndCycle() throws {
+        let endgame = CatalogEndgame(bosses: [
+            .init(name: "First Boss", shortName: "Second Boss", weaknesses: [.fire], aliases: ["Story - ???"]),
+            .init(name: "Second Boss", weaknesses: [.ice], aliases: ["Other Name"]),
+        ], assaultLineups: [], shiyuWindows: [])
+        let catalog = try PublicCatalog(generatedAt: now, agents: [], wEngines: [], bangboos: [], discSets: [],
+                                        coming: [], codes: [], endgame: endgame)
+        let stages = [stage("Other_Name", mode: .trial), stage("Story - ???", mode: .trial),
+                      stage("SECOND BÓSS", mode: .adversity, level: 75)]
+        let brief = DeadlyAssaultCycleBrief(cycleId: "current", startsAt: now, endsAt: now.addingTimeInterval(100),
+                                          artworkURL: nil, selectableBuffs: [], stages: stages, savedAt: nil)
+
+        let facts = CodexBoardFacts(catalog: catalog, currentCycle: brief)
+        #expect(facts.bosses.map(\.name) == ["Second Boss", "Story - ???", "First Boss"])
+        #expect(facts.bosses.map(\.stageNumber) == [1, 2, nil])
+
+        let search = CodexSearchEngine(catalog: catalog, bossStages: stages)
+        let matches = search.search(.init(category: .bosses, text: "Other Name")).matches
+        guard case let .boss(match) = try #require(matches.first) else {
+            Issue.record("Expected a boss match for Other Name")
+            return
+        }
+        #expect(matches.count == 1)
+        #expect(match.name == "Second Boss")
+        #expect(match.stageLabel == "Trial 1")
+        let masked = search.search(.init(category: .bosses, text: "Story")).matches
+        #expect(masked.map(\.name) == ["Story - ???"])
+
+        let overview = try #require(CodexCycleOverview(brief: brief, catalog: endgame, now: now, region: .america))
+        #expect(overview.trialBosses.map(\.name) == ["Second Boss", "Story - ???"])
+        #expect(overview.trialBosses.map(\.catalogBoss?.name) == ["Second Boss", nil])
+    }
+
     @Test func bossRowsUseCurrentStageLevelRunStarsAndPhaseOneHP() throws {
         let uid = StoreFixtures.uid
         let trial = stage("Dead End Butcher", mode: .trial)
