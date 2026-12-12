@@ -67,6 +67,7 @@ struct CodexScreen: View {
                 }
                 .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: searched)
                 .stationSearchResults()
+                .coordinateSpace(.deckPage)
             }
             .scrollPosition($position)
             .modifier(DeckRestore(scope: .codex(category.listScope), sections: deck.sections,
@@ -106,6 +107,8 @@ struct CodexScreen: View {
         .sheet(item: navigation.sheet(of: .codex, where: { !$0.isAccount })) { route in
             AgentsSheet(route: route, root: .codex)
         }
+        // A jump left pending when the page goes away must not land a sheet on a root no one is looking at.
+        .onDisappear { navigation.dropJump() }
         .onAppear {
             let extras = navigation.extras(of: .codex)
             if CodexListPreferences.restoresLists, extras.isEmpty, let last = CodexCategory(rawValue: lastCategory) {
@@ -193,7 +196,8 @@ struct CodexScreen: View {
     private func select(_ next: CodexCategory, from deck: CodexDeck) {
         let current = CodexCategory(navigation.codexSearch.category)
         guard next != current else { return }
-        navigation.codexPlaces[current] = marks.place(in: deck.sections)
+        navigation.codexPlaces[current] = marks.settled
+        marks.settled = nil
         marks.pinned.removeAll()
         marks.bands.removeAll()
         switches += 1

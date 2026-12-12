@@ -81,6 +81,7 @@ struct AgentsScreen: View {
                 .animation(PublicMotion.headFade, value: state)
                 .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: searched)
                 .stationSearchResults()
+                .coordinateSpace(.deckPage)
             } pinned: {
                 if let deck = onDeck?.deck, board.source != .showcase {
                     AgentsStripBand(deck: deck, progress: strip) {
@@ -134,6 +135,8 @@ struct AgentsScreen: View {
         .sheet(item: navigation.codexSheetBinding(of: .agents)) { route in
             CodexPresentedSheet(route: route, root: .agents)
         }
+        // A jump left pending when the page goes away must not land a sheet on a root no one is looking at.
+        .onDisappear { navigation.dropJump() }
         .onAppear {
             guard CodexListPreferences.restoresLists, navigation.extras(of: .agents).isEmpty else { return }
             let store = CodexListPreferences()

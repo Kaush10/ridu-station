@@ -173,9 +173,10 @@ struct DeckCardTests {
         let bands = DeckBandCards.bands(in: catalog)
         let marks = UnobservedScrollMarks()
         marks.viewport = 600
-        marks.bands = [bands[0].id: CGRect(x: 0, y: -100, width: 402, height: 200),
-                       bands[1].id: CGRect(x: 0, y: 100, width: 402, height: 200),
-                       "another-deck": CGRect(x: 0, y: 10, width: 402, height: 200)]
+        marks.top = 900
+        marks.bands = [bands[0].id: CGRect(x: 0, y: 800, width: 402, height: 200),
+                       bands[1].id: CGRect(x: 0, y: 1000, width: 402, height: 200),
+                       "another-deck": CGRect(x: 0, y: 910, width: 402, height: 200)]
 
         #expect(marks.place(in: [catalog]) == DeckPlace(id: bands[1].id, anchor: UnitPoint(x: 0.5, y: 0.25)))
         #expect(UnobservedScrollMarks().place(in: [catalog]) == nil)
@@ -187,9 +188,32 @@ struct DeckCardTests {
         store[restore: .codex(.bosses)] = ListRestore(anchor: "bosses-catalog/boss-Marionette")
         let left = DeckPlace(id: "bosses-catalog/boss-Marionette", anchor: UnitPoint(x: 0.5, y: 0.38))
 
-        #expect(DeckRestore.saved(.codex(.bosses), session: nil, in: store) == "bosses-catalog/boss-Marionette")
+        // A record from before offsets were saved lands its band at the top.
+        #expect(DeckRestore.saved(.codex(.bosses), session: nil, in: store)
+            == DeckPlace(id: "bosses-catalog/boss-Marionette", anchor: UnitPoint(x: 0.5, y: 0)))
         #expect(DeckRestore.saved(.codex(.bosses), session: left, in: store) == nil)
         #expect(DeckRestore.saved(.codex(.wEngines), session: nil, in: store) == nil)
+    }
+
+    @Test func aSettledPlaceComesBackAtItsOffsetAndKeepsTheSearch() throws {
+        let defaults = try #require(UserDefaults(suiteName: "DeckCardTests.\(UUID().uuidString)"))
+        let store = CodexListPreferences(defaults: defaults)
+        let rupture = ListRestore.Filters.codex([.specialty(.rupture)])
+        store[restore: .codex(.wEngines)] = ListRestore(text: "c", filters: rupture)
+        let kelim = DeckPlace(id: "bosses-catalog/boss-newborn chain - nameless kelim", anchor: UnitPoint(x: 0.5, y: 0.36))
+        let shrine = DeckPlace(id: "wengines-owned/wengine-14137", anchor: UnitPoint(x: 0.5, y: 0.12))
+
+        DeckRestore.save(kelim, .codex(.bosses), in: store)
+        DeckRestore.save(shrine, .codex(.wEngines), in: store)
+        #expect(DeckRestore.saved(.codex(.bosses), session: nil, in: store) == kelim)
+        #expect(DeckRestore.saved(.codex(.wEngines), session: nil, in: store) == shrine)
+        #expect(store[restore: .codex(.wEngines)].text == "c")
+        #expect(store[restore: .codex(.wEngines)].filters == rupture)
+
+        // Back at the top, the band and its offset go together.
+        DeckRestore.save(nil, .codex(.bosses), in: store)
+        #expect(DeckRestore.saved(.codex(.bosses), session: nil, in: store) == nil)
+        #expect(store[restore: .codex(.bosses)].anchorY == nil)
     }
 
     @Test func ownedCodexItemsLightTheLamp() {

@@ -278,4 +278,30 @@ struct PublicLinkTests {
         #expect(navigation.detent(of: .codex) == .compact)
         #expect(navigation.codexSheet(of: .codex) == buffs)
     }
+
+    @Test func aJumpStillLandingGivesWayToALinkOrASheetThatArrivesFirst() async throws {
+        let navigation = PublicNavigation()
+        let buffs = CodexSheetRoute.stageBuffs(cycleId: nil)
+        let butcher = CodexSheetRoute.bossDossier(bossName: "Dead End Butcher", tab: .thisCycle)
+        let jump = { navigation.jump(from: .codex, reduceMotion: false) { navigation.present(buffs, on: .codex) } }
+
+        navigation.setDetent(.expanded, of: .codex)
+        let linked = try #require(jump())
+        navigation.open(PublicLink(root: .codex))
+        await linked.value
+        #expect(navigation.codexSheet(of: .codex) == nil)
+
+        navigation.setDetent(.expanded, of: .codex)
+        let tapped = try #require(jump())
+        navigation.present(butcher, on: .codex)
+        await tapped.value
+        #expect(navigation.codexSheet(of: .codex) == butcher)
+
+        navigation.present(nil as CodexSheetRoute?, on: .codex)
+        navigation.setDetent(.expanded, of: .codex)
+        let left = try #require(jump())
+        navigation.dropJump()
+        await left.value
+        #expect(navigation.codexSheet(of: .codex) == nil)
+    }
 }
