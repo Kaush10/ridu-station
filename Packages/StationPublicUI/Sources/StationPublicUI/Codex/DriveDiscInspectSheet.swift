@@ -5,6 +5,9 @@ import SwiftUI
 struct DriveDiscInspectSheet: View {
     /// 07.2 sets every card's content 16 pt inside its 1 pt border.
     static let cardInset: CGFloat = 17
+    /// The gap that brings SF's own line (16.7 pt at 14, 20.3 pt at 17 semibold) to 07.2's 20 and 24 pt lines.
+    static let bodyLeading: CGFloat = 3.3
+    static let quoteLeading: CGFloat = 3.7
 
     let discID: Int?
     let discName: String
@@ -185,7 +188,7 @@ struct DriveDiscInspectSheet: View {
                 }
             }
             CodexProse(paragraphs: board.fourPiece.paragraphs, style: PublicTextStyle(14, color: PublicColor.figureDim),
-                       keywordColor: PublicColor.text, leading: 3)
+                       keywordColor: PublicColor.text, leading: Self.bodyLeading)
             if let stacks = stackValues(in: board.fourPiece.text) {
                 EndgameHairline()
                 HStack(spacing: 8) {
@@ -301,7 +304,7 @@ private struct DiscPartitionCard: View {
             if let flavor {
                 Text(flavor.pullQuote.text)
                     .publicText(PublicTextStyle(17, .semibold, tracking: -0.01))
-                    .lineSpacing(3)
+                    .lineSpacing(DriveDiscInspectSheet.quoteLeading)
             }
             if let first = partitions.first { partition(first) }
             if partitions.count > 1 {
