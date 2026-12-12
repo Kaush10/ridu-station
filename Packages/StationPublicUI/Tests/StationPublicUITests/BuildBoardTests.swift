@@ -78,6 +78,21 @@ struct BuildBoardTests {
         #expect(BuildFormat.discRolls(try #require(board.slot(.one)?.grade)) == "6.7/8.2")
     }
 
+    @Test func statsShowKitRequirementsOnceAndKeepRecommendationsSeparate() async throws {
+        let claret = try await build(1611)
+        #expect(claret.priorityStats.prefix(2).map(\.stat) == [.def, .critRate])
+        #expect(claret.critRecommendation == nil)
+        let yixuan = try await build(1371)
+        #expect(yixuan.critRecommendation == 60)
+        #expect(yixuan.recommendedCritGap == 7)
+        #expect(yixuan.report?.kitTargets.map(\.stat) == [.hp])
+        for board in [claret, yixuan] {
+            let shown = (board.priorityStats + board.remainingStats).map(\.stat)
+            #expect(Set(shown).count == shown.count)
+            #expect(Set(shown) == Set((board.statColumns.left + board.statColumns.right).map(\.stat)))
+        }
+    }
+
     @Test func claretKitTargetsStayShortWithTheGapNamed() async throws {
         let board = try await build(1611)
         let targets = try #require(board.report).kitTargets

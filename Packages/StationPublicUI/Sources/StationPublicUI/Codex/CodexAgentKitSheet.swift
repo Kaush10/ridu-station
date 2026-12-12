@@ -350,7 +350,7 @@ private struct AgentKitSections: View {
     }
 }
 
-private struct KitMoveCard: View {
+struct KitMoveCard: View {
     let move: AgentSkillSummary
     let level: Int?
     @State private var expanded: Bool
@@ -383,7 +383,7 @@ private struct KitMoveCard: View {
                     }
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").publicText(CodexStyle.muted)
                 }
-                .frame(minHeight: expanded ? 22 : 28)
+                .frame(minHeight: 44)
                 .contentShape(.rect)
             }
             .buttonStyle(AgentsPressStyle())
@@ -406,7 +406,7 @@ private struct KitMoveCard: View {
     }
 }
 
-private struct KitMindscapeDeck: View {
+struct KitMindscapeDeck: View {
     let entries: [AgentMindscape]
     let owned: Int?
     @State private var selection = 0
@@ -418,41 +418,28 @@ private struct KitMindscapeDeck: View {
             HStack {
                 Text("Mindscape Cinema").publicText(CodexSheetStyle.cardTitle).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 6)
-                Text(owned.map { "M\($0) · \($0) OF 6" } ?? "Not owned").publicText(CodexStyle.muted)
+                Text(owned.map { "\($0) of 6 unlocked" } ?? "Not owned").publicText(CodexStyle.muted)
             }
-            VStack(spacing: -12) {
-                HStack(spacing: 4) {
+            VStack(alignment: .leading, spacing: 14) {
+                Picker("Mindscape", selection: Binding(get: { selection }, set: select)) {
                     ForEach(Array(entries.enumerated()), id: \.element.level) { index, entry in
-                        Button { select(index) } label: {
-                            VStack(spacing: 2) {
-                                Text("M\(entry.level)")
-                                if let bonus = entry.skillLevelBonus { Text("+\(bonus)") }
-                                else if entry.level > (owned ?? 0) { Image(systemName: "lock.fill") }
-                            }
-                            .publicText(PublicTextStyle(11, .semibold, color: index == selection
-                                                       ? PublicColor.chromePolishedInk : PublicColor.figureDim))
-                            .frame(maxWidth: .infinity, minHeight: 38)
-                            .padding(.bottom, 12)
-                            .publicSurface(index == selection ? DeckSlab.satinTab : DeckSlab.darkTab)
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(DeckTabPressStyle(selected: index == selection))
-                        .accessibilityAddTraits(index == selection ? .isSelected : [])
+                        Text("M\(entry.level)").tag(index)
+                            .accessibilityLabel("Mindscape \(entry.level), \(entry.level <= (owned ?? 0) ? "unlocked" : "locked")")
                     }
                 }
-                .padding(.horizontal, 6)
+                .pickerStyle(.segmented)
+                .frame(minHeight: 44)
                 VStack(alignment: .leading, spacing: 12) {
                     Text(selected.name).publicText(CodexSheetStyle.cardTitle)
+                    CodexProse(paragraphs: selected.description.paragraphs)
                     if let lore = selected.lore {
                         CodexLoreBlock(title: "Lore", pullQuote: lore.pullQuote.text, paragraphs: lore.body.paragraphs,
                                        closingQuote: lore.closingQuote?.text, attribution: lore.attribution)
                             .id(selected.level)
                     }
-                    CodexProse(paragraphs: selected.description.paragraphs)
                 }
-                .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background { PublicSlabBacking(cornerRadius: 28, contact: true) }
+                .deckFace(selected.level)
                 .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
                     guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
                     let next = selection + (drag.translation.width < 0 ? 1 : -1)

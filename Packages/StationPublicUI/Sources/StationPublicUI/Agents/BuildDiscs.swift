@@ -4,20 +4,20 @@ import SwiftUI
 
 struct BuildDiscs: View {
     let board: BuildBoard
-    let root: PublicRoot
+    let inspectSet: (BuildBoard.SetCount) -> Void
     @Binding var picked: DiscSlot?
     @Environment(PublicStation.self) private var station
-    @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let weakest = board.weakest?.slot
         let shown = picked ?? weakest ?? board.slots.first?.slot
-        if !board.sets.isEmpty {
-            VStack(spacing: 10) {
-                ForEach(board.sets.filter { $0.pieces >= 2 }, id: \.id) { set in
+        let active = board.sets.filter { $0.pieces >= 2 }
+        if !active.isEmpty {
+            VStack(spacing: 6) {
+                ForEach(active, id: \.id) { set in
                     Button {
-                        navigation.present(.driveDisc(id: set.id, name: set.name), on: root)
+                        inspectSet(set)
                     } label: {
                         setRow(set)
                     }
@@ -32,23 +32,22 @@ struct BuildDiscs: View {
                     Button {
                         withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) { picked = slot }
                     } label: {
-                        BuildSlotCard(slot: disc, selected: slot == shown && (board.report != nil || picked != nil), weakest: weakest == slot)
+                        BuildSlotCard(slot: disc, selected: slot == shown, weakest: weakest == slot)
                     }
                     .buttonStyle(AgentsPressStyle())
-                    .disabled(board.report == nil)
-                    .accessibilityAddTraits(slot == shown && board.report != nil ? .isSelected : [])
+                    .accessibilityAddTraits(slot == shown ? .isSelected : [])
                 } else {
                     emptySlot(slot)
                 }
             }
         }
         .sensoryFeedback(PublicHaptics.selection, trigger: picked)
+        if let shown, let disc = board.slot(shown) {
+            BuildSlotDetail(slot: disc, headroom: shown == weakest ? board.weakest?.headroom : nil)
+                .deckFace(shown)
+        }
         switch board.state {
-        case .graded:
-            if let shown, let disc = board.slot(shown) {
-                BuildSlotDetail(slot: disc, headroom: shown == weakest ? board.weakest?.headroom : nil)
-                    .deckFace(shown)
-            }
+        case .graded: EmptyView()
         case .unbuilt(let discs): BuildProgressCard(board: board, discs: discs)
         case .ungraded: BuildUngradedCard(board: board)
         case .kit, .noProfile: BuildSuggestedCard(board: board)
@@ -60,18 +59,18 @@ struct BuildDiscs: View {
             if let disc = station.inputs.catalog.discSet(set.id) {
                 DiscFace(set: disc, size: 36)
             }
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(set.name).publicText(PublicTextStyle(14, .semibold))
-                Spacer(minLength: 0)
-                Text(set.pieces >= 4 ? "4-piece on" : "2-pc · \(set.bonus)")
-                    .publicText(PublicTextStyle(12, color: set.pieces >= 4 ? PublicColor.up : PublicColor.detail))
-                    .multilineTextAlignment(.trailing)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(set.name).publicText(BuildStyle.rowTitle)
+                Text(set.pieces >= 4 ? "4-piece active" : "2-piece · \(set.bonus)")
+                    .publicText(BuildStyle.small, color: set.pieces >= 4 ? PublicColor.up : PublicColor.detail)
             }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
             Image(systemName: "chevron.right")
                 .fixedPublicFont(.symbol(12, .semibold))
                 .foregroundStyle(PublicColor.muted)
         }
-        .frame(minHeight: 36)
+        .frame(minHeight: 44)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
@@ -95,61 +94,46 @@ private struct BuildSlotCard: View {
     let selected: Bool
     let weakest: Bool
 
-    private var text: Color { selected ? PublicColor.onLit : PublicColor.text }
-    private var detail: Color { selected ? PublicColor.onLit.opacity(0.75) : PublicColor.muted }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 4) {
-                Text("\(slot.slot.rawValue) \(BuildFormat.statName(slot.main.stat))")
-                    .publicText(PublicTextStyle(12, .medium, color: detail))
-                Spacer(minLength: 0)
+                Text("\(slot.slot.rawValue)").publicText(PublicTextStyle(12, .bold))
+                    .frame(width: 21, height: 21)
+                    .background(PublicColor.black.opacity(0.32), in: .circle)
+                    .accessibilityLabel("Slot \(slot.slot.rawValue)")
                 if weakest {
-                    Circle().fill(PublicColor.amber).frame(width: 7, height: 7).accessibilityLabel("Weakest slot")
+                    Circle().fill(PublicColor.amber).frame(width: 6, height: 6).accessibilityLabel("Weakest slot")
                 }
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(BuildFormat.amount(slot.main))
-                    .publicText(PublicTextStyle(17, .bold, expanded: true, tabular: true), color: text)
-                    .minimumScaleFactor(0.55)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Spacer(minLength: 0)
                 if let grade = slot.grade {
-                    Text(grade.tier.rawValue)
-                        .publicText(AgentSheetStyle.tier(selected ? 11 : 15), color: tierInk(grade.tier))
-                        .fixedSize(horizontal: true, vertical: false)
+                    Text(grade.tier.rawValue).publicText(AgentSheetStyle.tier(14), color: selected ? PublicColor.amber : PublicColor.figureDim)
+                } else {
+                    Text("+\(slot.level)").publicText(BuildStyle.labelStrong)
                 }
             }
+            Text(BuildFormat.statName(slot.main.stat))
+                .publicText(PublicTextStyle(13, .semibold))
+                .lineLimit(1).minimumScaleFactor(0.75)
             if let grade = slot.grade {
-                HStack(spacing: 6) {
-                    GeometryReader { box in
-                        let progress = grade.discEffectiveRolls / max(1, grade.theoreticalMaxWeightedRolls)
-                        Capsule().fill(PublicColor.lampOff)
-                            .overlay(alignment: .leading) {
-                                Capsule().fill(selected ? PublicColor.onLit : PublicColor.lampGreen)
-                                    .frame(width: box.size.width * min(1, max(0, progress)))
-                            }
-                    }
-                    .frame(height: 4)
-                    Text(BuildFormat.rolls(grade.discEffectiveRolls)).publicText(PublicTextStyle(10, .medium, color: detail))
+                HStack(spacing: 5) {
+                    ProgressView(value: min(1, grade.discEffectiveRolls / max(1, grade.theoreticalMaxWeightedRolls)))
+                        .tint(PublicColor.liveGreen)
+                        .accessibilityHidden(true)
+                    Text(BuildFormat.rolls(grade.discEffectiveRolls))
+                        .publicText(PublicTextStyle(11, .medium, tabular: true, color: PublicColor.figureDim))
+                        .fixedSize()
+                        .accessibilityLabel("\(BuildFormat.rolls(grade.discEffectiveRolls)) effective rolls")
                 }
+            } else {
+                Text(BuildFormat.amount(slot.main)).publicText(BuildStyle.body)
             }
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
-        .padding(EdgeInsets(top: 10, leading: 10, bottom: 11, trailing: 10))
+        .padding(10)
         .frame(maxWidth: .infinity, minHeight: 77, alignment: .topLeading)
-        .publicSurface(selected ? AgentSheetStyle.satin(16) : AgentSheetStyle.slot(16))
+        .background(selected ? PublicColor.amber.opacity(0.2) : PublicColor.black.opacity(0.24),
+                    in: .rect(cornerRadius: PublicRadius.instrument))
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
-    }
-
-    private func tierInk(_ tier: BuildGrade.Tier) -> Color {
-        switch tier {
-        case .b: selected ? Color(rgba: 0xB45309FF) : Color(rgba: 0xF59E0BFF)
-        case .a: Color(rgba: 0xC86BFFFF)
-        case .s, .ss, .sss, .god: PublicColor.amber
-        case .zero: detail
-        }
     }
 }
 
@@ -171,7 +155,7 @@ private struct BuildSlotDetail: View {
             }
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(BuildFormat.mainName(slot.main.stat)).publicText(BuildStyle.small)
+                    Text("Main stat · \(BuildFormat.mainName(slot.main.stat))").publicText(BuildStyle.body)
                     Text(BuildFormat.amount(slot.main)).publicText(AgentSheetStyle.tier(30))
                 }
                 Spacer(minLength: 6)
@@ -185,8 +169,10 @@ private struct BuildSlotDetail: View {
             }
             StationHairline()
             VStack(spacing: 4) {
+                Text(slot.lines.isEmpty ? "NO SUBSTATS" : "SUBSTATS").publicText(PublicType.kicker).frame(maxWidth: .infinity, alignment: .leading)
                 ForEach(slot.lines.sorted { ($0.useful ? 1 : 0, $0.rolls ?? 0) > ($1.useful ? 1 : 0, $1.rolls ?? 0) }, id: \.stat) { line in
                     HStack(spacing: 4) {
+                        BuildStatSymbol(stat: line.stat)
                         Text(BuildFormat.statName(line.stat))
                             .publicText(PublicTextStyle(15, color: line.useful ? PublicColor.text : PublicColor.detail))
                         Spacer(minLength: 6)
@@ -201,18 +187,20 @@ private struct BuildSlotDetail: View {
                     .accessibilityElement(children: .combine)
                 }
             }
-            StationHairline()
-            HStack(spacing: 9) {
-                legend(PublicColor.lampGreen, "useful")
-                legend(PublicColor.inactiveMetal, "low value")
-                Spacer(minLength: 2)
-                if let headroom {
-                    Text("Weakest · +\(BuildFormat.rolls(headroom)) headroom")
-                        .publicText(BuildStyle.small, color: PublicColor.amber)
+            if slot.grade != nil {
+                StationHairline()
+                HStack(spacing: 9) {
+                    legend(PublicColor.lampGreen, "useful")
+                    legend(PublicColor.inactiveMetal, "low value")
+                    Spacer(minLength: 2)
+                    if let headroom {
+                        Text("Weakest · +\(BuildFormat.rolls(headroom)) headroom")
+                            .publicText(BuildStyle.small, color: PublicColor.amber)
+                    }
                 }
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
         }
         .padding(14)
         .publicSurface(AgentSheetStyle.slotDetail)

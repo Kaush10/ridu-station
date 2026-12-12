@@ -6,6 +6,7 @@ struct DriveDiscInspectSheet: View {
     let discID: Int?
     let discName: String
     let root: PublicRoot
+    var onWearer: ((AgentID) -> Void)?
 
     @State private var browsing: (set: DiscSet, deck: DriveDiscDeck)?
     @State private var read = CodexRead()
@@ -232,7 +233,10 @@ struct DriveDiscInspectSheet: View {
             }
             .padding(.bottom, 6)
             ForEach(board.wearers) { wearer in
-                Button { navigation.presentBuild(of: wearer.id, on: root) } label: {
+                Button {
+                    if let onWearer { onWearer(wearer.id) }
+                    else { navigation.presentBuild(of: wearer.id, on: root) }
+                } label: {
                     HStack(spacing: 12) {
                         CodexAssetIcon(url: wearer.art, fallback: String(wearer.name.prefix(1)), size: 40)
                             .publicSurface(CodexSheetStyle.face)

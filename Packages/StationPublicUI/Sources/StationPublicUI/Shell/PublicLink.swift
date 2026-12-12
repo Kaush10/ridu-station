@@ -291,10 +291,6 @@ public struct PublicLink: Hashable, Sendable {
             case "history":
                 guard let agent = Self.agent(query["agent"]) else { return nil }
                 sheet = .buildHistory(agent)
-            case "compare":
-                let agents = (query["agents"] ?? "").split(separator: ",").map { Self.agent(String($0)) }
-                guard (1...4).contains(agents.count), !agents.contains(nil) else { return nil }
-                sheet = .compare(agents.compactMap(\.self))
             case "bangboo" where root == .codex:
                 guard let bangbooName = query["name"], !bangbooName.isEmpty else { return nil }
                 codexSheet = .bangboo(name: bangbooName)
@@ -396,9 +392,7 @@ public struct PublicLink: Hashable, Sendable {
         case .buildHistory(let agent):
             items.append(URLQueryItem(name: "sheet", value: "history"))
             items.append(URLQueryItem(name: "agent", value: String(agent.rawValue)))
-        case .compare(let agents):
-            items.append(URLQueryItem(name: "sheet", value: "compare"))
-            items.append(URLQueryItem(name: "agents", value: agents.map { String($0.rawValue) }.joined(separator: ",")))
+        case .compare: break
         case .bangboo(let id):
             items.append(URLQueryItem(name: "sheet", value: "bangboo"))
             items.append(URLQueryItem(name: "bangboo", value: String(id)))

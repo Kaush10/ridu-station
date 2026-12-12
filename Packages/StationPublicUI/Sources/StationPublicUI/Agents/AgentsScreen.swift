@@ -12,7 +12,6 @@ struct AgentsScreen: View {
     @State private var agentSearch = AgentSearchQuery()
     @State private var bangbooSearch = AgentSearchQuery()
     @State private var starredFirst = true
-    @State private var selection: AgentsSelection?
     @State private var searching = false
     @State private var opened: [String: String] = [:]
     @State private var crtLit = false
@@ -37,16 +36,15 @@ struct AgentsScreen: View {
         let onDeck = searched ? nil : onDeck(board, query: query)
         let band = onDeck?.deck == nil || board.source == .showcase ? 0 : stripBand
         let wordmark = BrushWordmark.Name.agents
-        let selected = selection?.agents.count
         ScrollViewReader { proxy in
             PublicHead(detent: navigation.detentBinding(for: .agents), lip: .unlit,
-                       readout: AgentsFormat.readout(board, query: query, list: list, selected: selected,
+                       readout: AgentsFormat.readout(board, query: query, list: list, selected: nil,
                                                      linked: inputs.account.isLinked, reading: inputs.agentReads.isReading),
                        title: wordmark.title, pageContentOwnsLayout: true) {
                 BrushWordmark(wordmark)
             } medium: {
                 instrument(board, expanded: false)
-                    .publicHeadReadout(state == .firstRead ? .readingAgents : AgentsFormat.headStatus(board, query: query, list: list, selected: selected,
+                    .publicHeadReadout(state == .firstRead ? .readingAgents : AgentsFormat.headStatus(board, query: query, list: list, selected: nil,
                                                                linked: inputs.account.isLinked,
                                                                reading: inputs.agentReads.isReading)
                         .map(PublicHeadReadout.agents))
@@ -59,7 +57,7 @@ struct AgentsScreen: View {
                             .onAppear { navigation.markEntered(.agents) }
                     } else {
                         DeckView(kind: deck.kind, sections: deck.sections, layout: layout.wrappedValue, proxy: proxy,
-                                 selected: selectedCards(deck), chrome: chrome(board, searched: searched),
+                                 selected: [], chrome: chrome(board, searched: searched),
                                  marks: marks, onOpen: { open(deck.targets[$0.id]) },
                                  menu: { menu(deck.targets[$0.id], board: board) }) {
                             if let onDeck {
@@ -101,16 +99,7 @@ struct AgentsScreen: View {
             }
         }
         .stationSearch(list == .agents ? $agentSearch : $bangbooSearch, in: searchFace(board),
-                       isPresented: $searching, placesField: selection == nil) { open(deck.targets[$0]) }
-        .safeAreaBar(edge: .bottom) {
-            if let selection {
-                AgentsCompareTray(agents: selection.agents.compactMap(board.agent)) { compare(selection) }
-                    .transition(.opacity)
-            }
-        }
-        .sensoryFeedback(PublicHaptics.selection, trigger: selection?.agents) { old, new in
-            old != nil && new != nil
-        }
+                       isPresented: $searching, placesField: true) { open(deck.targets[$0]) }
         .sensoryFeedback(PublicHaptics.segment, trigger: swaps)
         .sensoryFeedback(PublicHaptics.selection, trigger: stripTaps)
         .sensoryFeedback(PublicHaptics.selection, trigger: opens)
@@ -233,7 +222,6 @@ struct AgentsScreen: View {
         }
         swaps += 1
         withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
-            selection = nil
             list = list == .agents ? .bangboos : .agents
         }
     }
@@ -249,10 +237,6 @@ struct AgentsScreen: View {
     @ViewBuilder
     private func lead(_ board: AgentsBoard, deck: AgentsDeck, query: AgentsQuery, searched: Bool) -> some View {
         let reads = station.inputs.agentReads
-        if list == .agents, !board.agents.isEmpty, !searched {
-            AgentsSelectRow(selecting: selection != nil) { setSelecting(selection == nil) }
-                .padding(.bottom, board.source == .showcase && layout.wrappedValue == .gallery ? 10 : 0)
-        }
         if let summary = deck.summary {
             AgentsSearchSummary(summary: summary, layout: layout.wrappedValue)
         }
@@ -310,7 +294,7 @@ struct AgentsScreen: View {
         switch list {
         case .agents:
             let inputs = station.inputs
-            return AgentsDeck.agents(board, query: query, selecting: selection != nil, catalog: inputs.catalog,
+            return AgentsDeck.agents(board, query: query, catalog: inputs.catalog,
                                      remoteArt: inputs.remoteArt) {
                 AgentsFormat.opens($0, region: inputs.region)
             }
@@ -348,12 +332,6 @@ struct AgentsScreen: View {
         }
     }
 
-    private func selectedCards(_ deck: AgentsDeck) -> Set<String> {
-        guard let selection else { return [] }
-        let picked = Set(selection.agents)
-        return Set(deck.targets.compactMap { id, target in target.agent.map(picked.contains) == true ? id : nil })
-    }
-
     private func present(_ route: PublicSheetRoute) {
         navigation.present(route, on: .agents)
     }
@@ -371,15 +349,9 @@ struct AgentsScreen: View {
         switch place {
         case .build(let agent): navigation.presentBuild(of: agent, on: .agents)
         case .history(let agent): present(.buildHistory(agent))
-        case .compare(let agents) where agents.count >= 2: present(.compare(Array(agents.prefix(AgentsFormat.compareLimit))))
-        case .compare(let agents):
-            navigation.setDetent(.compact, of: .agents)
-            list = .agents
-            setSelecting(true, picking: agents.first)
         case .bangboos:
             navigation.setDetent(.compact, of: .agents)
             withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
-                selection = nil
                 list = .bangboos
             }
         case .domains: present(.discDomains)
@@ -390,10 +362,9 @@ struct AgentsScreen: View {
 
     private func open(_ target: AgentsDeckTarget?) {
         switch target {
-        case .agent(let id):
-            if selection != nil { toggle(id) } else { opens += 1; navigation.presentBuild(of: id, on: .agents) }
-        case .kit(let id):
-            if selection == nil { opens += 1; navigation.presentBuild(of: id, on: .agents) }
+        case .agent(let id), .kit(let id):
+            opens += 1
+            navigation.presentBuild(of: id, on: .agents)
         case .bangboo(let id):
             opens += 1
             present(.bangboo(id))
@@ -406,26 +377,8 @@ struct AgentsScreen: View {
     }
 
     private func menu(_ target: AgentsDeckTarget?, board: AgentsBoard) -> AgentsCardMenu? {
-        guard selection == nil, let id = target?.agent, let agent = board.agent(id) else { return nil }
-        return AgentsCardMenu(agent: agent, present: present) { setSelecting(true, picking: id) }
-    }
-
-    private func setSelecting(_ on: Bool, picking agent: AgentID? = nil) {
-        withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
-            selection = on ? AgentsSelection(agent.map { [$0] } ?? []) : nil
-        }
-    }
-
-    private func toggle(_ agent: AgentID) {
-        guard var next = selection else { return }
-        next.toggle(agent)
-        withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) { selection = next }
-    }
-
-    private func compare(_ selection: AgentsSelection) {
-        guard selection.canCompare else { return }
-        present(.compare(selection.agents))
-        self.selection = nil
+        guard let id = target?.agent, let agent = board.agent(id) else { return nil }
+        return AgentsCardMenu(agent: agent, present: present)
     }
 
     /// The roster outlives a tab switch, so a link's options apply once and later changes survive coming back.
@@ -437,7 +390,6 @@ struct AgentsScreen: View {
         if let sort = options.sort { agentsSort = sort.rawValue }
         agentSearch = options.applied(to: agentSearch)
         if options.opensSearch { searching = true }
-        if let select = options.select { selection = AgentsSelection(select) }
     }
 
     private struct Reflow: Equatable {
@@ -451,7 +403,6 @@ struct AgentsScreen: View {
 struct AgentsCardMenu: View {
     let agent: AgentsBoard.Agent
     let present: (PublicSheetRoute) -> Void
-    let compare: () -> Void
     @Environment(PublicStation.self) private var station
 
     var body: some View {
@@ -462,6 +413,5 @@ struct AgentsCardMenu: View {
             Button("Build history", systemImage: "clock.arrow.circlepath") { present(.buildHistory(agent.id)) }
             Button("Share build", systemImage: "square.and.arrow.up") { present(.shareBuild(agent.id)) }
         }
-        Button("Compare", systemImage: "square.split.2x1", action: compare)
     }
 }

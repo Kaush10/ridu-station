@@ -374,34 +374,15 @@ private struct BossDossierTabs: View {
 
     var body: some View {
         if large {
-            HStack(spacing: 6) {
-                ForEach(BossDossierTab.allCases) { item in
-                    let selected = item == tab
-                    let ink = selected ? PublicColor.chromePolishedInk : PublicColor.a1Green
-                    Button { select(item) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.title.uppercased())
-                                .publicText(PublicTextStyle(11, .semibold, tracking: 0.06, color: ink.opacity(0.7)))
-                            Text(detail(item))
-                                .publicText(PublicTextStyle(13, selected ? .bold : .semibold, tracking: 0.02, color: ink))
-                        }
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.72)
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 11)
-                        .frame(maxWidth: .infinity, minHeight: 70, alignment: .bottomLeading)
-                        .publicSurface(selected ? DeckSlab.satinTab : DeckSlab.darkTab)
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(DeckTabPressStyle(selected: selected))
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityIdentifier("bossDossier.tab.\(item.rawValue)")
+            DrawerTabs(items: BossDossierTab.allCases, selection: tab, title: { $0.title }, symbol: { item in
+                switch item {
+                case .thisCycle: "calendar"
+                case .bossIntel: "scope"
+                case .yourRuns: "chart.bar.fill"
                 }
-            }
-            .padding(.horizontal, 12)
+            }, detail: detail, identifier: "bossDossier", select: select)
             .padding(.horizontal, PublicMetric.gutter)
-            .padding(.bottom, 6)
-            .accessibilityIdentifier("bossDossier.tabs")
+            .padding(.vertical, 8)
         }
     }
 

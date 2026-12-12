@@ -61,9 +61,8 @@ struct BuildReadErrorCard: View {
 struct BuildProgressLine: View {
     let board: BuildBoard
     let discs: Int
-    let root: PublicRoot
+    let inspectSet: (BuildBoard.SetCount) -> Void
     @Environment(PublicStation.self) private var station
-    @Environment(PublicNavigation.self) private var navigation
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -86,7 +85,7 @@ struct BuildProgressLine: View {
             if let short = board.fourPieceShort, let set = board.sets.first {
                 let count = [1: "One", 2: "Two", 3: "Three"][short.needs] ?? String(short.needs)
                 Button {
-                    navigation.present(.driveDisc(id: set.id, name: set.name), on: root)
+                    inspectSet(set)
                 } label: {
                     HStack(spacing: 8) {
                         if let disc = station.inputs.catalog.discSets.first(where: { $0.id == set.id }) {

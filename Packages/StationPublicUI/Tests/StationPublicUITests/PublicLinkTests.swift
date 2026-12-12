@@ -73,13 +73,12 @@ struct PublicLinkTests {
     }
 
     @Test func agentsSheetsNameTheirAgents() {
-        let yixuan = AgentID(1371), miyabi = AgentID(1091)
+        let yixuan = AgentID(1371)
         #expect(PublicLink(path: "agents?sheet=build&agent=1371&tab=discs")
             == PublicLink(root: .agents, sheet: .build(yixuan, .discs)))
         #expect(PublicLink(path: "agents?sheet=build&agent=1371") == PublicLink(root: .agents, sheet: .build(yixuan, .overview)))
         #expect(PublicLink(path: "agents?sheet=history&agent=1371") == PublicLink(root: .agents, sheet: .buildHistory(yixuan)))
-        #expect(PublicLink(path: "agents?sheet=compare&agents=1371,1091")
-            == PublicLink(root: .agents, sheet: .compare([yixuan, miyabi])))
+        #expect(PublicLink(path: "agents?sheet=compare&agents=1371,1091") == nil)
         #expect(PublicLink(path: "agents?sheet=bangboo&bangboo=53001") == PublicLink(root: .agents, sheet: .bangboo(53001)))
         #expect(PublicLink(path: "agents?detent=expanded&sheet=domains")
             == PublicLink(root: .agents, detent: .expanded, sheet: .discDomains))
@@ -177,7 +176,6 @@ struct PublicLinkTests {
             PublicLink(root: .events, detent: .expanded, sheet: .event("All-New Program + Bonus")),
             PublicLink(root: .endgame, detent: .medium, sheet: .cycle(EndgameCycleRef(.assault, 1023))),
             PublicLink(root: .agents, sheet: .build(AgentID(1371), .discs), extras: ["search": "Soldier 11", "sort": "grade"]),
-            PublicLink(root: .agents, sheet: .compare([AgentID(1371), AgentID(1091)])),
             PublicLink(root: .pulls, sheet: .pulls(.markPulled(target)), extras: ["paste": "valid"]),
             PublicLink(root: .pulls, showsSettings: true),
             PublicLink(root: .codex, codexSheet: .bossDossier(bossName: "Dead End Butcher", cycleId: "1023", tab: .bossIntel)),

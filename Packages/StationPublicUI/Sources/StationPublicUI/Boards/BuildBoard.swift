@@ -302,23 +302,35 @@ public struct BuildBoard: Hashable, Sendable {
         }
     }
 
-    struct Breakpoint: Hashable {
-        let stat: StatKind
-        let current: Double
-        let target: Double
-
-        var remaining: Double { max(0, target - current) }
-        var fraction: Double { min(1, max(0, current / target)) }
+    // A recommendation is separate from kit requirements that affect the grade.
+    var critRecommendation: Double? {
+        guard agent.id == AgentID(1371), build?.stats[.critRate] != nil,
+              report?.kitTargets.contains(where: { $0.stat == .critRate }) != true else { return nil }
+        return 60
     }
 
-    var breakpoints: [Breakpoint] {
-        if agent.id == AgentID(1371), let current = build?.stats[.critRate] {
-            return [Breakpoint(stat: .critRate, current: current, target: 60)]
+    var recommendedCritGap: Double? {
+        guard let goal = critRecommendation, let current = build?.stats[.critRate], current < goal else { return nil }
+        return goal - current
+    }
+
+    /// Every displayed stat has a single home, even when a kit target isn't a graded stat.
+    var priorityStats: [StatAmount] {
+        let targets = report?.kitTargets ?? []
+        var result: [StatAmount] = []
+        for target in targets where !result.contains(where: { $0.stat == target.stat }) {
+            result.append(StatAmount(target.stat, target.current))
         }
-        return (report?.kitTargets ?? []).compactMap { target in
-            guard target.target > 0 else { return nil }
-            return Breakpoint(stat: target.stat, current: target.current, target: target.target)
+        if critRecommendation != nil, let current = build?.stats[.critRate] {
+            result.append(StatAmount(.critRate, current))
         }
+        for stat in gradedStats where !result.contains(where: { $0.stat == stat.stat }) { result.append(stat) }
+        return result
+    }
+
+    var remainingStats: [StatAmount] {
+        let shown = Set(priorityStats.map(\.stat))
+        return (statColumns.left + statColumns.right).filter { !shown.contains($0.stat) }
     }
 
     static func damage(of attribute: Attribute) -> StatKind? {

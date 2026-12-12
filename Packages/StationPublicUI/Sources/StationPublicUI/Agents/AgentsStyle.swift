@@ -14,20 +14,11 @@ enum AgentsStyle {
     static func monogram(_ size: CGFloat) -> PublicTextStyle {
         PublicTextStyle(size, .black, expanded: true, italic: true, color: PublicColor.white, maxScale: 1)
     }
-    static let selectKey = PublicTextStyle(15, .semibold, maxScale: 1.3)
-    static let trayNames = PublicTextStyle(15, .semibold, maxScale: 1.2)
-    static let trayCount = PublicTextStyle(12, color: PublicColor.detail, maxScale: 1.2)
-    static let compareKey = PublicTextStyle(17, .semibold, maxScale: 1.2)
 
-    static let selectRowTop: CGFloat = 6
     static let summaryFilters = PublicTextStyle(13, .semibold, color: PublicColor.muted, maxScale: 1.3)
     static let summaryCount = PublicTextStyle(13, tabular: true, color: PublicColor.faint, maxScale: 1.3)
     static let codexNoteTitle = PublicTextStyle(15, .semibold, maxScale: 1.3)
     static let codexNote = PublicTextStyle(13, color: PublicColor.detail, maxScale: 1.3)
-    static let trayHeight: CGFloat = 56
-    static let trayAvatar: CGFloat = 28
-    static let trayOverlap: CGFloat = 10
-    static let trayRing: CGFloat = 2
 
     static let emptyTitle = PublicTextStyle(19, .bold)
     static let emptyDetail = PublicTextStyle(15, color: PublicColor.detail)

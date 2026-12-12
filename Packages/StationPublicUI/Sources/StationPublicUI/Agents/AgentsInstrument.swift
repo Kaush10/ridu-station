@@ -6,8 +6,6 @@ import SwiftUI
 enum AgentsDrawerPlace: Hashable {
     case build(AgentID)
     case history(AgentID)
-    /// Starred agents side by side; with fewer than two starred, select mode opens to pick them.
-    case compare([AgentID])
     case bangboos
     case domains
     case kit(String)
@@ -215,12 +213,6 @@ private struct AgentsGoTo: View {
         let changed = board.agents.compactMap { agent in agent.changedAt.map { (agent, $0) } }.max { $0.1 < $1.1 }
         VStack(alignment: .leading, spacing: 0) {
             Text("GO TO").publicText(DrawerStyle.kicker).padding(.bottom, 2)
-            AgentsDrawerRow(title: starred.isEmpty ? "Star up to 4 to compare" : "Compare starred",
-                            detail: starred.isEmpty ? "Pick agents to see side by side"
-                                : starred.map(\.name).joined(separator: " · ")) {
-                avatars(starred.prefix(3).map(AgentsOnDeck.avatar))
-            }
-            .jump(to: .compare(starred.map(\.id)), go: go)
             if !board.bangboos.isEmpty {
                 AgentsDrawerRow(title: "Bangboos",
                                 detail: "\(board.bangboos.count) owned · \(board.bangboosAtSixty) at Lv 60") {

@@ -92,10 +92,6 @@ enum AgentSheetStyle {
     static let factionLabel = PublicTextStyle(10, .medium, tracking: 0.14, color: PublicColor.white.opacity(0.6))
     static let identity = PublicTextStyle(13, .semibold, color: PublicColor.white.opacity(0.85))
     static let sectionLabel = PublicTextStyle(10, tracking: 0.12, color: PublicColor.white.opacity(0.45))
-    static let actionInk = Color(rgba: 0xE6EAF1FF)
-    static let actionKey = PublicSurface(shape: .rounded(12), paints: [.vertical([(0x3A3D44FF, 0), (0x2C2E33FF, 1)])],
-                                         shadows: [.inset(0, 1, 0, 0, 0xFFFFFF2E), .outer(0, 0, 0, 1, 0x000000FF),
-                                                   .outer(0, 2, 3, 0, 0x00000080)])
     static let slab = PublicSurface.slab(shape: .continuous(24), contact: true)
     static func well(_ radius: CGFloat) -> PublicSurface {
         PublicSurface(shape: .continuous(radius), paints: [.solid(Color(rgba: 0x1A1B1EFF))],
@@ -243,40 +239,6 @@ struct AgentDrawerStrip<Trailing: View>: View {
             .padding(.trailing, showsSliver ? 12 : 0)
         }
         .frame(height: 84)
-    }
-}
-
-struct AgentDrawerTab: View {
-    let title: String
-    let readout: String
-    var accent: String?
-    let selected: Bool
-    var height: CGFloat = 70
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title.uppercased())
-                    .fixedPublicFont(.text(11, .semibold))
-                    .tracking(0.66)
-                    .foregroundStyle(selected ? PublicColor.onLit.opacity(0.7) : PublicColor.muted)
-                Text("\(readout)\(Text(accent ?? "").foregroundColor(selected ? PublicColor.onLit : PublicColor.amber))")
-                    .fixedPublicFont(.text(13, .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(selected ? PublicColor.onLit : PublicColor.lcdInk)
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .padding(.horizontal, 10)
-            .padding(.bottom, 9)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: height, alignment: .bottom)
-            .publicSurface(selected ? AgentSheetStyle.satin : AgentSheetStyle.card(14))
-            .contentShape(.rect)
-        }
-        .buttonStyle(DeckTabPressStyle(selected: selected))
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

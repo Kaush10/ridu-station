@@ -7,6 +7,7 @@ struct BuildOverview: View {
     let region: ServerRegion
     let morph: Namespace.ID
     let onHistory: () -> Void
+    let onStats: () -> Void
     let onWeakest: (DiscSlot) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -21,28 +22,37 @@ struct BuildOverview: View {
                 }
                 .buttonStyle(AgentsPressStyle())
             }
-            if !board.breakpoints.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    StationHairline()
-                    Text("STAT BREAKPOINTS").publicText(PublicType.kicker)
-                    ForEach(board.breakpoints, id: \.stat) { target in
-                        HStack {
-                            Text(BuildFormat.mainName(target.stat)).publicText(BuildStyle.rowTitle)
-                            Spacer(minLength: 4)
-                            Text("\(BuildFormat.value(target.current, stat: target.stat)) / \(BuildFormat.whole(StatAmount(target.stat, target.target)))")
-                                .publicText(BuildStyle.labelStrong)
+            if !report.kitTargets.isEmpty || board.critRecommendation != nil {
+                StationHairline()
+                Button(action: onStats) {
+                    HStack(spacing: 12) {
+                        let short = report.kitTargets.filter { !$0.isMet }
+                        let gap = board.recommendedCritGap
+                        let met = short.isEmpty && gap == nil
+                        Image(systemName: met ? "checkmark.circle.fill" : "scope")
+                            .foregroundStyle(met ? PublicColor.up : PublicColor.amber)
+                            .frame(width: 34)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(report.kitTargets.isEmpty ? "Stat targets" : "Kit targets · \(BuildOverviewWords.kitTally(report.kitTargets))")
+                                .publicText(BuildStyle.rowTitle)
+                            if let gap {
+                                Text("CRIT Rate · \(BuildFormat.value(gap, stat: .critRate)) below recommendation")
+                                    .publicText(BuildStyle.small, color: PublicColor.amber)
+                            } else if !short.isEmpty {
+                                Text(short.map { BuildFormat.mainName($0.stat) }.joined(separator: " · "))
+                                    .publicText(BuildStyle.small, color: PublicColor.amber)
+                            }
                         }
-                        BuildBreakpointMeter(target: target, filled: true, height: 6)
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right").publicText(BuildStyle.small)
                     }
+                    .multilineTextAlignment(.leading)
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
                 }
-                .padding(.horizontal, 2)
-            }
-            if !report.kitTargets.isEmpty {
-                BuildSectionHeader(title: "Kit targets", trailing: BuildOverviewWords.kitTally(report.kitTargets))
-                BuildKitTargets(targets: report.kitTargets,
-                                floor: report.kitFloorApplied
-                                    ? BuildOverviewWords.kitFloor(from: BuildGrade.Tier(score: report.discScore), to: report.undockedTier)
-                                    : nil)
+                .buttonStyle(AgentsPressStyle())
+                .accessibilityHint("Shows targets in Stats")
             }
         case .unbuilt(let discs):
             BuildProgressCard(board: board, discs: discs)
@@ -231,53 +241,6 @@ enum BuildOverviewWords {
     }
 
     static func dockShort(_ dock: BuildBoard.Dock) -> String { "4pc dock · \(dock.from.rawValue) → \(dock.to.rawValue)" }
-}
-
-struct BuildKitTargets: View {
-    let targets: [BuildGrade.KitTarget]
-    let floor: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            ForEach(targets, id: \.self) { target in
-                let copy = BuildOverviewWords.kitFigure(target)
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(BuildFormat.mainName(target.stat)).publicText(BuildStyle.rowTitle)
-                        Spacer(minLength: 8)
-                        PublicFigure(copy.figure, unit: copy.unit, style: BuildStyle.breakpointFigure.colored(PublicColor.text),
-                                     unitStyle: BuildStyle.label)
-                    }
-                    GeometryReader { box in
-                        Capsule().fill(BuildStyle.barGround)
-                            .overlay(alignment: .leading) {
-                                Capsule()
-                                    .fill(LinearGradient(colors: target.isMet ? BuildStyle.reached : BuildStyle.short,
-                                                         startPoint: .leading, endPoint: .trailing))
-                                    .frame(width: box.size.width * min(1, max(0, target.progress)))
-                            }
-                    }
-                    .frame(height: 6)
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(target.reason).publicText(BuildStyle.body).fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 4)
-                        if target.isMet {
-                            Text("\(Image(systemName: "checkmark")) \(BuildOverviewWords.kitStatus(target))")
-                                .publicText(BuildStyle.labelStrong, color: PublicColor.up).fixedSize()
-                        } else {
-                            Text(BuildOverviewWords.kitStatus(target)).publicText(BuildStyle.labelStrong, color: PublicColor.amber)
-                                .fixedSize()
-                        }
-                    }
-                }
-                .accessibilityElement(children: .combine)
-            }
-            if let floor { Text(floor).publicText(BuildStyle.small).fixedSize(horizontal: false, vertical: true) }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .publicSurface(BuildStyle.card)
-    }
 }
 
 struct BuildProgressCard: View {

@@ -6,6 +6,7 @@ struct WEngineInspectSheet: View {
     let engineID: Int?
     let engineName: String
     let root: PublicRoot
+    var onWearer: ((AgentID) -> Void)?
 
     @Namespace private var refinementKey
     @State private var selection: WEngineRefinement?
@@ -144,7 +145,8 @@ struct WEngineInspectSheet: View {
 
     private func wearerRow(_ wearer: WEngineInspectBoard.Wearer, isSignature: Bool) -> some View {
         Button {
-            navigation.presentBuild(of: wearer.id, on: root)
+            if let onWearer { onWearer(wearer.id) }
+            else { navigation.presentBuild(of: wearer.id, on: root) }
         } label: {
             HStack(spacing: 12) {
                 face(wearer.art, name: wearer.name)
