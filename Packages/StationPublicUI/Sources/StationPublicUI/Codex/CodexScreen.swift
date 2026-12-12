@@ -21,10 +21,11 @@ struct CodexScreen: View {
     var body: some View {
         @Bindable var navigation = navigation
         let inputs = station.inputs
-        let board = station.codexBoard
+        let codex = station.codex
+        let board = codex.board
         let query = navigation.codexSearch
         let category = CodexCategory(query.category)
-        let engine = CodexSearchEngine(inputs)
+        let engine = codex.engine
         let matches = CodexDeck.matches(query, engine: engine, board: board)
         let deck = CodexDeck.make(board, query: query, matches: matches, sort: preferences.sort(category).wrappedValue,
                                   group: preferences.group(category)?.wrappedValue,
