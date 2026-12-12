@@ -216,6 +216,52 @@ struct CodexBoardTests {
         #expect(BossNameFit("Corrupted Overlord Pompey", lines: 3, minimumScale: 0.8).minimumScale == 0.8)
     }
 
+    @Test func comingKitsGiveTheEarliestKnownReleaseAndStayNewKitsWithoutOne() throws {
+        var inputs = PublicInputs(now: america(12, 4, 9, 41))
+        let format = EndgameFormat(region: inputs.region)
+        #expect(CodexComingJump.detail(CodexBoard(inputs).coming, format: format) == "New kits")
+
+        let coming = try JSONDecoder().decode([ComingAgent].self, from: Data(#"""
+            [{"name": "Kafka", "expectedRelease": "2026-12-17"}, {"name": "Zero", "expectedRelease": "2026-12-12"},
+             {"name": "Unannounced"}]
+            """#.utf8))
+        let catalog = inputs.catalog
+        inputs.catalog = try PublicCatalog(generatedAt: catalog.generatedAt, agents: catalog.agents,
+                                           wEngines: catalog.wEngines, bangboos: catalog.bangboos,
+                                           discSets: catalog.discSets, coming: coming, codes: catalog.codes,
+                                           endgame: catalog.endgame)
+        let rows = CodexBoard(inputs).coming
+        #expect(rows.map(\.opens) == [america(12, 17, 4, 0), america(12, 12, 4, 0), nil])
+        #expect(CodexComingJump.detail(rows, format: format) == "New kits · from 12 Dec")
+        #expect(CodexComingJump.detail(rows.filter { $0.opens == nil }, format: format) == "New kits")
+    }
+
+    @Test func nextCycleBossesOpenBossIntelAndSayTheirCycleAndWeakness() async throws {
+        let station = try await openScene(.codex)
+        let boss = try #require(CodexBoard(station.inputs).bosses.first { $0.name == "Dead End Butcher" })
+
+        #expect(CodexNextCycle.place(of: boss) == .sheet(.bossDossier(bossName: "Dead End Butcher", tab: .bossIntel)))
+        #expect(CodexNextCycle.spoken(opens: "18 Dec, 04:00", weakness: .ice)
+            == "Next cycle from 18 Dec, 04:00, Weak to Ice")
+        #expect(CodexNextCycle.spoken(opens: "18 Dec, 04:00", weakness: nil) == "Next cycle from 18 Dec, 04:00")
+    }
+
+    @Test func theDatedComingFixtureKeepsKnownAndUnknownReleaseDates() async throws {
+        let scene = try #require(PublicFixtureScene(rawValue: "codex-coming-dated"))
+        #expect(scene.link == PublicLink(root: .codex, detent: .expanded))
+        let dated = try await openScene(scene)
+        let undated = try await openScene(.codex)
+        let format = EndgameFormat(region: dated.inputs.region)
+        let rows = CodexBoard(dated.inputs).coming
+        let original = CodexBoard(undated.inputs).coming
+
+        #expect(rows.map(\.name) == original.map(\.name))
+        #expect(rows.first { $0.name == "Cecilia Lorei" }?.opens == america(12, 12, 4, 0))
+        #expect(rows.filter { $0.opens == nil }.map(\.name).sorted() == ["Hugie Hermond", "Kafka"])
+        #expect(CodexComingJump.detail(rows, format: format) == "New kits · from 12 Dec")
+        #expect(CodexComingJump.detail(original, format: format) == "New kits")
+    }
+
     @Test func drawerShowsTheCycleTrialsInStageOrderAndWhatIsYours() async throws {
         let station = try await openScene(.codex)
         let board = CodexBoard(station.inputs)

@@ -13,6 +13,7 @@ struct CodexScreen: View {
     @State private var marks = UnobservedScrollMarks()
     @State private var position = ScrollPosition()
     @State private var arriving: CodexCategory?
+    @State private var fill = CodexSwitchFill()
     @State private var switches = 0
     @State private var opens = 0
     private let preferences = CodexPreferences()
@@ -36,8 +37,9 @@ struct CodexScreen: View {
         let wordmark = BrushWordmark.Name.codex
         ScrollViewReader { proxy in
             PublicHead(detent: navigation.detentBinding(for: .codex), lip: board.isOffline ? .amber : .unlit,
-                       readout: reference.readout(in: inputs.region.timeZone) ?? deck.readout, title: wordmark.title, pageContentOwnsLayout: true) {
-                BrushWordmark(wordmark)
+                       readout: reference.readout(in: inputs.region.timeZone) ?? deck.readout, title: wordmark.title,
+                       pageContentOwnsLayout: true, backdrop: .scrim) {
+                BrushWordmark(wordmark, finish: .white)
             } medium: {
                 instrument(board, category: category, deck: deck, expanded: false)
             } expanded: {
@@ -67,10 +69,11 @@ struct CodexScreen: View {
                 }
                 .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: searched)
                 .stationSearchResults()
+                .coordinateSpace(.deckPage)
             }
             .scrollPosition($position)
             .modifier(DeckRestore(scope: .codex(category.listScope), sections: deck.sections,
-                                  marks: marks, position: $position))
+                                  marks: marks, position: $position, session: navigation.codexPlaces[category]))
             .onChange(of: category) { _, next in
                 if CodexListPreferences.restoresLists { lastCategory = next.rawValue }
                 guard arriving == next else { return }
@@ -87,7 +90,9 @@ struct CodexScreen: View {
                 }
             }
         }
-        .stationSearch($navigation.codexSearch, in: surface, isPresented: $searching) { openSuggestion($0, deck: deck) }
+        .stationSearch($navigation.codexSearch, in: surface, isPresented: $searching, underHead: .codex) {
+            openSuggestion($0, deck: deck)
+        }
         .scrollDismissesKeyboard(.immediately)
         .sensoryFeedback(PublicHaptics.segment, trigger: switches)
         .sensoryFeedback(PublicHaptics.selection, trigger: opens)
@@ -106,6 +111,8 @@ struct CodexScreen: View {
         .sheet(item: navigation.sheet(of: .codex, where: { !$0.isAccount })) { route in
             AgentsSheet(route: route, root: .codex)
         }
+        // A jump left pending when the page goes away must not land a sheet on a root no one is looking at.
+        .onDisappear { navigation.dropJump() }
         .onAppear {
             let extras = navigation.extras(of: .codex)
             if CodexListPreferences.restoresLists, extras.isEmpty, let last = CodexCategory(rawValue: lastCategory) {
@@ -178,25 +185,31 @@ struct CodexScreen: View {
             })
         }
         return CodexInstrument(board: board, category: category, next: next?.bosses.isEmpty == false ? next : nil,
-                               linked: inputs.account.isLinked, expanded: expanded) { place in
+                               linked: inputs.account.isLinked, expanded: expanded, fill: fill) { place in
             switch place {
             case .sheet(let route):
                 opens += 1
-                navigation.present(route, on: .codex)
+                navigation.jump(from: .codex, reduceMotion: reduceMotion) { navigation.present(route, on: .codex) }
             case .category(let next):
-                navigation.setDetent(.compact, of: .codex)
-                select(next, from: deck)
+                guard next != CodexCategory(navigation.codexSearch.category) else {
+                    navigation.setDetent(.compact, of: .codex)
+                    return
+                }
+                fill.jump(to: next, on: navigation, reduceMotion: reduceMotion) {
+                    select(next, from: deck, counted: false)
+                }
             }
         }
     }
 
-    private func select(_ next: CodexCategory, from deck: CodexDeck) {
+    private func select(_ next: CodexCategory, from deck: CodexDeck, counted: Bool = true) {
         let current = CodexCategory(navigation.codexSearch.category)
         guard next != current else { return }
-        navigation.codexPlaces[current] = marks.place(in: deck.sections)
+        navigation.codexPlaces[current] = marks.settled
+        marks.settled = nil
         marks.pinned.removeAll()
         marks.bands.removeAll()
-        switches += 1
+        if counted { switches += 1 }
         arriving = next
         withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
             navigation.codexSearch = CodexListPreferences.restoresLists

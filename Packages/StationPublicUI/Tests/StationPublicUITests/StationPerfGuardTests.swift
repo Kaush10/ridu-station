@@ -154,7 +154,7 @@ struct StationPerfGuardTests {
             #expect(row.equippedCount == builds.count { $0.engine?.id == row.id })
         }
         for row in board.driveDiscs {
-            #expect(row.equippedCount == builds.count { build in build.discs.contains { $0.setID == row.id } })
+            #expect(row.equippedCount == builds.count { build in build.discs.count { $0.setID == row.id } >= 4 })
         }
     }
 

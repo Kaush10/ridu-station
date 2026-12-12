@@ -104,6 +104,16 @@ public extension View {
     }
 }
 
+/// What an open head does to the page under it. `frost` dims and blurs the page with the head's depth, as `HeadTune`
+/// sets. `scrim` is the Agents and Codex Top Drawers' (Paper 03.9): black at 65%, faded in on headFade once the head
+/// opens, held to Expanded and faded out as it closes, with no blur.
+public enum PublicHeadBackdrop: Sendable {
+    case frost, scrim
+
+    /// The scrim is black at 65% (03.9).
+    public static let scrimOpacity = 0.65
+}
+
 /// The host keeps the bar's other items in native `ToolbarItem`s (the sidebar button, the page's action); the head
 /// takes the bar's centre. `trailingItems` is how many 44 pt items sit trailing, so the readout fills the bar between
 /// them.
@@ -115,6 +125,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     private let title: String
     private let pageScrollIdentifier: String?
     private let pageContentOwnsLayout: Bool
+    private let backdrop: PublicHeadBackdrop
     private let recedeProgress: CGFloat
     private let titleFace: Title
     private let trailingItems: Int
@@ -132,6 +143,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     public init(detent: Binding<HeadDetent>, lip: LipTone, readout: String, pips: PublicReadoutPips? = nil,
                 title: String, trailingItems: Int = 1, pageScrollIdentifier: String? = nil,
                 recedeProgress: CGFloat = 0, pageContentOwnsLayout: Bool = false,
+                backdrop: PublicHeadBackdrop = .frost,
                 @ViewBuilder titleFace: () -> Title, @ViewBuilder medium: () -> Medium,
                 @ViewBuilder expanded: () -> Expanded, @ViewBuilder content: () -> Content,
                 @ViewBuilder pinned: () -> Pinned) {
@@ -142,6 +154,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         self.title = title
         self.pageScrollIdentifier = pageScrollIdentifier
         self.pageContentOwnsLayout = pageContentOwnsLayout
+        self.backdrop = backdrop
         self.recedeProgress = recedeProgress
         self.titleFace = titleFace()
         self.trailingItems = trailingItems
@@ -170,7 +183,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                 let recedeOffset = reduceMotion ? 0 : -(effectiveTop + PublicHeadGeometry.lipRow + 48) * clampedRecede
                 page(reachFloor: frame.reachFloor)
                     .overlay {
-                        PublicHeadScrim(model: model)
+                        PublicHeadScrim(model: model, backdrop: backdrop)
                             .gesture(drag)
                             .onTapGesture { move(to: .compact, velocity: 0, touched: true) }
                     }
@@ -248,7 +261,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         .modifier(PublicHeadPinned(pinned: Pinned.self == EmptyView.self ? nil : pinned))
         .modifier(PublicHeadPageIdentifier(identifier: pageScrollIdentifier))
         .background(PublicColor.ground)
-        .modifier(PublicHeadTrack(model: model, part: .veil))
+        .modifier(PublicHeadVeil(model: model, frosted: backdrop == .frost))
         #if os(iOS)
         scroll.gesture(PublicHeadReach(floor: reachFloor,
                                        isActive: { model.detent == .compact && model.held == nil },
@@ -425,13 +438,13 @@ private struct PublicHeadScrollOffset: ViewModifier {
 public extension PublicHead where Pinned == EmptyView {
     init(detent: Binding<HeadDetent>, lip: LipTone, readout: String, pips: PublicReadoutPips? = nil,
          title: String, trailingItems: Int = 1, pageScrollIdentifier: String? = nil,
-         recedeProgress: CGFloat = 0, pageContentOwnsLayout: Bool = false,
+         recedeProgress: CGFloat = 0, pageContentOwnsLayout: Bool = false, backdrop: PublicHeadBackdrop = .frost,
          @ViewBuilder titleFace: () -> Title, @ViewBuilder medium: () -> Medium,
          @ViewBuilder expanded: () -> Expanded, @ViewBuilder content: () -> Content) {
         self.init(detent: detent, lip: lip, readout: readout, pips: pips, title: title, trailingItems: trailingItems,
                   pageScrollIdentifier: pageScrollIdentifier, recedeProgress: recedeProgress,
-                  pageContentOwnsLayout: pageContentOwnsLayout, titleFace: titleFace, medium: medium,
-                  expanded: expanded, content: content, pinned: { EmptyView() })
+                  pageContentOwnsLayout: pageContentOwnsLayout, backdrop: backdrop, titleFace: titleFace,
+                  medium: medium, expanded: expanded, content: content, pinned: { EmptyView() })
     }
 }
 
@@ -766,16 +779,42 @@ private struct PublicHeadSpillGradient: View, Equatable {
     }
 }
 
+/// The frost's blur on the page. Under a scrim the page stays sharp.
+private struct PublicHeadVeil: ViewModifier {
+    let model: PublicHeadModel
+    let frosted: Bool
+
+    func body(content: Content) -> some View {
+        if frosted {
+            content.modifier(PublicHeadTrack(model: model, part: .veil))
+        } else {
+            content
+        }
+    }
+}
+
 struct PublicHeadScrim: View {
     let model: PublicHeadModel
+    var backdrop = PublicHeadBackdrop.frost
 
     var body: some View {
-        PublicColor.black
-            .ignoresSafeArea()
-            .modifier(PublicHeadTrack(model: model, part: .scrim))
-            .contentShape(Rectangle())
-            .allowsHitTesting(model.detent != .compact)
-            .accessibilityHidden(true)
+        Group {
+            switch backdrop {
+            case .frost:
+                PublicColor.black
+                    .ignoresSafeArea()
+                    .modifier(PublicHeadTrack(model: model, part: .scrim))
+            case .scrim:
+                let open = model.detent != .compact
+                PublicColor.black
+                    .ignoresSafeArea()
+                    .opacity(open ? PublicHeadBackdrop.scrimOpacity : 0)
+                    .animation(PublicMotion.headFade, value: open)
+            }
+        }
+        .contentShape(Rectangle())
+        .allowsHitTesting(model.detent != .compact)
+        .accessibilityHidden(true)
     }
 }
 

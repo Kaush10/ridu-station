@@ -42,8 +42,8 @@ struct AgentsScreen: View {
             PublicHead(detent: navigation.detentBinding(for: .agents), lip: .unlit,
                        readout: AgentsFormat.readout(board, query: query, list: list, selected: selected,
                                                      linked: inputs.account.isLinked, reading: inputs.agentReads.isReading),
-                       title: wordmark.title, pageContentOwnsLayout: true) {
-                BrushWordmark(wordmark)
+                       title: wordmark.title, pageContentOwnsLayout: true, backdrop: .scrim) {
+                BrushWordmark(wordmark, finish: .white)
             } medium: {
                 instrument(board, expanded: false)
                     .publicHeadReadout(state == .firstRead ? .readingAgents : AgentsFormat.headStatus(board, query: query, list: list, selected: selected,
@@ -81,6 +81,7 @@ struct AgentsScreen: View {
                 .animation(PublicMotion.headFade, value: state)
                 .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: searched)
                 .stationSearchResults()
+                .coordinateSpace(.deckPage)
             } pinned: {
                 if let deck = onDeck?.deck, board.source != .showcase {
                     AgentsStripBand(deck: deck, progress: strip) {
@@ -101,7 +102,9 @@ struct AgentsScreen: View {
             }
         }
         .stationSearch(list == .agents ? $agentSearch : $bangbooSearch, in: searchFace(board),
-                       isPresented: $searching, placesField: selection == nil) { open(deck.targets[$0]) }
+                       isPresented: $searching, placesField: selection == nil, underHead: .agents) {
+            open(deck.targets[$0])
+        }
         .safeAreaBar(edge: .bottom) {
             if let selection {
                 AgentsCompareTray(agents: selection.agents.compactMap(board.agent)) { compare(selection) }
@@ -134,6 +137,8 @@ struct AgentsScreen: View {
         .sheet(item: navigation.codexSheetBinding(of: .agents)) { route in
             CodexPresentedSheet(route: route, root: .agents)
         }
+        // A jump left pending when the page goes away must not land a sheet on a root no one is looking at.
+        .onDisappear { navigation.dropJump() }
         .onAppear {
             guard CodexListPreferences.restoresLists, navigation.extras(of: .agents).isEmpty else { return }
             let store = CodexListPreferences()
@@ -366,26 +371,36 @@ struct AgentsScreen: View {
                                 go: go)
     }
 
+    /// 08.14: a sheet or a page switch waits for the head to land on compact.
     private func go(_ place: AgentsDrawerPlace) {
         opens += 1
         switch place {
-        case .build(let agent): navigation.presentBuild(of: agent, on: .agents)
-        case .history(let agent): present(.buildHistory(agent))
-        case .compare(let agents) where agents.count >= 2: present(.compare(Array(agents.prefix(AgentsFormat.compareLimit))))
+        case .build(let agent): jump(.build(agent, .discs))
+        case .history(let agent): jump(.buildHistory(agent))
+        case .compare(let agents) where agents.count >= 2: jump(.compare(Array(agents.prefix(AgentsFormat.compareLimit))))
         case .compare(let agents):
-            navigation.setDetent(.compact, of: .agents)
-            list = .agents
-            setSelecting(true, picking: agents.first)
-        case .bangboos:
-            navigation.setDetent(.compact, of: .agents)
-            withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
-                selection = nil
-                list = .bangboos
+            navigation.jump(from: .agents, reduceMotion: reduceMotion) {
+                list = .agents
+                setSelecting(true, picking: agents.first)
             }
-        case .domains: present(.discDomains)
-        case .kit(let name): navigation.present(CodexSheetRoute.agentKit(name: name), on: .agents)
-        case .account: present(.account)
+        case .bangboos:
+            navigation.jump(from: .agents, reduceMotion: reduceMotion) {
+                withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
+                    selection = nil
+                    list = .bangboos
+                }
+            }
+        case .domains: jump(.discDomains)
+        case .kit(let name):
+            navigation.jump(from: .agents, reduceMotion: reduceMotion) {
+                navigation.present(CodexSheetRoute.agentKit(name: name), on: .agents)
+            }
+        case .account: jump(.account)
         }
+    }
+
+    private func jump(_ route: PublicSheetRoute) {
+        navigation.jump(from: .agents, reduceMotion: reduceMotion) { present(route) }
     }
 
     private func open(_ target: AgentsDeckTarget?) {

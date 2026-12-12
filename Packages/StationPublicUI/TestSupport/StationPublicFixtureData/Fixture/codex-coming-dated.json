@@ -1,0 +1,25 @@
+[
+  {
+    "name": "Cecilia Lorei",
+    "rarity": "S",
+    "specialty": "Support",
+    "attribute": "Wind",
+    "faction": "Angels of Delusion",
+    "expectedRelease": "2026-12-12"
+  },
+  {
+    "name": "Hugie Hermond",
+    "rarity": "S",
+    "specialty": "Rupture",
+    "attribute": "Ice",
+    "faction": "Ridu Times"
+  },
+  {
+    "name": "Kafka",
+    "agentID": 1651,
+    "rarity": "S",
+    "specialty": "Anomaly",
+    "attribute": "Electric",
+    "faction": "Unknown Realm"
+  }
+]

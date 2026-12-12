@@ -113,25 +113,27 @@ struct SearchDocument<Item: Sendable, Token: FacetedSearchToken> {
         terms = Dictionary(tokens.map { ($0, [$0.label] + (tokenAliases[$0] ?? [])) }, uniquingKeysWith: { first, _ in first })
     }
 
-    fileprivate func textRank(for query: String) -> (quality: Int, field: Int)? {
+    fileprivate func textRank(for query: String, excluding token: Token?) -> (quality: Int, field: Int)? {
         if query.isEmpty { return (0, 0) }
         let nameMatch = SearchText.bestMatch(for: query, in: [name] + aliases, allowsSubstring: true)
-        return [nameMatch.map { ($0.rawValue, 0) }, tokenRank(for: query).map { ($0, 1) }]
+        return [nameMatch.map { ($0.rawValue, 0) }, tokenRank(for: query, excluding: token).map { ($0, 1) }]
             .compactMap { $0 }.min(by: <)
     }
 
-    fileprivate func tokenRank(for query: String) -> Int? {
-        SearchText.bestMatch(for: query, in: terms.values.joined())?.rawValue
+    fileprivate func tokenRank(for query: String, excluding token: Token?) -> Int? {
+        let searchableTerms = terms.lazy.filter { $0.key != token }.map(\.value).joined()
+        return SearchText.bestMatch(for: query, in: searchableTerms)?.rawValue
     }
 }
 
 enum SearchEngine {
     static func search<Item, Token>(_ documents: [SearchDocument<Item, Token>], text: String, tokens: [Token],
-                                    singular: String, plural: String,
+                                    singular: String, plural: String, excludingTextToken: Token? = nil,
                                     preferTokenMatchesIn context: ((Item) -> Bool)? = nil) -> SearchResults<Item, Token> {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let ranked = documents.map { document in
-            (document: document, rank: document.textRank(for: query), missing: tokens.filter { document.terms[$0] == nil })
+            (document: document, rank: document.textRank(for: query, excluding: excludingTextToken),
+             missing: tokens.filter { document.terms[$0] == nil })
         }.sorted { lhs, rhs in
             let left = lhs.rank ?? (Int.max, 0)
             let right = rhs.rank ?? (Int.max, 0)
@@ -146,7 +148,7 @@ enum SearchEngine {
             }
             guard !query.isEmpty, !hasNamePrefix else { return textMatches }
             let contextualMatches = textMatches.filter {
-                includes($0.document.item) && $0.document.tokenRank(for: query) != nil
+                includes($0.document.item) && $0.document.tokenRank(for: query, excluding: excludingTextToken) != nil
             }
             return contextualMatches.isEmpty ? textMatches : contextualMatches
         } ?? textMatches
