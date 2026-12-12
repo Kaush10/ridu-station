@@ -49,10 +49,12 @@ public final class PublicNavigation {
     public func detent(of root: PublicRoot) -> HeadDetent { detents[root] ?? .compact }
 
     public func setDetent(_ detent: HeadDetent, of root: PublicRoot) {
+        // A head opened again takes back the jump still landing on it, even if it closes again before the landing.
+        if detent != .compact, pendingJump?.root == root { dropJump() }
         detents[root] = detent
     }
 
-    @ObservationIgnored private var pendingJump: Task<Void, Never>?
+    @ObservationIgnored private var pendingJump: (root: PublicRoot, wait: Task<Void, Never>)?
 
     /// A Top Drawer jump (Paper 08.14): the head settles to compact, and the sheet presents or the page switches once
     /// the head has landed, so the head never stays open over either. Reduce Motion fades the head and goes at once. A
@@ -78,12 +80,12 @@ public final class PublicNavigation {
             pendingJump = nil
             present()
         }
-        pendingJump = wait
+        pendingJump = (root, wait)
         return wait
     }
 
     func dropJump() {
-        pendingJump?.cancel()
+        pendingJump?.wait.cancel()
         pendingJump = nil
     }
 

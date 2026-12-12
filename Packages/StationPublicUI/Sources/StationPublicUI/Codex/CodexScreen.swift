@@ -13,8 +13,7 @@ struct CodexScreen: View {
     @State private var marks = UnobservedScrollMarks()
     @State private var position = ScrollPosition()
     @State private var arriving: CodexCategory?
-    /// The switchboard tile a pending jump has filled, until the head lands and the page switches (08.14).
-    @State private var filling: CodexCategory?
+    @State private var fill = CodexSwitchFill()
     @State private var switches = 0
     @State private var opens = 0
     private let preferences = CodexPreferences()
@@ -41,9 +40,9 @@ struct CodexScreen: View {
                        readout: reference.readout(in: inputs.region.timeZone) ?? deck.readout, title: wordmark.title, pageContentOwnsLayout: true) {
                 BrushWordmark(wordmark, finish: .white)
             } medium: {
-                instrument(board, category: filling ?? category, deck: deck, expanded: false)
+                instrument(board, category: category, deck: deck, expanded: false)
             } expanded: {
-                instrument(board, category: filling ?? category, deck: deck, expanded: true)
+                instrument(board, category: category, deck: deck, expanded: true)
             } content: {
                 VStack(spacing: 0) {
                     if read.failed || (read.loading && reference == .offline) {
@@ -183,7 +182,7 @@ struct CodexScreen: View {
             })
         }
         return CodexInstrument(board: board, category: category, next: next?.bosses.isEmpty == false ? next : nil,
-                               linked: inputs.account.isLinked, expanded: expanded) { place in
+                               linked: inputs.account.isLinked, expanded: expanded, fill: fill) { place in
             switch place {
             case .sheet(let route):
                 opens += 1
@@ -193,13 +192,7 @@ struct CodexScreen: View {
                     navigation.setDetent(.compact, of: .codex)
                     return
                 }
-                switches += 1
-                filling = next
-                let tap = switches
-                navigation.jump(from: .codex, reduceMotion: reduceMotion, dropped: {
-                    if switches == tap { filling = nil }
-                }) {
-                    filling = nil
+                fill.jump(to: next, on: navigation, reduceMotion: reduceMotion) {
                     select(next, from: deck, counted: false)
                 }
             }

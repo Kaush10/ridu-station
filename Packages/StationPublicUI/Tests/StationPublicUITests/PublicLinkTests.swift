@@ -336,4 +336,30 @@ struct PublicLinkTests {
         #expect(switched == ["discs", "agents"])
         #expect(dropped == ["bosses", "engines"])
     }
+
+    @Test func aHeadReopenedAndClosedBeforeTheLandingDropsTheTileJump() async throws {
+        let navigation = PublicNavigation()
+        let fill = CodexSwitchFill()
+        var switched: [CodexCategory] = []
+        let jump = { (next: CodexCategory) in
+            fill.jump(to: next, on: navigation, reduceMotion: false) { switched.append(next) }
+        }
+
+        navigation.setDetent(.expanded, of: .codex)
+        let stale = try #require(jump(.driveDiscs))
+        #expect(fill.category == .driveDiscs)
+        #expect(fill.taps == 1)
+        navigation.setDetent(.medium, of: .codex)
+        navigation.setDetent(.compact, of: .codex)
+        await stale.value
+        #expect(switched.isEmpty)
+        #expect(fill.category == nil)
+
+        navigation.setDetent(.expanded, of: .codex)
+        let landed = try #require(jump(.bangboos))
+        await landed.value
+        #expect(switched == [.bangboos])
+        #expect(fill.category == nil)
+        #expect(fill.taps == 2)
+    }
 }

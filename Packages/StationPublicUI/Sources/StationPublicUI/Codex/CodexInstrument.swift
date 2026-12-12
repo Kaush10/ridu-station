@@ -1,3 +1,4 @@
+import Observation
 import StationCore
 import StationDesignKit
 import SwiftUI
@@ -32,6 +33,7 @@ struct CodexInstrument: View {
     let next: CodexNextCycle?
     let linked: Bool
     let expanded: Bool
+    let fill: CodexSwitchFill
     let go: (CodexDrawerPlace) -> Void
 
     var body: some View {
@@ -55,7 +57,7 @@ struct CodexInstrument: View {
                 if let next, board.cycle != nil {
                     CodexNextCycleRow(next: next, format: format, go: go)
                 }
-                CodexSwitchboard(board: board, category: category, linked: linked, go: go)
+                CodexSwitchboard(board: board, category: category, fill: fill, linked: linked, go: go)
                 if let first = board.coming.first {
                     CodexComingJump(coming: board.coming, format: format, place: .sheet(.agentKit(name: first.name)), go: go)
                 }
@@ -272,28 +274,57 @@ private struct CodexNextCycleRow: View {
     }
 }
 
-/// Every category with its size and what is yours. The current category is filled; a tap switches the page to it.
+/// The switchboard tile a Top Drawer jump has filled, until the head lands and the page switches (08.14). Only the
+/// switchboard reads it, so a tap redraws the tiles and not the page under the head.
+@Observable final class CodexSwitchFill {
+    private(set) var category: CodexCategory?
+    private(set) var taps = 0
+
+    /// Fills `next`'s tile and jumps: the page switches once the head lands, and the tile empties if the jump is dropped.
+    @discardableResult
+    func jump(to next: CodexCategory, on navigation: PublicNavigation, reduceMotion: Bool,
+              switchPage: @escaping () -> Void) -> Task<Void, Never>? {
+        category = next
+        taps += 1
+        let tap = taps
+        return navigation.jump(from: .codex, reduceMotion: reduceMotion, dropped: { [weak self] in
+            if let self, taps == tap { category = nil }
+        }) { [weak self] in
+            self?.category = nil
+            switchPage()
+        }
+    }
+}
+
+/// Every category with its size and what is yours. The current category is filled; a tap fills its tile and switches
+/// the page to it once the head lands (03.7, 08.16).
 private struct CodexSwitchboard: View {
     let board: CodexBoard
     let category: CodexCategory
+    let fill: CodexSwitchFill
     let linked: Bool
     let go: (CodexDrawerPlace) -> Void
 
     var body: some View {
+        let shown = fill.category ?? category
         VStack(alignment: .leading, spacing: 8) {
             Text("GO TO").publicText(CodexDrawerStyle.kicker)
             HStack(spacing: 6) {
                 ForEach(CodexCategory.allCases, id: \.self) { item in
-                    TopDrawerJump(to: .category(item), go: go) { tile(item) }
+                    TopDrawerJump(to: .category(item), go: go) { tile(item, on: item == shown) }
                         .buttonStyle(AgentsPressStyle())
-                        .accessibilityAddTraits(item == category ? .isSelected : [])
+                        // Outside the press, so the tapped tile shows its fill at full strength on the frame it fills.
+                        .background {
+                            if item == shown { CodexDrawerStyle.tileOn.equatable() }
+                        }
+                        .accessibilityAddTraits(item == shown ? .isSelected : [])
                 }
             }
         }
+        .sensoryFeedback(PublicHaptics.segment, trigger: fill.taps)
     }
 
-    private func tile(_ item: CodexCategory) -> some View {
-        let on = item == category
+    private func tile(_ item: CodexCategory, on: Bool) -> some View {
         let yours = linked || item == .bosses ? board.yours(item) : 0
         return VStack(alignment: .leading, spacing: 2) {
             Text("\(CodexScreen.counts(board)[item] ?? 0)")
@@ -310,11 +341,7 @@ private struct CodexSwitchboard: View {
         .padding(EdgeInsets(top: 9, leading: 9, bottom: 6, trailing: 8))
         .frame(maxWidth: .infinity, minHeight: 70, alignment: .topLeading)
         .background {
-            if on {
-                CodexDrawerStyle.tileOn.equatable()
-            } else {
-                PublicSurface.well(radius: PublicRadius.instrument).equatable()
-            }
+            if !on { PublicSurface.well(radius: PublicRadius.instrument).equatable() }
         }
         .contentShape(.rect(cornerRadius: PublicRadius.instrument))
     }
