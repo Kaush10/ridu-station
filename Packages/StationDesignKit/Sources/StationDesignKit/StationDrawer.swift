@@ -295,6 +295,9 @@ public struct StationDrawer<Content: View, Footer: View>: View {
             .onDisappear {
                 overhang?.wrappedValue = StationOverhang()
             }
+            #if DEBUG
+            .modifier(StationDrawerTrace(selectedLarge: detent == .large, landed: track.landed, surface: activeSurface))
+            #endif
     }
 
     private var bottomPadding: CGFloat {
@@ -579,6 +582,41 @@ private struct StationSheetGround: ViewModifier {
             .animation(PublicMotion.reducedToFade(PublicMotion.headFade, reduceMotion), value: surface)
     }
 }
+
+#if DEBUG
+/// `-StationDrawerTrace` lists, in order, each stop a drawer selects, each stop it lands on and each change of its
+/// ground, on the `stationDrawer.trace` element at the top of the sheet, for UI tests. Times are system uptime in ms.
+private struct StationDrawerTrace: ViewModifier {
+    static let enabled = ProcessInfo.processInfo.arguments.contains("-StationDrawerTrace")
+    let selectedLarge: Bool
+    let landed: StationOverhang.Stop?
+    let surface: StationSheetSurface
+    @State private var log: [String] = []
+
+    func body(content: Content) -> some View {
+        if Self.enabled {
+            content
+                .onChange(of: selectedLarge, initial: true) { _, large in note(large ? "select.large" : "select.half") }
+                .onChange(of: landed, initial: true) { _, stop in
+                    if let stop { note(stop == .large ? "land.large" : "land.half") }
+                }
+                .onChange(of: surface, initial: true) { _, surface in note(surface == .solid ? "ground.solid" : "ground.glass") }
+                .overlay(alignment: .top) {
+                    Color.clear.frame(width: 1, height: 1)
+                        .accessibilityElement()
+                        .accessibilityIdentifier("stationDrawer.trace")
+                        .accessibilityValue(log.joined(separator: " "))
+                }
+        } else {
+            content
+        }
+    }
+
+    private func note(_ event: String) {
+        log.append("\(event)@\(Int((ProcessInfo.processInfo.systemUptime * 1000).rounded()))")
+    }
+}
+#endif
 
 #if os(iOS)
 private struct DrawerRelease: UIGestureRecognizerRepresentable {

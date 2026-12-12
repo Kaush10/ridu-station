@@ -179,12 +179,71 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         interruptThenDismiss(title)
     }
 
-    @MainActor private func open(_ fixture: String, route: String? = nil, board: String? = nil) {
+    /// 04.6: the ground stays glass at the half and through the drag, and changes only once the sheet lands.
+    @MainActor func testBuildGroundChangesOnlyOnLanding() {
+        open("agents", route: Self.build, extra: ["-StationDrawerTrace"])
+        let trace = drawerTrace()
+        var log = waitFor("land.half", in: trace)
+        let half = trace.frame.minY
+
+        drag(from: half + 150, by: -120, speed: .slow, hold: 0.4)
+        XCTAssertEqual(trace.frame.minY, half, accuracy: 3, "An interrupted pull did not settle back on the half")
+        XCTAssertFalse(events(trace).contains("ground.solid"), "An interrupted pull turned the ground solid")
+
+        drag(from: half + 150, by: -340, speed: .slow)
+        log = waitFor("ground.solid", in: trace)
+        XCTAssertLessThan(log.lastIndex(of: "land.large") ?? .max, log.lastIndex(of: "ground.solid") ?? -1,
+                          "The ground turned solid before the sheet landed on full: \(log)")
+
+        let full = log.count
+        drag(from: trace.frame.minY + 110, by: 340, speed: .slow)
+        log = waitFor("ground.glass", in: trace, after: full)
+        let pulled = Array(log[full...])
+        XCTAssertLessThan(pulled.firstIndex(of: "land.half") ?? .max, pulled.firstIndex(of: "ground.glass") ?? -1,
+                          "The ground turned glass before the sheet landed on its half: \(pulled)")
+        XCTAssertEqual(trace.frame.minY, half, accuracy: 3)
+    }
+
+    /// A drawer that opens straight at full is solid from its first frame.
+    @MainActor func testFullBuildOpensSolid() {
+        open("agents", route: Self.build, extra: ["-StationDrawerTrace", "-AgentDrawerBoard", "04.6"])
+        let trace = drawerTrace()
+        let log = waitFor("land.large", in: trace)
+        XCTAssertEqual(log.first(where: { $0.hasPrefix("ground.") }), "ground.solid", "\(log)")
+        XCTAssertFalse(log.contains("ground.glass"), "A full launch showed glass: \(log)")
+    }
+
+    private static let build = "agents?sheet=build&agent=1371"
+
+    @MainActor private func drawerTrace() -> XCUIElement {
+        let trace = app.descendants(matching: .any)["stationDrawer.trace"]
+        XCTAssertTrue(trace.waitForExistence(timeout: 15), app.debugDescription)
+        return trace
+    }
+
+    @MainActor private func events(_ trace: XCUIElement) -> [String] {
+        (trace.value as? String ?? "").split(separator: " ").map { String($0.prefix { $0 != "@" }) }
+    }
+
+    @MainActor @discardableResult
+    private func waitFor(_ event: String, in trace: XCUIElement, after count: Int = 0) -> [String] {
+        let deadline = Date.now.addingTimeInterval(6)
+        while Date.now < deadline {
+            let log = events(trace)
+            if log.count > count, log[count...].contains(event) { return log }
+            RunLoop.current.run(until: Date.now.addingTimeInterval(0.1))
+        }
+        XCTFail("\(event) never arrived: \(trace.value ?? "no trace")")
+        return events(trace)
+    }
+
+    @MainActor private func open(_ fixture: String, route: String? = nil, board: String? = nil, extra: [String] = []) {
         continueAfterFailure = false
         if app.state != .notRunning { app.terminate() }
         app.launchArguments = ["-PublicFixture", fixture, "-PublicFixtureRemoteArt", "0", "-StationPerfHUD", "0"]
         if let route { app.launchArguments += ["-PublicRoute", route] }
         if let board { app.launchArguments += ["-CodexDrawerBoard", board] }
+        app.launchArguments += extra
         app.launch()
     }
 
