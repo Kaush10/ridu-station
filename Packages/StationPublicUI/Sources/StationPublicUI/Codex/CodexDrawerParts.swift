@@ -105,13 +105,16 @@ struct CodexProse: View {
     var litVariables = false
     var rollValues = false
     var style = CodexSheetStyle.prose
+    /// Set where a sheet lifts its keywords off a dimmer body.
+    var keywordColor: Color?
+    var leading: CGFloat?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, paragraph in
                 let text = rendered(paragraph)
                     .publicText(style)
-                    .lineSpacing(style.size >= 15 ? 4 : 2)
+                    .lineSpacing(leading ?? (style.size >= 15 ? 4 : 2))
                     .fixedSize(horizontal: false, vertical: true)
                 if rollValues {
                     text.publicRoll(paragraph.spans.filter { $0.kind == .variable }.map(\.text))
@@ -126,7 +129,7 @@ struct CodexProse: View {
         paragraph.spans.reduce(Text("")) { line, span in
             let segment = Text(span.text)
             let styled: Text = switch span.kind {
-            case .keyword: segment.fontWeight(.semibold)
+            case .keyword: keywordColor.map { segment.fontWeight(.semibold).foregroundStyle($0) } ?? segment.fontWeight(.semibold)
             case .variable where litVariables: segment.fontWeight(.semibold).foregroundStyle(CodexSheetStyle.litGreen)
             default: segment
             }

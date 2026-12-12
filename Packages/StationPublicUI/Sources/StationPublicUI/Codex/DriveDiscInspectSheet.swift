@@ -175,10 +175,14 @@ struct DriveDiscInspectSheet: View {
                 Text("4-PIECE").publicText(CodexSheetStyle.kicker)
                 Spacer(minLength: 0)
                 if let wearer = board.wearers.first(where: { $0.pieces >= 4 }) {
-                    Text("ON \(wearer.name.uppercased())").publicText(CodexSheetStyle.kicker, color: PublicColor.a1Green)
+                    HStack(spacing: 6) {
+                        PublicSurface(shape: .capsule, paints: [.solid(PublicColor.liveGreen)]).frame(width: 6, height: 6).accessibilityHidden(true)
+                        Text("ON \(wearer.name.uppercased())").publicText(CodexSheetStyle.kicker, color: PublicColor.a1Green)
+                    }
                 }
             }
-            CodexProse(paragraphs: board.fourPiece.paragraphs, style: PublicTextStyle(14, color: PublicColor.figureDim))
+            CodexProse(paragraphs: board.fourPiece.paragraphs, style: PublicTextStyle(14, color: PublicColor.figureDim),
+                       keywordColor: PublicColor.text, leading: 3)
             if let stacks = stackValues(in: board.fourPiece.text) {
                 EndgameHairline()
                 HStack(spacing: 8) {
@@ -322,8 +326,11 @@ private struct DiscPartitionCard: View {
     private func partition(_ verse: DriveDiscCodexEntry.Partition) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(verse.title.uppercased()).publicText(PublicTextStyle(9, tracking: 0.1, color: PublicColor.faint))
-            CodexProse(paragraphs: verse.text.paragraphs, style: PublicTextStyle(15, color: PublicColor.detail))
+            CodexProse(paragraphs: verse.text.paragraphs, style: PublicTextStyle(15, italic: true, color: PublicColor.detail))
         }
-        .padding(.leading, 14)
+        .padding(.leading, 16)
+        .background(alignment: .leading) {
+            PublicSurface(shape: .rounded(0), paints: [.solid(PublicColor.white.opacity(PublicInkLevel.rule))]).frame(width: 2)
+        }
     }
 }
