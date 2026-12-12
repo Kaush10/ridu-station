@@ -74,8 +74,11 @@ struct HoYoWikiArtwork: Sendable {
     func interfaceAnimation(named name: String) async throws -> URL? {
         let entries = try await engines.value(for: "en-us", staleWhileRevalidate: true) { try await loadEngines() }
         guard let id = entries[name], !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
-        return try await discs.value(for: id, staleWhileRevalidate: true) {
-            if let url = try await gallery(id, language: "en-us", label: "Interface Animation") {
+        // Yesterday Calls and Grill O'Wisp label the inventory turntable as the interface.
+        // Keep their Japanese equipment art separate from previously cached turntables.
+        let useJapanese = id == "964" || id == "936"
+        return try await discs.value(for: useJapanese ? "ja-jp-\(id)" : id, staleWhileRevalidate: true) {
+            if !useJapanese, let url = try await gallery(id, language: "en-us", label: "Interface Animation") {
                 return Disc(url: url)
             }
             // The same entry IDs have more complete equipment art in other languages.
