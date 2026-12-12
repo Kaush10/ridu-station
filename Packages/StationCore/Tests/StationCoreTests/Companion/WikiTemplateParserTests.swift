@@ -51,6 +51,19 @@ struct WikiTemplateParserTests {
         } == ["Chain Parry", "Overheat", "once"])
     }
 
+    @Test func hidesNestedExtraEffectDefinitionsButPreservesRepeatedVisibleText() {
+        let definition = """
+        <span style="display:none" class="zzw-extra-effect mw-collapsible-content">\
+        <span>Echo</span><span>Deals <span>damage</span>.<br />Again.</span></span>
+        """
+        let mechanic = WikiTemplateParser.structured("""
+        <b>Echo</b>\(definition), Echo\(definition)! \
+        <span class="mw-collapsible-content">Keep</span> <span class="zzw-extra-effect">both.</span>
+        """)
+        #expect(mechanic.text == "Echo, Echo! Keep both.")
+        #expect(mechanic.spans.first == .init(text: "Echo", style: .highlighted))
+    }
+
     @Test func handlesMissingMalformedAndUnsupportedMarkup() {
         let empty = WikiTemplateParser.structured("<!--comment--><script>discard()</script>[[File:Image.png]]{{Icon|Fire}}")
         #expect(empty.paragraphs.isEmpty)

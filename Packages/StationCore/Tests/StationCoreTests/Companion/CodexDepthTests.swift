@@ -214,6 +214,34 @@ struct CodexDepthTests {
         #expect(try await stale.agent(named: "Nicole") == kit)
     }
 
+    @Test func kitKeepsOnlyTheVisibleExtraEffectLabel() async throws {
+        let server = StubServer { request in
+            if request.query("action") == "expandtemplates" {
+                return Self.expansion(Self.skill("Dodge Counter: Bloodbloom Oath - Returning Edge",
+                    type: "Dodge", subtype: "Dodge Counter", body: """
+                    Press <span class="zzw-icon  " title="Basic Attack">[[File:Icon Basic Attack.png|24px|alt=Basic Attack|link=]]</span> during a '''Perfect Dodge''' to activate:<br />
+                    Delivers a powerful forward counterattack with the Blood Axe, dealing <span class="text-electric"><b>Electric DMG</b></span>.<br />
+                    <span class="custom-tt-wrapper zzw-extra-effect-wrapper toggle-tooltip mw-collapsible mw-made-collapsible mw-collapsed zzw-collapsible">\
+                    <span class="mw-collapsible-toggle mw-collapsible-toggle-default mw-collapsible-toggle-collapsed zzw-extra-effect toggle-tooltip">Crimson Inscription</span>\
+                    <span class="mw-collapsible-content zzw-extra-effect" style="display:none">\
+                    <span class="zzw-extra-effect-header">Crimson Inscription</span>\
+                    <span class="zzw-extra-effect-content">Transforms her weapon into a Blood Axe, replacing Claret's attacks with Bloodbloom Oath skills and increasing her CRIT Rate and Gash Buildup Rate.</span>\
+                    </span></span> will not end during this skill.<br />Character is invulnerable while using this skill.
+                    """))
+            }
+            return Self.article("Claret Flint", "{{Agent Infobox|name=Claret Flint}}{{Skill Table}}")
+        }
+        let kit = try await AgentKitClient(session: server.session, cacheDirectory: EnkaFixtures.temporaryDirectory())
+            .agent(named: "Claret")
+        let move = try #require(kit.moves(in: .dodge).first)
+        #expect(move.condition?.text == "Press Basic Attack during a Perfect Dodge to activate")
+        #expect(move.effect.paragraphs.map(\.text) == [
+            "Delivers a powerful forward counterattack with the Blood Axe, dealing Electric DMG.",
+            "Crimson Inscription will not end during this skill.",
+            "Character is invulnerable while using this skill.",
+        ])
+    }
+
     @Test func kitKeepsSubMovesAndResolvesCoreSkillValues() async throws {
         let server = StubServer { request in
             if request.query("action") == "expandtemplates" {
