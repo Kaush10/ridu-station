@@ -228,33 +228,50 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
     }
 
     /// 03.3, 08.13: the drawer opens at its top, and the Compare row takes a tap anywhere it is drawn, down to the
-    /// lip's own row, at rest (where the drawer's foot cuts it) and scrolled. Both forms land with the head compact.
+    /// lip's own row, at rest (where the drawer's foot cuts it) and scrolled. Each tap lands with the head compact.
     @MainActor func testCompareRowTakesTapsDownToTheLip() {
-        let forms = [("agents", "Compare starred", app.staticTexts["STATS"]),
-                     ("agents-empty-starred", "Star up to 4 to compare", app.buttons["Done"])]
-        for (fixture, title, target) in forms {
-            for scrolled in [false, true] {
-                for spot in [0.1, 0.5, 1.0] {
-                    open(fixture, route: "agents?detent=expanded")
-                    let lip = head("Expanded")
-                    // A page band restored on launch used to send the drawer to its end about a second in.
-                    RunLoop.current.run(until: Date.now.addingTimeInterval(1.5))
-                    let grades = app.staticTexts["BUILD GRADES"].firstMatch
-                    XCTAssertGreaterThanOrEqual(grades.frame.minY, app.buttons["publicHead.drum"].firstMatch.frame.maxY,
-                                                "The drawer opened scrolled away from its top")
-                    if scrolled { drag(from: 400, by: -90, speed: .slow, hold: 0.4) }
-                    let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
-                    XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription)
-                    // The lip draws a 28-pt row and reaches 8 pt below it; everything above that row is the window's.
-                    let bottom = min(row.frame.maxY, lip.frame.maxY - 36)
-                    let y = row.frame.minY + 2 + (bottom - row.frame.minY - 4) * spot
-                    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: row.frame.midX, dy: y)).tap()
-                    XCTAssertTrue(target.wait(for: \.exists, toEqual: true, timeout: 5),
-                                  "\(fixture) \(scrolled ? "scrolled" : "at rest"): a tap at y \(y) missed \(title)")
-                    XCTAssertTrue(head("Compact").exists)
-                }
+        let (fixture, title, target) = ("agents", "Compare starred", app.staticTexts["STATS"])
+        for scrolled in [false, true] {
+            for spot in [0.1, 0.5, 1.0] {
+                open(fixture, route: "agents?detent=expanded")
+                let lip = head("Expanded")
+                // A page band restored on launch used to send the drawer to its end about a second in.
+                RunLoop.current.run(until: Date.now.addingTimeInterval(1.5))
+                let grades = app.staticTexts["BUILD GRADES"].firstMatch
+                XCTAssertGreaterThanOrEqual(grades.frame.minY, app.buttons["publicHead.drum"].firstMatch.frame.maxY,
+                                            "The drawer opened scrolled away from its top")
+                if scrolled { drag(from: 400, by: -90, speed: .slow, hold: 0.4) }
+                let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+                XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription)
+                // The lip draws a 28-pt row and reaches 8 pt below it; everything above that row is the window's.
+                let bottom = min(row.frame.maxY, lip.frame.maxY - 36)
+                let y = row.frame.minY + 2 + (bottom - row.frame.minY - 4) * spot
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: row.frame.midX, dy: y)).tap()
+                XCTAssertTrue(target.wait(for: \.exists, toEqual: true, timeout: 5),
+                              "\(fixture) \(scrolled ? "scrolled" : "at rest"): a tap at y \(y) missed \(title)")
+                XCTAssertTrue(head("Compact").exists)
             }
         }
+    }
+
+    /// 08.14 a179K: with nothing starred there is no Compare row, and the next Go to row takes its place under the
+    /// header with the same spacing.
+    @MainActor func testNoStarredLeavesNoCompareRow() {
+        func firstRowGap(_ fixture: String, first: String) -> CGFloat {
+            open(fixture, route: "agents?detent=expanded")
+            _ = head("Expanded")
+            let header = app.staticTexts["GO TO"].firstMatch
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", first)).firstMatch
+            XCTAssertTrue(header.waitForExistence(timeout: 5) && row.waitForExistence(timeout: 5), app.debugDescription)
+            return row.frame.minY - header.frame.maxY
+        }
+        let starred = firstRowGap("agents", first: "Compare starred")
+        let none = firstRowGap("agents-empty-starred", first: "Bangboos")
+        for title in ["Compare starred", "Star up to"] {
+            XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch.exists,
+                           "\(title) shows with nothing starred")
+        }
+        XCTAssertEqual(none, starred, accuracy: 0.5, "The first Go to row left a gap where Compare was")
     }
 
     /// The lip keeps its drag and its tap, and a tap below the open drawer, over the dimmed search field and the page,
