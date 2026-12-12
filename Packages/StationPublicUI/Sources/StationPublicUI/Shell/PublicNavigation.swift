@@ -54,12 +54,13 @@ public final class PublicNavigation {
 
     @ObservationIgnored private var pendingJump: Task<Void, Never>?
 
-    /// A Top Drawer jump to a sheet (Paper 08.14): the head settles to compact, and the sheet presents once the head
-    /// has landed, so the head never stays open over a sheet. Reduce Motion fades the head and presents at once. A
-    /// head opened again, a link or a sheet that arrives first, or leaving the root before it lands drops the jump.
-    /// Returns the wait, if there is one.
+    /// A Top Drawer jump (Paper 08.14): the head settles to compact, and the sheet presents or the page switches once
+    /// the head has landed, so the head never stays open over either. Reduce Motion fades the head and goes at once. A
+    /// head opened again, a link or a sheet that arrives first, or leaving the root before it lands drops the jump, and
+    /// `dropped` runs. Returns the wait, if there is one.
     @discardableResult
-    func jump(from root: PublicRoot, reduceMotion: Bool, present: @escaping () -> Void) -> Task<Void, Never>? {
+    func jump(from root: PublicRoot, reduceMotion: Bool, dropped: @escaping () -> Void = {},
+              present: @escaping () -> Void) -> Task<Void, Never>? {
         dropJump()
         let landing = PublicMotion.headLanding(reduceMotion: reduceMotion)
         guard detent(of: root) != .compact, landing > 0 else {
@@ -70,7 +71,10 @@ public final class PublicNavigation {
         setDetent(.compact, of: root)
         let wait = Task { [weak self] in
             try? await Task.sleep(for: .seconds(landing))
-            guard let self, !Task.isCancelled, detent(of: root) == .compact, slots[root] == nil else { return }
+            guard let self, !Task.isCancelled, detent(of: root) == .compact, slots[root] == nil else {
+                dropped()
+                return
+            }
             pendingJump = nil
             present()
         }

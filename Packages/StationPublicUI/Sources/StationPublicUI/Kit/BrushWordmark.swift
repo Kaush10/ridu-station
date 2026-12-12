@@ -17,7 +17,7 @@ public struct BrushWordmark: View {
         }
     }
 
-    /// Engraved is the brand face. White is the flat face the Agents and Codex expanded drawers wear (Paper 03.3, 03.7).
+    /// Engraved is the brand face. White is the flat face the Agents and Codex heads wear open (Paper 03.2, 03.3, 03.6, 03.7).
     public enum Finish: Sendable {
         case engraved, white
     }

@@ -43,7 +43,7 @@ struct AgentsScreen: View {
                        readout: AgentsFormat.readout(board, query: query, list: list, selected: selected,
                                                      linked: inputs.account.isLinked, reading: inputs.agentReads.isReading),
                        title: wordmark.title, pageContentOwnsLayout: true) {
-                BrushWordmark(wordmark, finish: navigation.detent(of: .agents) == .expanded ? .white : .engraved)
+                BrushWordmark(wordmark, finish: .white)
             } medium: {
                 instrument(board, expanded: false)
                     .publicHeadReadout(state == .firstRead ? .readingAgents : AgentsFormat.headStatus(board, query: query, list: list, selected: selected,
@@ -369,7 +369,7 @@ struct AgentsScreen: View {
                                 go: go)
     }
 
-    /// 08.14: a sheet waits for the head to land on compact; a page switch settles the head as it switches.
+    /// 08.14: a sheet or a page switch waits for the head to land on compact.
     private func go(_ place: AgentsDrawerPlace) {
         opens += 1
         switch place {
@@ -377,14 +377,16 @@ struct AgentsScreen: View {
         case .history(let agent): jump(.buildHistory(agent))
         case .compare(let agents) where agents.count >= 2: jump(.compare(Array(agents.prefix(AgentsFormat.compareLimit))))
         case .compare(let agents):
-            navigation.setDetent(.compact, of: .agents)
-            list = .agents
-            setSelecting(true, picking: agents.first)
+            navigation.jump(from: .agents, reduceMotion: reduceMotion) {
+                list = .agents
+                setSelecting(true, picking: agents.first)
+            }
         case .bangboos:
-            navigation.setDetent(.compact, of: .agents)
-            withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
-                selection = nil
-                list = .bangboos
+            navigation.jump(from: .agents, reduceMotion: reduceMotion) {
+                withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
+                    selection = nil
+                    list = .bangboos
+                }
             }
         case .domains: jump(.discDomains)
         case .kit(let name):

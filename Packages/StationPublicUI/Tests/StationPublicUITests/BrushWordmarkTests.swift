@@ -44,7 +44,7 @@ struct BrushWordmarkTests {
     }
 
     @Test(arguments: [(BrushWordmark.Name.agents, 124), (.codex, 106)])
-    @MainActor func theExpandedDrawerWearsTheFlatWhiteWordmarkAtPaperSize(_ name: BrushWordmark.Name, width: Int) throws {
+    @MainActor func theOpenAgentsAndCodexHeadsWearTheFlatWhiteWordmarkAtPaperSize(_ name: BrushWordmark.Name, width: Int) throws {
         let renderer = ImageRenderer(content: BrushWordmark(name, finish: .white))
         renderer.scale = 3
         let pixels = try PixelBuffer(try #require(renderer.cgImage))

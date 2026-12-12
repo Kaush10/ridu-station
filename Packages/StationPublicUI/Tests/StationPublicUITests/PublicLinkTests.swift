@@ -304,4 +304,36 @@ struct PublicLinkTests {
         await left.value
         #expect(navigation.codexSheet(of: .codex) == nil)
     }
+
+    @Test func aPageSwitchJumpSwitchesOnceTheHeadLandsAndTellsTheTileWhenItIsDropped() async throws {
+        let navigation = PublicNavigation()
+        var switched: [String] = []
+        var dropped: [String] = []
+        let jump = { (name: String) in
+            navigation.jump(from: .codex, reduceMotion: false, dropped: { dropped.append(name) }) { switched.append(name) }
+        }
+
+        navigation.setDetent(.expanded, of: .codex)
+        let landed = try #require(jump("discs"))
+        #expect(switched.isEmpty)
+        await landed.value
+        #expect(switched == ["discs"])
+        #expect(dropped.isEmpty)
+
+        navigation.setDetent(.medium, of: .codex)
+        let reopened = try #require(jump("bosses"))
+        navigation.setDetent(.medium, of: .codex)
+        await reopened.value
+        #expect(switched == ["discs"])
+        #expect(dropped == ["bosses"])
+
+        navigation.setDetent(.expanded, of: .codex)
+        let replaced = try #require(jump("engines"))
+        navigation.setDetent(.expanded, of: .codex)
+        let latest = try #require(jump("agents"))
+        await replaced.value
+        await latest.value
+        #expect(switched == ["discs", "agents"])
+        #expect(dropped == ["bosses", "engines"])
+    }
 }

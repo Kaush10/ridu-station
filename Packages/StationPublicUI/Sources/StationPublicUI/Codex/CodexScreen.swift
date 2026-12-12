@@ -13,6 +13,8 @@ struct CodexScreen: View {
     @State private var marks = UnobservedScrollMarks()
     @State private var position = ScrollPosition()
     @State private var arriving: CodexCategory?
+    /// The switchboard tile a pending jump has filled, until the head lands and the page switches (08.14).
+    @State private var filling: CodexCategory?
     @State private var switches = 0
     @State private var opens = 0
     private let preferences = CodexPreferences()
@@ -37,11 +39,11 @@ struct CodexScreen: View {
         ScrollViewReader { proxy in
             PublicHead(detent: navigation.detentBinding(for: .codex), lip: board.isOffline ? .amber : .unlit,
                        readout: reference.readout(in: inputs.region.timeZone) ?? deck.readout, title: wordmark.title, pageContentOwnsLayout: true) {
-                BrushWordmark(wordmark, finish: navigation.detent(of: .codex) == .expanded ? .white : .engraved)
+                BrushWordmark(wordmark, finish: .white)
             } medium: {
-                instrument(board, category: category, deck: deck, expanded: false)
+                instrument(board, category: filling ?? category, deck: deck, expanded: false)
             } expanded: {
-                instrument(board, category: category, deck: deck, expanded: true)
+                instrument(board, category: filling ?? category, deck: deck, expanded: true)
             } content: {
                 VStack(spacing: 0) {
                     if read.failed || (read.loading && reference == .offline) {
@@ -187,20 +189,31 @@ struct CodexScreen: View {
                 opens += 1
                 navigation.jump(from: .codex, reduceMotion: reduceMotion) { navigation.present(route, on: .codex) }
             case .category(let next):
-                navigation.setDetent(.compact, of: .codex)
-                select(next, from: deck)
+                guard next != CodexCategory(navigation.codexSearch.category) else {
+                    navigation.setDetent(.compact, of: .codex)
+                    return
+                }
+                switches += 1
+                filling = next
+                let tap = switches
+                navigation.jump(from: .codex, reduceMotion: reduceMotion, dropped: {
+                    if switches == tap { filling = nil }
+                }) {
+                    filling = nil
+                    select(next, from: deck, counted: false)
+                }
             }
         }
     }
 
-    private func select(_ next: CodexCategory, from deck: CodexDeck) {
+    private func select(_ next: CodexCategory, from deck: CodexDeck, counted: Bool = true) {
         let current = CodexCategory(navigation.codexSearch.category)
         guard next != current else { return }
         navigation.codexPlaces[current] = marks.settled
         marks.settled = nil
         marks.pinned.removeAll()
         marks.bands.removeAll()
-        switches += 1
+        if counted { switches += 1 }
         arriving = next
         withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
             navigation.codexSearch = CodexListPreferences.restoresLists
