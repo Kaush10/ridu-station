@@ -43,7 +43,7 @@ struct AgentsScreen: View {
                        readout: AgentsFormat.readout(board, query: query, list: list, selected: selected,
                                                      linked: inputs.account.isLinked, reading: inputs.agentReads.isReading),
                        title: wordmark.title, pageContentOwnsLayout: true) {
-                BrushWordmark(wordmark)
+                BrushWordmark(wordmark, finish: navigation.detent(of: .agents) == .expanded ? .white : .engraved)
             } medium: {
                 instrument(board, expanded: false)
                     .publicHeadReadout(state == .firstRead ? .readingAgents : AgentsFormat.headStatus(board, query: query, list: list, selected: selected,

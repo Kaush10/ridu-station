@@ -67,10 +67,7 @@ struct WEngineInspectSheet: View {
             WEngineDiscArt(engine: board.catalogEngine, fallback: board.icon, name: board.name)
             VStack(alignment: .leading, spacing: 8) {
                 Text("W-ENGINE").publicText(PublicTextStyle(10, tracking: 0.12, color: PublicColor.muted))
-                Text(board.name)
-                    .publicText(PublicTextStyle(24, .heavy, expanded: true, tracking: -0.01))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
+                WEngineTitle(name: board.name)
                 HStack(spacing: 10) {
                     if let rarity = board.rarity {
                         PublicRemoteImage(station.inputs.remoteArt ? CodexDrawerArt.rankCoin(rarity) : nil, fit: true) {
@@ -271,5 +268,30 @@ struct WEngineInspectSheet: View {
             }
         }
         .frame(minHeight: header ? 26 : 34)
+    }
+}
+
+/// A W-Engine name wraps between words, never inside one: the title steps down from 24 until its widest word fits.
+private struct WEngineTitle: View {
+    let name: String
+
+    var body: some View {
+        let words = name.split(separator: " ").map(String.init)
+        ViewThatFits(in: .horizontal) {
+            ForEach([24, 22, 20, 18] as [CGFloat], id: \.self) { size in
+                let style = PublicTextStyle(size, .heavy, expanded: true, tracking: -0.01)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(words.indices, id: \.self) { index in
+                        Text(words[index]).publicText(style).fixedSize().frame(height: 0).hidden()
+                    }
+                    Text(name).publicText(style)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(.isHeader)
     }
 }

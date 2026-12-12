@@ -382,12 +382,23 @@ private struct AgentsWells: View {
                 if let tick { Capsule().fill(tick).frame(width: 12, height: 3) }
                 Text(label).publicText(AgentsStyle.wellLabel).lineLimit(1)
             }
-            PublicFigure(figure.map(String.init) ?? "–", style: AgentsStyle.wellFigure)
+            if let figure {
+                PublicFigure(String(figure), style: AgentsStyle.wellFigure)
+            } else {
+                Text("–").publicText(AgentsStyle.wellDash)
+            }
         }
         .padding(EdgeInsets(top: 10, leading: 12, bottom: 11, trailing: 12))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { PublicSurface.well(radius: PublicRadius.instrument).equatable() }
+        .background { surface(lit: figure != nil).equatable() }
         .accessibilityElement(children: .combine)
+    }
+
+    /// A dashed well sits flush: Paper a1FZW drops the lit lower edge.
+    private func surface(lit: Bool) -> PublicSurface {
+        var surface = PublicSurface.well(radius: PublicRadius.instrument)
+        if !lit { surface.shadows.removeAll { !$0.inset } }
+        return surface
     }
 }
 

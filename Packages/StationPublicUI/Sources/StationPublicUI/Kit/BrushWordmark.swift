@@ -1,3 +1,4 @@
+import StationDesignKit
 import SwiftUI
 
 public struct BrushWordmark: View {
@@ -16,24 +17,45 @@ public struct BrushWordmark: View {
         }
     }
 
+    /// Engraved is the brand face. White is the flat face the Agents and Codex expanded drawers wear (Paper 03.3, 03.7).
+    public enum Finish: Sendable {
+        case engraved, white
+    }
+
     public static let height: CGFloat = 35.2
+    static let whiteHeight: CGFloat = 31
 
     private let name: Name
+    private let finish: Finish
 
-    public init(_ name: Name) {
+    public init(_ name: Name, finish: Finish = .engraved) {
         self.name = name
+        self.finish = finish
     }
 
     public var body: some View {
         ZStack {
-            if let baked = Self.bakedImages[name] {
-                Image(decorative: baked.image, scale: 1)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fit)
-                    .frame(height: Self.height + baked.verticalBleed * 2)
-                    .padding(.vertical, -baked.verticalBleed)
-                    .padding(.horizontal, -baked.horizontalBleed)
+            switch finish {
+            case .engraved:
+                if let baked = Self.bakedImages[name] {
+                    Image(decorative: baked.image, scale: 1)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(height: Self.height + baked.verticalBleed * 2)
+                        .padding(.vertical, -baked.verticalBleed)
+                        .padding(.horizontal, -baked.horizontalBleed)
+                }
+            case .white:
+                if let source = Self.images[name] {
+                    Image(decorative: source, scale: 1)
+                        .renderingMode(.template)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(height: Self.whiteHeight)
+                        .foregroundStyle(PublicColor.white)
+                }
             }
         }
         .frame(height: Self.height)

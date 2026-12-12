@@ -37,7 +37,7 @@ struct CodexScreen: View {
         ScrollViewReader { proxy in
             PublicHead(detent: navigation.detentBinding(for: .codex), lip: board.isOffline ? .amber : .unlit,
                        readout: reference.readout(in: inputs.region.timeZone) ?? deck.readout, title: wordmark.title, pageContentOwnsLayout: true) {
-                BrushWordmark(wordmark)
+                BrushWordmark(wordmark, finish: navigation.detent(of: .codex) == .expanded ? .white : .engraved)
             } medium: {
                 instrument(board, category: category, deck: deck, expanded: false)
             } expanded: {

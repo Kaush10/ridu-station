@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import SwiftUI
 import Testing
 @testable import StationPublicUI
 
@@ -40,6 +41,26 @@ struct BrushWordmarkTests {
 
     @Test func theHeadDrawsEveryWordmarkAt35Point2() {
         #expect(BrushWordmark.height == 35.2)
+    }
+
+    @Test(arguments: [(BrushWordmark.Name.agents, 124), (.codex, 106)])
+    @MainActor func theExpandedDrawerWearsTheFlatWhiteWordmarkAtPaperSize(_ name: BrushWordmark.Name, width: Int) throws {
+        let renderer = ImageRenderer(content: BrushWordmark(name, finish: .white))
+        renderer.scale = 3
+        let pixels = try PixelBuffer(try #require(renderer.cgImage))
+        #expect(abs(pixels.width - width * 3) <= 1)
+        var glyphRows: [Int] = []
+        var opaque: [(r: Int, g: Int, b: Int, a: Int)] = []
+        for y in 0..<pixels.height {
+            for x in 0..<pixels.width where pixels.pixel(x: x, y: y).a > 0 {
+                glyphRows.append(y)
+                if pixels.pixel(x: x, y: y).a == 255 { opaque.append(pixels.pixel(x: x, y: y)) }
+            }
+        }
+        let rows = try #require(glyphRows.max()) - (try #require(glyphRows.min())) + 1
+        #expect(rows <= 31 * 3)
+        #expect(!opaque.isEmpty)
+        #expect(opaque.allSatisfy { $0.r == 255 && $0.g == 255 && $0.b == 255 })
     }
 
     @Test func allWordmarksBakeWithUnclippedCanvasPadding() throws {

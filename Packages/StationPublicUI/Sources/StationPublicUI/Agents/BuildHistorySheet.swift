@@ -14,7 +14,7 @@ struct BuildHistorySheet: View {
         let board = BuildHistoryBoard(station.inputs, agent: agent, comparedTo: comparedTo)
         StationDrawer(.workspace, spacing: 12) {
             let count = board?.snapshots.count ?? 0
-            AgentSheetKicker(text: "Build history · \(board?.agent.name ?? "Agent") · \(count) snapshots")
+            AgentSheetKicker(text: "Build history · \(board?.agent.name ?? "Agent") · \(count) \(count == 1 ? "snapshot" : "snapshots")")
             if let board, !board.snapshots.isEmpty {
                 HStack(spacing: 14) {
                     baselineMenu(board, format: format)
