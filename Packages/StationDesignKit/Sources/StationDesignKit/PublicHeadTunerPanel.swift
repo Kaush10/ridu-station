@@ -1,6 +1,11 @@
 #if DEBUG && os(iOS)
 import SwiftUI
 
+/// Opens the head tuner over the current page. Settings › Developer calls it.
+public func openHeadTuner() {
+    HeadTuner.shared.panel = .open
+}
+
 struct HeadTunerPanel: View {
     private static let label = PublicTextStyle(11, .semibold, color: PublicColor.detail, maxScale: 1)
     private static let value = PublicTextStyle(11, tabular: true, color: PublicColor.text, maxScale: 1)
@@ -12,12 +17,8 @@ struct HeadTunerPanel: View {
         Group {
             switch tuner.panel {
             case .closed:
-                if !ProcessInfo.processInfo.arguments.contains("-stationState") {
-                    HStack {
-                        Spacer()
-                        key("slider.horizontal.3") { tuner.panel = .open }
-                    }
-                }
+                // Closed, the tuner draws nothing over the page: Settings › Developer › Head tuner opens it.
+                EmptyView()
             case .mini:
                 VStack(spacing: 8) {
                     presets
