@@ -5,9 +5,8 @@ import SwiftUI
 struct DriveDiscInspectSheet: View {
     /// 07.2 sets every card's content 16 pt inside its 1 pt border.
     static let cardInset: CGFloat = 17
-    /// The gap that brings SF's own line (16.7 pt at 14, 20.3 pt at 17 semibold) to 07.2's 20 and 24 pt lines.
+    /// The gap that brings SF's own 16.7 pt line at 14 to 07.2's 20 pt body line.
     static let bodyLeading: CGFloat = 3.3
-    static let quoteLeading: CGFloat = 3.7
 
     let discID: Int?
     let discName: String
@@ -293,18 +292,29 @@ private struct DiscPartitionCard: View {
     let partitions: [DriveDiscCodexEntry.Partition]
     @State private var expanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.stationTypography) private var typography
+    @Environment(\.fontResolutionContext) private var fontContext
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
+    private static let quote = PublicTextStyle(17, .semibold, tracking: -0.01)
+    private static let verseTitle = PublicTextStyle(9, tracking: 0.1, color: PublicColor.faint)
+    private static let verse = PublicTextStyle(15, italic: true, color: PublicColor.detail)
 
     var body: some View {
+        let kicker = leading(CodexSheetStyle.kicker, line: 13)
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("FLAVOUR").publicText(CodexSheetStyle.kicker)
                 Spacer()
                 if !partitions.isEmpty { Text("\(partitions.count) PARTITIONS").publicText(CodexSheetStyle.kicker, color: PublicColor.faint) }
             }
+            .padding(.vertical, kicker / 2)
             if let flavor {
+                let quote = leading(Self.quote, line: 24)
                 Text(flavor.pullQuote.text)
-                    .publicText(PublicTextStyle(17, .semibold, tracking: -0.01))
-                    .lineSpacing(DriveDiscInspectSheet.quoteLeading)
+                    .publicText(Self.quote)
+                    .lineSpacing(quote)
+                    .padding(.vertical, quote / 2)
             }
             if let first = partitions.first { partition(first) }
             if partitions.count > 1 {
@@ -329,10 +339,22 @@ private struct DiscPartitionCard: View {
         .codexCard(padding: DriveDiscInspectSheet.cardInset)
     }
 
+    /// The gap that sets SF's own line on aV5W's CSS line box: half sits above the first line and half below the last.
+    private func leading(_ style: PublicTextStyle, line: CGFloat) -> CGFloat {
+        let font = typography.font(style, scale: scale).resolve(in: fontContext).ctFont
+        return max(0, line * min(scale, style.maxScale) - CTFontGetAscent(font) - CTFontGetDescent(font) - CTFontGetLeading(font))
+    }
+
+    /// A verse is one block: its lines break where the wiki's `<br />` does, without CodexProse's paragraph gap.
     private func partition(_ verse: DriveDiscCodexEntry.Partition) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(verse.title.uppercased()).publicText(PublicTextStyle(9, tracking: 0.1, color: PublicColor.faint))
-            CodexProse(paragraphs: verse.text.paragraphs, style: PublicTextStyle(15, italic: true, color: PublicColor.detail))
+        let title = leading(Self.verseTitle, line: 12)
+        let lines = leading(Self.verse, line: 22)
+        let spans = verse.text.paragraphs.enumerated().flatMap { index, line in
+            (index == 0 ? [] : [StructuredMechanic.Span(text: "\n", style: .plain)]) + line.spans
+        }
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(verse.title.uppercased()).publicText(Self.verseTitle).padding(.vertical, title / 2)
+            CodexProse(paragraphs: [.init(spans: spans)], style: Self.verse, leading: lines).padding(.vertical, lines / 2)
         }
         .padding(.leading, 16)
         .background(alignment: .leading) {
