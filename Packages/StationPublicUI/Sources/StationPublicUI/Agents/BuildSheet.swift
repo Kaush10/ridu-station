@@ -27,6 +27,16 @@ struct BuildSheet: View {
     }
 }
 
+/// M12: plays only when the shown agent's own count rises, never on paging to another agent.
+private struct BuildFailureFeedback: Equatable {
+    let agent: AgentID
+    let count: Int
+
+    static func haptic(_ old: Self, _ new: Self) -> SensoryFeedback? {
+        old.agent == new.agent && new.count > old.count ? PublicHaptics.failure : nil
+    }
+}
+
 private struct BuildDrawerContent: View {
     let board: BuildBoard
     let root: PublicRoot
@@ -88,6 +98,7 @@ private struct BuildDrawerContent: View {
         .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: tab)
         .sensoryFeedback(PublicHaptics.segment, trigger: tab)
         .sensoryFeedback(PublicHaptics.segment, trigger: id)
+        .sensoryFeedback(trigger: failureFeedback, BuildFailureFeedback.haptic)
         .onChange(of: id) {
             picked = nil
             statsFilled = false
@@ -108,6 +119,10 @@ private struct BuildDrawerContent: View {
         default: height = 494
         }
         return height - 22 - StationDrawerKind.heroPeekBottomPadding
+    }
+
+    private var failureFeedback: BuildFailureFeedback {
+        BuildFailureFeedback(agent: id, count: station.inputs.agentReads.buildFailures[id]?.feedback ?? 0)
     }
 
     private var loadState: AgentsLoadState.Build {

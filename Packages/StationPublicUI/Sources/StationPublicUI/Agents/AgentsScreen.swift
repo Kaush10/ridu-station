@@ -114,6 +114,7 @@ struct AgentsScreen: View {
         .sensoryFeedback(PublicHaptics.segment, trigger: swaps)
         .sensoryFeedback(PublicHaptics.selection, trigger: stripTaps)
         .sensoryFeedback(PublicHaptics.selection, trigger: opens)
+        .sensoryFeedback(trigger: rosterFailures, Self.failureHaptic)
         .task {
             await OfficialIcon.warm(AgentsStyle.attributes.map { CodexArtwork.icon(for: $0) }
                 + AgentsStyle.specialties.map { CodexArtwork.icon(for: $0) })
@@ -157,6 +158,13 @@ struct AgentsScreen: View {
             await station.readAgents()
         }
         .onChange(of: navigation.extras(of: .agents)) { _, extras in open(extras) }
+    }
+
+    /// M12: the roster read's second failure in a row plays PublicHaptics.failure once. A reset never does.
+    private var rosterFailures: Int { station.inputs.agentReads.rosterFailures.feedback }
+
+    private static func failureHaptic(_ old: Int, _ new: Int) -> SensoryFeedback? {
+        new > old ? PublicHaptics.failure : nil
     }
 
     private func save(_ query: AgentSearchQuery, in scope: CodexListScope) {

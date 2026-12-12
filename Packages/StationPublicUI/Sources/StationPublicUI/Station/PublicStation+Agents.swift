@@ -8,6 +8,9 @@ nonisolated public struct AgentReads: Equatable, Sendable {
     public var showcaseError: EnkaError?
     public var buildsError: HoYoLABError?
     public var agentBuildErrors: [AgentID: HoYoLABError] = [:]
+    /// M12: failures in a row of the roster read and of each agent's Build read.
+    public var rosterFailures = FailureStreak()
+    public var buildFailures: [AgentID: FailureStreak] = [:]
 }
 
 extension PublicInputs {
@@ -72,9 +75,11 @@ extension PublicStation {
             }
             guard revision == accountRevision else { return }
             inputs.agentReads.agentBuildErrors[agent] = nil
+            inputs.agentReads.buildFailures[agent, default: FailureStreak()].record(success: true)
         } catch {
             guard !Task.isCancelled, error != .cancelled, revision == accountRevision else { return }
             inputs.agentReads.agentBuildErrors[agent] = error
+            inputs.agentReads.buildFailures[agent, default: FailureStreak()].record(success: false)
             if error.isGlobalFailure {
                 setGate(inputs.gate.on(.readFailed(error, at: services.now())))
             }
@@ -135,6 +140,7 @@ extension PublicStation {
             } catch {
                 guard !Task.isCancelled, error != .cancelled, revision == accountRevision else { return }
                 inputs.agentReads.buildsError = error
+                inputs.agentReads.rosterFailures.record(success: false)
                 if error.isGlobalFailure {
                     setGate(inputs.gate.on(.readFailed(error, at: services.now())))
                 }
@@ -155,6 +161,7 @@ extension PublicStation {
         if let error = result.error {
             guard !Task.isCancelled, error != .cancelled else { return }
             inputs.agentReads.buildsError = error
+            inputs.agentReads.rosterFailures.record(success: false)
             if error.isGlobalFailure {
                 setGate(inputs.gate.on(.readFailed(error, at: services.now())))
             }
@@ -167,6 +174,7 @@ extension PublicStation {
         }
         guard revision == accountRevision else { return }
         inputs.agentReads.buildsError = nil
+        inputs.agentReads.rosterFailures.record(success: true)
     }
 
     private func recordFetchedBuilds(_ builds: [AgentBuild], for uid: GameUID, account: HoYoLABAccountID,
@@ -174,6 +182,7 @@ extension PublicStation {
         guard revision == accountRevision, !builds.isEmpty else { return }
         for build in builds {
             inputs.agentReads.agentBuildErrors[build.agentID] = nil
+            inputs.agentReads.buildFailures[build.agentID]?.record(success: true)
         }
         await write { [catalog = inputs.catalog] archive in
             guard archive.profiles[uid]?.linkedAccount == account else { return }
