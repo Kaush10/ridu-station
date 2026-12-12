@@ -132,3 +132,166 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
         return app
     }
 }
+
+nonisolated final class DrawerInteractionTests: XCTestCase {
+    @MainActor private lazy var app = XCUIApplication()
+
+    @MainActor func testStageBuffsDismissFromCard() {
+        open("codex", route: "codex?sheet=buffs")
+        interruptThenDismiss(text("United Strength"))
+    }
+
+    @MainActor func testCappedBuffsScrollAndDismiss() {
+        open("codex", route: "codex?sheet=buffs", board: "07.7")
+        let title = text("Stage buffs")
+        scrollAndReturn(title)
+        dismiss(text("United Strength"))
+    }
+
+    @MainActor func testSettingsScrollAndDismiss() {
+        open("settings")
+        let title = text("Settings")
+        scrollAndReturn(title)
+        let rest = title.frame.minY
+        drag(from: rest + 180, by: 140, speed: .fast, hold: 0.4)
+        XCTAssertEqual(title.frame.minY, rest, accuracy: 3)
+        dismiss(title)
+    }
+
+    @MainActor func testAccountDismissFromSources() {
+        open("account", route: "today?sheet=account")
+        interruptThenDismiss(text("Enka showcase"))
+    }
+
+    @MainActor func testColdAccountDismissFromContent() {
+        open("account-cold-start")
+        interruptThenDismiss(text("LINK YOUR PROXY"))
+    }
+
+    @MainActor func testEngineExpandsCollapsesAndDismisses() {
+        open("codex", route: "codex?sheet=wEngine&id=14137&name=Qingming+Birdcage", board: "06.7")
+        let title = text("W-ENGINE")
+        let half = title.frame.minY
+        drag(from: half + 40, by: -310, speed: .fast)
+        XCTAssertLessThan(title.frame.minY, half - 180)
+        drag(from: title.frame.minY + 70, by: 280, speed: .slow)
+        XCTAssertEqual(title.frame.minY, half, accuracy: 12)
+        interruptThenDismiss(title)
+    }
+
+    /// 04.6: the ground stays glass at the half and through every drag. It turns solid once the sheet lands on full,
+    /// and a pull down from full turns it glass again before the release.
+    @MainActor func testBuildGroundIsSolidOnlyAtRestOnFull() {
+        open("agents", route: Self.build, extra: ["-StationDrawerTrace"])
+        let trace = drawerTrace()
+        var log = waitFor("land.half", in: trace)
+        let half = trace.frame.minY
+
+        drag(from: half + 150, by: -120, speed: .slow, hold: 0.4)
+        XCTAssertEqual(trace.frame.minY, half, accuracy: 3, "An interrupted pull did not settle back on the half")
+        XCTAssertFalse(events(trace).contains("ground.solid"), "An interrupted pull turned the ground solid")
+
+        drag(from: half + 150, by: -340, speed: .slow)
+        log = waitFor("ground.solid", in: trace)
+        XCTAssertLessThan(log.lastIndex(of: "land.large") ?? .max, log.lastIndex(of: "ground.solid") ?? -1,
+                          "The ground turned solid before the sheet landed on full: \(log)")
+        RunLoop.current.run(until: Date.now.addingTimeInterval(1))
+        log = events(trace)
+        XCTAssertEqual(log.last { $0.hasPrefix("ground.") }, "ground.solid", "The ground left full before a pull: \(log)")
+        let top = trace.frame.minY
+
+        var mark = log.count
+        drag(from: top + 110, by: 120, speed: .slow, hold: 0.4)
+        log = waitFor("ground.solid", in: trace, after: mark)
+        let held = Array(log[mark...])
+        XCTAssertEqual(held.first, "ground.glass", "A pull down from full kept the solid ground: \(held)")
+        XCTAssertFalse(held.contains("select.half"), "An interrupted pull down left full: \(held)")
+        XCTAssertEqual(trace.frame.minY, top, accuracy: 3, "An interrupted pull down did not spring back to full")
+
+        mark = log.count
+        drag(from: top + 110, by: 340, speed: .slow)
+        log = waitFor("land.half", in: trace, after: mark)
+        let pulled = Array(log[mark...])
+        XCTAssertLessThan(pulled.firstIndex(of: "ground.glass") ?? .max, pulled.firstIndex(of: "select.half") ?? -1,
+                          "The ground stayed solid after the pull left full: \(pulled)")
+        XCTAssertFalse(pulled.contains("ground.solid"), "The ground turned solid on the way to the half: \(pulled)")
+        XCTAssertEqual(trace.frame.minY, half, accuracy: 3)
+    }
+
+    /// A drawer that opens straight at full is solid from its first frame.
+    @MainActor func testFullBuildOpensSolid() {
+        open("agents", route: Self.build, extra: ["-StationDrawerTrace", "-AgentDrawerBoard", "04.6"])
+        let trace = drawerTrace()
+        let log = waitFor("land.large", in: trace)
+        XCTAssertEqual(log.first(where: { $0.hasPrefix("ground.") }), "ground.solid", "\(log)")
+        XCTAssertFalse(log.contains("ground.glass"), "A full launch showed glass: \(log)")
+    }
+
+    private static let build = "agents?sheet=build&agent=1371"
+
+    @MainActor private func drawerTrace() -> XCUIElement {
+        let trace = app.descendants(matching: .any)["stationDrawer.trace"]
+        XCTAssertTrue(trace.waitForExistence(timeout: 15), app.debugDescription)
+        return trace
+    }
+
+    @MainActor private func events(_ trace: XCUIElement) -> [String] {
+        (trace.value as? String ?? "").split(separator: " ").map { String($0.prefix { $0 != "@" }) }
+    }
+
+    @MainActor @discardableResult
+    private func waitFor(_ event: String, in trace: XCUIElement, after count: Int = 0) -> [String] {
+        let deadline = Date.now.addingTimeInterval(6)
+        while Date.now < deadline {
+            let log = events(trace)
+            if log.count > count, log[count...].contains(event) { return log }
+            RunLoop.current.run(until: Date.now.addingTimeInterval(0.1))
+        }
+        XCTFail("\(event) never arrived: \(trace.value ?? "no trace")")
+        return events(trace)
+    }
+
+    @MainActor private func open(_ fixture: String, route: String? = nil, board: String? = nil, extra: [String] = []) {
+        continueAfterFailure = false
+        if app.state != .notRunning { app.terminate() }
+        app.launchArguments = ["-PublicFixture", fixture, "-PublicFixtureRemoteArt", "0", "-StationPerfHUD", "0"]
+        if let route { app.launchArguments += ["-PublicRoute", route] }
+        if let board { app.launchArguments += ["-CodexDrawerBoard", board] }
+        app.launchArguments += extra
+        app.launch()
+    }
+
+    @MainActor private func text(_ label: String) -> XCUIElement {
+        let element = app.staticTexts.matching(NSPredicate(format: "label == %@", label)).firstMatch
+        XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 15), app.debugDescription)
+        return element
+    }
+
+    @MainActor private func scrollAndReturn(_ title: XCUIElement) {
+        let top = title.frame.minY
+        drag(from: top + 210, by: -120, speed: .slow, hold: 0.3)
+        XCTAssertLessThan(title.frame.minY, top - 35)
+        drag(from: top + 140, by: 165, speed: .slow, hold: 0.3)
+        XCTAssertEqual(title.frame.minY, top, accuracy: 3)
+    }
+
+    @MainActor private func interruptThenDismiss(_ marker: XCUIElement) {
+        let rest = marker.frame.minY
+        drag(from: min(marker.frame.midY, app.frame.height - 100), by: 42, speed: .slow, hold: 0.3)
+        XCTAssertEqual(marker.frame.minY, rest, accuracy: 3)
+        dismiss(marker)
+    }
+
+    @MainActor private func dismiss(_ marker: XCUIElement) {
+        let start = min(marker.frame.midY + 80, app.frame.height - 210)
+        drag(from: start, by: 175, speed: .fast)
+        XCTAssertTrue(marker.waitForNonExistence(timeout: 3), "Content swipe left the sheet open")
+        XCTAssertTrue(app.buttons["sidebar.open"].wait(for: \.isHittable, toEqual: true, timeout: 4))
+    }
+
+    @MainActor private func drag(from y: CGFloat, by distance: CGFloat, speed: XCUIGestureVelocity, hold: TimeInterval = 0) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.43, dy: y / app.frame.height))
+        start.press(forDuration: 0.04, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)),
+                    withVelocity: speed, thenHoldForDuration: hold)
+    }
+}

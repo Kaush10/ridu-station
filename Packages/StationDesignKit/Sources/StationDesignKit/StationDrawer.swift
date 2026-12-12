@@ -46,11 +46,10 @@ nonisolated public enum StationDrawerKind: Hashable, Sendable {
         return .medium
     }
 
-    public func surface(for detent: PresentationDetent, accessibility: Bool) -> StationSheetSurface {
-        if accessibility || self == .workspace || detent == .large {
-            return .solid
-        }
-        return .glass
+    /// Solid on the large stop, at accessibility sizes and in a workspace; glass at the half and between stops.
+    /// `onLarge` is `StationOverhang.onLarge`, which changes when the sheet lands, not when a stop is selected.
+    public func surface(onLarge: Bool, accessibility: Bool) -> StationSheetSurface {
+        accessibility || self == .workspace || onLarge ? .solid : .glass
     }
 
     public func acceptsMeasurement(at detent: PresentationDetent, accessibility: Bool) -> Bool {
@@ -103,6 +102,8 @@ private final class StationHeroReporter: Equatable {
 
 extension EnvironmentValues {
     @Entry fileprivate var stationHeroReporter: StationHeroReporter? = nil
+    /// The surface a drawer's hero takes its inset from. It follows landings only; nil outside a drawer.
+    @Entry fileprivate var stationHeroSurface: StationSheetSurface? = nil
     /// How far an overhang drawer's art has docked into its card, from 0 at the half to 1 at `.large`.
     /// 1 in every other drawer.
     @Entry public var stationDock: CGFloat = 1
@@ -122,6 +123,7 @@ public extension View {
 
 private struct StationHeroMarker: ViewModifier {
     @Environment(\.stationHeroReporter) private var reporter
+    @Environment(\.stationHeroSurface) private var heroSurface
     @Environment(\.stationSheetSurface) private var sheetSurface
 
     func body(content: Content) -> some View {
@@ -132,7 +134,7 @@ private struct StationHeroMarker: ViewModifier {
                 guard bottom > 0 else { return }
                 reporter?.report(CGFloat(bottom))
             }
-            .padding(.bottom, sheetSurface == .glass ? 28 : 0)
+            .padding(.bottom, (heroSurface ?? sheetSurface) == .glass ? StationDrawerKind.heroPeekBottomPadding : 0)
     }
 }
 
@@ -141,6 +143,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     private let layout: StationDrawerLayout
     private let spacing: CGFloat
     private let prefersFull: Bool
+    private let dismissDisabled: Bool
     private let fittedHeightCap: CGFloat?
     private let overhang: Binding<StationOverhang>?
     private let content: Content
@@ -154,16 +157,19 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     @State private var track: StationOverhang
     @State private var screenHeight: CGFloat?
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.dismiss) private var dismiss
 
     /// `overhang` receives where a hero peek or overhang drawer sits, for art the presenting page draws over it.
     public init(_ kind: StationDrawerKind, layout: StationDrawerLayout = .scroll, spacing: CGFloat = 16,
-                prefersFull: Bool = false, fittedHeightCap: CGFloat? = nil, overhang: Binding<StationOverhang>? = nil,
+                prefersFull: Bool = false, dismissDisabled: Bool = false, fittedHeightCap: CGFloat? = nil,
+                overhang: Binding<StationOverhang>? = nil,
                 @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
         self.kind = kind
         self.layout = layout
         self.spacing = spacing
         self.prefersFull = prefersFull
+        self.dismissDisabled = dismissDisabled
         self.fittedHeightCap = fittedHeightCap
         self.overhang = overhang
         self.content = content()
@@ -186,8 +192,14 @@ public struct StationDrawer<Content: View, Footer: View>: View {
         return fittedHeightCap.map { min($0, height) } ?? height
     }
 
+    /// The ground: glass from the moment a drag leaves the large stop, solid again once the sheet lands back on it.
     private var activeSurface: StationSheetSurface {
-        kind.surface(for: detent, accessibility: accessibility)
+        reduceTransparency ? .solid : kind.surface(onLarge: tracksFrame && track.restsOnLarge, accessibility: accessibility)
+    }
+
+    /// The hero's inset changes only when the sheet lands, so a drag never moves the content under the finger.
+    private var heroSurface: StationSheetSurface {
+        reduceTransparency ? .solid : kind.surface(onLarge: tracksFrame && track.onLarge, accessibility: accessibility)
     }
 
     private var regularDetents: Set<PresentationDetent> {
@@ -241,10 +253,21 @@ public struct StationDrawer<Content: View, Footer: View>: View {
 
     public var body: some View {
         let _ = (heroReporter.onReport = reportHeroBottom)
-        baseBody
+        drawerContent
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom.rounded() } action: { inset in
+                applyBottomSafeArea(max(0, inset))
+            }
+            .stationSheetGround(activeSurface)
+            #if os(iOS)
+            .gesture(DrawerRelease(atLowestStop: activeDetents.count == 1 || detent != .large) {
+                if !dismissDisabled { dismiss() }
+            })
+            #endif
+            .interactiveDismissDisabled(dismissDisabled)
+            .presentationContentInteraction(.resizes)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { reportFrame($0) }
-            .environment(\.stationSheetSurface, activeSurface)
             .environment(\.stationHeroReporter, heroReporter)
+            .environment(\.stationHeroSurface, heroSurface)
             .environment(\.stationDock, kind == .overhang ? track.dock : 1)
             .environment(\.stationDrawerLandedLarge, landedLarge)
             .preferredColorScheme(.dark)
@@ -281,27 +304,15 @@ public struct StationDrawer<Content: View, Footer: View>: View {
             .onDisappear {
                 overhang?.wrappedValue = StationOverhang()
             }
+            #if DEBUG
+            .modifier(StationDrawerTrace(selectedLarge: detent == .large, landed: track.landed, surface: activeSurface))
+            #endif
     }
 
-    @ViewBuilder
-    private var baseBody: some View {
-        if kind == .workspace {
-            drawerContent
-                .presentationBackground {
-                    PublicSurface(shape: .rounded(0), paints: [PublicSurface.sheetGround], shadows: []).equatable()
-                }
-        } else {
-            drawerContent
-                .background {
-                    if activeSurface == .solid {
-                        PublicSurface(shape: .rounded(0), paints: [PublicSurface.sheetGround], shadows: [])
-                            .equatable()
-                            .ignoresSafeArea()
-                            .transition(.opacity)
-                    }
-                }
-                .animation(PublicMotion.reducedToFade(PublicMotion.headFade, reduceMotion), value: activeSurface)
-        }
+    private var bottomPadding: CGFloat {
+        if Footer.self != EmptyView.self { return 16 }
+        if kind == .fitted && !accessibility { return StationDrawerKind.heroPeekBottomPadding }
+        return max(0, 22 - bottomSafeArea)
     }
 
     @ViewBuilder
@@ -314,7 +325,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
                         content
                     }
                     .padding(EdgeInsets(top: 22, leading: PublicMetric.gutter,
-                                        bottom: Footer.self == EmptyView.self ? 22 : 16,
+                                        bottom: bottomPadding,
                                         trailing: PublicMetric.gutter))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .coordinateSpace(name: StationDrawerSpace.content)
@@ -327,26 +338,21 @@ public struct StationDrawer<Content: View, Footer: View>: View {
                 }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
+                .ignoresSafeArea(.container, edges: kind == .fitted && !accessibility ? .bottom : [])
             case .plain:
-                content
-                    .coordinateSpace(name: StationDrawerSpace.content)
+                if tracksFrame {
+                    GeometryReader { _ in content }
+                        .coordinateSpace(name: StationDrawerSpace.content)
+                } else {
+                    content
+                }
             }
         }
 
         if Footer.self == EmptyView.self {
             bodyView
-                .onGeometryChange(for: Int.self) { proxy in
-                    Int(proxy.safeAreaInsets.bottom.rounded())
-                } action: { inset in
-                    applyBottomSafeArea(CGFloat(max(0, inset)))
-                }
         } else {
             bodyView
-                .onGeometryChange(for: Int.self) { proxy in
-                    Int(proxy.safeAreaInsets.bottom.rounded())
-                } action: { inset in
-                    applyBottomSafeArea(CGFloat(max(0, inset)))
-                }
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     footer
                         .onGeometryChange(for: Int.self) { proxy in
@@ -445,10 +451,11 @@ private struct StationWindowMetrics {
 
 public extension StationDrawer where Footer == EmptyView {
     init(_ kind: StationDrawerKind, layout: StationDrawerLayout = .scroll, spacing: CGFloat = 16,
-         prefersFull: Bool = false, fittedHeightCap: CGFloat? = nil, overhang: Binding<StationOverhang>? = nil,
+         prefersFull: Bool = false, dismissDisabled: Bool = false, fittedHeightCap: CGFloat? = nil,
+         overhang: Binding<StationOverhang>? = nil,
          @ViewBuilder content: () -> Content) {
-        self.init(kind, layout: layout, spacing: spacing, prefersFull: prefersFull, fittedHeightCap: fittedHeightCap, overhang: overhang,
-                  content: content, footer: { EmptyView() })
+        self.init(kind, layout: layout, spacing: spacing, prefersFull: prefersFull, dismissDisabled: dismissDisabled,
+                  fittedHeightCap: fittedHeightCap, overhang: overhang, content: content, footer: { EmptyView() })
     }
 }
 
@@ -559,3 +566,110 @@ public extension StationDrawerHeader where Trailing == EmptyView {
         self.init(title, subtitle: subtitle, trailing: { EmptyView() })
     }
 }
+
+extension View {
+    func stationSheetGround(_ surface: StationSheetSurface) -> some View {
+        modifier(StationSheetGround(surface: surface))
+    }
+}
+
+private struct StationSheetGround: ViewModifier {
+    let surface: StationSheetSurface
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.stationSheetSurface, surface)
+            .background {
+                if surface == .solid {
+                    PublicSurface(shape: .rounded(0), paints: [PublicSurface.sheetGround], shadows: [])
+                        .equatable()
+                        .ignoresSafeArea()
+                        .transition(.opacity)
+                }
+            }
+            .animation(PublicMotion.reducedToFade(PublicMotion.headFade, reduceMotion), value: surface)
+    }
+}
+
+#if DEBUG
+/// `-StationDrawerTrace` lists, in order, each stop a drawer selects, each stop it lands on and each change of its
+/// ground, on the `stationDrawer.trace` element at the top of the sheet, for UI tests. Times are system uptime in ms.
+private struct StationDrawerTrace: ViewModifier {
+    static let enabled = ProcessInfo.processInfo.arguments.contains("-StationDrawerTrace")
+    let selectedLarge: Bool
+    let landed: StationOverhang.Stop?
+    let surface: StationSheetSurface
+    @State private var log: [String] = []
+
+    func body(content: Content) -> some View {
+        if Self.enabled {
+            content
+                .onChange(of: selectedLarge, initial: true) { _, large in note(large ? "select.large" : "select.half") }
+                .onChange(of: landed, initial: true) { _, stop in
+                    if let stop { note(stop == .large ? "land.large" : "land.half") }
+                }
+                .onChange(of: surface, initial: true) { _, surface in note(surface == .solid ? "ground.solid" : "ground.glass") }
+                .overlay(alignment: .top) {
+                    Color.clear.frame(width: 1, height: 1)
+                        .accessibilityElement()
+                        .accessibilityIdentifier("stationDrawer.trace")
+                        .accessibilityValue(log.joined(separator: " "))
+                }
+        } else {
+            content
+        }
+    }
+
+    private func note(_ event: String) {
+        log.append("\(event)@\(Int((ProcessInfo.processInfo.systemUptime * 1000).rounded()))")
+    }
+}
+#endif
+
+#if os(iOS)
+private struct DrawerRelease: UIGestureRecognizerRepresentable {
+    let atLowestStop: Bool
+    let dismiss: () -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> Pan {
+        let pan = Pan()
+        pan.cancelsTouchesInView = false
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = pan
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: Pan, context: Context) {
+        guard let view = pan.view, let window = view.window else { return }
+        let top = view.convert(view.bounds, to: window).minY
+        switch pan.state {
+        case .began:
+            pan.startedAtLowestStop = atLowestStop
+            pan.origin = top
+            pan.travel = 0
+        case .changed:
+            pan.travel = top - pan.origin
+            pan.lastMove = CACurrentMediaTime()
+        case .ended:
+            let delta = pan.translation(in: window)
+            if pan.startedAtLowestStop, atLowestStop, pan.travel >= 100,
+               delta.y > abs(delta.x), pan.velocity(in: window).y > 150,
+               CACurrentMediaTime() - pan.lastMove < 0.12 {
+                Task { @MainActor in dismiss() }
+            }
+        default: break
+        }
+    }
+
+    final class Pan: UIPanGestureRecognizer, UIGestureRecognizerDelegate {
+        var startedAtLowestStop = false
+        var origin: CGFloat = 0
+        var travel: CGFloat = 0
+        var lastMove: CFTimeInterval = 0
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+}
+#endif

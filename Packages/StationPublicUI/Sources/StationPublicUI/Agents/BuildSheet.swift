@@ -14,12 +14,9 @@ struct BuildSheet: View {
         let id = currentAgent ?? agent
         if let board = BuildBoard(station.inputs, agent: id) {
             StationDrawer(.overhang, layout: .plain, prefersFull: tab != .overview || expandRequested || AgentDrawerFixture.fullBuild) {
-                GeometryReader { _ in
-                    BuildDrawerContent(board: board, root: root, tab: $tab, expandRequested: $expandRequested,
-                                       onStep: { currentAgent = $0 })
-                }
+                BuildDrawerContent(board: board, root: root, tab: $tab, expandRequested: $expandRequested,
+                                   onStep: { currentAgent = $0 })
             }
-            .presentationBackground { Color(rgba: 0x2C2E348C).background(.ultraThinMaterial) }
             .task(id: station.inputs.roster?.agents?.value.contains(where: { $0.id == id }) == true ? id : nil) {
                 await station.readBuild(of: id)
             }

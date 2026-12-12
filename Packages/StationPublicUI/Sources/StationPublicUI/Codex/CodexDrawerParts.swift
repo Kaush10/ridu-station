@@ -3,7 +3,6 @@ import StationDesignKit
 import SwiftUI
 
 enum CodexSheetStyle {
-    static let drawerGround = Color(rgba: 0x2C2E34FF)
     static let kicker = PublicTextStyle(10, tracking: 0.08, color: PublicColor.muted)
     static let title = PublicTextStyle(24, .heavy, tracking: -0.01)
     static let cardTitle = PublicTextStyle(20, .bold)

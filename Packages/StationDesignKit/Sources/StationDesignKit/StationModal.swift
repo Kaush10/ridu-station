@@ -3,6 +3,8 @@ import SwiftUI
 public struct StationModal<Content: View, Principal: View, Leading: View, Trailing: View, Bottom: View>: View {
     private let title: String?
     private let detents: Set<PresentationDetent>
+    @State private var selection: PresentationDetent
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private let isDirty: Bool
     private let content: Content
     private let principal: Principal
@@ -18,6 +20,7 @@ public struct StationModal<Content: View, Principal: View, Leading: View, Traili
                 @ViewBuilder bottom: () -> Bottom) {
         self.title = title
         self.detents = detents
+        _selection = State(initialValue: detents.contains(.medium) ? .medium : .large)
         self.isDirty = isDirty
         self.content = content()
         self.principal = principal()
@@ -51,13 +54,10 @@ public struct StationModal<Content: View, Principal: View, Leading: View, Traili
                     #endif
                 }
         }
-        .environment(\.stationSheetSurface, .solid)
+        .stationSheetGround(selection == .large || reduceTransparency ? .solid : .glass)
         .interactiveDismissDisabled(isDirty)
-        .presentationDetents(detents)
+        .presentationDetents(detents, selection: $selection)
         .presentationDragIndicator(.visible)
-        .presentationBackground {
-            PublicSurface(shape: .rounded(0), paints: [PublicSurface.sheetGround], shadows: []).equatable()
-        }
         .preferredColorScheme(.dark)
     }
 

@@ -89,7 +89,6 @@ struct AgentSheetDot: View {
 }
 
 enum AgentSheetStyle {
-    static let halfGround = Color(rgba: 0x2C2E34FF)
     static let factionLabel = PublicTextStyle(10, .medium, tracking: 0.14, color: PublicColor.white.opacity(0.6))
     static let identity = PublicTextStyle(13, .semibold, color: PublicColor.white.opacity(0.85))
     static let sectionLabel = PublicTextStyle(10, tracking: 0.12, color: PublicColor.white.opacity(0.45))

@@ -16,7 +16,6 @@ struct BangbooSheet: View {
                 Text("This Bangboo isn't in your roster.").publicText(BuildStyle.body).padding(24)
             }
         }
-        .presentationBackground { AgentSheetStyle.halfGround }
     }
 }
 
@@ -55,11 +54,10 @@ private struct OwnedBangbooDrawer: View {
                 .padding(.bottom, 16)
                 .fixedSize(horizontal: false, vertical: true)
                 .stationHero()
-                Spacer(minLength: 0)
             }
         }
         .padding(.top, 22)
-        .padding(.horizontal, full ? 16 : 24)
+        .padding(.horizontal, PublicMetric.gutter)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: full)
         .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: board.bangboo.id)

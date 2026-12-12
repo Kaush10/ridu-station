@@ -56,7 +56,6 @@ struct DriveDiscInspectSheet: View {
                     if !board.wearers.isEmpty { equipped(board, region: inputs.region) }
                 }
             }
-            .presentationBackground { CodexSheetStyle.drawerGround }
             .codexRead($read, resource: board.name, offline: inputs.isOffline) {
                 guard !CodexDrawerFixture.matches("08.8d-disc") else { return true }
                 await station.loadDriveDisc(id: board.id, name: board.name)

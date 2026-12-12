@@ -42,7 +42,6 @@ struct CodexBangbooSheet: View {
             }
             .stationHero()
         }
-        .presentationBackground { CodexSheetStyle.drawerGround }
         .codexRead($read, resource: activeName, offline: inputs.isOffline) {
             detail = .loading
             let result = await station.loadBangbooDepth(named: activeName)
