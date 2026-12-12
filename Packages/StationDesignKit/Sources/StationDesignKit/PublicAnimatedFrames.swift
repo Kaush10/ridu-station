@@ -2,53 +2,46 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
-public nonisolated struct PublicAnimatedFrames: Sendable {
-    private let images: [CGImage]
-    private let frameEnds: [TimeInterval]
-
-    public var first: CGImage { images[0] }
-    public var isAnimated: Bool { images.count > 1 }
-
-    public init?(bytes: Data, maxPixels: Int, animated: Bool) {
-        guard maxPixels > 0, let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
+/// Decode one frame ahead of the display instead of retaining hundreds of full-size bitmaps.
+public nonisolated enum PublicAnimatedFrames {
+    @concurrent
+    public static func play(bytes: Data, maxPixels: Int, animated: Bool,
+                            display: @MainActor @Sendable (CGImage) -> Void) async {
+        guard maxPixels > 0, let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return }
+        let count = CGImageSourceGetCount(source)
+        guard count > 0 else { return }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: maxPixels,
             kCGImageSourceShouldCacheImmediately: true,
         ]
-        let count = animated ? CGImageSourceGetCount(source) : min(1, CGImageSourceGetCount(source))
-        let frameLimit = 180
-        let strideSize = max(1, (count + frameLimit - 1) / frameLimit)
-        var images: [CGImage] = []
-        var frameEnds: [TimeInterval] = []
-        var duration: TimeInterval = 0
-        for index in stride(from: 0, to: count, by: strideSize) {
-            guard !Task.isCancelled else { return nil }
-            guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary) else { continue }
-            for offset in index..<min(index + strideSize, count) {
-                duration += Self.delay(in: source, at: offset)
-            }
-            images.append(image)
-            frameEnds.append(duration)
+        let clock = ContinuousClock()
+        var deadline = clock.now
+        var index = 0
+        while !Task.isCancelled {
+            guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary) else { return }
+            do {
+                try await clock.sleep(until: deadline)
+            } catch { return }
+            guard !Task.isCancelled else { return }
+            await display(image)
+            guard animated, count > 1 else { return }
+            let interval = Duration.seconds(delay(in: source, at: index))
+            // Keep the source cadence without racing to catch up after a stalled frame.
+            deadline += interval
+            if deadline <= clock.now { deadline = clock.now + interval }
+            index = (index + 1) % count
         }
-        guard !images.isEmpty else { return nil }
-        self.images = images
-        self.frameEnds = frameEnds
-    }
-
-    public func image(at elapsed: TimeInterval) -> CGImage {
-        guard let duration = frameEnds.last, duration > 0 else { return first }
-        let time = max(0, elapsed).truncatingRemainder(dividingBy: duration)
-        return images[frameEnds.firstIndex { $0 > time } ?? 0]
     }
 
     private static func delay(in source: CGImageSource, at index: Int) -> TimeInterval {
         let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
-        let gif = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Double]
-        let webP = properties?[kCGImagePropertyWebPDictionary] as? [CFString: Double]
-        let delay = gif?[kCGImagePropertyGIFUnclampedDelayTime] ?? gif?[kCGImagePropertyGIFDelayTime]
-            ?? webP?[kCGImagePropertyWebPUnclampedDelayTime] ?? webP?[kCGImagePropertyWebPDelayTime] ?? 0.1
-        return delay.isFinite ? max(delay, 0.02) : 0.1
+        let gif = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+        let webP = properties?[kCGImagePropertyWebPDictionary] as? [CFString: Any]
+        let value = gif?[kCGImagePropertyGIFUnclampedDelayTime] ?? gif?[kCGImagePropertyGIFDelayTime]
+            ?? webP?[kCGImagePropertyWebPUnclampedDelayTime] ?? webP?[kCGImagePropertyWebPDelayTime]
+        guard let delay = value as? Double, delay.isFinite else { return 0.1 }
+        return max(delay, 0.02)
     }
 }

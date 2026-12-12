@@ -26,7 +26,7 @@ struct CodexArtworkTests {
         let bytes = Data("RIFF0000WEBPVP8X".utf8)
         let gallery = try JSONEncoder().encode([
             "list": [["key": "W-Engine Animation", "img": "https://act-upload.hoyoverse.com/turntable.gif"],
-                     ["key": "Interface Animation\n", "img": disc]],
+                     ["key": "Interface Animation\n", "img": disc + "\n"]],
         ])
         let page = try JSONSerialization.data(withJSONObject: [
             "retcode": 0, "data": ["page": ["modules": [["name": "Gallery", "components": [
@@ -36,7 +36,7 @@ struct CodexArtworkTests {
         let online = StubServer { request in
             switch request.url.lastPathComponent {
             case "get_entry_page_list": .json("""
-                {"retcode":0,"data":{"total":1,"list":[{"entry_page_id":"782","name":"Qingming Birdcage"}]}}
+                {"retcode":0,"data":{"total":"1","list":[{"entry_page_id":"782","name":"Qingming Birdcage"}]}}
                 """)
             case "entry_page" where request.query("entry_page_id") == "782": .json(200, page)
             case "engine-interface.gif": .json(200, bytes, headers: ["Content-Type": "image/gif"])
@@ -55,6 +55,42 @@ struct CodexArtworkTests {
         let saved = try await next.wEngineArt(for: engine, animated: true)
         #expect(saved.url.absoluteString == disc)
         #expect(saved.bytes == bytes)
+    }
+
+    @Test(arguments: [("984", 13019, "ja-jp", "装備画面"), ("3", 13101, "ko-kr", "클로즈업 시연 2")])
+    func findsTheEquipmentDiscWhenEnglishOnlyHasATurntable(id: String, engineID: Int, language: String, label: String) async throws {
+        let engine = try #require(PublicCatalog.bundled.wEngine(engineID))
+        let disc = "https://act-webstatic.hoyoverse.com/disc.gif"
+        func page(_ items: [[String: String]]) throws -> Data {
+            let gallery = try JSONEncoder().encode(["list": items])
+            return try JSONSerialization.data(withJSONObject: [
+                "retcode": 0, "data": ["page": ["modules": [["components": [
+                    ["component_id": "gallery_character", "data": String(decoding: gallery, as: UTF8.self)],
+                ]]]]],
+            ])
+        }
+        let english = try page([
+            ["key": "W-Engine Animation", "img": "https://act-upload.hoyoverse.com/spin.gif"],
+            ["key": "Interface Animation", "img": ""],
+            ["key": "Interface Animation", "img": "https://example.org/other.gif"],
+        ])
+        let localized = try page([
+            ["key": "倉庫画面", "img": "https://act-upload.hoyoverse.com/turntable.gif"],
+            ["key": label, "img": disc],
+        ])
+        let server = StubServer { request in
+            switch request.url.lastPathComponent {
+            case "get_entry_page_list": .json("""
+                {"retcode":0,"data":{"total":1,"list":[{"entry_page_id":"\(id)","name":"\(engine.name)"}]}}
+                """)
+            case "entry_page" where request.query("entry_page_id") == id:
+                .json(200, request.header("x-rpc-language") == language ? localized : english)
+            default: .failure(.resourceUnavailable)
+            }
+        }
+        let artwork = CodexArtwork(cacheDirectory: EnkaFixtures.temporaryDirectory(), session: server.session)
+        let url = try await artwork.wEngineDiscURL(for: engine)
+        #expect(url?.absoluteString == disc)
     }
 
     @Test func fallsBackToEnkaWhenAnimationMetadataIsUnavailable() async throws {

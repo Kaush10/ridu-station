@@ -13,6 +13,19 @@ struct HoYoWikiArtwork: Sendable {
         }
         let list: [Entry]
         let total: Int
+
+        private enum CodingKeys: CodingKey { case list, total }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            list = try values.decode([Entry].self, forKey: .list)
+            // The live list encodes its count as text. Also accept a JSON number.
+            if let text = try? values.decode(String.self, forKey: .total), let count = Int(text) {
+                total = count
+            } else {
+                total = try values.decode(Int.self, forKey: .total)
+            }
+        }
     }
 
     private struct EnginePage: Decodable {
@@ -21,7 +34,6 @@ struct HoYoWikiArtwork: Sendable {
                 let componentId: String
                 let data: String
             }
-            let name: String
             let components: [Component]
         }
 
@@ -35,7 +47,7 @@ struct HoYoWikiArtwork: Sendable {
     private struct Gallery: Decodable {
         struct Item: Decodable {
             let key: String
-            let img: URL
+            let img: String
         }
         let list: [Item]
     }
@@ -63,26 +75,37 @@ struct HoYoWikiArtwork: Sendable {
         let entries = try await engines.value(for: "en-us", staleWhileRevalidate: true) { try await loadEngines() }
         guard let id = entries[name], !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
         return try await discs.value(for: id, staleWhileRevalidate: true) {
-            var url = URLComponents(url: Self.api.appending(path: "entry_page"), resolvingAgainstBaseURL: false)!
-            url.queryItems = [URLQueryItem(name: "entry_page_id", value: id)]
-            let page: EnginePage = try await fetch(URLRequest(url: url.url!))
-            guard let component = page.page.modules.first(where: { $0.name == "Gallery" })?
-                .components.first(where: { $0.componentId == "gallery_character" }) else { return Disc(url: nil) }
-            let gallery = try JSONDecoder().decode(Gallery.self, from: Data(component.data.utf8))
-            let labelled = gallery.list.first {
-                $0.key.localizedCaseInsensitiveContains("interface animation") && Self.isCDN($0.img)
-            }?.img
-            // These entries have two empty keys. The handoff identifies the disc by its asset name.
-            let override = Self.unlabelledDiscs[id].flatMap { file in
-                gallery.list.first { $0.img.lastPathComponent == file && Self.isCDN($0.img) }?.img
+            if let url = try await gallery(id, language: "en-us", label: "Interface Animation") {
+                return Disc(url: url)
             }
-            return Disc(url: labelled ?? override)
+            // The same entry IDs have more complete equipment art in other languages.
+            // The inventory turntable and the agent effects are different animations.
+            if id == "3" { // Demara Battery Mark II has its equipment view in the second Korean close-up.
+                return try await Disc(url: gallery(id, language: "ko-kr", label: "클로즈업 시연 2"))
+            }
+            return try await Disc(url: gallery(id, language: "ja-jp", label: "装備画面"))
         }.url
+    }
+
+    private func gallery(_ id: String, language: String, label: String) async throws -> URL? {
+        var url = URLComponents(url: Self.api.appending(path: "entry_page"), resolvingAgainstBaseURL: false)!
+        url.queryItems = [URLQueryItem(name: "entry_page_id", value: id)]
+        let page: EnginePage = try await fetch(URLRequest(url: url.url!), language: language)
+        let components = page.page.modules.flatMap(\.components)
+        for component in components where component.componentId == "gallery_character" {
+            let gallery = try JSONDecoder().decode(Gallery.self, from: Data(component.data.utf8))
+            for item in gallery.list where item.key.localizedCaseInsensitiveContains(label) {
+                guard let asset = URL(string: item.img.trimmingCharacters(in: .whitespacesAndNewlines)),
+                      Self.isCDN(asset) else { continue }
+                return asset
+            }
+        }
+        return nil
     }
 
     private func loadEngines() async throws -> [String: String] {
         var entries: [String: String] = [:]
-        let size = 30
+        let size = 50
         for page in 1...20 {
             var request = URLRequest(url: Self.api.appending(path: "get_entry_page_list"))
             request.httpMethod = "POST"
@@ -98,10 +121,10 @@ struct HoYoWikiArtwork: Sendable {
         throw URLError(.cannotDecodeContentData)
     }
 
-    private func fetch<Payload: Decodable>(_ input: URLRequest) async throws -> Payload {
+    private func fetch<Payload: Decodable>(_ input: URLRequest, language: String = "en-us") async throws -> Payload {
         var request = input
         request.httpShouldHandleCookies = false
-        request.setValue("en-us", forHTTPHeaderField: "x-rpc-language")
+        request.setValue(language, forHTTPHeaderField: "x-rpc-language")
         request.setValue("zzz", forHTTPHeaderField: "x-rpc-wiki_app")
         request.setValue("https://wiki.hoyolab.com", forHTTPHeaderField: "Origin")
         request.setValue("https://wiki.hoyolab.com", forHTTPHeaderField: "Referer")
@@ -115,8 +138,4 @@ struct HoYoWikiArtwork: Sendable {
         guard envelope.retcode == 0, let payload = envelope.data else { throw URLError(.cannotDecodeContentData) }
         return payload
     }
-
-    private static let unlabelledDiscs = [
-        "1237": "2edc2b38fa058b7c89da893b75550d94_6035647859589648294.gif",
-    ]
 }

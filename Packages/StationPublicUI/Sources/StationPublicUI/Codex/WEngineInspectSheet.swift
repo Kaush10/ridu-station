@@ -66,6 +66,7 @@ struct WEngineInspectSheet: View {
     private func identity(_ board: WEngineInspectBoard) -> some View {
         HStack(spacing: 16) {
             WEngineDiscArt(engine: board.catalogEngine, fallback: board.icon, name: board.name)
+                .id(board.id)
             VStack(alignment: .leading, spacing: 8) {
                 Text("W-ENGINE").publicText(PublicTextStyle(10, tracking: 0.12, color: PublicColor.muted))
                 Text(board.name)
