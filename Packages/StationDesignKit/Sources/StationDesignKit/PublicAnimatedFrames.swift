@@ -6,6 +6,7 @@ import ImageIO
 public nonisolated enum PublicAnimatedFrames {
     @concurrent
     public static func play(bytes: Data, maxPixels: Int, animated: Bool,
+                            firstFrameCrop: (@Sendable (CGImage) -> CGRect?)? = nil,
                             display: @MainActor @Sendable (CGImage) -> Void) async {
         guard maxPixels > 0, let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return }
         let count = CGImageSourceGetCount(source)
@@ -19,13 +20,21 @@ public nonisolated enum PublicAnimatedFrames {
         let clock = ContinuousClock()
         var deadline = clock.now
         var index = 0
+        var measure = firstFrameCrop
+        var crop: CGRect?
         while !Task.isCancelled {
             guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary) else { return }
+            // Measure once, even when playback wraps back to frame zero.
+            if let firstFrame = measure {
+                crop = firstFrame(image)
+                measure = nil
+            }
+            let frame = crop.flatMap { image.cropping(to: $0) } ?? image
             do {
                 try await clock.sleep(until: deadline)
             } catch { return }
             guard !Task.isCancelled else { return }
-            await display(image)
+            await display(frame)
             guard animated, count > 1 else { return }
             let interval = Duration.seconds(delay(in: source, at: index))
             // Keep the source cadence without racing to catch up after a stalled frame.

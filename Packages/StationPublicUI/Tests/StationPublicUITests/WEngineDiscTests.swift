@@ -3,10 +3,53 @@ import Foundation
 import ImageIO
 import StationCore
 import StationDesignKit
+import Synchronization
 import Testing
 import UniformTypeIdentifiers
+@testable import StationPublicUI
 
 struct WEngineDiscTests {
+    @Test(arguments: [true, false])
+    func centersTheRimWithAsymmetricPadding(transparent: Bool) throws {
+        let context = try #require(CGContext(data: nil, width: 120, height: 114, bitsPerComponent: 8, bytesPerRow: 0,
+                                            space: CGColorSpaceCreateDeviceRGB(),
+                                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(red: 0.11, green: 0.12, blue: 0.11, alpha: transparent ? 0 : 1)
+        context.fill(CGRect(x: 0, y: 0, width: 120, height: 114))
+        context.setFillColor(red: 0, green: 0, blue: 0, alpha: 1)
+        context.fillEllipse(in: CGRect(x: 15, y: 4, width: 100, height: 100))
+        context.fill(CGRect(x: 1, y: 57, width: 1, height: 1))
+        let image = try #require(context.makeImage())
+        // CGImage crops from the top, whereas the drawing origin is at the bottom.
+        #expect(WEngineDiscCrop.rect(image) == CGRect(x: 16, y: 11, width: 98, height: 98))
+    }
+
+    @Test func aBlankFrameDoesNotTriggerAZoom() throws {
+        let context = try #require(CGContext(data: nil, width: 80, height: 80, bitsPerComponent: 8, bytesPerRow: 0,
+                                            space: CGColorSpaceCreateDeviceRGB(),
+                                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let image = try #require(context.makeImage())
+        #expect(WEngineDiscCrop.rect(image) == nil)
+    }
+
+    @Test func theFirstCropStaysFixedAcrossLoops() async throws {
+        let bytes = try twoFrameGIF()
+        let measurements = Mutex(0)
+        let widths = await Task { @MainActor in
+            var widths: [Int] = []
+            await PublicAnimatedFrames.play(bytes: bytes, maxPixels: 8, animated: true, firstFrameCrop: { _ in
+                measurements.withLock { $0 += 1 }
+                return CGRect(x: 1, y: 1, width: 6, height: 6)
+            }) { image in
+                widths.append(image.width)
+                if widths.count == 3 { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+            return widths
+        }.value
+        #expect(widths == [6, 6, 6])
+        #expect(measurements.withLock { $0 } == 1)
+    }
+
     @Test func loopsAtTheFirstFrameAndStopsOnCancellation() async throws {
         let bytes = try twoFrameGIF()
         let frames = await capture(bytes, animated: true, limit: 3)
@@ -29,10 +72,16 @@ struct WEngineDiscTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let artwork = CodexArtwork(cacheDirectory: directory)
         // Qingming Birdcage has an English GIF. Cauldron of Clarity has a Japanese WebP.
-        for id in [14137, 13019, 13101] {
+        for id in [14137, 13019, 13101, 14134, 13005] {
             let engine = try #require(PublicCatalog.bundled.wEngine(id))
             let asset = try await artwork.wEngineArt(for: engine, animated: true)
             #expect(asset.url != engine.icon)
+            let source = try #require(CGImageSourceCreateWithData(asset.bytes as CFData, nil))
+            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            let crop = try #require(WEngineDiscCrop.rect(image))
+            #expect(crop.width == crop.height)
+            if id == 14134 { #expect((0.81...0.85).contains(crop.width / CGFloat(image.width))) }
+            if id == 13005 { #expect((0.88...0.93).contains(crop.width / CGFloat(image.width))) }
             let frames = await capture(asset.bytes, animated: true, limit: 12)
             #expect(Set(frames).count > 1)
         }

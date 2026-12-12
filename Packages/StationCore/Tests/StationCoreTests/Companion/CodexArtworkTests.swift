@@ -57,7 +57,8 @@ struct CodexArtworkTests {
         #expect(saved.bytes == bytes)
     }
 
-    @Test(arguments: [("984", 13019, "ja-jp", "装備画面"), ("3", 13101, "ko-kr", "클로즈업 시연 2")])
+    @Test(arguments: [("984", 13019, "ja-jp", "装備画面"), ("3", 13101, "ko-kr", "클로즈업 시연 2"),
+                      ("964", 14148, "ja-jp", "装備画面"), ("936", 13144, "ja-jp", "装備画面")])
     func findsTheEquipmentDiscWhenEnglishOnlyHasATurntable(id: String, engineID: Int, language: String, label: String) async throws {
         let engine = try #require(PublicCatalog.bundled.wEngine(engineID))
         let disc = "https://act-webstatic.hoyoverse.com/disc.gif"
@@ -69,8 +70,9 @@ struct CodexArtworkTests {
                 ]]]]],
             ])
         }
+        let turntableLabel = [14148, 13144].contains(engineID) ? "Interface Animation" : "W-Engine Animation"
         let english = try page([
-            ["key": "W-Engine Animation", "img": "https://act-upload.hoyoverse.com/spin.gif"],
+            ["key": turntableLabel, "img": "https://act-upload.hoyoverse.com/spin.gif"],
             ["key": "Interface Animation", "img": ""],
             ["key": "Interface Animation", "img": "https://example.org/other.gif"],
         ])

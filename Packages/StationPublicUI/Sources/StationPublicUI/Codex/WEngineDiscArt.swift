@@ -17,12 +17,11 @@ struct WEngineDiscArt: View {
     private static let artwork = CodexArtwork()
     private let ringSize: CGFloat = 176
     private let artSize: CGFloat = 160
-    private let cropScale: CGFloat = 1.04
 
     var body: some View {
         let animated = !reduceMotion && playAnimatedImages
         let active = visible && scenePhase == .active
-        let pixels = Int((artSize * cropScale * displayScale).rounded(.up))
+        let pixels = Int((artSize * displayScale).rounded(.up))
         ZStack {
             Color.clear.publicSurface(PublicSurface(
                 shape: .capsule, paints: [.solid(PublicColor.sidebarChamber)],
@@ -35,7 +34,6 @@ struct WEngineDiscArt: View {
                 .frame(width: artSize, height: artSize)
             disc
                 .frame(width: artSize, height: artSize)
-                .scaleEffect(cropScale)
                 .clipShape(Circle())
         }
         .frame(width: ringSize, height: ringSize)
@@ -46,7 +44,8 @@ struct WEngineDiscArt: View {
             // Even with motion disabled the poster is the disc's first frame, not the catalog icon.
             guard let asset = try? await Self.artwork.wEngineArt(for: engine, animated: true),
                   asset.format == .gif || asset.format == .webP else { return }
-            await PublicAnimatedFrames.play(bytes: asset.bytes, maxPixels: pixels, animated: animated) { frame in
+            await PublicAnimatedFrames.play(bytes: asset.bytes, maxPixels: pixels, animated: animated,
+                                            firstFrameCrop: WEngineDiscCrop.rect) { frame in
                 guard !Task.isCancelled else { return }
                 image = frame
             }
@@ -63,6 +62,7 @@ struct WEngineDiscArt: View {
             PublicRemoteImage(fallback) {
                 Text(EndgameArt.initials(of: name)).publicText(PublicType.rowTitle)
             }
+            .scaleEffect(1.04)
         }
     }
 
