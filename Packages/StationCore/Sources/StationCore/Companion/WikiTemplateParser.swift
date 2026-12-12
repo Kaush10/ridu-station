@@ -132,7 +132,7 @@ public enum WikiTemplateParser {
     }
 
     private static func cleaned(_ markup: String) -> String {
-        withoutComments(markup)
+        withoutExtraEffectDefinitions(withoutComments(markup))
             .replacingOccurrences(of: #"(?is)<(ref|script|style|gallery)\b[^>]*?(?:/>|>.*?</\1\s*>)"#,
                                     with: "", options: .regularExpression)
             .replacingOccurrences(of: #"(?im)^\h*(?:={2,}\h*(.*?)\h*={2,}|\{\|[^\n]*|\|\}|\|[-+][^\n]*)\h*$"#,
@@ -146,6 +146,28 @@ public enum WikiTemplateParser {
 
     private static func withoutComments(_ markup: String) -> String {
         markup.replacingOccurrences(of: #"(?s)<!--.*?(?:-->|$)"#, with: "", options: .regularExpression)
+    }
+
+    private static func withoutExtraEffectDefinitions(_ markup: String) -> String {
+        guard markup.contains("zzw-extra-effect") else { return markup }
+        var visible = ""
+        var start = markup.startIndex
+        var depth = 0
+        for tag in markup.matches(of: /(?i)<(\/?)span\b([^>]*)>/) {
+            if depth > 0 {
+                depth += tag.1.isEmpty ? 1 : -1
+                if depth == 0 { start = tag.range.upperBound }
+            } else if tag.1.isEmpty,
+                      let attribute = tag.2.firstMatch(of: /(?i)\sclass\s*=\s*["']([^"']*)["']/) {
+                let classes = attribute.1.split(whereSeparator: \.isWhitespace)
+                guard classes.contains("mw-collapsible-content"), classes.contains("zzw-extra-effect") else { continue }
+                visible += markup[start..<tag.range.lowerBound]
+                start = tag.range.lowerBound
+                depth = 1
+            }
+        }
+        visible += markup[start...]
+        return visible
     }
 
     private enum Kind {

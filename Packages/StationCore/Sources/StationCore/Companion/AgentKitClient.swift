@@ -97,7 +97,7 @@ public struct AgentKitClient: Sendable {
                 catalog: PublicCatalog = .bundled, now: @escaping @Sendable () -> Date = { Date() }) {
         wiki = MediaWikiClient(session: session, apiURL: apiURL ?? MediaWikiClient.apiURL)
         self.catalog = catalog
-        kits = CompanionCache(directory: cacheDirectory, namespace: "agent-kits-v1", freshFor: 604_800, now: now)
+        kits = CompanionCache(directory: cacheDirectory, namespace: "agent-kits-v2", freshFor: 604_800, now: now)
     }
 
     public func agent(named name: String) async throws -> AgentKitCodexEntry {
