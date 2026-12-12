@@ -10,6 +10,8 @@ extension PublicFixtureScene {
         case .agentsHoYoLABUngraded, .agentsPartial: PublicLink(root: .agents, sheet: .build(AgentID(1371), .discs))
         case .agentsUnbuilt: PublicLink(root: .agents, sheet: .build(AgentID(1061), .overview))
         case .agentsDiffFirst, .agentsDiffRegression: PublicLink(root: .agents, sheet: .buildHistory(AgentID(1371)))
+        case .agentsKitCap: PublicLink(root: .agents, sheet: .build(AgentID(1311), .overview))
+        case .agentsKitFloor: PublicLink(root: .agents, sheet: .build(AgentID(1031), .overview))
         case .agentsEmptyStarred: PublicLink(root: .agents, sheet: .discDomains)
         default: PublicLink(root: .agents)
         }
@@ -56,9 +58,14 @@ extension PublicFixtureScene {
         case .agentsDiffFirst:
             agents.history = ["2026-12-03"]
             agents.pinned = nil
+            agents.seedHistoryRoster = true
         case .agentsDiffRegression:
             agents.overlay = "agents-avatar-info-regression.json"
             agents.pinned = "2026-12-03"
+        case .agentsKitCap:
+            agents.showsKitCap = true
+        case .agentsKitFloor:
+            agents.showsKitFloor = true
         default:
             break
         }
@@ -82,6 +89,9 @@ extension PublicFixture {
         var history = ["2026-10-20", "2026-11-02", "2026-11-18", "2026-12-03"]
         var pinned: String? = "2026-11-18"
         var starred = [1371, 1091, 1261]
+        var seedHistoryRoster = false
+        var showsKitCap = false
+        var showsKitFloor = false
 
         func reply(to url: URL) -> FixtureReply? {
             let path = url.path()
@@ -99,6 +109,8 @@ extension PublicFixture {
             }
             if state == .noEngine, let data = PublicFixture.skippingBuild(1371, engineOnly: true) { return .data(data) }
             if let skipBuild, let data = PublicFixture.skippingBuild(skipBuild) { return .data(data) }
+            if showsKitCap { return PublicFixture.kitCapBuilds().map(FixtureReply.data) }
+            if showsKitFloor { return PublicFixture.kitFloorBuilds().map(FixtureReply.data) }
             guard let overlay else { return .file("agents-avatar-info.json") }
             return PublicFixture.merging("agents-avatar-info.json", overlay).map(FixtureReply.data)
         }
@@ -137,18 +149,71 @@ extension PublicFixture {
                                          takenAt: region.clock.start(of: day).addingTimeInterval(14 * 3600))
             archive.builds.record(snapshot, for: role.uid)
             if entry.day == agents.pinned { try archive.builds.pinBaseline(snapshot, for: role.uid) }
+            if agents.seedHistoryRoster, let agent = PublicCatalog.bundled.agent(entry.build.agentID) {
+                let summary = HoYoLABAgentSummary(id: agent.id, name: agent.name, level: entry.build.level,
+                                                  mindscape: entry.build.mindscape, rarity: agent.rarity,
+                                                  attribute: agent.attribute, specialty: agent.specialty)
+                archive.roster.recordAgents([summary], for: role.uid, readAt: snapshot.takenAt)
+            }
         }
     }
 
     nonisolated private static func skippingBuild(_ id: Int, engineOnly: Bool = false) -> Data? {
+        editingBuilds { rows in
+            rows.compactMap { row in
+                guard row["id"] as? Int == id else { return row }
+                return engineOnly ? row.filter { $0.key != "weapon" } : nil
+            }
+        }
+    }
+
+    nonisolated private static func kitCapBuilds() -> Data? {
+        editingBuilds { rows in
+            rows.map { row in
+                guard row["id"] as? Int == 1311, var stats = row["properties"] as? [[String: Any]],
+                      let atk = stats.firstIndex(where: { $0["property_name"] as? String == "atk" }) else { return row }
+                var row = row
+                stats[atk]["base"] = "3500"
+                stats[atk]["final"] = "3500"
+                row["properties"] = stats
+                return row
+            }
+        }
+    }
+
+    nonisolated private static func kitFloorBuilds() -> Data? {
+        editingBuilds { rows in
+            rows.map { row in
+                guard row["id"] as? Int == 1031, var discs = row["equip"] as? [[String: Any]],
+                      let slot = discs.firstIndex(where: { $0["equipment_type"] as? Int == 5 }),
+                      var lines = discs[slot]["properties"] as? [[String: Any]],
+                      let hp = lines.firstIndex(where: { $0["property_id"] as? Int == 11103 }),
+                      let ap = lines.firstIndex(where: { $0["property_id"] as? Int == 31203 }),
+                      var stats = row["properties"] as? [[String: Any]] else { return row }
+                // Trade three proficiency rolls for flat HP. Both kit thresholds use other stats.
+                lines[hp]["base"] = "448"
+                lines[ap]["base"] = "9"
+                discs[slot]["properties"] = lines
+                let totals = [1: "12799", 8: "248"]
+                for index in stats.indices {
+                    guard let id = stats[index]["property_id"] as? Int, let value = totals[id] else { continue }
+                    stats[index]["base"] = value
+                    stats[index]["final"] = value
+                }
+                var row = row
+                row["equip"] = discs
+                row["properties"] = stats
+                return row
+            }
+        }
+    }
+
+    nonisolated private static func editingBuilds(_ edit: ([[String: Any]]) -> [[String: Any]]) -> Data? {
         guard let data = FixtureFiles.data("agents-avatar-info.json"),
               var root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               var payload = root["data"] as? [String: Any],
               let rows = payload["avatar_list"] as? [[String: Any]] else { return nil }
-        payload["avatar_list"] = rows.compactMap { row -> [String: Any]? in
-            guard row["id"] as? Int == id else { return row }
-            return engineOnly ? row.filter { $0.key != "weapon" } : nil
-        }
+        payload["avatar_list"] = edit(rows)
         root["data"] = payload
         return try? JSONSerialization.data(withJSONObject: root)
     }

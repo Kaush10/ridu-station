@@ -6,8 +6,9 @@ enum AgentsStyle {
     static let wellLabel = PublicTextStyle(13, .medium, color: PublicColor.muted, maxScale: 1.3)
     static let wellFigure = PublicTextStyle(24, .bold, expanded: true, tabular: true, maxScale: 1.2)
     static let readinessTitle = PublicTextStyle(15, .semibold, maxScale: 1.3)
-    static let readinessFigure = PublicTextStyle(15, .bold, expanded: true, tabular: true, maxScale: 1.3)
-    static let readinessUnit = PublicTextStyle(15, color: PublicColor.detail, maxScale: 1.3)
+    static let wellDash = PublicTextStyle(24, .bold, color: Color(rgba: 0x4A4D52FF), maxScale: 1.2)
+    static let readinessFigure = PublicTextStyle(15, .bold, tabular: true, maxScale: 1.3)
+    static let readinessUnit = PublicTextStyle(15, color: PublicColor.muted, maxScale: 1.3)
     static let rowTitle = PublicTextStyle(16, .semibold)
     static let rowDetail = PublicTextStyle(13, color: PublicColor.detail)
 

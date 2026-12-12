@@ -137,9 +137,19 @@ struct AgentsDeck: Hashable {
         default: words.dropLast().joined(separator: ", ") + " and " + words[words.count - 1]
         }
         let verb = words.isEmpty ? "matches" : "is"
-        let none = board.searchable == 1
-            ? "Your one agent \(words.isEmpty ? "doesn’t match" : "isn’t") \(miss)."
-            : "None of your \(board.searchable) agents \(verb) \(miss)."
+        var filtersOnly = query
+        filtersOnly.text = ""
+        let kept = words.isEmpty || query.text.isEmpty ? 0 : board.agents.filter(filtersOnly.admits).count
+        let none = if kept > 0 {
+            // The filters keep some of the roster, so the miss is the words, not the filters.
+            kept == 1
+                ? "Your one \(words.joined(separator: " ")) agent doesn’t match “\(query.text)”."
+                : "None of your \(kept) \(words.joined(separator: " ")) agents matches “\(query.text)”."
+        } else if board.searchable == 1 {
+            "Your one agent \(words.isEmpty ? "doesn’t match" : "isn’t") \(miss)."
+        } else {
+            "None of your \(board.searchable) agents \(verb) \(miss)."
+        }
         let gallery: String, ledger: String
         if matches.count == 1 {
             gallery = "\(matches[0]) is, in the Codex: tap for the kit."

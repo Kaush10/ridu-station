@@ -156,24 +156,33 @@ struct CodexDeckTests {
         let deck = try await deck(.driveDiscs)
 
         #expect(deck.sections.count == 16)
-        #expect(deck.sections.prefix(3).map(\.title) == ["Monster Duet", "Iron Law and Outlaws", "Words and Weapons"])
-        #expect(deck.sections.prefix(3).map(\.trailing) == [.note("9 on agents"), .note("7 on agents"), .note("7 on agents")])
+        #expect(deck.sections.prefix(3).map(\.title) == ["Iron Law and Outlaws", "Monster Duet", "Words and Weapons"])
+        #expect(deck.sections.prefix(3).map(\.trailing) == [.note("4 on agents"), .note("4 on agents"), .note("4 on agents")])
         #expect(deck.sections.allSatisfy { $0.form == .grid(columns: 2) && $0.count.isEmpty })
         #expect(deck.sections.prefix(3).map { $0.cards.map(\.name) } == [
-            ["Astral Voice", "Branch & Blade Song"], ["Moonlight Lullaby", "Dawn's Bloom"],
+            ["Moonlight Lullaby", "Dawn's Bloom"], ["Astral Voice", "Branch & Blade Song"],
             ["King of the Summit", "Yunkui Tales"],
         ])
-        #expect(deck.readout == "32 DISC SETS · 15 IN USE")
-        #expect(deck.cover.well == .init(lead: "TOP · MOONLIGHT ×7", trail: "16 DOMAINS"))
-        #expect(deck.cover.sideValue == "15 of 32")
+        #expect(deck.readout == "32 DISC SETS · 12 IN USE")
+        #expect(deck.cover.well == .init(lead: "TOP · MOONLIGHT ×4", trail: "16 DOMAINS"))
+        #expect(deck.cover.sideValue == "12 of 32")
     }
 
     @Test func aDiscTileSaysWhoWearsItAndItsShortTwoPiece() async throws {
-        let deck = try await deck(.driveDiscs)
+        let loaded = try await inputs()
+        let deck = try await deck(.driveDiscs, inputs: loaded)
 
         let astral = try card("Astral Voice", in: deck)
-        #expect(astral.tile.meta == .yours("On 5 agents"))
+        #expect(astral.tile.meta == .yours("On 3 agents"))
+        #expect(astral.row.sub == .lamp("On 3 agents"))
         #expect(astral.tile.detail == "2pc ATK +10%")
+        let roster = try #require(loaded.roster)
+        let pieces = roster.preferredBuilds.map { build in build.discs.count { $0.setID == 32800 } }
+        #expect(pieces.filter { $0 > 0 }.sorted() == [1, 2, 4, 4, 4])
+        let detail = DriveDiscInspectBoard(loaded, id: 32800, name: "Astral Voice")
+        #expect(detail.wearers.map(\.pieces) == [4, 4, 4, 2])
+        #expect(PublicLink(path: "codex?sheet=driveDisc&id=32800&name=Astral+Voice")?.codexSheet
+            == .driveDisc(id: 32800, name: "Astral Voice"))
         let bloom = try card("Dawn's Bloom", in: deck)
         #expect(bloom.tile.meta == DeckMeta(text: "Not in use", lead: .hollowLamp, isDim: true))
         #expect(bloom.tile.detail == "2pc Basic ATK DMG +15%")

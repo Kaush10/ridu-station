@@ -116,6 +116,10 @@ private struct SidebarBackdropEffect: UIViewRepresentable {
 
 private final class SidebarBackdropView: UIVisualEffectView {
     private var animator: UIViewPropertyAnimator?
+    /// Open at rest, the blur is frozen where the animator left it. A paused animator keeps its animations on the
+    /// layers, so the app would never read as idle while the sidebar stays open.
+    private var settled = false
+    private var settling = false
     private var fraction: CGFloat = 0
     private var radius: CGFloat = 0
     private var maskBounds: CGRect = .null
@@ -155,11 +159,17 @@ private final class SidebarBackdropView: UIVisualEffectView {
     private func resetEffect() {
         if animator?.state == .active { animator?.stopAnimation(true) }
         animator = nil
+        settled = false
         effect = nil
     }
 
     private func updateEffect() {
         guard window != nil, fraction > 0 else { return }
+        let atRest = fraction == SidebarBlurPresentation.maxFraction
+        if settled {
+            guard !atRest else { return }
+            settled = false
+        }
         if animator?.state != .active {
             effect = nil
             let blur = UIBlurEffect(style: SidebarBlurPresentation.style)
@@ -179,6 +189,22 @@ private final class SidebarBackdropView: UIVisualEffectView {
         if animator?.fractionComplete != fraction {
             animator?.fractionComplete = fraction
         }
+        if atRest, !settling, animator?.state == .active {
+            // Finish on a later turn of the main queue, after the paused animator has been committed. Finished in the
+            // transaction that made it, as when the page opens already at rest, `.current` keeps no blur at all.
+            settling = true
+            DispatchQueue.main.async { [weak self] in self?.settle() }
+        }
+    }
+
+    private func settle() {
+        settling = false
+        guard window != nil, fraction == SidebarBlurPresentation.maxFraction,
+              let held = animator, held.state == .active else { return }
+        held.stopAnimation(false)
+        held.finishAnimation(at: .current)
+        animator = nil
+        settled = true
     }
 }
 

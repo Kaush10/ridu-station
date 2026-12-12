@@ -6,8 +6,10 @@ enum StationSearchEdit<Token> {
     case select(Token)
     case remove(Token)
     case clear
-    /// Return and the close circle: editing ends, the text and tokens stay.
+    /// Return: editing ends, the text and tokens stay.
     case end
+    /// The close circle: editing ends, the text and tokens clear (Paper 08.12).
+    case cancel
     case dictate
 }
 
@@ -41,6 +43,11 @@ enum SearchFieldStyle {
     static let tapOutset: CGFloat = 12
 }
 
+extension EnvironmentValues {
+    /// How dark an open Top Drawer's scrim makes the field (03.9). Zero while no drawer is open over it.
+    @Entry var searchFieldScrim: Double = 0
+}
+
 /// The search field at the foot of a page: tokens and text in one glass capsule, the mic or clear button at its end,
 /// and a close circle beside it while editing.
 struct StationSearchBar<Token: SearchToken>: View {
@@ -55,6 +62,7 @@ struct StationSearchBar<Token: SearchToken>: View {
     let edit: (StationSearchEdit<Token>) -> Void
     let backspace: () -> Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.searchFieldScrim) private var scrim
     @Namespace private var glass
     @State private var height: CGFloat = 0
 
@@ -65,6 +73,8 @@ struct StationSearchBar<Token: SearchToken>: View {
                 if focused { close }
             }
         }
+        // Over the container: it draws its glass above anything layered on the field itself.
+        .overlay { Capsule().fill(PublicColor.black.opacity(scrim)).allowsHitTesting(false) }
         .padding(.horizontal, PublicMetric.gutter)
         .padding(.top, focused ? SearchFieldStyle.focusedTop : SearchFieldStyle.idleTop)
         .padding(.bottom, focused ? SearchFieldStyle.keyboardGap : 0)
@@ -153,7 +163,7 @@ struct StationSearchBar<Token: SearchToken>: View {
     }
 
     private var close: some View {
-        Button { edit(.end) } label: {
+        Button { edit(.cancel) } label: {
             SearchCloseGlyph()
                 .stroke(PublicColor.text, style: StrokeStyle(lineWidth: SearchFieldStyle.closeStroke, lineCap: .round))
                 .frame(width: SearchFieldStyle.closeGlyph, height: SearchFieldStyle.closeGlyph)

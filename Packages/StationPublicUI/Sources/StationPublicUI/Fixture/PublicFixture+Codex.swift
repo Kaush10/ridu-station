@@ -6,6 +6,7 @@ extension PublicFixtureScene {
     var codexLink: PublicLink {
         switch self {
         case .codex: PublicLink(root: .codex)
+        case .codexComingDated: PublicLink(root: .codex, detent: .expanded)
         case .codexOffline: PublicLink(root: .codex, codexSheet: .bossDossier(bossName: "Dead End Butcher", tab: .bossIntel))
         case .endgameAdversity: PublicLink(root: .endgame)
         default: PublicLink(root: .codex)
@@ -14,9 +15,10 @@ extension PublicFixtureScene {
 
     func codexSetup(_ setup: inout PublicFixture.Setup) {
         switch self {
-        case .codex:
+        case .codex, .codexComingDated:
             setup.agents = PublicFixture.AgentsSetup()
             setup.endgame = .init()
+            if self == .codexComingDated { setup.comingFile = "codex-coming-dated.json" }
             let oneRun = ["06.1", "06.2", "06.3", "06.4", "06.4b", "06.5", "06.5b", "08.11"]
             if let board = CodexDrawerFixture.board, oneRun.contains(board) {
                 setup.endgameHistory = PublicFixture.EndgameHistory.none

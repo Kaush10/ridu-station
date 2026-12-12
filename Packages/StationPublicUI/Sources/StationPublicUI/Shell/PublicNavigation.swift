@@ -29,6 +29,7 @@ public final class PublicNavigation {
     func markEntered(_ root: PublicRoot) { entered.insert(root) }
 
     public func open(_ link: PublicLink) {
+        dropJump()
         if let detent = link.detent { detents[link.root] = detent }
         if link.showsSettings {
             slots[link.root] = .settings
@@ -48,7 +49,44 @@ public final class PublicNavigation {
     public func detent(of root: PublicRoot) -> HeadDetent { detents[root] ?? .compact }
 
     public func setDetent(_ detent: HeadDetent, of root: PublicRoot) {
+        // A head opened again takes back the jump still landing on it, even if it closes again before the landing.
+        if detent != .compact, pendingJump?.root == root { dropJump() }
         detents[root] = detent
+    }
+
+    @ObservationIgnored private var pendingJump: (root: PublicRoot, wait: Task<Void, Never>)?
+
+    /// A Top Drawer jump (Paper 08.14): the head settles to compact, and the sheet presents or the page switches once
+    /// the head has landed, so the head never stays open over either. Reduce Motion fades the head and goes at once. A
+    /// head opened again, a link or a sheet that arrives first, or leaving the root before it lands drops the jump, and
+    /// `dropped` runs. Returns the wait, if there is one.
+    @discardableResult
+    func jump(from root: PublicRoot, reduceMotion: Bool, dropped: @escaping () -> Void = {},
+              present: @escaping () -> Void) -> Task<Void, Never>? {
+        dropJump()
+        let landing = PublicMotion.headLanding(reduceMotion: reduceMotion)
+        guard detent(of: root) != .compact, landing > 0 else {
+            setDetent(.compact, of: root)
+            present()
+            return nil
+        }
+        setDetent(.compact, of: root)
+        let wait = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(landing))
+            guard let self, !Task.isCancelled, detent(of: root) == .compact, slots[root] == nil else {
+                dropped()
+                return
+            }
+            pendingJump = nil
+            present()
+        }
+        pendingJump = (root, wait)
+        return wait
+    }
+
+    func dropJump() {
+        pendingJump?.wait.cancel()
+        pendingJump = nil
     }
 
     func detentBinding(for root: PublicRoot) -> Binding<HeadDetent> {

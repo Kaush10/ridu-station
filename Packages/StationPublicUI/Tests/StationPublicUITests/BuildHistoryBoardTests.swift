@@ -53,12 +53,22 @@ struct BuildHistoryBoardTests {
     }
 
     @Test func aSingleSnapshotStartsTheHistory() async throws {
-        let (board, format) = try await history(.agentsDiffFirst)
+        let scene = try #require(PublicFixtureScene(rawValue: "agents-diff-first"))
+        let agent = AgentID(1371)
+        #expect(scene.link.sheet == .buildHistory(agent))
+        let station = try PublicStation(services: PublicFixture.services(for: scene))
+        await station.openArchiveIfNeeded()
+        let board = try #require(BuildHistoryBoard(station.inputs, agent: agent))
+        let format = EventsFormat(region: station.inputs.region)
 
         #expect(board.isFirst)
         #expect(board.snapshots.map { format.day($0.takenAt) } == ["Dec 3"])
         #expect(board.compared?.numbers?.tier == .sss)
         #expect(board.slots.isEmpty)
+
+        await station.start()
+        await station.readAgents()
+        #expect(BuildHistoryBoard(station.inputs, agent: agent)?.snapshots == board.snapshots)
     }
 
     @Test func comparingToAnOlderSnapshotDiffsThatDay() async throws {

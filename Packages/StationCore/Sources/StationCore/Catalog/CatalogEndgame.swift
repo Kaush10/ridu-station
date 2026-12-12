@@ -54,11 +54,22 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
     public let bosses: [Boss]
     public let assaultLineups: [AssaultLineup]
     public let shiyuWindows: [Window]
+    private let bossByKey: [String: Boss]
 
     public init(bosses: [Boss], assaultLineups: [AssaultLineup], shiyuWindows: [Window]) {
         self.bosses = bosses
         self.assaultLineups = assaultLineups.sorted { $0.opens < $1.opens }
         self.shiyuWindows = shiyuWindows.sorted { $0.opens < $1.opens }
+
+        var bossByKey = Dictionary(bosses.map { (Boss.key($0.name), $0) }, uniquingKeysWith: { first, _ in first })
+        for boss in bosses {
+            let alternatives = (boss.shortName.map { [$0] } ?? []) + (boss.aliases ?? [])
+            for name in alternatives {
+                let key = Boss.key(name)
+                if bossByKey[key] == nil { bossByKey[key] = boss }
+            }
+        }
+        self.bossByKey = bossByKey
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -72,11 +83,18 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
                   shiyuWindows: try container.decodeIfPresent([Window].self, forKey: .shiyuWindows) ?? [])
     }
 
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.bosses == rhs.bosses && lhs.assaultLineups == rhs.assaultLineups && lhs.shiyuWindows == rhs.shiyuWindows
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(bosses)
+        hasher.combine(assaultLineups)
+        hasher.combine(shiyuWindows)
+    }
+
     public func boss(named name: String) -> Boss? {
-        let key = Boss.key(name)
-        return bosses.first { Boss.key($0.name) == key } ?? bosses.first { boss in
-            boss.shortName.map(Boss.key) == key || boss.aliases?.contains { Boss.key($0) == key } == true
-        }
+        bossByKey[Boss.key(name)]
     }
 
     public func assaultLineup(opening opens: Date) -> AssaultLineup? {

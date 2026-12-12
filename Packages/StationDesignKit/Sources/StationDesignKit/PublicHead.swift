@@ -104,6 +104,16 @@ public extension View {
     }
 }
 
+/// What an open head does to the page under it. `frost` dims and blurs the page with the head's depth, as `HeadTune`
+/// sets. `scrim` is the Agents and Codex Top Drawers' (Paper 03.9): black at 65%, faded in on headFade once the head
+/// opens, held to Expanded and faded out as it closes, with no blur.
+public enum PublicHeadBackdrop: Sendable {
+    case frost, scrim
+
+    /// The scrim is black at 65% (03.9).
+    public static let scrimOpacity = 0.65
+}
+
 /// The host keeps the bar's other items in native `ToolbarItem`s (the sidebar button, the page's action); the head
 /// takes the bar's centre. `trailingItems` is how many 44 pt items sit trailing, so the readout fills the bar between
 /// them.
@@ -115,6 +125,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     private let title: String
     private let pageScrollIdentifier: String?
     private let pageContentOwnsLayout: Bool
+    private let backdrop: PublicHeadBackdrop
     private let recedeProgress: CGFloat
     private let titleFace: Title
     private let trailingItems: Int
@@ -125,6 +136,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     @State private var model = PublicHeadModel()
     @State private var readoutStatus: PublicHeadReadout?
     @State private var latchedTop: CGFloat?
+    @State private var expandedScroll = ScrollPosition(edge: .top)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// `pinned` stays put under the lip while the page scrolls, and the page's pinned section headers pin under it.
@@ -132,6 +144,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     public init(detent: Binding<HeadDetent>, lip: LipTone, readout: String, pips: PublicReadoutPips? = nil,
                 title: String, trailingItems: Int = 1, pageScrollIdentifier: String? = nil,
                 recedeProgress: CGFloat = 0, pageContentOwnsLayout: Bool = false,
+                backdrop: PublicHeadBackdrop = .frost,
                 @ViewBuilder titleFace: () -> Title, @ViewBuilder medium: () -> Medium,
                 @ViewBuilder expanded: () -> Expanded, @ViewBuilder content: () -> Content,
                 @ViewBuilder pinned: () -> Pinned) {
@@ -142,6 +155,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         self.title = title
         self.pageScrollIdentifier = pageScrollIdentifier
         self.pageContentOwnsLayout = pageContentOwnsLayout
+        self.backdrop = backdrop
         self.recedeProgress = recedeProgress
         self.titleFace = titleFace()
         self.trailingItems = trailingItems
@@ -170,7 +184,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                 let recedeOffset = reduceMotion ? 0 : -(effectiveTop + PublicHeadGeometry.lipRow + 48) * clampedRecede
                 page(reachFloor: frame.reachFloor)
                     .overlay {
-                        PublicHeadScrim(model: model)
+                        PublicHeadScrim(model: model, backdrop: backdrop)
                             .gesture(drag)
                             .onTapGesture { move(to: .compact, velocity: 0, touched: true) }
                     }
@@ -248,7 +262,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         .modifier(PublicHeadPinned(pinned: Pinned.self == EmptyView.self ? nil : pinned))
         .modifier(PublicHeadPageIdentifier(identifier: pageScrollIdentifier))
         .background(PublicColor.ground)
-        .modifier(PublicHeadTrack(model: model, part: .veil))
+        .modifier(PublicHeadVeil(model: model, frosted: backdrop == .frost))
         #if os(iOS)
         scroll.gesture(PublicHeadReach(floor: reachFloor,
                                        isActive: { model.detent == .compact && model.held == nil },
@@ -313,6 +327,9 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.expandedHeight = $0 }
         }
         .scrollIndicators(.hidden)
+        // A root's `.scrollPosition` on the head reaches every scroll view under it. The instrument keeps its own, so
+        // the page's restored band never scrolls it to its end or pins it against a drag.
+        .scrollPosition($expandedScroll)
         .onScrollGeometryChange(for: CGFloat.self) {
             PublicHeadGeometry.frostScrollRise(offset: $0.contentOffset.y, topInset: $0.contentInsets.top)
         } action: { _, rise in
@@ -425,13 +442,13 @@ private struct PublicHeadScrollOffset: ViewModifier {
 public extension PublicHead where Pinned == EmptyView {
     init(detent: Binding<HeadDetent>, lip: LipTone, readout: String, pips: PublicReadoutPips? = nil,
          title: String, trailingItems: Int = 1, pageScrollIdentifier: String? = nil,
-         recedeProgress: CGFloat = 0, pageContentOwnsLayout: Bool = false,
+         recedeProgress: CGFloat = 0, pageContentOwnsLayout: Bool = false, backdrop: PublicHeadBackdrop = .frost,
          @ViewBuilder titleFace: () -> Title, @ViewBuilder medium: () -> Medium,
          @ViewBuilder expanded: () -> Expanded, @ViewBuilder content: () -> Content) {
         self.init(detent: detent, lip: lip, readout: readout, pips: pips, title: title, trailingItems: trailingItems,
                   pageScrollIdentifier: pageScrollIdentifier, recedeProgress: recedeProgress,
-                  pageContentOwnsLayout: pageContentOwnsLayout, titleFace: titleFace, medium: medium,
-                  expanded: expanded, content: content, pinned: { EmptyView() })
+                  pageContentOwnsLayout: pageContentOwnsLayout, backdrop: backdrop, titleFace: titleFace,
+                  medium: medium, expanded: expanded, content: content, pinned: { EmptyView() })
     }
 }
 
@@ -766,16 +783,42 @@ private struct PublicHeadSpillGradient: View, Equatable {
     }
 }
 
+/// The frost's blur on the page. Under a scrim the page stays sharp.
+private struct PublicHeadVeil: ViewModifier {
+    let model: PublicHeadModel
+    let frosted: Bool
+
+    func body(content: Content) -> some View {
+        if frosted {
+            content.modifier(PublicHeadTrack(model: model, part: .veil))
+        } else {
+            content
+        }
+    }
+}
+
 struct PublicHeadScrim: View {
     let model: PublicHeadModel
+    var backdrop = PublicHeadBackdrop.frost
 
     var body: some View {
-        PublicColor.black
-            .ignoresSafeArea()
-            .modifier(PublicHeadTrack(model: model, part: .scrim))
-            .contentShape(Rectangle())
-            .allowsHitTesting(model.detent != .compact)
-            .accessibilityHidden(true)
+        Group {
+            switch backdrop {
+            case .frost:
+                PublicColor.black
+                    .modifier(PublicHeadTrack(model: model, part: .scrim))
+            case .scrim:
+                let open = model.detent != .compact
+                PublicColor.black
+                    .opacity(open ? PublicHeadBackdrop.scrimOpacity : 0)
+                    .animation(PublicMotion.headFade, value: open)
+            }
+        }
+        .contentShape(Rectangle())
+        // Past the safe area with its touches too: a tap over the bottom bar closes the head, not the page under it.
+        .ignoresSafeArea()
+        .allowsHitTesting(model.detent != .compact)
+        .accessibilityHidden(true)
     }
 }
 
@@ -867,6 +910,19 @@ struct PublicHeadDrumProjection: GeometryEffect {
     }
 }
 
+/// The lip reaches past its own row on every side except up into an open window: a row the window draws down to the
+/// lip takes its taps there, and the lip keeps its own row and the reach below it.
+nonisolated struct LipTarget: Shape {
+    static let reach: CGFloat = 8
+    var open: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let up = open ? 0 : Self.reach
+        return Path(CGRect(x: rect.minX - Self.reach, y: rect.minY - up,
+                           width: rect.width + 2 * Self.reach, height: rect.height + Self.reach + up))
+    }
+}
+
 struct PublicHeadLip: View {
     let model: PublicHeadModel
     let tone: LipTone
@@ -881,7 +937,7 @@ struct PublicHeadLip: View {
                 .padding(.top, 6)
                 .padding(.bottom, 2)
                 .frame(width: LipLamp.slot.width + PublicMetric.tap)
-                .contentShape(Rectangle().inset(by: -8))
+                .contentShape(LipTarget(open: model.detent != .compact))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(name)

@@ -11,6 +11,7 @@ struct SidebarSettingsSheet: View {
     #endif
     @Environment(PublicStation.self) private var station
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.dismiss) private var dismiss
     @State private var exporting = false
     @State private var importing = false
     @State private var regionPicks = 0
@@ -271,6 +272,12 @@ struct SidebarSettingsSheet: View {
                     showsCeremonyLab = true
                 }
             }
+            #if DEBUG && os(iOS)
+            SettingsActionRow(title: "Head tuner", symbol: "slider.horizontal.3", symbolSize: 13) {
+                openHeadTuner()
+                dismiss()
+            }
+            #endif
         }
         SettingsFooter("Replay ceremonies with sample data.")
     }

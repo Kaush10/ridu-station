@@ -61,7 +61,7 @@ struct SearchEditingTests {
         #expect(editing == Editing(text: "", tokens: [], selected: nil))
     }
 
-    @Test func submitAndCloseKeepTheTextAndTokens() {
+    @Test func submitKeepsTheTextAndTokens() {
         var editing = Editing(text: "ja", tokens: [.attribute(.fire), .specialty(.anomaly)], selected: .attribute(.fire))
         editing.end()
 

@@ -30,6 +30,7 @@ struct DeckTile: View {
                     if case .chip(let rank) = card.rarity { PublicRankChip(rank.rawValue, color: rank.color) }
                 }
                 meta
+                    .padding(.trailing, plate == .codex && card.tile.grade == nil ? -DeckStyle.metaOverhang : 0)
                     .frame(minHeight: plate == .roster ? nil : DeckStyle.codexLine)
                 if let detail = card.tile.detail {
                     Text(detail).publicText(DeckStyle.detail).lineLimit(1).frame(height: DeckStyle.codexLine)

@@ -106,4 +106,67 @@ struct CodexReadTests {
             #expect(fresh[sort: scope] == nil)
         }
     }
+
+    @MainActor @Test func oldRestoreRecordsKeepTheBandAndSearchWithoutAnOffset() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = "codex.layout.wEngines.restore"
+        defaults.set(Data(#"""
+        {"version":1,"value":{"text":"c","anchor":"wengines-catalog-S/wengine-14137",
+        "filters":{"codex":{"_0":[{"specialty":{"_0":"Rupture"}}]}}}}
+        """#.utf8), forKey: key)
+
+        let saved = CodexListPreferences(defaults: defaults)[restore: .codex(.wEngines)]
+        #expect(saved == ListRestore(anchor: "wengines-catalog-S/wengine-14137", text: "c",
+                                     filters: .codex([.specialty(.rupture)])))
+        #expect(saved.anchorY == nil)
+    }
+
+    @MainActor @Test func bandOffsetsRoundTripAndClearWithTheirOwnBand() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = CodexListPreferences(defaults: defaults)
+        let bosses = ListRestore(anchor: "bosses-catalog/nameless-kelim|phaethon", anchorY: 0.3597)
+        let engines = ListRestore(anchor: "wengines-catalog-S/wengine-14137", anchorY: 1.125,
+                                  text: "c", filters: .codex([.specialty(.rupture)]))
+        store[restore: .codex(.bosses)] = bosses
+        store[restore: .codex(.wEngines)] = engines
+
+        let fresh = CodexListPreferences(defaults: try #require(UserDefaults(suiteName: suite)))
+        #expect(fresh[restore: .codex(.bosses)].anchorY == 0.3597)
+        #expect(fresh[restore: .codex(.wEngines)].anchorY == 1.125)
+        #expect(fresh[restore: .agents] == ListRestore())
+
+        fresh[restore: .codex(.bosses)].anchor = "bosses-catalog/kusarikku|marionette"
+        #expect(fresh[restore: .codex(.bosses)] == ListRestore(anchor: "bosses-catalog/kusarikku|marionette"))
+        fresh[restore: .codex(.bosses)].setAnchor("bosses-catalog/kusarikku|marionette", y: 0)
+        #expect(fresh[restore: .codex(.bosses)].anchorY == 0)
+        fresh[restore: .codex(.bosses)].setAnchor("bosses-catalog/kusarikku|marionette")
+        #expect(fresh[restore: .codex(.bosses)].anchorY == nil)
+
+        fresh[restore: .codex(.wEngines)].setAnchor(nil, y: 0.5)
+        #expect(fresh[restore: .codex(.wEngines)] == ListRestore(text: "c", filters: .codex([.specialty(.rupture)])))
+        #expect(fresh[restore: .codex(.bosses)].anchor == "bosses-catalog/kusarikku|marionette")
+    }
+
+    @MainActor @Test func invalidOffsetsKeepTheRemainingRestoreRecord() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = CodexListPreferences(defaults: defaults)
+        let expected = ListRestore(anchor: "agent-1371", text: "yix", filters: .agents([.built]))
+        for offset in [Double.nan, .infinity, -.infinity, -0.01] {
+            store[restore: .agents] = ListRestore(anchor: "agent-1371", anchorY: offset, text: "yix", filters: .agents([.built]))
+            #expect(store[restore: .agents] == expected)
+        }
+        for encodedOffset in ["-0.01", "1e400", #""NaN""#, "true", "null"] {
+            defaults.set(Data(#"""
+            {"version":1,"value":{"anchor":"agent-1371","anchorY":\#(encodedOffset),"text":"yix",
+            "filters":{"agents":{"_0":[{"built":{}}]}}}}
+            """#.utf8), forKey: "agents.layout.agents.restore")
+            #expect(store[restore: .agents] == expected)
+        }
+    }
 }

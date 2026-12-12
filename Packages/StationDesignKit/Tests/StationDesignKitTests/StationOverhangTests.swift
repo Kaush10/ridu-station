@@ -256,6 +256,54 @@ struct StationOverhangTests {
         #expect(ground(StationOverhang(presenting: .half)) == .glass)
     }
 
+    /// Measured on iOS 27.2 (07.2, a content pan): the sheet reached its large frame mid-drag, the finger went on to
+    /// scroll the content, and the selection arrived 223 ms after the last frame. No frame followed it.
+    @Test func aSheetAlreadyOnItsStopWhenTheSelectionArrivesLandsThere() {
+        func ground(_ state: StationOverhang) -> StationSheetSurface {
+            StationDrawerKind.heroPeek.surface(onLarge: state.restsOnLarge, accessibility: false)
+        }
+        var state = landedAtHalf()
+        for (top, height) in [(100.66, 738.76), (74.87, 765.08), (62.0, 778.0)] {
+            _ = state.report(CGRect(x: 0, y: top, width: 402, height: height))
+            #expect(ground(state) == .glass)
+        }
+        #expect(!state.landedLarge)
+        state.select(.large)
+        #expect(state.landedLarge)
+        #expect(state.settling == nil)
+        #expect(ground(state) == .solid)
+        let again = state.report(large)
+        #expect(!again)
+        #expect(ground(state) == .solid)
+
+        _ = state.report(CGRect(x: 0, y: 300, width: 402, height: 540))
+        #expect(ground(state) == .glass)
+        _ = state.report(half)
+        #expect(state.landedLarge)
+        state.select(.half)
+        #expect(!state.landedLarge)
+        #expect(state.landed == .half)
+        #expect(ground(state) == .glass)
+    }
+
+    /// A selection made mid-flight still waits for the sheet's frames, and a reversal before the landing never lands on
+    /// the stop it left.
+    @Test func aSelectionMidFlightWaitsForTheFrameAndAReversalNeverLandsLarge() {
+        var state = landedAtHalf()
+        _ = state.report(CGRect(x: 0, y: 206.65, width: 402, height: 631.7))
+        state.select(.large)
+        #expect(!state.landedLarge)
+        #expect(state.settling == .large)
+        _ = state.report(CGRect(x: 0, y: 150, width: 402, height: 690))
+        state.select(.half)
+        #expect(!state.landedLarge)
+        let settles = state.report(half)
+        #expect(settles)
+        state.completeSettle()
+        #expect(state.landed == .half)
+        #expect(!state.restsOnLarge)
+    }
+
     /// Measured on iOS 27.2: the settle onto `.large` finished 21 pt short, and the sheet then rose to its rest.
     @Test func theGroundStaysSolidWhileALandedSheetFinishesRising() {
         func ground(_ state: StationOverhang) -> StationSheetSurface {

@@ -43,7 +43,8 @@ private struct DeckPager: ViewModifier {
         if enabled {
             content
                 .offset(x: reduceMotion ? 0 : pull)
-                .simultaneousGesture(DragGesture(minimumDistance: 12)
+                // Below 22 pt the drag starts before the sheet's own pull and holds the drawer on its half.
+                .simultaneousGesture(DragGesture(minimumDistance: 22)
                     .updating($pull) { drag, offset, _ in
                         let delta = drag.translation
                         guard !reduceMotion, DeckSwipe.horizontal(delta) else { return }

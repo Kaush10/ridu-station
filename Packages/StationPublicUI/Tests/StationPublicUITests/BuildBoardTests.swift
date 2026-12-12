@@ -120,7 +120,9 @@ struct BuildBoardTests {
     }
 
     @Test func aMissingFourPieceDocksYixuanFromSSToA() async throws {
-        let board = try await build(1371, in: .agentsDiffRegression)
+        let scene = try #require(PublicFixtureScene(rawValue: "agents-diff-regression"))
+        #expect(PublicLink(path: "agents?sheet=build&agent=1371&tab=overview")?.sheet == .build(AgentID(1371), .overview))
+        let board = try await build(1371, in: scene)
         let dock = try #require(board.dock)
 
         #expect(dock.fit == .missing)
@@ -154,9 +156,34 @@ struct BuildBoardTests {
         #expect(BuildOverviewWords.kitStatus(plainTarget) == "Met")
     }
 
+    @Test func theKitCapFixtureOpensAstraWithHerActualCapReached() async throws {
+        let scene = try #require(PublicFixtureScene(rawValue: "agents-kit-cap"))
+        #expect(scene.link.sheet == .build(AgentID(1311), .overview))
+        let astra = try await build(1311, in: scene)
+        let target = try #require(astra.report?.kitTargets.first { $0.stat == .atk })
+        let figure = BuildOverviewWords.kitFigure(target)
+
+        #expect(figure.figure == "3,500")
+        #expect(figure.unit == " / 3,429 ATK")
+        #expect(BuildOverviewWords.kitStatus(target) == "Cap reached")
+    }
+
     @Test func theKitFloorNamesTheLiftAndStaysQuietWhenNothingMoves() {
         #expect(BuildOverviewWords.kitFloor(from: .b, to: .a) == "Met kit targets lift B rolls to A.")
         #expect(BuildOverviewWords.kitFloor(from: .a, to: .a) == nil)
+    }
+
+    @Test func theKitFloorFixtureShowsNicoleRisingFromBToA() async throws {
+        let scene = try #require(PublicFixtureScene(rawValue: "agents-kit-floor"))
+        #expect(scene.link.sheet == .build(AgentID(1031), .overview))
+        let board = try await build(1031, in: scene)
+        let report = try #require(board.report)
+
+        #expect(report.allKitTargetsMet)
+        #expect(report.kitFloorApplied)
+        #expect(report.tier == .a)
+        #expect(BuildOverviewWords.kitFloor(from: BuildGrade.Tier(score: report.discScore), to: report.undockedTier)
+            == "Met kit targets lift B rolls to A.")
     }
 
     @Test func aPartialBuildStillMarksCoreStatsFromTheProfile() async throws {

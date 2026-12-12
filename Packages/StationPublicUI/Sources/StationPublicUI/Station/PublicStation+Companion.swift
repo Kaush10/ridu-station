@@ -3,6 +3,11 @@ import Foundation
 import StationCore
 import StationDesignKit
 
+struct CompanionDetailLoadKey: Hashable {
+    let loading: WritableKeyPath<PublicCompanionState, Set<String>>
+    let lookup: String
+}
+
 nonisolated public enum CodexKey {
     public static func normalize(_ name: String) -> String {
         name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
@@ -373,76 +378,86 @@ extension PublicStation {
 
     public func loadBossIntel(named name: String) async {
         let key = CodexKey.normalize(name)
-        guard !key.isEmpty, !inputs.companion.loadingBossKeys.contains(key) else { return }
-        inputs.companion.loadingBossKeys.insert(key)
-        defer { inputs.companion.loadingBossKeys.remove(key) }
-        let client = companionClients.bossIntel
-        let startedAt = services.now()
-        do {
-            let intel = try await client.boss(named: name)
-            inputs.companion.store(boss: intel, lookupKey: key)
-            if (intel.savedAt ?? .distantPast) >= startedAt {
-                inputs.companion.isOffline = false
-            }
-        } catch {
-            if Self.isNetworkOffline(error) {
-                inputs.companion.isOffline = true
-            }
+        guard !key.isEmpty else { return }
+        await loadCompanionDetail(key, loading: \.loadingBossKeys, savedAt: \BossIntel.savedAt) {
+            try await self.companionClients.bossIntel.boss(named: name)
+        } publish: { state, entry in
+            state.store(boss: entry, lookupKey: key)
         }
     }
 
     public func loadWEngine(id: Int?, name: String) async {
         let key = id.map { "id:\($0)" } ?? "name:\(CodexKey.normalize(name))"
-        guard !inputs.companion.loadingWEngineKeys.contains(key) else { return }
-        inputs.companion.loadingWEngineKeys.insert(key)
-        defer { inputs.companion.loadingWEngineKeys.remove(key) }
-        let tables = await enkaTables.tables
-        let client = companionClients.gearCodex(for: inputs.catalog, tables: tables)
-        let startedAt = services.now()
-        do {
-            let entry: WEngineCodexEntry? = if let id {
+        await loadCompanionDetail(key, loading: \.loadingWEngineKeys, savedAt: \WEngineCodexEntry.savedAt) {
+            let tables = await self.enkaTables.tables
+            let client = self.companionClients.gearCodex(for: self.inputs.catalog, tables: tables)
+            return if let id {
                 try await client.wEngine(id: id)
             } else {
                 try await client.wEngine(named: name)
             }
-            if let entry {
-                inputs.companion.store(wEngine: entry)
-                if (entry.savedAt ?? .distantPast) >= startedAt {
-                    inputs.companion.isOffline = false
-                }
-            }
-        } catch {
-            if Self.isNetworkOffline(error) {
-                inputs.companion.isOffline = true
-            }
+        } publish: { state, entry in
+            state.store(wEngine: entry)
         }
     }
 
     public func loadDriveDisc(id: Int?, name: String) async {
         let key = id.map { "id:\($0)" } ?? "name:\(CodexKey.normalize(name))"
-        guard !inputs.companion.loadingDriveDiscKeys.contains(key) else { return }
-        inputs.companion.loadingDriveDiscKeys.insert(key)
-        defer { inputs.companion.loadingDriveDiscKeys.remove(key) }
-        let tables = await enkaTables.tables
-        let client = companionClients.gearCodex(for: inputs.catalog, tables: tables)
-        let startedAt = services.now()
-        do {
-            let entry: DriveDiscCodexEntry? = if let id {
+        await loadCompanionDetail(key, loading: \.loadingDriveDiscKeys, savedAt: \DriveDiscCodexEntry.savedAt) {
+            let tables = await self.enkaTables.tables
+            let client = self.companionClients.gearCodex(for: self.inputs.catalog, tables: tables)
+            return if let id {
                 try await client.driveDiscSet(id: id)
             } else {
                 try await client.driveDiscSet(named: name)
             }
-            if let entry {
-                inputs.companion.store(driveDisc: entry)
-                if (entry.savedAt ?? .distantPast) >= startedAt {
-                    inputs.companion.isOffline = false
+        } publish: { state, entry in
+            state.store(driveDisc: entry)
+        }
+    }
+
+    private func loadCompanionDetail<Entry>(
+        _ lookup: String, loading: WritableKeyPath<PublicCompanionState, Set<String>>, savedAt: KeyPath<Entry, Date?>,
+        read: @escaping () async throws -> Entry?, publish: @escaping (inout PublicCompanionState, Entry) -> Void
+    ) async {
+        guard !Task.isCancelled else { return }
+        let key = CompanionDetailLoadKey(loading: loading, lookup: lookup)
+        if let task = companionDetailTasks[key] {
+            await task.value
+            return
+        }
+        let revision = accountRevision
+        let startedAt = services.now()
+        inputs.companion[keyPath: loading].insert(lookup)
+        // The station owns the read so replacing a sheet only cancels that sheet's waiter.
+        let task = Task {
+            defer {
+                if accountRevision == revision {
+                    companionDetailTasks.removeValue(forKey: key)
+                    inputs.companion[keyPath: loading].remove(lookup)
                 }
             }
-        } catch {
-            if Self.isNetworkOffline(error) {
-                inputs.companion.isOffline = true
+            guard !Task.isCancelled else { return }
+            do {
+                guard let entry = try await read(), !Task.isCancelled, accountRevision == revision else { return }
+                publish(&inputs.companion, entry)
+                if let date = entry[keyPath: savedAt], date >= startedAt { inputs.companion.isOffline = false }
+            } catch {
+                if !Task.isCancelled, accountRevision == revision, Self.isNetworkOffline(error) {
+                    inputs.companion.isOffline = true
+                }
             }
         }
+        companionDetailTasks[key] = task
+        await task.value
+    }
+
+    func cancelCompanionDetailLoads() {
+        for (key, task) in companionDetailTasks {
+            task.cancel()
+            inputs.companion[keyPath: key.loading].remove(key.lookup)
+        }
+        companionDetailTasks.removeAll()
     }
 
     func loadBangbooDepth(named name: String) async -> CompanionDetail<BangbooDepthBoard> {

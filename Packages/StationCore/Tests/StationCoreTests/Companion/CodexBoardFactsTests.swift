@@ -6,6 +6,39 @@ struct CodexBoardFactsTests {
     private let catalog = PublicCatalog.bundled
     private let now = Date(timeIntervalSince1970: 100)
 
+    @Test func canonicalBossWinsAliasCollisionsAcrossBoardSearchAndCycle() throws {
+        let endgame = CatalogEndgame(bosses: [
+            .init(name: "First Boss", shortName: "Second Boss", weaknesses: [.fire], aliases: ["Story - ???"]),
+            .init(name: "Second Boss", weaknesses: [.ice], aliases: ["Other Name"]),
+        ], assaultLineups: [], shiyuWindows: [])
+        let catalog = try PublicCatalog(generatedAt: now, agents: [], wEngines: [], bangboos: [], discSets: [],
+                                        coming: [], codes: [], endgame: endgame)
+        let stages = [stage("Other_Name", mode: .trial), stage("Story - ???", mode: .trial),
+                      stage("SECOND BÓSS", mode: .adversity, level: 75)]
+        let brief = DeadlyAssaultCycleBrief(cycleId: "current", startsAt: now, endsAt: now.addingTimeInterval(100),
+                                          artworkURL: nil, selectableBuffs: [], stages: stages, savedAt: nil)
+
+        let facts = CodexBoardFacts(catalog: catalog, currentCycle: brief)
+        #expect(facts.bosses.map(\.name) == ["Second Boss", "Story - ???", "First Boss"])
+        #expect(facts.bosses.map(\.stageNumber) == [1, 2, nil])
+
+        let search = CodexSearchEngine(catalog: catalog, bossStages: stages)
+        let matches = search.search(.init(category: .bosses, text: "Other Name")).matches
+        guard case let .boss(match) = try #require(matches.first) else {
+            Issue.record("Expected a boss match for Other Name")
+            return
+        }
+        #expect(matches.count == 1)
+        #expect(match.name == "Second Boss")
+        #expect(match.stageLabel == "Trial 1")
+        let masked = search.search(.init(category: .bosses, text: "Story")).matches
+        #expect(masked.map(\.name) == ["Story - ???"])
+
+        let overview = try #require(CodexCycleOverview(brief: brief, catalog: endgame, now: now, region: .america))
+        #expect(overview.trialBosses.map(\.name) == ["Second Boss", "Story - ???"])
+        #expect(overview.trialBosses.map(\.catalogBoss?.name) == ["Second Boss", nil])
+    }
+
     @Test func bossRowsUseCurrentStageLevelRunStarsAndPhaseOneHP() throws {
         let uid = StoreFixtures.uid
         let trial = stage("Dead End Butcher", mode: .trial)
@@ -73,7 +106,7 @@ struct CodexBoardFactsTests {
         let disc = try #require(single.driveDiscs.first { $0.id == 31000 })
         #expect(disc.equippedCount == 1)
         #expect(disc.primaryWearerName == "Yixuan")
-        #expect(disc.primaryPieceCount == 2)
+        #expect(disc.primaryPieceCount == 4)
 
         roster.recordBuild(try build(1011, engineID: qingming.id, refinement: 3, setID: 31000), readAt: now)
         let multiple = CodexBoardFacts(catalog: fixture, roster: roster)
@@ -84,6 +117,32 @@ struct CodexBoardFactsTests {
         let sharedDisc = try #require(multiple.driveDiscs.first { $0.id == 31000 })
         #expect(sharedDisc.equippedCount == 2)
         #expect(sharedDisc.primaryWearerName == nil)
+    }
+
+    @Test func discUsageCountsActiveFourPiecesOncePerPreferredBuild() throws {
+        let astral = 32800
+        let branch = 32700
+        let set = try #require(catalog.discSet(astral))
+        var roster = AgentRoster()
+        for pieces in 1...5 {
+            roster.recordBuild(try discBuild(1000 + pieces, sets: Array(repeating: astral, count: pieces)), readAt: now)
+        }
+        roster.recordBuild(try discBuild(1004, sets: [astral, astral, astral, astral], source: .hoyolab), readAt: now)
+        roster.recordBuild(try discBuild(1006, sets: [astral, astral, branch, branch]), readAt: now)
+        roster.recordBuild(try discBuild(1007, sets: [branch, branch, branch, branch, astral, astral]), readAt: now)
+        roster.recordBuild(try discBuild(1008, sets: [astral, astral, astral, astral]), readAt: now)
+        roster.recordBuild(try discBuild(1008, sets: [astral], source: .hoyolab), readAt: now)
+
+        let board = CodexBoardFacts(catalog: catalog, roster: roster)
+        let astralRow = try #require(board.driveDiscs.first { $0.id == astral })
+        let branchRow = try #require(board.driveDiscs.first { $0.id == branch })
+        #expect(astralRow.equippedCount == 2)
+        #expect(astralRow.primaryWearerName == nil)
+        #expect(branchRow.equippedCount == 1)
+        #expect(branchRow.primaryWearerName == "Agent 1007")
+        #expect(branchRow.primaryPieceCount == 4)
+        #expect(catalog.fourPieceWearers(in: set.routineCleanup, roster: roster) == 3)
+        #expect(CodexInventory.discSetWearers(for: astral, in: roster).map(\.pieceCount) == [4, 5, 2, 3, 2, 2])
     }
 
     private func stage(_ name: String, mode: DeadlyAssaultStageBrief.Mode, level: Int = 70) -> DeadlyAssaultStageBrief {
@@ -102,9 +161,15 @@ struct CodexBoardFactsTests {
 
     private func build(_ agent: Int, engineID: Int, refinement: Int, setID: Int) throws -> AgentBuild {
         let engine = EquippedEngine(id: engineID, rarity: .s, level: 60, modification: 5, refinement: refinement)
-        let one = try #require(GradingFixtures.disc(.one, set: setID, main: .flatHP, []))
-        let two = try #require(GradingFixtures.disc(.two, set: setID, main: .flatATK, []))
-        return try #require(AgentBuild(agentID: AgentID(agent), source: .enka, level: 60, mindscape: 0,
-                                       engine: engine, discs: [one, two], skills: [:], stats: [:]))
+        return try discBuild(agent, sets: Array(repeating: setID, count: 4), engine: engine)
+    }
+
+    private func discBuild(_ agent: Int, sets: [Int], source: BuildSource = .enka, engine: EquippedEngine? = nil) throws -> AgentBuild {
+        let mains: [StatKind] = [.flatHP, .flatATK, .flatDEF, .atkPercent, .atkPercent, .atkPercent]
+        let discs = try zip(DiscSlot.allCases, sets).map { slot, set in
+            try #require(GradingFixtures.disc(slot, set: set, main: mains[slot.rawValue - 1], []))
+        }
+        return try #require(AgentBuild(agentID: AgentID(agent), source: source, level: 60, mindscape: 0,
+                                       engine: engine, discs: discs, skills: [:], stats: [:]))
     }
 }

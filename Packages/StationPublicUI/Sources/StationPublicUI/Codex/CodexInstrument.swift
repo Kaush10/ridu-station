@@ -1,3 +1,4 @@
+import Observation
 import StationCore
 import StationDesignKit
 import SwiftUI
@@ -12,6 +13,16 @@ enum CodexDrawerPlace: Hashable {
 struct CodexNextCycle: Hashable {
     let opens: Date
     let bosses: [CodexBoard.BossRow]
+
+    /// 08.14: a next-cycle boss opens its dossier on Boss Intel. The catalog lineup carries no cycle id yet.
+    static func place(of boss: CodexBoard.BossRow) -> CodexDrawerPlace {
+        .sheet(.bossDossier(bossName: boss.name, tab: .bossIntel))
+    }
+
+    /// What VoiceOver adds after a next-cycle boss's name: the row's header and date, and the weakness its icon shows.
+    static func spoken(opens: String, weakness: Attribute?) -> String {
+        ["Next cycle from \(opens)", weakness.map { "Weak to \($0.rawValue)" }].compactMap(\.self).joined(separator: ", ")
+    }
 }
 
 /// 03.6 Medium answers "what matters this cycle?"; 03.7 Expanded keeps it and adds the next cycle, a switchboard of
@@ -22,6 +33,7 @@ struct CodexInstrument: View {
     let next: CodexNextCycle?
     let linked: Bool
     let expanded: Bool
+    let fill: CodexSwitchFill
     let go: (CodexDrawerPlace) -> Void
 
     var body: some View {
@@ -45,9 +57,9 @@ struct CodexInstrument: View {
                 if let next, board.cycle != nil {
                     CodexNextCycleRow(next: next, format: format, go: go)
                 }
-                CodexSwitchboard(board: board, category: category, linked: linked, go: go)
+                CodexSwitchboard(board: board, category: category, fill: fill, linked: linked, go: go)
                 if let first = board.coming.first {
-                    CodexComingJump(coming: board.coming, place: .sheet(.agentKit(name: first.name)), go: go)
+                    CodexComingJump(coming: board.coming, format: format, place: .sheet(.agentKit(name: first.name)), go: go)
                 }
             }
         }
@@ -70,7 +82,6 @@ private enum CodexDrawerStyle {
     static let tileTitle = PublicTextStyle(12.5, .semibold, maxScale: 1.2)
     static let tileDetail = PublicTextStyle(11, .medium, maxScale: 1.2)
     static let monogram = PublicTextStyle(10, .heavy, expanded: true, color: PublicColor.muted, maxScale: 1)
-    static let chevron = PublicTextStyle(13, .semibold, color: PublicColor.faint, maxScale: 1.2)
     static let cardEdge = Color(rgba: 0xFFFFFF0F)
     static let tileOn = PublicSurface(shape: .rounded(PublicRadius.instrument), paints: [.solid(PublicColor.bezel)],
                                       shadows: [.inset(0, 1, 0, 0, 0xFFFFFF14)])
@@ -210,7 +221,7 @@ private struct CodexStageBuffsJump: View {
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").publicText(CodexDrawerStyle.chevron)
+                DrawerChevron()
             }
             // The glass style adds its own content insets; these bring the row to Paper's 54 pt and 12 pt sides.
             .padding(.horizontal, 2)
@@ -235,11 +246,11 @@ private struct CodexNextCycleRow: View {
             }
             HStack(spacing: 8) {
                 ForEach(next.bosses.prefix(3)) { boss in
-                    TopDrawerJump(to: .sheet(.bossDossier(bossName: boss.name)), go: go) {
+                    let name = boss.shortName.isEmpty ? boss.name : boss.shortName
+                    TopDrawerJump(to: CodexNextCycle.place(of: boss), go: go) {
                         HStack(spacing: 8) {
                             PublicRemoteImage(boss.art, focus: UnitPoint(x: 0.5, y: 0.2)).frame(width: 44, height: 52).clipped()
                             VStack(alignment: .leading, spacing: 3) {
-                                let name = boss.shortName.isEmpty ? boss.name : boss.shortName
                                 Text(name).fontWidth(.condensed)
                                     .publicText(CodexDrawerStyle.nextName)
                                     .bossNameFit(BossNameFit(name, lines: 2, minimumScale: 0.85))
@@ -254,34 +265,66 @@ private struct CodexNextCycleRow: View {
                         .contentShape(.rect(cornerRadius: PublicRadius.instrument))
                     }
                     .buttonStyle(AgentsPressStyle())
+                    .accessibilityLabel(name)
+                    .accessibilityValue(CodexNextCycle.spoken(opens: format.dayMonthClock(next.opens),
+                                                              weakness: boss.weaknesses.first))
                 }
             }
         }
     }
 }
 
-/// Every category with its size and what is yours. The current category is filled; a tap switches the page to it.
+/// The switchboard tile a Top Drawer jump has filled, until the head lands and the page switches (08.14). Only the
+/// switchboard reads it, so a tap redraws the tiles and not the page under the head.
+@Observable final class CodexSwitchFill {
+    private(set) var category: CodexCategory?
+    private(set) var taps = 0
+
+    /// Fills `next`'s tile and jumps: the page switches once the head lands, and the tile empties if the jump is dropped.
+    @discardableResult
+    func jump(to next: CodexCategory, on navigation: PublicNavigation, reduceMotion: Bool,
+              switchPage: @escaping () -> Void) -> Task<Void, Never>? {
+        category = next
+        taps += 1
+        let tap = taps
+        return navigation.jump(from: .codex, reduceMotion: reduceMotion, dropped: { [weak self] in
+            if let self, taps == tap { category = nil }
+        }) { [weak self] in
+            self?.category = nil
+            switchPage()
+        }
+    }
+}
+
+/// Every category with its size and what is yours. The current category is filled; a tap fills its tile and switches
+/// the page to it once the head lands (03.7, 08.16).
 private struct CodexSwitchboard: View {
     let board: CodexBoard
     let category: CodexCategory
+    let fill: CodexSwitchFill
     let linked: Bool
     let go: (CodexDrawerPlace) -> Void
 
     var body: some View {
+        let shown = fill.category ?? category
         VStack(alignment: .leading, spacing: 8) {
             Text("GO TO").publicText(CodexDrawerStyle.kicker)
             HStack(spacing: 6) {
                 ForEach(CodexCategory.allCases, id: \.self) { item in
-                    TopDrawerJump(to: .category(item), go: go) { tile(item) }
+                    TopDrawerJump(to: .category(item), go: go) { tile(item, on: item == shown) }
                         .buttonStyle(AgentsPressStyle())
-                        .accessibilityAddTraits(item == category ? .isSelected : [])
+                        // Outside the press, so the tapped tile shows its fill at full strength on the frame it fills.
+                        .background {
+                            if item == shown { CodexDrawerStyle.tileOn.equatable() }
+                        }
+                        .accessibilityAddTraits(item == shown ? .isSelected : [])
                 }
             }
         }
+        .sensoryFeedback(PublicHaptics.segment, trigger: fill.taps)
     }
 
-    private func tile(_ item: CodexCategory) -> some View {
-        let on = item == category
+    private func tile(_ item: CodexCategory, on: Bool) -> some View {
         let yours = linked || item == .bosses ? board.yours(item) : 0
         return VStack(alignment: .leading, spacing: 2) {
             Text("\(CodexScreen.counts(board)[item] ?? 0)")
@@ -298,20 +341,26 @@ private struct CodexSwitchboard: View {
         .padding(EdgeInsets(top: 9, leading: 9, bottom: 6, trailing: 8))
         .frame(maxWidth: .infinity, minHeight: 70, alignment: .topLeading)
         .background {
-            if on {
-                CodexDrawerStyle.tileOn.equatable()
-            } else {
-                PublicSurface.well(radius: PublicRadius.instrument).equatable()
-            }
+            if !on { PublicSurface.well(radius: PublicRadius.instrument).equatable() }
         }
         .contentShape(.rect(cornerRadius: PublicRadius.instrument))
+        // The press springs back on the same release that fills the tile; filling never rides that spring, or the
+        // fading well covers the fill until the head is already closing.
+        .animation(nil, value: on)
     }
 }
 
-private struct CodexComingJump: View {
+struct CodexComingJump: View {
     let coming: [CodexBoard.ComingRow]
+    let format: EndgameFormat
     let place: CodexDrawerPlace
     let go: (CodexDrawerPlace) -> Void
+
+    /// 03.7: "New kits · from 12 Dec" once the catalog knows a release day (the earliest), "New kits" until then.
+    static func detail(_ coming: [CodexBoard.ComingRow], format: EndgameFormat) -> String {
+        guard let opens = coming.compactMap(\.opens).min() else { return "New kits" }
+        return "New kits · from \(format.dayMonth(opens))"
+    }
 
     var body: some View {
         TopDrawerJump(to: place, go: go) {
@@ -332,14 +381,15 @@ private struct CodexComingJump: View {
                 }
                 .opacity(0.62)
                 .frame(width: 60, alignment: .leading)
+                .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(coming.map { $0.name.split(separator: " ").first.map(String.init) ?? $0.name }.joined(separator: " · "))
                         .publicText(CodexDrawerStyle.rowTitle)
-                    Text("New kits").publicText(CodexDrawerStyle.rowDetail)
+                    Text(Self.detail(coming, format: format)).publicText(CodexDrawerStyle.rowDetail)
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").publicText(CodexDrawerStyle.chevron)
+                DrawerChevron()
             }
             .padding(.leading, 10)
             .padding(.trailing, 12)

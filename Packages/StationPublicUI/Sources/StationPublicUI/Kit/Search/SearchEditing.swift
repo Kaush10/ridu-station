@@ -42,7 +42,7 @@ struct SearchEditing<Token: Hashable>: Hashable {
         selected = nil
     }
 
-    /// Submit and close end editing and keep what was typed.
+    /// Submit ends editing and keeps what was typed.
     mutating func end() {
         selected = nil
     }

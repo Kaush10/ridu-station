@@ -106,7 +106,7 @@ public struct CodexBoardFacts: Hashable, Sendable {
         }
 
         driveDiscs = catalog.discSets.map { set in
-            let wearers = CodexInventory.discSetWearers(for: set.id, builds: builds, minimumPieces: 1)
+            let wearers = CodexInventory.discSetWearers(for: set.id, builds: builds, minimumPieces: 4)
             let soleWearer = wearers.count == 1 ? wearers.first : nil
             return DiscRow(id: set.id, name: set.name, equippedCount: wearers.count,
                            primaryWearerName: soleWearer.map { wearerName($0.agentID) },
