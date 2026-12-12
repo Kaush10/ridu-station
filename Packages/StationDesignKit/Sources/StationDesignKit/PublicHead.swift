@@ -806,17 +806,17 @@ struct PublicHeadScrim: View {
             switch backdrop {
             case .frost:
                 PublicColor.black
-                    .ignoresSafeArea()
                     .modifier(PublicHeadTrack(model: model, part: .scrim))
             case .scrim:
                 let open = model.detent != .compact
                 PublicColor.black
-                    .ignoresSafeArea()
                     .opacity(open ? PublicHeadBackdrop.scrimOpacity : 0)
                     .animation(PublicMotion.headFade, value: open)
             }
         }
         .contentShape(Rectangle())
+        // Past the safe area with its touches too: a tap over the bottom bar closes the head, not the page under it.
+        .ignoresSafeArea()
         .allowsHitTesting(model.detent != .compact)
         .accessibilityHidden(true)
     }

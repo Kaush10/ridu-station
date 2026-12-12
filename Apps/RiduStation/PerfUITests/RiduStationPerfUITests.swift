@@ -257,6 +257,27 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         }
     }
 
+    /// The lip keeps its drag and its tap, and a tap below the open drawer, over the dimmed search field and the page,
+    /// closes it without opening what is under it.
+    @MainActor func testOpenTopDrawerKeepsItsHandleAndScrim() {
+        open("agents", route: "agents?detent=expanded")
+        var lip = head("Expanded")
+        drag(from: lip.frame.midY, by: 150 - lip.frame.midY, speed: .fast)
+        _ = head("Compact")
+
+        open("agents", route: "agents?detent=expanded")
+        lip = head("Expanded")
+        lip.tap()
+        _ = head("Compact")
+
+        open("agents", route: "agents?detent=expanded", extra: ["-StationDrawerTrace"])
+        lip = head("Expanded")
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 200, dy: lip.frame.maxY + 24)).tap()
+        _ = head("Compact")
+        XCTAssertFalse(app.descendants(matching: .any)["stationDrawer.trace"].waitForExistence(timeout: 1.5),
+                       "A tap on the scrim reached the page and opened a sheet")
+    }
+
     @MainActor private func head(_ detent: String) -> XCUIElement {
         // The lip's value is "<Detent>, <lamp>"; the bar's drum carries the bare detent.
         let lip = app.buttons.matching(NSPredicate(format: "label == %@ AND value BEGINSWITH %@", "Agents", detent + ",")).firstMatch
