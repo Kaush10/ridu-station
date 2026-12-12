@@ -58,6 +58,21 @@ struct CodexReadTests {
         #expect(closed.retry() == nil)
     }
 
+    /// M12: a new resource counts its failures from zero without asking for feedback on the switch.
+    @Test func aNewResourceStartsItsFailureCountWithoutFeedback() throws {
+        var read = CodexRead()
+        func fail(_ request: UUID?) throws { read.finish(try #require(request), success: false) }
+        try fail(read.start())
+        try fail(read.retry())
+        #expect(read.failureFeedback == 1)
+        read.reset()
+        #expect(read.failureFeedback == 1)
+        try fail(read.start())
+        #expect(read.failureFeedback == 1)
+        try fail(read.retry())
+        #expect(read.failureFeedback == 2)
+    }
+
     @MainActor @Test func relaunchPreservesCF5AndRejectsBadSessionData() throws {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))

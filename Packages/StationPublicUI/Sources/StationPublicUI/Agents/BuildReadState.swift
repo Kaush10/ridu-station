@@ -43,7 +43,7 @@ struct BuildReadErrorCard: View {
                     Text(copy.actionTitle).opacity(busy ? 0 : 1)
                         .overlay { if busy { ProgressView().controlSize(.small) } }
                 }
-                .buttonStyle(.publicKey(.metal, compact: true))
+                .buttonStyle(.publicKey(.metal, compact: true, chromePress: true))
                 .disabled(busy)
             }
             VStack(alignment: .leading, spacing: 3) {
