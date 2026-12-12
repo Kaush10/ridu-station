@@ -227,6 +227,43 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         XCTAssertFalse(log.contains("ground.glass"), "A full launch showed glass: \(log)")
     }
 
+    /// 03.3, 08.13: the drawer opens at its top, and the Compare row takes a tap anywhere it is drawn, down to the
+    /// lip's own row, at rest (where the drawer's foot cuts it) and scrolled. Both forms land with the head compact.
+    @MainActor func testCompareRowTakesTapsDownToTheLip() {
+        let forms = [("agents", "Compare starred", app.staticTexts["STATS"]),
+                     ("agents-empty-starred", "Star up to 4 to compare", app.buttons["Done"])]
+        for (fixture, title, target) in forms {
+            for scrolled in [false, true] {
+                for spot in [0.1, 0.5, 1.0] {
+                    open(fixture, route: "agents?detent=expanded")
+                    let lip = head("Expanded")
+                    // A page band restored on launch used to send the drawer to its end about a second in.
+                    RunLoop.current.run(until: Date.now.addingTimeInterval(1.5))
+                    let grades = app.staticTexts["BUILD GRADES"].firstMatch
+                    XCTAssertGreaterThanOrEqual(grades.frame.minY, app.buttons["publicHead.drum"].firstMatch.frame.maxY,
+                                                "The drawer opened scrolled away from its top")
+                    if scrolled { drag(from: 400, by: -90, speed: .slow, hold: 0.4) }
+                    let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+                    XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription)
+                    // The lip draws a 28-pt row and reaches 8 pt below it; everything above that row is the window's.
+                    let bottom = min(row.frame.maxY, lip.frame.maxY - 36)
+                    let y = row.frame.minY + 2 + (bottom - row.frame.minY - 4) * spot
+                    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: row.frame.midX, dy: y)).tap()
+                    XCTAssertTrue(target.wait(for: \.exists, toEqual: true, timeout: 5),
+                                  "\(fixture) \(scrolled ? "scrolled" : "at rest"): a tap at y \(y) missed \(title)")
+                    XCTAssertTrue(head("Compact").exists)
+                }
+            }
+        }
+    }
+
+    @MainActor private func head(_ detent: String) -> XCUIElement {
+        // The lip's value is "<Detent>, <lamp>"; the bar's drum carries the bare detent.
+        let lip = app.buttons.matching(NSPredicate(format: "label == %@ AND value BEGINSWITH %@", "Agents", detent + ",")).firstMatch
+        XCTAssertTrue(lip.waitForExistence(timeout: 8), "The Agents head never reached \(detent): \(app.debugDescription)")
+        return lip
+    }
+
     private static let build = "agents?sheet=build&agent=1371"
 
     @MainActor private func drawerTrace() -> XCUIElement {
