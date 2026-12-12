@@ -166,6 +166,19 @@ struct BuildBoardTests {
         #expect(BuildOverviewWords.kitFloor(from: .a, to: .a) == nil)
     }
 
+    @Test func theKitFloorFixtureShowsNicoleRisingFromBToA() async throws {
+        let scene = try #require(PublicFixtureScene(rawValue: "agents-kit-floor"))
+        #expect(scene.link.sheet == .build(AgentID(1031), .overview))
+        let board = try await build(1031, in: scene)
+        let report = try #require(board.report)
+
+        #expect(report.allKitTargetsMet)
+        #expect(report.kitFloorApplied)
+        #expect(report.tier == .a)
+        #expect(BuildOverviewWords.kitFloor(from: BuildGrade.Tier(score: report.discScore), to: report.undockedTier)
+            == "Met kit targets lift B rolls to A.")
+    }
+
     @Test func aPartialBuildStillMarksCoreStatsFromTheProfile() async throws {
         let board = try await build(1371, in: .agentsPartial)
         #expect(board.report == nil)

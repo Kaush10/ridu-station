@@ -11,6 +11,7 @@ extension PublicFixtureScene {
         case .agentsUnbuilt: PublicLink(root: .agents, sheet: .build(AgentID(1061), .overview))
         case .agentsDiffFirst, .agentsDiffRegression: PublicLink(root: .agents, sheet: .buildHistory(AgentID(1371)))
         case .agentsKitCap: PublicLink(root: .agents, sheet: .build(AgentID(1311), .overview))
+        case .agentsKitFloor: PublicLink(root: .agents, sheet: .build(AgentID(1031), .overview))
         case .agentsEmptyStarred: PublicLink(root: .agents, sheet: .discDomains)
         default: PublicLink(root: .agents)
         }
@@ -63,6 +64,8 @@ extension PublicFixtureScene {
             agents.pinned = "2026-12-03"
         case .agentsKitCap:
             agents.showsKitCap = true
+        case .agentsKitFloor:
+            agents.showsKitFloor = true
         default:
             break
         }
@@ -88,6 +91,7 @@ extension PublicFixture {
         var starred = [1371, 1091, 1261]
         var seedHistoryRoster = false
         var showsKitCap = false
+        var showsKitFloor = false
 
         func reply(to url: URL) -> FixtureReply? {
             let path = url.path()
@@ -106,6 +110,7 @@ extension PublicFixture {
             if state == .noEngine, let data = PublicFixture.skippingBuild(1371, engineOnly: true) { return .data(data) }
             if let skipBuild, let data = PublicFixture.skippingBuild(skipBuild) { return .data(data) }
             if showsKitCap { return PublicFixture.kitCapBuilds().map(FixtureReply.data) }
+            if showsKitFloor { return PublicFixture.kitFloorBuilds().map(FixtureReply.data) }
             guard let overlay else { return .file("agents-avatar-info.json") }
             return PublicFixture.merging("agents-avatar-info.json", overlay).map(FixtureReply.data)
         }
@@ -170,6 +175,33 @@ extension PublicFixture {
                 var row = row
                 stats[atk]["base"] = "3500"
                 stats[atk]["final"] = "3500"
+                row["properties"] = stats
+                return row
+            }
+        }
+    }
+
+    nonisolated private static func kitFloorBuilds() -> Data? {
+        editingBuilds { rows in
+            rows.map { row in
+                guard row["id"] as? Int == 1031, var discs = row["equip"] as? [[String: Any]],
+                      let slot = discs.firstIndex(where: { $0["equipment_type"] as? Int == 5 }),
+                      var lines = discs[slot]["properties"] as? [[String: Any]],
+                      let hp = lines.firstIndex(where: { $0["property_id"] as? Int == 11103 }),
+                      let ap = lines.firstIndex(where: { $0["property_id"] as? Int == 31203 }),
+                      var stats = row["properties"] as? [[String: Any]] else { return row }
+                // Trade three proficiency rolls for flat HP. Both kit thresholds use other stats.
+                lines[hp]["base"] = "448"
+                lines[ap]["base"] = "9"
+                discs[slot]["properties"] = lines
+                let totals = [1: "12799", 8: "248"]
+                for index in stats.indices {
+                    guard let id = stats[index]["property_id"] as? Int, let value = totals[id] else { continue }
+                    stats[index]["base"] = value
+                    stats[index]["final"] = value
+                }
+                var row = row
+                row["equip"] = discs
                 row["properties"] = stats
                 return row
             }
