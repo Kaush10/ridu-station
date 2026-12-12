@@ -3,6 +3,9 @@ import StationDesignKit
 import SwiftUI
 
 struct DriveDiscInspectSheet: View {
+    /// 07.2 sets every card's content 16 pt inside its 1 pt border.
+    static let cardInset: CGFloat = 17
+
     let discID: Int?
     let discName: String
     let root: PublicRoot
@@ -164,7 +167,7 @@ struct DriveDiscInspectSheet: View {
                     .publicText(PublicTextStyle(14, .semibold, color: PublicColor.a1Green))
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, Self.cardInset)
         .frame(minHeight: 52)
         .publicSurface(CodexSheetStyle.readout)
     }
@@ -193,7 +196,7 @@ struct DriveDiscInspectSheet: View {
                 }
             }
         }
-        .codexCard()
+        .codexCard(padding: DriveDiscInspectSheet.cardInset)
     }
 
     private func stackValues(in text: String) -> (count: Int, crit: Double, sheer: Double)? {
@@ -320,7 +323,7 @@ private struct DiscPartitionCard: View {
                 ForEach(Array(partitions.dropFirst().enumerated()), id: \.offset) { _, verse in partition(verse) }
             }
         }
-        .codexCard()
+        .codexCard(padding: DriveDiscInspectSheet.cardInset)
     }
 
     private func partition(_ verse: DriveDiscCodexEntry.Partition) -> some View {
