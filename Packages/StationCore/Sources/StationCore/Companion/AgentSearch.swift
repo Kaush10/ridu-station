@@ -57,7 +57,8 @@ public enum AgentSearchEngine {
             return SearchDocument(agent, name: agent.name, aliases: [agent.fullName], tokens: tokens,
                                   tokenAliases: [attribute: agent.subAttribute.map { [$0.rawValue] } ?? []])
         }
-        return SearchEngine.search(documents, text: query.text, tokens: query.tokens, singular: "agent", plural: "agents")
+        return SearchEngine.search(documents, text: query.text, tokens: query.tokens, singular: "agent", plural: "agents",
+                                   excludingTextToken: query.tokens.isEmpty ? nil : .built)
     }
 
     public static func searchBangboos(_ query: AgentSearchQuery, in bangboos: [CatalogBangboo])

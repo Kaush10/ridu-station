@@ -11,6 +11,8 @@ struct SearchTests {
 
         #expect(result.filterSuggestions.first == .attribute(.fire))
         #expect(result.matches.map(\.name) == ["Burnice", "Soldier 11"])
+        let selected = AgentSearchEngine.search(.init(text: "fi", tokens: [.attribute(.fire)]), in: agents)
+        #expect(selected.matches.map(\.name) == ["Burnice", "Soldier 11"])
         #expect(result.countLabel == "2 of 3")
         #expect(result.recovery == nil)
     }
@@ -39,6 +41,23 @@ struct SearchTests {
         query.apply(tokenMatch.action)
         #expect(query.tokens == tokens)
         #expect(AgentSearchEngine.search(query, in: agents).matches.map(\.name) == ["Burnice"])
+    }
+
+    @Test func filteredAgentNamesDoNotCountBuiltAsAName() throws {
+        let agents = try agents([1321, 1391, 1171])
+        let owned = agents.filter { $0.name != "Burnice" }
+        let fire: AgentSearchToken = .attribute(.fire)
+        let query = AgentSearchQuery(text: "bu", tokens: [fire])
+        let built: Set<AgentID> = [AgentID(1321), AgentID(1391)]
+        let result = AgentSearchEngine.search(query, in: owned, builtAgentIDs: built)
+
+        #expect(result.countLabel == "0 of 2")
+        #expect(result.filterSuggestions == [.built])
+        #expect(result.recovery?.title == "No Fire agent named “bu”")
+        #expect(result.recovery?.tokenMatchCount == 2)
+        #expect(AgentSearchEngine.search(query, in: agents, builtAgentIDs: built).matches.map(\.name) == ["Burnice"])
+        #expect(AgentSearchEngine.search(.init(text: "bu"), in: owned, builtAgentIDs: built).matches.map(\.name)
+            == ["Evelyn", "Ju Fufu"])
     }
 
     @Test func nearMissSkipsBetterTextMatchesThatFailTwoTokens() throws {

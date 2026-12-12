@@ -88,6 +88,25 @@ struct SearchSuggestionsTests {
         #expect(suggestions.filters.map(\.count) == ["1 of 37"])
     }
 
+    @Test func fireAndBuGiveTheSameOwnedNameCountInTheDeckAndSuggestions() async throws {
+        let station = try await openScene(.agents)
+        await station.readAgents()
+        let board = AgentsBoard(station.inputs)
+        let catalog = station.inputs.catalog
+        let surface = AgentSearchSurface(agents: board.agents.compactMap { catalog.agent($0.id) },
+                                         builtAgentIDs: Set(board.agents.filter(\.isBuilt).map(\.id)), remoteArt: false)
+        let query = AgentSearchQuery(text: "bu", tokens: [.attribute(.fire)])
+        let suggestions = surface.suggestions(for: query)
+        let deck = AgentsDeck.agents(board, query: AgentsDeck.query(query, sort: "level", starredFirst: true),
+                                     catalog: catalog)
+
+        #expect(deck.summary?.count == "0 of 36 yours · “bu”")
+        #expect(suggestions.matches.count == "0 named “bu”")
+        #expect(suggestions.matches.rows.isEmpty)
+        #expect(suggestions.filters.map(\.token) == [.built])
+        #expect(deck.codexNote?.title == "Not in your roster")
+    }
+
     @Test func withoutAFireAnomalyAgentTheCardNamesOnlyTheNearMiss() async throws {
         let surface = try await roster()
         let card = try #require(surface.suggestions(for: AgentSearchQuery(text: "ja", tokens: [.attribute(.fire), .specialty(.anomaly)])).recovery)
