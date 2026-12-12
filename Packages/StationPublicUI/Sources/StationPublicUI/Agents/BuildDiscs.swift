@@ -47,6 +47,7 @@ struct BuildDiscs: View {
         case .graded:
             if let shown, let disc = board.slot(shown) {
                 BuildSlotDetail(slot: disc, headroom: shown == weakest ? board.weakest?.headroom : nil)
+                    .deckFace(shown)
             }
         case .unbuilt(let discs): BuildProgressCard(board: board, discs: discs)
         case .ungraded: BuildUngradedCard(board: board)

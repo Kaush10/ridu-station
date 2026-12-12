@@ -70,7 +70,7 @@ struct CodexAgentKitSheet: View {
             .flatMap { AgentsOnDeckArtFraming(face: $0) }
         return CodexCatalogHero(art: remoteArt ? agent?.portrait : nil,
                                 artSize: CGSize(width: 254, height: 350), artOffset: CGSize(width: 0, height: -6),
-                                agentFraming: framing, position: index, count: deck.count) { direction in
+                                agentFraming: framing, subject: "agent", position: index, count: deck.count) { direction in
             guard let index, deck.indices.contains(index + direction) else { return }
             withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
                 activeName = deck[index + direction].name

@@ -7,6 +7,7 @@ struct WEngineInspectSheet: View {
     let engineName: String
     let root: PublicRoot
 
+    @Namespace private var refinementKey
     @State private var selection: WEngineRefinement?
     @State private var read = CodexRead()
     @Environment(PublicStation.self) private var station
@@ -204,7 +205,8 @@ struct WEngineInspectSheet: View {
         HStack(spacing: 2) {
             ForEach(WEngineRefinement.allCases, id: \.self) { rank in
                 Button {
-                    withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) { selection = rank }
+                    guard rank != refinement else { return }
+                    withAnimation(PublicMotion.reducedToFade(PublicMotion.passLatch, reduceMotion)) { selection = rank }
                 } label: {
                     HStack(spacing: 5) {
                         Text("R\(rank.rawValue)")
@@ -214,9 +216,8 @@ struct WEngineInspectSheet: View {
                             PublicColor.lcdInk.clipShape(Circle()).frame(width: 5, height: 5)
                         }
                     }
-                    .frame(maxWidth: .infinity, minHeight: 28)
-                    .background(refinement == rank ? PublicColor.machined : .clear,
-                                in: .rect(cornerRadius: PublicRadius.iconWell))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background { CodexSelection(selected: refinement == rank, namespace: refinementKey) }
                     .contentShape(.rect)
                 }
                 .buttonStyle(AgentsPressStyle())
@@ -248,6 +249,7 @@ struct WEngineInspectSheet: View {
                 .frame(width: 46)
                 .padding(.vertical, 4)
                 .padding(.trailing, 10 + CGFloat(5 - refinement.rawValue) * 46)
+                .animation(PublicMotion.unlessReduced(PublicMotion.passLatch, reduceMotion), value: refinement)
         }
         .publicSurface(CodexSheetStyle.flat(PublicColor.sidebarChamber, shape: .rounded(PublicRadius.instrument)))
     }
@@ -264,7 +266,7 @@ struct WEngineInspectSheet: View {
                                                color: picked ? (header ? PublicColor.text : PublicColor.a1Green) : PublicColor.muted))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                    .frame(width: 46, alignment: .trailing)
+                    .frame(width: 46)
             }
         }
         .frame(minHeight: header ? 26 : 34)

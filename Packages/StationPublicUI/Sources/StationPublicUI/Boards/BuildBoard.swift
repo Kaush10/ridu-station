@@ -200,6 +200,11 @@ public struct BuildBoard: Hashable, Sendable {
         }
     }
 
+    /// The drawer and its tab display roll changes to one decimal place.
+    var visibleChange: (delta: Double, since: Date)? {
+        sinceBaseline.flatMap { $0.delta.magnitude >= 0.05 ? $0 : nil }
+    }
+
     public var report: BuildGrade.Report? {
         if case .graded(let report) = state { report } else { nil }
     }
@@ -257,7 +262,7 @@ public struct BuildBoard: Hashable, Sendable {
         case .overview:
             switch state {
             case .graded(let report):
-                let delta = sinceBaseline.flatMap { $0.delta.magnitude >= 0.05 ? " " + BuildFormat.delta($0.delta) : nil }
+                let delta = visibleChange.map { " " + BuildFormat.delta($0.delta) }
                 return Readout(text: report.tier.rawValue + (delta ?? ""))
             case .unbuilt(let discs): return Readout(text: "\(discs) OF 6")
             case .ungraded, .noProfile: return Readout(text: "UNGRADED")

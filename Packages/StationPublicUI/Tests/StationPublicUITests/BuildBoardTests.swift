@@ -33,6 +33,13 @@ struct BuildBoardTests {
         #expect(ShareWords.detail(board) == "60 · M0 · Qingming Birdcage · Refinement 2")
     }
 
+    @Test func unchangedBuildDoesNotAdvertiseARollGain() async throws {
+        let claret = try await build(1611)
+        #expect(claret.sinceBaseline?.delta == 0)
+        #expect(claret.visibleChange == nil)
+        #expect(claret.readout(.overview).accent == nil)
+    }
+
     @Test func corinHasNoDiscsSoTheKitStandsIn() async throws {
         let board = try await build(1061, in: .agentsUnbuilt)
         #expect(board.state == .unbuilt(discs: 0))

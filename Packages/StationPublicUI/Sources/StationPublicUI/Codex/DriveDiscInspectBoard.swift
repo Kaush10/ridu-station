@@ -87,3 +87,24 @@ public struct DriveDiscInspectBoard: Hashable, Sendable {
         domain.map { "\($0.rawValue) · Area Patrol · 60" }
     }
 }
+
+/// Keep the order from the first page turn, even if a roster refresh finishes mid-swipe.
+struct DriveDiscDeck {
+    let sets: [DiscSet]
+    let wornOnly: Bool
+
+    init(_ inputs: PublicInputs, startingAt id: Int?) {
+        let roster = inputs.roster ?? AgentRoster()
+        let counts = inputs.catalog.discSets.map { ($0, CodexInventory.discSetWearers(for: $0.id, in: roster).count) }
+        let worn = counts.filter { $0.1 > 0 }
+        wornOnly = worn.contains { $0.0.id == id }
+        sets = (wornOnly ? worn : counts).sorted { a, b in
+            a.1 == b.1 ? a.0.name.localizedStandardCompare(b.0.name) == .orderedAscending : a.1 > b.1
+        }.map(\.0)
+    }
+
+    /// A paired set outside the equipped list opens the whole catalog, preserving the way back.
+    func including(_ partner: DiscSet, in inputs: PublicInputs) -> Self {
+        sets.contains { $0.id == partner.id } ? self : Self(inputs, startingAt: nil)
+    }
+}
