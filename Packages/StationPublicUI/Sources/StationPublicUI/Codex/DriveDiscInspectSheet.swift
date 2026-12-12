@@ -7,7 +7,7 @@ struct DriveDiscInspectSheet: View {
     let discName: String
     let root: PublicRoot
 
-    @State private var picked: DiscSet?
+    @State private var browsing: (set: DiscSet, deck: DriveDiscDeck)?
     @State private var read = CodexRead()
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
@@ -15,10 +15,13 @@ struct DriveDiscInspectSheet: View {
 
     var body: some View {
         let inputs = station.inputs
-        let board = DriveDiscInspectBoard(inputs, id: picked?.id ?? discID, name: picked?.name ?? discName)
-        let ordered = deck(inputs)
-        let index = ordered.firstIndex { $0.id == board.id }
-        let loading = CodexDrawerFixture.matches("08.8d-disc") || (!board.hasWikiText && (board.isLoading || read.loading))
+        let board = DriveDiscInspectBoard(inputs, id: browsing?.set.id ?? discID, name: browsing?.set.name ?? discName)
+        let deck = browsing?.deck ?? DriveDiscDeck(inputs, startingAt: board.id)
+        let hasTwo = board.twoPieceStat != nil || !board.twoPiece.text.isEmpty
+        let hasFour = !board.fourPiece.text.isEmpty
+        let failed = read.failed && !board.hasWikiText
+        let loading = CodexDrawerFixture.matches("08.8d-disc")
+            || (!hasTwo && !hasFour && !board.hasWikiText && (board.isLoading || read.loading))
 
         ScrollViewReader { scroll in
             StationDrawer(.heroPeek, spacing: 14, prefersFull: CodexDrawerFixture.opensFull) {
@@ -28,24 +31,20 @@ struct DriveDiscInspectSheet: View {
                     if loading {
                         CodexDiscLoading(name: board.name)
                     } else {
-                        hero(board, ordered: ordered, index: index).id("disc.top")
-                        if read.failed && !board.hasWikiText {
-                            CodexStatusRow(subject: "disc set", offline: inputs.isOffline || inputs.companion.isOffline) {
-                                read.retry()
-                            }
-                        } else {
-                            twoPiece(board)
-                            fourPiece(board)
-                        }
+                        hero(board, deck: deck).id("disc.top")
+                        if hasTwo { twoPiece(board) }
+                        if hasFour { fourPiece(board) }
+                        if failed && !hasTwo && !hasFour { retryRow }
                     }
                 }
                 .stationHero()
                 .animation(PublicMotion.headFade, value: loading)
 
                 if !loading {
+                    if failed && (hasTwo || hasFour) { retryRow }
                     if let partner = board.partner {
                         partnerRow(partner, inputs: inputs) {
-                            select(partner)
+                            select(partner, in: deck.including(partner, in: inputs))
                             scroll.scrollTo("disc.top", anchor: .top)
                         }
                     }
@@ -67,25 +66,26 @@ struct DriveDiscInspectSheet: View {
         }
     }
 
-    private func deck(_ inputs: PublicInputs) -> [DiscSet] {
-        let roster = inputs.roster ?? AgentRoster()
-        let sets = inputs.catalog.discSets.map { ($0, CodexInventory.discSetWearers(for: $0.id, in: roster).count) }
-        let worn = sets.filter { $0.1 > 0 }
-        let selectedID = picked?.id ?? discID
-        let pool = worn.contains { $0.0.id == selectedID } ? worn : sets
-        return pool.sorted { a, b in
-            a.1 == b.1 ? a.0.name.localizedStandardCompare(b.0.name) == .orderedAscending : a.1 > b.1
-        }.map(\.0)
-    }
-
-    private func select(_ item: DiscSet) {
-        withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
-            picked = item
+    private var retryRow: some View {
+        let inputs = station.inputs
+        return CodexStatusRow(subject: "disc wiki details", offline: inputs.isOffline || inputs.companion.isOffline) {
+            read.retry()
         }
     }
 
-    private func hero(_ board: DriveDiscInspectBoard, ordered: [DiscSet], index: Int?) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func select(_ item: DiscSet, in deck: DriveDiscDeck) {
+        withAnimation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion)) {
+            browsing = (item, deck)
+        }
+    }
+
+    private func hero(_ board: DriveDiscInspectBoard, deck: DriveDiscDeck) -> some View {
+        let index = deck.sets.firstIndex { $0.id == board.id }
+        func page(_ step: Int) {
+            guard let index, deck.sets.indices.contains(index + step) else { return }
+            select(deck.sets[index + step], in: deck)
+        }
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 14) {
                 CodexAssetIcon(url: board.icon, fallback: "", size: 112)
                     .clipShape(Circle())
@@ -116,36 +116,22 @@ struct DriveDiscInspectSheet: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            HStack {
-                Text(board.wearers.isEmpty ? "DRIVE DISC CATALOG" : "ON YOUR AGENTS · MOST WORN")
-                    .publicText(PublicTextStyle(10, tracking: 0.12, color: PublicColor.muted))
-                Spacer(minLength: 4)
+            .deckFace(board.id)
+            HStack(spacing: 4) {
+                Text(deck.wornOnly ? "MOST WORN" : "DRIVE DISC CATALOG")
+                    .publicText(PublicTextStyle(10, tracking: 0.10, color: PublicColor.detail))
+                Spacer(minLength: 0)
                 if let index {
-                    Text(String(format: "‹ %02d / %02d ›", index + 1, ordered.count))
-                        .publicText(PublicTextStyle(11, tracking: 0.06, tabular: true, color: PublicColor.a1Green))
+                    DeckPageControls(subject: "disc set", counter: String(format: "%02d / %02d", index + 1, deck.sets.count),
+                                     canPage: { deck.sets.indices.contains(index + $0) }, page: page)
                 }
             }
-            .padding(.top, 2)
         }
-        .padding(14)
-        .deckFace(board.id)
+        .padding(.horizontal, 14)
+        .padding(.top, 14)
+        .padding(.bottom, 4)
         .publicSurface(.slab(shape: .continuous(28), contact: true))
-        .padding(.trailing, 12)
-        .background(alignment: .trailing) {
-            if let index, ordered.indices.contains(index + 1) {
-                let next = ordered[index + 1]
-                CodexAssetIcon(url: station.inputs.remoteArt ? CodexArtwork.discFace(for: next) : nil,
-                               fallback: "", size: 52)
-                    .opacity(0.55)
-                    .frame(width: 38, height: 130, alignment: .leading)
-                    .publicSurface(CodexSheetStyle.flat(PublicColor.sidebarGround, shape: .rounded(PublicRadius.well)))
-                    .clipped()
-            }
-        }
-        .deckPager(enabled: index != nil && ordered.count > 1) { step in
-            guard let index, ordered.indices.contains(index + step) else { return }
-            select(ordered[index + step])
-        }
+        .deckPager(enabled: index != nil && deck.sets.count > 1, page: page)
         .sensoryFeedback(PublicHaptics.segment, trigger: board.id)
     }
 

@@ -45,11 +45,16 @@ public struct BossDossierBoard: Equatable, Sendable {
     var currentRuns: [RunEntry] { runs.filter { $0.cycleID == runCycle?.id } }
     var earlierRuns: [RunEntry] { runs.filter { $0.cycleID != runCycle?.id } }
     var bestRun: RunEntry? { currentRuns.max { ($0.stars, $0.score) < ($1.stars, $1.score) } }
-    var pager: String {
-        guard let index = cycleBossNames.firstIndex(where: { CodexKey.normalize($0) == CodexKey.normalize(bossName) })
-        else { return "CATALOG" }
-        return String(format: "%02d / %02d", index + 1, cycleBossNames.count)
+    var cycleIndex: Int? {
+        let key = CodexKey.normalize(bossName)
+        return cycleBossNames.firstIndex { CodexKey.normalize($0) == key }
     }
+
+    func neighbour(_ step: Int) -> String? {
+        guard let index = cycleIndex, cycleBossNames.indices.contains(index + step) else { return nil }
+        return cycleBossNames[index + step]
+    }
+
     public let offlineSavedAt: Date?
     public let isLoadingIntel: Bool
 

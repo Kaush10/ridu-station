@@ -89,11 +89,8 @@ private struct OwnedBangbooDrawer: View {
             .deckFace(board.bangboo.id)
             .crtGlass(radius: 12, depth: .hero)
             .overlay(alignment: .topLeading) {
-                HStack(spacing: 0) {
-                    pageKey(-1)
-                    Text(board.pager).publicRoll(board.position).publicText(PublicTextStyle(12, .semibold, tabular: true))
-                    pageKey(1)
-                }
+                DeckPageControls(subject: "Bangboo", counter: board.pager,
+                                 canPage: { board.neighbour($0) != nil }, page: page)
             }
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 5) {
@@ -130,20 +127,6 @@ private struct OwnedBangbooDrawer: View {
         .clipShape(.rect(cornerRadius: 12))
         .drawerFrame()
         .frame(height: 232)
-    }
-
-    private func pageKey(_ direction: Int) -> some View {
-        Button {
-            page(direction)
-        } label: {
-            Image(systemName: direction < 0 ? "chevron.left" : "chevron.right")
-                .fixedPublicFont(.text(13, .semibold))
-                .frame(width: 44, height: 44)
-                .contentShape(.rect)
-        }
-        .buttonStyle(AgentsPressStyle())
-        .disabled(board.neighbour(direction) == nil)
-        .accessibilityLabel(direction < 0 ? "Previous Bangboo" : "Next Bangboo")
     }
 
     private func page(_ step: Int) {

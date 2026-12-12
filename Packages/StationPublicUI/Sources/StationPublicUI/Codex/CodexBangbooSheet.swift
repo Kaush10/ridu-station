@@ -25,7 +25,7 @@ struct CodexBangbooSheet: View {
                                  date: detail.savedAt, region: inputs.region)
                 CodexCatalogHero(art: inputs.remoteArt ? catalog.flatMap(CodexArtwork.bangbooPortrait) ?? catalog?.portrait : nil,
                                  artSize: CGSize(width: 212, height: 212), artOffset: CGSize(width: 4, height: 4),
-                                 position: position, count: deck.count) { direction in
+                                 subject: "Bangboo", position: position, count: deck.count) { direction in
                     guard let position, deck.indices.contains(position + direction) else { return }
                     withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
                         detail = .loading

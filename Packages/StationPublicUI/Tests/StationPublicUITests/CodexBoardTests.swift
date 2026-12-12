@@ -109,6 +109,21 @@ struct CodexBoardTests {
         #expect(board.bestRun?.stars == 2)
     }
 
+    @Test func bossPagerFollowsTheCycleAndStopsAtItsEnds() async throws {
+        let inputs = try await openScene(.codex).inputs
+        let butcher = BossDossierBoard(inputs, bossName: "Dead End Butcher")
+        #expect(butcher.cycleIndex == 1)
+        #expect(butcher.neighbour(1) == "Typhon Destroyer")
+        let first = BossDossierBoard(inputs, bossName: try #require(butcher.neighbour(-1)))
+        #expect(first.neighbour(-1) == nil)
+        #expect(first.neighbour(1) == butcher.bossName)
+        let last = BossDossierBoard(inputs, bossName: try #require(butcher.cycleBossNames.last))
+        #expect(last.neighbour(1) == nil)
+        let outside = BossDossierBoard(inputs, bossName: "Not in cycle")
+        #expect(outside.cycleIndex == nil)
+        #expect(outside.neighbour(1) == nil)
+    }
+
     @Test func bossDossierShowsEmptyRunsForUnfoughtBossAndWindFaderWhenPresent() async throws {
         let station = try await openScene(.codex)
         await station.loadBossIntel(named: "Clockwork Sentinel")
@@ -159,6 +174,30 @@ struct CodexBoardTests {
         #expect(board.twoPiece.text.contains("16%"))
         #expect(board.fourPiece.text.contains("30%"))
         #expect(board.wearers.map(\.name).contains("Miyabi"))
+    }
+
+    @Test func discDeckKeepsCatalogAccessAcrossWornSetsAndDomainPartners() async throws {
+        let station = try await openScene(.codex)
+        await station.readAgents()
+        let inputs = station.inputs
+        let worn = DriveDiscDeck(inputs, startingAt: 32700)
+        let other = try #require(inputs.catalog.discSets.first { !worn.sets.contains($0) })
+        let catalog = DriveDiscDeck(inputs, startingAt: other.id)
+        #expect(worn.wornOnly)
+        #expect(!catalog.wornOnly)
+        #expect(catalog.sets.starts(with: worn.sets))
+        #expect(worn.including(other, in: inputs).sets == catalog.sets)
+        let equipped = try #require(worn.sets.first)
+        #expect(catalog.including(equipped, in: inputs).sets == catalog.sets)
+        #expect(worn.including(equipped, in: inputs).sets == worn.sets)
+    }
+
+    @Test func bundledDiscEffectsAreAvailableBeforeWikiRead() throws {
+        let set = try #require(PublicInputs(now: .now).catalog.discSets.first { $0.name == "King of the Summit" })
+        let board = DriveDiscInspectBoard(PublicInputs(now: .now), id: set.id, name: set.name)
+        #expect(!board.hasWikiText)
+        #expect(!board.twoPiece.text.isEmpty)
+        #expect(!board.fourPiece.text.isEmpty)
     }
 
     @Test func stageBuffsBoardLoadsSelectableCycleBuffs() async throws {

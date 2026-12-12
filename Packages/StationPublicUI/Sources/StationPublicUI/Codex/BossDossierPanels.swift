@@ -145,6 +145,7 @@ struct BossCyclePanel: View {
 struct BossIntelPanel: View {
     let board: BossDossierBoard
     @Binding var phaseIndex: Int
+    @Namespace private var phaseKey
     let loading: Bool
     let offline: Bool
     let retry: () -> Void
@@ -194,15 +195,14 @@ struct BossIntelPanel: View {
                     HStack(spacing: 2) {
                         ForEach(Array(board.phases.enumerated()), id: \.offset) { index, item in
                             Button {
-                                withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) { phaseIndex = index }
+                                withAnimation(PublicMotion.reducedToFade(PublicMotion.passLatch, reduceMotion)) { phaseIndex = index }
                             } label: {
                                 Text(item.name ?? "Phase \(item.phase)")
                                     .publicText(PublicTextStyle(13, phaseIndex == index ? .bold : .semibold,
                                                                color: phaseIndex == index ? PublicColor.text : PublicColor.detail))
-                                    .frame(minWidth: 74, minHeight: 32)
-                                    .padding(.horizontal, 5)
-                                    .background(phaseIndex == index ? PublicColor.machined : .clear,
-                                                in: .rect(cornerRadius: PublicRadius.lcd))
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .padding(.horizontal, 12)
+                                    .background { CodexSelection(selected: phaseIndex == index, namespace: phaseKey) }
                                     .contentShape(.rect)
                             }
                             .buttonStyle(AgentsPressStyle())

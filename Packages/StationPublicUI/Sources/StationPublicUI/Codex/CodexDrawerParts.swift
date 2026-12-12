@@ -29,6 +29,23 @@ extension View {
     }
 }
 
+struct CodexSelection: View {
+    let selected: Bool
+    let namespace: Namespace.ID
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if selected {
+            let key = RoundedRectangle(cornerRadius: PublicRadius.iconWell).fill(PublicColor.machined)
+            if reduceMotion {
+                key.transition(.opacity)
+            } else {
+                key.matchedGeometryEffect(id: "selection", in: namespace)
+            }
+        }
+    }
+}
+
 struct CodexOfflinePill: View {
     private let reference: String?
 
@@ -229,6 +246,7 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
     let artSize: CGSize
     let artOffset: CGSize
     var agentFraming: AgentsOnDeckArtFraming? = nil
+    let subject: String
     let position: Int?
     let count: Int
     let page: (Int) -> Void
@@ -260,13 +278,8 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
         .overlay(alignment: .top) {
             HStack(alignment: .top, spacing: 0) {
                 if let position {
-                    pageButton(-1, at: position)
-                    Text(String(format: "%02d / %02d", position + 1, count))
-                        .publicRoll(number: Double(position))
-                        .publicText(PublicTextStyle(12, .medium, tracking: 0.08, tabular: true, color: PublicColor.onAirPhosphor))
-                        .publicGlow(PublicColor.onAirGlow, radius: 3)
-                        .frame(height: 44)
-                    pageButton(1, at: position)
+                    DeckPageControls(subject: subject, counter: String(format: "%02d / %02d", position + 1, count),
+                                     canPage: { (0..<count).contains(position + $0) }, page: page)
                 }
                 Spacer(minLength: 0)
                 action()
@@ -293,20 +306,6 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
                     .offset(artOffset)
             }
         }
-    }
-
-    private func pageButton(_ direction: Int, at position: Int) -> some View {
-        Button {
-            page(direction)
-        } label: {
-            Image(systemName: direction < 0 ? "chevron.left" : "chevron.right")
-                .publicText(PublicTextStyle(11, .semibold, color: PublicColor.onAirPhosphor))
-                .frame(width: 44, height: 44)
-                .contentShape(.rect)
-        }
-        .buttonStyle(AgentsPressStyle())
-        .disabled(!(0..<count).contains(position + direction))
-        .accessibilityLabel(direction < 0 ? "Previous" : "Next")
     }
 }
 

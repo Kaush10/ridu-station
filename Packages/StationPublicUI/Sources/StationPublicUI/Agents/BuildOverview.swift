@@ -7,7 +7,7 @@ struct BuildOverview: View {
     let region: ServerRegion
     let morph: Namespace.ID
     let onHistory: () -> Void
-    let onWeakest: () -> Void
+    let onWeakest: (DiscSlot) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -16,7 +16,7 @@ struct BuildOverview: View {
             BuildGradeCard(board: board, report: report, region: region, onHistory: onHistory)
                 .modifier(BuildGeometry(id: "grade", namespace: morph, reduceMotion: reduceMotion))
             if let weakest = board.weakest {
-                Button(action: onWeakest) {
+                Button { onWeakest(weakest.slot) } label: {
                     BuildWeakestCard(weakest: weakest)
                 }
                 .buttonStyle(AgentsPressStyle())
@@ -78,7 +78,7 @@ struct BuildGradeCard: View {
                                       keyline: 0, lift: 3)
                     .frame(height: 64)
                 Spacer(minLength: 6)
-                if let since = board.sinceBaseline {
+                if let since = board.visibleChange {
                     Button(action: onHistory) {
                         VStack(alignment: .trailing, spacing: 2) {
                             Text(BuildFormat.delta(since.delta))
@@ -91,6 +91,12 @@ struct BuildGradeCard: View {
                     }
                     .buttonStyle(AgentsPressStyle())
                     .accessibilityHint("Opens build history")
+                } else if let rolls = report.rollsToNextTier, rolls > 0,
+                          let next = BuildGrade.Tier.allCases.first(where: { $0 > report.tier }) {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("\(AgentsFormat.rolls(rolls)) to \(next.rawValue)").publicText(AgentSheetStyle.tier(20))
+                        Text("Effective rolls").publicText(BuildStyle.small)
+                    }
                 }
             }
             VStack(alignment: .leading, spacing: 9) {
@@ -164,15 +170,16 @@ struct BuildWeakestCard: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text("\(weakest.slot.rawValue)").publicText(AgentSheetStyle.tier(14), color: PublicColor.amber)
+            Text("\(weakest.slot.rawValue)").accessibilityLabel("Slot \(weakest.slot.rawValue)").publicText(AgentSheetStyle.tier(14), color: PublicColor.amber)
                 .frame(width: 34, height: 34)
                 .publicSurface(AgentSheetStyle.slot(17))
                 .overlay { Circle().strokeBorder(PublicColor.amber, lineWidth: 1.5) }
             VStack(alignment: .leading, spacing: 3) {
-                Text("Weakest · \(BuildFormat.mainName(weakest.main)) disc").publicText(BuildStyle.rowTitle).lineLimit(1)
-                Text("\(BuildOverviewWords.weakestTitle(weakest)) · \(BuildFormat.rolls(weakest.effectiveRolls)) of \(BuildFormat.rolls(weakest.ceiling))")
-                    .publicText(BuildStyle.small).lineLimit(1)
+                Text("Weakest · \(BuildFormat.mainName(weakest.main))").publicText(BuildStyle.rowTitle)
+                Text(BuildOverviewWords.weakestTitle(weakest)).publicText(BuildStyle.small)
             }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 2)
             VStack(alignment: .trailing, spacing: 2) {
                 Text("+\(BuildFormat.rolls(weakest.headroom))").publicText(AgentSheetStyle.tier(17), color: PublicColor.amber)

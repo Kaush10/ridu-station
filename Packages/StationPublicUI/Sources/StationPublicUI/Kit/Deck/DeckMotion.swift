@@ -89,3 +89,35 @@ struct DeckTabPressStyle: ButtonStyle {
                        value: selected)
     }
 }
+
+struct DeckPageControls: View {
+    let subject: String
+    let counter: String
+    let canPage: (Int) -> Bool
+    let page: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            key(-1)
+            Text(counter).publicRoll(counter)
+                .fixedPublicFont(.lcd(12, .medium)).tracking(0.96)
+                .foregroundStyle(PublicColor.onAirPhosphor)
+                .publicGlow(PublicColor.lcdGlow, radius: 3)
+                .fixedSize()
+            key(1)
+        }
+    }
+
+    private func key(_ step: Int) -> some View {
+        Button { page(step) } label: {
+            Image(systemName: step < 0 ? "chevron.left" : "chevron.right")
+                .fixedPublicFont(.symbol(13, .semibold))
+                .foregroundStyle(PublicColor.onAirPhosphor.opacity(canPage(step) ? 1 : 0.28))
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(AgentsPressStyle())
+        .disabled(!canPage(step))
+        .accessibilityLabel(step < 0 ? "Previous \(subject)" : "Next \(subject)")
+    }
+}

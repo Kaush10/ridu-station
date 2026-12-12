@@ -154,16 +154,59 @@ private struct BuildDrawerContent: View {
         case .unbuilt(let discs):
             BuildProgressLine(board: board, discs: discs, root: root)
         case .ungraded(let count):
-            BuildUngradedLine(board: board, count: count) { slot in
-                picked = slot
-                tab = .discs
-                expandRequested = true
+            BuildUngradedLine(board: board, count: count, pick: inspect)
+        case .graded(let report):
+            HStack(spacing: 12) {
+                Button { expandRequested = true } label: {
+                    HStack(spacing: 10) {
+                        Text(report.tier.rawValue).publicText(PublicTextStyle(22, .heavy, italic: true))
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 4) {
+                                Text(BuildFormat.rolls(report.effectiveRolls)).publicText(AgentSheetStyle.tier(15))
+                                Text("/ \(GradingFormat.oneDecimal(report.calibratedCeiling))").publicText(BuildStyle.small)
+                                if let since = board.visibleChange {
+                                    Text(BuildFormat.delta(since.delta))
+                                        .publicText(BuildStyle.labelStrong, color: AgentSheetStyle.delta(since.delta))
+                                }
+                            }
+                            BuildRollMeter(fraction: report.effectiveRolls / max(report.calibratedCeiling, 1))
+                        }
+                        Image(systemName: "chevron.up").publicText(BuildStyle.small)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(.rect)
+                }
+                .accessibilityHint("Expands build overview")
+                if let weakest = board.weakest {
+                    AgentSheetStyle.hairline.frame(width: 1, height: 28)
+                    Button { inspect(weakest.slot) } label: {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Weakest").publicText(BuildStyle.small)
+                                Text("Slot \(weakest.slot.rawValue)").publicText(BuildStyle.labelStrong, color: PublicColor.amber)
+                            }
+                            Image(systemName: "chevron.right").publicText(BuildStyle.small)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
+                    }
+                    .accessibilityHint("Opens this Drive Disc and its rolls")
+                }
             }
-        default:
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .buttonStyle(AgentsPressStyle())
+        case .kit, .noProfile:
             Button { expandRequested = true } label: { gradeLine.contentShape(.rect) }
                 .buttonStyle(AgentsPressStyle())
                 .accessibilityHint("Expands build overview")
         }
+    }
+
+    private func inspect(_ slot: DiscSlot) {
+        picked = slot
+        tab = .discs
+        expandRequested = true
     }
 
     private var hero: some View {
@@ -172,11 +215,8 @@ private struct BuildDrawerContent: View {
             .deckFace(id)
             .overlay(alignment: .top) {
                 HStack(spacing: 0) {
-                    pagerKey(-1)
-                    Text(board.position).publicRoll(board.position).fixedPublicFont(.lcd(12, .medium)).tracking(0.96)
-                        .foregroundStyle(PublicColor.onAirPhosphor)
-                        .publicGlow(PublicColor.lcdGlow, radius: 3)
-                    pagerKey(1)
+                    DeckPageControls(subject: "agent", counter: board.position,
+                                     canPage: { board.step($0) != nil }, page: page)
                     Spacer()
                     star
                 }
@@ -270,18 +310,6 @@ private struct BuildDrawerContent: View {
         .accessibilityLabel(board.agent.isStarred ? "Unstar agent" : "Star agent")
     }
 
-    private func pagerKey(_ step: Int) -> some View {
-        Button { page(step) } label: {
-            Image(systemName: step < 0 ? "chevron.left" : "chevron.right")
-                .fixedPublicFont(.text(13, .semibold))
-                .frame(width: 44, height: 44)
-                .contentShape(.rect)
-        }
-        .buttonStyle(AgentsPressStyle())
-        .accessibilityLabel(step < 0 ? "Previous agent" : "Next agent")
-        .disabled(board.step(step) == nil)
-    }
-
     private func page(_ step: Int) {
         if let next = board.step(step) { onStep(next) }
     }
@@ -306,21 +334,7 @@ private struct BuildDrawerContent: View {
 
     private var gradeLine: some View {
         HStack(spacing: 10) {
-            if let report = board.report {
-                Text(report.tier.rawValue).publicText(PublicTextStyle(17, .heavy, italic: true))
-                HStack(spacing: 0) {
-                    Text(BuildFormat.rolls(report.effectiveRolls)).publicText(AgentSheetStyle.tier(15))
-                    Text("/\(GradingFormat.oneDecimal(report.calibratedCeiling))").publicText(BuildStyle.small)
-                }
-                if let since = board.sinceBaseline, since.delta.magnitude >= 0.05 {
-                    Text(BuildFormat.delta(since.delta)).publicText(BuildStyle.labelStrong, color: AgentSheetStyle.delta(since.delta))
-                }
-                if let weakest = board.weakest {
-                    gradeDivider
-                    Text("Weakest").publicText(BuildStyle.small)
-                    Text("Slot \(weakest.slot.rawValue)").publicText(BuildStyle.labelStrong, color: PublicColor.amber)
-                }
-            } else if case .kit = board.state {
+            if case .kit = board.state {
                 Text("Suggested build").publicText(BuildStyle.labelStrong)
                 if let set = board.suggested?.fourPiece {
                     gradeDivider
@@ -331,7 +345,7 @@ private struct BuildDrawerContent: View {
                 Text("Ungraded").publicText(BuildStyle.labelStrong)
                 Text("\(board.slots.count) of 6 discs").publicText(BuildStyle.small)
                 gradeDivider
-                Text(gradeStatus).publicText(BuildStyle.small)
+                Text("No grading profile yet").publicText(BuildStyle.small)
             }
             Spacer(minLength: 0)
         }
@@ -345,15 +359,6 @@ private struct BuildDrawerContent: View {
 
     private var gradeDivider: some View {
         AgentSheetStyle.hairline.frame(width: 1, height: 13)
-    }
-
-    private var gradeStatus: String {
-        switch board.state {
-        case .noProfile: "No grading profile yet"
-        case .ungraded: "Exact rolls unavailable"
-        case .unbuilt: "Build incomplete"
-        case .graded, .kit: ""
-        }
     }
 
     private var deck: some View {
@@ -374,7 +379,7 @@ private struct BuildDrawerContent: View {
                     case .overview:
                         BuildOverview(board: board, region: station.inputs.region, morph: morph,
                                       onHistory: { navigation.present(.buildHistory(id), on: root) },
-                                      onWeakest: { picked = board.weakest?.slot; tab = .discs })
+                                      onWeakest: inspect)
                     case .discs:
                         BuildDiscs(board: board, root: root, picked: $picked)
                     case .stats:
