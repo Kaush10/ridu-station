@@ -11,50 +11,54 @@ struct WEngineDiscArt: View {
     @Environment(\.accessibilityPlayAnimatedImages) private var playAnimatedImages
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
-    @State private var frames: PublicAnimatedFrames?
-    @State private var start = Date()
+    @State private var image: CGImage?
+    @State private var visible = true
 
+    private static let artwork = CodexArtwork()
     private let ringSize: CGFloat = 176
     private let artSize: CGFloat = 160
     private let cropScale: CGFloat = 1.04
 
     var body: some View {
         let animated = !reduceMotion && playAnimatedImages
+        let active = visible && scenePhase == .active
+        let pixels = Int((artSize * cropScale * displayScale).rounded(.up))
         ZStack {
-            Circle().fill(.clear).publicSurface(CodexSheetStyle.flat(PublicColor.sidebarChamber, shape: .capsule))
-            Circle().strokeBorder(PublicColor.amber.opacity(0.25), lineWidth: 1).padding(3)
-            Circle().strokeBorder(PublicColor.hairline, lineWidth: 1).padding(8)
-
-            disc(animated: animated)
+            Color.clear.publicSurface(PublicSurface(
+                shape: .capsule, paints: [.solid(PublicColor.sidebarChamber)],
+                shadows: [.inset(0, 2, 6, 0, 0x000000CC), .inset(0, -1, 0, 0, 0xFFFFFF14),
+                          .outer(0, 0, 0, 1, 0x000000FF)], glassRole: .well
+            ))
+            Circle().strokeBorder(PublicColor.amber.opacity(0.2), lineWidth: 1).padding(3)
+            PublicSurface(shape: .capsule, paints: [.solid(PublicColor.sidebarChamber)],
+                          shadows: [.outer(0, 10, 24, -6, 0x000000E6), .outer(0, 0, 28, -4, 0xFFB40040)])
+                .frame(width: artSize, height: artSize)
+            disc
                 .frame(width: artSize, height: artSize)
                 .scaleEffect(cropScale)
                 .clipShape(Circle())
         }
         .frame(width: ringSize, height: ringSize)
         .accessibilityHidden(true)
-        .task(id: Load(engine: engine?.id, animated: animated)) {
-            frames = nil
-            guard let engine else { return }
-            let maxPixels = Int((artSize * cropScale * displayScale).rounded(.up))
-            let result = await Self.load(engine, maxPixels: maxPixels, animated: animated)
-            if !Task.isCancelled {
-                start = Date()
-                frames = result
+        .onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
+        .task(id: Playback(pixels: pixels, animated: animated, active: active)) {
+            guard let engine, active else { return }
+            // Even with motion disabled the poster is the disc's first frame, not the catalog icon.
+            guard let asset = try? await Self.artwork.wEngineArt(for: engine, animated: true),
+                  asset.format == .gif || asset.format == .webP else { return }
+            await PublicAnimatedFrames.play(bytes: asset.bytes, maxPixels: pixels, animated: animated) { frame in
+                guard !Task.isCancelled else { return }
+                image = frame
             }
         }
     }
 
-    @ViewBuilder
-    private func disc(animated: Bool) -> some View {
-        if let frames {
-            if animated, scenePhase == .active, frames.isAnimated {
-                TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-                    artwork(frames.image(at: context.date.timeIntervalSince(start)))
-                }
-                .onAppear { start = Date() }
-            } else {
-                artwork(frames.first)
-            }
+    @ViewBuilder private var disc: some View {
+        if let image {
+            Image(decorative: image, scale: displayScale)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFill()
         } else {
             PublicRemoteImage(fallback) {
                 Text(EndgameArt.initials(of: name)).publicText(PublicType.rowTitle)
@@ -62,21 +66,9 @@ struct WEngineDiscArt: View {
         }
     }
 
-    private func artwork(_ image: CGImage) -> some View {
-        Image(decorative: image, scale: displayScale)
-            .resizable()
-            .interpolation(.high)
-            .scaledToFill()
-    }
-
-    @concurrent
-    private static func load(_ engine: CatalogWEngine, maxPixels: Int, animated: Bool) async -> PublicAnimatedFrames? {
-        guard let asset = try? await CodexArtwork().wEngineArt(for: engine, animated: true) else { return nil }
-        return PublicAnimatedFrames(bytes: asset.bytes, maxPixels: maxPixels, animated: animated)
-    }
-
-    private struct Load: Hashable {
-        let engine: Int?
+    private struct Playback: Hashable {
+        let pixels: Int
         let animated: Bool
+        let active: Bool
     }
 }
