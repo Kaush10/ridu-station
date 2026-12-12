@@ -44,13 +44,12 @@ struct InterKnotTicketTests {
     func matchesHandoffGeometryAndKeepsStraightAlpha(_ ticket: InterKnotTicketCatalog.Ticket) throws {
         let original = try Self.originalPNG(for: ticket)
         let data = try #require(InterKnotTicketCutoutProcessor.process(original, for: ticket))
-        let image = try Self.decode(data)
+        // Assert the stored channels before ImageIO premultiplies them on iOS.
+        let image = try #require(StraightPNG.decode(data))
         #expect(CGSize(width: image.width, height: image.height) == ticket.imageSize)
-        let bytes = try #require(image.dataProvider?.data)
-        let pixels = bytes as Data
         func pixel(x: Int, y: Int) -> [UInt8] {
-            let start = y * image.bytesPerRow + x * 4
-            return Array(pixels[start..<(start + 4)])
+            let start = (y * image.width + x) * 4
+            return Array(image.rgba[start..<(start + 4)])
         }
         #expect(pixel(x: 0, y: 0) == [0, 0, 0, 0])
         #expect(pixel(x: 4, y: 1) == [0, 0, 0, 0])
