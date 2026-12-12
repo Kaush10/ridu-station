@@ -207,6 +207,22 @@ struct CodexBoardTests {
         #expect(CodexNextCycle.spoken(opens: "18 Dec, 04:00", weakness: nil) == "Next cycle from 18 Dec, 04:00")
     }
 
+    @Test func theDatedComingFixtureKeepsKnownAndUnknownReleaseDates() async throws {
+        let scene = try #require(PublicFixtureScene(rawValue: "codex-coming-dated"))
+        #expect(scene.link == PublicLink(root: .codex, detent: .expanded))
+        let dated = try await openScene(scene)
+        let undated = try await openScene(.codex)
+        let format = EndgameFormat(region: dated.inputs.region)
+        let rows = CodexBoard(dated.inputs).coming
+        let original = CodexBoard(undated.inputs).coming
+
+        #expect(rows.map(\.name) == original.map(\.name))
+        #expect(rows.first { $0.name == "Cecilia Lorei" }?.opens == america(12, 12, 4, 0))
+        #expect(rows.filter { $0.opens == nil }.map(\.name).sorted() == ["Hugie Hermond", "Kafka"])
+        #expect(CodexComingJump.detail(rows, format: format) == "New kits · from 12 Dec")
+        #expect(CodexComingJump.detail(original, format: format) == "New kits")
+    }
+
     @Test func drawerShowsTheCycleTrialsInStageOrderAndWhatIsYours() async throws {
         let station = try await openScene(.codex)
         let board = CodexBoard(station.inputs)

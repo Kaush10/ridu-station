@@ -113,7 +113,9 @@ struct BuildBoardTests {
     }
 
     @Test func aMissingFourPieceDocksYixuanFromSSToA() async throws {
-        let board = try await build(1371, in: .agentsDiffRegression)
+        let scene = try #require(PublicFixtureScene(rawValue: "agents-diff-regression"))
+        #expect(PublicLink(path: "agents?sheet=build&agent=1371&tab=overview")?.sheet == .build(AgentID(1371), .overview))
+        let board = try await build(1371, in: scene)
         let dock = try #require(board.dock)
 
         #expect(dock.fit == .missing)
@@ -145,6 +147,18 @@ struct BuildBoardTests {
         let plain = try #require(KitRequirement(.atk, target: 3_000, label: "ATK"))
         let plainTarget = BuildGrade.KitTarget(requirement: plain, evaluation: try #require(plain.evaluate(owned)))
         #expect(BuildOverviewWords.kitStatus(plainTarget) == "Met")
+    }
+
+    @Test func theKitCapFixtureOpensAstraWithHerActualCapReached() async throws {
+        let scene = try #require(PublicFixtureScene(rawValue: "agents-kit-cap"))
+        #expect(scene.link.sheet == .build(AgentID(1311), .overview))
+        let astra = try await build(1311, in: scene)
+        let target = try #require(astra.report?.kitTargets.first { $0.stat == .atk })
+        let figure = BuildOverviewWords.kitFigure(target)
+
+        #expect(figure.figure == "3,500")
+        #expect(figure.unit == " / 3,429 ATK")
+        #expect(BuildOverviewWords.kitStatus(target) == "Cap reached")
     }
 
     @Test func theKitFloorNamesTheLiftAndStaysQuietWhenNothingMoves() {

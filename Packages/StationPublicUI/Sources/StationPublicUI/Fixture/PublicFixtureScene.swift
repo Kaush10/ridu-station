@@ -45,6 +45,7 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
     case endgameAfterglowStage3 = "endgame-afterglow-stage3"
     case endgameTrophyShare = "endgame-trophy-share"
     case codex
+    case codexComingDated = "codex-coming-dated"
     case codexOffline = "codex-offline"
     case agents
     case agentsBangboos = "agents-bangboos"
@@ -56,6 +57,7 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
     case agentsEmptyStarred = "agents-empty-starred"
     case agentsDiffFirst = "agents-diff-first"
     case agentsDiffRegression = "agents-diff-regression"
+    case agentsKitCap = "agents-kit-cap"
     case pulls
     case pullsColdStart = "pulls-cold-start"
     case pullsSoftPity = "pulls-soft-pity"
@@ -102,10 +104,10 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
             PublicLink(root: .endgame)
         case .endgameAfterglowSealed, .endgameAfterglowStage2, .endgameAfterglowStage3, .endgameTrophyShare:
             endgameAfterglowLink
-        case .endgameAdversity, .codex, .codexOffline:
+        case .endgameAdversity, .codex, .codexComingDated, .codexOffline:
             codexLink
         case .agents, .agentsBangboos, .agentsColdStart, .agentsEnkaOnly, .agentsHoYoLABUngraded, .agentsUnbuilt,
-             .agentsPartial, .agentsEmptyStarred, .agentsDiffFirst, .agentsDiffRegression:
+             .agentsPartial, .agentsEmptyStarred, .agentsDiffFirst, .agentsDiffRegression, .agentsKitCap:
             agentsLink
         case .pulls, .pullsColdStart, .pullsSoftPity, .pullsHardPity, .pullsShortfall, .pullsShortfallClosed,
              .pullsUnlinked, .pullsUrgent, .pullsImport, .pullsImportFetching, .pullsImportExpired,
@@ -199,10 +201,10 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
             setup.history = false
         case .endgameAfterglowSealed, .endgameAfterglowStage2, .endgameAfterglowStage3, .endgameTrophyShare:
             endgameAfterglowSetup(&setup)
-        case .endgameAdversity, .codex, .codexOffline:
+        case .endgameAdversity, .codex, .codexComingDated, .codexOffline:
             codexSetup(&setup)
         case .agents, .agentsBangboos, .agentsColdStart, .agentsEnkaOnly, .agentsHoYoLABUngraded, .agentsUnbuilt,
-             .agentsPartial, .agentsEmptyStarred, .agentsDiffFirst, .agentsDiffRegression:
+             .agentsPartial, .agentsEmptyStarred, .agentsDiffFirst, .agentsDiffRegression, .agentsKitCap:
             agentsSetup(&setup)
         case .pulls, .pullsColdStart, .pullsSoftPity, .pullsHardPity, .pullsShortfall, .pullsShortfallClosed,
              .pullsUnlinked, .pullsUrgent, .pullsImport, .pullsImportFetching, .pullsImportExpired,
@@ -257,6 +259,7 @@ public enum PublicFixture {
         var agents: AgentsSetup?
         var pulls: PullsSetup?
         var accountSheet: AccountSetup?
+        var comingFile: String?
         var codexOffline = false
         var includeAdversity = false
         var passActive = true
@@ -540,6 +543,7 @@ public enum PublicFixture {
         var agents: AgentsSetup?
         var pulls: PullsSetup?
         var accountSheet: AccountSetup?
+        var comingFile: String?
         var codexOffline = false
         var includeAdversity = false
         var passActive = true
@@ -617,7 +621,8 @@ public enum PublicFixture {
                 if files.agentDrawerWiki, let reply = agentDrawerWikiReply(for: url) { return reply }
                 return codexWikiReply(for: url, remoteArt: files.remoteArt) ?? .file("banners.json")
             case catalogURL.host():
-                return catalogData(generatedAt: files.catalogGeneratedAt, ceremonyCodes: files.ceremonyCodes).map(FixtureReply.data)
+                return catalogData(generatedAt: files.catalogGeneratedAt, ceremonyCodes: files.ceremonyCodes,
+                                   comingFile: files.comingFile).map(FixtureReply.data)
             default:
                 return nil
             }
@@ -656,12 +661,20 @@ public enum PublicFixture {
         return try? JSONSerialization.data(withJSONObject: body)
     }
 
-    nonisolated static func catalogData(generatedAt: Date, ceremonyCodes: Bool = false) -> Data? {
+    nonisolated static func catalogData(generatedAt: Date, ceremonyCodes: Bool = false, comingFile: String? = nil) -> Data? {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let bundled = PublicCatalog.bundled
+        let coming: [ComingAgent]
+        if let comingFile {
+            guard let wire = FixtureFiles.data(comingFile),
+                  let entries = try? decoder.decode([ComingAgent].self, from: wire) else { return nil }
+            coming = entries
+        } else {
+            coming = bundled.coming
+        }
         let codes: [RedemptionCodeEntry]
         if ceremonyCodes {
             codes = ceremonyCodeEntries()
@@ -673,7 +686,7 @@ public enum PublicFixture {
         }
         guard let catalog = try? PublicCatalog(generatedAt: generatedAt, agents: bundled.agents,
                                                wEngines: bundled.wEngines, bangboos: bundled.bangboos,
-                                               discSets: bundled.discSets, coming: bundled.coming, codes: codes,
+                                               discSets: bundled.discSets, coming: coming, codes: codes,
                                                endgame: endgameCatalog, standardPool: bundled.standardPool)
         else { return nil }
         return try? encoder.encode(catalog)
@@ -688,7 +701,7 @@ extension PublicFixture.Setup {
                             shiyuPrevious: endgame?.shiyuPrevious ?? "hadal-info-v2.json",
                             assault: endgame?.assault ?? assault, assaultPrevious: endgame?.assaultPrevious ?? assault,
                             events: events, catalogGeneratedAt: PublicCatalog.bundled.generatedAt.addingTimeInterval(1),
-                            agents: agents, pulls: pulls,
+                            agents: agents, pulls: pulls, comingFile: comingFile,
                             codexOffline: codexOffline, includeAdversity: includeAdversity, passActive: passActive,
                             passNote: passActive ? passNote : .inactive, ceremonyCodes: ceremonyCodes, endgameAfterglow: endgameAfterglow,
                             agentDrawerWiki: remoteArt && ["04.5", "04.11", "04.12"].contains(AgentDrawerFixture.board ?? ""),
