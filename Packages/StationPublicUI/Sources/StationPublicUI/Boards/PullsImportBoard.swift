@@ -81,7 +81,7 @@ struct PullsImportBoard: Hashable, Sendable {
                 case .wEngine: detail = summary.isGuaranteed ? "Guaranteed" : "75/25 open"
                 case .bangboo, .stable: detail = "of \(model.hardPity)"
                 }
-                return Column(title: channel == .exclusive ? "Agent" : channel.pullsTitle, figure: "\(summary.pity)",
+                return Column(title: channel.pullsKind, figure: "\(summary.pity)",
                               detail: detail, lit: summary.isGuaranteed)
             }
         }

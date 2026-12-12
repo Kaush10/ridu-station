@@ -169,6 +169,10 @@ extension PullsBoard {
         let encrypted: Int
         let master: Int
         let boopons: Int
+        let polychromePulls: Int
+        let signal: Int
+        let signalTapes: Int
+        let onHand: Int
         let setLabel: String
         let isSet: Bool
         let now: Int
@@ -185,6 +189,10 @@ extension PullsBoard {
             encrypted = wallet.encryptedMasterTapes
             master = wallet.masterTapes
             boopons = wallet.boopons
+            polychromePulls = wallet.polychromes / PullWallet.polychromesPerPull
+            signal = wallet.residualSignal
+            signalTapes = wallet.residualSignalTapes
+            onHand = wallet.totalLimitedPullsWithResidualSignal
             isSet = context.planner.wallet != nil
             setLabel = context.planner.walletSetAt.map { "You set it · " + context.format.day($0) } ?? "Not set"
             now = wallet.limitedPulls

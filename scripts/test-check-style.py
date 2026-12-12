@@ -142,6 +142,25 @@ StationDrawer(.heroPeek) {
 '''})
         self.assertEqual(allowed.returncode, 0, allowed.stderr)
 
+    def test_pulls_rejects_stock_pickers_and_shrinking_text(self):
+        path = PUBLIC_UI + "Pulls/PullsHistorySheet.swift"
+        result = self.run_check({path: '''
+Picker("Channel", selection: $channel) { }
+    .pickerStyle(.segmented)
+Text(name).lineLimit(1).minimumScaleFactor(0.7)
+'''})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{path}:2: stock picker: Paper draws its own switch, use StationSegments", result.stderr)
+        self.assertIn(f"{path}:3: stock picker: Paper draws its own switch, use StationSegments",
+                      result.stderr)
+        self.assertIn(f"{path}:4: shrinking text: Paper sets a fixed type size", result.stderr)
+
+        allowed = self.run_check({
+            path: 'StationSegments(title: "Channel", options: options, selection: $channel)\nText(name).lineLimit(2)\n',
+            PUBLIC_UI + "Agents/AgentsScreen.swift": "Picker(\"Sort\", selection: $sort) { }.pickerStyle(.segmented)\n",
+        })
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
+
     def test_top_drawer_rejects_the_plan_editor_save_action(self):
         button = 'SwiftUI.Button(planID == nil ? "Start Plan" : "Save Avatar", action: save)'
         path = PUBLIC_UI + "Pulls/PullsInstrument.swift"

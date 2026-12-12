@@ -55,6 +55,7 @@ public struct SavedPullPlan: Hashable, Codable, Sendable, Identifiable {
     }
 
     public var namedTargets: [PullTarget] { goals.compactMap(\.namedTarget) }
+    public var completedGoals: [PullGoal] { progress?.completedGoals ?? [] }
 
     fileprivate static func uniqueGoals(_ goals: [PullGoal]) -> [PullGoal] {
         var seenIDs = Set<UUID>()

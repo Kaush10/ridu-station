@@ -218,19 +218,18 @@ struct PullsHistoryBoardTests {
         let result = await PullsHistoryBoard.Percentile.calculate(try #require(initial.percentileInput))
         let board = PullsHistoryBoard(inputs, channel: .exclusive, result: result)
 
-        #expect(board.subtitle == "1,284 pulls · since Jun 2025")
-        #expect(board.stats.map { "\($0.title) \($0.figure)\($0.unit ?? "") · \($0.detail)" }
-            == ["50/50 win rate 67% · 4 of 6 · published 50%", "Avg S-rank pity 69.4 · Expected 62.3"])
-        #expect(board.stats.map(\.tone) == [.green, .amber])
+        #expect(board.subtitle == "1,284 pulls since Jun 2025")
+        #expect(board.stats.map { "\($0.title) \($0.figure)\($0.unit.map { " " + $0 } ?? "") · \($0.detail)" }
+            == ["50/50 win rate 4 of 6 · 66.7% vs 50%", "Avg S-rank pity 69.4 · vs 62.3 expected"])
+        #expect(board.rows.map(\.result) == [.lost, .won, .guaranteed, .lost, .won, .won, .won])
         #expect(board.percentile == 37)
-        #expect(board.narrative == "Your 50/50s ran lucky, but S-ranks came 7 pulls late on average. "
-            + "Exact odds at the published rates for your 548 pulls.")
+        #expect(board.narrative == "Your 50/50s ran lucky, but S-ranks came 7 pulls late on average.")
         #expect(board.rowsMeta == "7 in 548 pulls")
         #expect(board.rows.map { "\($0.date) \($0.year) \($0.name) \($0.outcome) \($0.pity)" } == [
-            "NOV 14 2026 Lycaon Lost the 50/50 81", "OCT 22 2026 Harumasa Won the 50/50 67",
-            "AUG 9 2026 Yixuan Guaranteed 76", "JUL 2 2026 Rina Lost the 50/50 74",
-            "MAY 21 2026 Miyabi Won the 50/50 71", "FEB 9 2026 \u{4a}ane Won the 50/50 45",
-            "NOV 30 2025 Ye Shunguang Won the 50/50 72",
+            "NOV 14 2026 Lycaon Lost 50/50 81", "OCT 22 2026 Harumasa Won 50/50 67",
+            "AUG 9 2026 Yixuan Guaranteed 76", "JUL 2 2026 Rina Lost 50/50 74",
+            "MAY 21 2026 Miyabi Won 50/50 71", "FEB 9 2026 \u{4a}ane Won 50/50 45",
+            "NOV 30 2025 Ye Shunguang Won 50/50 72",
         ])
         #expect(board.rows.map(\.tone) == [.amber, .green, .amber, .amber, .green, .green, .green])
         #expect(board.rows.filter(\.firstBeyondHoYo).map(\.name) == ["Miyabi"])
@@ -243,8 +242,7 @@ struct PullsHistoryBoardTests {
         #expect(board.stats.first.map { "\($0.title) \($0.figure) \($0.detail)" } == "S-ranks 5 in 392 pulls")
         #expect(board.rows.map(\.outcome) == Array(repeating: "S-rank", count: 5))
         #expect(board.rows.filter(\.firstBeyondHoYo).map(\.name) == ["Grace"])
-        #expect(board.narrative == "S-ranks came 8 pulls late on average. "
-            + "Exact odds at the published rates for your 392 pulls.")
+        #expect(board.narrative == "S-ranks came 8 pulls late on average.")
     }
 }
 
@@ -414,5 +412,89 @@ struct PullsPhase4BTests {
         await station.savePlan(id: nil, name: "Next", goals: next, avatar: .none)
         #expect(station.pullsBoard().plans.available.map(\.name) == ["Next"])
         #expect(station.pullsBoard().plans.archived.map(\.name) == ["First Plan"])
+    }
+}
+
+@MainActor
+struct PullsScopeFaceTests {
+    private func rawOdds() async throws -> PullsBoard.Odds {
+        var inputs = try await openScene(.pulls).inputs
+        inputs.archive.plans.update(for: inputs.uid) { $0.setCashback(enabled: false) }
+        return try #require(await PullsBoard(inputs).odds)
+    }
+
+    @Test func whereYouStopRunsFromEveryTargetDownToNone() async throws {
+        let odds = try await rawOdds()
+
+        #expect(odds.stops.map(\.title) == ["All 3 targets", "First 2", "Lighter only", "None"])
+        #expect(odds.stops.map(\.isComplete) == [true, false, false, false])
+        #expect(odds.stops.map(\.isEmpty) == [false, false, false, true])
+        #expect(odds.stops.map { PullsFormat.odds($0.probability) } == ["6.0%", "74.5%", "19.5%", "0.0%"])
+    }
+
+    @Test func laterTargetsReadAsThePullsThatLandEveryTargetThreeTimesInFour() async throws {
+        let odds = try await rawOdds()
+
+        #expect(odds.goals.map(\.copy) == ["M0", "W1", "M0"])
+        #expect(odds.goals.map(\.rowName) == ["Lighter", "W-Engine", "Sunbringer"])
+        #expect(odds.goals[1].name == "Blazing Laurel")
+        #expect(odds.goals.dropFirst().map(\.summary)
+            == ["Signature · all targets 75% at 77", "Agent · all targets 75% at 207"])
+        #expect(odds.goals[0].summary == "Guaranteed — even at worst luck.")
+    }
+
+    @Test func chibiRowsKeepTheEditorsCopyLevelsAfterMarkingPulled() async throws {
+        let station = try await openScene(.pullsColdStart)
+        await station.setWallet(PullWallet(polychromes: 0, encryptedMasterTapes: 20)!)
+        let goals = PullsPlanPreset.goals(agent: nil, label: "Unreleased", mindscape: 1, engine: 2)
+        await station.savePlan(id: nil, name: "Next", goals: goals, avatar: .none)
+        let rows = try #require(await PullsBoard(station.inputs).odds).goals
+        #expect(rows.map(\.rowName) == ["Unreleased", "Unreleased", "W-Engine", "W-Engine"])
+        #expect(rows.map(\.copy) == ["M0", "M1", "W1", "W2"])
+        #expect(rows[2].name == "Unreleased's W-Engine")
+        await station.markPulled(goalID: goals[0].id, pityAtPull: 5)
+        let remaining = try #require(await PullsBoard(station.inputs).odds).goals
+        #expect(remaining.map(\.copy) == ["M1", "W1", "W2"])
+    }
+
+    @Test func onlyASignatureWEngineReadsAsSignature() async throws {
+        var inputs = try await openScene(.pulls).inputs
+        inputs.archive.plans.update(for: inputs.uid) { planner in
+            planner.setCashback(enabled: false)
+            planner.createPlan(name: "Generic", goals: [.generic(channel: .exclusive), .generic(channel: .wEngine)],
+                               at: inputs.now)
+        }
+        let odds = try #require(await PullsBoard(inputs).odds)
+
+        #expect(odds.goals.map(\.name) == ["Featured Agent", "Featured W-Engine"])
+        #expect(odds.goals[1].summary == "W-Engine · all targets 75% at 77")
+    }
+
+    @Test func theRefundsFaceCentresNineBarsOnTheMedianRefund() async throws {
+        let refunds = try await rawOdds().refunds
+
+        let spread: [Int] = [refunds.budget, refunds.median, refunds.low, refunds.high, refunds.signal]
+        #expect(spread == [84, 10, 7, 12, 200])
+        #expect(refunds.bars.map(\.pulls) == [6, 7, 8, 9, 10, 11, 12, 13, 14])
+    }
+
+    @Test func theCurveAxisEndsOnARoundFifty() async throws {
+        let odds = try await rawOdds()
+
+        #expect(odds.horizon?.budget == 134)
+        #expect(odds.axisEnd == 400)
+        #expect(odds.budget(at: 0.2) == 80)
+        #expect(odds.horizonDay == "DEC 31")
+    }
+
+    @Test func resourcesCountResidualSignalTapesOnHand() async throws {
+        var inputs = try await openScene(.pulls).inputs
+        inputs.archive.plans.update(for: inputs.uid) { planner in
+            planner.setWallet(PullWallet(polychromes: 1_600, encryptedMasterTapes: 3, residualSignal: 45)!, at: inputs.now)
+        }
+        let wallet = await PullsBoard(inputs).wallet
+
+        let counts = [wallet.polychromePulls, wallet.encrypted, wallet.signalTapes, wallet.onHand, wallet.now]
+        #expect(counts == [10, 3, 2, 15, 13])
     }
 }

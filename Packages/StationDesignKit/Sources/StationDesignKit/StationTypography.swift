@@ -1,4 +1,16 @@
+import CoreText
 import SwiftUI
+
+/// SF Pro's variable axes for instrument figures between the named weights and widths.
+nonisolated public struct StationFontAxes: Hashable, Sendable {
+    public let width: CGFloat
+    public let weight: CGFloat
+
+    public init(width: CGFloat, weight: CGFloat) {
+        self.width = width
+        self.weight = weight
+    }
+}
 
 /// Turns what a piece of text asks for into a font. The package ships `SystemTypography`; a host can set its own
 /// through `\.stationTypography`, for example a licensed family the package must never bundle. Conform a
@@ -22,20 +34,23 @@ nonisolated public struct StationFontSpec: Hashable, Sendable {
     public let weight: Font.Weight
     /// Uses the expanded width of the selected family.
     public let expanded: Bool
+    public let axes: StationFontAxes?
     public let tabular: Bool
     public let italic: Bool
 
     public static func text(_ size: CGFloat, _ weight: Font.Weight = .regular, expanded: Bool = false,
-                            tabular: Bool = false, italic: Bool = false) -> StationFontSpec {
-        StationFontSpec(role: .text, size: size, weight: weight, expanded: expanded, tabular: tabular, italic: italic)
+                            axes: StationFontAxes? = nil, tabular: Bool = false, italic: Bool = false) -> StationFontSpec {
+        StationFontSpec(role: .text, size: size, weight: weight, expanded: expanded, axes: axes, tabular: tabular,
+                        italic: italic)
     }
 
     public static func lcd(_ size: CGFloat, _ weight: Font.Weight = .regular) -> StationFontSpec {
-        StationFontSpec(role: .lcd, size: size, weight: weight, expanded: false, tabular: false, italic: false)
+        StationFontSpec(role: .lcd, size: size, weight: weight, expanded: false, axes: nil, tabular: false, italic: false)
     }
 
     public static func symbol(_ size: CGFloat, _ weight: Font.Weight = .regular) -> StationFontSpec {
-        StationFontSpec(role: .symbol, size: size, weight: weight, expanded: false, tabular: false, italic: false)
+        StationFontSpec(role: .symbol, size: size, weight: weight, expanded: false, axes: nil, tabular: false,
+                        italic: false)
     }
 }
 
@@ -46,7 +61,15 @@ nonisolated public struct SystemTypography: StationTypography {
         var font = spec.role == .lcd
             ? Font.system(size: spec.size, weight: spec.weight, design: .monospaced)
             : Font.system(size: spec.size, weight: spec.weight)
-        if spec.expanded { font = font.width(.expanded) }
+        if let axes = spec.axes, let base = CTFontCreateUIFontForLanguage(.system, spec.size, nil) {
+            let variations = [0x7764_7468: axes.width, 0x7767_6874: axes.weight]
+            let descriptor = CTFontDescriptorCreateCopyWithAttributes(
+                CTFontCopyFontDescriptor(base), [kCTFontVariationAttribute: variations] as CFDictionary
+            )
+            font = Font(CTFontCreateWithFontDescriptor(descriptor, spec.size, nil))
+        } else if spec.expanded {
+            font = font.width(.expanded)
+        }
         if spec.tabular { font = font.monospacedDigit() }
         if spec.italic { font = font.italic() }
         return font
@@ -59,7 +82,7 @@ public extension EnvironmentValues {
 
 public extension StationTypography {
     nonisolated func font(_ style: PublicTextStyle, scale: CGFloat = 1) -> Font {
-        font(.text(style.size * min(scale, style.maxScale), style.weight, expanded: style.expanded,
+        font(.text(style.size * min(scale, style.maxScale), style.weight, expanded: style.expanded, axes: style.axes,
                    tabular: style.tabular, italic: style.italic))
     }
 }

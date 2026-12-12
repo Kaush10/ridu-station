@@ -107,19 +107,3 @@ struct PullsNextPhase: View {
         .publicSurface(.slab())
     }
 }
-
-struct PullsMarkPulledKey: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Label("Mark pulled", systemImage: "checkmark")
-                .publicText(PullsStyle.keyLabel)
-                .padding(.horizontal, 12)
-                .frame(height: 32)
-                .publicSurface(.metalKey())
-        }
-        .buttonStyle(PullsPressStyle())
-        .frame(minHeight: 44)
-    }
-}
