@@ -181,6 +181,17 @@ struct DeckCardTests {
         #expect(UnobservedScrollMarks().place(in: [catalog]) == nil)
     }
 
+    @Test func aPageOpensOnItsSavedBandUnlessTheSessionKnowsWhereItWasLeft() throws {
+        let defaults = try #require(UserDefaults(suiteName: "DeckCardTests.\(UUID().uuidString)"))
+        let store = CodexListPreferences(defaults: defaults)
+        store[restore: .codex(.bosses)] = ListRestore(anchor: "bosses-catalog/boss-Marionette")
+        let left = DeckPlace(id: "bosses-catalog/boss-Marionette", anchor: UnitPoint(x: 0.5, y: 0.38))
+
+        #expect(DeckRestore.saved(.codex(.bosses), session: nil, in: store) == "bosses-catalog/boss-Marionette")
+        #expect(DeckRestore.saved(.codex(.bosses), session: left, in: store) == nil)
+        #expect(DeckRestore.saved(.codex(.wEngines), session: nil, in: store) == nil)
+    }
+
     @Test func ownedCodexItemsLightTheLamp() {
         func bangboo(level: Int?) -> CodexBoard.BangbooRow {
             CodexBoard.BangbooRow(id: "b", catalogID: 1, name: "Butler", rarity: .s, attribute: .ice, faction: nil,

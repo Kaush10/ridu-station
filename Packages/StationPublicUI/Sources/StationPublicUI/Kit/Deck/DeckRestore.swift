@@ -29,17 +29,34 @@ struct DeckRestore: ViewModifier {
     let sections: [DeckSection]
     let marks: UnobservedScrollMarks
     @Binding var position: ScrollPosition
+    /// Where this page was left earlier in the session. Its screen lands it at the same offset, so the saved band waits.
+    let session: DeckPlace?
     @State private var pending: String?
     private let store = CodexListPreferences()
 
+    init(scope: CodexListScope, sections: [DeckSection], marks: UnobservedScrollMarks,
+         position: Binding<ScrollPosition>, session: DeckPlace? = nil) {
+        self.scope = scope
+        self.sections = sections
+        self.marks = marks
+        _position = position
+        self.session = session
+        // Pending from the first frame: the page reports idle at the top before it lays out, and that must not save.
+        _pending = State(initialValue: Self.saved(scope, session: session, in: store))
+    }
+
+    /// The band a page lands on when it opens, unless the session already knows where it was left.
+    static func saved(_ scope: CodexListScope, session: DeckPlace?, in store: CodexListPreferences) -> String? {
+        guard CodexListPreferences.restoresLists, session == nil else { return nil }
+        return store[restore: scope].anchor
+    }
+
     func body(content: Content) -> some View {
-        let target = pending.flatMap { id in
-            sections.contains { DeckBandCards.bands(in: $0).contains { $0.id == id } } ? id : nil
-        }
+        let bands = sections.flatMap { DeckBandCards.bands(in: $0).map(\.id) }
+        let target = pending.flatMap { bands.contains($0) ? $0 : nil }
         content
-            .onChange(of: scope, initial: true) { _, _ in
-                guard CodexListPreferences.restoresLists else { return }
-                pending = store[restore: scope].anchor
+            .onChange(of: scope) { _, scope in
+                pending = Self.saved(scope, session: session, in: store)
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, height in
                 marks.viewport = height
@@ -51,12 +68,18 @@ struct DeckRestore: ViewModifier {
                 let top = context.geometry.contentOffset.y + context.geometry.contentInsets.top
                 store[restore: scope].anchor = top > 1 ? marks.place(in: sections)?.id : nil
             }
-            .task(id: target) {
+            // A later response can fill the page around the band (a cycle loads above the catalog), so land it again
+            // whenever the bands change, until a finger takes the page.
+            .task(id: Landing(target: target, bands: bands)) {
                 guard let target else { return }
                 await Task.yield()
                 guard !Task.isCancelled, pending == target else { return }
                 position.scrollTo(id: target, anchor: .top)
-                pending = nil
             }
     }
+}
+
+private struct Landing: Hashable {
+    let target: String?
+    let bands: [String]
 }

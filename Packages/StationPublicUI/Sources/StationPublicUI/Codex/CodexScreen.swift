@@ -70,7 +70,7 @@ struct CodexScreen: View {
             }
             .scrollPosition($position)
             .modifier(DeckRestore(scope: .codex(category.listScope), sections: deck.sections,
-                                  marks: marks, position: $position))
+                                  marks: marks, position: $position, session: navigation.codexPlaces[category]))
             .onChange(of: category) { _, next in
                 if CodexListPreferences.restoresLists { lastCategory = next.rawValue }
                 guard arriving == next else { return }
