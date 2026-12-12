@@ -366,12 +366,13 @@ struct AgentsScreen: View {
                                 go: go)
     }
 
+    /// 08.14: a sheet waits for the head to land on compact; a page switch settles the head as it switches.
     private func go(_ place: AgentsDrawerPlace) {
         opens += 1
         switch place {
-        case .build(let agent): navigation.presentBuild(of: agent, on: .agents)
-        case .history(let agent): present(.buildHistory(agent))
-        case .compare(let agents) where agents.count >= 2: present(.compare(Array(agents.prefix(AgentsFormat.compareLimit))))
+        case .build(let agent): jump(.build(agent, .discs))
+        case .history(let agent): jump(.buildHistory(agent))
+        case .compare(let agents) where agents.count >= 2: jump(.compare(Array(agents.prefix(AgentsFormat.compareLimit))))
         case .compare(let agents):
             navigation.setDetent(.compact, of: .agents)
             list = .agents
@@ -382,10 +383,17 @@ struct AgentsScreen: View {
                 selection = nil
                 list = .bangboos
             }
-        case .domains: present(.discDomains)
-        case .kit(let name): navigation.present(CodexSheetRoute.agentKit(name: name), on: .agents)
-        case .account: present(.account)
+        case .domains: jump(.discDomains)
+        case .kit(let name):
+            navigation.jump(from: .agents, reduceMotion: reduceMotion) {
+                navigation.present(CodexSheetRoute.agentKit(name: name), on: .agents)
+            }
+        case .account: jump(.account)
         }
+    }
+
+    private func jump(_ route: PublicSheetRoute) {
+        navigation.jump(from: .agents, reduceMotion: reduceMotion) { present(route) }
     }
 
     private func open(_ target: AgentsDeckTarget?) {

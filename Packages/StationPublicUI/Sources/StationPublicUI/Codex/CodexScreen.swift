@@ -182,7 +182,7 @@ struct CodexScreen: View {
             switch place {
             case .sheet(let route):
                 opens += 1
-                navigation.present(route, on: .codex)
+                navigation.jump(from: .codex, reduceMotion: reduceMotion) { navigation.present(route, on: .codex) }
             case .category(let next):
                 navigation.setDetent(.compact, of: .codex)
                 select(next, from: deck)

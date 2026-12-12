@@ -64,7 +64,6 @@ private enum DrawerStyle {
     static let rolls = PublicTextStyle(15, .semibold, tabular: true, maxScale: 1.3)
     static let rowTitle = PublicTextStyle(15, .semibold, maxScale: 1.3)
     static let rowDetail = PublicTextStyle(13, color: PublicColor.muted, maxScale: 1.3)
-    static let chevron = PublicTextStyle(13, .semibold, color: PublicColor.faint, maxScale: 1.2)
     static let divider = Color(rgba: 0xFFFFFF0F)
     static let avatarRing = AgentsStyle.drawerAvatarRing
     static let countGlow = Color(rgba: 0x8DFF9E66)
@@ -341,9 +340,28 @@ private extension View {
     }
 }
 
-private struct DrawerChevron: View {
+/// The Top Drawers' row chevron as Paper 03.3 draws it: `M1.5 1.5l5 5-5 5` in an 8×13 box, a 2 pt round stroke in
+/// faint. It grows with Dynamic Type up to 1.2×, like the row beside it. The row, not the chevron, is the target.
+struct DrawerChevron: View {
+    @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 1
+
     var body: some View {
-        Image(systemName: "chevron.right").publicText(DrawerStyle.chevron).accessibilityHidden(true)
+        let scale = min(scale, 1.2)
+        DrawerChevronPath()
+            .stroke(PublicColor.faint, style: StrokeStyle(lineWidth: 2 * scale, lineCap: .round, lineJoin: .round))
+            .frame(width: 8 * scale, height: 13 * scale)
+            .accessibilityHidden(true)
+    }
+}
+
+nonisolated private struct DrawerChevronPath: Shape {
+    func path(in rect: CGRect) -> Path {
+        let x = rect.width / 8, y = rect.height / 13
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + 1.5 * x, y: rect.minY + 1.5 * y))
+        path.addLine(to: CGPoint(x: rect.minX + 6.5 * x, y: rect.minY + 6.5 * y))
+        path.addLine(to: CGPoint(x: rect.minX + 1.5 * x, y: rect.minY + 11.5 * y))
+        return path
     }
 }
 

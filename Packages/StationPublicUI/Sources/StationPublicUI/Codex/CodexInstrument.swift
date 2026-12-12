@@ -12,6 +12,16 @@ enum CodexDrawerPlace: Hashable {
 struct CodexNextCycle: Hashable {
     let opens: Date
     let bosses: [CodexBoard.BossRow]
+
+    /// 08.14: a next-cycle boss opens its dossier on Boss Intel. The catalog lineup carries no cycle id yet.
+    static func place(of boss: CodexBoard.BossRow) -> CodexDrawerPlace {
+        .sheet(.bossDossier(bossName: boss.name, tab: .bossIntel))
+    }
+
+    /// What VoiceOver adds after a next-cycle boss's name: the row's header and date, and the weakness its icon shows.
+    static func spoken(opens: String, weakness: Attribute?) -> String {
+        ["Next cycle from \(opens)", weakness.map { "Weak to \($0.rawValue)" }].compactMap(\.self).joined(separator: ", ")
+    }
 }
 
 /// 03.6 Medium answers "what matters this cycle?"; 03.7 Expanded keeps it and adds the next cycle, a switchboard of
@@ -47,7 +57,7 @@ struct CodexInstrument: View {
                 }
                 CodexSwitchboard(board: board, category: category, linked: linked, go: go)
                 if let first = board.coming.first {
-                    CodexComingJump(coming: board.coming, place: .sheet(.agentKit(name: first.name)), go: go)
+                    CodexComingJump(coming: board.coming, format: format, place: .sheet(.agentKit(name: first.name)), go: go)
                 }
             }
         }
@@ -70,7 +80,6 @@ private enum CodexDrawerStyle {
     static let tileTitle = PublicTextStyle(12.5, .semibold, maxScale: 1.2)
     static let tileDetail = PublicTextStyle(11, .medium, maxScale: 1.2)
     static let monogram = PublicTextStyle(10, .heavy, expanded: true, color: PublicColor.muted, maxScale: 1)
-    static let chevron = PublicTextStyle(13, .semibold, color: PublicColor.faint, maxScale: 1.2)
     static let cardEdge = Color(rgba: 0xFFFFFF0F)
     static let tileOn = PublicSurface(shape: .rounded(PublicRadius.instrument), paints: [.solid(PublicColor.bezel)],
                                       shadows: [.inset(0, 1, 0, 0, 0xFFFFFF14)])
@@ -210,7 +219,7 @@ private struct CodexStageBuffsJump: View {
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").publicText(CodexDrawerStyle.chevron)
+                DrawerChevron()
             }
             // The glass style adds its own content insets; these bring the row to Paper's 54 pt and 12 pt sides.
             .padding(.horizontal, 2)
@@ -235,11 +244,11 @@ private struct CodexNextCycleRow: View {
             }
             HStack(spacing: 8) {
                 ForEach(next.bosses.prefix(3)) { boss in
-                    TopDrawerJump(to: .sheet(.bossDossier(bossName: boss.name)), go: go) {
+                    let name = boss.shortName.isEmpty ? boss.name : boss.shortName
+                    TopDrawerJump(to: CodexNextCycle.place(of: boss), go: go) {
                         HStack(spacing: 8) {
                             PublicRemoteImage(boss.art, focus: UnitPoint(x: 0.5, y: 0.2)).frame(width: 44, height: 52).clipped()
                             VStack(alignment: .leading, spacing: 3) {
-                                let name = boss.shortName.isEmpty ? boss.name : boss.shortName
                                 Text(name).fontWidth(.condensed)
                                     .publicText(CodexDrawerStyle.nextName)
                                     .bossNameFit(BossNameFit(name, lines: 2, minimumScale: 0.85))
@@ -254,6 +263,9 @@ private struct CodexNextCycleRow: View {
                         .contentShape(.rect(cornerRadius: PublicRadius.instrument))
                     }
                     .buttonStyle(AgentsPressStyle())
+                    .accessibilityLabel(name)
+                    .accessibilityValue(CodexNextCycle.spoken(opens: format.dayMonthClock(next.opens),
+                                                              weakness: boss.weaknesses.first))
                 }
             }
         }
@@ -308,10 +320,17 @@ private struct CodexSwitchboard: View {
     }
 }
 
-private struct CodexComingJump: View {
+struct CodexComingJump: View {
     let coming: [CodexBoard.ComingRow]
+    let format: EndgameFormat
     let place: CodexDrawerPlace
     let go: (CodexDrawerPlace) -> Void
+
+    /// 03.7: "New kits · from 12 Dec" once the catalog knows a release day (the earliest), "New kits" until then.
+    static func detail(_ coming: [CodexBoard.ComingRow], format: EndgameFormat) -> String {
+        guard let opens = coming.compactMap(\.opens).min() else { return "New kits" }
+        return "New kits · from \(format.dayMonth(opens))"
+    }
 
     var body: some View {
         TopDrawerJump(to: place, go: go) {
@@ -332,14 +351,15 @@ private struct CodexComingJump: View {
                 }
                 .opacity(0.62)
                 .frame(width: 60, alignment: .leading)
+                .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(coming.map { $0.name.split(separator: " ").first.map(String.init) ?? $0.name }.joined(separator: " · "))
                         .publicText(CodexDrawerStyle.rowTitle)
-                    Text("New kits").publicText(CodexDrawerStyle.rowDetail)
+                    Text(Self.detail(coming, format: format)).publicText(CodexDrawerStyle.rowDetail)
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").publicText(CodexDrawerStyle.chevron)
+                DrawerChevron()
             }
             .padding(.leading, 10)
             .padding(.trailing, 12)

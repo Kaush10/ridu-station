@@ -51,6 +51,32 @@ public final class PublicNavigation {
         detents[root] = detent
     }
 
+    @ObservationIgnored private var pendingJump: Task<Void, Never>?
+
+    /// A Top Drawer jump to a sheet (Paper 08.14): the head settles to compact, and the sheet presents once the head
+    /// has landed, so the head never stays open over a sheet. Reduce Motion fades the head and presents at once. A
+    /// head opened again before it lands keeps the drawer and drops the jump. Returns the wait, if there is one.
+    @discardableResult
+    func jump(from root: PublicRoot, reduceMotion: Bool, present: @escaping () -> Void) -> Task<Void, Never>? {
+        pendingJump?.cancel()
+        pendingJump = nil
+        let landing = PublicMotion.headLanding(reduceMotion: reduceMotion)
+        guard detent(of: root) != .compact, landing > 0 else {
+            setDetent(.compact, of: root)
+            present()
+            return nil
+        }
+        setDetent(.compact, of: root)
+        let wait = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(landing))
+            guard let self, !Task.isCancelled, detent(of: root) == .compact else { return }
+            pendingJump = nil
+            present()
+        }
+        pendingJump = wait
+        return wait
+    }
+
     func detentBinding(for root: PublicRoot) -> Binding<HeadDetent> {
         Binding(get: { self.detent(of: root) }, set: { self.setDetent($0, of: root) })
     }

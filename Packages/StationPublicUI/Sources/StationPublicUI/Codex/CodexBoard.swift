@@ -113,6 +113,8 @@ public struct CodexBoard: Hashable, Sendable {
         public let faction: String?
         public let portrait: URL?
         public let face: AgentArtFace?
+        /// Server-day start of the catalog's expected release; nil while the catalog doesn't know it.
+        public let opens: Date?
     }
 
     /// The live Deadly Assault cycle and the account's runs in it.
@@ -364,7 +366,8 @@ public struct CodexBoard: Hashable, Sendable {
             return ComingRow(name: entry.name, agentID: agent?.id, rarity: entry.rarity ?? agent?.rarity,
                              attribute: entry.attribute ?? agent?.attribute, faction: entry.faction ?? agent?.faction,
                              portrait: input.remoteArt ? agent?.portrait : nil,
-                             face: input.remoteArt ? agent.flatMap { catalog.artFace(for: $0.id) } : nil)
+                             face: input.remoteArt ? agent.flatMap { catalog.artFace(for: $0.id) } : nil,
+                             opens: entry.expectedRelease.map { input.region.clock.start(of: $0) })
         }
         return rows.filter { $0.agentID != nil } + rows.filter { $0.agentID == nil }
     }

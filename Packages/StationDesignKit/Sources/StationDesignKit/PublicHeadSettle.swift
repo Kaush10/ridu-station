@@ -72,6 +72,17 @@ nonisolated enum PublicHeadSettle: Hashable, Sendable {
     }
 }
 
+public extension PublicMotion {
+    /// Seconds until a head told to close, with no finger on it, lands on compact: a Top Drawer jump presents its
+    /// sheet then (Paper 08.14). The end spring lands on its first arrival, which doesn't depend on how far the head
+    /// travels, so a typical open head stands in for the trip. Reduce Motion fades the head, so nothing waits.
+    nonisolated static func headLanding(reduceMotion: Bool) -> TimeInterval {
+        let open: CGFloat = 428, compact: CGFloat = 28
+        return PublicHeadSettle(from: open, to: compact, velocity: 0, endStop: true, reduceMotion: reduceMotion)
+            .landingDelay(from: open, to: compact)
+    }
+}
+
 nonisolated struct PublicHeadFlight: Sendable {
     let settle: PublicHeadSettle
     let from: CGFloat

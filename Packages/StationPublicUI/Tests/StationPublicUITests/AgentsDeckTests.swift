@@ -117,6 +117,18 @@ struct AgentsDeckTests {
             == "None of your 36 agents is Fire and Anomaly. Burnice is in the Codex: tap the row for the kit.")
     }
 
+    /// Seven owned agents are Fire, so "None of your 36 agents is Fire" was false: the miss is the words.
+    @Test func filtersThatKeepAgentsLeaveTheMissToTheWords() async throws {
+        let deck = try await deck(AgentSearchQuery(text: "bu", tokens: [.attribute(.fire)]))
+
+        #expect(deck.sections[0].cards.map(\.name) == ["Burnice"])
+        #expect(deck.summary == AgentsDeck.Summary(filters: "Fire", count: "0 of 36 yours · “bu”"))
+        #expect(deck.codexNote?.gallery
+            == "None of your 7 Fire agents matches “bu”. Burnice is, in the Codex: tap for the kit.")
+        #expect(deck.codexNote?.ledger
+            == "None of your 7 Fire agents matches “bu”. Burnice is in the Codex: tap the row for the kit.")
+    }
+
     @Test func wordsAloneNameTheMissInQuotes() async throws {
         let deck = try await deck(AgentSearchQuery(text: "Phoe"))
 

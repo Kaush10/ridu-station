@@ -1,5 +1,6 @@
 import Foundation
 import StationCore
+import StationDesignKit
 import SwiftUI
 import Testing
 @testable import StationPublicUI
@@ -242,5 +243,39 @@ struct PublicLinkTests {
 
         navigation.present(.stageBuffs(cycleId: nil), on: .endgame)
         #expect(navigation.codexSheet(of: .endgame) == .stageBuffs(cycleId: nil))
+    }
+
+    @Test func aTopDrawerJumpPresentsItsSheetOnceTheClosingHeadHasLanded() async throws {
+        let navigation = PublicNavigation()
+        let buffs = CodexSheetRoute.stageBuffs(cycleId: nil)
+        let jump = { (reduceMotion: Bool) in
+            navigation.jump(from: .codex, reduceMotion: reduceMotion) { navigation.present(buffs, on: .codex) }
+        }
+
+        #expect(jump(false) == nil)
+        #expect(navigation.codexSheet(of: .codex) == buffs)
+
+        navigation.present(nil as CodexSheetRoute?, on: .codex)
+        navigation.setDetent(.expanded, of: .codex)
+        let jumped = ContinuousClock.now
+        let landing = try #require(jump(false))
+        #expect(navigation.detent(of: .codex) == .compact)
+        #expect(navigation.codexSheet(of: .codex) == nil)
+        await landing.value
+        #expect(navigation.codexSheet(of: .codex) == buffs)
+        #expect(jumped.duration(to: .now) >= .seconds(PublicMotion.headLanding(reduceMotion: false)))
+
+        navigation.present(nil as CodexSheetRoute?, on: .codex)
+        navigation.setDetent(.expanded, of: .codex)
+        let reopened = try #require(jump(false))
+        navigation.setDetent(.medium, of: .codex)
+        await reopened.value
+        #expect(navigation.detent(of: .codex) == .medium)
+        #expect(navigation.codexSheet(of: .codex) == nil)
+
+        navigation.setDetent(.expanded, of: .codex)
+        #expect(jump(true) == nil)
+        #expect(navigation.detent(of: .codex) == .compact)
+        #expect(navigation.codexSheet(of: .codex) == buffs)
     }
 }
