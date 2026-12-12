@@ -506,8 +506,8 @@ private struct StationSearchResults: ViewModifier {
     }
 }
 
-/// The open Top Drawer's scrim covers the search field too (03.9). The field dims with it, and a tap there falls
-/// through to the scrim, which closes the drawer.
+/// The open Top Drawer's scrim covers the search field too (03.9). The field's capsule dims with it, and a tap there
+/// falls through to the scrim, which closes the drawer.
 private struct SearchUnderHeadScrim: ViewModifier {
     let root: PublicRoot?
     @Environment(PublicNavigation.self) private var navigation: PublicNavigation?
@@ -515,7 +515,7 @@ private struct SearchUnderHeadScrim: ViewModifier {
     func body(content: Content) -> some View {
         let open = root.flatMap { navigation?.detent(of: $0) }.map { $0 != .compact } ?? false
         content
-            .opacity(open ? 1 - PublicHeadBackdrop.scrimOpacity : 1)
+            .environment(\.searchFieldScrim, open ? PublicHeadBackdrop.scrimOpacity : 0)
             .allowsHitTesting(!open)
             .animation(PublicMotion.headFade, value: open)
     }

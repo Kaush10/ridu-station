@@ -43,6 +43,11 @@ enum SearchFieldStyle {
     static let tapOutset: CGFloat = 12
 }
 
+extension EnvironmentValues {
+    /// How dark an open Top Drawer's scrim makes the field (03.9). Zero while no drawer is open over it.
+    @Entry var searchFieldScrim: Double = 0
+}
+
 /// The search field at the foot of a page: tokens and text in one glass capsule, the mic or clear button at its end,
 /// and a close circle beside it while editing.
 struct StationSearchBar<Token: SearchToken>: View {
@@ -57,6 +62,7 @@ struct StationSearchBar<Token: SearchToken>: View {
     let edit: (StationSearchEdit<Token>) -> Void
     let backspace: () -> Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.searchFieldScrim) private var scrim
     @Namespace private var glass
     @State private var height: CGFloat = 0
 
@@ -67,6 +73,8 @@ struct StationSearchBar<Token: SearchToken>: View {
                 if focused { close }
             }
         }
+        // Over the container: it draws its glass above anything layered on the field itself.
+        .overlay { Capsule().fill(PublicColor.black.opacity(scrim)).allowsHitTesting(false) }
         .padding(.horizontal, PublicMetric.gutter)
         .padding(.top, focused ? SearchFieldStyle.focusedTop : SearchFieldStyle.idleTop)
         .padding(.bottom, focused ? SearchFieldStyle.keyboardGap : 0)
