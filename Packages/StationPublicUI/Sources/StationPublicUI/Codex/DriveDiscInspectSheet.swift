@@ -5,8 +5,6 @@ import SwiftUI
 struct DriveDiscInspectSheet: View {
     /// 07.2 sets every card's content 16 pt inside its 1 pt border.
     static let cardInset: CGFloat = 17
-    /// The gap that brings SF's own 16.7 pt line at 14 to 07.2's 20 pt body line.
-    static let bodyLeading: CGFloat = 3.3
 
     let discID: Int?
     let discName: String
@@ -17,6 +15,7 @@ struct DriveDiscInspectSheet: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var lines = LineBox()
 
     var body: some View {
         let inputs = station.inputs
@@ -160,8 +159,10 @@ struct DriveDiscInspectSheet: View {
         .publicSurface(CodexSheetStyle.readout)
     }
 
+    /// aV0P: each row sits on its CSS line box, and the readout starts 10 pt under its rule.
     private func fourPiece(_ board: DriveDiscInspectBoard) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let prose = lines.gap(Self.fourPieceBody, line: 20)
+        return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("4-PIECE").publicText(CodexSheetStyle.kicker)
                 Spacer(minLength: 0)
@@ -172,15 +173,21 @@ struct DriveDiscInspectSheet: View {
                     }
                 }
             }
-            CodexProse(paragraphs: board.fourPiece.paragraphs, style: PublicTextStyle(14, color: PublicColor.figureDim),
-                       keywordColor: PublicColor.text, leading: Self.bodyLeading)
+            .padding(.vertical, lines.gap(CodexSheetStyle.kicker, line: 13) / 2)
+            CodexProse(paragraphs: board.fourPiece.paragraphs, style: Self.fourPieceBody,
+                       keywordColor: PublicColor.text, leading: prose)
+                .padding(.vertical, prose / 2)
             if let stacks = stackValues(in: board.fourPiece.text) {
-                EndgameHairline()
-                HStack(spacing: 8) {
-                    Text("AT \(stacks.count) STACKS").publicText(PublicTextStyle(9, tracking: 0.1, color: PublicColor.faint))
-                    Spacer(minLength: 0)
-                    stackFigure(stacks.crit, label: "CRIT Rate")
-                    stackFigure(stacks.sheer, label: "Sheer DMG")
+                VStack(alignment: .leading, spacing: 10) {
+                    EndgameHairline()
+                    HStack(spacing: 16) {
+                        Text("AT \(stacks.count) STACKS").publicText(Self.stacksTitle)
+                            .padding(.vertical, lines.gap(Self.stacksTitle, line: 12) / 2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .layoutPriority(-1)
+                        stackFigure(stacks.crit, label: "CRIT Rate")
+                        stackFigure(stacks.sheer, label: "Sheer DMG")
+                    }
                 }
             }
         }
@@ -196,11 +203,17 @@ struct DriveDiscInspectSheet: View {
         return (count, Double(count) * perStack, sheer)
     }
 
+    private static let fourPieceBody = PublicTextStyle(14, color: PublicColor.figureDim)
+    private static let stacksTitle = PublicTextStyle(9, tracking: 0.1, color: PublicColor.faint)
+    private static let stackFigure = PublicTextStyle(15, .bold, tabular: true, color: PublicColor.a1Green)
+    private static let stackLabel = PublicTextStyle(12, color: PublicColor.detail)
+
     private func stackFigure(_ percentage: Double, label: String) -> some View {
-        HStack(spacing: 5) {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
             Text("+\(percentage.formatted(.number.precision(.fractionLength(0...2))))%")
-                .publicText(PublicTextStyle(15, .bold, tabular: true, color: PublicColor.a1Green))
-            Text(label).publicText(PublicTextStyle(12, color: PublicColor.detail))
+                .publicText(Self.stackFigure)
+                .padding(.vertical, lines.gap(Self.stackFigure, line: 18) / 2)
+            Text(label).publicText(Self.stackLabel)
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)
@@ -278,16 +291,15 @@ private struct DiscPartitionCard: View {
     let partitions: [DriveDiscCodexEntry.Partition]
     @State private var expanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.stationTypography) private var typography
-    @Environment(\.fontResolutionContext) private var fontContext
-    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    private var lines = LineBox()
 
     private static let quote = PublicTextStyle(17, .semibold, tracking: -0.01)
     private static let verseTitle = PublicTextStyle(9, tracking: 0.1, color: PublicColor.faint)
     private static let verse = PublicTextStyle(15, italic: true, color: PublicColor.detail)
+    private static let disclosure = PublicTextStyle(15, .semibold, color: PublicColor.detail)
 
     var body: some View {
-        let kicker = leading(CodexSheetStyle.kicker, line: 13)
+        let kicker = lines.gap(CodexSheetStyle.kicker, line: 13)
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("FLAVOUR").publicText(CodexSheetStyle.kicker)
@@ -296,7 +308,7 @@ private struct DiscPartitionCard: View {
             }
             .padding(.vertical, kicker / 2)
             if let flavor {
-                let quote = leading(Self.quote, line: 24)
+                let quote = lines.gap(Self.quote, line: 24)
                 Text(flavor.pullQuote.text)
                     .publicText(Self.quote)
                     .lineSpacing(quote)
@@ -309,9 +321,10 @@ private struct DiscPartitionCard: View {
                 } label: {
                     HStack(spacing: 6) {
                         Text(expanded ? "Show less" : "\(partitions.count - 1) more partitions")
-                            .publicText(PublicTextStyle(15, .semibold, color: PublicColor.detail))
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                            .publicText(CodexStyle.muted)
+                            .publicText(Self.disclosure)
+                        DisclosureChevron(pointsUp: expanded)
+                            .stroke(PublicColor.detail, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                            .frame(width: 12 * lines.scale(for: Self.disclosure), height: 8 * lines.scale(for: Self.disclosure))
                     }
                     .frame(minHeight: 32)
                     .contentShape(.rect)
@@ -325,26 +338,50 @@ private struct DiscPartitionCard: View {
         .codexCard(padding: DriveDiscInspectSheet.cardInset)
     }
 
-    /// The gap that sets SF's own line on aV5W's CSS line box: half sits above the first line and half below the last.
-    private func leading(_ style: PublicTextStyle, line: CGFloat) -> CGFloat {
-        let font = typography.font(style, scale: scale).resolve(in: fontContext).ctFont
-        return max(0, line * min(scale, style.maxScale) - CTFontGetAscent(font) - CTFontGetDescent(font) - CTFontGetLeading(font))
-    }
-
     /// A verse is one block: its lines break where the wiki's `<br />` does, without CodexProse's paragraph gap.
     private func partition(_ verse: DriveDiscCodexEntry.Partition) -> some View {
-        let title = leading(Self.verseTitle, line: 12)
-        let lines = leading(Self.verse, line: 22)
+        let title = lines.gap(Self.verseTitle, line: 12)
+        let verseGap = lines.gap(Self.verse, line: 22)
         let spans = verse.text.paragraphs.enumerated().flatMap { index, line in
             (index == 0 ? [] : [StructuredMechanic.Span(text: "\n", style: .plain)]) + line.spans
         }
         return VStack(alignment: .leading, spacing: 4) {
             Text(verse.title.uppercased()).publicText(Self.verseTitle).padding(.vertical, title / 2)
-            CodexProse(paragraphs: [.init(spans: spans)], style: Self.verse, leading: lines).padding(.vertical, lines / 2)
+            CodexProse(paragraphs: [.init(spans: spans)], style: Self.verse, leading: verseGap).padding(.vertical, verseGap / 2)
         }
         .padding(.leading, 16)
         .background(alignment: .leading) {
             PublicSurface(shape: .rounded(0), paints: [.solid(PublicColor.white.opacity(PublicInkLevel.rule))]).frame(width: 2)
+        }
+    }
+}
+
+/// 07.2 sets SF on CSS line boxes. `gap` is what a line box adds to SF's own line at the current Dynamic Type size:
+/// it goes between lines, half above the first and half below the last.
+private struct LineBox: DynamicProperty {
+    @Environment(\.stationTypography) private var typography
+    @Environment(\.fontResolutionContext) private var fontContext
+    @ScaledMetric(relativeTo: .body) private var dynamicScale: CGFloat = 1
+
+    func scale(for style: PublicTextStyle) -> CGFloat { min(dynamicScale, style.maxScale) }
+
+    func gap(_ style: PublicTextStyle, line: CGFloat) -> CGFloat {
+        let font = typography.font(style, scale: dynamicScale).resolve(in: fontContext).ctFont
+        return max(0, line * scale(for: style) - CTFontGetAscent(font) - CTFontGetDescent(font) - CTFontGetLeading(font))
+    }
+}
+
+/// aV66's chevron, drawn on its 12 × 8 box: down while the verses are folded, up once they show.
+nonisolated private struct DisclosureChevron: Shape {
+    let pointsUp: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let x = rect.width / 12, y = rect.height / 8
+        let (arms, tip): (CGFloat, CGFloat) = pointsUp ? (6.5, 1.5) : (1.5, 6.5)
+        return Path { path in
+            path.move(to: CGPoint(x: 1 * x, y: arms * y))
+            path.addLine(to: CGPoint(x: 6 * x, y: tip * y))
+            path.addLine(to: CGPoint(x: 11 * x, y: arms * y))
         }
     }
 }
