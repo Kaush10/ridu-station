@@ -256,6 +256,29 @@ struct StationOverhangTests {
         #expect(ground(StationOverhang(presenting: .half)) == .glass)
     }
 
+    /// Measured on iOS 27.2: the settle onto `.large` finished 21 pt short, and the sheet then rose to its rest.
+    @Test func theGroundStaysSolidWhileALandedSheetFinishesRising() {
+        func ground(_ state: StationOverhang) -> StationSheetSurface {
+            StationDrawerKind.overhang.surface(onLarge: state.restsOnLarge, accessibility: false)
+        }
+        var state = landedAtHalf()
+        state.select(.large)
+        _ = state.report(CGRect(x: 0, y: 83.84, width: 402, height: 755.92))
+        state.completeSettle()
+        #expect(ground(state) == .solid)
+        _ = state.report(CGRect(x: 0, y: 62.85, width: 402, height: 755.92))
+        #expect(ground(state) == .solid)
+        _ = state.report(large)
+        #expect(ground(state) == .solid)
+
+        _ = state.report(CGRect(x: 0, y: 70, width: 402, height: 770))
+        #expect(ground(state) == .glass)
+        _ = state.report(CGRect(x: 0, y: 50, width: 402, height: 790))
+        #expect(ground(state) == .solid)
+        _ = state.report(large)
+        #expect(ground(state) == .solid)
+    }
+
     @Test func accessibilitySizesOpenOverhangDrawersAtLarge() {
         #expect(StationDrawerKind.overhang.detents(accessibility: true, measured: 226, bottomSafeArea: 34) == [.large])
         #expect(StationDrawerKind.overhang.preferredDetent(accessibility: true, measured: 226) == .large)

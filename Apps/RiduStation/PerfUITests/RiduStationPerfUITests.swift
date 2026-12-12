@@ -195,6 +195,9 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         log = waitFor("ground.solid", in: trace)
         XCTAssertLessThan(log.lastIndex(of: "land.large") ?? .max, log.lastIndex(of: "ground.solid") ?? -1,
                           "The ground turned solid before the sheet landed on full: \(log)")
+        RunLoop.current.run(until: Date.now.addingTimeInterval(1))
+        log = events(trace)
+        XCTAssertEqual(log.last { $0.hasPrefix("ground.") }, "ground.solid", "The ground left full before a pull: \(log)")
         let top = trace.frame.minY
 
         var mark = log.count

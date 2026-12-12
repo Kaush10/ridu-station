@@ -39,6 +39,9 @@ nonisolated public struct StationOverhang: Equatable, Sendable {
     public private(set) var left = false
     public private(set) var reports = 0
     public private(set) var landAnimations = 0
+    /// The highest top the sheet has reached on its large stop since it landed there. A settle can finish while the
+    /// sheet is still rising, so a higher frame raises it, but only up to the large stop's height: a stretch never does.
+    private var largeTop: CGFloat?
 
     /// A drawer presenting onto `stop`.
     public init(presenting stop: Stop = .half, largeEstimate: CGFloat? = nil) {
@@ -62,12 +65,12 @@ nonisolated public struct StationOverhang: Equatable, Sendable {
     /// True once the drawer lands on its large stop, or while it presents straight onto it, until it lands on its half.
     /// A selection alone never changes it.
     public var onLarge: Bool { (landed ?? settling) == .large }
-    /// `onLarge` while the sheet stays on the large stop's rest frame. A drag or a settle that moves it off turns it
-    /// false at once, and a frame back on that rest turns it true again.
+    /// `onLarge` while the sheet stays up on its large stop. A drag or a settle that moves it down turns it false at
+    /// once, and a frame back up there turns it true again.
     public var restsOnLarge: Bool {
         guard onLarge else { return false }
-        guard landed == .large, let largeRest, let sheetFrame else { return true }
-        return abs(sheetFrame.minY - largeRest.minY) <= Self.restTolerance
+        guard landed == .large, let largeTop, let sheetFrame else { return true }
+        return sheetFrame.minY <= largeTop + Self.restTolerance
     }
 
     /// 0 at the half, 1 at the large stop.
@@ -116,6 +119,10 @@ nonisolated public struct StationOverhang: Equatable, Sendable {
         }
         let previous = sheetFrame
         sheetFrame = frame
+        if landed == .large, settling == nil, frame.minY < largeTop ?? .infinity,
+           frame.height <= (largeEstimate ?? frame.height) + Self.restTolerance {
+            largeTop = frame.minY
+        }
         if let halfRest, frame.minY >= halfRest.maxY { left = true }
         let animates = settling != nil || (onRest(frame) && !(previous.map(onRest) ?? false))
         if animates { landAnimations += 1 }
@@ -135,6 +142,7 @@ nonisolated public struct StationOverhang: Equatable, Sendable {
             return
         }
         landed = stop
+        largeTop = stop == .large ? sheetFrame?.minY : nil
         if let sheetFrame, !left {
             if stop == .half { halfRest = sheetFrame } else { largeRest = sheetFrame }
         }
