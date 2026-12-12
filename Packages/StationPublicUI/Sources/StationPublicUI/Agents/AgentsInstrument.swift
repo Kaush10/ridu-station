@@ -400,6 +400,6 @@ private struct AgentsReadiness: View {
 
 struct AgentsPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.publicPressed(configuration.isPressed)
+        configuration.label.publicPressed(configuration.isPressed, release: PublicMotion.passLatch)
     }
 }

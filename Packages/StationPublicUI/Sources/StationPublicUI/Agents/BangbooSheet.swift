@@ -26,6 +26,7 @@ private struct OwnedBangbooDrawer: View {
     @State private var bonus: WikiCondition?
     @Namespace private var morph
     @Environment(\.stationDrawerLandedLarge) private var full
+    @Environment(\.stationSheetSurface) private var surface
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
@@ -36,13 +37,13 @@ private struct OwnedBangbooDrawer: View {
                 AgentDrawerStrip(title: board.bangboo.name, subtitle: board.subtitle, portrait: board.portrait,
                                  pager: board.compactPager, rank: board.rarity, fitsPortrait: true) { EmptyView() }
                     .modifier(BuildGeometry(id: "bangboo", namespace: morph, reduceMotion: reduceMotion))
-                    .simultaneousGesture(pageGesture)
+                    .deckPager(enabled: board.order.count > 1, page: page)
                 details
             } else {
                 VStack(spacing: 16) {
                     hero
                         .modifier(BuildGeometry(id: "bangboo", namespace: morph, reduceMotion: reduceMotion))
-                        .simultaneousGesture(pageGesture)
+                        .deckPager(enabled: board.order.count > 1, page: page)
                     wells
                     if let partners = board.leadPartners {
                         Button { openPartners = true } label: {
@@ -78,17 +79,19 @@ private struct OwnedBangbooDrawer: View {
             ZStack(alignment: .trailing) {
                 RadialGradient(colors: [Attribute.tint(board.attribute).opacity(0.38), PublicColor.artGround],
                                center: UnitPoint(x: 0.74, y: 0.36), startRadius: 12, endRadius: 210)
+                    .opacity(surface == .glass ? 0.68 : 1)
                 PublicRemoteImage(board.portrait, fit: true)
                     .frame(width: min(132, box.size.width / 2), height: 198)
                     .padding(.trailing, 26)
                 LinearGradient(colors: [.black.opacity(0.72), .clear], startPoint: .leading, endPoint: .trailing)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .deckFace(board.bangboo.id)
             .crtGlass(radius: 12, depth: .hero)
             .overlay(alignment: .topLeading) {
                 HStack(spacing: 0) {
                     pageKey(-1)
-                    Text(board.pager).publicText(PublicTextStyle(12, .semibold, tabular: true))
+                    Text(board.pager).publicRoll(board.position).publicText(PublicTextStyle(12, .semibold, tabular: true))
                     pageKey(1)
                 }
             }
@@ -121,34 +124,30 @@ private struct OwnedBangbooDrawer: View {
                     .publicText(AgentSheetStyle.identity)
                 }
                 .padding(12)
+                .deckFace(board.bangboo.id)
             }
         }
         .clipShape(.rect(cornerRadius: 12))
-        .padding(6)
+        .drawerFrame()
         .frame(height: 232)
-        .publicSurface(AgentSheetStyle.card(18))
     }
 
     private func pageKey(_ direction: Int) -> some View {
         Button {
-            if let next = board.neighbour(direction) { onStep(next) }
+            page(direction)
         } label: {
             Image(systemName: direction < 0 ? "chevron.left" : "chevron.right")
                 .fixedPublicFont(.text(13, .semibold))
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AgentsPressStyle())
         .disabled(board.neighbour(direction) == nil)
         .accessibilityLabel(direction < 0 ? "Previous Bangboo" : "Next Bangboo")
     }
 
-    private var pageGesture: some Gesture {
-        DragGesture(minimumDistance: 22).onEnded { drag in
-            let offset = drag.translation
-            guard abs(offset.width) > abs(offset.height) * 1.5 else { return }
-            if let next = board.neighbour(offset.width < 0 ? 1 : -1) { onStep(next) }
-        }
+    private func page(_ step: Int) {
+        if let next = board.neighbour(step) { onStep(next) }
     }
 
     private var wells: some View {
@@ -219,7 +218,7 @@ private struct BangbooPartnerRow: View {
                 ForEach(partners.agents.prefix(3)) { agent in
                     if let hop {
                         Button { hop(agent.id) } label: { avatar(agent) }
-                            .buttonStyle(.plain)
+                            .buttonStyle(AgentsPressStyle())
                             .accessibilityLabel("Open \(agent.name)’s build")
                     } else {
                         avatar(agent)
@@ -229,7 +228,7 @@ private struct BangbooPartnerRow: View {
             .frame(width: 64, alignment: .leading)
             if let hop, let lead = partners.agents.first {
                 Button { hop(lead.id) } label: { label }
-                    .buttonStyle(.plain)
+                    .buttonStyle(AgentsPressStyle())
                     .accessibilityHint("Opens \(lead.name)’s build")
             } else {
                 label

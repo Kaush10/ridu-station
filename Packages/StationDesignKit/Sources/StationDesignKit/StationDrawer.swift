@@ -110,9 +110,6 @@ extension EnvironmentValues {
     /// True once a hero peek or overhang drawer has settled on `.large`, until it settles back on its half. Always true
     /// in a workspace drawer, and in a fitted one only at accessibility sizes. It never changes mid-drag.
     @Entry public var stationDrawerLandedLarge: Bool = false
-    #if DEBUG
-    @Entry public var stationOverhangFixtureHeight: CGFloat? = nil
-    #endif
 }
 
 public extension View {
@@ -179,9 +176,6 @@ public struct StationDrawer<Content: View, Footer: View>: View {
         self._track = State(initialValue: StationOverhang(presenting: detent == .large ? .large : .half))
     }
 
-    #if DEBUG
-    @Environment(\.stationOverhangFixtureHeight) private var fixtureHeight
-    #endif
 
     private var accessibility: Bool { typeSize.isAccessibilitySize && (kind != .fitted || fittedHeightCap == nil) }
 
@@ -207,27 +201,6 @@ public struct StationDrawer<Content: View, Footer: View>: View {
                      screenHeight: screenHeight)
     }
 
-    private var activeDetents: Set<PresentationDetent> {
-        #if DEBUG
-        if let fixtureDetent { return [fixtureDetent] }
-        #endif
-        return regularDetents
-    }
-
-    private var detentSelection: Binding<PresentationDetent> {
-        #if DEBUG
-        if let fixtureDetent { return .constant(fixtureDetent) }
-        #endif
-        return $detent
-    }
-
-    #if DEBUG
-    private var fixtureDetent: PresentationDetent? {
-        guard kind == .overhang, let fixtureHeight else { return nil }
-        return .height(fixtureHeight)
-    }
-    #endif
-
     private var tracksFrame: Bool { kind == .heroPeek || kind == .overhang }
 
     private var halfHeight: CGFloat? {
@@ -243,9 +216,6 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     }
 
     private var backgroundInteraction: PresentationBackgroundInteraction {
-        #if DEBUG
-        if fixtureDetent != nil { return .automatic }
-        #endif
         guard kind == .overhang, !accessibility,
               let half = regularDetents.first(where: { $0 != .large }) else { return .automatic }
         return .enabled(upThrough: half)
@@ -259,7 +229,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
             }
             .stationSheetGround(activeSurface)
             #if os(iOS)
-            .gesture(DrawerRelease(atLowestStop: activeDetents.count == 1 || detent != .large) {
+            .gesture(DrawerRelease(atLowestStop: regularDetents.count == 1 || detent != .large) {
                 if !dismissDisabled { dismiss() }
             })
             #endif
@@ -271,7 +241,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
             .environment(\.stationDock, kind == .overhang ? track.dock : 1)
             .environment(\.stationDrawerLandedLarge, landedLarge)
             .preferredColorScheme(.dark)
-            .presentationDetents(activeDetents, selection: detentSelection)
+            .presentationDetents(regularDetents, selection: $detent)
             .presentationDragIndicator(.visible)
             .presentationBackgroundInteraction(backgroundInteraction)
             .onAppear {
@@ -375,13 +345,6 @@ public struct StationDrawer<Content: View, Footer: View>: View {
 
     private func reportFrame(_ frame: CGRect) {
         guard tracksFrame else { return }
-        #if DEBUG
-        if fixtureDetent != nil, let halfHeight, let large = track.largeEstimate {
-            let fixed = StationOverhang(sheetFrame: frame, half: halfHeight, large: large)
-            if fixed != track { publish(fixed) }
-            return
-        }
-        #endif
         var next = track
         next.halfHeight = halfHeight
         guard next.report(frame) else {
@@ -417,12 +380,6 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     }
 
     private func syncDetentAfterMeasurement() {
-        #if DEBUG
-        if fixtureDetent != nil {
-            if let frame = track.sheetFrame { reportFrame(frame) }
-            return
-        }
-        #endif
         guard kind.acceptsMeasurement(at: detent, accessibility: accessibility), !prefersFull else { return }
         if let height = kind.normalizedHeight(effectiveMeasured, bottomSafeArea: bottomSafeArea,
                                               screenHeight: screenHeight) {

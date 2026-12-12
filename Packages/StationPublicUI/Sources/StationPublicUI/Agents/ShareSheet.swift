@@ -54,7 +54,7 @@ struct ShareSheet: View {
                             .foregroundStyle(PublicColor.chromePolishedInk)
                             .publicSurface(ShareStyle.key)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(AgentsPressStyle())
                         .disabled(true)
                     }
                 }
@@ -93,7 +93,7 @@ struct ShareSheet: View {
             .frame(minHeight: 52)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AgentsPressStyle())
         .accessibilityValue(isOn.wrappedValue ? "On" : "Off")
         .accessibilityAddTraits(.isToggle)
     }

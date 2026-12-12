@@ -22,7 +22,7 @@ struct CodexDiscLoading: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 16) {
                 Circle().fill(PublicColor.recess).frame(width: 100, height: 100)
-                    .padding(10).background(PublicColor.lcdGlass, in: .circle)
+                    .padding(10).publicSurface(CodexSheetStyle.flat(PublicColor.lcdGlass, shape: .capsule))
                 VStack(alignment: .leading, spacing: 6) {
                     Text("DRIVE DISC").publicText(CodexSheetStyle.kicker)
                     Text(name).publicText(PublicTextStyle(22, .bold))
@@ -37,7 +37,7 @@ struct CodexDiscLoading: View {
                 LoadingBar(fraction: 0.58)
             }
             .padding(14)
-            .background(PublicColor.lcdGlass, in: .rect(cornerRadius: PublicRadius.drawerTile))
+            .publicSurface(CodexSheetStyle.readout)
             CodexLoadingStatus(subject: "disc set")
         }
     }
@@ -69,7 +69,7 @@ struct CodexBuffsLoading: View {
                 }
             }
             .padding(.horizontal, 14).padding(.vertical, 4)
-            .background(PublicColor.lcdGlass, in: .rect(cornerRadius: PublicRadius.drawerTile))
+            .publicSurface(CodexSheetStyle.readout)
             CodexLoadingStatus(subject: "stage buffs")
         }
     }

@@ -82,7 +82,7 @@ private struct StageBuffCard: View {
         .padding(.top, 12)
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .publicSurface(CodexSheetStyle.flat(PublicColor.recess.opacity(0.8), shape: .rounded(CodexSheetStyle.cardRadius)))
+        .publicSurface(CodexSheetStyle.flat(PublicColor.recess.opacity(0.8), shape: .rounded(CodexSheetStyle.cardRadius), glass: .group))
     }
 
     private var countText: String {

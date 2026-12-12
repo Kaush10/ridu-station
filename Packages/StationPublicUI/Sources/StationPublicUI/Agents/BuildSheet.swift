@@ -44,6 +44,7 @@ private struct BuildDrawerContent: View {
     @State private var statsFilled = false
     @Namespace private var morph
     @Environment(\.stationDrawerLandedLarge) private var full
+    @Environment(\.stationSheetSurface) private var surface
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
@@ -63,12 +64,12 @@ private struct BuildDrawerContent: View {
                     pager: board.position.replacingOccurrences(of: " ", with: ""), showsSliver: board.roster.count > 1
                 ) { star }
                 .modifier(BuildGeometry(id: "hero", namespace: morph, reduceMotion: reduceMotion))
-                .simultaneousGesture(pageGesture)
+                .deckPager(enabled: board.roster.count > 1, page: page)
             } else {
                 VStack(spacing: 16) {
                     hero
                         .modifier(BuildGeometry(id: "hero", namespace: morph, reduceMotion: reduceMotion))
-                        .simultaneousGesture(pageGesture)
+                        .deckPager(enabled: board.roster.count > 1, page: page)
                     wells
                     if case let .failed(error) = loadState, !full {
                         errorCard(error)
@@ -95,6 +96,7 @@ private struct BuildDrawerContent: View {
         .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: tab)
         .sensoryFeedback(PublicHaptics.segment, trigger: tab)
         .sensoryFeedback(PublicHaptics.segment, trigger: id)
+        .animation(PublicMotion.reducedToFade(PublicMotion.tabSnap, reduceMotion), value: id)
         .sensoryFeedback(trigger: failureFeedback, BuildFailureFeedback.haptic)
         .onChange(of: id) {
             picked = nil
@@ -159,61 +161,58 @@ private struct BuildDrawerContent: View {
             }
         default:
             Button { expandRequested = true } label: { gradeLine.contentShape(.rect) }
-                .buttonStyle(.plain)
+                .buttonStyle(AgentsPressStyle())
                 .accessibilityHint("Expands build overview")
         }
     }
 
     private var hero: some View {
         let agent = board.agent
-        return ZStack(alignment: .trailing) {
-            AgentDrawerSliver(height: 220, radius: 16, visible: board.roster.count > 1)
-            heroArt
-                .overlay(alignment: .top) {
-                    HStack(spacing: 0) {
-                        pagerKey(-1)
-                        Text(board.position).fixedPublicFont(.lcd(12, .medium)).tracking(0.96)
-                            .foregroundStyle(PublicColor.onAirPhosphor)
-                            .publicGlow(PublicColor.lcdGlow, radius: 3)
-                        pagerKey(1)
-                        Spacer()
-                        star
-                    }
-                    .padding(.horizontal, 4)
+        return heroArt
+            .deckFace(id)
+            .overlay(alignment: .top) {
+                HStack(spacing: 0) {
+                    pagerKey(-1)
+                    Text(board.position).publicRoll(board.position).fixedPublicFont(.lcd(12, .medium)).tracking(0.96)
+                        .foregroundStyle(PublicColor.onAirPhosphor)
+                        .publicGlow(PublicColor.lcdGlow, radius: 3)
+                    pagerKey(1)
+                    Spacer()
+                    star
                 }
-                .overlay(alignment: .bottomLeading) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            if let rarity = agent.rarity {
-                                PublicRankChip(rarity.rawValue, color: rarity == .s ? PublicColor.rankS : PublicColor.rankA)
-                            }
-                            if let faction = board.faction {
-                                Text(faction.uppercased()).publicText(AgentSheetStyle.factionLabel)
-                            }
+                .padding(.horizontal, 4)
+            }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        if let rarity = agent.rarity {
+                            PublicRankChip(rarity.rawValue, color: rarity == .s ? PublicColor.rankS : PublicColor.rankA)
                         }
-                        StationDisplayHeading(agent.name, size: 46)
-                        HStack(spacing: 5) {
-                            if let attribute = board.attributeName {
-                                OfficialIcon(agent.attribute, sub: agent.subAttribute, size: 15)
-                                Text(attribute)
-                            }
-                            if let specialty = agent.specialty {
-                                Text("·")
-                                OfficialIcon(specialty, size: 15)
-                                Text(specialty.rawValue)
-                            }
+                        if let faction = board.faction {
+                            Text(faction.uppercased()).publicText(AgentSheetStyle.factionLabel)
                         }
-                        .publicText(AgentSheetStyle.identity)
-                        .lineLimit(1)
                     }
-                    .padding(16)
+                    StationDisplayHeading(agent.name, size: 46)
+                    HStack(spacing: 5) {
+                        if let attribute = board.attributeName {
+                            OfficialIcon(agent.attribute, sub: agent.subAttribute, size: 15)
+                            Text(attribute)
+                        }
+                        if let specialty = agent.specialty {
+                            Text("·")
+                            OfficialIcon(specialty, size: 15)
+                            Text(specialty.rawValue)
+                        }
+                    }
+                    .publicText(AgentSheetStyle.identity)
+                    .lineLimit(1)
                 }
-                .clipShape(.rect(cornerRadius: 12))
-                .padding(6)
-                .publicSurface(AgentSheetStyle.card(18))
-                .padding(.trailing, board.roster.count > 1 ? (full ? 12 : 4) : 0)
-        }
-        .frame(height: 244)
+                .padding(16)
+                .deckFace(id)
+            }
+            .clipShape(.rect(cornerRadius: 12))
+            .drawerFrame()
+            .frame(height: 244)
     }
 
     private var heroArt: some View {
@@ -227,6 +226,7 @@ private struct BuildDrawerContent: View {
                                        .init(color: Color(rgba: 0x151517FF), location: 0.58),
                                        .init(color: PublicColor.crtInk, location: 1)],
                                center: center, startRadius: 0, endRadius: reach)
+                    .opacity(surface == .glass ? 0.68 : 1)
                 if let face = agent.face, let framing = AgentsOnDeckArtFraming(face: face, reference: reference) {
                     PublicFramedImage(agent.art, framing: framing.cacheName) { framing.place(image: $0, frame: $1) } placeholder: {
                         EmptyView()
@@ -257,13 +257,15 @@ private struct BuildDrawerContent: View {
         } label: {
             Image(systemName: board.agent.isStarred ? "star.fill" : "star")
                 .fixedPublicFont(.text(compact ? 13 : 15, .medium))
-                .foregroundStyle(PublicColor.text)
+                .foregroundStyle(board.agent.isStarred ? PublicColor.amber : PublicColor.text)
+                .id(id)
+                .symbolEffect(.bounce, options: .nonRepeating, value: !reduceMotion && board.agent.isStarred)
                 .frame(width: compact ? 30 : 34, height: compact ? 30 : 34)
-                .glassEffect(.regular, in: .circle)
+                .stationInteractiveGlass(in: Circle())
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AgentsPressStyle())
         .disabled(board.agent.level == 0)
         .accessibilityLabel(board.agent.isStarred ? "Unstar agent" : "Star agent")
     }
@@ -275,21 +277,13 @@ private struct BuildDrawerContent: View {
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AgentsPressStyle())
         .accessibilityLabel(step < 0 ? "Previous agent" : "Next agent")
         .disabled(board.step(step) == nil)
     }
 
     private func page(_ step: Int) {
         if let next = board.step(step) { onStep(next) }
-    }
-
-    private var pageGesture: some Gesture {
-        DragGesture(minimumDistance: 22).onEnded { drag in
-            let offset = drag.translation
-            guard abs(offset.width) > abs(offset.height) * 1.5 else { return }
-            page(offset.width < 0 ? 1 : -1)
-        }
     }
 
     private var wells: some View {
@@ -396,15 +390,14 @@ private struct BuildDrawerContent: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.hidden)
-            .id(tab)
+            .deckFace(tab)
             .clipShape(.rect(cornerRadius: 28))
             .publicSurface(AgentSheetStyle.frontSlab)
             .padding(.bottom, 48)
             .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
-                let offset = drag.translation
-                guard abs(offset.width) > abs(offset.height) * 1.5,
+                guard let step = DeckSwipe.step(drag.translation, predicted: drag.predictedEndTranslation),
                       let index = BuildTab.allCases.firstIndex(of: tab) else { return }
-                let next = index + (offset.width < 0 ? 1 : -1)
+                let next = index + step
                 if BuildTab.allCases.indices.contains(next) { tab = BuildTab.allCases[next] }
             })
         }

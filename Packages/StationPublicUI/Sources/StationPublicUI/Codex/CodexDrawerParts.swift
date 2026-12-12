@@ -9,10 +9,11 @@ enum CodexSheetStyle {
     static let prose = PublicTextStyle(15, color: PublicColor.figureDim)
     static let cardRadius: CGFloat = 24
     static let litGreen = PublicColor.a1Green
+    static let readout = flat(PublicColor.lcdGlass, shape: .rounded(PublicRadius.drawerTile))
     static let face = flat(PublicColor.bezel, shape: .capsule)
 
-    static func flat(_ ink: Color, shape: PublicShape) -> PublicSurface {
-        PublicSurface(shape: shape, paints: [.solid(ink)], shadows: [])
+    static func flat(_ ink: Color, shape: PublicShape, glass: PublicGlassRole = .well) -> PublicSurface {
+        PublicSurface(shape: shape, paints: [.solid(ink)], glassRole: glass)
     }
 
     static func savedReference(_ date: Date, region: ServerRegion) -> String {
@@ -24,7 +25,7 @@ extension View {
     func codexCard(padding: CGFloat = 16, opacity: Double = 1) -> some View {
         self.padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .publicSurface(CodexSheetStyle.flat(PublicColor.recess.opacity(opacity), shape: .rounded(CodexSheetStyle.cardRadius)))
+            .publicSurface(CodexSheetStyle.flat(PublicColor.recess.opacity(opacity), shape: .rounded(CodexSheetStyle.cardRadius), glass: .group))
     }
 }
 
@@ -156,7 +157,7 @@ struct CodexLoreBlock: View {
                 .background(alignment: .leading) { Rectangle().fill(PublicColor.machined).frame(width: 2) }
             if count > 0 {
                 Button {
-                    withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) { expanded.toggle() }
+                    withAnimation(PublicMotion.reducedToFade(PublicMotion.tabSnap, reduceMotion)) { expanded.toggle() }
                 } label: {
                     HStack(spacing: 6) {
                         Text(expanded ? "Show less" : "\(count) more \(unit)\(count == 1 ? "" : "s")")
@@ -166,7 +167,7 @@ struct CodexLoreBlock: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AgentsPressStyle())
             }
             if expanded {
                 CodexProse(paragraphs: paragraphs)
@@ -224,6 +225,7 @@ struct CodexUnreadCard: View {
 
 struct CodexCatalogHero<Identity: View, Action: View>: View {
     let art: URL?
+    @Environment(\.stationSheetSurface) private var surface
     let artSize: CGSize
     let artOffset: CGSize
     var agentFraming: AgentsOnDeckArtFraming? = nil
@@ -234,10 +236,10 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
     @ViewBuilder let action: () -> Action
 
     var body: some View {
-        PublicColor.sidebarChamber
+        PublicColor.sidebarChamber.opacity(surface == .glass ? 0.68 : 1)
         .frame(height: 232)
         .overlay(alignment: .topLeading) {
-            portrait.accessibilityHidden(true)
+            portrait.deckFace(position).accessibilityHidden(true)
         }
         .overlay(alignment: .leading) {
             LinearGradient(colors: [PublicColor.sidebarChamber.opacity(0.96), .clear],
@@ -253,13 +255,14 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
         }
         .crtGlass(radius: PublicRadius.well, depth: .hero)
         .overlay(alignment: .bottomLeading) {
-            identity().padding(.leading, 16).padding(.bottom, 16)
+            identity().deckFace(position).padding(.leading, 16).padding(.bottom, 16)
         }
         .overlay(alignment: .top) {
             HStack(alignment: .top, spacing: 0) {
                 if let position {
                     pageButton(-1, at: position)
                     Text(String(format: "%02d / %02d", position + 1, count))
+                        .publicRoll(number: Double(position))
                         .publicText(PublicTextStyle(12, .medium, tracking: 0.08, tabular: true, color: PublicColor.onAirPhosphor))
                         .publicGlow(PublicColor.onAirGlow, radius: 3)
                         .frame(height: 44)
@@ -270,20 +273,9 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
             }
         }
         .clipShape(.rect(cornerRadius: PublicRadius.well))
-        .padding(6)
-        .background(PublicColor.bezel, in: .rect(cornerRadius: PublicRadius.drawerGroup))
-        .padding(.trailing, 12)
-        .background(alignment: .trailing) {
-            if let position, position + 1 < count {
-                RoundedRectangle(cornerRadius: PublicRadius.drawerTile)
-                    .fill(PublicColor.sidebarGround.opacity(0.7))
-                    .frame(width: 60, height: 220)
-            }
-        }
-        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
-            guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
-            page(drag.translation.width < 0 ? 1 : -1)
-        })
+        .drawerFrame()
+        .deckPager(enabled: position != nil && count > 1, page: page)
+        .sensoryFeedback(PublicHaptics.segment, trigger: position)
     }
 
     @ViewBuilder
@@ -312,7 +304,7 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AgentsPressStyle())
         .disabled(!(0..<count).contains(position + direction))
         .accessibilityLabel(direction < 0 ? "Previous" : "Next")
     }
@@ -325,7 +317,7 @@ struct CodexRankStamp: View {
         Text(rank.rawValue)
             .publicText(PublicTextStyle(12, .black, color: rank == .s ? PublicColor.rankS : PublicColor.figureDim))
             .frame(width: 20, height: 20)
-            .background(PublicColor.lcdGlass.opacity(0.72), in: .rect(cornerRadius: PublicRadius.indicator * 2))
+            .publicSurface(CodexSheetStyle.flat(PublicColor.lcdGlass.opacity(0.72), shape: .rounded(PublicRadius.indicator * 2)))
             .accessibilityLabel("\(rank.rawValue) rank")
     }
 }
@@ -341,7 +333,7 @@ struct CodexSpecialtyChip: View {
         .padding(.leading, 4)
         .padding(.trailing, 9)
         .frame(minHeight: 26)
-        .background(PublicColor.bezel, in: Capsule())
+        .publicSurface(CodexSheetStyle.flat(PublicColor.bezel, shape: .capsule, glass: .pill))
     }
 }
 
@@ -415,7 +407,7 @@ struct CodexLevelTable: View {
                     }
                 }
                 .padding(.vertical, 6)
-                .background(PublicColor.sidebarChamber, in: .rect(cornerRadius: PublicRadius.instrument))
+                .publicSurface(CodexSheetStyle.flat(PublicColor.sidebarChamber, shape: .rounded(PublicRadius.instrument)))
 
                 if dazeDisclosure, labels.contains(where: { $0.localizedCaseInsensitiveContains("daze") }) {
                     toggle(showsDaze ? "Hide Daze" : "Show Daze", expanded: showsDaze) { showsDaze.toggle() }
@@ -449,7 +441,7 @@ struct CodexLevelTable: View {
 
     private func toggle(_ label: String, expanded: Bool, action: @escaping () -> Void) -> some View {
         Button {
-            withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion), action)
+            withAnimation(PublicMotion.reducedToFade(PublicMotion.tabSnap, reduceMotion), action)
         } label: {
             HStack(spacing: 6) {
                 Text(label)
@@ -459,6 +451,6 @@ struct CodexLevelTable: View {
             .padding(.vertical, 4)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AgentsPressStyle())
     }
 }

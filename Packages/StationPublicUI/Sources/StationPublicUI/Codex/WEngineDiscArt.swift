@@ -21,7 +21,7 @@ struct WEngineDiscArt: View {
     var body: some View {
         let animated = !reduceMotion && playAnimatedImages
         ZStack {
-            Circle().fill(PublicColor.sidebarChamber)
+            Circle().fill(.clear).publicSurface(CodexSheetStyle.flat(PublicColor.sidebarChamber, shape: .capsule))
             Circle().strokeBorder(PublicColor.amber.opacity(0.25), lineWidth: 1).padding(3)
             Circle().strokeBorder(PublicColor.hairline, lineWidth: 1).padding(8)
 

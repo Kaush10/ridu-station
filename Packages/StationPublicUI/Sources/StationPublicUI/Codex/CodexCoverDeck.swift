@@ -12,16 +12,9 @@ struct CodexCoverDeck: View {
 
     var body: some View {
         VStack(spacing: -AgentsOnDeckLayout.tuck) {
-            CodexCoverSlab(cover: cover, tokens: $tokens)
+            CodexCoverSlab(cover: cover, category: category, tokens: $tokens)
+                .deckPager(page: step)
                 .zIndex(1)
-                .simultaneousGesture(DragGesture(minimumDistance: CodexCoverLayout.swipe).onEnded(swipe))
-                .accessibilityAdjustableAction { direction in
-                    switch direction {
-                    case .increment: step(1)
-                    case .decrement: step(-1)
-                    @unknown default: break
-                    }
-                }
             HStack(spacing: CodexCoverLayout.tabGap) {
                 ForEach(CodexCategory.allCases) { tab($0) }
             }
@@ -53,17 +46,11 @@ struct CodexCoverDeck: View {
             .transaction { if reduceMotion { $0.animation = nil } }
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DeckTabPressStyle(selected: on))
         .accessibilityLabel(item.title)
         .accessibilityValue("\(counts[item] ?? 0)")
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityIdentifier("codex.category.\(item.rawValue)")
-    }
-
-    private func swipe(_ drag: DragGesture.Value) {
-        let dx = drag.translation.width
-        guard abs(dx) > CodexCoverLayout.swipe, abs(dx) > abs(drag.translation.height) else { return }
-        step(dx < 0 ? 1 : -1)
     }
 
     private func step(_ by: Int) {
@@ -75,6 +62,7 @@ struct CodexCoverDeck: View {
 
 private struct CodexCoverSlab: View {
     let cover: CodexCover
+    let category: CodexCategory
     @Binding var tokens: [CodexSearchToken]
 
     var body: some View {
@@ -151,6 +139,7 @@ private struct CodexCoverSlab: View {
         .padding(EdgeInsets(top: 14, leading: PublicMetric.slabPadding, bottom: PublicMetric.slabPadding,
                             trailing: PublicMetric.slabPadding))
         .frame(width: AgentsOnDeckLayout.width, height: CodexCoverLayout.cover, alignment: .top)
+        .deckFace(category)
         .background { PublicSlabBacking(cornerRadius: DeckSlab.radius, contact: true) }
         .contentShape(.rect(cornerRadius: DeckSlab.radius))
         .accessibilityElement(children: cover.specialty == nil ? .ignore : .contain)
@@ -188,7 +177,6 @@ nonisolated enum CodexCoverLayout {
     static let tabPadding: CGFloat = 7
     static let tabFloor: CGFloat = 11
     static let selectedLabel: Double = 0xB3 / 255
-    static let swipe: CGFloat = 24
     static var height: CGFloat { cover + AgentsOnDeckLayout.peek }
 
     static func tabTitle(_ category: CodexCategory) -> String {

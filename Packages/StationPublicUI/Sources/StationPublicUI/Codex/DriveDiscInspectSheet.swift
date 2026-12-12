@@ -80,7 +80,6 @@ struct DriveDiscInspectSheet: View {
 
     private func select(_ item: DiscSet) {
         withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
-
             picked = item
         }
     }
@@ -129,7 +128,8 @@ struct DriveDiscInspectSheet: View {
             .padding(.top, 2)
         }
         .padding(14)
-        .background { PublicSlabBacking(cornerRadius: 28, contact: true) }
+        .deckFace(board.id)
+        .publicSurface(.slab(shape: .continuous(28), contact: true))
         .padding(.trailing, 12)
         .background(alignment: .trailing) {
             if let index, ordered.indices.contains(index + 1) {
@@ -142,16 +142,11 @@ struct DriveDiscInspectSheet: View {
                     .clipped()
             }
         }
-        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
-            guard let index, abs(drag.translation.width) > abs(drag.translation.height) else { return }
-            let next = index + (drag.translation.width < 0 ? 1 : -1)
-            if ordered.indices.contains(next) { select(ordered[next]) }
-        })
-        .accessibilityAdjustableAction { direction in
-            guard let index else { return }
-            let next = direction == .increment ? index + 1 : index - 1
-            if ordered.indices.contains(next) { select(ordered[next]) }
+        .deckPager(enabled: index != nil && ordered.count > 1) { step in
+            guard let index, ordered.indices.contains(index + step) else { return }
+            select(ordered[index + step])
         }
+        .sensoryFeedback(PublicHaptics.segment, trigger: board.id)
     }
 
     private func twoPiece(_ board: DriveDiscInspectBoard) -> some View {
@@ -171,7 +166,7 @@ struct DriveDiscInspectSheet: View {
         }
         .padding(.horizontal, 16)
         .frame(minHeight: 52)
-        .publicSurface(CodexSheetStyle.flat(PublicColor.lcdGlass, shape: .rounded(PublicRadius.drawerTile)))
+        .publicSurface(CodexSheetStyle.readout)
     }
 
     private func fourPiece(_ board: DriveDiscInspectBoard) -> some View {
@@ -235,7 +230,7 @@ struct DriveDiscInspectSheet: View {
             .padding(.trailing, 4)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AgentsPressStyle())
         .accessibilityIdentifier("driveDisc.partner")
     }
 
@@ -267,7 +262,7 @@ struct DriveDiscInspectSheet: View {
                     .frame(minHeight: 60)
                     .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AgentsPressStyle())
                 .accessibilityIdentifier("driveDisc.build.\(wearer.id.rawValue)")
                 if wearer.id != board.wearers.last?.id { EndgameHairline() }
             }
@@ -315,7 +310,7 @@ private struct DiscPartitionCard: View {
                     .frame(minHeight: 32)
                     .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AgentsPressStyle())
             }
             if expanded {
                 ForEach(Array(partitions.dropFirst().enumerated()), id: \.offset) { _, verse in partition(verse) }

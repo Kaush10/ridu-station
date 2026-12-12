@@ -21,7 +21,7 @@ struct BuildDiscs: View {
                     } label: {
                         setRow(set)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(AgentsPressStyle())
                 }
             }
             .padding(.horizontal, 2)
@@ -34,7 +34,7 @@ struct BuildDiscs: View {
                     } label: {
                         BuildSlotCard(slot: disc, selected: slot == shown && (board.report != nil || picked != nil), weakest: weakest == slot)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(AgentsPressStyle())
                     .disabled(board.report == nil)
                     .accessibilityAddTraits(slot == shown && board.report != nil ? .isSelected : [])
                 } else {

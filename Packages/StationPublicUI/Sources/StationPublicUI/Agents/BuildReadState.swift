@@ -80,7 +80,7 @@ struct BuildProgressLine: View {
                     }
                 }
                 .padding(.horizontal, 6).padding(.vertical, 5)
-                .background(PublicColor.lcdGlass, in: .rect(cornerRadius: PublicRadius.iconWell))
+                .publicSurface(AgentSheetStyle.lcd(PublicRadius.iconWell))
                 Text("NOT GRADED").fixedPublicFont(.lcd(10)).tracking(0.8).foregroundStyle(PublicColor.muted)
             }
             if let short = board.fourPieceShort, let set = board.sets.first {
@@ -97,7 +97,7 @@ struct BuildProgressLine: View {
                             .publicText(BuildStyle.body)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AgentsPressStyle())
             } else {
                 Text(discs == 0 ? "Grades appear once \(board.agent.name) has discs on" : "The full grade shows once all six slots are filled.")
                     .publicText(BuildStyle.body)
@@ -123,7 +123,7 @@ struct BuildUngradedLine: View {
                     Button { pick(slot) } label: {
                         Text("Slot \(slot.rawValue)").publicText(PublicTextStyle(15, .semibold, color: PublicColor.amber))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(AgentsPressStyle())
                 }
             }
             let name = Text(board.agent.name).fontWeight(.semibold).foregroundStyle(PublicColor.text)

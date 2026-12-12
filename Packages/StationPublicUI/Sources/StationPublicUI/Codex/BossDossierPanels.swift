@@ -121,7 +121,7 @@ struct BossCyclePanel: View {
                 Spacer()
                 Button("All \(buffs.count) ›") { openBuffs(nil) }
                     .publicText(PublicTextStyle(13, .semibold, color: PublicColor.detail))
-                    .buttonStyle(.plain)
+                    .buttonStyle(AgentsPressStyle())
             }
             ForEach(buffs, id: \.name) { buff in
                 Button { openBuffs(buff.name) } label: {
@@ -134,7 +134,7 @@ struct BossCyclePanel: View {
                     .frame(minHeight: 38)
                     .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AgentsPressStyle())
                 if buff.name != buffs.last?.name { EndgameHairline() }
             }
         }
@@ -205,7 +205,7 @@ struct BossIntelPanel: View {
                                                 in: .rect(cornerRadius: PublicRadius.lcd))
                                     .contentShape(.rect)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(AgentsPressStyle())
                             .accessibilityAddTraits(phaseIndex == index ? .isSelected : [])
                         }
                     }
@@ -394,7 +394,7 @@ struct BossRunsPanel: View {
                 .frame(minHeight: 44)
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AgentsPressStyle())
             .accessibilityIdentifier("bossDossier.endgame")
         }
         HStack {
@@ -414,7 +414,7 @@ struct BossRunsPanel: View {
                 .frame(minHeight: 44)
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AgentsPressStyle())
         }
     }
 
@@ -470,14 +470,14 @@ struct BossRunsPanel: View {
         .padding(.horizontal, 16)
         .padding(.top, 14)
         .padding(.bottom, 12)
-        .background(PublicColor.lcdGlass, in: .rect(cornerRadius: PublicRadius.drawerTile))
+        .publicSurface(CodexSheetStyle.readout)
     }
 
     private func team(_ lineup: EndgameLineup) -> some View {
         HStack(spacing: 10) {
             ForEach(lineup.agents) { agent in
                 Button { presentBuild(AgentID(agent.id)) } label: { face(agent, width: 58) }
-                    .buttonStyle(.plain)
+                    .buttonStyle(AgentsPressStyle())
             }
             if let bangboo = lineup.bangboo {
                 Rectangle().fill(PublicColor.glassHairline).frame(width: 1, height: 36)

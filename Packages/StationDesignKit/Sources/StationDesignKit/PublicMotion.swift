@@ -193,6 +193,7 @@ nonisolated public enum PublicHaptics {
 
 public struct PublicPressEffect: ViewModifier {
     var pressed: Bool
+    var release: Animation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public func body(content: Content) -> some View {
@@ -200,7 +201,7 @@ public struct PublicPressEffect: ViewModifier {
             .brightness(pressed ? -(1 - PublicMotion.pressDim) : 0)
             .scaleEffect(pressed && !reduceMotion ? PublicMotion.pressScale : 1)
             .offset(y: pressed && !reduceMotion ? PublicMotion.pressSink : 0)
-            .animation(PublicMotion.press, value: pressed)
+            .animation(pressed || reduceMotion ? PublicMotion.press : release, value: pressed)
     }
 }
 
@@ -256,8 +257,8 @@ struct PublicChromePressBody<Label: View>: View {
 }
 
 public extension View {
-    func publicPressed(_ pressed: Bool) -> some View {
-        modifier(PublicPressEffect(pressed: pressed))
+    func publicPressed(_ pressed: Bool, release: Animation = PublicMotion.press) -> some View {
+        modifier(PublicPressEffect(pressed: pressed, release: release))
     }
 
     /// The face of raised chrome under `PublicChromePressStyle`: it sinks onto its wall on chromePress and springs

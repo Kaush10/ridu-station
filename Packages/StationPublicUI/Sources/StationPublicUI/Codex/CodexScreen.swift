@@ -8,7 +8,6 @@ struct CodexScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var read = CodexRead()
     @AppStorage("codex.lastCategory") private var lastCategory = CodexCategory.bosses.rawValue
-    @State private var bossPresentation = BossDossierPresentation()
     @State private var searching = false
     @State private var opened: [String: String] = [:]
     @State private var marks = UnobservedScrollMarks()
@@ -101,12 +100,8 @@ struct CodexScreen: View {
             }
             .sharedBackgroundVisibility(.hidden)
         }
-        .overlay {
-            BossDossierPageArt(route: navigation.codexSheet(of: .codex), presentation: bossPresentation)
-                .allowsHitTesting(false)
-        }
         .sheet(item: navigation.codexSheetBinding(of: .codex)) { route in
-            CodexPresentedSheet(route: route, root: .codex, bossPresentation: $bossPresentation)
+            CodexPresentedSheet(route: route, root: .codex)
         }
         .sheet(item: navigation.sheet(of: .codex, where: { !$0.isAccount })) { route in
             AgentsSheet(route: route, root: .codex)
@@ -346,7 +341,6 @@ extension CodexCategory {
 struct CodexPresentedSheet: View {
     let route: CodexSheetRoute
     let root: PublicRoot
-    var bossPresentation: Binding<BossDossierPresentation> = .constant(BossDossierPresentation())
 
     var body: some View {
         #if DEBUG
@@ -364,8 +358,7 @@ struct CodexPresentedSheet: View {
     private var drawer: some View {
         switch route {
         case .bossDossier(let bossName, let cycleId, let tab):
-            BossDossierSheet(bossName: bossName, cycleId: cycleId, initialTab: tab, root: root,
-                             presentation: bossPresentation)
+            BossDossierSheet(bossName: bossName, cycleId: cycleId, initialTab: tab, root: root)
         case .wEngine(let id, let name):
             WEngineInspectSheet(engineID: id, engineName: name, root: root)
         case .driveDisc(let id, let name):

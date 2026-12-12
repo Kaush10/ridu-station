@@ -6,7 +6,6 @@ struct EndgameScreen: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var bossPresentation = BossDossierPresentation()
     @State private var activeAfterglow: EndgameAfterglowPresentation?
     @State private var scanSpacePresented = false
     @State private var scanSpaceMounted = false
@@ -106,7 +105,7 @@ struct EndgameScreen: View {
                     EmptyView()
                 }
             case .companion(let route):
-                CodexPresentedSheet(route: route, root: .endgame, bossPresentation: $bossPresentation)
+                CodexPresentedSheet(route: route, root: .endgame)
             case .pullAdvisor:
                 EndgamePullAdvisorSheet {
                     linkAfterDismiss = true

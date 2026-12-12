@@ -99,16 +99,17 @@ enum AgentSheetStyle {
     static let slab = PublicSurface.slab(shape: .continuous(24), contact: true)
     static func well(_ radius: CGFloat) -> PublicSurface {
         PublicSurface(shape: .continuous(radius), paints: [.solid(Color(rgba: 0x1A1B1EFF))],
-                      shadows: [.inset(0, 0, 0, 1, 0xFFFFFF0F)])
+                      shadows: [.inset(0, 0, 0, 1, 0xFFFFFF0F)], glassRole: .well)
     }
     static func card(_ radius: CGFloat) -> PublicSurface {
         PublicSurface(shape: .continuous(radius), paints: [.vertical([(0x2A2C30FF, 0), (0x17181BFF, 0.55), (0x0F1012FF, 1)])],
                       shadows: [.inset(0, 0, 0, 1, 0x000000CC), .inset(0, 1, 0, 0, 0xFFFFFF1A), .outer(0, 0, 0, 1, 0x000000FF),
-                                .outer(0, 10, 24, -8, 0x000000B3)])
+                                .outer(0, 10, 24, -8, 0x000000B3)], glassRole: .tile)
     }
     static func lcd(_ radius: CGFloat) -> PublicSurface {
         PublicSurface(shape: .rounded(radius), paints: [.solid(PublicColor.lcdGlass)],
-                      shadows: [.inset(0, 2, 3, 0, 0x000000E6), .inset(0, 0, 0, 1, 0xFFFFFF0D), .outer(0, 1, 0, 0, 0xFFFFFF12)])
+                      shadows: [.inset(0, 2, 3, 0, 0x000000E6), .inset(0, 0, 0, 1, 0xFFFFFF0D), .outer(0, 1, 0, 0, 0xFFFFFF12)],
+                      glassRole: .well)
     }
     static let satin = satin(14)
     static func satin(_ radius: CGFloat) -> PublicSurface {
@@ -152,6 +153,7 @@ struct AgentDrawerSliver: View {
 }
 
 struct AgentDrawerWell<Content: View>: View {
+    @Environment(\.stationSheetSurface) private var surface
     let title: String
     var value: String?
     @ViewBuilder let content: Content
@@ -162,10 +164,10 @@ struct AgentDrawerWell<Content: View>: View {
                 Text(title.uppercased())
                     .fixedPublicFont(.text(9, .medium, tabular: true))
                     .tracking(0.72)
-                    .foregroundStyle(PublicColor.muted)
+                    .foregroundStyle(surface == .glass ? PublicColor.figureDim : PublicColor.muted)
                 if let value {
                     Spacer(minLength: 1)
-                    Text(value).publicText(PublicTextStyle(13, .heavy, tabular: true))
+                    Text(value).publicRoll(value).publicText(PublicTextStyle(13, .heavy, tabular: true))
                 }
             }
             content
@@ -203,6 +205,7 @@ struct AgentDrawerStrip<Trailing: View>: View {
                     }
                 }
                 .frame(width: 84, height: 74)
+                .deckFace(title)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 5) {
                         if let rank {
@@ -228,7 +231,7 @@ struct AgentDrawerStrip<Trailing: View>: View {
                 .layoutPriority(1)
                 VStack(spacing: 0) {
                     trailing
-                    Text(pager).publicText(PublicTextStyle(10, .semibold, tabular: true, color: PublicColor.muted))
+                    Text(pager).publicRoll(pager).publicText(PublicTextStyle(10, .semibold, tabular: true, color: PublicColor.muted))
                 }
                 .fixedSize(horizontal: true, vertical: false)
             }
@@ -272,7 +275,7 @@ struct AgentDrawerTab: View {
             .publicSurface(selected ? AgentSheetStyle.satin : AgentSheetStyle.card(14))
             .contentShape(.rect)
         }
-        .buttonStyle(AgentsPressStyle())
+        .buttonStyle(DeckTabPressStyle(selected: selected))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

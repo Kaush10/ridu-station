@@ -58,7 +58,7 @@ struct CodexStatusRow: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
-        .background(PublicColor.lcdGlass, in: .rect(cornerRadius: PublicRadius.drawerTile))
+        .publicSurface(CodexSheetStyle.readout)
         .transition(.opacity)
     }
 

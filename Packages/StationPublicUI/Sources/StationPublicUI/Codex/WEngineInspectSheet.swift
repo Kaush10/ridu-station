@@ -107,7 +107,7 @@ struct WEngineInspectSheet: View {
             Text("AT LV 60").publicText(CodexSheetStyle.kicker).padding(.trailing, 16)
         }
         .frame(minHeight: 62)
-        .publicSurface(CodexSheetStyle.flat(PublicColor.lcdGlass, shape: .rounded(PublicRadius.drawerTile)))
+        .publicSurface(CodexSheetStyle.readout)
     }
 
     private func stat(_ name: String, _ value: String) -> some View {
@@ -171,7 +171,7 @@ struct WEngineInspectSheet: View {
             .frame(minHeight: 52)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AgentsPressStyle())
         .accessibilityIdentifier("wEngine.build.\(wearer.id.rawValue)")
     }
 
@@ -222,7 +222,7 @@ struct WEngineInspectSheet: View {
                                 in: .rect(cornerRadius: PublicRadius.iconWell))
                     .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AgentsPressStyle())
                 .accessibilityAddTraits(refinement == rank ? .isSelected : [])
                 .accessibilityValue(rank == owned ? "Yours" : "")
                 .accessibilityIdentifier("wEngine.refinement.r\(rank.rawValue)")

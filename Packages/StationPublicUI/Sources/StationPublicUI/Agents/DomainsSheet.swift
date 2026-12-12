@@ -57,7 +57,7 @@ struct DomainsSheet: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AgentsPressStyle())
             }
             if board.domains.isEmpty {
                 Text(board.scoped.isEmpty ? "No agents at Lv 60 yet." : "No domain drops a 4-piece set these agents use.")
@@ -113,7 +113,7 @@ struct DomainsSheet: View {
             } label: {
                 domainRow(name: domain.name, discs: discs, count: domain.suits.count, total: domain.of, open: open)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AgentsPressStyle())
             .accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
                 VStack(spacing: 0) {
@@ -133,7 +133,7 @@ struct DomainsSheet: View {
                             .frame(minHeight: 40)
                             .contentShape(.rect)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(AgentsPressStyle())
                         if suit.agent.id != domain.suits.last?.agent.id { AgentSheetStyle.hairline.frame(height: 1) }
                     }
                 }

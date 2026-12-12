@@ -77,7 +77,6 @@ struct CodexAgentKitSheet: View {
                 selection = nil
                 jump = nil
                 detail = .loading
-
             }
         } identity: {
             VStack(alignment: .leading, spacing: 6) {
@@ -114,12 +113,14 @@ struct CodexAgentKitSheet: View {
                 } label: {
                     Image(systemName: starred ? "star.fill" : "star")
                         .publicText(PublicTextStyle(15, .semibold, color: starred ? PublicColor.amber : PublicColor.text))
+                        .id(agent.id)
+                        .symbolEffect(.bounce, options: .nonRepeating, value: !reduceMotion && starred)
                         .frame(width: 34, height: 34)
                         .stationInteractiveGlass(in: Circle())
                         .frame(width: 44, height: 44)
                         .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AgentsPressStyle())
                 .accessibilityLabel(starred ? "Unstar \(agent.name)" : "Star \(agent.name)")
             }
         }
@@ -152,7 +153,7 @@ struct CodexAgentKitSheet: View {
                 .frame(minHeight: 52)
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AgentsPressStyle())
             .accessibilityIdentifier("codexKit.build")
         } else {
             Text("NOT ON YOUR SHELF" + (agent.map { " · \($0.rarity.rawValue)-RANK" } ?? ""))
@@ -192,12 +193,13 @@ struct CodexAgentKitSheet: View {
                         }
                         .padding(.horizontal, 10)
                         .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                        .background(selection == kind || (CodexDrawerFixture.matches("07.6") && kind == .basic)
-                                    ? PublicColor.machined : PublicColor.recess,
-                                    in: .rect(cornerRadius: PublicRadius.instrument))
+                        .publicSurface(CodexSheetStyle.flat(
+                            selection == kind || (CodexDrawerFixture.matches("07.6") && kind == .basic)
+                                ? PublicColor.machined : PublicColor.recess,
+                            shape: .rounded(PublicRadius.instrument), glass: selection == kind ? .tile : .well))
                         .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(AgentsPressStyle())
                     .disabled(count == 0)
                     .accessibilityAddTraits(selection == kind ? .isSelected : [])
                     .accessibilityIdentifier("codexKit.tile.\(kind.rawValue)")
@@ -234,6 +236,11 @@ private func moves(_ entry: AgentKitCodexEntry, _ kind: SkillKind) -> [AgentSkil
 }
 
 private struct AgentKitSections: View {
+    /// The tile grid already uses SkillKind as its identity in this scroll view.
+    private struct SectionID: Hashable {
+        let kind: SkillKind
+    }
+
     let entry: AgentKitCodexEntry
     let build: AgentBuild?
     let selection: SkillKind
@@ -244,33 +251,33 @@ private struct AgentKitSections: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if large {
-            LazyVStack(alignment: .leading, spacing: 16, pinnedViews: [.sectionHeaders]) {
-                ForEach(SkillKind.allCases, id: \.self) { kind in
-                    if kind == .core {
-                        coreSection
-                            .id(kind)
-                    } else {
-                        let entries = moves(entry, kind)
-                        if !entries.isEmpty {
-                            section(kind, entries: entries)
-                                .id(kind)
-                        }
+        // Keep the targets laid out while the sheet rises. Only scroll after it lands.
+        LazyVStack(alignment: .leading, spacing: 16, pinnedViews: [.sectionHeaders]) {
+            ForEach(SkillKind.allCases, id: \.self) { kind in
+                if kind == .core {
+                    coreSection
+                        .id(SectionID(kind: kind))
+                } else {
+                    let entries = moves(entry, kind)
+                    if !entries.isEmpty {
+                        section(kind, entries: entries)
+                            .id(SectionID(kind: kind))
                     }
                 }
-                if !entry.mindscapes.isEmpty {
-                    KitMindscapeDeck(entries: entry.mindscapes, owned: build?.mindscape)
-                }
             }
-            .onAppear { requestedFull = false }
-            .task(id: jump) {
-                guard let jump else { return }
-                await Task.yield()
-                withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
-                    scroll.scrollTo(jump, anchor: .top)
-                }
-                self.jump = nil
+            if !entry.mindscapes.isEmpty {
+                KitMindscapeDeck(entries: entry.mindscapes, owned: build?.mindscape)
             }
+        }
+        .onChange(of: large, initial: true) { _, full in
+            if full { requestedFull = false }
+        }
+        .task(id: large ? jump : nil) {
+            guard large, let jump else { return }
+            withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
+                scroll.scrollTo(SectionID(kind: jump), anchor: .top)
+            }
+            self.jump = nil
         }
     }
 
@@ -358,7 +365,7 @@ private struct KitMoveCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Button {
-                withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) { expanded.toggle() }
+                withAnimation(PublicMotion.reducedToFade(PublicMotion.tabSnap, reduceMotion)) { expanded.toggle() }
             } label: {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -379,7 +386,7 @@ private struct KitMoveCard: View {
                 .frame(minHeight: expanded ? 22 : 28)
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AgentsPressStyle())
             if expanded {
                 if let input = move.condition?.text {
                     HStack(spacing: 8) {
@@ -429,7 +436,7 @@ private struct KitMindscapeDeck: View {
                             .publicSurface(index == selection ? DeckSlab.satinTab : DeckSlab.darkTab)
                             .contentShape(.rect)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(DeckTabPressStyle(selected: index == selection))
                         .accessibilityAddTraits(index == selection ? .isSelected : [])
                     }
                 }

@@ -86,9 +86,10 @@ struct AgentsOnDeckSlab: View {
         Button(action: onOpen) {
             AgentsSlab {
                 AgentsOnDeckScreen(deck: deck)
+                    .deckFace(deck.subject)
                     .modifier(AgentsCRTPower(lit: lit, pace: pace))
             } controls: {
-                AgentsOnDeckStateRow(deck: deck).padding(.horizontal, 6)
+                AgentsOnDeckStateRow(deck: deck).deckFace(deck.subject).padding(.horizontal, 6)
             }
         }
         .buttonStyle(AgentsPressStyle())
@@ -510,7 +511,7 @@ struct AgentsTuckedTab: View {
                 .overlay(alignment: .bottom) { TodayTabGrip() }
                 .contentShape(TodayDeckTabBand())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DeckTabPressStyle(selected: true))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tab.title.capitalized)
         .accessibilityValue([tab.line.lowercased(), tab.last.map { "last \($0.capitalized)" }]

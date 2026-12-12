@@ -104,14 +104,14 @@ private struct BuildKitAbility: View {
                     BuildKitMechanic(mechanic: continuation)
                 }
                 Button {
-                    withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) { expanded.toggle() }
+                    withAnimation(PublicMotion.reducedToFade(PublicMotion.tabSnap, reduceMotion)) { expanded.toggle() }
                 } label: {
                     Label(expanded ? "Show less" : "\(paragraphs.count - 1) more lines",
                           systemImage: expanded ? "chevron.up" : "chevron.down")
                         .publicText(BuildStyle.small)
                         .frame(minHeight: 38)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AgentsPressStyle())
             }
         }
         .padding(12)
@@ -131,7 +131,7 @@ private struct BuildKitDisclosure<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) { expanded.toggle() }
+                withAnimation(PublicMotion.reducedToFade(PublicMotion.tabSnap, reduceMotion)) { expanded.toggle() }
             } label: {
                 HStack(spacing: 5) {
                     Text(title).publicText(BuildStyle.rowTitle).lineLimit(1)
@@ -147,7 +147,7 @@ private struct BuildKitDisclosure<Content: View>: View {
                 .frame(minHeight: 42)
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AgentsPressStyle())
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             if expanded {
                 VStack(alignment: .leading, spacing: 12) { content }

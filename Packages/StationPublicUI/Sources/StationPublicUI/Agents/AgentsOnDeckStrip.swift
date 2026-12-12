@@ -40,7 +40,7 @@ struct AgentsOnDeckStrip: View {
             .background { PublicSlabBacking(cornerRadius: 22) }
             .contentShape(.rect(cornerRadius: 22))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AgentsPressStyle())
         .modifier(AgentsDeckFit(height: AgentsOnDeckLayout.stripHeight))
         .opacity(shown)
         .animation(nil, value: progress)

@@ -156,7 +156,7 @@ private struct BangbooCatalogSkills: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
-        .publicSurface(CodexSheetStyle.flat(PublicColor.recess, shape: .rounded(CodexSheetStyle.cardRadius)))
+        .publicSurface(CodexSheetStyle.flat(PublicColor.recess, shape: .rounded(CodexSheetStyle.cardRadius), glass: .group))
     }
 
     private func indexRow(_ label: String, skill: BangbooSkill, trailing: String? = nil) -> some View {
@@ -296,7 +296,7 @@ private struct BangbooCatalogSkills: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
-        .publicSurface(CodexSheetStyle.flat(PublicColor.recess, shape: .rounded(CodexSheetStyle.cardRadius)))
+        .publicSurface(CodexSheetStyle.flat(PublicColor.recess, shape: .rounded(CodexSheetStyle.cardRadius), glass: .group))
     }
 
     private func heading(_ label: String, _ name: String) -> some View {

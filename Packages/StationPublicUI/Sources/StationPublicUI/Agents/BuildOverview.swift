@@ -89,7 +89,7 @@ struct BuildGradeCard: View {
                         }
                         .frame(minHeight: 44)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(AgentsPressStyle())
                     .accessibilityHint("Opens build history")
                 }
             }
