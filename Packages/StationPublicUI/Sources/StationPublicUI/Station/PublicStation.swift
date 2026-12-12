@@ -108,6 +108,7 @@ public final class PublicStation {
     @ObservationIgnored var regionRevision = UUID()
     @ObservationIgnored private var catalogRefresh: Task<Void, Never>?
     @ObservationIgnored var assaultBriefsTask: Task<Void, Never>?
+    @ObservationIgnored var companionDetailTasks: [CompanionDetailLoadKey: Task<Void, Never>] = [:]
     var authenticatedUIDs: [GameUID] = []
     var isChangingAccount = false
     var accountChangeError: StationPublicStoreError?
@@ -507,6 +508,7 @@ public final class PublicStation {
         let wasLinked = inputs.account.isLinked
         let uidChanged = account.role?.uid != inputs.uid
         accountRevision = UUID()
+        cancelCompanionDetailLoads()
         gateRevision &+= 1
         hoYoLABRefresh?.task.cancel()
         hoYoLABRefresh = nil
