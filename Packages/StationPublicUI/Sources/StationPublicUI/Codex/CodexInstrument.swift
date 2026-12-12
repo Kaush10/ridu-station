@@ -344,6 +344,9 @@ private struct CodexSwitchboard: View {
             if !on { PublicSurface.well(radius: PublicRadius.instrument).equatable() }
         }
         .contentShape(.rect(cornerRadius: PublicRadius.instrument))
+        // The press springs back on the same release that fills the tile; filling never rides that spring, or the
+        // fading well covers the fill until the head is already closing.
+        .animation(nil, value: on)
     }
 }
 
