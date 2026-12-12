@@ -46,11 +46,10 @@ nonisolated public enum StationDrawerKind: Hashable, Sendable {
         return .medium
     }
 
-    public func surface(for detent: PresentationDetent, accessibility: Bool) -> StationSheetSurface {
-        if accessibility || self == .workspace || detent == .large {
-            return .solid
-        }
-        return .glass
+    /// Solid on the large stop, at accessibility sizes and in a workspace; glass at the half and between stops.
+    /// `onLarge` is `StationOverhang.onLarge`, which changes when the sheet lands, not when a stop is selected.
+    public func surface(onLarge: Bool, accessibility: Bool) -> StationSheetSurface {
+        accessibility || self == .workspace || onLarge ? .solid : .glass
     }
 
     public func acceptsMeasurement(at detent: PresentationDetent, accessibility: Bool) -> Bool {
@@ -191,7 +190,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     }
 
     private var activeSurface: StationSheetSurface {
-        reduceTransparency ? .solid : kind.surface(for: detent, accessibility: accessibility)
+        reduceTransparency ? .solid : kind.surface(onLarge: tracksFrame && track.onLarge, accessibility: accessibility)
     }
 
     private var regularDetents: Set<PresentationDetent> {

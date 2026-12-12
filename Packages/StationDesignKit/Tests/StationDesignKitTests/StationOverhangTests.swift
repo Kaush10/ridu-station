@@ -213,10 +213,33 @@ struct StationOverhangTests {
         #expect(StationDrawerKind.overhang.detents(accessibility: false) == [.medium, .large])
         #expect(StationDrawerKind.fitted.detents(accessibility: false, measured: 600, screenHeight: 874) == [.height(600)])
 
-        #expect(StationDrawerKind.overhang.surface(for: .height(244), accessibility: false) == .glass)
-        #expect(StationDrawerKind.overhang.surface(for: .large, accessibility: false) == .solid)
         #expect(StationDrawerKind.overhang.acceptsMeasurement(at: .height(244), accessibility: false))
         #expect(!StationDrawerKind.overhang.acceptsMeasurement(at: .large, accessibility: false))
+    }
+
+    /// 04.6: glass at the half and through the drag; the ground changes only when the sheet lands.
+    @Test func theGroundChangesOnlyWhenTheSheetLands() {
+        func ground(_ state: StationOverhang) -> StationSheetSurface {
+            StationDrawerKind.overhang.surface(onLarge: state.onLarge, accessibility: false)
+        }
+        var state = landedAtHalf()
+        #expect(ground(state) == .glass)
+        _ = state.report(CGRect(x: 0, y: 840 - 506.145, width: 402, height: 506.145))
+        #expect(ground(state) == .glass)
+        state.select(.large)
+        _ = state.report(large)
+        #expect(ground(state) == .glass)
+        state.completeSettle()
+        #expect(ground(state) == .solid)
+
+        state.select(.half)
+        _ = state.report(half)
+        #expect(ground(state) == .solid)
+        state.completeSettle()
+        #expect(ground(state) == .glass)
+
+        #expect(ground(StationOverhang(presenting: .large)) == .solid)
+        #expect(ground(StationOverhang(presenting: .half)) == .glass)
     }
 
     @Test func accessibilitySizesOpenOverhangDrawersAtLarge() {
