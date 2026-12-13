@@ -34,14 +34,11 @@ struct BuildOverview: View {
                             .frame(width: 34)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(report.kitTargets.isEmpty ? "Stat targets" : "Kit targets · \(BuildOverviewWords.kitTally(report.kitTargets))")
+                            Text(met ? "Stat goals met" : "Stat goals")
                                 .publicText(BuildStyle.rowTitle)
-                            if let gap {
-                                Text("CRIT Rate · \(BuildFormat.value(gap, stat: .critRate)) below recommendation")
-                                    .publicText(BuildStyle.small, color: PublicColor.amber)
-                            } else if !short.isEmpty {
-                                Text(short.map { BuildFormat.mainName($0.stat) }.joined(separator: " · "))
-                                    .publicText(BuildStyle.small, color: PublicColor.amber)
+                            let missing = short.map { BuildFormat.mainName($0.stat) } + (gap == nil ? [] : ["CRIT Rate"])
+                            if !missing.isEmpty {
+                                Text(missing.joined(separator: " · ")).publicText(BuildStyle.body, color: PublicColor.amber)
                             }
                         }
                         Spacer(minLength: 4)
@@ -55,14 +52,15 @@ struct BuildOverview: View {
                 .accessibilityHint("Shows targets in Stats")
             }
         case .unbuilt(let discs):
-            BuildProgressCard(board: board, discs: discs)
-            BuildSuggestedCard(board: board)
+            BuildProgress(board: board, discs: discs)
+            if board.suggested != nil { StationHairline() }
+            BuildSuggested(board: board)
         case .ungraded:
-            BuildUngradedCard(board: board)
+            BuildUngraded(board: board)
         case .kit:
-            BuildSuggestedCard(board: board)
+            BuildSuggested(board: board)
         case .noProfile:
-            BuildProgressCard(board: board, discs: board.slots.count)
+            Text("No grading profile for \(board.agent.name) yet.").publicText(BuildStyle.body)
         }
     }
 }
@@ -243,35 +241,29 @@ enum BuildOverviewWords {
     static func dockShort(_ dock: BuildBoard.Dock) -> String { "4pc dock · \(dock.from.rawValue) → \(dock.to.rawValue)" }
 }
 
-struct BuildProgressCard: View {
+struct BuildProgress: View {
     let board: BuildBoard
     let discs: Int
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Build grade").publicText(BuildStyle.label)
             HStack(alignment: .firstTextBaseline) {
-                Text(discs == 0 ? "—" : "Ungraded").publicText(PublicTextStyle(22, .bold, color: PublicColor.detail))
+                Text("Drive Discs").publicText(BuildStyle.title).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Text("\(discs) of 6 discs").publicText(BuildStyle.label)
+                Text("\(discs) / 6").publicText(AgentSheetStyle.tier(16), color: PublicColor.figureDim)
             }
             BuildCells(lit: discs, of: 6, height: 10, unlit: BuildStyle.meterUnlit)
                 .padding(EdgeInsets(top: 6, leading: 7, bottom: 6, trailing: 7))
                 .publicSurface(.well(radius: 10))
-            Text(BuildOverviewWords.progress(board, discs: discs)).publicText(BuildStyle.body)
+            Text(BuildOverviewWords.progress(board)).publicText(BuildStyle.body)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(16)
-        .publicSurface(BuildStyle.card)
     }
 }
 
 extension BuildOverviewWords {
-    static func progress(_ board: BuildBoard, discs: Int) -> String {
-        if discs == 0 {
-            return "Grades appear once \(board.agent.name) has discs on. Until then the kit below shows what to aim for."
-        }
-        var words = "The full grade shows once all six slots are filled."
+    static func progress(_ board: BuildBoard) -> String {
+        var words = "Equip all six discs to see \(board.agent.name)’s grade."
         if let short = board.fourPieceShort {
             let count = ["", "One more", "Two more", "Three more"][min(short.needs, 3)]
             words += " \(count) \(short.name) disc\(short.needs == 1 ? "" : "s") turn\(short.needs == 1 ? "s" : "") on the 4-piece bonus."
@@ -280,7 +272,7 @@ extension BuildOverviewWords {
     }
 }
 
-struct BuildUngradedCard: View {
+struct BuildUngraded: View {
     let board: BuildBoard
 
     var body: some View {
@@ -290,20 +282,18 @@ struct BuildUngradedCard: View {
                 .publicText(BuildStyle.body)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .publicSurface(BuildStyle.card)
     }
 }
 
-struct BuildSuggestedCard: View {
+struct BuildSuggested: View {
     let board: BuildBoard
 
     var body: some View {
         if let suggested = board.suggested {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Suggested build").publicText(PublicTextStyle(17, .bold))
+                    Text("Suggested build").publicText(BuildStyle.title).accessibilityAddTraits(.isHeader)
                     Spacer()
                     if let role = board.roleClass { Text(role.displayName).publicText(BuildStyle.label) }
                 }
@@ -317,18 +307,15 @@ struct BuildSuggestedCard: View {
                 }
                 .publicSurface(.well(radius: 14))
             }
-            .padding(14)
-            .publicSurface(BuildStyle.card)
         }
     }
 
     private func row(_ title: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(title).publicText(BuildStyle.body)
+            Text(title).publicText(BuildStyle.body).fixedSize(horizontal: true, vertical: false)
             Spacer(minLength: 8)
             Text(value).publicText(PublicTextStyle(14, .semibold)).multilineTextAlignment(.trailing)
         }
         .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
-        .overlay(alignment: .bottom) { BuildStyle.hairline.frame(height: 1).padding(.leading, 12) }
     }
 }

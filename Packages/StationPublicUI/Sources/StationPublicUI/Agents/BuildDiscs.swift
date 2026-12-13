@@ -8,6 +8,7 @@ struct BuildDiscs: View {
     @Binding var picked: DiscSlot?
     @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let weakest = board.weakest?.slot
@@ -26,7 +27,7 @@ struct BuildDiscs: View {
             }
             .padding(.horizontal, 2)
         }
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: typeSize.isAccessibilitySize ? 2 : 3), spacing: 8) {
             ForEach(DiscSlot.allCases, id: \.self) { slot in
                 if let disc = board.slot(slot) {
                     Button {
@@ -48,9 +49,9 @@ struct BuildDiscs: View {
         }
         switch board.state {
         case .graded: EmptyView()
-        case .unbuilt(let discs): BuildProgressCard(board: board, discs: discs)
-        case .ungraded: BuildUngradedCard(board: board)
-        case .kit, .noProfile: BuildSuggestedCard(board: board)
+        case .unbuilt(let discs): BuildProgress(board: board, discs: discs)
+        case .ungraded: BuildUngraded(board: board)
+        case .kit, .noProfile: BuildSuggested(board: board)
         }
     }
 
@@ -84,7 +85,7 @@ struct BuildDiscs: View {
             }
         }
         .padding(10)
-        .frame(maxWidth: .infinity, minHeight: 77, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 82, alignment: .topLeading)
         .publicSurface(.instrumentWell(radius: 16))
     }
 }
@@ -95,43 +96,39 @@ private struct BuildSlotCard: View {
     let weakest: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        let ink = selected ? PublicColor.chromePolishedInk : PublicColor.text
+        let detail = selected ? PublicColor.chromeSatinInk : PublicColor.figureDim
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
-                Text("\(slot.slot.rawValue)").publicText(PublicTextStyle(12, .bold))
-                    .frame(width: 21, height: 21)
-                    .background(PublicColor.black.opacity(0.32), in: .circle)
+                Text("\(slot.slot.rawValue)").publicText(BuildStyle.small, color: detail)
                     .accessibilityLabel("Slot \(slot.slot.rawValue)")
-                if weakest {
-                    Circle().fill(PublicColor.amber).frame(width: 6, height: 6).accessibilityLabel("Weakest slot")
-                }
+                Text(BuildFormat.statName(slot.main.stat))
+                    .publicText(PublicTextStyle(12, .medium), color: detail)
+                    .lineLimit(1).minimumScaleFactor(0.78)
                 Spacer(minLength: 0)
-                if let grade = slot.grade {
-                    Text(grade.tier.rawValue).publicText(AgentSheetStyle.tier(14), color: selected ? PublicColor.amber : PublicColor.figureDim)
-                } else {
-                    Text("+\(slot.level)").publicText(BuildStyle.labelStrong)
+                if weakest {
+                    Circle().fill(PublicColor.amber).frame(width: 7, height: 7).accessibilityLabel("Weakest slot")
                 }
             }
-            Text(BuildFormat.statName(slot.main.stat))
-                .publicText(PublicTextStyle(13, .semibold))
+            Text(BuildFormat.amount(slot.main)).publicText(AgentSheetStyle.tier(19), color: ink)
                 .lineLimit(1).minimumScaleFactor(0.75)
             if let grade = slot.grade {
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     ProgressView(value: min(1, grade.discEffectiveRolls / max(1, grade.theoreticalMaxWeightedRolls)))
-                        .tint(PublicColor.liveGreen)
+                        .tint(selected ? PublicColor.chromeSatinInk : PublicColor.liveGreen)
                         .accessibilityHidden(true)
-                    Text(BuildFormat.rolls(grade.discEffectiveRolls))
-                        .publicText(PublicTextStyle(11, .medium, tabular: true, color: PublicColor.figureDim))
+                    Text(grade.tier.rawValue)
+                        .publicText(AgentSheetStyle.tier(12), color: selected ? ink : PublicColor.amber)
                         .fixedSize()
-                        .accessibilityLabel("\(BuildFormat.rolls(grade.discEffectiveRolls)) effective rolls")
+                        .accessibilityLabel("\(grade.tier.rawValue), \(BuildFormat.rolls(grade.discEffectiveRolls)) effective rolls")
                 }
             } else {
-                Text(BuildFormat.amount(slot.main)).publicText(BuildStyle.body)
+                Text("+\(slot.level)").publicText(BuildStyle.labelStrong, color: detail)
             }
         }
         .padding(10)
-        .frame(maxWidth: .infinity, minHeight: 77, alignment: .topLeading)
-        .background(selected ? PublicColor.amber.opacity(0.2) : PublicColor.black.opacity(0.24),
-                    in: .rect(cornerRadius: PublicRadius.instrument))
+        .frame(maxWidth: .infinity, minHeight: 82, alignment: .topLeading)
+        .publicSurface(selected ? AgentSheetStyle.satin(16) : AgentSheetStyle.slot(16))
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
