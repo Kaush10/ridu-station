@@ -343,7 +343,7 @@ struct DeckStageBuffsButton: View {
             }
             .padding(small ? DeckStyle.stageBuffsSmallInsets : DeckStyle.stageBuffsInsets)
         }
-        .buttonStyle(.glass)
+        .buttonStyle(.glass(.station))
         .accessibilityLabel("Stage buffs")
     }
 }

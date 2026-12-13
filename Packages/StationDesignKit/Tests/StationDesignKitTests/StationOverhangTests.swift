@@ -20,6 +20,19 @@ struct StationOverhangTests {
         return state
     }
 
+    @Test func aSlowDragCanReportTheFinalFrameBeforeSelectionInBothDirections() {
+        var state = landedAtHalf()
+        _ = state.report(large)
+        #expect(!state.restsOnLarge)
+        state.select(.large)
+        #expect(state.restsOnLarge)
+        _ = state.report(half)
+        #expect(!state.restsOnLarge)
+        state.select(.half)
+        #expect(state.landed == .half)
+        #expect(state.settling == nil)
+    }
+
     @Test func progressAndDockFollowTheSheetHeightBetweenItsStops() {
         #expect(StationOverhang.progress(height: 234.29, half: 234.29, large: 778) == 0)
         #expect(StationOverhang.progress(height: 778, half: 234.29, large: 778) == 1)

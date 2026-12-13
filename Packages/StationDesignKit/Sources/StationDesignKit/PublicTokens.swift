@@ -130,6 +130,7 @@ nonisolated public enum PublicColor {
     /// The cross cut into the search field's clear button.
     public static let clearGlyph = Color(hex: 0x232528)
 
+    public static let glassTint = black.opacity(0.32)
     public static let glassDetail = Color(rgba: 0xEBEBF59E)
     public static let glassMuted = Color(rgba: 0xEBEBF599)
     public static let glassUID = Color(rgba: 0xEBEBF5CC)

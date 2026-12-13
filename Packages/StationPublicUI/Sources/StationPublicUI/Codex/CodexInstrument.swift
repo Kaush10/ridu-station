@@ -216,7 +216,7 @@ private struct CodexStageBuffsJump: View {
             .padding(.horizontal, 2)
             .frame(maxWidth: .infinity, minHeight: 41)
         }
-        .buttonStyle(.glass)
+        .buttonStyle(.glass(.station))
         .buttonBorderShape(.roundedRectangle(radius: PublicRadius.drawerTile))
     }
 }

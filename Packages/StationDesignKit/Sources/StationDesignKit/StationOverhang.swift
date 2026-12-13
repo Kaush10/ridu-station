@@ -132,6 +132,12 @@ nonisolated public struct StationOverhang: Equatable, Sendable {
     /// The detent selection changed: the sheet is now settling onto `stop`.
     public mutating func select(_ stop: Stop) {
         settling = stop
+        // On a slow drag UIKit can deliver the last frame before the detent selection.
+        guard let frame = sheetFrame, !left else { return }
+        let target = stop == .large ? largeRest?.height ?? largeEstimate : halfRest?.height
+        if let target, abs(frame.height - target) <= Self.restTolerance {
+            completeSettle()
+        }
     }
 
     /// The settle's animation finished: the drawer lands and learns that stop's rest frame. A settle onto the half

@@ -110,7 +110,7 @@ struct StationSearchBar<Token: SearchToken>: View {
         .frame(minHeight: SearchFieldStyle.height)
         .contentShape(.capsule)
         .onTapGesture { focused = true }
-        .glassEffect(.regular, in: .capsule)
+        .glassEffect(.station, in: .capsule)
         .glassEffectID("field", in: glass)
     }
 
@@ -159,7 +159,7 @@ struct StationSearchBar<Token: SearchToken>: View {
                 .frame(width: SearchFieldStyle.closeGlyph, height: SearchFieldStyle.closeGlyph)
                 .frame(width: SearchFieldStyle.height, height: SearchFieldStyle.height)
                 .contentShape(.circle)
-                .glassEffect(.regular, in: .circle)
+                .glassEffect(.station, in: .circle)
                 .glassEffectID("close", in: glass)
         }
         .buttonStyle(.plain)

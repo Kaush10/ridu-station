@@ -66,11 +66,6 @@ public extension PublicSurface {
                                 .outer(0, 0, 16, 0, 0xFFFFFF29), .outer(0, 4, 10, 0, 0x00000099)])
     }
 
-    static func glass(shape: PublicShape = .capsule) -> PublicSurface {
-        PublicSurface(shape: shape, paints: [.vertical([(0x464A50D9, 0), (0x26282CD9, 1)])],
-                      shadows: [.inset(0, 1, 0, 0, 0xFFFFFF38), .inset(0, 0, 0, 1, 0xFFFFFF14), .outer(0, 0, 0, 1, 0x000000B3)])
-    }
-
     static func glassGroup(shape: PublicShape = .continuous(PublicRadius.drawerGroup)) -> PublicSurface {
         PublicSurface(shape: shape, paints: [.solid(Color(rgba: 0xFFFFFF0D))],
                       shadows: [.inset(0, 0, 0, 1, 0xFFFFFF12)])

@@ -89,7 +89,9 @@ struct EndgameScreen: View {
             if board.shareable != nil, !scanSpacePresented {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Share this cycle", systemImage: "square.and.arrow.up") { present(.share(nil)) }
+                        .stationToolbarGlass()
                 }
+                .sharedBackgroundVisibility(.hidden)
             }
         }
         .sheet(item: presentedSheet, onDismiss: linkIfRequested) { sheet in

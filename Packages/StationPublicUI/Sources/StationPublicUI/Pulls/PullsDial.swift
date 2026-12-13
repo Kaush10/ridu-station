@@ -180,7 +180,7 @@ struct PullsStepKey: View {
                 .fixedPublicFont(.symbol(size * 0.42, .semibold))
                 .foregroundStyle(enabled ? PublicColor.text : PublicColor.faint)
                 .frame(width: size, height: size)
-                .publicSurface(.glass())
+                .stationInteractiveGlass(in: Circle())
                 .contentShape(.rect.inset(by: min(0, (size - 44) / 2)))
         }
         .buttonStyle(PullsPressStyle())

@@ -212,8 +212,9 @@ public struct StationShellNavigationPage<Destination: StationShellDestination>: 
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        StationShellMenuButton()
+                        StationShellMenuButton().stationToolbarGlass()
                     }
+                    .sharedBackgroundVisibility(.hidden)
                 }
         }
         .onChange(of: selection) { _, _ in

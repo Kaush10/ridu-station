@@ -40,7 +40,7 @@ struct KitGlassTileTests {
         #expect(GlassTileMetric.disc == 26)
         #expect(GlassTileMetric.discIcon == 16)
         #expect(GlassTileMetric.discInset == 6)
-        #expect(GlassTileMetric.edge == 2)
+        #expect(GlassTileMetric.edge == 1)
         #expect(GlassTileMetric.chip == 20)
         #expect(GlassTileMetric.chipRing == 1.5)
         #expect(GlassTileMetric.comingArt == 0.5)

@@ -51,7 +51,8 @@ struct TodayScreen: View {
             openDeckRoute(extras)
         }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { TodayActions(board: board) }
+            ToolbarItem(placement: .primaryAction) { TodayActions(board: board).stationToolbarGlass() }
+                .sharedBackgroundVisibility(.hidden)
         }
         .sheet(item: navigation.sheet(of: .today, where: { !$0.isAccount })) { route in
             switch route {

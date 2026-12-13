@@ -2,6 +2,14 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
+extension View {
+    func stationToolbarGlass() -> some View {
+        labelStyle(.iconOnly)
+            .frame(width: PublicMetric.tap, height: PublicMetric.tap)
+            .stationInteractiveGlass(in: Circle())
+    }
+}
+
 struct ViewSortMenu<Content: View>: View {
     @Binding var layout: CodexListLayout
     @ViewBuilder let content: Content
@@ -18,8 +26,7 @@ struct ViewSortMenu<Content: View>: View {
                 .publicText(ViewSortMenuStyle.glyph)
                 .contentTransition(.symbolEffect(.replace))
                 .animation(PublicMotion.deckMorph, value: layout)
-                .frame(width: PublicMetric.tap, height: PublicMetric.tap)
-                .glassEffect(.regular.interactive(), in: .circle)
+                .stationToolbarGlass()
         }
         .accessibilityLabel("View and sort")
         .accessibilityValue(layout == .gallery ? "Gallery" : "Ledger")

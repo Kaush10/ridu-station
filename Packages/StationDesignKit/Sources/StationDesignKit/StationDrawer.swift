@@ -157,10 +157,11 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dismiss) private var dismiss
 
+    /// Pass a stable hero height (including the top gutter) for paged content whose rows vary between pages.
     /// `overhang` receives where a hero peek or overhang drawer sits, for art the presenting page draws over it.
     public init(_ kind: StationDrawerKind, layout: StationDrawerLayout = .scroll, spacing: CGFloat = 16,
                 prefersFull: Bool = false, dismissDisabled: Bool = false, fittedHeightCap: CGFloat? = nil,
-                overhang: Binding<StationOverhang>? = nil,
+                heroHeight: CGFloat? = nil, overhang: Binding<StationOverhang>? = nil,
                 @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
         self.kind = kind
         self.layout = layout
@@ -171,7 +172,9 @@ public struct StationDrawer<Content: View, Footer: View>: View {
         self.overhang = overhang
         self.content = content()
         self.footer = footer()
-        let detent = kind.preferredDetent(accessibility: false, measured: nil, prefersFull: prefersFull)
+        let height = kind == .heroPeek || kind == .overhang ? heroHeight : nil
+        self._measuredHeight = State(initialValue: height)
+        let detent = kind.preferredDetent(accessibility: false, measured: height, prefersFull: prefersFull)
         self._detent = State(initialValue: detent)
         self._track = State(initialValue: StationOverhang(presenting: detent == .large ? .large : .half))
     }
@@ -447,7 +450,7 @@ public extension View {
     func stationInteractiveGlass(in shape: some Shape) -> some View {
         #if os(iOS)
         if #available(iOS 26.0, *) {
-            glassEffect(.regular.interactive(), in: shape)
+            glassEffect(.station.interactive(), in: shape)
         } else {
             background(.ultraThinMaterial, in: shape)
         }
@@ -538,6 +541,7 @@ private struct StationSheetGround: ViewModifier {
         content
             .environment(\.stationSheetSurface, surface)
             .background {
+                PublicColor.glassTint.ignoresSafeArea()
                 if surface == .solid {
                     PublicSurface(shape: .rounded(0), paints: [PublicSurface.sheetGround], shadows: [])
                         .equatable()

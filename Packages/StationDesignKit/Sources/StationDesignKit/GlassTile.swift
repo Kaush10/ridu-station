@@ -1,5 +1,9 @@
 import SwiftUI
 
+public extension Glass {
+    nonisolated static var station: Glass { .regular.tint(PublicColor.glassTint) }
+}
+
 /// The V2 Glass card: art filling a 178 pt card (or the height a wider card asks for), a glass disc top-leading, an
 /// optional badge top-trailing, and a Liquid Glass plate along the bottom with an optional lit edge on its top. The art
 /// lenses through the glass, so the card draws no blur, mask or shadow of its own. The art draws its own shape and the
@@ -39,17 +43,15 @@ public struct GlassTile<Art: View, Disc: View, Badge: View, Plate: View>: View {
             plate
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(GlassTileMetric.platePadding)
-                .glassEffect(.regular.tint(isSelected ? GlassTileMetric.selectedTint : GlassTileMetric.plateTint),
-                             in: .rect(cornerRadius: GlassTileMetric.plateRadius))
                 .overlay(alignment: .top) {
                     if let edge {
-                        Capsule().fill(edge)
-                            .frame(height: GlassTileMetric.edge)
-                            .padding(.horizontal, GlassTileMetric.edgeInset)
-                            .offset(y: -GlassTileMetric.edge)
+                        GlassRim(color: edge)
+                            .allowsHitTesting(false)
                             .opacity(isComing ? GlassTileMetric.comingEdge : 1)
                     }
                 }
+                .glassEffect(isSelected ? .regular.tint(GlassTileMetric.selectedTint) : .station,
+                             in: .rect(cornerRadius: GlassTileMetric.plateRadius))
                 .padding(GlassTileMetric.plateInset)
         }
         .frame(height: height)
@@ -61,6 +63,23 @@ public struct GlassTile<Art: View, Disc: View, Badge: View, Plate: View>: View {
             badge.padding(GlassTileMetric.badgeInset)
         }
         .contentShape(.rect(cornerRadius: PublicRadius.tile, style: .continuous))
+    }
+}
+
+private struct GlassRim: View {
+    let color: Color
+
+    var body: some View {
+        let rim = UnevenRoundedRectangle(topLeadingRadius: GlassTileMetric.plateRadius,
+                                         topTrailingRadius: GlassTileMetric.plateRadius)
+        rim.fill(EllipticalGradient(colors: [color.opacity(0.46), color.opacity(0)],
+                                    center: .top, endRadiusFraction: 0.58))
+            .overlay {
+                rim.strokeBorder(EllipticalGradient(colors: [PublicColor.white, color, color.opacity(0)],
+                                                    center: .top, endRadiusFraction: 0.62),
+                                 lineWidth: GlassTileMetric.edge)
+            }
+            .frame(height: GlassTileMetric.plateRadius + 4)
     }
 }
 
@@ -76,7 +95,7 @@ public struct GlassDisc<Icon: View>: View {
         icon
             .frame(width: GlassTileMetric.discIcon, height: GlassTileMetric.discIcon)
             .frame(width: GlassTileMetric.disc, height: GlassTileMetric.disc)
-            .glassEffect(.regular, in: .circle)
+            .glassEffect(.station, in: .circle)
     }
 }
 
@@ -99,7 +118,7 @@ public struct PublicRankChip: View {
             .publicText(GlassTileMetric.chipLetter, color: color)
             .frame(width: GlassTileMetric.chip, height: GlassTileMetric.chip)
             .overlay { shape.strokeBorder(color, lineWidth: GlassTileMetric.chipRing) }
-            .glassEffect(onGlass ? .regular : .identity, in: shape)
+            .glassEffect(onGlass ? .station : .identity, in: shape)
             .accessibilityLabel("Rank \(letter)")
     }
 }
@@ -110,10 +129,8 @@ nonisolated public enum GlassTileMetric {
     public static let plateInset: CGFloat = 4
     public static let plateRadius: CGFloat = 14
     public static let platePadding = EdgeInsets(top: 6, leading: 10, bottom: 7, trailing: 10)
-    public static let plateTint = PublicColor.black.opacity(0.32)
     public static let selectedTint = PublicColor.white
-    public static let edge: CGFloat = 2
-    public static let edgeInset: CGFloat = 14 - plateInset
+    public static let edge: CGFloat = 1
     public static let disc: CGFloat = 26
     public static let discIcon: CGFloat = 16
     public static let discInset: CGFloat = 6

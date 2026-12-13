@@ -80,7 +80,7 @@ private struct StationDisplayStamp: ViewModifier {
             .padding(.vertical, 5)
         #if os(iOS)
         if #available(iOS 26.0, *) {
-            label.glassEffect(.regular, in: shape)
+            label.glassEffect(.station, in: shape)
         } else {
             label.background(.thinMaterial, in: shape)
         }
