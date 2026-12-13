@@ -230,14 +230,6 @@ public struct BuildBoard: Hashable, Sendable {
 
     private func weight(_ stat: StatKind) -> Double { profile?.weight(of: stat) ?? 0 }
 
-    public var statColumns: (left: [StatAmount], right: [StatAmount]) {
-        guard let stats = build?.stats else { return ([], []) }
-        let pick = { (kinds: [StatKind]) in kinds.compactMap { kind in stats[kind].map { StatAmount(kind, $0) } } }
-        return (pick([.hp, .atk, .def, .impact, .pen, .penRatio, .energyRegen]).filter { $0.value > 0 },
-                pick([.critRate, .critDMG, .sheerForce, .anomalyProficiency, .anomalyMastery, .physicalDMG, .fireDMG,
-                      .iceDMG, .electricDMG, .etherDMG, .windDMG]).filter { $0.value > 0 })
-    }
-
     /// "01 / 36": where the agent sits in the roster.
     public var position: String {
         let index = (roster.firstIndex(of: agent.id) ?? 0) + 1
@@ -275,81 +267,65 @@ public struct BuildBoard: Hashable, Sendable {
             guard let weakest else { return Readout(text: lead) }
             return Readout(text: lead + " · ", accent: "S\(weakest.slot.rawValue)")
         case .stats:
-            guard let stat = gradedStats.first ?? statColumns.left.first else { return Readout(text: "—") }
-            return Readout(text: "\(BuildFormat.short(stat.stat)) \(BuildFormat.whole(stat))")
+            let stats = stats
+            let important = stats.filter { $0.detail != nil }
+            guard let stat = important.first(where: { $0.id == .critRate }) ?? important.first ?? stats.first else {
+                return Readout(text: "—")
+            }
+            return Readout(text: "\(BuildFormat.short(stat.id)) \(BuildFormat.whole(stat.amount))")
         case .kit:
             let core = build?.skills[.core].flatMap { $0 > 1 ? BuildFormat.core($0) : nil } ?? "–"
             return Readout(text: "M\(agent.mindscape) · \(core)")
         }
     }
 
-    /// The stats the agent's grade weighs, biggest first: its core stats and its attribute's DMG bonus.
-    public var gradedStats: [StatAmount] {
-        guard let stats = build?.stats else { return [] }
-        let damage = agent.attribute.flatMap(Self.damage(of:))
-        let weighed = Set(coreStats + [damage].compactMap { $0 })
-        return Self.statOrder.filter(weighed.contains).compactMap { kind in
-            stats[kind].flatMap { $0 > 0 ? StatAmount(kind, $0) : nil }
+    struct Stat: Identifiable, Hashable, Sendable {
+        enum Detail: Hashable, Sendable {
+            case kit([BuildGrade.KitTarget])
+            case recommendation(target: Double, remaining: Double)
+            case core
+        }
+
+        var id: StatKind { amount.stat }
+        let amount: StatAmount
+        let detail: Detail?
+
+        private static let order: [StatKind] = [
+            .hp, .atk, .def, .impact, .critRate, .critDMG, .anomalyMastery, .anomalyProficiency, .penRatio, .energyRegen,
+            .physicalDMG, .fireDMG, .iceDMG, .electricDMG, .etherDMG, .windDMG, .pen, .sheerForce,
+        ]
+
+        static func ordered(_ sheet: StatSheet, agent: AgentID, core: [StatKind], targets: [BuildGrade.KitTarget]) -> [Stat] {
+            let goals = Dictionary(grouping: targets, by: \.stat)
+            return order.compactMap { kind in
+                guard let value = sheet[kind] ?? goals[kind]?.first?.current else { return nil }
+                let detail: Detail?
+                if let targets = goals[kind] {
+                    detail = .kit(targets)
+                } else if agent == AgentID(1371), kind == .critRate {
+                    let target = 60.0
+                    detail = .recommendation(target: target, remaining: max(0, target - value))
+                } else {
+                    detail = core.contains(kind) ? .core : nil
+                }
+                return Stat(amount: StatAmount(kind, value), detail: detail)
+            }
         }
     }
 
-    /// Every other non-zero stat, in reading order.
-    public var otherStats: [StatAmount] {
-        guard let stats = build?.stats else { return [] }
-        let graded = Set(gradedStats.map(\.stat))
-        return Self.otherOrder.filter { !graded.contains($0) }.compactMap { kind in
-            stats[kind].flatMap { $0 > 0 ? StatAmount(kind, $0) : nil }
-        }
+    var stats: [Stat] {
+        Stat.ordered(build?.stats ?? [:], agent: agent.id, core: coreStats, targets: report?.kitTargets ?? [])
     }
 
-    // A recommendation is separate from kit requirements that affect the grade.
     var critRecommendation: Double? {
-        guard agent.id == AgentID(1371), build?.stats[.critRate] != nil,
-              report?.kitTargets.contains(where: { $0.stat == .critRate }) != true else { return nil }
-        return 60
+        guard case .recommendation(let target, _) = stats.first(where: { $0.id == .critRate })?.detail else { return nil }
+        return target
     }
 
     var recommendedCritGap: Double? {
-        guard let goal = critRecommendation, let current = build?.stats[.critRate], current < goal else { return nil }
-        return goal - current
+        guard case .recommendation(_, let gap) = stats.first(where: { $0.id == .critRate })?.detail, gap > 0 else { return nil }
+        return gap
     }
-
-    /// Every displayed stat has a single home, even when a kit target isn't a graded stat.
-    var priorityStats: [StatAmount] {
-        let targets = report?.kitTargets ?? []
-        var result: [StatAmount] = []
-        for target in targets where !result.contains(where: { $0.stat == target.stat }) {
-            result.append(StatAmount(target.stat, target.current))
-        }
-        if critRecommendation != nil, let current = build?.stats[.critRate] {
-            result.append(StatAmount(.critRate, current))
-        }
-        for stat in gradedStats where !result.contains(where: { $0.stat == stat.stat }) { result.append(stat) }
-        return result
-    }
-
-    var remainingStats: [StatAmount] {
-        let shown = Set(priorityStats.map(\.stat))
-        return (statColumns.left + statColumns.right).filter { !shown.contains($0.stat) }
-    }
-
-    static func damage(of attribute: Attribute) -> StatKind? {
-        switch attribute {
-        case .physical: .physicalDMG
-        case .fire: .fireDMG
-        case .ice: .iceDMG
-        case .electric: .electricDMG
-        case .ether: .etherDMG
-        case .wind: .windDMG
-        default: nil
-        }
-    }
-
-    private static let statOrder: [StatKind] = [.critRate, .critDMG, .sheerForce, .anomalyProficiency, .anomalyMastery,
-                                                .impact, .penRatio, .energyRegen, .hp, .atk, .def, .pen, .physicalDMG,
-                                                .fireDMG, .iceDMG, .electricDMG, .etherDMG, .windDMG]
-    private static let otherOrder: [StatKind] = [.hp, .atk, .def, .impact, .pen, .anomalyMastery, .anomalyProficiency,
-                                                 .penRatio, .energyRegen, .sheerForce, .critRate, .critDMG]
 
     public static let skillOrder: [SkillKind] = [.basic, .special, .dodge, .chain, .core, .assist]
 }

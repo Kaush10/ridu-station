@@ -1,5 +1,6 @@
 import Foundation
 import StationCore
+import SwiftUI
 import Testing
 @testable import StationPublicUI
 
@@ -78,19 +79,54 @@ struct BuildBoardTests {
         #expect(BuildFormat.discRolls(try #require(board.slot(.one)?.grade)) == "6.7/8.2")
     }
 
-    @Test func statsShowKitRequirementsOnceAndKeepRecommendationsSeparate() async throws {
-        let claret = try await build(1611)
-        #expect(claret.priorityStats.prefix(2).map(\.stat) == [.def, .critRate])
-        #expect(claret.critRecommendation == nil)
-        let yixuan = try await build(1371)
-        #expect(yixuan.critRecommendation == 60)
-        #expect(yixuan.recommendedCritGap == 7)
-        #expect(yixuan.report?.kitTargets.map(\.stat) == [.hp])
-        for board in [claret, yixuan] {
-            let shown = (board.priorityStats + board.remainingStats).map(\.stat)
-            #expect(Set(shown).count == shown.count)
-            #expect(Set(shown) == Set((board.statColumns.left + board.statColumns.right).map(\.stat)))
+    @Test func statsFollowGameOrderAndKeepAvailableZeros() {
+        let stats = BuildBoard.Stat.ordered(
+            [.etherDMG: 30, .def: 640, .impact: 93, .pen: 27, .hp: 18_865, .critRate: 53, .critDMG: 171.6, .atk: 2_221,
+             .anomalyProficiency: 108, .anomalyMastery: 92, .energyRegen: 2.88, .penRatio: 0, .sheerForce: 2_552],
+            agent: AgentID(1371), core: [.hp, .critRate, .critDMG], targets: [])
+
+        #expect(stats.map(\.id) == [.hp, .atk, .def, .impact, .critRate, .critDMG, .anomalyMastery, .anomalyProficiency,
+                                  .penRatio, .energyRegen, .etherDMG, .pen, .sheerForce])
+        #expect(stats.first { $0.id == .penRatio }?.amount.value == 0)
+        #expect(stats.filter { $0.detail != nil }.map(\.id) == [.hp, .critRate, .critDMG])
+        #expect(stats.first { $0.id == .critDMG }?.detail == .core)
+    }
+
+    @Test func statsStackOnNarrowScreensAndAtLargeTextSizes() async throws {
+        let board = try await build(1371)
+        func height(width: CGFloat, size: DynamicTypeSize) throws -> Int {
+            let renderer = ImageRenderer(content: BuildStats(board: board)
+                .frame(width: width)
+                .environment(\.dynamicTypeSize, size))
+            return try #require(renderer.cgImage).height
         }
+
+        let paired = try height(width: 338, size: .large)
+        #expect(try height(width: 262, size: .large) > paired * 3 / 2)
+        #expect(try height(width: 338, size: .accessibility3) > paired * 3 / 2)
+    }
+
+    @Test func yixuanRecommendationIsSeparateFromKitRequirements() async throws {
+        let board = try await build(1371)
+        #expect(board.stats.first { $0.id == .critRate }?.detail == .recommendation(target: 60, remaining: 7))
+        #expect(board.critRecommendation == 60)
+        #expect(board.recommendedCritGap == 7)
+        #expect(board.report?.kitTargets.map(\.stat) == [.hp])
+        #expect(board.readout(.stats).line == "CR 53%")
+
+        let met = BuildBoard.Stat.ordered([.critRate: 65], agent: board.agent.id, core: [], targets: [])
+        #expect(met.first?.detail == .recommendation(target: 60, remaining: 0))
+    }
+
+    @Test func kitTargetsSupplyMissingValuesAndSupersedeRecommendations() async throws {
+        let claret = try await build(1611)
+        let targets = try #require(claret.report).kitTargets
+        let stats = BuildBoard.Stat.ordered([.def: 2_340], agent: AgentID(1371), core: [.critRate], targets: targets)
+
+        #expect(stats.map(\.amount) == [StatAmount(.def, 2_340), StatAmount(.critRate, 89.8)])
+        let crit = try #require(targets.first { $0.stat == .critRate })
+        #expect(stats.last?.detail == .kit([crit]))
+        #expect(claret.critRecommendation == nil)
     }
 
     @Test func claretKitTargetsStayShortWithTheGapNamed() async throws {
@@ -128,7 +164,12 @@ struct BuildBoardTests {
 
     @Test func janeCountsOneOfTwoKitTargetsMet() async throws {
         let board = try await build(1261)
-        let targets = try #require(board.report).kitTargets
+        let proficiency = board.stats.filter { $0.id == .anomalyProficiency }
+        #expect(proficiency.count == 1)
+        guard case .kit(let targets) = proficiency.first?.detail else {
+            Issue.record("Missing Anomaly Proficiency targets")
+            return
+        }
         #expect(targets.map { BuildOverviewWords.kitStatus($0) } == ["Met", "25 short"])
         #expect(targets.map(\.reason) == ["Guarantees Gnawed Assault crits", "Maxes Passion ATK bonus"])
         #expect(BuildOverviewWords.kitTally(targets) == "1 of 2 met")
