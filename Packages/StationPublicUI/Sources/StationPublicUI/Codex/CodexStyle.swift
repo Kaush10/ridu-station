@@ -53,7 +53,7 @@ enum CodexFormat {
     }
 
     static func stunDuration(_ seconds: TimeInterval) -> String {
-        let formatted = seconds.formatted(.number.precision(.fractionLength(0...1)).locale(locale))
+        let formatted = seconds.formatted(.number.precision(.fractionLength(0...2)).locale(locale))
         return "\(formatted)s"
     }
 

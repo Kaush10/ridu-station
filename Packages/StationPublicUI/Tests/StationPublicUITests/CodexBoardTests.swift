@@ -83,6 +83,12 @@ struct CodexBoardTests {
         #expect(search(station.inputs, .wEngines).readout == "106 W-ENGINES · 0 YOURS")
     }
 
+    @Test func stunReadoutPreservesFractionalSecondsWithoutPaddingWholeValues() {
+        #expect(CodexFormat.stunDuration(15.02) == "15.02s")
+        #expect(CodexFormat.stunDuration(7) == "7s")
+        #expect(CodexFormat.stunMultiplier(200) == "200%")
+    }
+
     @Test func bossDossierReadsPhaseStatsAndUsesRecordedStars() async throws {
         let station = try await openScene(.codex)
         await station.loadBossIntel(named: "Dead End Butcher")

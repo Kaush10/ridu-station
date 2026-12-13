@@ -33,8 +33,12 @@ struct BossCyclePanel: View {
     let openBuffs: (String?) -> Void
     let showIntel: () -> Void
 
+    @Environment(PublicStation.self) private var station
+
     var body: some View {
-        if let stage = board.stageBrief {
+        let inputs = station.inputs
+        switch board.cycleState {
+        case .listed(let stage):
             BossCycleReadout(board: board)
             mechanic(stage.stageMechanic)
             if !stage.performanceRule.text.isEmpty || !stage.targetScores.isEmpty {
@@ -43,12 +47,20 @@ struct BossCyclePanel: View {
             if let buffs = board.cycleBrief?.selectableBuffs, !buffs.isEmpty {
                 buffRows(buffs)
             }
-        } else {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("NOT IN CURRENT CYCLE").publicText(CodexSheetStyle.kicker)
-                Text("No active Deadly Assault stage brief is listed for \(board.bossName).")
-                    .publicText(CodexStyle.detail)
-                MetalKey("View Boss Intel", compact: true, action: showIntel)
+        case .outsideRotation:
+            let dates = board.cycleBrief.map { EndgameFormat(region: inputs.region).range($0.startsAt, $0.endsAt) }
+            BossDossierEmpty(kind: .cycle, title: "Outside this cycle",
+                             message: "\(board.shortName) isn’t in the Deadly Assault lineup\(dates.map { " for " + $0 } ?? "").",
+                             actionTitle: "View Boss Intel", action: showIntel)
+        case .loading, .unavailable:
+            if board.bossName.contains("???") {
+                Text("Stage details are hidden until the boss is revealed.").publicText(CodexSheetStyle.prose)
+            } else {
+                CodexStatusRow(subject: "stage details", loading: board.cycleState == .loading,
+                               offline: inputs.isOffline || inputs.companion.isOffline) {
+                    Task { await station.loadAssaultBriefs() }
+                }
+                MetalKey("View Boss Intel", action: showIntel)
             }
         }
     }
@@ -111,7 +123,7 @@ struct BossCyclePanel: View {
         .padding(.top, 11)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PublicColor.lcdGlass, in: .rect(cornerRadius: PublicRadius.instrument))
+        .publicSurface(.lcdReadout)
     }
 
     private func buffRows(_ buffs: [CycleBuff]) -> some View {
@@ -120,6 +132,7 @@ struct BossCyclePanel: View {
                 Text("CYCLE BUFFS · PICK 1 PER RUN").publicText(CodexSheetStyle.kicker)
                 Spacer()
                 Button("All \(buffs.count) ›") { openBuffs(nil) }
+                    .frame(minHeight: 44)
                     .publicText(PublicTextStyle(13, .semibold, color: PublicColor.detail))
                     .buttonStyle(AgentsPressStyle())
             }
@@ -131,7 +144,7 @@ struct BossCyclePanel: View {
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right").publicText(CodexStyle.muted)
                     }
-                    .frame(minHeight: 38)
+                    .frame(minHeight: 44)
                     .contentShape(.rect)
                 }
                 .buttonStyle(AgentsPressStyle())
@@ -153,27 +166,29 @@ struct BossIntelPanel: View {
 
     var body: some View {
         let phase = board.phases.indices.contains(phaseIndex) ? board.phases[phaseIndex] : board.phases.first
-        specs(phase)
-        resistances(phase)
-        BossStunReadout(duration: phase?.stunDuration, multiplier: phase?.stunMultiplier).id("boss.stun")
+        if let phase {
+            specs(phase)
+        }
+        if phase?.elementalResistances.isEmpty == false || !board.weaknesses.isEmpty || !board.resistances.isEmpty {
+            resistances
+        }
         if let intel = board.intel {
             let overview = intel.combatOverview ?? intel.overview
             if !overview.text.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("BATTLE OVERVIEW").publicText(CodexSheetStyle.kicker)
-                        Text("Combat Intel").publicText(CodexSheetStyle.cardTitle)
-                    }
+                    Text("Combat overview").publicText(CodexSheetStyle.cardTitle).accessibilityAddTraits(.isHeader)
                     CodexProse(paragraphs: overview.paragraphs)
                 }
-                .codexCard()
+                .padding(.horizontal, 2)
             }
             if intel.combatOverview != nil, let notes = intel.fieldNotes {
                 CodexLoreBlock(title: "Field Notes", pullQuote: notes.pullQuote.text, paragraphs: notes.body.paragraphs,
                                closingQuote: notes.closingQuote?.text, attribution: notes.attribution)
                     .id("boss.notes")
             }
-        } else if !board.bossName.contains("???") {
+        } else if board.bossName.contains("???") {
+            Text("Intel is hidden until the boss is revealed.").publicText(CodexSheetStyle.prose)
+        } else {
             VStack(alignment: .leading, spacing: 10) {
                 Text("BATTLE OVERVIEW").publicText(CodexSheetStyle.kicker)
                 CodexStatusRow(subject: "boss intel", loading: board.isLoadingIntel || loading, offline: offline, retry: retry)
@@ -188,50 +203,67 @@ struct BossIntelPanel: View {
         }
     }
 
-    private func specs(_ phase: BossPhaseStats?) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                if board.phases.count > 1 {
-                    HStack(spacing: 2) {
-                        ForEach(Array(board.phases.enumerated()), id: \.offset) { index, item in
-                            Button {
-                                withAnimation(PublicMotion.reducedToFade(PublicMotion.passLatch, reduceMotion)) { phaseIndex = index }
-                            } label: {
-                                Text(item.name ?? "Phase \(item.phase)")
-                                    .publicText(PublicTextStyle(13, phaseIndex == index ? .bold : .semibold,
-                                                               color: phaseIndex == index ? PublicColor.text : PublicColor.detail))
-                                    .frame(minWidth: 44, minHeight: 44)
-                                    .padding(.horizontal, 12)
-                                    .background { CodexSelection(selected: phaseIndex == index, namespace: phaseKey) }
-                                    .contentShape(.rect)
-                            }
-                            .buttonStyle(AgentsPressStyle())
-                            .accessibilityAddTraits(phaseIndex == index ? .isSelected : [])
+    private func specs(_ phase: BossPhaseStats) -> some View {
+        let hasBase = phase.hp != nil || phase.attack != nil || phase.defense != nil || phase.daze != nil
+        let hasStun = phase.stunDuration != nil || phase.stunMultiplier != nil
+        return VStack(alignment: .leading, spacing: 10) {
+            if board.phases.count > 1 {
+                HStack(spacing: 2) {
+                    ForEach(Array(board.phases.enumerated()), id: \.offset) { index, item in
+                        Button {
+                            withAnimation(PublicMotion.reducedToFade(PublicMotion.passLatch, reduceMotion)) { phaseIndex = index }
+                        } label: {
+                            Text(item.name ?? "Phase \(item.phase)")
+                                .publicText(PublicTextStyle(13, phaseIndex == index ? .bold : .semibold,
+                                                           color: phaseIndex == index ? PublicColor.text : PublicColor.detail))
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .padding(.horizontal, 4)
+                                .background { CodexSelection(selected: phaseIndex == index, namespace: phaseKey) }
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(AgentsPressStyle())
+                        .accessibilityAddTraits(phaseIndex == index ? .isSelected : [])
+                    }
+                }
+                .padding(2)
+                .background(PublicColor.ground, in: .rect(cornerRadius: PublicRadius.well))
+                .sensoryFeedback(PublicHaptics.selection, trigger: phaseIndex)
+            } else if hasBase {
+                Text("BASE STATS").publicText(CodexSheetStyle.kicker)
+            }
+            if hasBase || hasStun {
+                VStack(spacing: 12) {
+                    if hasBase {
+                        HStack(spacing: 0) {
+                            stat("HP", phase.hp.map(EndgameFormat.number))
+                            stat("ATK", phase.attack.map(EndgameFormat.number))
+                            stat("DEF", phase.defense.map(EndgameFormat.number))
+                            stat("DAZE", phase.daze.map(EndgameFormat.number))
                         }
                     }
-                    .padding(2)
-                    .background(PublicColor.ground, in: .rect(cornerRadius: PublicRadius.well))
-                    .sensoryFeedback(PublicHaptics.selection, trigger: phaseIndex)
+                    if hasStun {
+                        if hasBase { EndgameHairline() }
+                        HStack(spacing: 0) {
+                            if let duration = phase.stunDuration {
+                                stat("STUN DURATION", CodexFormat.stunDuration(duration))
+                            }
+                            if let multiplier = phase.stunMultiplier {
+                                stat("STUN DMG", CodexFormat.stunMultiplier(multiplier))
+                            }
+                        }
+                        .id("boss.stun")
+                    }
                 }
-                Spacer(minLength: 4)
-                Text("Wiki base stats").publicText(PublicTextStyle(13, .semibold, color: PublicColor.detail))
+                .padding(12)
+                .publicSurface(.lcdReadout)
             }
-            HStack(spacing: 0) {
-                stat("HP", phase?.hp)
-                stat("ATK", phase?.attack)
-                stat("DEF", phase?.defense)
-                stat("DAZE", phase?.daze)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .publicSurface(.lcdReadout)
         }
     }
 
-    private func stat(_ label: String, _ value: Int?) -> some View {
+    private func stat(_ label: String, _ value: String?) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label).publicText(PublicTextStyle(10, .medium, tracking: 0.1, color: PublicColor.a1Green.opacity(0.56)))
-            Text(value.map(EndgameFormat.number) ?? "–")
+            Text(value ?? "–")
                 .publicText(PublicTextStyle(15, .semibold, tabular: true,
                                            color: value == nil ? PublicColor.faint : PublicColor.lcdInk))
                 .publicRoll(value)
@@ -240,12 +272,13 @@ struct BossIntelPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .lineLimit(1)
         .minimumScaleFactor(0.75)
+        .accessibilityElement(children: .combine)
     }
 
-    private func resistances(_ phase: BossPhaseStats?) -> some View {
+    private var resistances: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(phase.map { "RESISTANCE · PHASE \($0.phase)" } ?? "RESISTANCE")
+                Text(board.phases.count > 1 ? "RESISTANCE · PHASE \(phaseIndex + 1)" : "RESISTANCE")
                     .publicText(CodexSheetStyle.kicker)
                 Spacer()
                 Text("−40 … +40").publicText(CodexSheetStyle.kicker)
@@ -317,69 +350,30 @@ private struct BossResistanceChannel: View {
     }
 }
 
-private struct BossStunReadout: View {
-    let duration: TimeInterval?
-    let multiplier: Double?
-
-    var body: some View {
-        let text = [
-            duration.map { CodexFormat.stunDuration($0) },
-            multiplier.map { "\(CodexFormat.stunMultiplier($0)) DMG" },
-        ].compactMap { $0 }.joined(separator: " · ")
-        let hasWindow = !text.isEmpty
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(text.isEmpty ? "STUN WINDOW —" : "STUN \(text)")
-                    .publicText(PublicTextStyle(13, .semibold, tracking: 0.04, color: hasWindow ? PublicColor.lcdInk : PublicColor.faint))
-                    .publicGlow(PublicColor.lcdInk.opacity(hasWindow ? 0.4 : 0), radius: 6)
-                Spacer(minLength: 0)
-                Text("WINDOW").publicText(CodexSheetStyle.kicker, color: PublicColor.a1Green.opacity(0.56))
-            }
-            HStack(spacing: 4) {
-                ForEach(0..<12, id: \.self) { _ in
-                    Rectangle()
-                        .fill(hasWindow ? PublicColor.lcdInk : PublicColor.lampOff)
-                        .frame(height: 12)
-                }
-            }
-            .accessibilityHidden(true)
-        }
-        .padding(.horizontal, 12)
-        .padding(.top, 11)
-        .padding(.bottom, 12)
-        .publicSurface(.lcdReadout)
-    }
-}
-
 struct BossRunsPanel: View {
     let board: BossDossierBoard
     let format: EndgameFormat
     let presentBuild: (AgentID) -> Void
     let openCycle: (Int) -> Void
+    let select: (BossDossierTab) -> Void
 
     var body: some View {
-        if let cycle = board.cycleBrief, board.stageBrief != nil {
-            Text("THIS CYCLE · \(format.range(cycle.startsAt, cycle.endsAt).uppercased())")
-                .publicText(CodexSheetStyle.kicker)
-        }
-        if board.stageBrief != nil {
-            if board.currentRuns.isEmpty {
-                VStack(alignment: .leading, spacing: 14) {
-                    score(nil)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("No \(board.shortName) run this cycle").publicText(PublicType.rowTitle)
-                        Text("Your score, stars, team and buff land here after the next Endgame read.")
-                            .publicText(CodexStyle.detail)
-                    }
-                }
-                .codexCard()
-            } else {
-                ForEach(board.currentRuns) { run in
-                    runCard(run)
-                }
+        if board.runs.isEmpty {
+            let listed = board.stageBrief != nil
+            BossDossierEmpty(kind: .runs, title: "No saved runs",
+                             message: "After you fight \(board.shortName) in Deadly Assault, refresh Endgame to see your score and team here.",
+                             actionTitle: listed ? "View stage" : "View Boss Intel") {
+                select(listed ? .thisCycle : .bossIntel)
             }
+        } else if board.currentRuns.isEmpty, board.stageBrief != nil {
+            Label("No run this cycle", systemImage: "calendar.badge.minus").publicText(PublicType.rowTitle)
         }
         if let cycle = board.runCycle, !board.currentRuns.isEmpty {
+            Text("THIS CYCLE · \(format.range(cycle.opens, cycle.closes).uppercased())")
+                .publicText(CodexSheetStyle.kicker)
+            ForEach(board.currentRuns) { run in
+                runCard(run)
+            }
             Button {
                 openCycle(cycle.id)
             } label: {
@@ -397,12 +391,10 @@ struct BossRunsPanel: View {
             .buttonStyle(AgentsPressStyle())
             .accessibilityIdentifier("bossDossier.endgame")
         }
-        HStack {
-            Text("Earlier cycles").publicText(PublicTextStyle(15))
-            Spacer(minLength: 4)
-            if board.earlierRuns.isEmpty { Text("No \(board.shortName) runs kept yet").publicText(CodexStyle.detail) }
+        if !board.earlierRuns.isEmpty {
+            if board.stageBrief != nil || !board.currentRuns.isEmpty { EndgameHairline() }
+            Text("EARLIER CYCLES").publicText(CodexSheetStyle.kicker)
         }
-        .frame(minHeight: 44)
         ForEach(board.earlierRuns) { run in
             Button { openCycle(run.cycleID) } label: {
                 HStack(spacing: 8) {
@@ -435,58 +427,58 @@ struct BossRunsPanel: View {
             score(run)
             if let lineup = run.lineup { team(lineup) }
             ForEach(run.buffs, id: \.name) { buff in
-                HStack(spacing: 10) {
-                    CodexAssetIcon(url: buff.icon, fallback: String(buff.name.prefix(1)), size: 20)
-                    Text("\(buff.name)  \(buff.text)").publicText(CodexStyle.detail)
-                }
+                EndgameHairline()
+                BossRunBuff(buff: buff)
             }
         }
-        .codexCard()
     }
 
-    private func score(_ run: BossDossierBoard.RunEntry?) -> some View {
-        let ink = run == nil ? PublicColor.dimMetal : PublicColor.a1Green
+    private func score(_ run: BossDossierBoard.RunEntry) -> some View {
+        let ink = PublicColor.a1Green
         return HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("SCORE").publicText(PublicTextStyle(9, tracking: 0.08, color: ink.opacity(0.75)))
-                Text(run.map { EndgameFormat.number($0.score) } ?? "-,---")
+                Text("SCORE").publicText(PublicTextStyle(10, tracking: 0.08, color: ink.opacity(0.75)))
+                Text(EndgameFormat.number(run.score))
                     .publicText(PublicTextStyle(36, .bold, tracking: -0.01, tabular: true, color: ink))
+                    .publicRoll(run.score)
+                    .minimumScaleFactor(0.7)
+                    .lineLimit(1)
             }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 4) {
                 HStack(spacing: 2) {
                     ForEach(0..<3, id: \.self) { index in
                         EndgameStarShape()
-                            .fill(index < (run?.stars ?? 0) ? PublicColor.a1Green : PublicColor.a1Green.opacity(0.18))
+                            .fill(index < run.stars ? PublicColor.a1Green : PublicColor.a1Green.opacity(0.18))
                             .frame(width: 16, height: 16)
                     }
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(run?.stars ?? 0) of 3 stars")
-                Text(run.map { "\($0.stars) OF 3" } ?? "NO RUN").publicText(PublicTextStyle(9, tracking: 0.08, color: ink))
+                .accessibilityLabel("\(run.stars) of 3 stars")
+                Text("\(run.stars) OF 3").publicText(PublicTextStyle(9, tracking: 0.08, color: ink))
             }
             .padding(.bottom, 4)
         }
         .padding(.horizontal, 16)
         .padding(.top, 14)
         .padding(.bottom, 12)
-        .publicSurface(CodexSheetStyle.readout)
+        .publicSurface(.lcdReadout)
     }
 
     private func team(_ lineup: EndgameLineup) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             ForEach(lineup.agents) { agent in
-                Button { presentBuild(AgentID(agent.id)) } label: { face(agent, width: 58) }
+                Button { presentBuild(AgentID(agent.id)) } label: { face(agent) }
                     .buttonStyle(AgentsPressStyle())
             }
             if let bangboo = lineup.bangboo {
                 Rectangle().fill(PublicColor.glassHairline).frame(width: 1, height: 36)
-                face(bangboo, width: 66)
+                face(bangboo)
             }
         }
     }
 
-    private func face(_ face: EndgameFace, width: CGFloat) -> some View {
+    private func face(_ face: EndgameFace) -> some View {
         VStack(spacing: 5) {
             CodexAssetIcon(url: face.art, fallback: String(face.name.prefix(1)), size: 48)
                 .background(PublicColor.bezel, in: Circle())
@@ -495,6 +487,47 @@ struct BossRunsPanel: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
-        .frame(width: width)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct BossRunBuff: View {
+    let buff: AssaultCycle.Buff
+    @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(PublicMotion.reducedToFade(PublicMotion.passLatch, reduceMotion)) {
+                    expanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    CodexAssetIcon(url: buff.icon, fallback: String(buff.name.prefix(1)), size: 28)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("STAGE BUFF").publicText(CodexSheetStyle.kicker)
+                        Text(buff.name).publicText(PublicType.rowTitle)
+                    }
+                    Spacer(minLength: 0)
+                    if !buff.text.isEmpty {
+                        Image(systemName: "chevron.down").publicText(CodexStyle.detail)
+                            .rotationEffect(.degrees(expanded ? 180 : 0))
+                    }
+                }
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+            }
+            .buttonStyle(AgentsPressStyle())
+            .disabled(buff.text.isEmpty)
+            .accessibilityValue(buff.text.isEmpty ? "" : expanded ? "Expanded" : "Collapsed")
+            .sensoryFeedback(PublicHaptics.selection, trigger: expanded)
+            if expanded {
+                Text(buff.text).publicText(CodexSheetStyle.prose)
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
+            }
+        }
     }
 }

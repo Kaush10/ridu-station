@@ -187,9 +187,4 @@ public struct BossDossierBoard: Equatable, Sendable {
             return ResistanceRow(attribute: attribute, percent: map[attribute] ?? fallback)
         }
     }
-
-    public var primaryStun: (duration: TimeInterval?, multiplier: Double?) {
-        let phase = phases.first
-        return (phase?.stunDuration, phase?.stunMultiplier)
-    }
 }

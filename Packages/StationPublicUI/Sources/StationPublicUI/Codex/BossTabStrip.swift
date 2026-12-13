@@ -3,6 +3,7 @@ import SwiftUI
 
 struct BossTabStrip: View {
     let tab: BossDossierTab
+    let detail: (BossDossierTab) -> String
     let select: (BossDossierTab) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -22,18 +23,19 @@ struct BossTabStrip: View {
                                     .opacity(selected ? 1 : 0)
                             }
                         Text(item.title)
-                            .publicText(PublicTextStyle(12, .semibold, maxScale: 1.3),
-                                        color: selected ? PublicColor.onAirPhosphor : PublicColor.detail)
+                            .publicText(PublicTextStyle(13, .semibold, maxScale: 1.3),
+                                        color: selected ? PublicColor.onAirPhosphor : PublicColor.figureDim)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
                     .frame(maxWidth: .infinity, minHeight: 56)
                     .contentShape(.rect)
-                    .animation(TodayMotion.pace(reduceMotion ? PublicMotion.wellReduced : PublicMotion.tabSnap),
+                    .animation(PublicMotion.reducedToFade(PublicMotion.tabSnap, reduceMotion),
                                value: selected)
                 }
                 .buttonStyle(AgentsPressStyle())
                 .accessibilityLabel(item.title)
+                .accessibilityValue(detail(item))
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityIdentifier("bossDossier.tab.\(item.rawValue)")
             }
@@ -54,9 +56,9 @@ struct BossTabStrip: View {
 private extension BossDossierTab {
     var symbol: String {
         switch self {
-        case .thisCycle: "arrow.triangle.2.circlepath"
+        case .thisCycle: "calendar"
         case .bossIntel: "scope"
-        case .yourRuns: "chart.bar.fill"
+        case .yourRuns: "list.bullet.rectangle"
         }
     }
 }
