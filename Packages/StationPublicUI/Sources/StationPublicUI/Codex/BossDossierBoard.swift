@@ -134,9 +134,12 @@ public struct BossDossierBoard: Equatable, Sendable {
         self.crop = OverhangCrop()
         self.dockedScale = key == CodexKey.normalize("Dead End Butcher") ? 0.84 : 1
         let window = brief.map { DateInterval(start: $0.startsAt, end: $0.endsAt) }
+        let selectedDay = cycleId.flatMap(GameDay.init)
         self.runCycle = archiveCycles.first { cycle in
             if let window { return window.contains(cycle.opens) && cycle.opens < window.end }
-            return cycleId == nil && cycle.opens <= inputs.now && inputs.now < cycle.closes
+            if let selectedDay { return inputs.clock.day(containing: cycle.opens) == selectedDay }
+            if let cycleId, let id = Int(cycleId) { return cycle.id == id }
+            return cycle.opens <= inputs.now && inputs.now < cycle.closes
         }
         if let stage, stage.mode == .trial {
             self.stageNumber = brief?.stages.filter { $0.mode == .trial }.firstIndex(of: stage).map { $0 + 1 }

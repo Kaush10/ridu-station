@@ -393,7 +393,7 @@ struct BossRunsPanel: View {
         }
         if !board.earlierRuns.isEmpty {
             if board.stageBrief != nil || !board.currentRuns.isEmpty { EndgameHairline() }
-            Text("EARLIER CYCLES").publicText(CodexSheetStyle.kicker)
+            Text("OTHER CYCLES").publicText(CodexSheetStyle.kicker)
         }
         ForEach(board.earlierRuns) { run in
             Button { openCycle(run.cycleID) } label: {

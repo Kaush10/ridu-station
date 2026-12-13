@@ -123,8 +123,9 @@ struct CodexBoardTests {
         let missing = BossDossierBoard(inputs, bossName: name, cycleId: "unknown")
         #expect(missing.cycleState == .unavailable)
         #expect(missing.cycleBossNames.isEmpty)
-        #expect(missing.currentRuns.isEmpty)
-        #expect(!missing.earlierRuns.isEmpty)
+        #expect(missing.bestRun?.score == 4_860)
+        #expect(missing.currentRuns.first?.lineup != nil)
+        #expect(missing.currentRuns == BossDossierBoard(inputs, bossName: name).currentRuns)
         inputs.companion.currentAssaultBrief = nil
         inputs.companion.isLoadingCycle = true
         #expect(BossDossierBoard(inputs, bossName: name).cycleState == .loading)
@@ -133,6 +134,13 @@ struct CodexBoardTests {
         #expect(saved.cycleState == .unavailable)
         #expect(saved.bestRun?.score == 4_860)
         #expect(saved.currentRuns.count + saved.earlierRuns.count == saved.runs.count)
+        inputs.companion.recentAssaultBriefs = []
+        inputs.now = america(12, 12, 12, 0)
+        let dated = BossDossierBoard(inputs, bossName: name, cycleId: "2026-11-21")
+        #expect(dated.cycleState == .unavailable)
+        #expect(dated.bestRun?.score == 4_860)
+        #expect(dated.runCycle?.id == saved.runCycle?.id)
+        #expect(BossDossierBoard(inputs, bossName: name, cycleId: "2026-11-22").currentRuns.isEmpty)
     }
 
     @Test func bossPagerFollowsTheCycleAndStopsAtItsEnds() async throws {
