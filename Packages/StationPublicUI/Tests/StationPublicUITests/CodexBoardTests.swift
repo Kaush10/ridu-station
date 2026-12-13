@@ -109,6 +109,26 @@ struct CodexBoardTests {
         #expect(board.bestRun?.stars == 2)
     }
 
+    @Test func dossierSeparatesMissingBriefFromKnownRotationAndKeepsRecordedRuns() async throws {
+        var inputs = try await openScene(.codex).inputs
+        let name = "Dead End Butcher"
+        let outside = BossDossierBoard(inputs, bossName: "Outside the rotation")
+        #expect(outside.cycleState == .outsideRotation)
+        let missing = BossDossierBoard(inputs, bossName: name, cycleId: "unknown")
+        #expect(missing.cycleState == .unavailable)
+        #expect(missing.cycleBossNames.isEmpty)
+        #expect(missing.currentRuns.isEmpty)
+        #expect(!missing.earlierRuns.isEmpty)
+        inputs.companion.currentAssaultBrief = nil
+        inputs.companion.isLoadingCycle = true
+        #expect(BossDossierBoard(inputs, bossName: name).cycleState == .loading)
+        inputs.companion.isLoadingCycle = false
+        let saved = BossDossierBoard(inputs, bossName: name)
+        #expect(saved.cycleState == .unavailable)
+        #expect(saved.bestRun?.score == 4_860)
+        #expect(saved.currentRuns.count + saved.earlierRuns.count == saved.runs.count)
+    }
+
     @Test func bossPagerFollowsTheCycleAndStopsAtItsEnds() async throws {
         let inputs = try await openScene(.codex).inputs
         let butcher = BossDossierBoard(inputs, bossName: "Dead End Butcher")

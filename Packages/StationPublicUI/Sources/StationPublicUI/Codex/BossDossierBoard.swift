@@ -35,6 +35,21 @@ public struct BossDossierBoard: Equatable, Sendable {
     public let intel: BossIntel?
     public let cycleBrief: DeadlyAssaultCycleBrief?
     public let stageBrief: DeadlyAssaultStageBrief?
+
+    enum CycleState: Equatable {
+        case listed(DeadlyAssaultStageBrief)
+        case outsideRotation
+        case loading
+        case unavailable
+    }
+
+    var cycleState: CycleState {
+        if let stageBrief { return .listed(stageBrief) }
+        if let cycleBrief, !cycleBrief.stages.isEmpty, !bossName.contains("???") { return .outsideRotation }
+        return loadingCycle ? .loading : .unavailable
+    }
+
+    private let loadingCycle: Bool
     public let runs: [RunEntry]
     let runCycle: AssaultCycle?
     let stageNumber: Int?
@@ -67,7 +82,11 @@ public struct BossDossierBoard: Equatable, Sendable {
         let masked = bossName.contains("???")
         let intel = masked ? nil : companion.bossIntel(named: bossName)
         let selectedCycle = cycleId ?? companion.currentAssaultBrief?.cycleId
-        let matchedStage = selectedCycle.flatMap { companion.stageBrief(for: bossName, cycleId: $0) }
+        let brief = selectedCycle.flatMap { id in
+            companion.assaultBrief(cycleId: id).flatMap { $0.cycleId == id ? $0 : nil }
+        }
+        let stage = masked ? nil : brief?.stages.first { bossKey($0.bossName) == key }
+        self.loadingCycle = companion.isLoadingCycle
         let catalogBoss = CodexDrawerFixture.matches("06.6b") ? nil : inputs.catalog.endgame.boss(named: bossName)
         self.hasCatalogEntry = catalogBoss != nil
         let lineups = EndgameLineups(inputs)
@@ -108,19 +127,18 @@ public struct BossDossierBoard: Equatable, Sendable {
             }
         }
 
-        self.bossName = masked ? bossName : intel?.name ?? matchedStage?.stage.bossName ?? catalogBoss?.name ?? bossName
+        self.bossName = masked ? bossName : intel?.name ?? stage?.bossName ?? catalogBoss?.name ?? bossName
         self.shortName = masked ? bossName : catalogBoss?.shortName ?? self.bossName
         let noArt = key == CodexKey.normalize("Clockwork Sentinel")
         self.art = inputs.remoteArt && !noArt ? inputs.catalog.bossPortrait(named: bossName, intel: intel, recordedArt: runArt) : nil
         self.crop = OverhangCrop()
         self.dockedScale = key == CodexKey.normalize("Dead End Butcher") ? 0.84 : 1
-        let brief = matchedStage?.cycle ?? companion.assaultBrief(cycleId: cycleId)
         let window = brief.map { DateInterval(start: $0.startsAt, end: $0.endsAt) }
         self.runCycle = archiveCycles.first { cycle in
             if let window { return window.contains(cycle.opens) && cycle.opens < window.end }
-            return cycle.opens <= inputs.now && inputs.now < cycle.closes
+            return cycleId == nil && cycle.opens <= inputs.now && inputs.now < cycle.closes
         }
-        if let stage = matchedStage?.stage, stage.mode == .trial {
+        if let stage, stage.mode == .trial {
             self.stageNumber = brief?.stages.filter { $0.mode == .trial }.firstIndex(of: stage).map { $0 + 1 }
         } else {
             self.stageNumber = nil
@@ -135,18 +153,18 @@ public struct BossDossierBoard: Equatable, Sendable {
             return stage.bossName
         } ?? []
         self.intel = intel
-        self.cycleBrief = matchedStage?.cycle ?? companion.assaultBrief(cycleId: cycleId)
-        self.stageBrief = matchedStage?.stage
-        let mergedWeaknesses = [matchedStage?.stage.weaknesses, intel?.weaknesses, catalogBoss?.weaknesses]
+        self.cycleBrief = brief
+        self.stageBrief = stage
+        let mergedWeaknesses = [stage?.weaknesses, intel?.weaknesses, catalogBoss?.weaknesses]
             .compactMap { $0 }.first { !$0.isEmpty } ?? []
-        let mergedResistances = [matchedStage?.stage.resistances, intel?.resistances]
+        let mergedResistances = [stage?.resistances, intel?.resistances]
             .compactMap { $0 }.first { !$0.isEmpty } ?? []
         self.weaknesses = mergedWeaknesses
         self.resistances = mergedResistances
         self.runs = CodexDrawerFixture.matches("06.5b") ? [] : runEntries
         self.isLoadingIntel = companion.loadingBossKeys.contains(key)
         let isOffline = inputs.isOffline || companion.isOffline
-        let savedAt = [intel?.savedAt, matchedStage?.cycle.savedAt, companion.currentAssaultBrief?.savedAt]
+        let savedAt = [intel?.savedAt, brief?.savedAt, companion.currentAssaultBrief?.savedAt]
             .compactMap { $0 }.min()
         self.offlineSavedAt = isOffline ? savedAt : nil
     }
