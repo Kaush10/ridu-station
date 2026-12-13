@@ -4,6 +4,25 @@ import Testing
 @testable import StationCore
 
 struct CompanionCacheTests {
+    @Test func parserUpgradeKeepsOfflineDataUntilARefreshSucceeds() async throws {
+        let directory = tempDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func cache(_ revision: Int?) -> CompanionCache<String> {
+            CompanionCache(directory: directory, namespace: "agent-kits-v1", freshFor: 604_800,
+                           revision: revision, now: { Date(timeIntervalSince1970: 1_800_000_000) })
+        }
+        _ = try await cache(nil).value(for: "Claret") { "saved" }
+        let updated = cache(2)
+        let offline = try await updated.value(for: "Claret", staleWhileRevalidate: true) {
+            throw URLError(.notConnectedToInternet)
+        }
+        #expect(offline == "saved")
+        let online = try await updated.value(for: "Claret", staleWhileRevalidate: true) { "corrected" }
+        #expect(online == "corrected")
+        let reopened = try await cache(2).value(for: "Claret") { "unnecessary reload" }
+        #expect(reopened == "corrected")
+    }
+
     @Test func evictsLeastRecentlyUsedMemoryEntriesBeyondCap() async throws {
         let directory = tempDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

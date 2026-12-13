@@ -53,9 +53,11 @@ actor CompanionCache<Value: Codable & Sendable> {
     struct Entry: Codable, Sendable {
         let value: Value
         let fetchedAt: Date
+        let revision: Int?
     }
 
     private let directory: URL
+    private let revision: Int?
     private let freshFor: TimeInterval
     private let maxMemoryEntries: Int
     private let maxDiskBytes: Int
@@ -64,11 +66,12 @@ actor CompanionCache<Value: Codable & Sendable> {
     private var accessOrder: [String] = []
     private var refreshes: [String: CompanionCacheInFlight<Entry>] = [:]
 
-    init(directory: URL, namespace: String, freshFor: TimeInterval,
+    init(directory: URL, namespace: String, freshFor: TimeInterval, revision: Int? = nil,
          maxMemoryEntries: Int = CompanionCacheLimits.defaultMaxMemoryEntries,
          maxDiskBytes: Int = CompanionCacheLimits.defaultMaxDiskBytes,
          now: @escaping @Sendable () -> Date) {
         self.directory = directory.appending(path: namespace, directoryHint: .isDirectory)
+        self.revision = revision
         self.freshFor = freshFor
         self.maxMemoryEntries = max(1, maxMemoryEntries)
         self.maxDiskBytes = max(0, maxDiskBytes)
@@ -93,11 +96,12 @@ actor CompanionCache<Value: Codable & Sendable> {
         } else {
             kept = nil
         }
-        if let kept, (0..<freshFor).contains(now().timeIntervalSince(kept.fetchedAt)) {
+        let current = kept?.revision == revision
+        if let kept, current, (0..<freshFor).contains(now().timeIntervalSince(kept.fetchedAt)) {
             return kept
         }
 
-        let returnsStale = kept != nil && staleWhileRevalidate
+        let returnsStale = current && kept != nil && staleWhileRevalidate
         let inFlight: CompanionCacheInFlight<Entry>
         if let running = refreshes[key], !running.isCancelled, (returnsStale || running.addWaiter()) {
             inFlight = running
@@ -110,7 +114,7 @@ actor CompanionCache<Value: Codable & Sendable> {
             inFlight = created
         }
 
-        if let kept, staleWhileRevalidate { return kept }
+        if let kept, returnsStale { return kept }
         do {
             let value = try await withTaskCancellationHandler {
                 try await inFlight.task.value
@@ -132,7 +136,7 @@ actor CompanionCache<Value: Codable & Sendable> {
         }
         let value = try await load()
         try Task.checkCancellation()
-        let entry = Entry(value: value, fetchedAt: now())
+        let entry = Entry(value: value, fetchedAt: now(), revision: revision)
         recordInMemory(key, entry: entry)
         if let data = try? JSONEncoder().encode(entry) {
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
