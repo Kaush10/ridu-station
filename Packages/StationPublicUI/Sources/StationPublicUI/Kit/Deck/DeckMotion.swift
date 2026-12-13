@@ -21,14 +21,11 @@ private struct DeckFace<ID: Hashable>: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        ZStack {
+        ZStack(alignment: .top) {
             content.id(id)
-                .transition(reduceMotion ? .opacity : .asymmetric(
-                    insertion: .opacity.combined(with: .offset(y: 8)).combined(with: .scale(scale: 0.97)),
-                    removal: .opacity
-                ))
+                .transition(.opacity.animation(PublicMotion.wellReduced))
         }
-        .animation(PublicMotion.reducedToFade(PublicMotion.headDrum, reduceMotion), value: id)
+        .animation(PublicMotion.reducedToFade(PublicMotion.deckMorph, reduceMotion), value: id)
     }
 }
 

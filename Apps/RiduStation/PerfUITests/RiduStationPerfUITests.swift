@@ -179,6 +179,38 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         interruptThenDismiss(title)
     }
 
+    @MainActor func testPagingBetweenGradedAndEmptyBuildsKeepsHalfHeight() {
+        open("agents", route: Self.build, extra: ["-StationDrawerTrace"])
+        let trace = drawerTrace()
+        waitFor("land.half", in: trace)
+        let half = trace.frame.minY
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let left = origin.withOffset(CGVector(dx: 70, dy: half + 150))
+        let right = origin.withOffset(CGVector(dx: app.frame.width - 70, dy: half + 150))
+        left.press(forDuration: 0.01, thenDragTo: right)
+        XCTAssertTrue(app.staticTexts["NOT GRADED"].waitForExistence(timeout: 4))
+        XCTAssertEqual(trace.frame.minY, half, accuracy: 2)
+        right.press(forDuration: 0.01, thenDragTo: left)
+        XCTAssertTrue(app.staticTexts["NOT GRADED"].waitForNonExistence(timeout: 4))
+        XCTAssertEqual(trace.frame.minY, half, accuracy: 2)
+    }
+
+    @MainActor func testBuildTabsStayAtBottomWhileReadingKit() {
+        open("agents", route: Self.build, extra: ["-AgentDrawerBoard", "04.6"])
+        let kit = app.buttons["build.tab.kit"]
+        XCTAssertTrue(kit.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let y = kit.frame.midY
+        XCTAssertGreaterThan(y, app.frame.height * 0.8)
+        kit.tap()
+        let skills = text("Skills")
+        drag(from: app.frame.height * 0.75, by: -300, speed: .fast)
+        XCTAssertFalse(skills.isHittable)
+        XCTAssertEqual(kit.frame.midY, y, accuracy: 2)
+        app.buttons["build.tab.stats"].tap()
+        XCTAssertTrue(text("Outside combat").isHittable)
+        XCTAssertEqual(kit.frame.midY, y, accuracy: 2)
+    }
+
     /// 04.6: the ground stays glass at the half and through every drag. It turns solid once the sheet lands on full,
     /// and a pull down from full turns it glass again before the release.
     @MainActor func testBuildGroundIsSolidOnlyAtRestOnFull() {

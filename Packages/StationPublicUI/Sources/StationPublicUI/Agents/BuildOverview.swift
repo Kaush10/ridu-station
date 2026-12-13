@@ -77,7 +77,7 @@ struct BuildGradeCard: View {
     let onHistory: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("BUILD GRADE · \(report.roleClass.displayName.uppercased())")
                     .publicText(PublicTextStyle(10, .semibold, tracking: 0.07, color: PublicColor.muted))

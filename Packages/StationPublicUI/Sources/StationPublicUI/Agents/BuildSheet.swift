@@ -7,21 +7,52 @@ struct BuildSheet: View {
     let root: PublicRoot
     @State var tab: BuildTab
     @State private var expandRequested = false
+    @State private var scroll = ScrollPosition(edge: .top)
+
+    // Reserve one two-line status row for every build, including while a new agent loads.
+    private static let heroHeight: CGFloat = 22 + 244 + 64 + 52 + 56 + 3 * 16
     @Environment(PublicStation.self) private var station
 
     var body: some View {
         if let board = BuildBoard(station.inputs, agent: agent) {
             let prefersFull = tab != .overview || expandRequested || AgentDrawerFixture.fullBuild
-            ScrollViewReader { scroll in
-                StationDrawer(.overhang, layout: .scroll, prefersFull: prefersFull) {
-                    BuildDrawerContent(board: board, root: root, tab: $tab, expandRequested: $expandRequested,
-                                       onStep: { agent = $0 })
-                }
-                .onChange(of: tab) { scroll.scrollTo("build.tabs") }
+            StationDrawer(.overhang, prefersFull: prefersFull, heroHeight: Self.heroHeight) {
+                BuildDrawerContent(board: board, root: root, tab: $tab, expandRequested: $expandRequested,
+                                   onStep: { agent = $0 })
+            } footer: {
+                BuildTabs(board: board, tab: $tab)
+            }
+            .scrollPosition($scroll)
+            .onChange(of: tab) {
+                if scroll.isPositionedByUser { scroll.scrollTo(edge: .top) }
             }
             .task(id: station.inputs.roster?.agents?.value.contains(where: { $0.id == agent }) == true ? agent : nil) {
                 await station.readBuild(of: board.agent.id)
             }
+        }
+    }
+}
+
+private struct BuildTabs: View {
+    let board: BuildBoard
+    @Binding var tab: BuildTab
+    @Environment(\.stationDrawerLandedLarge) private var full
+
+    var body: some View {
+        if full {
+            DrawerTabs(items: BuildTab.allCases, selection: tab, title: { $0.rawValue.capitalized },
+                       detail: { board.readout($0).line }, identifier: "build", showsReadout: true) { tab = $0 }
+                .padding(.horizontal, PublicMetric.gutter)
+                .padding(.vertical, 6)
+                .background {
+                    LinearGradient(stops: [.init(color: .clear, location: 0),
+                                           .init(color: PublicColor.recess.opacity(0.9), location: 0.32),
+                                           .init(color: PublicColor.recess, location: 0.72)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .padding(.top, -18)
+                        .ignoresSafeArea(edges: .bottom)
+                        .allowsHitTesting(false)
+                }
         }
     }
 }
@@ -42,7 +73,6 @@ private struct BuildDrawerContent: View {
     @Binding var tab: BuildTab
     @Binding var expandRequested: Bool
     let onStep: (AgentID) -> Void
-    @State private var enteringEdge: Edge = .trailing
     @State private var picked: DiscSlot?
     @State private var detail: BuildDetail?
     @Namespace private var morph
@@ -53,21 +83,21 @@ private struct BuildDrawerContent: View {
 
     private var id: AgentID { board.agent.id }
     private var isReading: Bool { station.inputs.agentReads.readingAgents.contains(id) }
-    private var compact: Bool { full && tab != .overview }
+    private var compact: Bool { full && (tab == .discs || tab == .kit) }
 
     var body: some View {
-        VStack(spacing: compact ? 12 : 16) {
-            VStack(spacing: 16) {
+        VStack(spacing: 12) {
+            VStack(spacing: full ? 12 : 16) {
                 BuildAgentPager(board: board, compact: compact, onStep: onStep) {
                     star
                     if board.build != nil { menu }
                 }
-                if !compact {
+                if !full || tab == .overview {
                     wells
                     if case let .failed(error) = loadState, !full {
                         errorCard(error)
                     } else {
-                        engineRow.id(id).transition(.opacity)
+                        engineRow
                         if !full {
                             halfGrade
                                 .modifier(BuildGeometry(id: "grade", namespace: morph, reduceMotion: reduceMotion))
@@ -75,17 +105,15 @@ private struct BuildDrawerContent: View {
                     }
                 }
             }
-            .frame(minHeight: full ? nil : minimumHero, alignment: .top)
             .fixedSize(horizontal: false, vertical: true)
-            .stationHero()
+            .zIndex(1)
             .animation(PublicMotion.headFade, value: loadState)
             if full { deck }
         }
         .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: full)
-        .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: tab)
+        .animation(PublicMotion.reducedToFade(PublicMotion.deckMorph, reduceMotion), value: tab)
         .sensoryFeedback(PublicHaptics.segment, trigger: tab)
         .sensoryFeedback(PublicHaptics.segment, trigger: id)
-        .animation(PublicMotion.reducedToFade(PublicMotion.tabSnap, reduceMotion), value: id)
         .sensoryFeedback(trigger: failureFeedback, BuildFailureFeedback.haptic)
         .onChange(of: id) { picked = nil }
         .sheet(item: $detail) { item in
@@ -105,16 +133,6 @@ private struct BuildDrawerContent: View {
                 expandRequested = false
             }
         }
-    }
-
-    private var minimumHero: CGFloat {
-        // Reserve the same half when an engine or a grade gives way to its state row.
-        let height: CGFloat
-        switch board.state {
-        case .unbuilt, .ungraded: height = 512
-        default: height = 494
-        }
-        return height - 22 - StationDrawerKind.heroPeekBottomPadding
     }
 
     private var failureFeedback: BuildFailureFeedback {
@@ -202,7 +220,7 @@ private struct BuildDrawerContent: View {
 
     private func inspect(_ slot: DiscSlot) {
         picked = slot
-        select(.discs)
+        tab = .discs
         expandRequested = true
     }
 
@@ -263,7 +281,7 @@ private struct BuildDrawerContent: View {
                 PublicFigure(agent.level > 0 ? "\(agent.level)" : "–", unit: agent.level > 0 ? "/60" : "",
                              style: AgentSheetStyle.tier(22), unitStyle: BuildStyle.label)
             }
-            Button { select(.kit) } label: {
+            Button { tab = .kit } label: {
                 AgentDrawerWell(title: "Core skill", value: core.map { BuildFormat.core($0) } ?? "–") {
                     BuildCells(lit: max(0, (core ?? 1) - 1), of: 6, height: 10, color: PublicColor.liveGreen)
                 }
@@ -310,59 +328,37 @@ private struct BuildDrawerContent: View {
         AgentSheetStyle.hairline.frame(width: 1, height: 13)
     }
 
-    private func select(_ item: BuildTab) {
-        guard item != tab else { return }
-        enteringEdge = BuildTab.allCases.prefix(while: { $0 != item }).contains(tab) ? .trailing : .leading
-        tab = item
-    }
-
-    /// Fade out the previous text before bringing the next page into focus.
-    private var pageTransition: AnyTransition {
-        let arrival = reduceMotion ? AnyTransition.opacity
-            : .opacity.combined(with: .offset(x: enteringEdge == .trailing ? 18 : -18))
-        return .asymmetric(insertion: arrival.animation(PublicMotion.todayScreenIn.delay(0.07)),
-                           removal: .opacity.animation(PublicMotion.wellPageOut))
-    }
-
     private var deck: some View {
-        VStack(spacing: 0) {
-            DrawerTabs(items: BuildTab.allCases, selection: tab, title: { $0.rawValue.capitalized },
-                       detail: { board.readout($0).line }, identifier: "build", select: select)
-                .padding(.horizontal, 12)
-                .padding(.top, 12)
-                .id("build.tabs")
-            ZStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 14) {
-                    if case let .failed(error) = loadState { errorCard(error) }
-                    switch tab {
-                    case .overview:
-                        BuildOverview(board: board, region: station.inputs.region, morph: morph,
-                                      onHistory: { detail = .history }, onStats: { select(.stats) },
-                                      onWeakest: inspect)
-                    case .discs:
-                        BuildDiscs(board: board, inspectSet: inspectSet, picked: $picked)
-                    case .stats:
-                        BuildStats(board: board, isReading: isReading)
-                    case .kit:
-                        BuildKit(board: board) { detail = .mindscape }
-                    }
+        ZStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 10) {
+                if case let .failed(error) = loadState { errorCard(error) }
+                switch tab {
+                case .overview:
+                    BuildOverview(board: board, region: station.inputs.region, morph: morph,
+                                  onHistory: { detail = .history }, onStats: { tab = .stats },
+                                  onWeakest: inspect)
+                case .discs:
+                    BuildDiscs(board: board, inspectSet: inspectSet, picked: $picked)
+                case .stats:
+                    BuildStats(board: board, isReading: isReading)
+                case .kit:
+                    BuildKit(board: board) { detail = .mindscape }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .id(tab)
-                .transition(pageTransition)
             }
-            .id(id)
-            .transition(.opacity)
-            .buildSwipe { step in
-                guard let step, let index = BuildTab.allCases.firstIndex(of: tab) else { return }
-                let next = index + step
-                if BuildTab.allCases.indices.contains(next) { select(BuildTab.allCases[next]) }
-            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .id(tab)
+            .transition(.asymmetric(insertion: .opacity.animation(PublicMotion.todayScreenIn),
+                                     removal: .opacity.animation(PublicMotion.wellPageOut)))
         }
-        .publicSurface(AgentSheetStyle.frontSlab)
+        .buildSwipe { step in
+            guard let step, let index = BuildTab.allCases.firstIndex(of: tab) else { return }
+            let next = index + step
+            if BuildTab.allCases.indices.contains(next) { tab = BuildTab.allCases[next] }
+        }
+        .background { PublicMorphSurface(AgentSheetStyle.frontSlab) }
         .transition(.opacity)
     }
 }

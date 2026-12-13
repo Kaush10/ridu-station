@@ -15,7 +15,7 @@ struct BuildDiscs: View {
         let shown = picked ?? weakest ?? board.slots.first?.slot
         let active = board.sets.filter { $0.pieces >= 2 }
         if !active.isEmpty {
-            VStack(spacing: 6) {
+            VStack(spacing: 2) {
                 ForEach(active, id: \.id) { set in
                     Button {
                         inspectSet(set)
@@ -45,7 +45,7 @@ struct BuildDiscs: View {
         .sensoryFeedback(PublicHaptics.selection, trigger: picked)
         if let shown, let disc = board.slot(shown) {
             BuildSlotDetail(slot: disc, headroom: shown == weakest ? board.weakest?.headroom : nil)
-                .deckFace(shown)
+                .animation(PublicMotion.reducedToFade(PublicMotion.deckMorph, reduceMotion), value: shown)
         }
         switch board.state {
         case .graded: EmptyView()
@@ -139,7 +139,7 @@ private struct BuildSlotDetail: View {
     let headroom: Double?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 9) {
             HStack {
                 Text("SLOT \(slot.slot.rawValue)\(slot.setName.map { " · \($0.uppercased())" } ?? "") · +\(slot.level)")
                     .publicText(PublicType.kicker)
@@ -154,6 +154,7 @@ private struct BuildSlotDetail: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Main stat · \(BuildFormat.mainName(slot.main.stat))").publicText(BuildStyle.body)
                     Text(BuildFormat.amount(slot.main)).publicText(AgentSheetStyle.tier(30))
+                        .publicRoll(number: slot.main.value)
                 }
                 Spacer(minLength: 6)
                 if let grade = slot.grade {
@@ -199,8 +200,10 @@ private struct BuildSlotDetail: View {
                 .minimumScaleFactor(0.7)
             }
         }
-        .padding(14)
-        .publicSurface(AgentSheetStyle.slotDetail)
+        .contentTransition(.opacity)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background { PublicMorphSurface(AgentSheetStyle.slotDetail) }
     }
 
     private func legend(_ color: Color, _ label: String) -> some View {

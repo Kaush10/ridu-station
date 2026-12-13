@@ -13,6 +13,8 @@ struct BuildAgentPager<Actions: View>: View {
     @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var center = 0
+    @Environment(\.stationDrawerLandedLarge) private var full
+    @Environment(\.stationSheetSurface) private var surface
 
     var body: some View {
         let canPage = board.step(1) != nil
@@ -51,8 +53,10 @@ struct BuildAgentPager<Actions: View>: View {
             }
             .padding(.horizontal, 4)
         }
-        .drawerFrame()
-        .frame(height: compact ? 84 : 244)
+        .padding(4)
+        .background { PublicMorphSurface(PublicSurface.drawerTile(radius: 16).resolved(for: surface)) }
+        .frame(height: compact ? 84 : full ? 216 : 244)
+        .animation(PublicMotion.reducedToFade(PublicMotion.deckMorph, reduceMotion), value: compact)
     }
 
     private var pages: [BuildAgentPage] {
@@ -120,11 +124,12 @@ private struct BuildAgentFace: View {
     @Environment(\.stationSheetSurface) private var surface
 
     var body: some View {
-        Group {
+        ZStack(alignment: .topLeading) {
             if compact {
-                strip
+                strip.transition(.opacity)
             } else {
                 heroArt.overlay(alignment: .bottomLeading) { identity.padding(16) }
+                    .transition(.opacity)
             }
         }
         .overlay {

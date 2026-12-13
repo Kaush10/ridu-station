@@ -33,6 +33,7 @@ struct BuildStats: View {
                     Text(floor).publicText(BuildStyle.body)
                 }
             }
+            .onChange(of: board.agent.id) { selected = nil }
             .sensoryFeedback(PublicHaptics.selection, trigger: selected)
             .accessibilityAction(.escape) { select(nil) }
         }
@@ -80,6 +81,7 @@ struct BuildStats: View {
             Spacer(minLength: 0)
             Text(BuildFormat.amount(stat.amount))
                 .publicText(PublicTextStyle(14, .bold, tabular: true), color: important ? accent : PublicColor.text)
+                .publicRoll(number: stat.amount.value)
                 .fixedSize()
         }
         .padding(.horizontal, 8)
