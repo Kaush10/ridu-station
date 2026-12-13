@@ -233,35 +233,28 @@ private struct BuildAgentFace: View {
 }
 
 extension View {
-    func buildSwipe(enabled: Bool = true, changed: @escaping (CGFloat) -> Void = { _ in },
+    func buildSwipe(changed: @escaping (CGFloat) -> Void = { _ in },
                     end: @escaping (Int?) -> Void) -> some View {
         #if os(iOS)
-        gesture(BuildSwipe(enabled: enabled, changed: changed, end: end))
+        gesture(BuildSwipe(changed: changed, end: end))
         #else
         simultaneousGesture(DragGesture()
             .onChanged { if DeckSwipe.horizontal($0.translation) { changed($0.translation.width) } }
-            .onEnded { end(DeckSwipe.step($0.translation, predicted: $0.predictedEndTranslation)) },
-            isEnabled: enabled)
+            .onEnded { end(DeckSwipe.step($0.translation, predicted: $0.predictedEndTranslation)) })
         #endif
     }
 }
 
 #if os(iOS)
 private struct BuildSwipe: UIGestureRecognizerRepresentable {
-    let enabled: Bool
     let changed: (CGFloat) -> Void
     let end: (Int?) -> Void
 
     func makeUIGestureRecognizer(context: Context) -> Pan {
         let pan = Pan()
-        pan.isEnabled = enabled
         pan.maximumNumberOfTouches = 1
         pan.delegate = pan
         return pan
-    }
-
-    func updateUIGestureRecognizer(_ pan: Pan, context: Context) {
-        pan.isEnabled = enabled
     }
 
     func handleUIGestureRecognizerAction(_ pan: Pan, context: Context) {

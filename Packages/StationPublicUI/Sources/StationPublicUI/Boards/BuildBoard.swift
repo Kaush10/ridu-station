@@ -322,9 +322,24 @@ public struct BuildBoard: Hashable, Sendable {
         return target
     }
 
-    var recommendedCritGap: Double? {
-        guard case .recommendation(_, let gap) = stats.first(where: { $0.id == .critRate })?.detail, gap > 0 else { return nil }
-        return gap
+    func discBonuses(for stat: StatKind) -> [StatAmount] {
+        let kinds: [StatKind] = switch stat {
+        case .hp: [.flatHP, .hpPercent]
+        case .atk: [.flatATK, .atkPercent]
+        case .def: [.flatDEF, .defPercent]
+        case .impact: [.impactPercent]
+        case .anomalyMastery: [.anomalyMasteryPercent]
+        case .energyRegen: [.energyRegenPercent]
+        default: [stat]
+        }
+        return kinds.compactMap { kind in
+            let total = slots.reduce(0.0) { sum, slot in
+                let main = slot.main.stat == kind ? slot.main.value : 0
+                let sub = slot.lines.first { $0.stat == kind }?.value ?? 0
+                return sum + main + sub
+            }
+            return total > 0 ? StatAmount(kind, total) : nil
+        }
     }
 
     public static let skillOrder: [SkillKind] = [.basic, .special, .dodge, .chain, .core, .assist]

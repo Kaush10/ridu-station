@@ -92,10 +92,18 @@ struct BuildBoardTests {
         #expect(stats.first { $0.id == .critDMG }?.detail == .core)
     }
 
+    @Test func discBonusesIncludeMainAndSubstatsAndKeepFlatValuesSeparate() async throws {
+        let board = try await build(1371)
+        #expect(board.discBonuses(for: .critDMG).map(BuildFormat.amount) == ["105.6%"])
+        #expect(board.discBonuses(for: .hp) == [StatAmount(.flatHP, 2_872), StatAmount(.hpPercent, 51)])
+        let unbuilt = try await build(1061, in: .agentsUnbuilt)
+        #expect(unbuilt.discBonuses(for: .atk).isEmpty)
+    }
+
     @Test func statsStackOnNarrowScreensAndAtLargeTextSizes() async throws {
         let board = try await build(1371)
         func height(width: CGFloat, size: DynamicTypeSize) throws -> Int {
-            let renderer = ImageRenderer(content: BuildStats(board: board, selected: .constant(nil))
+            let renderer = ImageRenderer(content: BuildStats(board: board)
                 .frame(width: width)
                 .environment(\.dynamicTypeSize, size))
             return try #require(renderer.cgImage).height
@@ -110,7 +118,6 @@ struct BuildBoardTests {
         let board = try await build(1371)
         #expect(board.stats.first { $0.id == .critRate }?.detail == .recommendation(target: 60, remaining: 7))
         #expect(board.critRecommendation == 60)
-        #expect(board.recommendedCritGap == 7)
         #expect(board.report?.kitTargets.map(\.stat) == [.hp])
         #expect(board.readout(.stats).line == "CR 53%")
 

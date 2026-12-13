@@ -44,7 +44,6 @@ private struct BuildDrawerContent: View {
     let onStep: (AgentID) -> Void
     @State private var enteringEdge: Edge = .trailing
     @State private var picked: DiscSlot?
-    @State private var focusedStat: StatKind?
     @State private var detail: BuildDetail?
     @Namespace private var morph
     @Environment(\.stationDrawerLandedLarge) private var full
@@ -88,11 +87,7 @@ private struct BuildDrawerContent: View {
         .sensoryFeedback(PublicHaptics.segment, trigger: id)
         .animation(PublicMotion.reducedToFade(PublicMotion.tabSnap, reduceMotion), value: id)
         .sensoryFeedback(trigger: failureFeedback, BuildFailureFeedback.haptic)
-        .onChange(of: id) {
-            picked = nil
-            focusedStat = nil
-        }
-        .onChange(of: tab) { focusedStat = nil }
+        .onChange(of: id) { picked = nil }
         .sheet(item: $detail) { item in
             switch item {
             case .engine(let engineID, let name):
@@ -347,7 +342,7 @@ private struct BuildDrawerContent: View {
                     case .discs:
                         BuildDiscs(board: board, inspectSet: inspectSet, picked: $picked)
                     case .stats:
-                        BuildStats(board: board, isReading: isReading, selected: $focusedStat)
+                        BuildStats(board: board, isReading: isReading)
                     case .kit:
                         BuildKit(board: board) { detail = .mindscape }
                     }
@@ -361,7 +356,7 @@ private struct BuildDrawerContent: View {
             }
             .id(id)
             .transition(.opacity)
-            .buildSwipe(enabled: focusedStat == nil) { step in
+            .buildSwipe { step in
                 guard let step, let index = BuildTab.allCases.firstIndex(of: tab) else { return }
                 let next = index + step
                 if BuildTab.allCases.indices.contains(next) { select(BuildTab.allCases[next]) }
