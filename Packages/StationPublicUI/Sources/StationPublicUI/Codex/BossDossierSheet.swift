@@ -374,13 +374,8 @@ private struct BossDossierTabs: View {
 
     var body: some View {
         if large {
-            DrawerTabs(items: BossDossierTab.allCases, selection: tab, title: { $0.title }, symbol: { item in
-                switch item {
-                case .thisCycle: "calendar"
-                case .bossIntel: "scope"
-                case .yourRuns: "chart.bar.fill"
-                }
-            }, detail: detail, identifier: "bossDossier", select: select)
+            DrawerTabs(items: BossDossierTab.allCases, selection: tab, title: { $0.title },
+                       detail: detail, identifier: "bossDossier", select: select)
             .padding(.horizontal, PublicMetric.gutter)
             .padding(.vertical, 8)
         }

@@ -1,6 +1,9 @@
 import StationCore
 import StationDesignKit
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 struct BuildAgentPager<Actions: View>: View {
     let board: BuildBoard
@@ -9,7 +12,6 @@ struct BuildAgentPager<Actions: View>: View {
     @ViewBuilder let actions: Actions
     @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    // A visual slot, independent of roster order. The two neighbors can be the same agent.
     @State private var center = 0
 
     var body: some View {
@@ -84,7 +86,7 @@ private struct BuildAgentTrack: View {
     let compact: Bool
     let page: (Int) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState(resetTransaction: Transaction(animation: PublicMotion.land)) private var drag: CGFloat = 0
+    @State private var drag: CGFloat = 0
 
     var body: some View {
         GeometryReader { box in
@@ -99,17 +101,14 @@ private struct BuildAgentTrack: View {
                 }
             }
             .contentShape(.rect)
-            .simultaneousGesture(DragGesture(minimumDistance: 10)
-                .updating($drag) { value, distance, transaction in
-                    guard !reduceMotion, DeckSwipe.horizontal(value.translation) else { return }
-                    transaction.animation = nil
-                    distance = min(width, max(-width, value.translation.width))
+            .buildSwipe { translation in
+                if !reduceMotion { drag = min(width, max(-width, translation)) }
+            } end: { step in
+                withAnimation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion)) {
+                    drag = 0
+                    if let step { page(step) }
                 }
-                .onEnded { value in
-                    if let step = DeckSwipe.step(value.translation, predicted: value.predictedEndTranslation) {
-                        page(step)
-                    }
-                })
+            }
         }
     }
 }
@@ -232,3 +231,65 @@ private struct BuildAgentFace: View {
         .accessibilityHidden(true)
     }
 }
+
+extension View {
+    func buildSwipe(enabled: Bool = true, changed: @escaping (CGFloat) -> Void = { _ in },
+                    end: @escaping (Int?) -> Void) -> some View {
+        #if os(iOS)
+        gesture(BuildSwipe(enabled: enabled, changed: changed, end: end))
+        #else
+        simultaneousGesture(DragGesture()
+            .onChanged { if DeckSwipe.horizontal($0.translation) { changed($0.translation.width) } }
+            .onEnded { end(DeckSwipe.step($0.translation, predicted: $0.predictedEndTranslation)) },
+            isEnabled: enabled)
+        #endif
+    }
+}
+
+#if os(iOS)
+private struct BuildSwipe: UIGestureRecognizerRepresentable {
+    let enabled: Bool
+    let changed: (CGFloat) -> Void
+    let end: (Int?) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> Pan {
+        let pan = Pan()
+        pan.isEnabled = enabled
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = pan
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ pan: Pan, context: Context) {
+        pan.isEnabled = enabled
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: Pan, context: Context) {
+        let x = pan.translation(in: nil).x + pan.lead
+        switch pan.state {
+        case .began, .changed: changed(x)
+        case .ended:
+            let projected = x + pan.velocity(in: nil).x * 0.15
+            end(DeckSwipe.step(CGSize(width: x, height: 0), predicted: CGSize(width: projected, height: 0)))
+        case .cancelled, .failed: end(nil)
+        default: break
+        }
+    }
+
+    final class Pan: UIPanGestureRecognizer, UIGestureRecognizerDelegate {
+        var lead: CGFloat = 0
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            let travel = translation(in: nil)
+            lead = travel.x
+            let direction = travel == .zero ? velocity(in: nil) : travel
+            return DeckSwipe.horizontal(CGSize(width: direction.x, height: direction.y))
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other === (other.view as? UIScrollView)?.panGestureRecognizer
+        }
+    }
+}
+#endif

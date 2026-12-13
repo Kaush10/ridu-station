@@ -44,6 +44,7 @@ private struct BuildDrawerContent: View {
     let onStep: (AgentID) -> Void
     @State private var enteringEdge: Edge = .trailing
     @State private var picked: DiscSlot?
+    @State private var focusedStat: StatKind?
     @State private var detail: BuildDetail?
     @Namespace private var morph
     @Environment(\.stationDrawerLandedLarge) private var full
@@ -87,7 +88,11 @@ private struct BuildDrawerContent: View {
         .sensoryFeedback(PublicHaptics.segment, trigger: id)
         .animation(PublicMotion.reducedToFade(PublicMotion.tabSnap, reduceMotion), value: id)
         .sensoryFeedback(trigger: failureFeedback, BuildFailureFeedback.haptic)
-        .onChange(of: id) { picked = nil }
+        .onChange(of: id) {
+            picked = nil
+            focusedStat = nil
+        }
+        .onChange(of: tab) { focusedStat = nil }
         .sheet(item: $detail) { item in
             switch item {
             case .engine(let engineID, let name):
@@ -325,9 +330,11 @@ private struct BuildDrawerContent: View {
     }
 
     private var deck: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 0) {
             DrawerTabs(items: BuildTab.allCases, selection: tab, title: { $0.rawValue.capitalized },
                        detail: { board.readout($0).line }, identifier: "build", select: select)
+                .padding(.horizontal, 12)
+                .padding(.top, 12)
                 .id("build.tabs")
             ZStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 14) {
@@ -340,7 +347,7 @@ private struct BuildDrawerContent: View {
                     case .discs:
                         BuildDiscs(board: board, inspectSet: inspectSet, picked: $picked)
                     case .stats:
-                        BuildStats(board: board, isReading: isReading)
+                        BuildStats(board: board, isReading: isReading, selected: $focusedStat)
                     case .kit:
                         BuildKit(board: board) { detail = .mindscape }
                     }
@@ -354,14 +361,13 @@ private struct BuildDrawerContent: View {
             }
             .id(id)
             .transition(.opacity)
-            .publicSurface(AgentSheetStyle.frontSlab)
-            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
-                guard let step = DeckSwipe.step(drag.translation, predicted: drag.predictedEndTranslation),
-                      let index = BuildTab.allCases.firstIndex(of: tab) else { return }
+            .buildSwipe(enabled: focusedStat == nil) { step in
+                guard let step, let index = BuildTab.allCases.firstIndex(of: tab) else { return }
                 let next = index + step
                 if BuildTab.allCases.indices.contains(next) { select(BuildTab.allCases[next]) }
-            })
+            }
         }
+        .publicSurface(AgentSheetStyle.frontSlab)
         .transition(.opacity)
     }
 }
@@ -466,8 +472,6 @@ enum BuildStyle {
     static let slotName = PublicTextStyle(13, color: PublicColor.muted, maxScale: 1.3)
     static let empty = PublicTextStyle(15, .semibold, color: PublicColor.muted)
 
-    static let card = PublicSurface.slab(shape: .continuous(22))
-    static let hairline = Color(rgba: 0xFFFFFF12)
     static let skillUnlit = Color(hex: 0x23262B)
     static let meterUnlit = Color(hex: 0x2A2E34)
 }

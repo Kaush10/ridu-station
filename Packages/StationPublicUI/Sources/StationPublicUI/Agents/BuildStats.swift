@@ -11,7 +11,7 @@ struct BuildStats: View {
     @ScaledMetric private var minimumPairWidth: CGFloat = 300
     @ScaledMetric private var focusHeight: CGFloat = 190
     @Namespace private var morph
-    @State private var selected: StatKind?
+    @Binding var selected: StatKind?
 
     var body: some View {
         let stats = board.stats
@@ -45,9 +45,6 @@ struct BuildStats: View {
                     Button { select(nil) } label: {
                         RoundedRectangle(cornerRadius: PublicRadius.tile)
                             .fill(.ultraThinMaterial)
-                            .overlay {
-                                RoundedRectangle(cornerRadius: PublicRadius.tile).fill(PublicColor.black.opacity(0.35))
-                            }
                             .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
@@ -66,7 +63,7 @@ struct BuildStats: View {
                 }
             }
             .sensoryFeedback(PublicHaptics.detent, trigger: selected) { _, next in next != nil }
-            .onChange(of: board.agent.id) { selected = nil }
+            .onChange(of: index) { if index == nil { selected = nil } }
         }
     }
 
@@ -124,8 +121,7 @@ struct BuildStats: View {
         return VStack(spacing: 10) {
             Text("\(name(stat.id)) · \(BuildFormat.amount(stat.amount))")
                 .publicText(BuildStyle.title)
-            detents(stats, index: index)
-            // Keep the track under the finger when another stat has more goals.
+            if stats.count > 1 { detents(stats, index: index) }
             ZStack(alignment: .top) {
                 ForEach(stats) { item in
                     details(item)
@@ -136,6 +132,7 @@ struct BuildStats: View {
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
+        .allowsHitTesting(stats.count > 1)
         .accessibilityElement(children: .combine)
         .accessibilityAdjustableAction { adjustment in
             let next = index + (adjustment == .increment ? 1 : -1)
@@ -158,7 +155,7 @@ struct BuildStats: View {
             let status = remaining > 0 ? "\(BuildFormat.value(remaining, stat: stat.id)) short" : "Met"
             goal("Recommended", value: target, stat: stat.id, status: status, met: remaining == 0)
         case .core:
-            Text("Core stat for \(board.agent.name)").publicText(BuildStyle.body)
+            Text("Core stat for \(board.agent.name)").publicText(BuildStyle.body, color: PublicColor.figureDim)
         case nil:
             EmptyView()
         }
@@ -168,7 +165,7 @@ struct BuildStats: View {
         VStack(spacing: 3) {
             Text("\(label) \(BuildFormat.value(value, stat: stat)) · \(status)")
                 .publicText(PublicType.tileName, color: met ? PublicColor.up : PublicColor.amber)
-            if let reason { Text(reason).publicText(BuildStyle.body) }
+            if let reason { Text(reason).publicText(BuildStyle.body, color: PublicColor.figureDim) }
         }
     }
 

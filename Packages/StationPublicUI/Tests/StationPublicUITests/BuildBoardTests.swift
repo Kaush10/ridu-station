@@ -95,7 +95,7 @@ struct BuildBoardTests {
     @Test func statsStackOnNarrowScreensAndAtLargeTextSizes() async throws {
         let board = try await build(1371)
         func height(width: CGFloat, size: DynamicTypeSize) throws -> Int {
-            let renderer = ImageRenderer(content: BuildStats(board: board)
+            let renderer = ImageRenderer(content: BuildStats(board: board, selected: .constant(nil))
                 .frame(width: width)
                 .environment(\.dynamicTypeSize, size))
             return try #require(renderer.cgImage).height

@@ -26,9 +26,14 @@ struct BuildOverview: View {
                 StationHairline()
                 Button(action: onStats) {
                     HStack(spacing: 12) {
-                        let short = report.kitTargets.filter { !$0.isMet }
-                        let gap = board.recommendedCritGap
-                        let met = short.isEmpty && gap == nil
+                        let missing = board.stats.filter { stat in
+                            switch stat.detail {
+                            case .kit(let targets): targets.contains { !$0.isMet }
+                            case .recommendation(_, let gap): gap > 0
+                            default: false
+                            }
+                        }
+                        let met = missing.isEmpty
                         Image(systemName: met ? "checkmark.circle.fill" : "scope")
                             .foregroundStyle(met ? PublicColor.up : PublicColor.amber)
                             .frame(width: 34)
@@ -36,9 +41,9 @@ struct BuildOverview: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(met ? "Stat goals met" : "Stat goals")
                                 .publicText(BuildStyle.rowTitle)
-                            let missing = short.map { BuildFormat.mainName($0.stat) } + (gap == nil ? [] : ["CRIT Rate"])
-                            if !missing.isEmpty {
-                                Text(missing.joined(separator: " · ")).publicText(BuildStyle.body, color: PublicColor.amber)
+                            if !met {
+                                Text(missing.map { BuildFormat.mainName($0.id) }.joined(separator: " · "))
+                                    .publicText(BuildStyle.body, color: PublicColor.amber)
                             }
                         }
                         Spacer(minLength: 4)
