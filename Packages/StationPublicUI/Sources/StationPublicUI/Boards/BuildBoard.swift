@@ -322,7 +322,7 @@ public struct BuildBoard: Hashable, Sendable {
         return target
     }
 
-    func discBonuses(for stat: StatKind) -> [StatAmount] {
+    func discMainAndSubstatBonuses(for stat: StatKind) -> [StatAmount] {
         let kinds: [StatKind] = switch stat {
         case .hp: [.flatHP, .hpPercent]
         case .atk: [.flatATK, .atkPercent]

@@ -92,12 +92,12 @@ struct BuildBoardTests {
         #expect(stats.first { $0.id == .critDMG }?.detail == .core)
     }
 
-    @Test func discBonusesIncludeMainAndSubstatsAndKeepFlatValuesSeparate() async throws {
+    @Test func discMainAndSubstatBonusesKeepFlatValuesSeparate() async throws {
         let board = try await build(1371)
-        #expect(board.discBonuses(for: .critDMG).map(BuildFormat.amount) == ["105.6%"])
-        #expect(board.discBonuses(for: .hp) == [StatAmount(.flatHP, 2_872), StatAmount(.hpPercent, 51)])
+        #expect(board.discMainAndSubstatBonuses(for: .critDMG).map(BuildFormat.amount) == ["105.6%"])
+        #expect(board.discMainAndSubstatBonuses(for: .hp) == [StatAmount(.flatHP, 2_872), StatAmount(.hpPercent, 51)])
         let unbuilt = try await build(1061, in: .agentsUnbuilt)
-        #expect(unbuilt.discBonuses(for: .atk).isEmpty)
+        #expect(unbuilt.discMainAndSubstatBonuses(for: .atk).isEmpty)
     }
 
     @Test func statsStackOnNarrowScreensAndAtLargeTextSizes() async throws {

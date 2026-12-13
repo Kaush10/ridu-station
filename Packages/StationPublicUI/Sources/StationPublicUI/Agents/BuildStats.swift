@@ -106,9 +106,9 @@ struct BuildStats: View {
                 let status = remaining > 0 ? "\(BuildFormat.value(remaining, stat: stat.id)) short" : "Met"
                 goal("Recommended", value: target, stat: stat, status: status, met: remaining == 0)
             case .core:
-                let bonuses = board.discBonuses(for: stat.id)
+                let bonuses = board.discMainAndSubstatBonuses(for: stat.id)
                 HStack {
-                    Text("From Drive Discs").publicText(BuildStyle.labelStrong, color: PublicColor.figureDim)
+                    Text("Disc main + substats").publicText(BuildStyle.labelStrong, color: PublicColor.figureDim)
                     Spacer(minLength: 4)
                     Text(bonuses.isEmpty ? "No bonus" : bonuses.map { "+\(BuildFormat.amount($0))" }.joined(separator: " · "))
                         .publicText(BuildStyle.title)
