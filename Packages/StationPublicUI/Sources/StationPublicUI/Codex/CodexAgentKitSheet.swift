@@ -369,7 +369,7 @@ struct KitMoveCard: View {
             } label: {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(move.name).publicText(PublicTextStyle(expanded ? 17 : 15, .semibold))
+                        Text(move.name).publicText(BuildStyle.title).fixedSize(horizontal: false, vertical: true)
                         if !expanded, let input = move.condition?.text ?? move.moveType {
                             Text(input).publicText(PublicTextStyle(12, color: PublicColor.muted)).lineLimit(2)
                         }
@@ -379,30 +379,34 @@ struct KitMoveCard: View {
                         Text("INVULN.").publicText(CodexSheetStyle.kicker)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
-                            .publicSurface(CodexSheetStyle.flat(PublicColor.bezel, shape: .rounded(PublicRadius.iconWell)))
+                            .publicSurface(.well(radius: PublicRadius.iconWell))
                     }
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down").publicText(CodexStyle.muted)
+                    Image(systemName: "chevron.down").publicText(CodexStyle.muted)
+                        .rotationEffect(.degrees(expanded ? 180 : 0))
                 }
+                .multilineTextAlignment(.leading)
                 .frame(minHeight: 44)
                 .contentShape(.rect)
             }
             .buttonStyle(AgentsPressStyle())
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .sensoryFeedback(PublicHaptics.selection, trigger: expanded)
             if expanded {
                 if let input = move.condition?.text {
-                    HStack(spacing: 8) {
-                        Text("INPUT").publicText(CodexSheetStyle.kicker)
-                        Text(input)
-                            .publicText(PublicTextStyle(13, color: PublicColor.figureDim))
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 28)
-                            .publicSurface(CodexSheetStyle.flat(PublicColor.sidebarChamber, shape: .capsule))
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("INPUT").publicText(CodexSheetStyle.kicker).fixedSize()
+                        Text(input).publicText(PublicTextStyle(14, .medium, color: PublicColor.figureDim))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 CodexProse(paragraphs: move.effect.paragraphs)
                 if let values = move.levelValues { CodexLevelTable(values: values, selected: level, midpoint: 12, dazeDisclosure: true) }
             }
         }
-        .codexCard()
+        .padding(.horizontal, 14)
+        .padding(.vertical, expanded ? 12 : 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .publicSurface(.drawerGroup(radius: 18))
     }
 }
 

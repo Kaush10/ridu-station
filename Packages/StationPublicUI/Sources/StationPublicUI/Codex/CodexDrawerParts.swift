@@ -357,41 +357,25 @@ struct CodexLevelTable: View {
         let levels = values.keys.sorted()
         if let first = levels.first, let last = levels.last {
             let middle = selected.flatMap { levels.contains($0) ? $0 : nil } ?? midpoint ?? levels[levels.count / 2]
-            let shownLevels = expanded || core ? levels : Array(Set([first, middle, last].filter(levels.contains))).sorted()
+            let preview = Set([first, middle, last])
+            let shownLevels = expanded ? levels : levels.filter(preview.contains)
             let columns = shownLevels.map { column($0) }
             var labels: [String] {
                 var seen: Set<String> = []
                 return columns.flatMap { $0.map(\.label) }.filter { seen.insert($0).inserted }
             }
-            VStack(alignment: .leading, spacing: 8) {
-                VStack(spacing: 0) {
-                    ScrollView(.horizontal) {
-                        Grid(alignment: .trailing, horizontalSpacing: 0, verticalSpacing: 0) {
-                            GridRow {
-                                Text(core ? "BY CORE KEY" : "BY SKILL LEVEL")
-                                    .publicText(PublicTextStyle(9, tracking: 0.08, color: PublicColor.faint))
-                                    .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
-                                ForEach(shownLevels, id: \.self) { level in
-                                    cell(core ? BuildFormat.core(level) : "Lv \(level)", level: level, header: true)
+            VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(labels.filter { !dazeDisclosure || showsDaze || !$0.localizedCaseInsensitiveContains("daze") }, id: \.self) { label in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(label).publicText(PublicTextStyle(13, .medium, color: PublicColor.figureDim))
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 6)], alignment: .leading, spacing: 8) {
+                                ForEach(Array(zip(shownLevels, columns)), id: \.0) { level, lines in
+                                    cell(lines.first { $0.label == label }?.value ?? "–", level: level)
                                 }
                             }
-                            ForEach(labels.filter { !dazeDisclosure || showsDaze || !$0.localizedCaseInsensitiveContains("daze") }, id: \.self) { label in
-                                EndgameHairline()
-                                GridRow {
-                                    Text(label).publicText(PublicTextStyle(12, color: PublicColor.detail))
-                                        .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-                                    ForEach(Array(zip(shownLevels, columns)), id: \.0) { level, lines in
-                                        cell(lines.first { $0.label == label }?.value ?? "–", level: level, header: false)
-                                    }
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 10)
-                        .containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in
-                            max(width, CGFloat(shownLevels.count) * (core ? 31 : 56) + (core ? 100 : 108))
                         }
                     }
-                    .scrollIndicators(.hidden)
                     if let bonus {
                         EndgameHairline().padding(.horizontal, 10)
                         HStack(spacing: 4) {
@@ -405,29 +389,32 @@ struct CodexLevelTable: View {
                         .frame(minHeight: 30)
                     }
                 }
-                .padding(.vertical, 6)
-                .publicSurface(CodexSheetStyle.flat(PublicColor.sidebarChamber, shape: .rounded(PublicRadius.instrument)))
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .publicSurface(.instrumentWell())
 
                 if dazeDisclosure, labels.contains(where: { $0.localizedCaseInsensitiveContains("daze") }) {
                     toggle(showsDaze ? "Hide Daze" : "Show Daze", expanded: showsDaze) { showsDaze.toggle() }
                 }
-                if !core, levels.count > 3 {
+                if levels.count > shownLevels.count || expanded {
                     toggle(expanded ? "Show fewer levels" : "All \(levels.count) levels", expanded: expanded) { expanded.toggle() }
                 }
             }
         }
     }
 
-    private func cell(_ value: String, level: Int, header: Bool) -> some View {
+    private func cell(_ value: String, level: Int) -> some View {
         let lit = selected == level
-        return Text(value)
-            .publicText(PublicTextStyle(header ? 10 : 12, lit ? .bold : .regular, tabular: true,
-                                       color: lit ? PublicColor.a1Green : PublicColor.muted))
-            .lineLimit(1)
-            .minimumScaleFactor(0.65)
-            .frame(width: core ? 31 : 56, alignment: .trailing)
-            .frame(minHeight: header ? 26 : 34)
-            .background(lit ? PublicColor.a1Green.opacity(0.08) : .clear)
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(core ? (level == 1 ? "Base" : "Core \(BuildFormat.core(level))") : "Lv \(level)")
+                .publicText(BuildStyle.small, color: lit ? PublicColor.a1Green : PublicColor.detail)
+            Text(value)
+                .publicText(PublicTextStyle(14, .semibold, tabular: true), color: lit ? PublicColor.a1Green : PublicColor.text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(lit ? .isSelected : [])
     }
 
     private func column(_ level: Int) -> [(label: String, value: String)] {
@@ -447,9 +434,10 @@ struct CodexLevelTable: View {
                 Image(systemName: expanded ? "chevron.up" : "chevron.down")
             }
             .publicText(PublicTextStyle(14, .semibold, color: PublicColor.detail))
-            .padding(.vertical, 4)
+            .frame(minHeight: 44)
             .contentShape(.rect)
         }
         .buttonStyle(AgentsPressStyle())
+        .sensoryFeedback(PublicHaptics.selection, trigger: expanded)
     }
 }
