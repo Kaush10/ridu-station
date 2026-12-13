@@ -96,7 +96,11 @@ struct EndgameTests {
                 .init(boss: "Fixture Boss A", stars: 3, score: 6_050,
                       bossIcon: URL(string: "https://art.fixture.invalid/boss-a.png"),
                       bossArt: URL(string: "https://art.fixture.invalid/boss-a-bg.png"),
-                      buffs: [.init(name: "Stun", text: "Stunned enemies take 25% more damage.",
+                      buffs: [.init(name: "Stun", text: """
+                                    Stunned enemies take 25% more damage.
+                                    Anomaly damage also increases.
+                                    Stacks with other buffs.
+                                    """,
                                     icon: URL(string: "https://art.fixture.invalid/buff-stun.png"))],
                       team: .init(agents: [Self.yixuan, Self.electric, Self.ice], bangboo: Self.bangboo),
                       challengedAt: HoYoLABFixtures.time("2026-11-29T20:01:00-05:00")),
@@ -269,6 +273,27 @@ struct EndgameTests {
         #expect(try decoder.decode(AssaultCycle.self, from: Data(assault.utf8)) == AssaultCycle(
             id: 1022, opens: Date(timeIntervalSinceReferenceDate: 0), closes: Date(timeIntervalSinceReferenceDate: 1_209_600),
             stars: 6, score: 13_550, runs: [.init(boss: "Fixture Boss C", stars: 3, score: 6_050)]))
+    }
+
+    @Test func savedAssaultRunsDecodeBuffTextAndKeepTheStoredFields() throws {
+        let saved = #"""
+        {"boss":"Legacy Boss","stars":3,"score":6500,"buffs":[
+            {"name":"Surge","text":"<color=#FFFFFF>Anomaly</color> DMG +12.5%.\\nLasts 5s.\nPlain text.",
+             "icon":"https://art.fixture.invalid/surge.png"},
+            {"name":"Echo","text":"Damage +10% when HP < 50%."}
+        ]}
+        """#
+        let run = try JSONDecoder().decode(AssaultCycle.Run.self, from: Data(saved.utf8))
+        #expect(run.buffs.map(\.text) == ["Anomaly DMG +12.5%.\nLasts 5s.\nPlain text.", "Damage +10% when HP < 50%."])
+        #expect(run.buffs.map(\.name) == ["Surge", "Echo"])
+        #expect(run.buffs.map { $0.icon?.absoluteString } == ["https://art.fixture.invalid/surge.png", nil])
+        let encoded = try JSONEncoder().encode(run.buffs)
+        let storedBuffs = try #require(JSONSerialization.jsonObject(with: encoded) as? [[String: String]])
+        #expect(storedBuffs == [
+            ["name": "Surge", "text": "Anomaly DMG +12.5%.\nLasts 5s.\nPlain text.",
+             "icon": "https://art.fixture.invalid/surge.png"],
+            ["name": "Echo", "text": "Damage +10% when HP < 50%."],
+        ])
     }
 
     @Test func oldEndgameRunsAndNodesKeepTheirFields() throws {

@@ -43,7 +43,7 @@
     "buffer": [
      {
       "icon": "https://art.fixture.invalid/buff-stun.png",
-      "desc": "Stunned enemies take 25% more damage.",
+      "desc": "Stunned enemies take 25% more damage.\\n<color=#FFFFFF>Anomaly</color> damage also increases.\nStacks with other buffs.",
       "name": "Stun"
      }
     ],

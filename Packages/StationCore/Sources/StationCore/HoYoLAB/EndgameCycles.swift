@@ -224,7 +224,20 @@ public struct AssaultCycle: Hashable, Codable, Sendable {
         public init(name: String, text: String, icon: URL?) {
             self.name = name
             self.text = text
+                .replacingOccurrences(of: #"(?i)<color=[^<>\r\n]+>|</color>"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"\n"#, with: "\n")
             self.icon = icon
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case name, text, icon
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.init(name: try container.decode(String.self, forKey: .name),
+                      text: try container.decode(String.self, forKey: .text),
+                      icon: try container.decodeIfPresent(URL.self, forKey: .icon))
         }
     }
 
