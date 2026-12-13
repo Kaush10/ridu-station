@@ -38,7 +38,7 @@ display_heading_sites = {
     public_ui + 'Agents/AgentsOnDeckSlab.swift',
     public_ui + 'Agents/AgentSheetParts.swift',
     public_ui + 'Agents/BangbooSheet.swift',
-    public_ui + 'Agents/BuildSheet.swift',
+    public_ui + 'Agents/BuildAgentPager.swift',
     public_ui + 'Agents/ShareSheet.swift',
     public_ui + 'Codex/BossDossierSheet.swift',
     public_ui + 'Codex/CodexAgentKitSheet.swift',
