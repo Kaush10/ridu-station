@@ -8,18 +8,16 @@ enum StationSearchEdit<Token> {
     case clear
     /// Return and the close circle: editing ends, the text and tokens stay.
     case end
-    case dictate
 }
 
 enum SearchFieldStyle {
+    static let glass = Glass.regular.tint(PublicColor.black.opacity(0.55))
     static let text = PublicTextStyle(17)
     static let height: CGFloat = 48
     static let leading: CGFloat = 16
-    static let micTrailing: CGFloat = 16
-    static let clearTrailing: CGFloat = 14
+    static let trailing: CGFloat = 14
     static let gap: CGFloat = 8
     static let glyph: CGFloat = 18
-    static let mic = CGSize(width: 14, height: 20)
     static let closeGlyph: CGFloat = 16
     static let closeStroke: CGFloat = 2
     static let tokenHeight: CGFloat = 30
@@ -41,15 +39,13 @@ enum SearchFieldStyle {
     static let tapOutset: CGFloat = 12
 }
 
-/// The search field at the foot of a page: tokens and text in one glass capsule, the mic or clear button at its end,
-/// and a close circle beside it while editing.
-struct StationSearchBar<Token: SearchToken>: View {
+struct StationSearchBar<Token: SearchToken, SortMenu: View>: View {
     let prompt: String
     @Binding var text: String
     let tokens: [Token]
     let selected: Token?
     @Binding var focused: Bool
-    let dictation: StationDictation
+    let sortMenu: SortMenu
     let title: (Token) -> String
     let icon: (Token) -> SearchTokenIcon
     let edit: (StationSearchEdit<Token>) -> Void
@@ -59,9 +55,10 @@ struct StationSearchBar<Token: SearchToken>: View {
     @State private var height: CGFloat = 0
 
     var body: some View {
-        GlassEffectContainer(spacing: SearchFieldStyle.rowGap) {
+        GlassEffectContainer(spacing: 0) {
             HStack(spacing: SearchFieldStyle.rowGap) {
                 field
+                sortMenu
                 if focused { close }
             }
         }
@@ -71,10 +68,6 @@ struct StationSearchBar<Token: SearchToken>: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .background { veil }
         .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: focused)
-    }
-
-    private var showsMic: Bool {
-        (text.isEmpty && tokens.isEmpty) || dictation.isListening
     }
 
     private var field: some View {
@@ -103,53 +96,31 @@ struct StationSearchBar<Token: SearchToken>: View {
             .defaultScrollAnchor(.trailing, for: .initialOffset)
             .defaultScrollAnchor(.trailing, for: .sizeChanges)
             .frame(maxWidth: .infinity)
-            trailing
+            if !text.isEmpty || !tokens.isEmpty { clear }
         }
         .padding(.leading, SearchFieldStyle.leading)
-        .padding(.trailing, showsMic ? SearchFieldStyle.micTrailing : SearchFieldStyle.clearTrailing)
+        .padding(.trailing, SearchFieldStyle.trailing)
         .frame(minHeight: SearchFieldStyle.height)
         .contentShape(.capsule)
         .onTapGesture { focused = true }
-        .glassEffect(.station, in: .capsule)
+        .glassEffect(SearchFieldStyle.glass, in: .capsule)
         .glassEffectID("field", in: glass)
     }
 
-    @ViewBuilder private var trailing: some View {
-        if showsMic {
-            Button { edit(.dictate) } label: {
-                Image(systemName: micSymbol)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: SearchFieldStyle.mic.width, height: SearchFieldStyle.mic.height)
-                    .foregroundStyle(dictation.phase == .listening ? PublicColor.liveGreen : PublicColor.detail)
-                    .padding(SearchFieldStyle.tapOutset)
-                    .contentShape(.rect)
-                    .padding(-SearchFieldStyle.tapOutset)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(dictation.isListening ? "Stop dictation" : "Dictate")
-        } else {
-            Button { edit(.clear) } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: SearchFieldStyle.glyph, height: SearchFieldStyle.glyph)
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(PublicColor.clearGlyph, PublicColor.muted)
-                    .padding(SearchFieldStyle.tapOutset)
-                    .contentShape(.rect)
-                    .padding(-SearchFieldStyle.tapOutset)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Clear search")
+    private var clear: some View {
+        Button { edit(.clear) } label: {
+            Image(systemName: "xmark.circle.fill")
+                .resizable()
+                .scaledToFit()
+                .frame(width: SearchFieldStyle.glyph, height: SearchFieldStyle.glyph)
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(PublicColor.clearGlyph, PublicColor.muted)
+                .padding(SearchFieldStyle.tapOutset)
+                .contentShape(.rect)
+                .padding(-SearchFieldStyle.tapOutset)
         }
-    }
-
-    private var micSymbol: String {
-        switch dictation.phase {
-        case .denied, .unavailable: "mic.slash.fill"
-        default: "mic.fill"
-        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Clear search")
     }
 
     private var close: some View {
@@ -159,7 +130,7 @@ struct StationSearchBar<Token: SearchToken>: View {
                 .frame(width: SearchFieldStyle.closeGlyph, height: SearchFieldStyle.closeGlyph)
                 .frame(width: SearchFieldStyle.height, height: SearchFieldStyle.height)
                 .contentShape(.circle)
-                .glassEffect(.station, in: .circle)
+                .glassEffect(SearchFieldStyle.glass, in: .circle)
                 .glassEffectID("close", in: glass)
         }
         .buttonStyle(.plain)

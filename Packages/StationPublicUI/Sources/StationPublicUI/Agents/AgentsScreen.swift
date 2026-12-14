@@ -99,7 +99,12 @@ struct AgentsScreen: View {
             }
         }
         .stationSearch(list == .agents ? $agentSearch : $bangbooSearch, in: searchFace(board),
-                       isPresented: $searching, placesField: true) { open(deck.targets[$0]) }
+                       isPresented: $searching, open: { open(deck.targets[$0]) }) {
+            ViewSortMenu(layout: layout) {
+                AgentsViewMenu(list: list, owned: board.source == .hoyolab, sort: list == .agents ? $agentsSort : $bangboosSort,
+                               tokens: tokens, starredFirst: $starredFirst)
+            }
+        }
         .sensoryFeedback(PublicHaptics.segment, trigger: swaps)
         .sensoryFeedback(PublicHaptics.selection, trigger: stripTaps)
         .sensoryFeedback(PublicHaptics.selection, trigger: opens)
@@ -107,15 +112,6 @@ struct AgentsScreen: View {
         .task {
             await OfficialIcon.warm(AgentsStyle.attributes.map { CodexArtwork.icon(for: $0) }
                 + AgentsStyle.specialties.map { CodexArtwork.icon(for: $0) })
-        }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                ViewSortMenu(layout: layout) {
-                    AgentsViewMenu(list: list, owned: board.source == .hoyolab, sort: list == .agents ? $agentsSort : $bangboosSort,
-                                   tokens: tokens, starredFirst: $starredFirst)
-                }
-            }
-            .sharedBackgroundVisibility(.hidden)
         }
         .sheet(item: navigation.sheet(of: .agents, where: { !$0.isAccount })) { route in
             AgentsSheet(route: route, root: .agents)

@@ -362,19 +362,15 @@ extension EnvironmentValues {
     @Entry var stationSearchSuggestions: AnyView?
 }
 
-struct StationSearch<Query: StationSearchQuery>: ViewModifier {
+struct StationSearch<Query: StationSearchQuery, SortMenu: View>: ViewModifier {
     @Binding var query: Query
     let surface: StationSearchFace<Query>
     /// Whether the field is editing. A caller sets it to open the keyboard, as a search link does.
     @Binding var focused: Bool
-    var placesField = true
-    var open: (String) -> Void = { _ in }
+    let open: (String) -> Void
+    let sortMenu: SortMenu
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.openURL) private var openURL
-    @Environment(\.scenePhase) private var scenePhase
     @State private var selected: Query.Token?
-    @State private var dictation = StationDictation()
-    @State private var dictationAlert: StationDictation.Phase?
     @State private var fixes = 0
 
     private struct Feedback: Equatable {
@@ -390,11 +386,9 @@ struct StationSearch<Query: StationSearchQuery>: ViewModifier {
                                                                    open: open)) : nil
             })
             .safeAreaBar(edge: .bottom) {
-                if placesField {
-                    StationSearchBar(prompt: surface.prompt, text: text, tokens: query.tokens, selected: selected,
-                                     focused: $focused, dictation: dictation, title: surface.title, icon: surface.icon,
-                                     edit: edit, backspace: backspace)
-                }
+                StationSearchBar(prompt: surface.prompt, text: text, tokens: query.tokens, selected: selected,
+                                 focused: $focused, sortMenu: sortMenu, title: surface.title, icon: surface.icon,
+                                 edit: edit, backspace: backspace)
             }
             .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: query.tokens)
             .sensoryFeedback(PublicHaptics.selection, trigger: Feedback(tokens: query.tokens.count, fixes: fixes)) { old, new in
@@ -402,30 +396,6 @@ struct StationSearch<Query: StationSearchQuery>: ViewModifier {
             }
             .onChange(of: focused) { _, editing in
                 if !editing { change { $0.end() } }
-            }
-            .onAppear(perform: dictation.refresh)
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active { dictation.refresh() }
-            }
-            .onDisappear(perform: dictation.stop)
-            .onChange(of: dictation.phase) { was, phase in
-                if was == .asking || was == .listening, phase == .denied || phase == .unavailable { dictationAlert = phase }
-            }
-            .alert(dictationAlert == .denied ? "Allow the microphone and speech recognition in Settings to dictate a search."
-                                             : "On-device dictation isn\u{2019}t available right now.",
-                   isPresented: Binding { dictationAlert != nil } set: {
-                       if !$0 { dictationAlert = nil; dictation.refresh() }
-                   }) {
-                if dictationAlert == .denied {
-                    #if os(iOS)
-                    Button("Open Settings") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                    }
-                    #endif
-                    Button("Cancel", role: .cancel) {}
-                } else {
-                    Button("OK", role: .cancel) {}
-                }
             }
     }
 
@@ -453,28 +423,10 @@ struct StationSearch<Query: StationSearchQuery>: ViewModifier {
         switch edit {
         case let .select(token): change { $0.select(token) }
         case let .remove(token): change { $0.remove(token) }
-        case .clear:
-            dictation.stop()
-            change { $0.clear() }
+        case .clear: change { $0.clear() }
         case .end:
-            dictation.stop()
             change { $0.end() }
             focused = false
-        case .dictate: dictate()
-        }
-    }
-
-    private func dictate() {
-        switch dictation.phase {
-        case .listening, .asking:
-            dictation.stop()
-        case .denied, .unavailable:
-            dictationAlert = dictation.phase
-        case .idle:
-            let base = query.text
-            Task {
-                await dictation.start { transcript in change { $0.type(SearchEditing<Query.Token>.merge(base, transcript)) } }
-            }
         }
     }
 
@@ -501,17 +453,11 @@ private struct StationSearchResults: ViewModifier {
 }
 
 extension View {
-    func stationSearch<Surface: StationSearchSurface>(_ query: Binding<Surface.Query>, in surface: Surface,
-                                                      isPresented: Binding<Bool>, placesField: Bool = true,
-                                                      open: @escaping (String) -> Void = { _ in }) -> some View {
-        stationSearch(query, in: StationSearchFace(surface), isPresented: isPresented, placesField: placesField,
-                      open: open)
-    }
-
-    func stationSearch<Query: StationSearchQuery>(_ query: Binding<Query>, in face: StationSearchFace<Query>,
-                                                  isPresented: Binding<Bool>, placesField: Bool = true,
-                                                  open: @escaping (String) -> Void = { _ in }) -> some View {
-        modifier(StationSearch(query: query, surface: face, focused: isPresented, placesField: placesField, open: open))
+    func stationSearch<Query: StationSearchQuery, SortMenu: View>(
+        _ query: Binding<Query>, in face: StationSearchFace<Query>, isPresented: Binding<Bool>,
+        open: @escaping (String) -> Void = { _ in }, @ViewBuilder sortMenu: () -> SortMenu = { EmptyView() }
+    ) -> some View {
+        modifier(StationSearch(query: query, surface: face, focused: isPresented, open: open, sortMenu: sortMenu()))
     }
 
     /// The page's results, which give way to the field's suggestions while it edits.

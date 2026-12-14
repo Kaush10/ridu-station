@@ -18,13 +18,12 @@ struct SearchEditing<Token: Hashable>: Hashable {
     /// Spends a backspace on the tokens, and says whether it did. With empty text the first press selects the last
     /// token and the second deletes it; a selected token goes first. Otherwise the field deletes a character.
     mutating func backspace() -> Bool {
-        if let selected {
+        if let selected, tokens.contains(selected) {
             remove(selected)
             return true
         }
-        guard text.isEmpty, let last = tokens.last else { return false }
-        selected = last
-        return true
+        selected = text.isEmpty ? tokens.last : nil
+        return selected != nil
     }
 
     mutating func select(_ token: Token) {
@@ -45,11 +44,5 @@ struct SearchEditing<Token: Hashable>: Hashable {
     /// Submit and close end editing and keep what was typed.
     mutating func end() {
         selected = nil
-    }
-
-    /// Dictation adds its words after what was typed before it started.
-    static func merge(_ base: String, _ transcript: String) -> String {
-        guard !base.isEmpty, !transcript.isEmpty else { return base + transcript }
-        return base.last?.isWhitespace == true ? base + transcript : base + " " + transcript
     }
 }

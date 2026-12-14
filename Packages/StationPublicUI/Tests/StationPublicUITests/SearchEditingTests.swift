@@ -46,6 +46,22 @@ struct SearchEditingTests {
         #expect(editing == Editing(text: "ja", tokens: [.specialty(.anomaly)], selected: nil))
     }
 
+    @Test func backspaceIgnoresASelectionRemovedByTheFilterMenu() {
+        var editing = Editing(text: "ja", tokens: [.attribute(.fire)], selected: .attribute(.fire))
+        editing.tokens.removeAll()
+
+        let spent = editing.backspace()
+        #expect(!spent)
+        #expect(editing == Editing(text: "ja", tokens: [], selected: nil))
+
+        var emptyText = Editing(text: "", tokens: [.attribute(.fire), .rank(.s)], selected: .rank(.s))
+        emptyText.tokens.removeLast()
+
+        let selected = emptyText.backspace()
+        #expect(selected)
+        #expect(emptyText == Editing(text: "", tokens: [.attribute(.fire)], selected: .attribute(.fire)))
+    }
+
     @Test func typingClearsTheSelection() {
         var editing = Editing(text: "", tokens: [.attribute(.fire)])
         _ = editing.backspace()
@@ -73,12 +89,5 @@ struct SearchEditingTests {
         editing.remove(.rank(.s))
 
         #expect(editing == Editing(text: "", tokens: [.attribute(.fire)], selected: nil))
-    }
-
-    @Test func dictationJoinsTheTranscriptAfterWhatWasTyped() {
-        #expect(Editing.merge("", "fire anomaly") == "fire anomaly")
-        #expect(Editing.merge("burn", "ice") == "burn ice")
-        #expect(Editing.merge("burn ", "ice") == "burn ice")
-        #expect(Editing.merge("burn", "") == "burn")
     }
 }

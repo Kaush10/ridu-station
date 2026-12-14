@@ -204,9 +204,9 @@ private struct DeckLabSearch: ViewModifier {
 
     func body(content: Content) -> some View {
         if kind == .agents {
-            content.stationSearch($agentQuery, in: data.agentSurfaceWithBurnice, isPresented: $searching)
+            content.stationSearch($agentQuery, in: StationSearchFace(data.agentSurfaceWithBurnice), isPresented: $searching)
         } else if kind.codexCategory != nil {
-            content.stationSearch($codexQuery, in: data.codexSurface, isPresented: $searching)
+            content.stationSearch($codexQuery, in: StationSearchFace(data.codexSurface), isPresented: $searching)
         } else {
             content
         }

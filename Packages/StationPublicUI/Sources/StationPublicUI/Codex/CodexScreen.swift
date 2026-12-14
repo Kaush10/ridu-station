@@ -87,19 +87,16 @@ struct CodexScreen: View {
                 }
             }
         }
-        .stationSearch($navigation.codexSearch, in: surface, isPresented: $searching) { openSuggestion($0, deck: deck) }
+        .stationSearch($navigation.codexSearch, in: StationSearchFace(surface), isPresented: $searching,
+                       open: { openSuggestion($0, deck: deck) }) {
+            ViewSortMenu(layout: layout) {
+                CodexViewMenu(category: category, preferences: preferences, tokens: tokens,
+                              animation: PublicMotion.unlessReduced(PublicMotion.land, reduceMotion))
+            }
+        }
         .scrollDismissesKeyboard(.immediately)
         .sensoryFeedback(PublicHaptics.segment, trigger: switches)
         .sensoryFeedback(PublicHaptics.selection, trigger: opens)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                ViewSortMenu(layout: layout) {
-                    CodexViewMenu(category: category, preferences: preferences, tokens: tokens,
-                                  animation: PublicMotion.unlessReduced(PublicMotion.land, reduceMotion))
-                }
-            }
-            .sharedBackgroundVisibility(.hidden)
-        }
         .sheet(item: navigation.codexSheetBinding(of: .codex)) { route in
             CodexPresentedSheet(route: route, root: .codex)
         }
