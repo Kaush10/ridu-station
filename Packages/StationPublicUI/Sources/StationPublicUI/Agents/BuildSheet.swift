@@ -21,7 +21,7 @@ struct BuildSheet: View {
                                    onStep: { agent = $0 })
             } footer: {
                 DrawerTabs(items: BuildTab.allCases, selection: tab, title: { $0.rawValue.capitalized },
-                           symbol: { $0.symbol }, detail: { board.readout($0).line }, identifier: "build") { tab = $0 }
+                           symbol: { $0.symbol }, detail: board.readout, identifier: "build") { tab = $0 }
             }
             .scrollPosition($scroll)
             .onChange(of: tab) {

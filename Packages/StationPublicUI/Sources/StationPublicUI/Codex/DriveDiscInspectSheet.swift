@@ -120,6 +120,7 @@ struct DriveDiscInspectSheet: View {
             .deckFace(board.id)
             .contentShape(.rect)
             .accessibilityElement(children: .combine)
+            .accessibilityValue(index.map { "\($0 + 1) of \(deck.sets.count)" } ?? "")
             .deckPager(enabled: index != nil && deck.sets.count > 1, page: page)
             Text(deck.wornOnly ? "MOST WORN" : "DRIVE DISC CATALOG")
                 .publicText(PublicTextStyle(10, tracking: 0.10, color: PublicColor.detail))

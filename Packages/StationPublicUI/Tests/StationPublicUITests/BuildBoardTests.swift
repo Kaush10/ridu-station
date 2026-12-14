@@ -38,7 +38,7 @@ struct BuildBoardTests {
         let claret = try await build(1611)
         #expect(claret.sinceBaseline?.delta == 0)
         #expect(claret.visibleChange == nil)
-        #expect(claret.readout(.overview).accent == nil)
+        #expect(!claret.readout(.overview).contains("+"))
     }
 
     @Test func corinHasNoDiscsSoTheKitStandsIn() async throws {
@@ -119,7 +119,7 @@ struct BuildBoardTests {
         #expect(board.stats.first { $0.id == .critRate }?.detail == .recommendation(target: 60, remaining: 7))
         #expect(board.critRecommendation == 60)
         #expect(board.report?.kitTargets.map(\.stat) == [.hp])
-        #expect(board.readout(.stats).line == "CR 53%")
+        #expect(board.readout(.stats) == "CR 53%")
 
         let met = BuildBoard.Stat.ordered([.critRate: 65], agent: board.agent.id, core: [], targets: [])
         #expect(met.first?.detail == .recommendation(target: 60, remaining: 0))

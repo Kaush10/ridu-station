@@ -242,40 +242,33 @@ public struct BuildBoard: Hashable, Sendable {
         return roster[(index + by + roster.count) % roster.count]
     }
 
-    /// A tab key's LCD readout; `accent` reads amber after `text`.
-    public struct Readout: Hashable, Sendable {
-        public let text: String
-        public var accent: String? = nil
-        public var line: String { text + (accent ?? "") }
-    }
-
-    public func readout(_ tab: BuildTab) -> Readout {
+    public func readout(_ tab: BuildTab) -> String {
         switch tab {
         case .overview:
             switch state {
             case .graded(let report):
                 let delta = visibleChange.map { " " + BuildFormat.delta($0.delta) }
-                return Readout(text: report.tier.rawValue + (delta ?? ""))
-            case .unbuilt(let discs): return Readout(text: "\(discs) OF 6")
-            case .ungraded, .noProfile: return Readout(text: "UNGRADED")
-            case .kit: return Readout(text: "—")
+                return report.tier.rawValue + (delta ?? "")
+            case .unbuilt(let discs): return "\(discs) OF 6"
+            case .ungraded, .noProfile: return "UNGRADED"
+            case .kit: return "—"
             }
         case .discs:
-            guard build != nil else { return Readout(text: "—") }
+            guard build != nil else { return "—" }
             let pieces = sets.filter { $0.pieces >= 2 }.map { $0.pieces >= 4 ? "4" : "2" }.joined(separator: "+")
             let lead = pieces.isEmpty ? "\(slots.count) OF 6" : pieces
-            guard let weakest else { return Readout(text: lead) }
-            return Readout(text: lead + " · ", accent: "S\(weakest.slot.rawValue)")
+            guard let weakest else { return lead }
+            return lead + " · S\(weakest.slot.rawValue)"
         case .stats:
             let stats = stats
             let important = stats.filter { $0.detail != nil }
             guard let stat = important.first(where: { $0.id == .critRate }) ?? important.first ?? stats.first else {
-                return Readout(text: "—")
+                return "—"
             }
-            return Readout(text: "\(BuildFormat.short(stat.id)) \(BuildFormat.whole(stat.amount))")
+            return "\(BuildFormat.short(stat.id)) \(BuildFormat.whole(stat.amount))"
         case .kit:
             let core = build?.skills[.core].flatMap { $0 > 1 ? BuildFormat.core($0) : nil } ?? "–"
-            return Readout(text: "M\(agent.mindscape) · \(core)")
+            return "M\(agent.mindscape) · \(core)"
         }
     }
 

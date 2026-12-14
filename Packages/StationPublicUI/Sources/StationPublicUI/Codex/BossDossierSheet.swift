@@ -217,7 +217,8 @@ private struct BossDossierFront: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             .deckFace(board.bossName)
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .contain)
+            .accessibilityValue(board.cycleIndex.map { "\($0 + 1) of \(board.cycleBossNames.count)" } ?? "")
             .deckPager(enabled: canPage, page: onPage)
             Color.clear.crtGlass(radius: radius, depth: .hero).allowsHitTesting(false)
         }

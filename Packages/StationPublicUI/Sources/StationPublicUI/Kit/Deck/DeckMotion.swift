@@ -111,23 +111,25 @@ private struct DeckPan: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ pan: Pan, context: Context) {
-        let x = pan.translation(in: nil).x + pan.lead
+        let translation = pan.translation(in: nil)
+        let delta = CGSize(width: translation.x + pan.lead.x, height: translation.y + pan.lead.y)
         switch pan.state {
-        case .began, .changed: changed(x)
+        case .began, .changed: changed(delta.width)
         case .ended:
-            let projected = x + pan.velocity(in: nil).x * 0.15
-            end(DeckSwipe.step(CGSize(width: x, height: 0), predicted: CGSize(width: projected, height: 0)))
+            let velocity = pan.velocity(in: nil)
+            let projected = CGSize(width: delta.width + velocity.x * 0.15, height: delta.height + velocity.y * 0.15)
+            end(DeckSwipe.step(delta, predicted: projected))
         case .cancelled, .failed: end(nil)
         default: break
         }
     }
 
     final class Pan: UIPanGestureRecognizer, UIGestureRecognizerDelegate {
-        var lead: CGFloat = 0
+        var lead = CGPoint.zero
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             let travel = translation(in: nil)
-            lead = travel.x
+            lead = travel
             let direction = travel == .zero ? velocity(in: nil) : travel
             return DeckSwipe.horizontal(CGSize(width: direction.x, height: direction.y))
         }
