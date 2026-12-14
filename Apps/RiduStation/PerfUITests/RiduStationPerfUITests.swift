@@ -143,7 +143,7 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
 
     @MainActor func testSidebarSwipeOverCodexLedgerDoesNotOpenDossier() {
         open("codex", route: "codex?category=bosses", extra: ["-codex.layout.bosses", "ledger", "-StationDrawerTrace"])
-        checkSidebarSwipe(over: "Corrupted Overlord Pompey,")
+        checkSidebarSwipe(over: "Corrupted Overlord Pompey, Stage 1")
     }
 
     @MainActor private func checkSidebarSwipe(over prefix: String) {
@@ -161,6 +161,22 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         XCTAssertFalse(trace.exists)
         start.tap()
         XCTAssertTrue(trace.waitForExistence(timeout: 5), "A tap at the same point should open the drawer")
+    }
+
+    @MainActor func testBangbooPortraitExpandsAndOutsideTapDismisses() {
+        open("agents-bangboos", route: "agents?sheet=bangboo&bangboo=54004", extra: ["-StationDrawerTrace"])
+        let trace = drawerTrace()
+        waitFor("land.half", in: trace)
+        let portrait = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: app.frame.width * 0.72, dy: trace.frame.minY + 140))
+        portrait.press(forDuration: 0.04, thenDragTo: portrait.withOffset(CGVector(dx: 0, dy: -360)),
+                       withVelocity: .fast, thenHoldForDuration: 0)
+        let log = waitFor("land.large", in: trace)
+        drag(from: trace.frame.minY + 110, by: 340, speed: .slow)
+        waitFor("land.half", in: trace, after: log.count)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.27)).tap()
+        XCTAssertTrue(trace.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["sidebar.open"].wait(for: \.isHittable, toEqual: true, timeout: 4))
     }
 
     @MainActor func testStageBuffsDismissFromCard() {
