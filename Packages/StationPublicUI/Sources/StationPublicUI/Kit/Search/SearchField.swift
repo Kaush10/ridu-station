@@ -10,8 +10,14 @@ enum StationSearchEdit<Token> {
     case end
 }
 
+extension View {
+    func searchGlass(in shape: some Shape, interactive: Bool = false) -> some View {
+        background(.thinMaterial, in: shape)
+            .glassEffect(.clear.interactive(interactive), in: shape)
+    }
+}
+
 enum SearchFieldStyle {
-    static let glass = Glass.regular.tint(PublicColor.black.opacity(0.55))
     static let text = PublicTextStyle(17)
     static let height: CGFloat = 48
     static let leading: CGFloat = 16
@@ -58,8 +64,10 @@ struct StationSearchBar<Token: SearchToken, SortMenu: View>: View {
         GlassEffectContainer(spacing: 0) {
             HStack(spacing: SearchFieldStyle.rowGap) {
                 field
-                sortMenu
-                if focused { close }
+                Group {
+                    if focused { close } else { sortMenu }
+                }
+                .glassEffectID("action", in: glass)
             }
         }
         .padding(.horizontal, PublicMetric.gutter)
@@ -76,7 +84,7 @@ struct StationSearchBar<Token: SearchToken, SortMenu: View>: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: SearchFieldStyle.glyph, height: SearchFieldStyle.glyph)
-                .foregroundStyle(PublicColor.detail)
+                .foregroundStyle(PublicColor.glassPillInk)
                 .accessibilityHidden(true)
             ScrollView(.horizontal) {
                 HStack(spacing: SearchFieldStyle.tokenGap) {
@@ -103,7 +111,7 @@ struct StationSearchBar<Token: SearchToken, SortMenu: View>: View {
         .frame(minHeight: SearchFieldStyle.height)
         .contentShape(.capsule)
         .onTapGesture { focused = true }
-        .glassEffect(SearchFieldStyle.glass, in: .capsule)
+        .searchGlass(in: .capsule)
         .glassEffectID("field", in: glass)
     }
 
@@ -130,8 +138,7 @@ struct StationSearchBar<Token: SearchToken, SortMenu: View>: View {
                 .frame(width: SearchFieldStyle.closeGlyph, height: SearchFieldStyle.closeGlyph)
                 .frame(width: SearchFieldStyle.height, height: SearchFieldStyle.height)
                 .contentShape(.circle)
-                .glassEffect(SearchFieldStyle.glass, in: .circle)
-                .glassEffectID("close", in: glass)
+                .searchGlass(in: .circle, interactive: true)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Close search")
@@ -256,7 +263,7 @@ private struct SearchTextInput: UIViewRepresentable {
         field.accessibilityLabel = label
         if field.attributedPlaceholder?.string ?? "" != prompt {
             field.attributedPlaceholder = NSAttributedString(string: prompt,
-                                                             attributes: [.foregroundColor: UIColor(PublicColor.muted)])
+                                                             attributes: [.foregroundColor: UIColor(PublicColor.glassPillInk)])
         }
         if focused != field.isFirstResponder {
             let focused = focused

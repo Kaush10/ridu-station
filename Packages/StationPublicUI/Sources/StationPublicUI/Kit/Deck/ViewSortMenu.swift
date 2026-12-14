@@ -28,10 +28,10 @@ struct ViewSortMenu<Content: View>: View {
                 .animation(PublicMotion.deckMorph, value: layout)
                 .frame(width: SearchFieldStyle.height, height: SearchFieldStyle.height)
                 .contentShape(.circle)
-                .glassEffect(SearchFieldStyle.glass.interactive(), in: .circle)
         }
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
+        .searchGlass(in: .circle, interactive: true)
         .accessibilityLabel("View and sort")
         .accessibilityValue(layout == .gallery ? "Gallery" : "Ledger")
     }
