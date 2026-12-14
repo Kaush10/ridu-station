@@ -167,22 +167,31 @@ struct DeckLaneView: View {
     private var dash: some View { Text("\u{2014}").publicText(DeckStyle.laneDash) }
 }
 
+extension DeckSection {
+    func headerHeight(ledger: Bool) -> CGFloat {
+        if ledger { return DeckStyle.ledgerHeaderHeight }
+        if case .stageBuffs = trailing { return DeckStyle.stageBuffsHeight }
+        return DeckStyle.galleryHeaderHeight
+    }
+}
+
 struct DeckHeader: View {
     let section: DeckSection
     let lanes: [DeckLane]
     let showsLanes: Bool
     var lanesAnimation: Animation?
     var chrome = DeckChrome.agents
+    var fade: () -> CGFloat = { 0 }
     var onTrailing: () -> Void = {}
     var onPin: (Bool) -> Void = { _ in }
     @State private var pinned = false
 
     var body: some View {
         DeckHeaderFaces(progress: showsLanes ? 1 : 0, toLedger: showsLanes, section: section, lanes: lanes,
-                        chrome: chrome, pinned: pinned, onTrailing: onTrailing)
+                        chrome: chrome, strength: pinned ? fade() : 0, onTrailing: onTrailing)
             // The height is a plain frame, not part of the faces' progress, so a scroll in the morph's transaction
             // sees the header's new height.
-            .frame(height: height)
+            .frame(height: section.headerHeight(ledger: showsLanes))
             .animation(lanesAnimation, value: showsLanes)
             // The scroll view's space starts where its content rests, below every margin and inset: where headers pin.
             .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY <= 0.5 } action: {
@@ -191,11 +200,6 @@ struct DeckHeader: View {
             }
             .accessibilityElement(children: hasButton ? .contain : .combine)
             .accessibilityAddTraits(.isHeader)
-    }
-
-    private var height: CGFloat {
-        if showsLanes { return DeckStyle.ledgerHeaderHeight }
-        return hasButton ? DeckStyle.stageBuffsHeight : DeckStyle.galleryHeaderHeight
     }
 
     private var hasButton: Bool {
@@ -210,7 +214,7 @@ private struct DeckHeaderFaces: View, Animatable {
     let section: DeckSection
     let lanes: [DeckLane]
     let chrome: DeckChrome
-    let pinned: Bool
+    let strength: CGFloat
     let onTrailing: () -> Void
 
     nonisolated var animatableData: Double {
@@ -228,13 +232,9 @@ private struct DeckHeaderFaces: View, Animatable {
         .padding(.top, 4)
         .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .background {
-            PublicColor.ground
-                .overlay { PublicColor.sidebarChamber.opacity(progress) }
-        }
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(PublicColor.glassHairline)
-                .frame(height: 0.5)
-                .opacity(pinned ? 1 : progress)
+            DeckHeaderBackdrop(progress: progress, strength: strength)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 
@@ -321,6 +321,46 @@ private struct DeckHeaderFaces: View, Animatable {
 
     private func mono(_ text: String, size: CGFloat) -> some View {
         Text(text).fixedPublicFont(.lcd(size, .medium)).foregroundStyle(PublicColor.muted).lineLimit(1).fixedSize()
+    }
+}
+
+private struct DeckHeaderBackdrop: View {
+    let progress: Double
+    let strength: CGFloat
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        let reach = strength * (36 - 14 * progress)
+        VStack(spacing: 0) {
+            PublicColor.ground.overlay { PublicColor.sidebarChamber.opacity(progress) }
+            ZStack {
+                if !reduceTransparency && strength > 0 {
+                    Rectangle().fill(.ultraThinMaterial)
+                        .environment(\.colorScheme, .dark)
+                        .overlay(PublicColor.black.opacity(0.72))
+                        .mask {
+                            LinearGradient(stops: [.init(color: PublicColor.black, location: 0),
+                                                   .init(color: PublicColor.black.opacity(0.9), location: 0.35),
+                                                   .init(color: PublicColor.black.opacity(0.2), location: 0.8),
+                                                   .init(color: .clear, location: 1)],
+                                           startPoint: .top, endPoint: .bottom)
+                        }
+                        .opacity(strength)
+                }
+                wash(PublicColor.ground)
+                wash(PublicColor.sidebarChamber).opacity(progress)
+            }
+            .frame(height: 10 + reach)
+        }
+        .padding(.bottom, -reach)
+    }
+
+    private func wash(_ color: Color) -> LinearGradient {
+        LinearGradient(stops: [.init(color: color, location: 0),
+                               .init(color: color.opacity(0.82), location: 0.25),
+                               .init(color: color.opacity(0.22), location: 0.65),
+                               .init(color: .clear, location: 1)],
+                       startPoint: .top, endPoint: .bottom)
     }
 }
 

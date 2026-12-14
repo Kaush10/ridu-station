@@ -69,6 +69,31 @@ struct DeckCardTests {
         #expect(height(section, chrome: .codex) >= 44 + 2 * 8)
     }
 
+    @Test(arguments: [false, true])
+    func headerFadeTracksOverlapAndClearsForTheNextHeading(ledger: Bool) throws {
+        let section = DeckSection(id: "cycle", title: "This cycle", count: "1", icon: nil,
+                                  cards: [DeckCard(boss: boss("Vesper"))], form: .rail, trailing: .stageBuffs(icons: []))
+        let bands = DeckBandCards.bands(in: section)
+        let band = try #require(bands.first)
+        let fade = DeckHeaderFades()
+        let top = section.headerHeight(ledger: ledger) - (ledger ? 0 : DeckBand.lead)
+        func strength(rise: CGFloat) -> CGFloat {
+            let frame = CGRect(x: 0, y: top - rise, width: 390, height: 180)
+            fade.update(band, frame: frame, section: section, ledger: ledger)
+            return fade.strength(in: bands)
+        }
+        #expect(strength(rise: -20) == 0)
+        #expect(strength(rise: 0) == 0)
+        let partial = strength(rise: 10)
+        #expect(partial > 0 && partial < 1)
+        #expect(strength(rise: 80) == 1)
+        #expect(strength(rise: 160) < 1)
+        #expect(strength(rise: 180) == 0)
+        #expect(strength(rise: 10) == partial)
+        #expect(strength(rise: 0) == 0)
+        #expect(fade.strength(in: []) == 0)
+    }
+
     @Test func galleryNamesUseOnlyTheLinesTheyNeedAboveTheMetadata() throws {
         let short = try nameFrame(DeckCard(boss: boss("Vesper", weaknesses: [])))
         let wrapped = try nameFrame(DeckCard(boss: boss("Dead End Butcher", weaknesses: [])))

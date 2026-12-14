@@ -25,6 +25,7 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
     @State private var order: [String: Int] = [:]
     @State private var width: CGFloat = 0
     @State private var rail = ScrollPosition()
+    @State private var fades = DeckHeaderFades()
 
     private var drawn: CodexListLayout { drawnLayout ?? layout }
     private var visible: UnobservedScrollMarks { marks ?? ownMarks }
@@ -38,13 +39,18 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
                 .frame(height: chrome.topSpacing(for: drawn))
                 .animation(lead.morph, value: drawn)
             ForEach(sections) { section in
+                let bands = DeckBandCards.bands(in: section)
                 Section {
-                    ForEach(DeckBandCards.bands(in: section)) { band in
+                    ForEach(bands) { band in
                         self.band(band, section: section)
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView(axis: .vertical)) } action: {
                                 visible.bands[band.id] = $0
+                                fades.update(band, frame: $0, section: section, ledger: drawn == .ledger)
                             }
-                            .onDisappear { visible.bands[band.id] = nil }
+                            .onDisappear {
+                                visible.bands[band.id] = nil
+                                fades.remove(band)
+                            }
                     }
                     if section.cards.isEmpty, let note = section.note {
                         Text(note).publicText(DeckStyle.note)
@@ -56,11 +62,11 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
                 } header: {
                     crossfading {
                         DeckHeader(section: section, lanes: kind.lanes, showsLanes: drawn == .ledger,
-                                   lanesAnimation: lead.morph, chrome: chrome, onTrailing: { onTrailing(section) }) { pinned in
+                                   lanesAnimation: lead.morph, chrome: chrome, fade: { fades.strength(in: bands) },
+                                   onTrailing: { onTrailing(section) }) { pinned in
                             if pinned { visible.pinned.insert(section.id) } else { visible.pinned.remove(section.id) }
                         }
                     }
-                    .background(PublicColor.ground)
                     .id(section.id)
                 }
             }
@@ -185,6 +191,30 @@ struct DeckBandCards: Identifiable {
             return DeckBandCards(section: section.id, cards: Array(cards[start..<end]), isFirst: start == 0,
                                  isLast: end == cards.count)
         }
+    }
+}
+
+/// Only observe the two short ramps at a section's edges. In the middle both bands can be offscreen.
+@Observable final class DeckHeaderFades {
+    private var limits: [String: CGFloat] = [:]
+
+    func update(_ band: DeckBandCards, frame: CGRect, section: DeckSection, ledger: Bool) {
+        guard band.isFirst || band.isLast else { return }
+        let header = section.headerHeight(ledger: ledger)
+        let rise = header - frame.minY - (ledger ? 0 : DeckBand.lead)
+        let room = frame.maxY - header
+        let value = max(0, min(1, band.isFirst ? rise / 24 : 1, band.isLast ? room / 44 : 1))
+        let id = band.id
+        if limits[id] != value { limits[id] = value }
+    }
+
+    func remove(_ band: DeckBandCards) {
+        if band.isFirst || band.isLast { limits[band.id] = nil }
+    }
+
+    func strength(in bands: [DeckBandCards]) -> CGFloat {
+        guard let first = bands.first, let last = bands.last else { return 0 }
+        return min(limits[first.id] ?? 1, limits[last.id] ?? 1)
     }
 }
 

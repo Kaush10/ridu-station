@@ -98,6 +98,8 @@ promotion_ceilings = {
     "no-live-blur-or-mask": {
         # Veil and drum blurs, the drawer window's foot fade, and the stretch slab's fixed-height bevel fade.
         station_design + "PublicHead.swift": 4,
+        # Only the narrow material strip under a pinned deck heading, never the scrolling cards.
+        public_ui + "Kit/Deck/DeckRow.swift": 1,
         # Boss art fades into the stage without covering the monogram below it.
         public_ui + "Endgame/EndgameParts.swift": 2,
         public_ui + "Events/EventsCodes.swift": 1,
