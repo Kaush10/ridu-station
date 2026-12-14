@@ -201,19 +201,15 @@ private struct BossDossierFront: View {
         ZStack(alignment: .bottomLeading) {
             PublicColor.sidebarChamber.opacity(surface == .glass ? 0.65 : 1)
             ZStack(alignment: .bottomLeading) {
-                PublicFramedImage(board.art, framing: board.crop.cacheName, place: board.crop.place) {
+                let framing = DrawerArtFraming.boss
+                PublicFramedImage(board.art, framing: framing.cacheName,
+                                  fade: PublicEdgeFade(top: 0.06, sides: 0.12, bottomFrom: 0.82), place: framing.place) {
                     Text(EndgameArt.initials(of: board.bossName))
                         .publicText(PublicTextStyle(100, .black, expanded: true, tracking: -0.02, color: PublicColor.machined))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .padding(.top, 36)
                         .padding(.trailing, 18)
                 }
-                .frame(maxWidth: 300 * board.dockedScale)
-                .overlay(alignment: .leading) {
-                    LinearGradient(colors: [PublicColor.sidebarChamber, .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: 64)
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityHidden(true)
                 LinearGradient(stops: [.init(color: PublicColor.sidebarChamber.opacity(0.86), location: 0),
                                        .init(color: PublicColor.sidebarChamber.opacity(0.55), location: 0.45),
@@ -221,7 +217,14 @@ private struct BossDossierFront: View {
                                startPoint: .leading, endPoint: .trailing)
                 LinearGradient(colors: [.clear, PublicColor.sidebarChamber.opacity(0.76)],
                                startPoint: .center, endPoint: .bottom)
-                identity.padding(18)
+                GeometryReader { box in
+                    identity
+                        .frame(width: box.size.width * 0.64, alignment: .leading)
+                        .frame(maxHeight: .infinity, alignment: .bottomLeading)
+                        .padding(.leading, 18)
+                        .padding(.top, 48)
+                        .padding(.bottom, 16)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             .deckFace(board.bossName)
@@ -296,7 +299,7 @@ private struct BossDossierFront: View {
         case "Clockwork Sentinel": "Clockwork\nSentinel"
         default: board.bossName
         }
-        return StationDisplayHeading(name, size: 40, lineLimit: 2)
+        return StationDisplayHeading(name, size: name.count > 22 ? 30 : 40, lineLimit: 3)
             .accessibilityLabel(board.bossName)
             .accessibilityAddTraits(.isHeader)
     }

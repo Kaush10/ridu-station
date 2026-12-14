@@ -1,6 +1,5 @@
 import Foundation
 import StationCore
-import StationDesignKit
 
 public struct BossDossierBoard: Equatable, Sendable {
     public struct ResistanceRow: Hashable, Identifiable, Sendable {
@@ -54,8 +53,6 @@ public struct BossDossierBoard: Equatable, Sendable {
     let runCycle: AssaultCycle?
     let stageNumber: Int?
     let cycleBossNames: [String]
-    let crop: OverhangCrop
-    let dockedScale: CGFloat
 
     var currentRuns: [RunEntry] { runs.filter { $0.cycleID == runCycle?.id } }
     var earlierRuns: [RunEntry] { runs.filter { $0.cycleID != runCycle?.id } }
@@ -131,8 +128,6 @@ public struct BossDossierBoard: Equatable, Sendable {
         self.shortName = masked ? bossName : catalogBoss?.shortName ?? self.bossName
         let noArt = key == CodexKey.normalize("Clockwork Sentinel")
         self.art = inputs.remoteArt && !noArt ? inputs.catalog.bossPortrait(named: bossName, intel: intel, recordedArt: runArt) : nil
-        self.crop = OverhangCrop()
-        self.dockedScale = key == CodexKey.normalize("Dead End Butcher") ? 0.84 : 1
         let window = brief.map { DateInterval(start: $0.startsAt, end: $0.endsAt) }
         let selectedDay = cycleId.flatMap(GameDay.init)
         self.runCycle = archiveCycles.first { cycle in

@@ -51,4 +51,17 @@ struct DrawerArtFramingTests {
             #expect(rect.maxX <= width - 10)
         }
     }
+
+    @Test(arguments: [CGSize(width: 460, height: 460), CGSize(width: 320, height: 640), CGSize(width: 720, height: 360)])
+    func bossesFitTheEnclosedDisplay(image: CGSize) throws {
+        for width: CGFloat in [280, 370, 408, 600] {
+            let frame = CGSize(width: width, height: 248)
+            let rect = try #require(DrawerArtFraming.boss.place(image: image, frame: frame))
+            #expect(abs(rect.width / rect.height - image.width / image.height) < 0.001)
+            #expect(rect.minY >= -0.001)
+            #expect(rect.maxY <= frame.height + 0.001)
+            #expect(rect.midX > width * 0.62)
+            #expect(abs(rect.maxX - width) < 0.001)
+        }
+    }
 }
