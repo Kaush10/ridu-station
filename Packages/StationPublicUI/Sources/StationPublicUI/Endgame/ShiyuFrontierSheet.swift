@@ -71,6 +71,7 @@ private struct ShiyuFrontierContent: View {
                 }
             }
         }
+        .sensoryFeedback(PublicHaptics.selection, trigger: stage?.number)
     }
 }
 

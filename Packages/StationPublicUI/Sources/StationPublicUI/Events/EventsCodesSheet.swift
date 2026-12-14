@@ -501,8 +501,12 @@ struct EventsCodesSheet: View {
                         Task { await queue.addAfterglowToPlanner(with: station) }
                     } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: afterglow.addedToPlanner ? "checkmark" : "plus")
-                                .foregroundStyle(afterglow.addedToPlanner ? PublicColor.up : PublicColor.text)
+                            if queue.isSavingReward {
+                                EventsSpinner(color: PublicColor.text)
+                            } else {
+                                Image(systemName: afterglow.addedToPlanner ? "checkmark" : "plus")
+                                    .foregroundStyle(afterglow.addedToPlanner ? PublicColor.up : PublicColor.text)
+                            }
                             Text(afterglow.addedToPlanner
                                  ? "Added \(EventsFormat.number(afterglow.totalPolychromes)) to Pull Planner"
                                  : "Add \(EventsFormat.number(afterglow.totalPolychromes)) to Pull Planner")
@@ -510,6 +514,8 @@ struct EventsCodesSheet: View {
                     }
                     .buttonStyle(EventsKeyStyle(kind: .metal, height: 50, label: EventsStyle.sheetKey))
                     .disabled(afterglow.addedToPlanner || queue.isSavingReward)
+                    .sensoryFeedback(PublicHaptics.success, trigger: afterglow.addedToPlanner) { _, now in now }
+                    .sensoryFeedback(PublicHaptics.failure, trigger: queue.plannerFailurePulse)
 
                     Text(plannerCaption(added: afterglow.addedToPlanner, walletPolychromes: walletPolychromes))
                         .publicText(EventsStyle.note)

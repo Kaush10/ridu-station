@@ -158,6 +158,7 @@ final class EventsRedeemQueue {
     private(set) var waiting: [CodeRedemption.Code] = []
     private(set) var isRunning = false
     private(set) var isSavingReward = false
+    private(set) var plannerFailurePulse = 0
     @ObservationIgnored private var ceremonyAccount: UUID?
     private(set) var ceremony: EventsCeremony?
     private(set) var stampPulse = 0
@@ -292,8 +293,10 @@ final class EventsRedeemQueue {
               var model = ceremony, let amount = model.markAddedToPlanner() else { return }
         isSavingReward = true
         defer { isSavingReward = false }
-        if await station.addPolychromesToWallet(amount), ceremony?.runID == model.runID {
-            ceremony = model
+        if await station.addPolychromesToWallet(amount) {
+            if ceremony?.runID == model.runID { ceremony = model }
+        } else {
+            plannerFailurePulse += 1
         }
     }
 

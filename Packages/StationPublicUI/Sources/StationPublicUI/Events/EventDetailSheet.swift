@@ -16,6 +16,13 @@ struct EventDetailSheet: View {
                 EventDetailBody(event: current, now: inputs.now, format: format, catalog: inputs.catalog,
                                 companion: inputs.companion, fallbackCover: board.versionCover,
                                 remoteArt: inputs.remoteArt)
+            } else if inputs.events == nil {
+                HStack(spacing: 8) {
+                    PublicLoadingIndicator("Loading the event").accessibilityHidden(true)
+                    Text("Loading the event…").publicText(EventsStyle.summary)
+                }
+                .accessibilityElement(children: .combine)
+                .stationHero()
             } else {
                 Text("This event isn't running.")
                     .publicText(EventsStyle.summary)
@@ -190,7 +197,10 @@ struct EventRewards: View {
                             .stationInteractiveGlass(in: Capsule())
                         }
                         .buttonStyle(.plain)
-                        .sensoryFeedback(PublicHaptics.success, trigger: claimControl.claimed) { _, now in now }
+                        // The plain glass pill has no press tick of its own: claiming lands success, un-claiming a light key.
+                        .sensoryFeedback(trigger: claimControl.claimed) { _, now in
+                            now ? PublicHaptics.success : PublicHaptics.glassKey
+                        }
                         .accessibilityHint(claimControl.claimed ? "Marks it not claimed" : "Marks it claimed")
                     }
                 }

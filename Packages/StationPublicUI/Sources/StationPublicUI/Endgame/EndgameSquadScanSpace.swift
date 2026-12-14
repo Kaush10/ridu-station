@@ -95,7 +95,8 @@ struct EndgameSquadScanSpace: View {
             ) { customBosses, customPins in
                 bosses = customBosses
                 pinsByEncounter = customPins
-                startLivingScan(bosses: customBosses, pins: customPins, mode: mode)
+                // The sheet's lit key already landed its press: the scan starts without a second key tap.
+                startLivingScan(bosses: customBosses, pins: customPins, mode: mode, keyTap: false)
             }
         }
         .onAppear {
@@ -964,10 +965,11 @@ struct EndgameSquadScanSpace: View {
 
     private func startLivingScan(bosses targetBosses: [EndgameSquadScanBoss],
                                  pins targetPins: [String: Set<AgentID>],
-                                 mode targetMode: EndgameSquadScanMode) {
+                                 mode targetMode: EndgameSquadScanMode,
+                                 keyTap: Bool = true) {
         scanTask?.cancel()
         pinResolveTask?.cancel()
-        metalKeyPulse += 1
+        if keyTap { metalKeyPulse += 1 }
         prefetchBossArt(targetBosses)
 
         let context = solveContext

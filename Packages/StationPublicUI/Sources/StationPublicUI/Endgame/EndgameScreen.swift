@@ -39,6 +39,9 @@ struct EndgameScreen: View {
                 } content: {
                     EndgameBody(board: board, format: format, region: inputs.region,
                                 hasSelectableBuffs: !(inputs.companion.currentAssaultBrief?.selectableBuffs.isEmpty ?? true),
+                                read: EndgameReadState(
+                                    reading: board.isLinked ? inputs.isReading : inputs.companion.isLoadingCycle,
+                                    offline: inputs.isOffline || inputs.companion.isOffline),
                                 savedScans: savedScans,
                                 present: present, presentCodex: presentCodex, openAfterglow: openAfterglow,
                                 openSquadScan: { openScanSpace(savedRecord: nil, board: board) },

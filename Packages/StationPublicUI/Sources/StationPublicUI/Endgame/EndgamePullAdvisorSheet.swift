@@ -25,13 +25,22 @@ struct EndgamePullAdvisorSheet: View {
             }
             switch prompt ?? board {
             case nil:
-                Text("Weighing every unowned agent…")
-                    .publicText(EndgameStyle.detail, color: PublicColor.muted)
-                    .padding(.horizontal, 4)
+                HStack(spacing: 8) {
+                    PublicLoadingIndicator("Weighing every unowned agent")
+                    Text("Weighing every unowned agent…")
+                        .publicText(EndgameStyle.detail, color: PublicColor.muted)
+                }
+                .padding(.horizontal, 4)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Weighing every unowned agent")
             case .guest:
                 promptCard(title: "Link HoYoLAB to begin",
                            detail: "Pull Advisor reads the agents you own, then weighs every unowned agent against your roster gaps and boss teams.",
                            linkTitle: "Link HoYoLAB")
+            case .noAgents where station.inputs.isReading:
+                promptCard(title: "Reading your roster…",
+                           detail: "Pull Advisor weighs every unowned agent once HoYoLAB returns the agents you own.",
+                           linkTitle: nil, reading: true)
             case .noAgents:
                 promptCard(title: "No agents synced yet",
                            detail: "Your roster appears here after the next HoYoLAB read. Pull Advisor needs it to weigh each unowned agent.",
@@ -43,6 +52,8 @@ struct EndgamePullAdvisorSheet: View {
         .task(id: context) {
             board = await PullAdvisorBoard.load(context)
         }
+        .sensoryFeedback(PublicHaptics.selection, trigger: expanded)
+        .sensoryFeedback(PublicHaptics.selection, trigger: unfolded)
         .accessibilityIdentifier("endgame.pullAdvisor.sheet")
     }
 
@@ -150,10 +161,13 @@ struct EndgamePullAdvisorSheet: View {
         .accessibilityIdentifier("endgame.pullAdvisor.section.\(section.lift.rawValue)")
     }
 
-    private func promptCard(title: String, detail: String, linkTitle: String?) -> some View {
+    private func promptCard(title: String, detail: String, linkTitle: String?, reading: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).publicText(EndgameStyle.rowTitle)
+                HStack(spacing: 8) {
+                    if reading { PublicLoadingIndicator(title).accessibilityHidden(true) }
+                    Text(title).publicText(EndgameStyle.rowTitle)
+                }
                 Text(detail)
                     .publicText(EndgameStyle.detail)
                     .fixedSize(horizontal: false, vertical: true)

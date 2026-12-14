@@ -9,6 +9,8 @@ struct EventsClaimSection: View {
     let catalog: PublicCatalog
     var companion: PublicCompanionState = PublicCompanionState()
     var remoteArt = true
+    /// The events feed has not landed yet: the empty slab reads as loading, not as nothing to claim.
+    var feedPending = false
     var onOpen: (PublicEventRow) -> Void
     @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -27,10 +29,16 @@ struct EventsClaimSection: View {
                 .transition(.opacity)
             } else if total == 0 {
                 PublicSlab(padding: EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)) {
-                    Text(board.nextOpening.map { "Nothing to claim · next opens \(format.weekdayDay($0.starts))" } ?? "Nothing to claim")
-                        .publicText(PublicTextStyle(15, color: PublicColor.detail))
-                        .padding(.vertical, 8)
-                        .frame(minHeight: 52)
+                    HStack(spacing: 8) {
+                        if feedPending { PublicLoadingIndicator("Loading events").accessibilityHidden(true) }
+                        Text(feedPending ? "Loading events…"
+                             : board.nextOpening.map { "Nothing to claim · next opens \(format.weekdayDay($0.starts))" } ?? "Nothing to claim")
+                            .publicText(PublicTextStyle(15, color: PublicColor.detail))
+                            .contentTransition(.opacity)
+                    }
+                    .padding(.vertical, 8)
+                    .frame(minHeight: 52)
+                    .animation(PublicMotion.headFade, value: feedPending)
                 }
             } else {
                 list.transition(.opacity)
@@ -38,6 +46,7 @@ struct EventsClaimSection: View {
         }
         .padding(.horizontal, PublicMetric.gutter)
         .animation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion), value: board.toClaim.map(\.id))
+        .sensoryFeedback(PublicHaptics.selection, trigger: foldOpen)
     }
 
     private var list: some View {

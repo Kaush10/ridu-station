@@ -89,7 +89,8 @@ struct EventsScreen: View {
                         format: format,
                         catalog: inputs.catalog,
                         companion: station.inputs.companion,
-                        remoteArt: station.inputs.remoteArt
+                        remoteArt: station.inputs.remoteArt,
+                        feedPending: inputs.events == nil
                     ) { row in
                         navigation.present(.event(row.id), on: .events)
                     }
@@ -164,6 +165,7 @@ struct EventsScreen: View {
             }
         }
         .environment(redeemQueue)
+        .sensoryFeedback(PublicHaptics.selection, trigger: showAllClaimedList)
     }
 
     private func claimedUnfold(board: EventsBoard, now: Date, format: EventsFormat, catalog: PublicCatalog) -> some View {

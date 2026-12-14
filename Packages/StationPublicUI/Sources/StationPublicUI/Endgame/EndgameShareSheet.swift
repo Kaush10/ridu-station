@@ -14,7 +14,9 @@ struct EndgameShareSheet: View {
     @State private var art: [URL: CGImage] = [:]
     @State private var exporting = false
     @State private var copied = false
+    @State private var copying = false
     @State private var saved = 0
+    @State private var failed = 0
     @Environment(PublicStation.self) private var station
     @Environment(\.displayScale) private var displayScale
 
@@ -68,6 +70,7 @@ struct EndgameShareSheet: View {
                         if case .success = result { saved += 1 }
                     }
                     .sensoryFeedback(PublicHaptics.success, trigger: saved)
+                    .sensoryFeedback(PublicHaptics.failure, trigger: failed)
                 } else {
                     VStack(alignment: .leading, spacing: 16) {
                         StationDrawerHeader("Share card")
@@ -123,9 +126,10 @@ struct EndgameShareSheet: View {
 
                 Button { copyPNG(item) } label: {
                     drawerActionRow(title: copied ? "Copied" : "Copy",
-                                    systemImage: copied ? "checkmark" : "doc.on.doc")
+                                    systemImage: copied ? "checkmark" : "doc.on.doc", busy: copying)
                 }
                 .buttonStyle(.plain)
+                .disabled(copying)
 
                 EndgameStyle.trophyDivider.frame(height: 1).padding(.leading, 16)
 
@@ -163,26 +167,37 @@ struct EndgameShareSheet: View {
         }
     }
 
-    private func drawerActionRow(title: String, systemImage: String) -> some View {
+    private func drawerActionRow(title: String, systemImage: String, busy: Bool = false) -> some View {
         HStack {
             Text(title).publicText(EndgameStyle.trophyActionRow)
             Spacer(minLength: 8)
-            Image(systemName: systemImage)
-                .fixedPublicFont(.symbol(17, .regular))
-                .foregroundStyle(PublicColor.white)
+            if busy {
+                PublicLoadingIndicator("Rendering the card")
+            } else {
+                Image(systemName: systemImage)
+                    .fixedPublicFont(.symbol(17, .regular))
+                    .foregroundStyle(PublicColor.white)
+            }
         }
         .frame(height: 46)
         .padding(.horizontal, 16)
         .contentShape(.rect)
     }
 
+    /// Rendering fetches the art at export scale, so the row shows it working and a second tap waits for the first.
     private func copyPNG(_ item: RenderedSharePNG) {
+        guard !copying else { return }
+        copying = true
         Task {
-            guard let cgImage = await item.render() else { return }
-            let data = await Task.detached(priority: .userInitiated) {
-                PublicImageCache.pngData(from: cgImage)
-            }.value
-            guard let data else { return }
+            var data: Data?
+            if let cgImage = await item.render() {
+                data = await Task.detached(priority: .userInitiated) { PublicImageCache.pngData(from: cgImage) }.value
+            }
+            copying = false
+            guard let data else {
+                failed += 1
+                return
+            }
             #if canImport(UIKit)
             UIPasteboard.general.setData(data, forPasteboardType: UTType.png.identifier)
             #endif

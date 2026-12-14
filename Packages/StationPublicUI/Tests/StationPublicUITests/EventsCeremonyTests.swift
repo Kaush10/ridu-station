@@ -205,12 +205,14 @@ struct EventsCeremonyTests {
         await queue.addAfterglowToPlanner(with: station)
         #expect(station.writeError != nil)
         #expect(queue.ceremony?.stage == .afterglow(reward))
+        #expect(queue.plannerFailurePulse == 1)
         try FileManager.default.removeItem(at: file)
         try FileManager.default.moveItem(at: backup, to: file)
         async let first: Void = queue.addAfterglowToPlanner(with: station)
         async let second: Void = queue.addAfterglowToPlanner(with: station)
         _ = await (first, second)
         #expect(station.inputs.archive.plans.planner(of: uid).wallet?.polychromes == before + reward.totalPolychromes)
+        #expect(queue.plannerFailurePulse == 1)
     }
 
     @Test func queueRunCeremonyStopsOnRateLimitWithNoAfterglow() async throws {

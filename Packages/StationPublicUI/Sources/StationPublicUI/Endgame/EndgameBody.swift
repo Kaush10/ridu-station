@@ -7,6 +7,8 @@ struct EndgameBody: View {
     let format: EndgameFormat
     let region: ServerRegion
     var hasSelectableBuffs = false
+    /// What an unread panel says while a read is out or the station is offline.
+    var read = EndgameReadState()
     var savedScans = EndgameSquadScanSavedGroups(thisCycle: [], earlierCycles: [])
     let present: (PublicSheetRoute) -> Void
     var presentCodex: (CodexSheetRoute) -> Void = { _ in }
@@ -36,7 +38,7 @@ struct EndgameBody: View {
             VStack(alignment: .leading, spacing: 28) {
                 if board.assaultLeads {
                     EndgameAssaultSection(panel: board.assault, now: board.now, format: format, isLinked: board.isLinked,
-                                          hasSelectableBuffs: hasSelectableBuffs,
+                                          read: read, hasSelectableBuffs: hasSelectableBuffs,
                                           foldedScanBosses: canShowScan && isFolded ? scanBosses : nil,
                                           savedScans: savedScans,
                                           present: present, presentCodex: presentCodex,
@@ -46,7 +48,7 @@ struct EndgameBody: View {
                 } else {
                     shiyuSection
                     EndgameAssaultSection(panel: board.assault, now: board.now, format: format, isLinked: board.isLinked,
-                                          hasSelectableBuffs: hasSelectableBuffs,
+                                          read: read, hasSelectableBuffs: hasSelectableBuffs,
                                           foldedScanBosses: canShowScan && isFolded ? scanBosses : nil,
                                           savedScans: savedScans,
                                           present: present, presentCodex: presentCodex,
@@ -71,7 +73,7 @@ struct EndgameBody: View {
     }
 
     private var shiyuSection: some View {
-        EndgameShiyuSection(panel: board.shiyu, now: board.now, format: format, isLinked: board.isLinked) {
+        EndgameShiyuSection(panel: board.shiyu, now: board.now, format: format, isLinked: board.isLinked, read: read) {
             presentCodex(.shiyuFrontiers())
         }
     }
@@ -82,6 +84,7 @@ private struct EndgameShiyuSection: View {
     let now: Date
     let format: EndgameFormat
     let isLinked: Bool
+    let read: EndgameReadState
     let openFrontiers: () -> Void
 
     var body: some View {
@@ -96,7 +99,7 @@ private struct EndgameShiyuSection: View {
             switch panel {
             case .live(let live): EndgameShiyuCard(live: live, now: now, format: format)
             case .resets(_, let closes): EndgameShiyuResets(closes: closes, now: now, format: format)
-            case .unknown: EndgameNotRead(isLinked: isLinked)
+            case .unknown: EndgameNotRead(isLinked: isLinked, read: read)
             }
             ShiyuFrontierLink(open: openFrontiers)
         }
@@ -366,19 +369,51 @@ struct EndgameCountdown: View {
     }
 }
 
+/// Whether the read that fills an unread panel is out, and whether the station is offline.
+struct EndgameReadState: Hashable {
+    /// Linked: the HoYoLAB read. Guest: the rotation feed.
+    var reading = false
+    var offline = false
+}
+
 private struct EndgameNotRead: View {
     let isLinked: Bool
+    let read: EndgameReadState
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(isLinked ? "Not read yet" : "Lineup unavailable").publicText(EndgameStyle.rowTitle)
-            Text(isLinked ? "Scores arrive with the next HoYoLAB read."
-                 : "Connect to load the current rotation, or link HoYoLAB.")
+            HStack(spacing: 8) {
+                if read.reading {
+                    PublicLoadingIndicator(title)
+                        .transition(.opacity)
+                }
+                Text(title).publicText(EndgameStyle.rowTitle).contentTransition(.opacity)
+            }
+            Text(detail)
                 .publicText(EndgameStyle.detail)
+                .contentTransition(.opacity)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .publicSurface(.slab())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title). \(detail)")
+        .animation(PublicMotion.headFade, value: read)
+    }
+
+    private var title: String {
+        if read.reading { return isLinked ? "Reading HoYoLAB…" : "Loading this rotation…" }
+        if read.offline { return "Offline" }
+        return isLinked ? "Not read yet" : "Lineup unavailable"
+    }
+
+    private var detail: String {
+        if read.reading { return isLinked ? "Scores arrive in a moment." : "Bosses and dates arrive in a moment." }
+        if read.offline {
+            return isLinked ? "Scores arrive with the next HoYoLAB read once you're back online."
+                : "Reconnect to load the current rotation, or link HoYoLAB."
+        }
+        return isLinked ? "Scores arrive with the next HoYoLAB read." : "Connect to load the current rotation, or link HoYoLAB."
     }
 }
 
@@ -387,6 +422,7 @@ private struct EndgameAssaultSection: View {
     let now: Date
     let format: EndgameFormat
     let isLinked: Bool
+    let read: EndgameReadState
     let hasSelectableBuffs: Bool
     var foldedScanBosses: [EndgameBossCard]?
     var savedScans = EndgameSquadScanSavedGroups(thisCycle: [], earlierCycles: [])
@@ -474,7 +510,7 @@ private struct EndgameAssaultSection: View {
                     )
                 }
             case .unknown:
-                EndgameNotRead(isLinked: isLinked)
+                EndgameNotRead(isLinked: isLinked, read: read)
             }
         }
     }

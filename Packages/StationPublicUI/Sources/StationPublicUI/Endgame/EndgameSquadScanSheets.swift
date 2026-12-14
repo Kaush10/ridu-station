@@ -244,6 +244,8 @@ struct EndgameSquadCustomSheet: View {
             .padding(EdgeInsets(top: 12, leading: PublicMetric.gutter, bottom: 16, trailing: PublicMetric.gutter))
             .accessibilityIdentifier("endgame.squadScan.runCustomButton")
         }
+        .sensoryFeedback(PublicHaptics.segment, trigger: activeRoomIndex)
+        .sensoryFeedback(PublicHaptics.selection, trigger: CustomPicks(bosses: selectedBosses.map(\.name), pins: pinsByEncounter))
         .accessibilityIdentifier("endgame.squadScan.customSheet")
     }
 
@@ -293,6 +295,12 @@ struct EndgameSquadCustomSheet: View {
             .buttonStyle(.plain)
         }
         .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
+    }
+
+    /// A boss swap, a pin and Clear pins each tick once.
+    private struct CustomPicks: Equatable {
+        let bosses: [String]
+        let pins: [String: Set<AgentID>]
     }
 
     private func replaceBoss(at index: Int, with candidate: EndgameSquadScanBoss) {
