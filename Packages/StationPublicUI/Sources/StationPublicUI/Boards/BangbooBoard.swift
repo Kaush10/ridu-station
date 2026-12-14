@@ -64,8 +64,6 @@ public struct BangbooBoard: Hashable, Sendable {
 
     public var pager: String { String(format: "%02d / %02d", position, order.count) }
 
-    public var compactPager: String { String(format: "%02d/%02d", position, order.count) }
-
     public func neighbour(_ step: Int) -> Int? {
         guard let index = order.firstIndex(of: bangboo.id), order.indices.contains(index + step) else { return nil }
         return order[index + step]
@@ -73,10 +71,6 @@ public struct BangbooBoard: Hashable, Sendable {
 
     /// The half's one partner row: the faction when there is one, else the attribute.
     public var leadPartners: Partners? { factionPartners ?? attributePartners }
-
-    public var subtitle: String {
-        [attribute?.rawValue, "Lv \(bangboo.level)", "R\(bangboo.rank)"].compactMap(\.self).joined(separator: " · ")
-    }
 
     static func hoyoWiki(_ url: URL) -> URL? {
         guard url.scheme == "https", let host = url.host(), host.hasSuffix(".hoyoverse.com") else { return nil }

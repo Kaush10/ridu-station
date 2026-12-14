@@ -9,7 +9,7 @@ struct BangbooSheet: View {
     @Environment(PublicStation.self) private var station
 
     var body: some View {
-        StationDrawer(.overhang, layout: .plain, prefersFull: openPartners || AgentDrawerFixture.board == "04.12") {
+        StationDrawer(.overhang, prefersFull: openPartners || AgentDrawerFixture.board == "04.12") {
             if let board = BangbooBoard(station.inputs, bangboo: current ?? bangboo) {
                 OwnedBangbooDrawer(board: board, openPartners: $openPartners, onStep: { current = $0 })
             } else {
@@ -24,7 +24,6 @@ private struct OwnedBangbooDrawer: View {
     @Binding var openPartners: Bool
     let onStep: (Int) -> Void
     @State private var bonus: WikiCondition?
-    @Namespace private var morph
     @Environment(\.stationDrawerLandedLarge) private var full
     @Environment(\.stationSheetSurface) private var surface
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -33,33 +32,20 @@ private struct OwnedBangbooDrawer: View {
 
     var body: some View {
         VStack(spacing: full ? 12 : 16) {
-            if full {
-                AgentDrawerStrip(title: board.bangboo.name, subtitle: board.subtitle, portrait: board.portrait,
-                                 pager: board.compactPager, rank: board.rarity, fitsPortrait: true) { EmptyView() }
-                    .modifier(BuildGeometry(id: "bangboo", namespace: morph, reduceMotion: reduceMotion))
-                    .deckPager(enabled: board.order.count > 1, page: page)
-                details
-            } else {
-                VStack(spacing: 16) {
-                    hero
-                        .modifier(BuildGeometry(id: "bangboo", namespace: morph, reduceMotion: reduceMotion))
-                        .deckPager(enabled: board.order.count > 1, page: page)
-                    wells
-                    if let partners = board.leadPartners {
-                        Button { openPartners = true } label: {
-                            BangbooPartnerRow(partners: partners)
-                        }
-                        .buttonStyle(AgentsPressStyle())
+            VStack(spacing: 16) {
+                hero
+                wells
+                if !full, let partners = board.leadPartners {
+                    Button { openPartners = true } label: {
+                        BangbooPartnerRow(partners: partners)
                     }
+                    .buttonStyle(AgentsPressStyle())
                 }
-                .padding(.bottom, 16)
-                .fixedSize(horizontal: false, vertical: true)
-                .stationHero()
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .stationHero()
+            if full { details }
         }
-        .padding(.top, 22)
-        .padding(.horizontal, PublicMetric.gutter)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: full)
         .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: board.bangboo.id)
         .sensoryFeedback(PublicHaptics.segment, trigger: board.bangboo.id)
@@ -80,13 +66,14 @@ private struct OwnedBangbooDrawer: View {
                 RadialGradient(colors: [Attribute.tint(board.attribute).opacity(0.38), PublicColor.artGround],
                                center: UnitPoint(x: 0.74, y: 0.36), startRadius: 12, endRadius: 210)
                     .opacity(surface == .glass ? 0.68 : 1)
-                PublicRemoteImage(board.portrait, fit: true)
-                    .frame(width: min(132, box.size.width / 2), height: 198)
-                    .padding(.trailing, 26)
+                let framing = DrawerArtFraming.bangboo
+                PublicFramedImage(board.portrait, framing: framing.cacheName, place: framing.place) { EmptyView() }
+                    .accessibilityHidden(true)
                 LinearGradient(colors: [.black.opacity(0.72), .clear], startPoint: .leading, endPoint: .trailing)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .deckFace(board.bangboo.id)
+            .deckPager(enabled: board.order.count > 1, page: page)
             .crtGlass(radius: 12, depth: .hero)
             .overlay(alignment: .topLeading) {
                 DeckPageControls(subject: "Bangboo", counter: board.pager,
@@ -108,8 +95,8 @@ private struct OwnedBangbooDrawer: View {
                     }
                     Text(board.bangboo.name)
                         .publicText(PublicTextStyle(32, .black, expanded: true, tracking: -0.02, maxScale: 1.2))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.7)
                     HStack(spacing: 5) {
                         if let attribute = board.attribute {
                             OfficialIcon(attribute, size: 14)
@@ -120,8 +107,10 @@ private struct OwnedBangbooDrawer: View {
                     }
                     .publicText(AgentSheetStyle.identity)
                 }
-                .padding(12)
+                .frame(maxWidth: box.size.width * 0.52, alignment: .leading)
+                .padding(16)
                 .deckFace(board.bangboo.id)
+                .allowsHitTesting(false)
             }
         }
         .clipShape(.rect(cornerRadius: 12))
@@ -157,37 +146,27 @@ private struct OwnedBangbooDrawer: View {
     }
 
     private var details: some View {
-        ScrollViewReader { scroll in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    CompanionDetailView(subject: "Bangboo skills", load: {
-                        await station.loadBangbooKit(named: board.bangboo.name)
-                    }) { entry, cachedAt in
-                        OwnedBangbooKit(entry: entry, board: board, cachedAt: cachedAt)
+        VStack(alignment: .leading, spacing: 14) {
+            let groups = [board.factionPartners, board.attributePartners].compactMap { $0 }
+            if !groups.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("PARTNERS").publicText(PublicType.kicker)
+                    ForEach(groups, id: \.basis) { partners in
+                        BangbooPartnerRow(partners: partners, hop: { navigation.presentBuild(of: $0, on: .agents) })
                     }
-                    .id(board.bangboo.id)
-                    Rectangle().fill(AgentSheetStyle.hairline).frame(height: 1)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("PARTNERS").publicText(PublicType.kicker)
-                        ForEach([board.factionPartners, board.attributePartners].compactMap { $0 }, id: \.basis) { partners in
-                            BangbooPartnerRow(partners: partners, hop: { navigation.presentBuild(of: $0, on: .agents) })
-                        }
-                    }
-                    .id("partners")
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 16)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                EndgameHairline()
             }
-            .scrollIndicators(.hidden)
-            .clipShape(.rect(cornerRadius: 28))
-            .publicSurface(AgentSheetStyle.frontSlab)
-            .padding(.bottom, 12)
-            .onChange(of: openPartners, initial: true) { _, open in
-                if open { scroll.scrollTo("partners", anchor: .bottom) }
+            CompanionDetailView(subject: "Bangboo skills", load: {
+                await station.loadBangbooKit(named: board.bangboo.name)
+            }) { entry, cachedAt in
+                OwnedBangbooKit(entry: entry, board: board, cachedAt: cachedAt)
             }
+            .id(board.bangboo.id)
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { PublicMorphSurface(AgentSheetStyle.frontSlab) }
     }
 }
 
@@ -218,7 +197,7 @@ private struct BangbooPartnerRow: View {
             }
         }
         .padding(.horizontal, 2)
-        .frame(minHeight: 40)
+        .frame(minHeight: 44)
         .contentShape(.rect)
     }
 
@@ -339,8 +318,7 @@ private struct OwnedBangbooSkill: View {
         }
         .padding(EdgeInsets(top: 4, leading: 5, bottom: 4, trailing: 10))
         .frame(minHeight: 28)
-        .background(Color(rgba: 0x26282CFF), in: .capsule)
-        .overlay { Capsule().strokeBorder(Color(rgba: 0xFFFFFF14)) }
+        .publicSurface(.drawerPill())
         .accessibilityElement(children: .combine)
     }
 
@@ -358,12 +336,10 @@ private struct OwnedBangbooSkill: View {
                             .publicText(PublicTextStyle(12, selected ? .bold : .regular, tabular: true,
                                                         color: selected ? PublicColor.sidebarGround : PublicColor.detail))
                     }
-                    .frame(maxWidth: .infinity, minHeight: 34)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .background {
                         if selected {
-                            LinearGradient(colors: [Color(rgba: 0xE9EAECFF), Color(rgba: 0xBFC2C7FF)],
-                                           startPoint: .top, endPoint: .bottom)
-                                .clipShape(.rect(cornerRadius: 7))
+                            AgentSheetStyle.satin(7)
                         }
                     }
                     .contentShape(.rect)
@@ -373,7 +349,7 @@ private struct OwnedBangbooSkill: View {
             }
         }
         .padding(3)
-        .publicSurface(PublicSurface(shape: .rounded(10), paints: [.solid(PublicColor.sidebarGround)]))
+        .publicSurface(.instrumentWell(radius: 10))
         .sensoryFeedback(PublicHaptics.segment, trigger: rank)
     }
 

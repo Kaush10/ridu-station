@@ -133,21 +133,6 @@ extension AgentSheetStyle {
     static let frontSlab = PublicSurface.slab(shape: .continuous(28), contact: true)
 }
 
-struct AgentDrawerSliver: View {
-    let height: CGFloat
-    let radius: CGFloat
-    let visible: Bool
-
-    var body: some View {
-        if visible {
-            Color.clear
-                .frame(width: 40, height: height)
-                .publicSurface(AgentSheetStyle.card(radius))
-                .accessibilityHidden(true)
-        }
-    }
-}
-
 struct AgentDrawerWell<Content: View>: View {
     @Environment(\.stationSheetSurface) private var surface
     let title: String
@@ -174,71 +159,6 @@ struct AgentDrawerWell<Content: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .publicSurface(AgentSheetStyle.lcd(16))
         .accessibilityElement(children: .combine)
-    }
-}
-
-struct AgentDrawerStrip<Trailing: View>: View {
-    let title: String
-    let subtitle: String
-    let portrait: URL?
-    var framing: AgentArtFraming?
-    let pager: String
-    var showsSliver = false
-    var rank: Rarity?
-    var fitsPortrait = false
-    @ViewBuilder let trailing: Trailing
-
-    var body: some View {
-        ZStack(alignment: .trailing) {
-            AgentDrawerSliver(height: 68, radius: 14, visible: showsSliver)
-            HStack(spacing: 12) {
-                Group {
-                    if fitsPortrait {
-                        PublicRemoteImage(portrait, fit: true).crtGlass(radius: 11, depth: .strip)
-                    } else {
-                        AgentsPortrait(name: title, art: portrait, radius: 11, depth: .strip,
-                                       focus: UnitPoint(x: 0.5, y: 0.16), monogram: 30, framing: framing)
-                    }
-                }
-                .frame(width: 84, height: 74)
-                .deckFace(title)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 5) {
-                        if let rank {
-                            Text(rank.rawValue).publicText(PublicTextStyle(11, .black, italic: true, color: PublicColor.onLit))
-                                .frame(width: 18, height: 18)
-                                .background(rank == .s ? PublicColor.rankS : PublicColor.rankA, in: .rect(cornerRadius: 4))
-                        }
-                        if fitsPortrait {
-                            Text(title)
-                                .publicText(PublicTextStyle(24, .black, expanded: true, tracking: -0.02, maxScale: 1.2))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                        } else {
-                            StationDisplayHeading(title, size: 28)
-                        }
-                    }
-                    Text(subtitle)
-                        .publicText(PublicTextStyle(12, .semibold, color: PublicColor.white.opacity(0.7)))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.72)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .layoutPriority(1)
-                VStack(spacing: 0) {
-                    trailing
-                    Text(pager).publicRoll(pager).publicText(PublicTextStyle(10, .semibold, tabular: true, color: PublicColor.muted))
-                }
-                .fixedSize(horizontal: true, vertical: false)
-            }
-            .padding(.trailing, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(PublicColor.artGround, in: .rect(cornerRadius: 11))
-            .padding(5)
-            .publicSurface(AgentSheetStyle.card(16))
-            .padding(.trailing, showsSliver ? 12 : 0)
-        }
-        .frame(height: 84)
     }
 }
 
