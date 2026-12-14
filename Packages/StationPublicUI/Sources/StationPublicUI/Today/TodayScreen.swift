@@ -92,22 +92,52 @@ struct TodayActions: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
 
+    @State private var refreshing = false
+    @State private var completed = 0
+    @State private var interrupted = 0
+
     var body: some View {
-        Menu("Actions", systemImage: "bolt.fill") {
+        Menu {
             switch board.connection {
             case .noAccount, .uidOnly:
                 Button("Sign in with HoYoLAB", systemImage: "person.crop.circle") { account() }
             case .sessionExpired:
                 Button("Sign in again", systemImage: "person.crop.circle") { account() }
             case .verify, .chroniclePrivate:
-                Button("Read again", systemImage: "arrow.clockwise") { Task { await station.retryReads() } }
+                Button("Read again", systemImage: "arrow.clockwise") { read(retry: true) }
                 Button("Account", systemImage: "person.crop.circle") { account() }
             case .reading, .fresh, .maintenance, .offline, .unavailable:
                 if board.bulbs.contains(where: { $0.daily == .checkIn && !$0.isDone }) {
                     Button("Check in", systemImage: "calendar.badge.checkmark") { Task { await station.signCheckIn() } }
                 }
-                Button("Read now", systemImage: "arrow.clockwise") { Task { await station.refresh() } }
+                Button("Read now", systemImage: "arrow.clockwise") { read(retry: false) }
                 Button("Account", systemImage: "person.crop.circle") { account() }
+            }
+        } label: {
+            if refreshing {
+                PublicLoadingIndicator("Refreshing Today")
+            } else {
+                Label("Actions", systemImage: "bolt.fill")
+            }
+        }
+        .disabled(refreshing)
+        .sensoryFeedback(PublicHaptics.success, trigger: completed)
+        .sensoryFeedback(PublicHaptics.warning, trigger: interrupted)
+    }
+
+    private func read(retry: Bool) {
+        guard !refreshing else { return }
+        refreshing = true
+        Task {
+            defer { refreshing = false }
+            let account = station.inputs.uid
+            let previous = station.inputs.today?.readAt
+            if retry { await station.retryReads() } else { await station.refresh() }
+            guard !Task.isCancelled, account == station.inputs.uid else { return }
+            if station.inputs.gate != .open || station.writeError != nil {
+                interrupted += 1
+            } else if let stamp = station.inputs.today?.readAt, stamp != previous {
+                completed += 1
             }
         }
     }

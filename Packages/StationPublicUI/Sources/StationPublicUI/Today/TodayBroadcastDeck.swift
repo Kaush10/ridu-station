@@ -105,6 +105,7 @@ struct TodayBroadcastDeck: View {
     @State private var lit = false
     /// Counts channel changes, each of which flickers the CRT's art.
     @State private var channelFlips = 0
+    @State private var posterTaps = 0
     @State private var fit: CGFloat = 1
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
@@ -156,6 +157,8 @@ struct TodayBroadcastDeck: View {
             .sensoryFeedback(trigger: armCount) { _, _ in
                 shown == .pass ? PublicHaptics.batteryArm : PublicHaptics.selection
             }
+            .sensoryFeedback(PublicHaptics.selection, trigger: channelFlips)
+            .sensoryFeedback(PublicHaptics.glassKey, trigger: posterTaps)
             .sensoryFeedback(PublicHaptics.passOpen, trigger: openCount)
             .sensoryFeedback(PublicHaptics.passTuck, trigger: tuckCount)
             .sensoryFeedback(PublicHaptics.claimLand, trigger: claim?.landings ?? 0)
@@ -264,6 +267,7 @@ struct TodayBroadcastDeck: View {
             }
             if let channel {
                 Button {
+                    posterTaps += 1
                     switch channel.destination {
                     case .event(let id): navigation.present(.event(id), on: .today)
                     case .events: openURL(PublicLink.url(to: .events, scheme: linkScheme))
@@ -620,7 +624,6 @@ struct TodayBroadcastDeck: View {
                     LinearKeyframe(1 - PublicMotion.crtFlicker[4], duration: PublicMotion.crtFlickerStep)
                     LinearKeyframe(1 - PublicMotion.crtFlicker[5], duration: PublicMotion.crtFlickerStep)
                 }
-                .onChange(of: selected) { channelFlips += 1 }
         }
     }
 
@@ -638,6 +641,8 @@ struct TodayBroadcastDeck: View {
 
     private func tile(_ channel: TodayBroadcastChannel, isSelected: Bool) -> some View {
         Button {
+            guard !isSelected else { return }
+            channelFlips += 1
             withAnimation(PublicMotion.unlessReduced(PublicMotion.channelSwitch, reduceMotion)) {
                 selected = channel.id
             }

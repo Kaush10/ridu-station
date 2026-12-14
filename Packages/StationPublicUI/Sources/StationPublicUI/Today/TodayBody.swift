@@ -42,6 +42,8 @@ struct TodayBody: View {
             switch board.connection {
             case .noAccount, .uidOnly:
                 TodayLinkSlab(uidOnly: board.connection == .uidOnly)
+            case .reading where inputs.isReading && broadcastBattery == nil:
+                TodayReadingSlab()
             default:
                 EmptyView()
             }
@@ -76,6 +78,27 @@ struct TodayBody: View {
         #else
         .stats
         #endif
+    }
+}
+
+private struct TodayReadingSlab: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                PublicLoadingIndicator("Reading Today")
+                PublicLoadingLine(width: 112)
+                Spacer()
+                PublicLoadingLine(width: 48)
+            }
+            HStack(spacing: 6) {
+                ForEach(0..<4) { _ in PublicLoadingLine(height: 22) }
+            }
+            .padding(10)
+            .publicSurface(.well(radius: 16))
+        }
+        .padding(16)
+        .publicSurface(.slab())
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -204,6 +227,7 @@ private struct TodayLinkSlab: View {
 
 private struct TodayNeedsYou: View {
     let rows: [TodayBoard.NeedsYou]
+    @State private var openings = 0
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.openURL) private var openURL
@@ -220,6 +244,7 @@ private struct TodayNeedsYou: View {
             }
             .publicSurface(.slab())
         }
+        .sensoryFeedback(PublicHaptics.glassKey, trigger: openings)
     }
 
     @ViewBuilder private func row(_ row: TodayBoard.NeedsYou) -> some View {
@@ -238,7 +263,10 @@ private struct TodayNeedsYou: View {
             .buttonStyle(TodayRowButtonStyle())
         case .endgame(let deadline):
             let left = TodayFormat.closesIn(deadline.closes.timeIntervalSince(now))
-            Button { openURL(PublicLink.url(to: .endgame, scheme: linkScheme)) } label: {
+            Button {
+                openings += 1
+                openURL(PublicLink.url(to: .endgame, scheme: linkScheme))
+            } label: {
                 TodaySlabRow(title: TodayFormat.endgameName(deadline), detail: TodayFormat.endgameDetail(deadline),
                              chevron: true) {
                     TodayCRTSocket(art: nil, symbol: deadline.symbol)
@@ -249,7 +277,10 @@ private struct TodayNeedsYou: View {
             .buttonStyle(TodayRowButtonStyle())
         case .event(let event):
             let left = TodayFormat.closesIn(event.ends.timeIntervalSince(now))
-            Button { navigation.present(.event(event.id), on: .today) } label: {
+            Button {
+                openings += 1
+                navigation.present(.event(event.id), on: .today)
+            } label: {
                 TodaySlabRow(title: event.name, detail: "Not claimed yet", chevron: true) {
                     TodayCRTSocket(art: event.cover, symbol: "sparkles.tv")
                 } trailing: {

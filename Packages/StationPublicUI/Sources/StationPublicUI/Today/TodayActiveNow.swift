@@ -63,10 +63,14 @@ private struct TodayEventCard: View {
     let now: Date
     let open: () -> Void
     let tick: () -> Void
+    @State private var openings = 0
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            Button(action: open) {
+            Button {
+                openings += 1
+                open()
+            } label: {
                 VStack(spacing: 0) {
                     CRTArt(event.cover, radius: 14, depth: .card)
                         .frame(height: 136)
@@ -86,6 +90,7 @@ private struct TodayEventCard: View {
                 .contentShape(.rect(cornerRadius: 20))
             }
             .buttonStyle(TodayCardButtonStyle())
+            .sensoryFeedback(PublicHaptics.glassKey, trigger: openings)
             .accessibilityLabel(event.name)
             .accessibilityValue(TodayFormat.cardDetail(event, now: now))
             .accessibilityHint("Opens the event")
@@ -104,6 +109,7 @@ private struct TodayEventCard: View {
 /// Area Patrol drops discs, so it points to Agents' disc picks.
 private struct TodayDoubleDropCard: View {
     let drop: TodayBoard.DoubleDropCard
+    @State private var openings = 0
     @Environment(PublicStation.self) private var station
     @Environment(\.openURL) private var openURL
     @Environment(\.publicLinkScheme) private var linkScheme
@@ -120,6 +126,7 @@ private struct TodayDoubleDropCard: View {
             Spacer(minLength: 12)
             if drop.drop == .areaPatrol {
                 Button {
+                    openings += 1
                     openURL(PublicLink.url(to: .agents, scheme: linkScheme))
                 } label: {
                     HStack {
@@ -134,6 +141,7 @@ private struct TodayDoubleDropCard: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .sensoryFeedback(PublicHaptics.glassKey, trigger: openings)
             }
         }
         .padding(EdgeInsets(top: 14, leading: 14, bottom: 12, trailing: 14))
@@ -150,10 +158,12 @@ private struct TodayCodesSlab: View {
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var copied = false
+    @State private var openings = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
+                openings += 1
                 navigation.present(.codes, on: .today)
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
@@ -179,6 +189,7 @@ private struct TodayCodesSlab: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .sensoryFeedback(PublicHaptics.glassKey, trigger: openings)
             Spacer(minLength: 12)
             key
                 .frame(maxWidth: .infinity)
@@ -217,7 +228,8 @@ private struct TodayCodesSlab: View {
                 .transition(.opacity)
             } else {
                 LitKey("Copy codes", compact: true, fillsWidth: true) {
-                    navigation.present(.codes, on: .today)
+                    openings += 1
+                navigation.present(.codes, on: .today)
                 }
                 .transition(.opacity)
             }
