@@ -95,6 +95,7 @@ struct TodayCheckInRitual: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.stationSheetSurface) private var sheetSurface
     @State private var selection: Int?
 
     var body: some View {
@@ -130,7 +131,7 @@ struct TodayCheckInRitual: View {
             .disabled(action == .signing)
             .padding(.horizontal, 4)
             .padding(.vertical, 7)
-            .publicSurface(.well(radius: 16))
+            .background { PublicMorphSurface(TodaySurfaces.well16.resolved(for: sheetSurface)) }
             .sensoryFeedback(PublicHaptics.selection, trigger: selection)
 
             let layout = typeSize.isAccessibilitySize

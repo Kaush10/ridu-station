@@ -10,12 +10,23 @@ struct TodayScreen: View {
     @State private var claim = TodayClaimStage()
 
     var body: some View {
+        let inputs = station.inputs
         let board = station.todayBoard
-        let cards = TodayAccountCards(in: station.inputs)
+        let cards = TodayAccountCards(in: inputs)
+        let channels = TodayBroadcastChannel.channels(in: inputs, activeNow: board.activeNow)
+        let codes = TodayCodesCard.resolve(board: board, inputs: inputs)
+        let broadcastBattery: TodayBroadcastBattery? = if inputs.account.isLinked, let battery = board.battery,
+                                                          let source = inputs.today?.battery {
+            TodayBroadcastBattery(instrument: TodayBatteryInstrument(battery, source: source, now: inputs.now),
+                                  dailies: board.bulbs,
+                                  nextDailyReset: inputs.clock.nextDailyReset(after: inputs.now))
+        } else {
+            nil
+        }
         #if DEBUG || TESTFLIGHT
         // Read in the same pass as the board: readiness and the inputs it vouches for change together.
-        let firstScreen = TodayFirstScreen(board: board, cards: cards, inputs: station.inputs,
-                                           ready: station.launchReadiness.isReady)
+        let firstScreen = TodayFirstScreen(board: board, cards: cards, channels: channels, codes: codes,
+                                           inputs: inputs, ready: station.launchReadiness.isReady)
         #endif
         let wordmark = BrushWordmark.Name.today
         PublicHead(detent: navigation.detentBinding(for: .today), lip: board.lip, readout: TodayFormat.readout(board.readout),
@@ -24,13 +35,14 @@ struct TodayScreen: View {
             BrushWordmark(wordmark)
         } medium: {
             TodayInstrument(board: board, history: false, openDay: openDay)
-                .publicHeadReadout(TodayFormat().headReadout(board, mode: cards.mode(deckMode), in: station.inputs))
+                .publicHeadReadout(TodayFormat().headReadout(board, mode: cards.mode(deckMode), in: inputs))
         } expanded: {
             if board.activity != nil {
                 TodayInstrument(board: board, history: true, openDay: openDay)
             }
         } content: {
-            TodayBody(board: board, accountCards: cards, deckMode: $deckMode)
+            TodayBody(board: board, accountCards: cards, channels: channels, broadcastBattery: broadcastBattery,
+                      codes: codes, now: inputs.now, uid: inputs.uid, isReading: inputs.isReading, deckMode: $deckMode)
         }
         #if DEBUG || TESTFLIGHT
         // Each pass reports what it laid out, with the art still loading in it, so the launch hatch opens onto a
@@ -159,12 +171,18 @@ struct TodayFirstScreen: Equatable {
     private(set) var artPending = 0
 
     init(board: TodayBoard, cards: TodayAccountCards, inputs: PublicInputs, ready: Bool) {
+        self.init(board: board, cards: cards,
+                  channels: TodayBroadcastChannel.channels(in: inputs, activeNow: board.activeNow),
+                  codes: TodayCodesCard.resolve(board: board, inputs: inputs), inputs: inputs, ready: ready)
+    }
+
+    init(board: TodayBoard, cards: TodayAccountCards, channels: [TodayBroadcastChannel], codes: TodayCodesCard?,
+         inputs: PublicInputs, ready: Bool) {
         self.ready = ready
         var sections: [String] = []
         if case .battery = board.readout { sections.append("head-battery") } else { sections.append("head-catalog") }
         if !board.slabs.isEmpty { sections.append("slabs:\(board.slabs.count)") }
         if board.connection == .noAccount || board.connection == .uidOnly { sections.append("link") }
-        let channels = TodayBroadcastChannel.channels(in: inputs, activeNow: board.activeNow)
         if !channels.isEmpty { sections.append("broadcast:" + channels.map(\.label).joined(separator: "+")) }
         if inputs.account.isLinked, board.battery != nil, inputs.today?.battery != nil { sections.append("battery") }
         if cards.pass != nil { sections.append("pass") }
@@ -173,7 +191,7 @@ struct TodayFirstScreen: Equatable {
         if board.thisWeek != nil { sections.append("this-week") }
         if !board.activeNow.rail.isEmpty { sections.append("active-now:\(board.activeNow.rail.count)") }
         if board.activeNow.doubleDrop != nil { sections.append("double-drop") }
-        if let codes = TodayCodesCard(EventsBoard.codes(inputs)) { sections.append("codes:\(codes.count)") }
+        if let codes { sections.append("codes:\(codes.count)") }
         self.sections = sections
     }
 

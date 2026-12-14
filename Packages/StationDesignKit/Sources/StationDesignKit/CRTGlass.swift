@@ -55,7 +55,10 @@ public struct CRTGlass: View, Equatable {
 
 public extension View {
     func crtGlass(radius: CGFloat, depth: CRTDepth = .tile) -> some View {
-        overlay { CRTGlass(radius: radius, depth: depth).equatable() }
+        overlay {
+            let glass = CRTGlass(radius: radius, depth: depth)
+            if depth == .strip { glass.surface.equatable() } else { glass.equatable() }
+        }
     }
 }
 

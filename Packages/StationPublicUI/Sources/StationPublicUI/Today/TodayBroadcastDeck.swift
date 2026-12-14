@@ -91,6 +91,7 @@ struct TodayBroadcastDeck: View {
     let channels: [TodayBroadcastChannel]
     let battery: TodayBroadcastBattery?
     let pass: TodayPass?
+    let now: Date
     @Binding var mode: Mode
     let wellPage: TodayPassWell.Page
     let onOpenDrawer: () -> Void
@@ -117,11 +118,12 @@ struct TodayBroadcastDeck: View {
     @Environment(\.stationTypography) private var typography
     @Environment(\.publicLaunchCovered) private var launchCovered
 
-    init(channels: [TodayBroadcastChannel], battery: TodayBroadcastBattery?, pass: TodayPass?, mode: Binding<Mode>,
-         wellPage: TodayPassWell.Page = .stats, onOpenDrawer: @escaping () -> Void) {
+    init(channels: [TodayBroadcastChannel], battery: TodayBroadcastBattery?, pass: TodayPass?, now: Date,
+         mode: Binding<Mode>, wellPage: TodayPassWell.Page = .stats, onOpenDrawer: @escaping () -> Void) {
         self.channels = channels
         self.battery = battery
         self.pass = pass
+        self.now = now
         _mode = mode
         self.wellPage = wellPage
         self.onOpenDrawer = onOpenDrawer
@@ -277,7 +279,7 @@ struct TodayBroadcastDeck: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(channel.kicker), \(channel.title)")
-                .accessibilityValue("\(TodayFormat.span(channel.ends.timeIntervalSince(station.inputs.now))) left")
+                .accessibilityValue("\(TodayFormat.span(channel.ends.timeIntervalSince(now))) left")
                 .accessibilityHint(channel.destination == .events ? "Opens Events" : "Opens the event")
                 .todayPower(showing(.battery), enter: TodayDeckCues.crtOn, exit: TodayDeckCues.crtDown)
             }
@@ -670,7 +672,7 @@ struct TodayBroadcastDeck: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(channel.id.rawValue), \(channel.label)")
-        .accessibilityValue("\(TodayFormat.span(channel.ends.timeIntervalSince(station.inputs.now))) left")
+        .accessibilityValue("\(TodayFormat.span(channel.ends.timeIntervalSince(now))) left")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

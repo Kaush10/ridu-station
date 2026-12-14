@@ -19,30 +19,25 @@ struct TodayAccountCards: Equatable {
 struct TodayBody: View {
     let board: TodayBoard
     let accountCards: TodayAccountCards
+    let channels: [TodayBroadcastChannel]
+    let broadcastBattery: TodayBroadcastBattery?
+    let codes: TodayCodesCard?
+    let now: Date
+    let uid: GameUID?
+    let isReading: Bool
     @Binding var deckMode: PublicHeadTodayStatus.Mode
-    @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
 
     var body: some View {
-        let inputs = station.inputs
-        let channels = TodayBroadcastChannel.channels(in: inputs, activeNow: board.activeNow)
-        let broadcastBattery: TodayBroadcastBattery? = if inputs.account.isLinked, let battery = board.battery,
-                                                          let source = inputs.today?.battery {
-            TodayBroadcastBattery(instrument: TodayBatteryInstrument(battery, source: source, now: inputs.now),
-                                  dailies: board.bulbs,
-                                  nextDailyReset: inputs.clock.nextDailyReset(after: inputs.now))
-        } else {
-            nil
-        }
         let hasBroadcast = !channels.isEmpty || broadcastBattery != nil
-        LazyVStack(alignment: .leading, spacing: 26) {
+        VStack(alignment: .leading, spacing: 26) {
             if !board.slabs.isEmpty {
-                TodayStatusSlab(slabs: board.slabs)
+                TodayStatusSlab(slabs: board.slabs, now: now)
             }
             switch board.connection {
             case .noAccount, .uidOnly:
                 TodayLinkSlab(uidOnly: board.connection == .uidOnly)
-            case .reading where inputs.isReading && broadcastBattery == nil:
+            case .reading where isReading && broadcastBattery == nil:
                 TodayReadingSlab()
             default:
                 EmptyView()
@@ -50,24 +45,29 @@ struct TodayBody: View {
             if hasBroadcast || accountCards.pass != nil || accountCards.checkIn != nil {
                 VStack(spacing: 0) {
                     TodayBroadcastDeck(channels: channels, battery: broadcastBattery, pass: accountCards.pass,
-                                       mode: $deckMode, wellPage: wellDebugPage) {
+                                       now: now, mode: $deckMode, wellPage: wellDebugPage) {
                         navigation.setDetent(.medium, of: .today)
                     }
                     .zIndex(1)
                     if let window = accountCards.checkIn {
                         TodayCheckInCard(window: window)
-                            .id(inputs.uid)
+                            .id(uid)
                             .padding(.top, hasBroadcast || accountCards.pass != nil ? 12 : 0)
                             .zIndex(2)
                     }
                 }
             }
-            if !board.needsYou.isEmpty { TodayNeedsYou(rows: board.needsYou) }
-            if let week = board.thisWeek {
-                TodayThisWeek(week: week)
+            if !board.needsYou.isEmpty {
+                TodayNeedsYou(rows: board.needsYou, now: now).equatable()
+                    .transformPreference(PublicRemoteImagePending.self) { $0 = 0 }
             }
-            TodayActiveNow(board: board)
+            if let week = board.thisWeek {
+                TodayThisWeek(week: week, now: now).equatable()
+            }
+            TodayActiveNow(active: board.activeNow, codes: codes, now: now).equatable()
+                .transformPreference(PublicRemoteImagePending.self) { $0 = 0 }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         // The spec stands the deck 16 below the head, at y 150 on a 402 pt phone.
         .padding(EdgeInsets(top: 16, leading: PublicMetric.gutter, bottom: 40, trailing: PublicMetric.gutter))
     }
@@ -94,10 +94,10 @@ private struct TodayReadingSlab: View {
                 ForEach(0..<4) { _ in PublicLoadingLine(height: 22) }
             }
             .padding(10)
-            .publicSurface(.well(radius: 16))
+            .background { PublicMorphSurface(TodaySurfaces.well16) }
         }
         .padding(16)
-        .publicSurface(.slab())
+        .background { TodaySurfaces.slabBacking }
         .accessibilityElement(children: .combine)
     }
 }
@@ -113,6 +113,7 @@ private struct TodayCheckInCard: View {
 
 private struct TodayStatusSlab: View {
     let slabs: [TodayBoard.Slab]
+    let now: Date
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
 
@@ -123,11 +124,11 @@ private struct TodayStatusSlab: View {
                 row(slab)
             }
         }
-        .publicSurface(.slab())
+        .background { TodaySurfaces.slabBacking }
     }
 
     @ViewBuilder private func row(_ slab: TodayBoard.Slab) -> some View {
-        let format = TodayFormat(), now = station.inputs.now
+        let format = TodayFormat()
         switch slab {
         case .patchMaintenance(let backAt):
             TodaySlabRow(title: "Patch maintenance", detail: "Game back at about \(format.time(backAt))", chevron: false) {
@@ -221,17 +222,21 @@ private struct TodayLinkSlab: View {
         }
         .padding(EdgeInsets(top: 18, leading: 16, bottom: 16, trailing: 16))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .publicSurface(.slab())
+        .background { TodaySurfaces.slabBacking }
     }
 }
 
-private struct TodayNeedsYou: View {
+private struct TodayNeedsYou: View, @MainActor Equatable {
     let rows: [TodayBoard.NeedsYou]
+    let now: Date
     @State private var openings = 0
-    @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.openURL) private var openURL
     @Environment(\.publicLinkScheme) private var linkScheme
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.rows == rhs.rows && lhs.now == rhs.now
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -242,13 +247,13 @@ private struct TodayNeedsYou: View {
                     self.row(row)
                 }
             }
-            .publicSurface(.slab())
+            .background { TodaySurfaces.slabBacking }
         }
         .sensoryFeedback(PublicHaptics.glassKey, trigger: openings)
     }
 
     @ViewBuilder private func row(_ row: TodayBoard.NeedsYou) -> some View {
-        let format = TodayFormat(), now = station.inputs.now
+        let format = TodayFormat()
         switch row {
         case .batteryNearCap(let current, let max, let fullAt):
             let left = TodayFormat.closesIn(fullAt.timeIntervalSince(now))
@@ -304,54 +309,74 @@ private extension PublicEndgameDeadline {
     }
 }
 
-private struct TodayThisWeek: View {
+private struct TodayThisWeek: View, @MainActor Equatable {
     private let radius: CGFloat = 16
     let week: TodayBoard.ThisWeek
-    @Environment(PublicStation.self) private var station
-    #if os(iOS)
-    @State private var menuPressed = false
-    #endif
+    let now: Date
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.week == rhs.week && lhs.now == rhs.now
+    }
 
     var body: some View {
         let format = TodayFormat()
         VStack(alignment: .leading, spacing: 10) {
             TodaySectionHeader("This week", trailing: trailing(format))
             VStack(spacing: 0) {
-                notoriousHunt
+                TodayNotoriousHuntRow(hunt: week.notoriousHunt)
                 if let ridu = week.ridu {
                     TodayHairline(inset: 16)
                     TodayWeekRow(title: "Ridu Weekly",
                                  detail: week.riduNextReward.map { "Next reward at \(TodayFormat.number($0))" } ?? "Every reward in",
                                  value: ridu.current, max: ridu.max, meter: .bar)
+                        .equatable()
                 }
                 if let lostVoid = week.lostVoid {
                     TodayHairline(inset: 16)
                     TodayWeekRow(title: "Lost Void bounty", detail: "Bounty commissions", value: lostVoid.current,
                                  max: lostVoid.max, meter: .segments)
+                        .equatable()
                 }
             }
             .clipShape(.rect(cornerRadius: radius, style: .circular))
-            .publicSurface(.well(radius: radius))
+            .background { PublicMorphSurface(TodaySurfaces.well16) }
         }
     }
 
-    /// Picks this week's free clears from a pop-up menu. On iOS the menu hangs off a clear UIKit button over the row,
-    /// because a SwiftUI `Menu` in the page redraws the weekly rows and header on every frame of a scroll.
-    @ViewBuilder private var notoriousHunt: some View {
-        let hunt = week.notoriousHunt
+    private func trailing(_ format: TodayFormat) -> Text {
+        if let asOf = week.asOf { return Text("As of \(format.time(asOf))") }
+        let span = TodayFormat.span(week.resetsAt.timeIntervalSince(now))
+        return Text("Resets \(format.weekdayTime(week.resetsAt)) · \(Text(span).foregroundStyle(PublicColor.figureDim))")
+    }
+}
+
+/// Picks this week's free clears from a pop-up menu. Isolated in its own view so press-highlight state never redraws
+/// the rest of This week. On iOS the menu hangs off a clear UIKit button over the row, because a SwiftUI `Menu` in the
+/// page redraws the weekly rows and header on every frame of a scroll.
+private struct TodayNotoriousHuntRow: View {
+    let hunt: TodayBoard.Progress
+    @Environment(PublicStation.self) private var station
+    #if os(iOS)
+    @State private var menuPressed = false
+    #endif
+
+    var body: some View {
         let detail = "\(hunt.max) free clears a week"
         let row = TodayWeekRow(title: "Notorious Hunt", detail: detail, value: hunt.current, max: hunt.max,
                                meter: .segments)
+            .equatable()
         #if os(iOS)
         row
             .background(PublicColor.white.opacity(menuPressed ? 0.04 : 0))
             .animation(PublicMotion.press, value: menuPressed)
             .accessibilityHidden(true)
             .overlay {
-                TodayCountMenu(max: hunt.max, pressed: $menuPressed,
+                TodayCountMenu(max: hunt.max, selection: hunt.current, pressed: $menuPressed,
                                accessibilityLabel: "Notorious Hunt",
                                accessibilityValue: "\(hunt.current) of \(hunt.max). \(detail)",
-                               accessibilityHint: "Sets this week's free clears", selection: clears)
+                               accessibilityHint: "Sets this week's free clears") { count in
+                    Task { await station.setNotoriousHuntClears(count) }
+                }
             }
         #else
         Menu {
@@ -368,27 +393,24 @@ private struct TodayThisWeek: View {
         #endif
     }
 
-    private func trailing(_ format: TodayFormat) -> Text {
-        if let asOf = week.asOf { return Text("As of \(format.time(asOf))") }
-        let span = TodayFormat.span(week.resetsAt.timeIntervalSince(station.inputs.now))
-        return Text("Resets \(format.weekdayTime(week.resetsAt)) · \(Text(span).foregroundStyle(PublicColor.figureDim))")
-    }
-
+    #if !os(iOS)
     private var clears: Binding<Int> {
-        Binding(get: { week.notoriousHunt.current },
+        Binding(get: { hunt.current },
                 set: { count in Task { await station.setNotoriousHuntClears(count) } })
     }
+    #endif
 }
 
 #if os(iOS)
 /// A clear button that opens a single-choice menu of counts, highest first, and reports when it is held.
 private struct TodayCountMenu: UIViewRepresentable {
     let max: Int
+    let selection: Int
     @Binding var pressed: Bool
     let accessibilityLabel: String
     let accessibilityValue: String
     let accessibilityHint: String
-    @Binding var selection: Int
+    let onSelect: (Int) -> Void
 
     func makeUIView(context: Context) -> Button {
         let button = Button(type: .custom)
@@ -400,27 +422,38 @@ private struct TodayCountMenu: UIViewRepresentable {
         button.onHighlight = { highlighted in
             if pressed != highlighted { pressed = highlighted }
         }
-        let options = (0...max).reversed().map { count in
-            UIAction(title: "\(count) of \(max)", state: count == selection ? .on : .off) { _ in selection = count }
-        }
-        button.menu = UIMenu(options: [.displayInline, .singleSelection], children: options)
-        button.accessibilityLabel = accessibilityLabel
-        button.accessibilityValue = accessibilityValue
-        button.accessibilityHint = accessibilityHint
+        button.onSelect = onSelect
+        button.syncMenu(max: max, selection: selection)
+        if button.accessibilityLabel != accessibilityLabel { button.accessibilityLabel = accessibilityLabel }
+        if button.accessibilityValue != accessibilityValue { button.accessibilityValue = accessibilityValue }
+        if button.accessibilityHint != accessibilityHint { button.accessibilityHint = accessibilityHint }
     }
 
     final class Button: UIButton {
         var onHighlight: (Bool) -> Void = { _ in }
+        var onSelect: (Int) -> Void = { _ in }
+        private var menuKey: (max: Int, selection: Int)?
 
         override var isHighlighted: Bool {
             didSet { if isHighlighted != oldValue { onHighlight(isHighlighted) } }
+        }
+
+        func syncMenu(max: Int, selection: Int) {
+            guard menuKey?.max != max || menuKey?.selection != selection else { return }
+            menuKey = (max, selection)
+            let options = (0...max).reversed().map { count in
+                UIAction(title: "\(count) of \(max)", state: count == selection ? .on : .off) { [weak self] _ in
+                    self?.onSelect(count)
+                }
+            }
+            menu = UIMenu(options: [.displayInline, .singleSelection], children: options)
         }
     }
 }
 #endif
 
-private struct TodayWeekRow: View {
-    enum Meter { case segments, bar }
+private struct TodayWeekRow: View, @MainActor Equatable {
+    enum Meter: Equatable { case segments, bar }
 
     let title: String
     let detail: String
@@ -428,6 +461,11 @@ private struct TodayWeekRow: View {
     let max: Int
     let meter: Meter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.title == rhs.title && lhs.detail == rhs.detail && lhs.value == rhs.value
+            && lhs.max == rhs.max && lhs.meter == rhs.meter
+    }
 
     var body: some View {
         HStack(spacing: 12) {

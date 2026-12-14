@@ -104,6 +104,19 @@ struct TodayMetalSocket: View {
     }
 }
 
+enum TodaySurfaces {
+    /// Stretchable 9-slice slab backing for Today cards, avoiding full-frame >4 MB raster fallbacks and sharing caps.
+    static let slabBacking = PublicSlabBacking(cornerRadius: PublicRadius.slab)
+    /// Shared recessed well surface (16 pt) used by Check-in and This week via `PublicMorphSurface` 9-slices.
+    static let well16 = PublicSurface.well(radius: 16)
+    /// Event rail card surface, drawn via `PublicMorphSurface` 9-slices instead of a 1.9 MB full-card raster.
+    static let eventCard = PublicSurface(
+        shape: .rounded(PublicRadius.banner),
+        paints: [.vertical([(0x2C2E32FF, 0), (0x232528FF, 0.46), (0x1C1D20FF, 1)])],
+        shadows: [.inset(0, 1, 0, 0, 0xFFFFFF33), .inset(0, 0, 0, 1, 0xFFFFFF14), .outer(0, 0, 0, 1, 0x000000FF)]
+    )
+}
+
 struct TodayCRTSocket: View {
     let art: URL?
     let symbol: String

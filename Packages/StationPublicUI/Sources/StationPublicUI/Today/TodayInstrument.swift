@@ -12,8 +12,10 @@ struct TodayInstrument: View {
     @Environment(PublicNavigation.self) private var navigation
 
     var body: some View {
+        let detent = navigation.detent(of: .today)
+        let isLive = Self.tickerIsLive(detent: detent, history: history, hasActivity: board.activity != nil)
         VStack(alignment: .leading, spacing: 0) {
-            TodayBattery(instrument: TodayBatteryInstrument(board, in: station.inputs))
+            TodayBattery(instrument: TodayBatteryInstrument(board, in: station.inputs), isLive: isLive)
             slot
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: TodayEngagementRow.height, alignment: .top)
@@ -24,6 +26,10 @@ struct TodayInstrument: View {
                     .padding(EdgeInsets(top: 18, leading: 16, bottom: 0, trailing: 16))
             }
         }
+    }
+
+    static func tickerIsLive(detent: HeadDetent, history: Bool, hasActivity: Bool) -> Bool {
+        history ? detent == .expanded : (detent == .medium || (detent == .expanded && !hasActivity))
     }
 
     @ViewBuilder private var slot: some View {
@@ -40,6 +46,7 @@ struct TodayInstrument: View {
 
 private struct TodayBattery: View {
     let instrument: TodayBatteryInstrument?
+    let isLive: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let ticker = PublicTextStyle(15, .semibold, tabular: true, maxScale: 1.25)
@@ -98,9 +105,9 @@ private struct TodayBattery: View {
                 switch instrument.battery.state {
                 case .charging(let next, let full):
                     if reading.state == .amber {
-                        TodayNearCapTicker(full: full)
+                        TodayNearCapTicker(full: full, isLive: isLive)
                     } else {
-                        TodayChargeTicker(next: next, full: full)
+                        TodayChargeTicker(next: next, full: full, isLive: isLive)
                     }
                 case .capped:
                     Text(TodayFormat.cappedDuration(instrument))
@@ -220,11 +227,12 @@ private struct TodaySlabChambers: View, Animatable {
 private struct TodayChargeTicker: View {
     let next: Date
     let full: Date
+    let isLive: Bool
     @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VisibleClock(.periodic(from: .now, by: 1)) {
+        VisibleClock(.periodic(from: .now, by: 1), enabled: isLive) {
             let text = TodayFormat.nextCharge(next: next, full: full, now: station.now())
             Text(text)
                 .publicText(TodayBattery.ticker)
@@ -238,11 +246,12 @@ private struct TodayChargeTicker: View {
 
 private struct TodayNearCapTicker: View {
     let full: Date
+    let isLive: Bool
     @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VisibleClock(.everyMinute) {
+        VisibleClock(.everyMinute, enabled: isLive) {
             let text = "Full in \(TodayFormat.span(full.timeIntervalSince(station.now())))"
             Text(text)
                 .publicText(TodayBattery.ticker)

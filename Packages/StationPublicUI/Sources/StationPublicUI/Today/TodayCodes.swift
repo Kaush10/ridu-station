@@ -23,6 +23,12 @@ nonisolated struct TodayCodesCard: Hashable {
     let sendable: [CodeRedemption.Code]
     let codes: [String]
 
+    /// Avoids scanning the code catalog when no new codes are active and no in-session redemptions are tracked.
+    @MainActor static func resolve(board: TodayBoard, inputs: PublicInputs) -> Self? {
+        guard board.activeNow.codes != nil || !inputs.redemptions.isEmpty else { return nil }
+        return Self(EventsBoard.codes(inputs))
+    }
+
     init?(_ codes: EventsBoard.Codes) {
         let redemptions = codes.new.compactMap { code -> (CodeRedemption.Code, CodeRedemption)? in
             guard case .new(let redemption) = code.status, let raw = CodeRedemption.Code(rawValue: code.code) else {

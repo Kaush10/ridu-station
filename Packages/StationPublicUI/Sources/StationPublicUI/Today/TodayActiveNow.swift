@@ -2,22 +2,28 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-struct TodayActiveNow: View {
-    let board: TodayBoard
-    @Environment(PublicStation.self) private var station
+struct TodayActiveNow: View, @MainActor Equatable {
+    let active: TodayBoard.ActiveNow
+    let codes: TodayCodesCard?
+    let now: Date
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.active == rhs.active && lhs.codes == rhs.codes && lhs.now == rhs.now
+    }
 
     var body: some View {
-        let active = board.activeNow
-        let codes = TodayCodesCard(EventsBoard.codes(station.inputs))
         if !active.rail.isEmpty || active.doubleDrop != nil || codes != nil {
             VStack(alignment: .leading, spacing: 10) {
                 TodaySectionHeader("Active now", trailing: trailing)
                 if !active.rail.isEmpty {
-                    TodayRail(events: active.rail)
+                    TodayRail(events: active.rail, now: now).equatable()
                 }
                 if active.doubleDrop != nil || codes != nil {
                     HStack(spacing: 10) {
-                        if let drop = active.doubleDrop { TodayDoubleDropCard(drop: drop) }
+                        if let drop = active.doubleDrop {
+                            TodayDoubleDropCard(drop: drop, timeLeft: TodayFormat.left(drop.ends.timeIntervalSince(now)))
+                                .equatable()
+                        }
                         if let codes { TodayCodesSlab(card: codes) }
                     }
                     .fixedSize(horizontal: false, vertical: true)
@@ -27,22 +33,26 @@ struct TodayActiveNow: View {
     }
 
     private var trailing: Text? {
-        let active = board.activeNow
         guard active.claimable > 0 else { return nil }
         return active.allClaimed ? Text("All claimed") : Text("\(active.toClaim) to claim")
     }
 }
 
-private struct TodayRail: View {
+private struct TodayRail: View, @MainActor Equatable {
     let events: [PublicEventRow]
+    let now: Date
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.events == rhs.events && lhs.now == rhs.now
+    }
 
     var body: some View {
         ScrollView(.horizontal) {
             LazyHStack(spacing: 12) {
                 ForEach(events) { event in
-                    TodayEventCard(event: event, now: station.inputs.now) {
+                    TodayEventCard(event: event, detail: TodayFormat.cardDetail(event, now: now)) {
                         navigation.present(.event(event.id), on: .today)
                     } tick: {
                         Task { await station.setClaimed(!event.isClaimed, eventID: event.id) }
@@ -60,7 +70,7 @@ private struct TodayRail: View {
 
 private struct TodayEventCard: View {
     let event: PublicEventRow
-    let now: Date
+    let detail: String
     let open: () -> Void
     let tick: () -> Void
     @State private var openings = 0
@@ -71,55 +81,68 @@ private struct TodayEventCard: View {
                 openings += 1
                 open()
             } label: {
-                VStack(spacing: 0) {
-                    CRTArt(event.cover, radius: 14, depth: .card)
-                        .frame(height: 136)
-                        .padding(EdgeInsets(top: 6, leading: 6, bottom: 0, trailing: 6))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(event.name).publicText(PublicType.rowTitle).lineLimit(1)
-                        Text(TodayFormat.cardDetail(event, now: now))
-                            .publicText(PublicTextStyle(13, tabular: true, color: PublicColor.detail))
-                            .lineLimit(1)
-                            .contentTransition(.numericText())
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                    .padding(EdgeInsets(top: 10, leading: 14, bottom: 12, trailing: 60))
-                }
-                .frame(width: 280)
-                .background { Self.surface.equatable() }
-                .contentShape(.rect(cornerRadius: 20))
+                TodayEventCardFace(cover: event.cover, name: event.name, detail: detail).equatable()
             }
             .buttonStyle(TodayCardButtonStyle())
             .sensoryFeedback(PublicHaptics.glassKey, trigger: openings)
             .accessibilityLabel(event.name)
-            .accessibilityValue(TodayFormat.cardDetail(event, now: now))
+            .accessibilityValue(detail)
             .accessibilityHint("Opens the event")
             PublicTick(claimed: event.isClaimed, label: "\(event.name) claimed", action: tick)
                 .frame(width: 40, height: 40)
                 .padding(EdgeInsets(top: 0, leading: 0, bottom: 12, trailing: 10))
         }
     }
+}
 
-    static let surface = PublicSurface(shape: .rounded(PublicRadius.banner),
-                                       paints: [.vertical([(0x2C2E32FF, 0), (0x232528FF, 0.46), (0x1C1D20FF, 1)])],
-                                       shadows: [.inset(0, 1, 0, 0, 0xFFFFFF33), .inset(0, 0, 0, 1, 0xFFFFFF14),
-                                                 .outer(0, 0, 0, 1, 0x000000FF)])
+private struct TodayEventCardFace: View, @MainActor Equatable {
+    let cover: URL?
+    let name: String
+    let detail: String
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.cover == rhs.cover && lhs.name == rhs.name && lhs.detail == rhs.detail
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            CRTArt(cover, radius: PublicRadius.bannerScreen, depth: .card)
+                .frame(height: 136)
+                .padding(EdgeInsets(top: 6, leading: 6, bottom: 0, trailing: 6))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).publicText(PublicType.rowTitle).lineLimit(1)
+                Text(detail)
+                    .publicText(PublicTextStyle(13, tabular: true, color: PublicColor.detail))
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
+            }
+            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+            .padding(EdgeInsets(top: 10, leading: 14, bottom: 12, trailing: 60))
+        }
+        .frame(width: 280)
+        .background { PublicMorphSurface(TodaySurfaces.eventCard) }
+        .contentShape(.rect(cornerRadius: PublicRadius.banner))
+    }
 }
 
 /// Area Patrol drops discs, so it points to Agents' disc picks.
-private struct TodayDoubleDropCard: View {
+private struct TodayDoubleDropCard: View, @MainActor Equatable {
     let drop: TodayBoard.DoubleDropCard
+    let timeLeft: String
     @State private var openings = 0
-    @Environment(PublicStation.self) private var station
     @Environment(\.openURL) private var openURL
     @Environment(\.publicLinkScheme) private var linkScheme
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.drop == rhs.drop && lhs.timeLeft == rhs.timeLeft
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("2×").publicText(Self.figure)
                 Text(TodayFormat.doubleDropName(drop.drop)).publicText(PublicType.rowTitle).lineLimit(1)
-                Text("Drops doubled · \(TodayFormat.left(drop.ends.timeIntervalSince(station.inputs.now))) left")
+                Text("Drops doubled · \(timeLeft) left")
                     .publicText(PublicTextStyle(13, tabular: true, color: PublicColor.detail))
                     .lineLimit(1)
             }
@@ -146,7 +169,7 @@ private struct TodayDoubleDropCard: View {
         }
         .padding(EdgeInsets(top: 14, leading: 14, bottom: 12, trailing: 14))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .publicSurface(.slab())
+        .background { TodaySurfaces.slabBacking }
     }
 
     static let figure = PublicTextStyle(30, .bold, expanded: true, tracking: -0.02, tabular: true, maxScale: 1.2)
@@ -198,7 +221,7 @@ private struct TodayCodesSlab: View {
         }
         .padding(EdgeInsets(top: 14, leading: 14, bottom: 12, trailing: 12))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .publicSurface(.slab())
+        .background { TodaySurfaces.slabBacking }
         .sensoryFeedback(trigger: card.outcome) { _, outcome in
             switch outcome {
             case .success: PublicHaptics.success
