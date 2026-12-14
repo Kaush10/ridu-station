@@ -9,7 +9,7 @@ struct BangbooSheet: View {
     @Environment(PublicStation.self) private var station
 
     var body: some View {
-        StationDrawer(.overhang, prefersFull: openPartners || AgentDrawerFixture.board == "04.12") {
+        StationDrawer(.heroPeek, prefersFull: openPartners || AgentDrawerFixture.board == "04.12") {
             if let board = BangbooBoard(station.inputs, bangboo: current ?? bangboo) {
                 OwnedBangbooDrawer(board: board, openPartners: $openPartners, onStep: { current = $0 })
             } else {
@@ -63,9 +63,6 @@ private struct OwnedBangbooDrawer: View {
     private var hero: some View {
         GeometryReader { box in
             ZStack(alignment: .trailing) {
-                RadialGradient(colors: [Attribute.tint(board.attribute).opacity(0.38), PublicColor.artGround],
-                               center: UnitPoint(x: 0.74, y: 0.36), startRadius: 12, endRadius: 210)
-                    .opacity(surface == .glass ? 0.68 : 1)
                 let framing = DrawerArtFraming.bangboo
                 PublicFramedImage(board.portrait, framing: framing.cacheName, place: framing.place) { EmptyView() }
                     .accessibilityHidden(true)
@@ -73,12 +70,6 @@ private struct OwnedBangbooDrawer: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .deckFace(board.bangboo.id)
-            .deckPager(enabled: board.order.count > 1, page: page)
-            .crtGlass(radius: 12, depth: .hero)
-            .overlay(alignment: .topLeading) {
-                DeckPageControls(subject: "Bangboo", counter: board.pager,
-                                 canPage: { board.neighbour($0) != nil }, page: page)
-            }
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
@@ -90,13 +81,13 @@ private struct OwnedBangbooDrawer: View {
                         if let faction = board.faction {
                             OfficialIcon(faction: faction, size: 16)
                             Text(faction.uppercased())
-                                .publicText(PublicTextStyle(9, .medium, tracking: 0.06, color: PublicColor.white.opacity(0.6)))
+                                .publicText(PublicTextStyle(9, .medium, tracking: 0.04, color: PublicColor.figureDim))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.76)
+                                .allowsTightening(true)
                         }
                     }
-                    Text(board.bangboo.name)
-                        .publicText(PublicTextStyle(32, .black, expanded: true, tracking: -0.02, maxScale: 1.2))
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.7)
+                    StationDisplayHeading(board.bangboo.name, size: 40, lineLimit: 2)
                     HStack(spacing: 5) {
                         if let attribute = board.attribute {
                             OfficialIcon(attribute, size: 14)
@@ -110,8 +101,17 @@ private struct OwnedBangbooDrawer: View {
                 .frame(maxWidth: box.size.width * 0.52, alignment: .leading)
                 .padding(16)
                 .deckFace(board.bangboo.id)
-                .allowsHitTesting(false)
             }
+            .accessibilityElement(children: .combine)
+            .contentShape(.rect)
+            .accessibilityValue(board.pager)
+            .deckPager(enabled: board.order.count > 1, page: page)
+            .background {
+                RadialGradient(colors: [Attribute.tint(board.attribute).opacity(0.38), PublicColor.artGround],
+                               center: UnitPoint(x: 0.74, y: 0.36), startRadius: 12, endRadius: 210)
+                    .opacity(surface == .glass ? 0.68 : 1)
+            }
+            .crtGlass(radius: 12, depth: .hero)
         }
         .clipShape(.rect(cornerRadius: 12))
         .drawerFrame()

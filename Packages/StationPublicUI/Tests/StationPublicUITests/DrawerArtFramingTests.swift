@@ -45,10 +45,11 @@ struct DrawerArtFramingTests {
             let frame = CGSize(width: width, height: 232)
             let rect = try #require(DrawerArtFraming.bangboo.place(image: image, frame: frame))
             #expect(abs(rect.width / rect.height - image.width / image.height) < 0.001)
-            #expect(rect.minY >= 12)
-            #expect(rect.maxY <= frame.height - 12)
-            #expect(rect.minX >= width * 0.45)
-            #expect(rect.maxX <= width - 10)
+            #expect(rect.height >= 215 || rect.width >= width * 0.57)
+            #expect(rect.minY >= 8)
+            #expect(rect.maxY <= frame.height - 8)
+            #expect(rect.minX >= width * 0.41)
+            #expect(rect.maxX <= width - 1)
         }
     }
 

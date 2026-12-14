@@ -245,7 +245,6 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
     let art: URL?
     @Environment(\.stationSheetSurface) private var surface
     let framing: DrawerArtFraming
-    let subject: String
     let position: Int?
     let count: Int
     let page: (Int) -> Void
@@ -260,9 +259,6 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
                 .deckFace(position)
                 .accessibilityHidden(true)
         }
-        .contentShape(.rect)
-        .deckPager(enabled: position != nil && count > 1, page: page)
-        .background(PublicColor.sidebarChamber.opacity(surface == .glass ? 0.68 : 1))
         .overlay(alignment: .leading) {
             LinearGradient(colors: [PublicColor.sidebarChamber.opacity(0.96), .clear],
                            startPoint: .leading, endPoint: .trailing)
@@ -275,21 +271,16 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
                 .frame(height: 52)
                 .allowsHitTesting(false)
         }
-        .crtGlass(radius: PublicRadius.well, depth: .hero)
         .overlay(alignment: .bottomLeading) {
             identity().deckFace(position).padding(.leading, 16).padding(.bottom, 16)
-                .allowsHitTesting(false)
         }
-        .overlay(alignment: .top) {
-            HStack(alignment: .top, spacing: 0) {
-                if let position {
-                    DeckPageControls(subject: subject, counter: String(format: "%02d / %02d", position + 1, count),
-                                     canPage: { (0..<count).contains(position + $0) }, page: page)
-                }
-                Spacer(minLength: 0)
-                action()
-            }
-        }
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(position.map { "\($0 + 1) of \(count)" } ?? "")
+        .deckPager(enabled: position != nil && count > 1, page: page)
+        .background(PublicColor.sidebarChamber.opacity(surface == .glass ? 0.68 : 1))
+        .crtGlass(radius: PublicRadius.well, depth: .hero)
+        .overlay(alignment: .topTrailing) { action() }
         .clipShape(.rect(cornerRadius: PublicRadius.well))
         .drawerFrame()
         .sensoryFeedback(PublicHaptics.segment, trigger: position)

@@ -24,7 +24,7 @@ struct CodexBangbooSheet: View {
                 CodexSavedStatus(offline: detail.offline || inputs.companion.isOffline || inputs.isOffline,
                                  date: detail.savedAt, region: inputs.region)
                 CodexCatalogHero(art: inputs.remoteArt ? catalog.flatMap(CodexArtwork.bangbooPortrait) ?? catalog?.portrait : nil,
-                                 framing: .bangboo, subject: "Bangboo", position: position, count: deck.count) { direction in
+                                 framing: .bangboo, position: position, count: deck.count) { direction in
                     guard let position, deck.indices.contains(position + direction) else { return }
                     withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
                         detail = .loading
@@ -59,10 +59,7 @@ struct CodexBangbooSheet: View {
                 if let rank { CodexRankStamp(rank: rank) }
                 Text("BANGBOO").publicText(PublicTextStyle(10, .medium, tracking: 0.14, color: PublicColor.figureDim))
             }
-            Text(name)
-                .publicText(PublicTextStyle(29, .heavy, tracking: -0.02))
-                .lineLimit(2)
-                .minimumScaleFactor(0.72)
+            StationDisplayHeading(name, size: 40, lineLimit: 2)
                 .accessibilityAddTraits(.isHeader)
             if let attr = entry?.attribute {
                 HStack(spacing: 6) {
@@ -74,6 +71,7 @@ struct CodexBangbooSheet: View {
                 HStack(spacing: 6) {
                     CodexAssetIcon(url: CodexArtwork.icon(forFaction: faction), fallback: "·", size: 16)
                     Text(faction).publicText(PublicTextStyle(13, color: PublicColor.figureDim))
+                        .lineLimit(1).minimumScaleFactor(0.76).allowsTightening(true)
                 }
             }
         }

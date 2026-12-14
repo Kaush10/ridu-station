@@ -16,7 +16,7 @@ struct BuildSheet: View {
     var body: some View {
         if let board = BuildBoard(station.inputs, agent: agent) {
             let prefersFull = tab != .overview || expandRequested || AgentDrawerFixture.fullBuild
-            StationDrawer(.overhang, prefersFull: prefersFull, heroHeight: Self.heroHeight, footerStyle: .inset) {
+            StationDrawer(.heroPeek, prefersFull: prefersFull, heroHeight: Self.heroHeight, footerStyle: .inset) {
                 BuildDrawerContent(board: board, root: root, tab: $tab, expandRequested: $expandRequested,
                                    onStep: { agent = $0 })
             } footer: {
@@ -341,7 +341,7 @@ private struct BuildDrawerContent: View {
             .transition(.asymmetric(insertion: .opacity.animation(PublicMotion.todayScreenIn),
                                      removal: .opacity.animation(PublicMotion.wellPageOut)))
         }
-        .buildSwipe { step in
+        .deckSwipe { step in
             guard let step, let index = BuildTab.allCases.firstIndex(of: tab) else { return }
             let next = index + step
             if BuildTab.allCases.indices.contains(next) { tab = BuildTab.allCases[next] }

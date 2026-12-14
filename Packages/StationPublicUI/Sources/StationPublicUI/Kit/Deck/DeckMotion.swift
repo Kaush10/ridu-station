@@ -1,5 +1,8 @@
 import StationDesignKit
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 extension View {
     func drawerFrame() -> some View {
@@ -34,23 +37,18 @@ private struct DeckPager: ViewModifier {
     let enabled: Bool
     let page: (Int) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState(resetTransaction: Transaction(animation: PublicMotion.passLatch)) private var pull: CGFloat = 0
+    @State private var pull: CGFloat = 0
 
     func body(content: Content) -> some View {
         if enabled {
             content
                 .offset(x: reduceMotion ? 0 : pull)
-                .simultaneousGesture(DragGesture(minimumDistance: 12)
-                    .updating($pull) { drag, offset, _ in
-                        let delta = drag.translation
-                        guard !reduceMotion, DeckSwipe.horizontal(delta) else { return }
-                        offset = DeckSwipe.offset(delta.width)
-                    }
-                    .onEnded { drag in
-                        if let step = DeckSwipe.step(drag.translation, predicted: drag.predictedEndTranslation) {
-                            page(step)
-                        }
-                    })
+                .deckSwipe { translation in
+                    if !reduceMotion { pull = DeckSwipe.offset(translation) }
+                } end: { step in
+                    withAnimation(PublicMotion.unlessReduced(PublicMotion.passLatch, reduceMotion)) { pull = 0 }
+                    if let step { page(step) }
+                }
                 .accessibilityAdjustableAction { page($0 == .increment ? 1 : -1) }
         } else {
             content
@@ -87,34 +85,57 @@ struct DeckTabPressStyle: ButtonStyle {
     }
 }
 
-struct DeckPageControls: View {
-    let subject: String
-    let counter: String
-    let canPage: (Int) -> Bool
-    let page: (Int) -> Void
-
-    var body: some View {
-        HStack(spacing: 0) {
-            key(-1)
-            Text(counter).publicRoll(counter)
-                .fixedPublicFont(.lcd(12, .medium)).tracking(0.96)
-                .foregroundStyle(PublicColor.onAirPhosphor)
-                .publicGlow(PublicColor.lcdGlow, radius: 3)
-                .fixedSize()
-            key(1)
-        }
-    }
-
-    private func key(_ step: Int) -> some View {
-        Button { page(step) } label: {
-            Image(systemName: step < 0 ? "chevron.left" : "chevron.right")
-                .fixedPublicFont(.symbol(13, .semibold))
-                .foregroundStyle(PublicColor.onAirPhosphor.opacity(canPage(step) ? 1 : 0.28))
-                .frame(width: 44, height: 44)
-                .contentShape(.rect)
-        }
-        .buttonStyle(AgentsPressStyle())
-        .disabled(!canPage(step))
-        .accessibilityLabel(step < 0 ? "Previous \(subject)" : "Next \(subject)")
+extension View {
+    func deckSwipe(changed: @escaping (CGFloat) -> Void = { _ in },
+                    end: @escaping (Int?) -> Void) -> some View {
+        #if os(iOS)
+        gesture(DeckPan(changed: changed, end: end))
+        #else
+        simultaneousGesture(DragGesture()
+            .onChanged { if DeckSwipe.horizontal($0.translation) { changed($0.translation.width) } }
+            .onEnded { end(DeckSwipe.step($0.translation, predicted: $0.predictedEndTranslation)) })
+        #endif
     }
 }
+
+#if os(iOS)
+private struct DeckPan: UIGestureRecognizerRepresentable {
+    let changed: (CGFloat) -> Void
+    let end: (Int?) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> Pan {
+        let pan = Pan()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = pan
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: Pan, context: Context) {
+        let x = pan.translation(in: nil).x + pan.lead
+        switch pan.state {
+        case .began, .changed: changed(x)
+        case .ended:
+            let projected = x + pan.velocity(in: nil).x * 0.15
+            end(DeckSwipe.step(CGSize(width: x, height: 0), predicted: CGSize(width: projected, height: 0)))
+        case .cancelled, .failed: end(nil)
+        default: break
+        }
+    }
+
+    final class Pan: UIPanGestureRecognizer, UIGestureRecognizerDelegate {
+        var lead: CGFloat = 0
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            let travel = translation(in: nil)
+            lead = travel.x
+            let direction = travel == .zero ? velocity(in: nil) : travel
+            return DeckSwipe.horizontal(CGSize(width: direction.x, height: direction.y))
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other === (other.view as? UIScrollView)?.panGestureRecognizer
+        }
+    }
+}
+#endif

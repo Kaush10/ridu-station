@@ -186,17 +186,6 @@ private struct BossDossierFront: View {
         .deckPager(enabled: canPage, page: onPage)
     }
 
-    @ViewBuilder private var pager: some View {
-        if let index = board.cycleIndex {
-            DeckPageControls(subject: "boss", counter: String(format: "%02d / %02d", index + 1, board.cycleBossNames.count),
-                             canPage: { board.neighbour($0) != nil }, page: onPage)
-        } else {
-            Text("CATALOG").publicText(CodexSheetStyle.kicker, color: PublicColor.onAirPhosphor)
-                .padding(.horizontal, 14)
-                .frame(height: 44)
-        }
-    }
-
     private var crt: some View {
         ZStack(alignment: .bottomLeading) {
             PublicColor.sidebarChamber.opacity(surface == .glass ? 0.65 : 1)
@@ -228,6 +217,7 @@ private struct BossDossierFront: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             .deckFace(board.bossName)
+            .accessibilityElement(children: .combine)
             .deckPager(enabled: canPage, page: onPage)
             Color.clear.crtGlass(radius: radius, depth: .hero).allowsHitTesting(false)
         }
@@ -235,7 +225,11 @@ private struct BossDossierFront: View {
         .clipShape(.rect(cornerRadius: radius))
         .overlay(alignment: .top) {
             HStack {
-                pager
+                if board.cycleIndex == nil {
+                    Text("CATALOG").publicText(CodexSheetStyle.kicker, color: PublicColor.onAirPhosphor)
+                        .padding(.horizontal, 14)
+                        .frame(height: 44)
+                }
                 Spacer(minLength: 0)
                 if board.art == nil { Text("NO ART ON FILE").publicText(CodexSheetStyle.kicker, color: PublicColor.faint) }
             }
@@ -321,7 +315,7 @@ private struct BossDossierPanels<Content: View>: View {
                 .padding(16)
                 .background { PublicMorphSurface(AgentSheetStyle.frontSlab) }
                 .contentShape(.rect)
-                .buildSwipe { distance in
+                .deckSwipe { distance in
                     if !reduceMotion { pull = DeckSwipe.offset(distance) }
                 } end: { step in
                     withAnimation(PublicMotion.passLatch) { pull = 0 }

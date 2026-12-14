@@ -26,9 +26,9 @@ nonisolated enum DrawerArtFraming: Sendable {
                 let centerX = min(frame.width * 0.74, frame.width - actionInset - face.w * rect.width / 2)
                 return rect.offsetBy(dx: centerX - portrait.width / 2, dy: frame.height * 0.05)
             }
-            return fit(image, in: frame, trailing: actionInset)
+            return fit(image, in: frame, width: frame.width * 0.54 - actionInset, height: frame.height - 32, trailing: actionInset)
         case .bangboo:
-            return fit(image, in: frame, trailing: 12)
+            return fit(image, in: frame, width: frame.width * 0.58, height: frame.height - 16, trailing: 2)
         case .boss:
             let scale = min(frame.width * 0.64 / image.width, frame.height / image.height)
             let size = CGSize(width: image.width * scale, height: image.height * scale)
@@ -37,9 +37,8 @@ nonisolated enum DrawerArtFraming: Sendable {
         }
     }
 
-    private func fit(_ image: CGSize, in frame: CGSize, trailing: CGFloat) -> CGRect? {
-        let width = frame.width * 0.54 - trailing
-        let scale = min(width / image.width, (frame.height - 32) / image.height)
+    private func fit(_ image: CGSize, in frame: CGSize, width: CGFloat, height: CGFloat, trailing: CGFloat) -> CGRect? {
+        let scale = min(width / image.width, height / image.height)
         guard scale > 0 else { return nil }
         let size = CGSize(width: image.width * scale, height: image.height * scale)
         return CGRect(x: frame.width - trailing - (width + size.width) / 2, y: (frame.height - size.height) / 2,

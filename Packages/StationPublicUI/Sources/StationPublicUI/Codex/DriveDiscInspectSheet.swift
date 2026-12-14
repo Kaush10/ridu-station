@@ -119,20 +119,14 @@ struct DriveDiscInspectSheet: View {
             }
             .deckFace(board.id)
             .contentShape(.rect)
+            .accessibilityElement(children: .combine)
             .deckPager(enabled: index != nil && deck.sets.count > 1, page: page)
-            HStack(spacing: 4) {
-                Text(deck.wornOnly ? "MOST WORN" : "DRIVE DISC CATALOG")
-                    .publicText(PublicTextStyle(10, tracking: 0.10, color: PublicColor.detail))
-                Spacer(minLength: 0)
-                if let index {
-                    DeckPageControls(subject: "disc set", counter: String(format: "%02d / %02d", index + 1, deck.sets.count),
-                                     canPage: { deck.sets.indices.contains(index + $0) }, page: page)
-                }
-            }
+            Text(deck.wornOnly ? "MOST WORN" : "DRIVE DISC CATALOG")
+                .publicText(PublicTextStyle(10, tracking: 0.10, color: PublicColor.detail))
         }
         .padding(.horizontal, 14)
         .padding(.top, 14)
-        .padding(.bottom, 4)
+        .padding(.bottom, 14)
         .publicSurface(.slab(shape: .continuous(28), contact: true))
         .sensoryFeedback(PublicHaptics.segment, trigger: board.id)
     }
