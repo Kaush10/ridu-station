@@ -30,6 +30,14 @@ struct BuildSheet: View {
             .task(id: station.inputs.roster?.agents?.value.contains(where: { $0.id == agent }) == true ? agent : nil) {
                 await station.readBuild(of: board.agent.id)
             }
+        } else {
+            StationDrawer(.workspace) {
+                if station.inputs.readingRoster {
+                    AgentReadingRow(label: "Reading agent")
+                } else {
+                    Text("This agent is unavailable.").publicText(BuildStyle.body)
+                }
+            }
         }
     }
 }
@@ -70,7 +78,8 @@ private struct BuildDrawerContent: View {
     @Environment(PublicNavigation.self) private var navigation
 
     private var id: AgentID { board.agent.id }
-    private var isReading: Bool { station.inputs.agentReads.readingAgents.contains(id) }
+    private var isReading: Bool { station.inputs.readingBuild(id) }
+    private var awaitingBuild: Bool { board.build == nil && loadState == .reading }
     private var compact: Bool { full && (tab == .discs || tab == .kit) }
 
     var body: some View {
@@ -82,8 +91,11 @@ private struct BuildDrawerContent: View {
                 }
                 if !full || tab == .overview {
                     wells
-                    if case let .failed(error) = loadState, !full {
-                        errorCard(error)
+                    if awaitingBuild {
+                        AgentReadingRow(label: "Reading \(board.agent.name)’s build")
+                        if !full { PublicLoadingLine(height: 36) }
+                    } else if case let .failed(error) = loadState {
+                        if !full { errorCard(error) }
                     } else {
                         engineRow
                         if !full {
@@ -100,7 +112,8 @@ private struct BuildDrawerContent: View {
         }
         .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: full)
         .animation(PublicMotion.reducedToFade(PublicMotion.deckMorph, reduceMotion), value: tab)
-        .sensoryFeedback(PublicHaptics.segment, trigger: tab)
+        .sensoryFeedback(PublicHaptics.segment, trigger: tab) { _, next in full || next != .overview }
+        .sensoryFeedback(PublicHaptics.selection, trigger: detail) { _, next in next != nil }
         .sensoryFeedback(PublicHaptics.segment, trigger: id)
         .sensoryFeedback(trigger: failureFeedback, BuildFailureFeedback.haptic)
         .onChange(of: id) { picked = nil }
@@ -144,11 +157,11 @@ private struct BuildDrawerContent: View {
             Button {
                 detail = .engine(engineID, name)
             } label: {
-                BuildEngineRow(engine: board.engine, hasBuild: true, isReading: isReading, signature: signature)
+                BuildEngineRow(engine: board.engine, hasBuild: true, signature: signature)
             }
             .buttonStyle(AgentsPressStyle())
         } else {
-            BuildEngineRow(engine: nil, hasBuild: board.build != nil, isReading: isReading)
+            BuildEngineRow(engine: nil, hasBuild: board.build != nil)
         }
     }
 
@@ -179,6 +192,7 @@ private struct BuildDrawerContent: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(.rect)
                 }
+                .buttonStyle(AgentsPressStyle(haptic: PublicHaptics.selection))
                 .accessibilityHint("Expands build overview")
                 if let weakest = board.weakest {
                     AgentSheetStyle.hairline.frame(width: 1, height: 28)
@@ -201,7 +215,7 @@ private struct BuildDrawerContent: View {
             .buttonStyle(AgentsPressStyle())
         case .kit, .noProfile:
             Button { expandRequested = true } label: { gradeLine.contentShape(.rect) }
-                .buttonStyle(AgentsPressStyle())
+                .buttonStyle(AgentsPressStyle(haptic: PublicHaptics.selection))
                 .accessibilityHint("Expands build overview")
         }
     }
@@ -256,7 +270,7 @@ private struct BuildDrawerContent: View {
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
         }
-        .buttonStyle(AgentsPressStyle())
+        .buttonStyle(AgentsPressStyle(haptic: PublicHaptics.selection))
         .disabled(board.agent.level == 0)
         .accessibilityLabel(board.agent.isStarred ? "Unstar agent" : "Star agent")
     }
@@ -270,8 +284,12 @@ private struct BuildDrawerContent: View {
                              style: AgentSheetStyle.tier(22), unitStyle: BuildStyle.label)
             }
             Button { tab = .kit } label: {
-                AgentDrawerWell(title: "Core skill", value: core.map { BuildFormat.core($0) } ?? "–") {
-                    BuildCells(lit: max(0, (core ?? 1) - 1), of: 6, height: 10, color: PublicColor.liveGreen)
+                AgentDrawerWell(title: "Core skill", value: awaitingBuild ? nil : core.map { BuildFormat.core($0) } ?? "–") {
+                    if awaitingBuild {
+                        PublicLoadingLine(height: 10)
+                    } else {
+                        BuildCells(lit: max(0, (core ?? 1) - 1), of: 6, height: 10, color: PublicColor.liveGreen)
+                    }
                 }
             }
             .buttonStyle(AgentsPressStyle())
@@ -321,12 +339,20 @@ private struct BuildDrawerContent: View {
             VStack(alignment: .leading, spacing: 10) {
                 if case let .failed(error) = loadState { errorCard(error) }
                 switch tab {
+                case .overview where awaitingBuild:
+                    PublicLoadingLine(height: 24)
+                    PublicLoadingLine()
+                    PublicLoadingLine(width: 128)
+                case .stats where awaitingBuild, .discs where awaitingBuild:
+                    AgentReadingRow(label: "Reading \(board.agent.name)’s build")
+                    PublicLoadingLine(height: 36)
+                    PublicLoadingLine(height: 36)
                 case .overview:
                     BuildOverview(board: board, region: station.inputs.region, morph: morph,
                                   onHistory: { detail = .history }, onStats: { tab = .stats },
                                   onWeakest: inspect)
                 case .stats:
-                    BuildStats(board: board, isReading: isReading)
+                    BuildStats(board: board).id(id)
                 case .discs:
                     BuildDiscs(board: board, inspectSet: inspectSet, picked: $picked) { engine in
                         detail = .engine(engine.id, engine.name)
@@ -388,7 +414,6 @@ struct BuildCells: View {
 struct BuildEngineRow: View {
     let engine: BuildBoard.Engine?
     let hasBuild: Bool
-    var isReading = false
     var signature: CatalogWEngine?
 
     var body: some View {
@@ -416,7 +441,7 @@ struct BuildEngineRow: View {
                         BuildCells(lit: engine.refinement, of: 5, height: 8, color: PublicColor.amber, spacing: 3).frame(width: 52)
                     }
                 } else {
-                    Text(isReading ? "Reading build…" : hasBuild ? "Equip one in game, then refresh" : "Not read yet")
+                    Text(hasBuild ? "Equip one in game, then refresh" : "Not read yet")
                         .publicText(BuildStyle.label)
                 }
             }

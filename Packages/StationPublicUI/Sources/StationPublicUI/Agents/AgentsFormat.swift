@@ -52,7 +52,7 @@ enum AgentsFormat {
                         reading: Bool) -> String {
         if let selected { return "\(selected) SELECTED · UP TO \(compareLimit)" }
         if list == .bangboos {
-            guard !board.bangboos.isEmpty else { return "NO BANGBOOS READ" }
+            guard !board.bangboos.isEmpty else { return reading ? "READING BANGBOOS" : "NO BANGBOOS READ" }
             return "\(board.bangboos.count) BANGBOOS · \(board.bangboosAtSixty) AT 60"
         }
         if !query.text.isEmpty || query.isFiltered {

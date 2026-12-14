@@ -32,6 +32,8 @@ struct BuildHistorySheet: View {
                     picks += 1
                     Task { await station.pinBaseline(snapshot) }
                 }
+            } else if station.inputs.readingBuild(agent) {
+                AgentReadingRow(label: "Reading build history")
             } else {
                 Text("No snapshots yet. Each read of this build saves one.").publicText(BuildStyle.body)
             }

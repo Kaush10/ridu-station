@@ -196,6 +196,7 @@ struct BossIntelPanel: View {
                 .padding(2)
                 .publicSurface(.instrumentWell(radius: PublicRadius.well))
                 .sensoryFeedback(PublicHaptics.selection, trigger: phaseIndex)
+                .id(board.bossName)
             } else if hasBase {
                 Text("BASE STATS").publicText(CodexSheetStyle.kicker)
             }
@@ -356,7 +357,7 @@ struct BossRunsPanel: View {
                 .frame(minHeight: 44)
                 .contentShape(.rect)
             }
-            .buttonStyle(AgentsPressStyle())
+            .buttonStyle(AgentsPressStyle(haptic: PublicHaptics.selection))
             .accessibilityIdentifier("bossDossier.endgame")
         }
         if !board.earlierRuns.isEmpty {
@@ -374,7 +375,7 @@ struct BossRunsPanel: View {
                 .frame(minHeight: 44)
                 .contentShape(.rect)
             }
-            .buttonStyle(AgentsPressStyle())
+            .buttonStyle(AgentsPressStyle(haptic: PublicHaptics.selection))
         }
     }
 
@@ -437,7 +438,7 @@ struct BossRunsPanel: View {
         HStack(spacing: 6) {
             ForEach(lineup.agents) { agent in
                 Button { presentBuild(AgentID(agent.id)) } label: { face(agent) }
-                    .buttonStyle(AgentsPressStyle())
+                    .buttonStyle(AgentsPressStyle(haptic: PublicHaptics.selection))
             }
             if let bangboo = lineup.bangboo {
                 Rectangle().fill(PublicColor.glassHairline).frame(width: 1, height: 36)

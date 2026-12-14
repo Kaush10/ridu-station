@@ -27,7 +27,6 @@ struct CodexBangbooSheet: View {
                                  framing: .bangboo, position: position, count: deck.count) { direction in
                     guard let position, deck.indices.contains(position + direction) else { return }
                     withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
-                        detail = .loading
                         pagedName = deck[position + direction].name
                     }
                 } identity: {
@@ -35,18 +34,19 @@ struct CodexBangbooSheet: View {
                 } action: {
                     EmptyView()
                 }
-                ownership(owned)
+                if inputs.readingBangboos {
+                    AgentReadingRow(label: "Reading Bangboo level and rank")
+                } else {
+                    ownership(owned)
+                }
                 BangbooCatalogSkills(detail: detail, owned: owned, roster: roster, catalog: inputs.catalog,
                                      remoteArt: inputs.remoteArt) { read.retry() }
             }
             .stationHero()
         }
-        .codexRead($read, resource: activeName, offline: inputs.isOffline) {
-            detail = .loading
-            let result = await station.loadBangbooDepth(named: activeName)
-            guard !Task.isCancelled else { return false }
-            withAnimation(PublicMotion.headFade) { detail = result }
-            return result.value != nil
+        .sensoryFeedback(PublicHaptics.segment, trigger: pagedName)
+        .readDetail($detail, read: $read, resource: activeName, offline: inputs.isOffline) {
+            await station.loadBangbooDepth(named: activeName)
         }
         .task(id: inputs.uid) {
             if inputs.uid != nil, inputs.roster?.bangboos == nil { await station.readAgents() }

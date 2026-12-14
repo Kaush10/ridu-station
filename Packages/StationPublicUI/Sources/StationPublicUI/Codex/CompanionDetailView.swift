@@ -44,13 +44,27 @@ struct CompanionDetailView<Value: Hashable & Sendable, Content: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .codexRead($read, resource: subject, offline: station.inputs.isOffline) {
-            detail = .loading
-            let result = await load()
-            guard !Task.isCancelled else { return false }
-            withAnimation(PublicMotion.headFade) { detail = result }
-            return result.value != nil
-        }
+        .readDetail($detail, read: $read, resource: subject, offline: station.inputs.isOffline) { await load() }
+    }
+}
+
+extension View {
+    /// A page change discards the previous subject. Reconnecting keeps the current one readable.
+    func readDetail<Value: Hashable & Sendable, Resource: Equatable>(
+        _ detail: Binding<CompanionDetail<Value>>, read: Binding<CodexRead>, resource: Resource, offline: Bool,
+        load: @escaping @MainActor () async -> CompanionDetail<Value>
+    ) -> some View {
+        onChange(of: resource) { detail.wrappedValue = .loading }
+            .codexRead(read, resource: resource, offline: offline) {
+                let request = read.wrappedValue.request
+                if detail.wrappedValue.value == nil { detail.wrappedValue = .loading }
+                let result = await load()
+                guard !Task.isCancelled, request == read.wrappedValue.request else { return false }
+                if case .unavailable = result, detail.wrappedValue.value != nil { return true }
+                withAnimation(PublicMotion.headFade) { detail.wrappedValue = result }
+                if case .unavailable = result { return false }
+                return true
+            }
     }
 }
 

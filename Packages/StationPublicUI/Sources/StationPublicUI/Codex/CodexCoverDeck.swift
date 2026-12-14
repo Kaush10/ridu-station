@@ -6,13 +6,14 @@ struct CodexCoverDeck: View {
     let cover: CodexCover
     let category: CodexCategory
     let counts: [CodexCategory: Int]
+    let loading: String?
     @Binding var tokens: [CodexSearchToken]
     let select: (CodexCategory) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: -AgentsOnDeckLayout.tuck) {
-            CodexCoverSlab(cover: cover, category: category, tokens: $tokens)
+            CodexCoverSlab(cover: cover, category: category, loading: loading, tokens: $tokens)
                 .deckPager(page: step)
                 .zIndex(1)
             HStack(spacing: CodexCoverLayout.tabGap) {
@@ -63,6 +64,7 @@ struct CodexCoverDeck: View {
 private struct CodexCoverSlab: View {
     let cover: CodexCover
     let category: CodexCategory
+    let loading: String?
     @Binding var tokens: [CodexSearchToken]
 
     var body: some View {
@@ -94,7 +96,11 @@ private struct CodexCoverSlab: View {
                     VStack(alignment: .trailing, spacing: 3) {
                         TodayLCDText(label, size: 10, weight: .semibold, tracking: 0.08, ink: PublicColor.muted)
                             .frame(height: 12)
-                        Text(value).publicText(PublicType.tileName).frame(height: 16)
+                        if loading != nil {
+                            PublicLoadingLine(width: 64, height: 16)
+                        } else {
+                            Text(value).publicText(PublicType.tileName).frame(height: 16)
+                        }
                     }
                     .lineLimit(1)
                     .padding(.bottom, 4)
@@ -127,9 +133,15 @@ private struct CodexCoverSlab: View {
                 .sensoryFeedback(PublicHaptics.selection, trigger: specialty)
             } else {
                 HStack(spacing: 8) {
-                    CodexWellText(cover.well.lead)
-                    Spacer(minLength: 0)
-                    CodexWellText(cover.well.trail)
+                    if let loading {
+                        PublicLoadingIndicator(loading)
+                        CodexWellText(loading.uppercased())
+                        Spacer(minLength: 0)
+                    } else {
+                        CodexWellText(cover.well.lead)
+                        Spacer(minLength: 0)
+                        CodexWellText(cover.well.trail)
+                    }
                 }
                 .padding(.horizontal, 12)
                 .frame(height: CodexCoverLayout.well)
@@ -144,9 +156,13 @@ private struct CodexCoverSlab: View {
         .contentShape(.rect(cornerRadius: DeckSlab.radius))
         .accessibilityElement(children: cover.specialty == nil ? .ignore : .contain)
         .accessibilityLabel("\(cover.figure) \(cover.unit)")
-        .accessibilityValue([cover.sideLabel.map { "\($0.capitalized) \(cover.sideValue ?? "")" }, cover.well.lead,
-                             cover.well.trail].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityValue(loading ?? summary)
         .accessibilityHint("Swipe up or down to change category")
+    }
+
+    private var summary: String {
+        let side = cover.sideLabel.map { "\($0.capitalized) \(cover.sideValue ?? "")" }
+        return [side, cover.well.lead, cover.well.trail].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 

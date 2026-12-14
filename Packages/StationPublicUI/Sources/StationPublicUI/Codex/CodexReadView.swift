@@ -78,7 +78,7 @@ struct CodexLoadingStatus: View {
     let subject: String
     var body: some View {
         HStack(spacing: 10) {
-            ProgressView().controlSize(.small)
+            PublicLoadingIndicator("Loading \(subject)").accessibilityHidden(true)
             Text("Loading \(subject)...").publicText(PublicTextStyle(13, color: PublicColor.detail))
         }
         .padding(.horizontal, 4)

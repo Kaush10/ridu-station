@@ -30,29 +30,32 @@ struct AgentsScreen: View {
         let inputs = station.inputs
         let board = station.agentsBoard
         let state = board.loadState(inputs)
+        let firstRead = list == .agents && state == .firstRead
         let query = AgentsDeck.query(agentSearch, sort: agentsSort, starredFirst: starredFirst)
         let deck = deck(board, query: query)
         let searched = isSearched
         let onDeck = searched ? nil : onDeck(board, query: query)
         let band = onDeck?.deck == nil || board.source == .showcase ? 0 : stripBand
         let wordmark = BrushWordmark.Name.agents
+        let reading = list == .bangboos ? inputs.readingBangboos : inputs.readingRoster
+        let readout = list == .agents && !reading && inputs.showcaseFailure != nil
+            ? "SHOWCASE UNAVAILABLE"
+            : AgentsFormat.readout(board, query: query, list: list, selected: nil, linked: inputs.account.isLinked, reading: reading)
         ScrollViewReader { proxy in
             PublicHead(detent: navigation.detentBinding(for: .agents), lip: .unlit,
-                       readout: AgentsFormat.readout(board, query: query, list: list, selected: nil,
-                                                     linked: inputs.account.isLinked, reading: inputs.agentReads.isReading),
-                       title: wordmark.title, pageContentOwnsLayout: true) {
+                       readout: readout, title: wordmark.title, pageContentOwnsLayout: true) {
                 BrushWordmark(wordmark)
             } medium: {
                 instrument(board, expanded: false)
-                    .publicHeadReadout(state == .firstRead ? .readingAgents : AgentsFormat.headStatus(board, query: query, list: list, selected: nil,
-                                                               linked: inputs.account.isLinked,
-                                                               reading: inputs.agentReads.isReading)
-                        .map(PublicHeadReadout.agents))
+                    .publicHeadReadout(firstRead ? .readingAgents :
+                        AgentsFormat.headStatus(board, query: query, list: list, selected: nil,
+                                                linked: inputs.account.isLinked, reading: inputs.agentReads.isReading)
+                            .map(PublicHeadReadout.agents))
             } expanded: {
                 instrument(board, expanded: true)
             } content: {
                 Group {
-                    if state == .firstRead && !searched {
+                    if firstRead && !searched {
                         AgentsReadingDeck(layout: layout.wrappedValue, present: present)
                             .onAppear { navigation.markEntered(.agents) }
                     } else {
@@ -63,7 +66,8 @@ struct AgentsScreen: View {
                             if let onDeck {
                                 anchor(onDeck, band: band)
                             }
-                            if !searched, list == .agents, [.coldStart, .unread, .emptyShowcase, .emptyRoster].contains(state) {
+                            if !searched, list == .agents, !inputs.readingRoster, inputs.showcaseFailure == nil,
+                               [.coldStart, .unread, .emptyShowcase, .emptyRoster].contains(state) {
                                 AgentsReadSlab(state: state, kits: board.kits.count, present: present)
                                     .padding(.bottom, layout.wrappedValue == .gallery ? 8 : 10)
                             }
@@ -71,8 +75,8 @@ struct AgentsScreen: View {
                         } footer: { section in
                             footer(section, deck: deck)
                         }
-                        .deckReflow(on: Reflow(sort: agentsSort, bangbooSort: bangboosSort, starredFirst: starredFirst,
-                                               starred: board.starred),
+                        .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: board.starred)
+                        .deckReflow(on: Reflow(sort: agentsSort, bangbooSort: bangboosSort, starredFirst: starredFirst),
                                     settled: board.source, reduceMotion: reduceMotion)
                     }
                 }
@@ -213,6 +217,7 @@ struct AgentsScreen: View {
 
     private func swap() {
         if station.agentsBoard.source == .showcase {
+            opens += 1
             present(.accountPage(.signIn))
             return
         }
@@ -243,9 +248,21 @@ struct AgentsScreen: View {
                     .padding(.horizontal, PublicMetric.gutter)
                     .padding(.top, 16)
             }
-            if deck.isEmpty, searched {
+            if station.inputs.readingRoster && reads.buildsError == nil {
+                AgentReadingRow(label: "Reading agents").padding(.horizontal, PublicMetric.gutter)
+            } else if let error = station.inputs.showcaseFailure {
+                HStack(spacing: 12) {
+                    Text(AccountBoard.enkaProblem(error)).publicText(BuildStyle.body)
+                    Spacer()
+                    Button("Retry") { Task { await station.readAgents(force: true) } }
+                        .buttonStyle(.publicKey(.metal, compact: true))
+                }
+                .padding(.horizontal, PublicMetric.gutter)
+            } else if deck.isEmpty, searched {
                 emptySearch(board, query: query).padding(.horizontal, PublicMetric.gutter)
             }
+        } else if station.inputs.readingBangboos {
+            AgentReadingRow(label: "Reading Bangboos").padding(.horizontal, PublicMetric.gutter)
         } else if board.bangboos.isEmpty {
             Text(station.inputs.account.isLinked ? "Bangboos show after HoYoLAB is read." : "Link HoYoLAB to read your Bangboos.")
                 .publicText(DeckStyle.note)
@@ -334,7 +351,11 @@ struct AgentsScreen: View {
 
     private func instrument(_ board: AgentsBoard, expanded: Bool) -> some View {
         let inputs = station.inputs
-        return AgentsInstrument(board: board, expanded: expanded, reading: inputs.agentReads.isReading,
+        let failure = inputs.showcaseFailure.map(AccountBoard.enkaProblem) ?? inputs.agentReads.buildsError.map {
+            AgentsFormat.buildsError($0).title
+        }
+        return AgentsInstrument(board: board, expanded: expanded, reading: inputs.readingRoster || inputs.readingEquipment,
+                                failure: failure,
                                 format: EndgameFormat(region: inputs.region),
                                 doubleDropEnds: expanded ? DomainsBoard.doubleDropEnds(inputs) : nil, now: inputs.now,
                                 go: go)
@@ -374,7 +395,7 @@ struct AgentsScreen: View {
 
     private func menu(_ target: AgentsDeckTarget?, board: AgentsBoard) -> AgentsCardMenu? {
         guard let id = target?.agent, let agent = board.agent(id) else { return nil }
-        return AgentsCardMenu(agent: agent, present: present)
+        return AgentsCardMenu(agent: agent, onAction: { opens += 1 }, present: present)
     }
 
     /// The roster outlives a tab switch, so a link's options apply once and later changes survive coming back.
@@ -392,22 +413,29 @@ struct AgentsScreen: View {
         let sort: String
         let bangbooSort: String
         let starredFirst: Bool
-        let starred: [AgentID]
     }
 }
 
 struct AgentsCardMenu: View {
     let agent: AgentsBoard.Agent
+    let onAction: () -> Void
     let present: (PublicSheetRoute) -> Void
     @Environment(PublicStation.self) private var station
 
     var body: some View {
         Button(agent.isStarred ? "Unstar" : "Star", systemImage: agent.isStarred ? "star.slash" : "star") {
+            onAction()
             Task { await station.setStarred(!agent.isStarred, agent: agent.id) }
         }
         if agent.build != nil {
-            Button("Build history", systemImage: "clock.arrow.circlepath") { present(.buildHistory(agent.id)) }
-            Button("Share build", systemImage: "square.and.arrow.up") { present(.shareBuild(agent.id)) }
+            Button("Build history", systemImage: "clock.arrow.circlepath") {
+                onAction()
+                present(.buildHistory(agent.id))
+            }
+            Button("Share build", systemImage: "square.and.arrow.up") {
+                onAction()
+                present(.shareBuild(agent.id))
+            }
         }
     }
 }

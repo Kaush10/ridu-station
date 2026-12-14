@@ -12,6 +12,8 @@ struct BangbooSheet: View {
         StationDrawer(.heroPeek, prefersFull: openPartners || AgentDrawerFixture.board == "04.12") {
             if let board = BangbooBoard(station.inputs, bangboo: current ?? bangboo) {
                 OwnedBangbooDrawer(board: board, openPartners: $openPartners, onStep: { current = $0 })
+            } else if station.inputs.readingBangboos {
+                AgentReadingRow(label: "Reading Bangboos")
             } else {
                 Text("This Bangboo isn't in your roster.").publicText(BuildStyle.body).padding(24)
             }
@@ -23,7 +25,8 @@ private struct OwnedBangbooDrawer: View {
     let board: BangbooBoard
     @Binding var openPartners: Bool
     let onStep: (Int) -> Void
-    @State private var bonus: WikiCondition?
+    @State private var kit: CompanionDetail<BangbooCodexEntry> = .loading
+    @State private var read = CodexRead()
     @Environment(\.stationDrawerLandedLarge) private var full
     @Environment(\.stationSheetSurface) private var surface
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -52,11 +55,9 @@ private struct OwnedBangbooDrawer: View {
         .onChange(of: full) { _, isFull in
             if !isFull { openPartners = false }
         }
-        .task(id: board.bangboo.id) {
-            bonus = nil
-            let kit = await station.loadBangbooKit(named: board.bangboo.name)
-            guard !Task.isCancelled, case .ready(let entry, _) = kit else { return }
-            bonus = entry.additionalAbility?.condition
+        .sensoryFeedback(PublicHaptics.selection, trigger: openPartners) { _, open in open }
+        .readDetail($kit, read: $read, resource: board.bangboo.id, offline: station.inputs.isOffline) {
+            await station.loadBangbooKit(named: board.bangboo.name)
         }
     }
 
@@ -132,7 +133,10 @@ private struct OwnedBangbooDrawer: View {
                 BuildCells(lit: board.bangboo.rank, of: 5, height: 10)
             }
             AgentDrawerWell(title: "Squad bonus") {
-                if let bonus, let required = bonus.minimumCounts.first, let roster = station.inputs.roster,
+                if case .loading = kit {
+                    PublicLoadingIndicator("Reading squad bonus")
+                } else if let bonus = kit.value?.additionalAbility?.condition, let required = bonus.minimumCounts.first,
+                   let roster = station.inputs.roster,
                    let owned = bonus.ownedCount(in: roster, catalog: station.inputs.catalog) {
                     HStack(spacing: 4) {
                         if case .faction(let faction) = bonus.match { OfficialIcon(faction: faction, size: 18) }
@@ -158,12 +162,14 @@ private struct OwnedBangbooDrawer: View {
                 }
                 EndgameHairline()
             }
-            CompanionDetailView(subject: "Bangboo skills", load: {
-                await station.loadBangbooKit(named: board.bangboo.name)
-            }) { entry, cachedAt in
-                OwnedBangbooKit(entry: entry, board: board, cachedAt: cachedAt)
+            switch kit {
+            case .ready(let entry, let cachedAt):
+                OwnedBangbooKit(entry: entry, board: board, cachedAt: cachedAt).id(board.bangboo.id)
+            case .loading:
+                CodexUnreadCard(heading: "FROM THE WIKI", subject: "Bangboo skills", loading: true, offline: false)
+            case .unavailable(let offline):
+                CodexStatusRow(subject: "Bangboo skills", offline: offline) { read.retry() }
             }
-            .id(board.bangboo.id)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -181,7 +187,7 @@ private struct BangbooPartnerRow: View {
                 ForEach(partners.agents.prefix(3)) { agent in
                     if let hop {
                         Button { hop(agent.id) } label: { avatar(agent) }
-                            .buttonStyle(AgentsPressStyle())
+                            .buttonStyle(AgentsPressStyle(haptic: PublicHaptics.selection))
                             .accessibilityLabel("Open \(agent.name)’s build")
                     } else {
                         avatar(agent)
@@ -191,7 +197,7 @@ private struct BangbooPartnerRow: View {
             .frame(width: 64, alignment: .leading)
             if let hop, let lead = partners.agents.first {
                 Button { hop(lead.id) } label: { label }
-                    .buttonStyle(AgentsPressStyle())
+                    .buttonStyle(AgentsPressStyle(haptic: PublicHaptics.selection))
                     .accessibilityHint("Opens \(lead.name)’s build")
             } else {
                 label

@@ -7,6 +7,7 @@ struct DomainsSheet: View {
     @State private var expanded = Set<String>()
     @State private var collapsed = Set<String>()
     @State private var showsMore = false
+    @State private var disclosures = 0
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -36,7 +37,13 @@ struct DomainsSheet: View {
                 domainCard(domain, open: open)
             }
             let more = max(0, board.domains.count - 4) + board.unsuited.count
-            if more > 0 {
+            if station.inputs.readingRoster {
+                AgentReadingRow(label: "Reading agents for Area Patrol")
+            } else if board.domains.isEmpty, let error = station.inputs.agentReads.buildsError {
+                BuildReadErrorCard(error: error, isReading: station.inputs.agentReads.isReading, singleAgent: false,
+                                   retry: { Task { await station.retryBuilds() } },
+                                   present: { navigation.present($0, on: .agents) })
+            } else if more > 0 {
                 if showsMore {
                     ForEach(board.unsuited, id: \.name) { domain in
                         domainRow(name: domain.name, discs: domain.sets, count: 0, total: board.scoped.count, open: nil)
@@ -45,6 +52,7 @@ struct DomainsSheet: View {
                     }
                 }
                 Button {
+                    disclosures += 1
                     withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) { showsMore.toggle() }
                 } label: {
                     HStack(spacing: 6) {
@@ -59,13 +67,14 @@ struct DomainsSheet: View {
                 }
                 .buttonStyle(AgentsPressStyle())
             }
-            if board.domains.isEmpty {
+            if board.domains.isEmpty, !station.inputs.readingRoster, station.inputs.agentReads.buildsError == nil {
                 Text(board.scoped.isEmpty ? "No agents at Lv 60 yet." : "No domain drops a 4-piece set these agents use.")
                     .publicText(BuildStyle.body).padding(.horizontal, 4)
             }
         }
         .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: board.scope)
-        .sensoryFeedback(PublicHaptics.segment, trigger: board.scope)
+        .sensoryFeedback(PublicHaptics.segment, trigger: scope)
+        .sensoryFeedback(PublicHaptics.selection, trigger: disclosures)
         .task(id: station.inputs.uid) {
             if station.inputs.roster?.builtAgents.isEmpty ?? true { await station.readAgents() }
         }
@@ -74,6 +83,7 @@ struct DomainsSheet: View {
     private func scopeKey<Label: View>(_ option: DomainsBoard.Scope, board: DomainsBoard, @ViewBuilder label: () -> Label) -> some View {
         let active = option == board.scope
         return Button {
+            guard !active else { return }
             scope = option
             expanded.removeAll()
             collapsed.removeAll()
@@ -101,6 +111,7 @@ struct DomainsSheet: View {
         let discs = sets.isEmpty ? domain.sets : sets
         return VStack(spacing: 8) {
             Button {
+                disclosures += 1
                 withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) {
                     if open {
                         expanded.remove(domain.id)
@@ -133,7 +144,7 @@ struct DomainsSheet: View {
                             .frame(minHeight: 40)
                             .contentShape(.rect)
                         }
-                        .buttonStyle(AgentsPressStyle())
+                        .buttonStyle(AgentsPressStyle(haptic: PublicHaptics.selection))
                         if suit.agent.id != domain.suits.last?.agent.id { AgentSheetStyle.hairline.frame(height: 1) }
                     }
                 }

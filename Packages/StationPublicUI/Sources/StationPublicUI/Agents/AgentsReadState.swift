@@ -2,6 +2,51 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
+extension PublicInputs {
+    var readingRoster: Bool {
+        uid != nil && roster?.agents == nil && roster?.showcase == nil
+            && (agentReads.isReading || (account.isLinked && isReading))
+    }
+
+    var showcaseFailure: EnkaError? {
+        guard uid != nil, !account.isLinked, roster?.showcase == nil else { return nil }
+        return agentReads.showcaseError
+    }
+
+    var readingBangboos: Bool {
+        account.isLinked && isReading && roster?.bangboos == nil
+    }
+
+    var readingEquipment: Bool {
+        uid != nil && agentReads.isReading && roster?.buildsReadAt == nil
+    }
+
+    var equipmentUnavailable: Bool {
+        (agentReads.buildsError != nil || showcaseFailure != nil) && roster?.buildsReadAt == nil
+    }
+
+    func readingBuild(_ id: AgentID) -> Bool {
+        agentReads.readingAgents.contains(id)
+            || (readingEquipment && roster?.agents?.value.contains { $0.id == id } == true)
+    }
+}
+
+struct AgentReadingRow: View {
+    let label: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            PublicLoadingIndicator(label)
+            VStack(alignment: .leading, spacing: 7) {
+                PublicLoadingLine(height: 14)
+                PublicLoadingLine(width: 96, height: 9)
+            }
+            .frame(maxWidth: 180, alignment: .leading)
+        }
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+    }
+}
+
 struct AgentsReadSlab: View {
     let state: AgentsLoadState.Roster
     let kits: Int
@@ -129,7 +174,8 @@ struct AgentsReadingDeck: View {
             }
         }
         .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Reading agents from HoYoLAB")
     }
 
     private func bar(_ width: CGFloat, _ height: CGFloat, _ opacity: Double) -> some View {

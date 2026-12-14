@@ -18,14 +18,21 @@ struct AgentsInstrument: View {
     let board: AgentsBoard
     let expanded: Bool
     let reading: Bool
+    let failure: String?
     let format: EndgameFormat
     var doubleDropEnds: Date?
     var now = Date()
     let go: (AgentsDrawerPlace) -> Void
 
     var body: some View {
+        let awaitingBuilds = reading && !board.agents.contains { $0.build != nil }
         VStack(alignment: .leading, spacing: 14) {
-            if board.source == .none && !reading {
+            if awaitingBuilds {
+                AgentReadingRow(label: "Reading agent builds")
+                PublicLoadingLine(height: 96)
+            } else if board.source == .none, let failure {
+                Text(failure).publicText(DrawerStyle.rowTitle)
+            } else if board.source == .none {
                 AgentsDrawerRow(title: "Connect an account to grade builds", detail: "Kits stay open without one") {
                     Image(systemName: "person.crop.circle.badge.plus")
                         .publicText(PublicTextStyle(22, .medium, color: PublicColor.muted, maxScale: 1.2))
@@ -35,14 +42,14 @@ struct AgentsInstrument: View {
             } else {
                 let grades = board.gradeOverview
                 AgentsGradeFigures(board: board, grades: grades)
-                AgentsGradeHistogram(grades: grades, lit: !reading)
+                AgentsGradeHistogram(grades: grades)
                 if !grades.upgradeNext.isEmpty {
                     AgentsUpgradeNext(board: board, upgrades: grades.upgradeNext, go: go)
                 }
             }
             if expanded {
                 AgentsWells(board: board)
-                if !board.agents.isEmpty { AgentsReadiness(board: board) }
+                if !awaitingBuilds && !board.agents.isEmpty { AgentsReadiness(board: board) }
                 AgentsGoTo(board: board, format: format, doubleDropEnds: doubleDropEnds, now: now, go: go)
             }
         }
@@ -109,12 +116,11 @@ private struct AgentsGradeFigures: View {
 /// The LCD histogram: one lit cell per graded agent in each tier, up to six, with the count above and the tier under.
 private struct AgentsGradeHistogram: View {
     let grades: AgentsGradeOverview
-    let lit: Bool
 
     var body: some View {
         HStack(alignment: .bottom) {
             ForEach(grades.histogram, id: \.tier) { column in
-                self.column(column.tier, count: lit ? column.count : 0)
+                self.column(column.tier, count: column.count)
                 if column.tier != grades.histogram.last?.tier { Spacer(minLength: 0) }
             }
         }
@@ -126,7 +132,7 @@ private struct AgentsGradeHistogram: View {
     }
 
     private func column(_ tier: BuildGrade.Tier, count: Int) -> some View {
-        let average = lit && tier == grades.averageTier
+        let average = tier == grades.averageTier
         return VStack(spacing: 7) {
             Text("\(count)")
                 .fixedPublicFont(.lcd(12, .bold))
@@ -391,7 +397,16 @@ private struct AgentsReadiness: View {
 }
 
 struct AgentsPressStyle: ButtonStyle {
+    /// Opt in for direct actions only. Tabs, disclosures and pagers tick on their own state changes.
+    var haptic: SensoryFeedback?
+
+    @ViewBuilder
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.publicPressed(configuration.isPressed, release: PublicMotion.passLatch)
+        let label = configuration.label.publicPressed(configuration.isPressed, release: PublicMotion.passLatch)
+        if let haptic {
+            label.sensoryFeedback(haptic, trigger: configuration.isPressed) { _, down in down }
+        } else {
+            label
+        }
     }
 }

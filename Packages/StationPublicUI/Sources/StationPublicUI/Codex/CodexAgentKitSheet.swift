@@ -42,14 +42,11 @@ struct CodexAgentKitSheet: View {
                 }
             }
         }
-        .sensoryFeedback(PublicHaptics.selection, trigger: selection)
-        .codexRead($read, resource: name, offline: inputs.isOffline) {
-            detail = .loading
-            guard !CodexDrawerFixture.matches("07.8-loading") else { return true }
-            let result = fixtureState(await station.loadAgentKit(named: name))
-            guard !Task.isCancelled else { return false }
-            withAnimation(PublicMotion.headFade) { detail = result }
-            return result.value != nil
+        .sensoryFeedback(PublicHaptics.segment, trigger: activeName)
+        .sensoryFeedback(PublicHaptics.selection, trigger: selection) { _, next in next != nil }
+        .readDetail($detail, read: $read, resource: name, offline: inputs.isOffline) {
+            guard !CodexDrawerFixture.matches("07.8-loading") else { return .loading }
+            return fixtureState(await station.loadAgentKit(named: name))
         }
         .task(id: inputs.uid) {
             if inputs.uid != nil, inputs.roster?.builtAgents.isEmpty ?? true { await station.readAgents() }
@@ -74,7 +71,6 @@ struct CodexAgentKitSheet: View {
                 activeName = deck[index + direction].name
                 selection = nil
                 jump = nil
-                detail = .loading
             }
         } identity: {
             VStack(alignment: .leading, spacing: 6) {
@@ -118,7 +114,7 @@ struct CodexAgentKitSheet: View {
                         .frame(width: 44, height: 44)
                         .contentShape(.rect)
                 }
-                .buttonStyle(AgentsPressStyle())
+                .buttonStyle(AgentsPressStyle(haptic: PublicHaptics.selection))
                 .accessibilityLabel(starred ? "Unstar \(agent.name)" : "Star \(agent.name)")
             }
         }
@@ -151,8 +147,12 @@ struct CodexAgentKitSheet: View {
                 .frame(minHeight: 52)
                 .contentShape(.rect)
             }
-            .buttonStyle(AgentsPressStyle())
+            .buttonStyle(AgentsPressStyle(haptic: PublicHaptics.selection))
             .accessibilityIdentifier("codexKit.build")
+        } else if station.inputs.readingRoster {
+            AgentReadingRow(label: "Reading agent ownership")
+        } else if station.inputs.equipmentUnavailable && station.inputs.roster?.agents == nil {
+            Text("Roster unavailable").publicText(CodexStyle.detail).frame(minHeight: 52)
         } else {
             Text("NOT ON YOUR SHELF" + (agent.map { " · \($0.rarity.rawValue)-RANK" } ?? ""))
                 .publicText(CodexSheetStyle.kicker)

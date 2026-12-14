@@ -21,14 +21,15 @@ struct WEngineInspectSheet: View {
         let owned = board.wearers.first.flatMap { WEngineRefinement(rawValue: $0.refinement) }
         let refinement = selection ?? owned ?? .r1
         let offline = inputs.isOffline || inputs.companion.isOffline
-        let unavailable = read.failed || (read.loading && board.baseATK == nil && board.passives.isEmpty)
+        let loading = read.loading || board.isLoading
+        let unavailable = board.baseATK == nil && board.secondaryStat == nil && board.passives.isEmpty && (loading || read.failed)
 
         StationDrawer(.heroPeek, spacing: 12, prefersFull: CodexDrawerFixture.opensFull) {
             VStack(alignment: .leading, spacing: 14) {
                 CodexSavedStatus(offline: offline, date: board.offlineSavedAt, region: inputs.region)
                 identity(board)
                 if unavailable {
-                    CodexStatusRow(subject: "W-Engine details", loading: read.loading, offline: offline) { read.retry() }
+                    CodexStatusRow(subject: "W-Engine details", loading: loading, offline: offline) { read.retry() }
                 } else {
                     stats(board)
                 }
@@ -38,13 +39,15 @@ struct WEngineInspectSheet: View {
             .frame(minHeight: offline ? 360 : 326, alignment: .top)
             .stationHero()
 
-            if let passive = board.passive(for: refinement), !unavailable {
+            if let passive = board.passive(for: refinement) {
                 passiveCard(board, passive: passive, refinement: refinement, owned: owned)
                     .id("passive")
-            } else if board.isLoading {
+            } else if loading {
                 CodexLoadingRows().codexCard()
+            } else if read.failed && !unavailable {
+                CodexStatusRow(subject: "W-Engine passive", offline: offline) { read.retry() }
             }
-            if let lore = board.lore, !unavailable {
+            if let lore = board.lore {
                 CodexLoreBlock(title: "Story", pullQuote: lore.pullQuote.text, paragraphs: lore.body.paragraphs,
                                closingQuote: lore.closingQuote?.text, attribution: lore.attribution)
                     .id("story")
@@ -126,6 +129,10 @@ struct WEngineInspectSheet: View {
     private func owner(_ board: WEngineInspectBoard) -> some View {
         if let wearer = board.wearers.first {
             wearerRow(wearer, isSignature: board.signatureAgentName == wearer.name)
+        } else if station.inputs.readingEquipment {
+            AgentReadingRow(label: "Reading equipped agents")
+        } else if station.inputs.equipmentUnavailable {
+            Text("Equipment unavailable").publicText(CodexStyle.detail).frame(minHeight: 52)
         } else {
             HStack(spacing: 12) {
                 face(board.signatureArt, name: board.signatureAgentName ?? "").opacity(0.45)
@@ -175,7 +182,7 @@ struct WEngineInspectSheet: View {
             .frame(minHeight: 52)
             .contentShape(.rect)
         }
-        .buttonStyle(AgentsPressStyle())
+        .buttonStyle(AgentsPressStyle(haptic: onWearer == nil ? PublicHaptics.selection : nil))
         .accessibilityIdentifier("wEngine.build.\(wearer.id.rawValue)")
     }
 

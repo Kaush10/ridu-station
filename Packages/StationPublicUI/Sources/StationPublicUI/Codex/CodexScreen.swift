@@ -30,13 +30,16 @@ struct CodexScreen: View {
                                   equippedOnly: preferences.equippedOnly.wrappedValue, now: inputs.now)
         let surface = CodexSearchSurface(engine: engine, remoteArt: inputs.remoteArt)
         let searched = matches != nil
+        let loading = loadingSubject(category, board: board)
         let layout = preferences.layout(category)
         let reference = CodexReference(offline: board.isOffline, catalog: inputs.catalogCheckedAt,
                                        cycle: inputs.companion.currentAssaultBrief?.savedAt)
         let wordmark = BrushWordmark.Name.codex
+        let showStatus = read.failed || (read.loading && (reference == .offline || Self.counts(board)[category] == 0))
+        let readout = reference.readout(in: inputs.region.timeZone) ?? loading?.uppercased() ?? deck.readout
         ScrollViewReader { proxy in
             PublicHead(detent: navigation.detentBinding(for: .codex), lip: board.isOffline ? .amber : .unlit,
-                       readout: reference.readout(in: inputs.region.timeZone) ?? deck.readout, title: wordmark.title, pageContentOwnsLayout: true) {
+                       readout: readout, title: wordmark.title, pageContentOwnsLayout: true) {
                 BrushWordmark(wordmark)
             } medium: {
                 instrument(board, category: category, deck: deck, expanded: false)
@@ -44,11 +47,11 @@ struct CodexScreen: View {
                 instrument(board, category: category, deck: deck, expanded: true)
             } content: {
                 VStack(spacing: 0) {
-                    if read.failed || (read.loading && reference == .offline) {
+                    if showStatus {
                         CodexStatusRow(subject: "Codex", loading: read.loading, offline: board.isOffline) { read.retry() }
                             .padding(.horizontal, PublicMetric.gutter).padding(.top, 12)
                     }
-                    lead(deck, board: board, surface: surface, searched: searched)
+                    lead(deck, board: board, surface: surface, searched: searched, loading: loading)
                     // A category's sections are its own deck: a switch cross-fades them in place, where a lazy stack
                     // would hold the old sections' space as they fade and slide the new ones up.
                     DeckView(kind: deck.kind, sections: deck.sections, layout: layout.wrappedValue, proxy: proxy,
@@ -128,17 +131,38 @@ struct CodexScreen: View {
         .onChange(of: navigation.extras(of: .codex)) { _, extras in apply(extras) }
     }
 
+    private func loadingSubject(_ category: CodexCategory, board: CodexBoard) -> String? {
+        let inputs = station.inputs
+        switch category {
+        case .bosses:
+            return board.cycle == nil && (read.loading || inputs.companion.isLoadingCycle) ? "Loading cycle" : nil
+        case .wEngines, .driveDiscs:
+            return inputs.readingEquipment && inputs.roster?.builtAgents.isEmpty == true ? "Reading equipment" : nil
+        case .agents:
+            return inputs.readingRoster ? "Reading agents" : nil
+        case .bangboos:
+            return inputs.readingBangboos ? "Reading Bangboos" : nil
+        }
+    }
+
     @ViewBuilder
-    private func lead(_ deck: CodexDeck, board: CodexBoard, surface: CodexSearchSurface, searched: Bool) -> some View {
+    private func lead(_ deck: CodexDeck, board: CodexBoard, surface: CodexSearchSurface, searched: Bool, loading: String?) -> some View {
         if !searched || deck.isEmpty || deck.cover.specialty != nil {
-            CodexCoverDeck(cover: deck.cover, category: deck.category, counts: Self.counts(board), tokens: tokens) {
+            CodexCoverDeck(cover: deck.cover, category: deck.category, counts: Self.counts(board), loading: loading, tokens: tokens) {
                 select($0, from: deck)
             }
                 .padding(.horizontal, PublicMetric.gutter)
                 .padding(.top, AgentsOnDeckLayout.slabTop)
                 .transition(.opacity)
         }
-        if searched && deck.isEmpty {
+        let equippedOnly = deck.category == .wEngines && preferences.equippedOnly.wrappedValue
+        if deck.isEmpty && equippedOnly && station.inputs.readingEquipment {
+            if loading == nil || deck.cover.specialty != nil {
+                AgentReadingRow(label: "Reading equipped W-Engines").padding(.horizontal, PublicMetric.gutter)
+            }
+        } else if deck.isEmpty && equippedOnly && station.inputs.equipmentUnavailable {
+            Text("Equipment unavailable").publicText(CodexStyle.detail).padding(.top, 14)
+        } else if searched && deck.isEmpty && !(read.loading && Self.counts(board)[deck.category] == 0) {
             Group {
                 if let card = surface.suggestions(for: navigation.codexSearch).recovery {
                     SearchRecoveryCard(card, query: Bindable(navigation).codexSearch)
@@ -175,7 +199,8 @@ struct CodexScreen: View {
             })
         }
         return CodexInstrument(board: board, category: category, next: next?.bosses.isEmpty == false ? next : nil,
-                               linked: inputs.account.isLinked, expanded: expanded) { place in
+                               linked: inputs.account.isLinked, expanded: expanded,
+                               readingCycle: read.loading || inputs.companion.isLoadingCycle) { place in
             switch place {
             case .sheet(let route):
                 opens += 1

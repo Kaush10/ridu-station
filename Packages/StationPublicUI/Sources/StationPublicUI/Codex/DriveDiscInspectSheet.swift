@@ -20,9 +20,10 @@ struct DriveDiscInspectSheet: View {
         let deck = browsing?.deck ?? DriveDiscDeck(inputs, startingAt: board.id)
         let hasTwo = board.twoPieceStat != nil || !board.twoPiece.text.isEmpty
         let hasFour = !board.fourPiece.text.isEmpty
-        let failed = read.failed && !board.hasWikiText
+        let readingWiki = !board.hasWikiText && (board.isLoading || read.loading)
+        let failed = read.failed && !board.hasWikiText && !board.isLoading
         let loading = CodexDrawerFixture.matches("08.8d-disc")
-            || (!hasTwo && !hasFour && !board.hasWikiText && (board.isLoading || read.loading))
+            || (!hasTwo && !hasFour && readingWiki)
 
         ScrollViewReader { scroll in
             StationDrawer(.heroPeek, spacing: 14, prefersFull: CodexDrawerFixture.opensFull) {
@@ -42,7 +43,11 @@ struct DriveDiscInspectSheet: View {
                 .animation(PublicMotion.headFade, value: loading)
 
                 if !loading {
-                    if failed && (hasTwo || hasFour) { retryRow }
+                    if readingWiki {
+                        CodexLoadingStatus(subject: "disc wiki details")
+                    } else if failed && (hasTwo || hasFour) {
+                        retryRow
+                    }
                     if let partner = board.partner {
                         partnerRow(partner, inputs: inputs) {
                             select(partner, in: deck.including(partner, in: inputs))
@@ -62,6 +67,7 @@ struct DriveDiscInspectSheet: View {
                 return station.inputs.companion.driveDisc(id: board.id, name: board.name)?.savedAt != nil
             }
         }
+        .sensoryFeedback(PublicHaptics.segment, trigger: browsing?.set.id)
         .task(id: inputs.uid) {
             if inputs.uid != nil, inputs.roster?.builtAgents.isEmpty ?? true { await station.readAgents() }
         }
@@ -93,8 +99,17 @@ struct DriveDiscInspectSheet: View {
                     .frame(width: 124, height: 124)
                     .publicSurface(.well(radius: PublicRadius.slab))
                 VStack(alignment: .leading, spacing: 7) {
-                    Text("DRIVE DISC · ON \(board.wearers.count) AGENT\(board.wearers.count == 1 ? "" : "S")")
-                        .publicText(PublicTextStyle(10, tracking: 0.12, color: PublicColor.figureDim.opacity(0.7)))
+                    HStack(spacing: 6) {
+                        if board.wearers.isEmpty && station.inputs.readingEquipment {
+                            Text("DRIVE DISC")
+                            PublicLoadingIndicator("Reading equipped agents")
+                        } else if board.wearers.isEmpty && station.inputs.equipmentUnavailable {
+                            Text("DRIVE DISC · EQUIPMENT UNAVAILABLE")
+                        } else {
+                            Text("DRIVE DISC · ON \(board.wearers.count) AGENT\(board.wearers.count == 1 ? "" : "S")")
+                        }
+                    }
+                    .publicText(PublicTextStyle(10, tracking: 0.12, color: PublicColor.figureDim.opacity(0.7)))
                     Text(board.name)
                         .publicText(PublicTextStyle(24, .bold, tracking: -0.01))
                         .accessibilityAddTraits(.isHeader)
@@ -129,7 +144,6 @@ struct DriveDiscInspectSheet: View {
         .padding(.top, 14)
         .padding(.bottom, 14)
         .publicSurface(.slab(shape: .continuous(28), contact: true))
-        .sensoryFeedback(PublicHaptics.segment, trigger: board.id)
     }
 
     private func twoPiece(_ board: DriveDiscInspectBoard) -> some View {
@@ -204,7 +218,9 @@ struct DriveDiscInspectSheet: View {
                     Text("SAME DOMAIN · PAIRED IN STAGE")
                         .publicText(PublicTextStyle(9, tracking: 0.1, color: PublicColor.faint))
                     Text(partner.name).publicText(PublicType.rowTitleLarge)
-                    Text("2pc \(partner.twoPiece.text) · on \(ownerCount) of your agents").publicText(CodexStyle.detail)
+                    let unknown = ownerCount == 0 && (inputs.readingEquipment || inputs.equipmentUnavailable)
+                    let usage = unknown ? "" : " · on \(ownerCount) of your agents"
+                    Text("2pc \(partner.twoPiece.text)\(usage)").publicText(CodexStyle.detail)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").publicText(CodexStyle.muted)
@@ -248,7 +264,7 @@ struct DriveDiscInspectSheet: View {
                     .frame(minHeight: 60)
                     .contentShape(.rect)
                 }
-                .buttonStyle(AgentsPressStyle())
+                .buttonStyle(AgentsPressStyle(haptic: onWearer == nil ? PublicHaptics.selection : nil))
                 .accessibilityIdentifier("driveDisc.build.\(wearer.id.rawValue)")
                 if wearer.id != board.wearers.last?.id { EndgameHairline() }
             }
@@ -297,6 +313,7 @@ private struct DiscPartitionCard: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(AgentsPressStyle())
+                .sensoryFeedback(PublicHaptics.selection, trigger: expanded)
             }
             if expanded {
                 ForEach(Array(partitions.dropFirst().enumerated()), id: \.offset) { _, verse in partition(verse) }

@@ -41,7 +41,7 @@ struct BuildReadErrorCard: View {
                     }
                 } label: {
                     Text(copy.actionTitle).opacity(busy ? 0 : 1)
-                        .overlay { if busy { ProgressView().controlSize(.small) } }
+                        .overlay { if busy { PublicLoadingIndicator("Retrying build read") } }
                 }
                 .buttonStyle(.publicKey(.metal, compact: true, chromePress: true))
                 .disabled(busy)

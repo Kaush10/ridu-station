@@ -11,6 +11,7 @@ struct BossDossierSheet: View {
     @State private var tab: BossDossierTab
     @State private var expandRequested: Bool
     @State private var phaseIndex = 0
+    @State private var tabChanges = 0
     @State private var scroll = ScrollPosition(edge: .top)
     @State private var read = CodexRead()
     @Environment(PublicStation.self) private var station
@@ -34,7 +35,9 @@ struct BossDossierSheet: View {
         let board = BossDossierBoard(inputs, bossName: name, cycleId: cycleId)
         let format = EndgameFormat(region: inputs.region)
 
-        let fill = (tab == .thisCycle && board.cycleState == .outsideRotation) || (tab == .yourRuns && board.runs.isEmpty)
+        let readingRuns = board.runs.isEmpty && inputs.account.isLinked && inputs.isReading
+        let fill = (tab == .thisCycle && board.cycleState == .outsideRotation)
+            || (tab == .yourRuns && board.runs.isEmpty && !readingRuns)
         ScrollViewReader { reader in
             StationDrawer(.heroPeek, layout: fill ? .scrollFilling : .scroll, spacing: 12,
                           prefersFull: expandRequested || CodexDrawerFixture.opensFull, footerStyle: .inset) {
@@ -44,7 +47,8 @@ struct BossDossierSheet: View {
                     BossDossierFront(board: board, tab: tab, phaseIndex: phaseIndex, expandRequested: $expandRequested,
                                      onPage: { page(board, direction: $0) }) { destination in
                         if destination == .bossIntel { phaseIndex = 0 }
-                        select(destination)
+                        if destination == tab { tabChanges += 1 }
+                        else { select(destination) }
                         expandRequested = true
                     }
                 }
@@ -54,19 +58,23 @@ struct BossDossierSheet: View {
                 BossDossierPanels(tab: tab, select: select) {
                     switch tab {
                     case .thisCycle:
-                        BossCyclePanel(board: board) { select(.bossIntel) }
+                        BossCyclePanel(board: board) { selectFromKey(.bossIntel) }
                     case .bossIntel:
                         BossIntelPanel(board: board, phaseIndex: $phaseIndex, loading: read.loading,
                                        offline: inputs.isOffline || inputs.companion.isOffline) {
                             read.retry()
                         }
                     case .yourRuns:
-                        BossRunsPanel(board: board, format: format, presentBuild: { navigation.presentBuild(of: $0, on: root) },
-                                      openCycle: openCycle, select: select)
+                        if readingRuns {
+                            CodexLoadingStatus(subject: "saved runs")
+                        } else {
+                            BossRunsPanel(board: board, format: format, presentBuild: { navigation.presentBuild(of: $0, on: root) },
+                                          openCycle: openCycle, select: selectFromKey)
+                        }
                     }
                 }
             } footer: {
-                BossDossierTabs(board: board, tab: tab, now: inputs.now, select: select)
+                BossDossierTabs(board: board, tab: tab, now: inputs.now, readingRuns: readingRuns, select: select)
             }
             .scrollPosition($scroll)
             .onChange(of: tab) {
@@ -79,7 +87,7 @@ struct BossDossierSheet: View {
                 }
             }
         }
-        .sensoryFeedback(PublicHaptics.segment, trigger: tab)
+        .sensoryFeedback(PublicHaptics.segment, trigger: tabChanges)
         .sensoryFeedback(PublicHaptics.segment, trigger: name)
         .codexRead($read, resource: name, offline: inputs.isOffline) {
             guard !name.contains("???") else { return true }
@@ -97,6 +105,12 @@ struct BossDossierSheet: View {
 
     private func select(_ next: BossDossierTab) {
         guard next != tab else { return }
+        tabChanges += 1
+        selectFromKey(next)
+    }
+
+    // Empty-state metal keys already give feedback on press.
+    private func selectFromKey(_ next: BossDossierTab) {
         withAnimation(PublicMotion.reducedToFade(PublicMotion.deckMorph, reduceMotion)) { tab = next }
         navigation.present(.bossDossier(bossName: bossName, cycleId: cycleId, tab: next), on: root)
     }
@@ -325,6 +339,7 @@ private struct BossDossierTabs: View {
     let board: BossDossierBoard
     let tab: BossDossierTab
     let now: Date
+    let readingRuns: Bool
     let select: (BossDossierTab) -> Void
 
     var body: some View {
@@ -350,6 +365,7 @@ private struct BossDossierTabs: View {
             if count == 0 { return "VIEW" }
             return count == 1 ? "1 PHASE" : "\(count) PHASES"
         case .yourRuns:
+            if readingRuns { return "Loading" }
             let count = board.runs.count
             return count == 0 ? "NO RUNS" : count == 1 ? "1 RUN" : "\(count) RUNS"
         }

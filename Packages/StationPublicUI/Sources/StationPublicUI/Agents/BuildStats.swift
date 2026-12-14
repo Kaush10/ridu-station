@@ -4,7 +4,6 @@ import SwiftUI
 
 struct BuildStats: View {
     let board: BuildBoard
-    var isReading = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric private var minimumPairWidth: CGFloat = 300
@@ -13,7 +12,7 @@ struct BuildStats: View {
     var body: some View {
         let stats = board.stats
         if stats.isEmpty {
-            Text(isReading ? "Reading \(board.agent.name)’s build…" : "No stats available for \(board.agent.name) yet.")
+            Text("No stats available for \(board.agent.name) yet.")
                 .publicText(BuildStyle.body)
         } else {
             VStack(alignment: .leading, spacing: 12) {
@@ -33,7 +32,6 @@ struct BuildStats: View {
                     Text(floor).publicText(BuildStyle.body)
                 }
             }
-            .onChange(of: board.agent.id) { selected = nil }
             .sensoryFeedback(PublicHaptics.selection, trigger: selected)
             .accessibilityAction(.escape) { select(nil) }
         }

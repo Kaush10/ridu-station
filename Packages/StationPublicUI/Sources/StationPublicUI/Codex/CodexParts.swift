@@ -138,6 +138,7 @@ struct StructuredMechanicCard: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .sensoryFeedback(PublicHaptics.selection, trigger: showsExact)
 
                 if showsExact {
                     StructuredMechanicVerbatim(mechanic: mechanic)

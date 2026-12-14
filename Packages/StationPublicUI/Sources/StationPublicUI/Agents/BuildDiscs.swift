@@ -16,7 +16,7 @@ struct BuildDiscs: View {
         let shown = picked.flatMap(board.slot) ?? weakest.flatMap { board.slot($0.slot) } ?? board.slots.first
         let active = board.sets.filter { $0.pieces >= 2 }
         loadout(shown: shown?.slot)
-            .sensoryFeedback(PublicHaptics.selection, trigger: picked)
+            .sensoryFeedback(PublicHaptics.selection, trigger: picked) { _, next in next != nil }
         if !active.isEmpty {
             let inline = active.count == 2 && !typeSize.publicStacks
             let layout = inline ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 2))
@@ -130,6 +130,7 @@ struct BuildDiscs: View {
         .contentShape(.rect)
         if let disc {
             Button {
+                guard !selected else { return }
                 withAnimation(PublicMotion.reducedToFade(PublicMotion.tabSnap, reduceMotion)) { picked = slot }
             } label: { label }
             .buttonStyle(AgentsPressStyle())

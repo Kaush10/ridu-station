@@ -6,6 +6,7 @@ struct CompareSheet: View {
     let agents: [AgentID]
     let root: PublicRoot
     @State private var selection: [AgentID]?
+    @State private var cardOpens = 0
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -42,7 +43,8 @@ struct CompareSheet: View {
                 HStack(alignment: .top, spacing: board.columns.count > 2 ? 6 : 8) {
                     ForEach(Array(board.columns.enumerated()), id: \.element.id) { index, column in
                         CompareCard(column: column, compact: board.columns.count > 2,
-                                    leads: board.best(board.columns.map { $0.agent.report?.score }) == index)
+                                    leads: board.best(board.columns.map { $0.agent.report?.score }) == index,
+                                    reading: column.agent.build == nil && station.inputs.readingBuild(column.id))
                             .contentShape(.rect)
                             .gesture(LongPressGesture().exclusively(before: TapGesture()).onEnded { action in
                                 switch action {
@@ -67,9 +69,11 @@ struct CompareSheet: View {
                     }
                     .padding(.horizontal, 4)
                 }
+            } else if selected.count > 1 && station.inputs.readingRoster {
+                AgentReadingRow(label: "Reading agents for comparison")
             } else {
                 if let id = selected.first, let agent = roster.agent(id) ?? roster.kits.first(where: { $0.id == id }) {
-                    Button("Open \(agent.name)’s build") { openBuild(id) }
+                    Button("Open \(agent.name)’s build") { navigation.presentBuild(of: id, on: root) }
                         .buttonStyle(.publicKey(.metal, compact: true))
                 }
                 Text("Add an agent to compare builds.").publicText(BuildStyle.body)
@@ -77,6 +81,7 @@ struct CompareSheet: View {
         }
         .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: selected)
         .sensoryFeedback(PublicHaptics.selection, trigger: selected)
+        .sensoryFeedback(PublicHaptics.selection, trigger: cardOpens)
     }
 
     private func drop(_ id: AgentID) {
@@ -84,6 +89,7 @@ struct CompareSheet: View {
     }
 
     private func openBuild(_ id: AgentID) {
+        cardOpens += 1
         navigation.presentBuild(of: id, on: root)
     }
 }
@@ -92,6 +98,7 @@ struct CompareCard: View {
     let column: CompareBoard.Column
     let compact: Bool
     let leads: Bool
+    var reading = false
 
     var body: some View {
         let agent = column.agent
@@ -131,6 +138,8 @@ struct CompareCard: View {
                          : "\(BuildFormat.rolls(report.effectiveRolls)) / \(GradingFormat.oneDecimal(report.calibratedCeiling))")
                         .publicText(PublicTextStyle(compact ? 11 : 14, compact ? .regular : .semibold, tabular: true,
                                                     color: leads ? PublicColor.text : CompareStyle.trailing))
+                } else if reading {
+                    PublicLoadingIndicator("Reading build")
                 } else {
                     Text(agent.isBuilt ? "Ungraded" : "Unbuilt").publicText(CompareStyle.detail)
                 }

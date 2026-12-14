@@ -10,15 +10,16 @@ struct ShareSheet: View {
     @State private var portraitArt: (url: URL, image: CGImage)?
     @State private var engineArt: (url: URL, image: CGImage)?
     @State private var attributeArt: (url: URL, image: CGImage)?
-    @State private var rendered: (key: RenderKey, image: CGImage)?
+    @State private var rendered: (key: RenderKey, image: CGImage?)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PublicStation.self) private var station
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let board = BuildBoard(station.inputs, agent: agent)
-        let key = board.map { RenderKey(board: $0, footer: footer($0), slots: slots, scale: displayScale) }
-        let ready = rendered.flatMap { $0.key == key ? $0.image : nil }
+        let reading = board?.build == nil && (station.inputs.readingRoster || station.inputs.readingBuild(agent))
+        let key = reading ? nil : board.map { RenderKey(board: $0, footer: footer($0), slots: slots, scale: displayScale) }
+        let result = rendered?.key == key ? rendered : nil
         StationDrawer(.workspace, spacing: 12) {
             AgentSheetKicker(text: "Share build · \(board?.agent.name ?? "Agent") · Live preview")
             if let key {
@@ -35,27 +36,31 @@ struct ShareSheet: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 4)
                 .publicSurface(.well(radius: 20))
+            } else if reading {
+                AgentReadingRow(label: "Reading build")
+            } else {
+                Text("This build is unavailable.").publicText(BuildStyle.body)
             }
         } footer: {
-            if let board {
+            if let board, key != nil {
                 Group {
-                    if let ready {
+                    if let ready = result?.image {
                         ShareLink(item: RenderedSharePNG { ready }, preview: SharePreview("\(board.agent.name) build")) {
                             ShareImageLabel()
                         }
                         .buttonStyle(PublicChromePressStyle())
+                    } else if result != nil {
+                        Button("Couldn’t prepare image · Retry") { rendered = nil }
+                            .buttonStyle(.publicKey(.metal, fillsWidth: true))
                     } else {
-                        Button {} label: {
-                            HStack(spacing: 8) {
-                                ProgressView().tint(PublicColor.chromePolishedInk)
-                                Text("Share image")
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 54)
-                            .foregroundStyle(PublicColor.chromePolishedInk)
-                            .publicSurface(ShareStyle.key)
+                        HStack(spacing: 8) {
+                            PublicLoadingIndicator("Preparing image").tint(PublicColor.chromePolishedInk)
+                            Text("Preparing image…").publicText(ShareStyle.toggle, color: PublicColor.chromePolishedInk)
                         }
-                        .buttonStyle(AgentsPressStyle())
-                        .disabled(true)
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .publicSurface(ShareStyle.key)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Preparing image")
                     }
                 }
                 .padding(.horizontal, PublicMetric.gutter)
@@ -63,8 +68,8 @@ struct ShareSheet: View {
                 .padding(.bottom, 12)
             }
         }
-        .task(id: key) {
-            guard let key else { return }
+        .task(id: result == nil ? key : nil) {
+            guard let key, result == nil else { return }
             await render(key)
         }
     }
@@ -94,6 +99,7 @@ struct ShareSheet: View {
             .contentShape(.rect)
         }
         .buttonStyle(AgentsPressStyle())
+        .sensoryFeedback(PublicHaptics.selection, trigger: isOn.wrappedValue)
         .accessibilityValue(isOn.wrappedValue ? "On" : "Off")
         .accessibilityAddTraits(.isToggle)
     }
@@ -126,9 +132,8 @@ struct ShareSheet: View {
             attributeArt = image.map { (url, $0) }
         }
         guard !Task.isCancelled else { return }
-        if let image = RenderedSharePNG.renderCard(card(key).frame(width: ShareStyle.width), scale: max(key.scale, 1)) {
-            rendered = (key, image)
-        }
+        let image = RenderedSharePNG.renderCard(card(key).frame(width: ShareStyle.width), scale: max(key.scale, 1))
+        rendered = (key, image)
     }
 
     private func attributeURL(_ board: BuildBoard) -> URL? {

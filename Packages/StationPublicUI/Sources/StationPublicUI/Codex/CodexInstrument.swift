@@ -22,6 +22,7 @@ struct CodexInstrument: View {
     let next: CodexNextCycle?
     let linked: Bool
     let expanded: Bool
+    var readingCycle = false
     let go: (CodexDrawerPlace) -> Void
 
     var body: some View {
@@ -38,6 +39,8 @@ struct CodexInstrument: View {
                 Text("NEXT CYCLE · FROM \(format.weekday(next.opens).uppercased()) \(format.dayMonthClock(next.opens).uppercased())")
                     .publicText(CodexDrawerStyle.kicker)
                 CodexTrialCards(bosses: next.bosses, cycleId: nil, linked: false, go: go)
+            } else if readingCycle {
+                CodexLoadingStatus(subject: "Deadly Assault cycle")
             } else {
                 Text("DEADLY ASSAULT · NO LIVE CYCLE").publicText(CodexDrawerStyle.kicker)
             }

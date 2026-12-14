@@ -186,6 +186,7 @@ struct CodexLoreBlock: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(AgentsPressStyle())
+                .sensoryFeedback(PublicHaptics.selection, trigger: expanded)
             }
             if expanded {
                 CodexProse(paragraphs: paragraphs)
@@ -283,7 +284,6 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
         .overlay(alignment: .topTrailing) { action() }
         .clipShape(.rect(cornerRadius: PublicRadius.well))
         .drawerFrame()
-        .sensoryFeedback(PublicHaptics.segment, trigger: position)
     }
 }
 
