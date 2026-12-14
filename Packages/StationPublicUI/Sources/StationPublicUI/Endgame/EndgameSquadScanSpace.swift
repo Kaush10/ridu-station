@@ -68,7 +68,19 @@ struct EndgameSquadScanSpace: View {
                 case .scope:
                     scopeContent
                 case .scanning:
-                    scanningContent
+                    if reduceMotion {
+                        HStack(spacing: 10) {
+                            PublicLoadingIndicator("Finding your squads").accessibilityHidden(true)
+                            Text("Finding your squads…").publicText(EndgameStyle.rowTitle)
+                        }
+                        .padding(18)
+                        .frame(maxWidth: .infinity)
+                        .publicSurface(.well(radius: PublicRadius.well))
+                        .padding(PublicMetric.gutter)
+                        .accessibilityIdentifier("endgame.squadScan.livingScan")
+                    } else {
+                        scanningContent
+                    }
                 case .results:
                     if let deck {
                         resultsContent(deck: deck)
@@ -112,6 +124,7 @@ struct EndgameSquadScanSpace: View {
         .onDisappear {
             scanTask?.cancel()
             pinResolveTask?.cancel()
+            pinResolveTask = nil
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("endgame.squadScan.space")
@@ -166,7 +179,9 @@ struct EndgameSquadScanSpace: View {
                 }
             }
 
-            if beat == .results, let deck, let option = activeOption {
+            if beat == .results, pinResolveTask != nil {
+                PublicLoadingIndicator("Updating squads")
+            } else if beat == .results, let deck, let option = activeOption {
                 VStack(spacing: 0) {
                     Text("Option #\(option.rank)")
                         .publicText(EndgameStyle.ceremonyHeaderTitle)
@@ -969,6 +984,7 @@ struct EndgameSquadScanSpace: View {
                                  keyTap: Bool = true) {
         scanTask?.cancel()
         pinResolveTask?.cancel()
+        pinResolveTask = nil
         if keyTap { metalKeyPulse += 1 }
         prefetchBossArt(targetBosses)
 
@@ -978,6 +994,7 @@ struct EndgameSquadScanSpace: View {
         sweepStartTime = .now
 
         if reduceMotion {
+            beat = .scanning
             scanTask = Task {
                 let output = await EndgameSquadScanPlanner.solve(
                     bosses: targetBosses, pinsByEncounter: targetPins, mode: targetMode, context: context)
@@ -1065,6 +1082,7 @@ struct EndgameSquadScanSpace: View {
             let output = await EndgameSquadScanPlanner.solve(
                 bosses: targetBosses, pinsByEncounter: targetPins, mode: targetMode, context: context)
             guard !Task.isCancelled else { return }
+            pinResolveTask = nil
             withAnimation(PublicMotion.reducedToFade(PublicMotion.afterglowStage, reduceMotion)) {
                 deck = output.deck
                 activeOptionRank = output.deck.options.first?.rank ?? 1
@@ -1082,6 +1100,7 @@ struct EndgameSquadScanSpace: View {
     private func restoreSavedRecord(_ record: EndgameScanRecord) {
         scanTask?.cancel()
         pinResolveTask?.cancel()
+        pinResolveTask = nil
         let context = solveContext
         let restored = EndgameSquadScanPlanner.restore(record: record, context: context)
         bosses = restored.bosses

@@ -16,7 +16,7 @@ struct EndgameShareSheet: View {
     @State private var copied = false
     @State private var copying = false
     @State private var saved = 0
-    @State private var failed = 0
+    @State private var exportFailed = false
     @Environment(PublicStation.self) private var station
     @Environment(\.displayScale) private var displayScale
 
@@ -67,14 +67,27 @@ struct EndgameShareSheet: View {
                     }
                     .fileExporter(isPresented: $exporting, item: item, contentTypes: [.png],
                                   defaultFilename: filename(card)) { result in
-                        if case .success = result { saved += 1 }
+                        switch result {
+                        case .success: saved += 1
+                        case .failure(let error as CocoaError) where error.code == .userCancelled: break
+                        case .failure: exportFailed = true
+                        }
                     }
                     .sensoryFeedback(PublicHaptics.success, trigger: saved)
-                    .sensoryFeedback(PublicHaptics.failure, trigger: failed)
+                    .sensoryFeedback(PublicHaptics.failure, trigger: exportFailed) { _, failed in failed }
+                    .alert("Couldn’t export the card", isPresented: $exportFailed) {
+                        Button("OK", role: .cancel) {}
+                    } message: {
+                        Text("Try copying the image again or saving it to Files.")
+                    }
                 } else {
                     VStack(alignment: .leading, spacing: 16) {
                         StationDrawerHeader("Share card")
-                        Text("This cycle isn't on this phone.").publicText(EndgameStyle.detail)
+                        if inputs.account.isLinked && inputs.isReading {
+                            PublicLoadingIndicator("Reading cycle results")
+                        } else {
+                            Text("This cycle isn't on this phone.").publicText(EndgameStyle.detail)
+                        }
                         Spacer(minLength: 0)
                     }
                     .padding(EdgeInsets(top: 22, leading: PublicMetric.gutter, bottom: 22, trailing: PublicMetric.gutter))
@@ -150,6 +163,7 @@ struct EndgameShareSheet: View {
                 }
                 .tint(PublicColor.up)
             }
+            .disabled(copying)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .background(EndgameStyle.trophyActionGroup, in: .rect(cornerRadius: EndgameStyle.trophyActionRadius))
@@ -195,7 +209,7 @@ struct EndgameShareSheet: View {
             }
             copying = false
             guard let data else {
-                failed += 1
+                exportFailed = true
                 return
             }
             #if canImport(UIKit)

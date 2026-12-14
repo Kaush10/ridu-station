@@ -50,7 +50,9 @@ struct EndgamePullAdvisorSheet: View {
             }
         }
         .task(id: context) {
-            board = await PullAdvisorBoard.load(context)
+            let result = await PullAdvisorBoard.load(context)
+            guard !Task.isCancelled else { return }
+            board = result
         }
         .sensoryFeedback(PublicHaptics.selection, trigger: expanded)
         .sensoryFeedback(PublicHaptics.selection, trigger: unfolded)
