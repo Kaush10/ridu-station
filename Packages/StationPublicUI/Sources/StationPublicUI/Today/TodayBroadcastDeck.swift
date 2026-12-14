@@ -117,6 +117,7 @@ struct TodayBroadcastDeck: View {
     @Environment(\.publicStage) private var stage
     @Environment(\.stationTypography) private var typography
     @Environment(\.publicLaunchCovered) private var launchCovered
+    @Environment(\.stationShell) private var shell
 
     init(channels: [TodayBroadcastChannel], battery: TodayBroadcastBattery?, pass: TodayPass?, now: Date,
          mode: Binding<Mode>, wellPage: TodayPassWell.Page = .stats, onOpenDrawer: @escaping () -> Void) {
@@ -187,7 +188,7 @@ struct TodayBroadcastDeck: View {
                 // Under the launch hatch the deck lands lit, without its power-on: that plays only where it can be
                 // seen. The cover is read here, not in `body`, so the reveal does not redraw the deck.
                 var still = Transaction()
-                still.disablesAnimations = launchCovered
+                still.disablesAnimations = launchCovered || shell.isPresentingSidebar
                 withTransaction(still) { lit = true }
             }
             .task(id: claimCue) {

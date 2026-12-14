@@ -156,6 +156,27 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
         }
     }
 
+    @MainActor func testSidebarSwitchBetweenTodayAndCodex() {
+        let app = launchToday()
+        let menu = app.buttons["sidebar.open"]
+        let today = app.scrollViews["today.scroll"]
+        let codex = app.buttons["codex.category.bosses"]
+        XCTAssertTrue(today.waitForExistence(timeout: 5))
+        measure(metrics: [
+            XCTHitchMetric(application: app),
+            XCTOSSignpostMetric(subsystem: "com.kaush.ridustation", category: "PointsOfInterest", name: "StationShell.settle")
+        ]) {
+            for (row, destination) in [("sidebar.codex", codex), ("sidebar.today", today)] {
+                menu.tap()
+                let button = app.buttons[row]
+                XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 5))
+                button.tap()
+                XCTAssertTrue(destination.waitForExistence(timeout: 5))
+                XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            }
+        }
+    }
+
     @MainActor private func launchToday() -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()

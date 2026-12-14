@@ -240,9 +240,14 @@ public struct StationShellNavigationPage<Destination: StationShellDestination>: 
         self.selection = selection
     }
 
+    private struct DestinationBody: View, @MainActor Equatable {
+        let selection: Destination
+        var body: some View { selection.rootView }
+    }
+
     public var body: some View {
         NavigationStack {
-            selection.rootView
+            DestinationBody(selection: selection).equatable()
                 .navigationTitle(selection.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

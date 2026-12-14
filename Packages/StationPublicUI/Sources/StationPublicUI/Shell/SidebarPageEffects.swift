@@ -34,12 +34,14 @@ struct SidebarPageMotion: ViewModifier {
 
     func body(content: Content) -> some View {
         let progress = motion.progress(for: width)
+        let closing = motion.isSettling && progress == 0
         content
             .clipShape(SidebarPageClip(radius: radius, top: top, bottom: bottom, enabled: presentsSidebar))
             .overlay(alignment: .topLeading) {
                 ZStack {
                     SidebarPageBackdrop(progress: progress, presented: presentsSidebar, foreground: scenePhase == .active,
-                                        radius: radius)
+                                        radius: radius, closing: closing)
+                        .transaction { if closing { $0.animation = nil } }
                     PublicColor.black.opacity(SidebarBlurPresentation.scrimMaxOpacity * progress)
                         .overlay {
                             SidebarLeadingEdge(radius: radius, inset: 0.5 / displayScale)
@@ -81,6 +83,7 @@ private struct SidebarPageBackdrop: View, Animatable {
     let presented: Bool
     let foreground: Bool
     let radius: CGFloat
+    let closing: Bool
 
     nonisolated var animatableData: CGFloat {
         get { progress }
@@ -88,8 +91,9 @@ private struct SidebarPageBackdrop: View, Animatable {
     }
 
     var body: some View {
-        if let fraction = SidebarBlurPresentation.fraction(progress: progress, presented: presented, foreground: foreground) {
-            SidebarBackdropEffect(fraction: fraction, radius: radius)
+        let fraction = SidebarBlurPresentation.fraction(progress: progress, presented: presented, foreground: foreground)
+        if fraction != nil || (closing && foreground) {
+            SidebarBackdropEffect(fraction: closing ? 0 : (fraction ?? 0), radius: radius)
                 .transition(.identity)
         }
     }
@@ -159,7 +163,16 @@ private final class SidebarBackdropView: UIVisualEffectView {
     }
 
     private func updateEffect() {
-        guard window != nil, fraction > 0 else { return }
+        guard window != nil else { return }
+        // Release the scrubbed blur to UIKit during the close. The incoming page can lay out
+        // without a SwiftUI-to-UIKit update for every frame of the spring.
+        if fraction == 0 {
+            guard let animator, animator.state == .active, !animator.isReversed else { return }
+            animator.isReversed = true
+            animator.startAnimation()
+            return
+        }
+        if animator?.isReversed == true { resetEffect() }
         if animator?.state != .active {
             effect = nil
             let blur = UIBlurEffect(style: SidebarBlurPresentation.style)

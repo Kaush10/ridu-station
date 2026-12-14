@@ -1,4 +1,6 @@
 import Foundation
+import Observation
+import Synchronization
 import StationCore
 import Testing
 @testable import StationPublicUI
@@ -13,6 +15,19 @@ struct StationPerfGuardTests {
             try String(contentsOf: shell.appending(path: $0), encoding: .utf8)
         }
         #expect(forbidden.filter { token in sources.contains { $0.contains(token) } } == [])
+    }
+
+    @Test func revisitingAFreshRosterDoesNotPublishLoadingChanges() async throws {
+        let station = try await openScene(.agents)
+        await station.readAgents()
+        let changed = Mutex(false)
+        withObservationTracking {
+            _ = station.inputs.agentReads.isReading
+        } onChange: {
+            changed.withLock { $0 = true }
+        }
+        await station.readAgents()
+        #expect(!changed.withLock { $0 })
     }
 
     @Test func liveServicesUseThePublishedCatalog() {

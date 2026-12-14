@@ -84,20 +84,24 @@ enum OLEDChromaActivity: Equatable {
     }
 }
 
+@MainActor @Observable private final class OLEDScrollState {
+    var active = false
+}
+
 private extension EnvironmentValues {
-    @Entry var oledChromaScrolling = false
+    @Entry var oledScrollStates: [OLEDScrollState] = []
 }
 
 private struct OLEDChromaScrollActivity: ViewModifier {
-    @Environment(\.oledChromaScrolling) private var ancestorScrolling
-    @State private var scrolling = false
+    @Environment(\.oledScrollStates) private var ancestors
+    @State private var scroll = OLEDScrollState()
 
     func body(content: Content) -> some View {
         content
-            .environment(\.oledChromaScrolling, ancestorScrolling || scrolling)
+            .environment(\.oledScrollStates, ancestors + [scroll])
             .onScrollPhaseChange { _, phase in
                 let active = phase != .idle
-                if scrolling != active { scrolling = active }
+                if scroll.active != active { scroll.active = active }
             }
     }
 }
@@ -266,11 +270,12 @@ private struct OLEDChromaFace: View {
     @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @State private var frozen = Pose.rest
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.oledChromaScrolling) private var scrolling
+    @Environment(\.oledScrollStates) private var scrollStates
 
     var body: some View {
         let motion = OLEDChromaMotion.shared
-        let activity = OLEDChromaActivity(visible: visible, lowPower: isLowPower, scrolling: scrolling)
+        let activity = OLEDChromaActivity(visible: visible, lowPower: isLowPower,
+                                          scrolling: scrollStates.contains(where: \.active))
         Group {
             if activity == .running {
                 if motion.isHardwareRunning && !variant.isSealed {

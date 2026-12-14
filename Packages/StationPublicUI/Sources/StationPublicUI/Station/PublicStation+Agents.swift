@@ -24,7 +24,9 @@ extension PublicStation {
     /// Reads the Enka showcase once its refresh time passes, and HoYoLAB builds once the last read is
     /// `buildsReadAfter` old, or now when `force`d. The archive grades and snapshots what changed.
     public func readAgents(force: Bool = false) async {
-        guard let role = inputs.account.role, !inputs.agentReads.isReading else { return }
+        guard !Task.isCancelled, let role = inputs.account.role, !inputs.agentReads.isReading else { return }
+        let now = services.now()
+        guard showcaseDue(at: now, force: force) || buildsDue(at: now, force: force) else { return }
         let revision = accountRevision
         inputs.agentReads.isReading = true
         defer { if accountRevision == revision { inputs.agentReads.isReading = false } }
@@ -103,12 +105,22 @@ extension PublicStation {
         await write { $0.builds.unpinBaseline(of: agent, for: uid) }
     }
 
-    func readShowcase(_ role: GameRole, force: Bool, revision: UUID) async {
-        guard !Task.isCancelled, revision == accountRevision else { return }
-        let now = services.now()
-        if let showcase = inputs.roster?.showcase, now < showcase.refreshesAt { return }
+    private func showcaseDue(at now: Date, force: Bool) -> Bool {
+        if let showcase = inputs.roster?.showcase, now < showcase.refreshesAt { return false }
         if !force, let tried = inputs.agentReads.showcaseTriedAt, inputs.agentReads.showcaseError != nil,
-           now.timeIntervalSince(tried) < Self.showcaseRetryAfter { return }
+           now.timeIntervalSince(tried) < Self.showcaseRetryAfter { return false }
+        return true
+    }
+
+    private func buildsDue(at now: Date, force: Bool) -> Bool {
+        guard inputs.account.hoYoLABID != nil, client != nil, inputs.gate.allowsBackgroundRead(at: now) else { return false }
+        guard !force, let readAt = inputs.roster?.buildsReadAt else { return true }
+        return now.timeIntervalSince(readAt) >= Self.buildsReadAfter
+    }
+
+    func readShowcase(_ role: GameRole, force: Bool, revision: UUID) async {
+        let now = services.now()
+        guard !Task.isCancelled, revision == accountRevision, showcaseDue(at: now, force: force) else { return }
         inputs.agentReads.showcaseTriedAt = now
         let tables = await enkaTables.tables
         guard !Task.isCancelled, revision == accountRevision else { return }
@@ -129,8 +141,7 @@ extension PublicStation {
               let client else { return }
         let now = services.now()
         let roster = inputs.archive.roster[role.uid]
-        guard inputs.gate.allowsBackgroundRead(at: now) else { return }
-        if !force, let readAt = roster.buildsReadAt, now.timeIntervalSince(readAt) < Self.buildsReadAfter { return }
+        guard buildsDue(at: now, force: force) else { return }
         let agents: [HoYoLABAgentSummary]
         if let known = roster.agents?.value {
             agents = known
