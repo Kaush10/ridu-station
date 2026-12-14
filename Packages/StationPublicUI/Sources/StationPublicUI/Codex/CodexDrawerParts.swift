@@ -243,9 +243,7 @@ struct CodexUnreadCard: View {
 struct CodexCatalogHero<Identity: View, Action: View>: View {
     let art: URL?
     @Environment(\.stationSheetSurface) private var surface
-    let artSize: CGSize
-    let artOffset: CGSize
-    var agentFraming: AgentsOnDeckArtFraming? = nil
+    let framing: DrawerArtFraming
     let subject: String
     let position: Int?
     let count: Int
@@ -257,7 +255,9 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
         PublicColor.sidebarChamber.opacity(surface == .glass ? 0.68 : 1)
         .frame(height: 232)
         .overlay(alignment: .topLeading) {
-            portrait.deckFace(position).accessibilityHidden(true)
+            PublicFramedImage(art, framing: framing.cacheName, place: framing.place) { EmptyView() }
+                .deckFace(position)
+                .accessibilityHidden(true)
         }
         .overlay(alignment: .leading) {
             LinearGradient(colors: [PublicColor.sidebarChamber.opacity(0.96), .clear],
@@ -289,23 +289,6 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
         .drawerFrame()
         .deckPager(enabled: position != nil && count > 1, page: page)
         .sensoryFeedback(PublicHaptics.segment, trigger: position)
-    }
-
-    @ViewBuilder
-    private var portrait: some View {
-        if let agentFraming, art != nil {
-            PublicFramedImage(art, framing: agentFraming.cacheName) {
-                agentFraming.place(image: $0, frame: $1)
-            } placeholder: {
-                EmptyView()
-            }
-        } else {
-            Color.clear.overlay(alignment: .topTrailing) {
-                PublicRemoteImage(art, fit: true)
-                    .frame(width: artSize.width, height: artSize.height)
-                    .offset(artOffset)
-            }
-        }
     }
 }
 

@@ -205,7 +205,7 @@ private struct BuildAgentFace: View {
     private var heroArt: some View {
         let center = UnitPoint(x: 0.70, y: 0.36)
         return GeometryReader { geometry in
-            let reference = CGRect(x: geometry.size.width * 0.76 - 169.5, y: -10, width: 300, height: 414)
+            let framing = DrawerArtFraming.agent(agent.face)
             let reach = hypot(geometry.size.width * center.x, geometry.size.height * (1 - center.y))
             ZStack(alignment: .topLeading) {
                 RadialGradient(stops: [.init(color: Color(rgba: 0x3A352AFF), location: 0),
@@ -213,15 +213,7 @@ private struct BuildAgentFace: View {
                                        .init(color: PublicColor.crtInk, location: 1)],
                                center: center, startRadius: 0, endRadius: reach)
                     .opacity(surface == .glass ? 0.68 : 1)
-                if let face = agent.face, let framing = AgentsOnDeckArtFraming(face: face, reference: reference) {
-                    PublicFramedImage(agent.art, framing: framing.cacheName) { framing.place(image: $0, frame: $1) } placeholder: {
-                        EmptyView()
-                    }
-                } else {
-                    PublicRemoteImage(agent.art, focus: .top)
-                        .frame(width: reference.width, height: reference.height)
-                        .offset(x: reference.minX, y: reference.minY)
-                }
+                PublicFramedImage(agent.art, framing: framing.cacheName, place: framing.place) { EmptyView() }
                 LinearGradient(colors: [PublicColor.crtInk.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom)
                     .frame(height: 52)
                 LinearGradient(stops: [.init(color: PublicColor.crtInk.opacity(0.85), location: 0),

@@ -66,11 +66,9 @@ struct CodexAgentKitSheet: View {
     }
 
     private func hero(_ agent: CatalogAgent?, name: String, index: Int?, deck: [CatalogAgent], remoteArt: Bool) -> some View {
-        let framing = agent.flatMap { station.inputs.catalog.artFace(for: $0.id) }
-            .flatMap { AgentsOnDeckArtFraming(face: $0) }
-        return CodexCatalogHero(art: remoteArt ? agent?.portrait : nil,
-                                artSize: CGSize(width: 254, height: 350), artOffset: CGSize(width: 0, height: -6),
-                                agentFraming: framing, subject: "agent", position: index, count: deck.count) { direction in
+        let face = agent.flatMap { station.inputs.catalog.artFace(for: $0.id) }
+        return CodexCatalogHero(art: remoteArt ? agent?.portrait : nil, framing: .agent(face),
+                                subject: "agent", position: index, count: deck.count) { direction in
             guard let index, deck.indices.contains(index + direction) else { return }
             withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
                 activeName = deck[index + direction].name
