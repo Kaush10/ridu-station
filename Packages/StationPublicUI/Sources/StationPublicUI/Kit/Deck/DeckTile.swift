@@ -25,12 +25,11 @@ struct DeckTile: View {
             VStack(alignment: .leading, spacing: plate == .codex ? 3 : 1) {
                 HStack(alignment: plate == .compact ? .center : .top, spacing: 6) {
                     title
-                        .frame(minHeight: plate == .codex ? CGFloat(card.tile.nameLines) * DeckStyle.codexLine : nil,
-                               alignment: .leading)
                     if case .chip(let rank) = card.rarity { PublicRankChip(rank.rawValue, color: rank.color) }
                 }
-                meta
-                    .frame(minHeight: plate == .roster ? nil : DeckStyle.codexLine)
+                if !card.tile.meta.text.isEmpty || card.tile.meta.lead != .none || card.tile.grade != nil {
+                    meta.frame(minHeight: plate == .roster ? nil : DeckStyle.codexLine)
+                }
                 if let detail = card.tile.detail {
                     Text(detail).publicText(DeckStyle.detail).lineLimit(1).frame(height: DeckStyle.codexLine)
                 }
@@ -100,35 +99,20 @@ struct DeckTileName: View {
     var isSelected = false
 
     var body: some View {
-        let lines = card.tile.nameLines
-        let reserves = card.tile.resolvedPlate == .codex
-        ViewThatFits(in: .horizontal) {
-            breakingOnlyBetweenWords(lines: lines, reserves: reserves)
-            ZStack(alignment: .topLeading) {
-                Text(" ").publicText(style).lineLimit(lines, reservesSpace: reserves).hidden()
-                text.lineLimit(1).minimumScaleFactor(card.tile.isRoster ? 1 : 0.85)
-                    .allowsTightening(!card.tile.isRoster)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-
-    private func breakingOnlyBetweenWords(lines: Int, reserves: Bool) -> some View {
-        ZStack(alignment: .topLeading) {
-            ForEach(Array(words.enumerated()), id: \.offset) { _, word in
-                Text(word).publicText(style).lineLimit(1).fixedSize().hidden()
-            }
-            text.lineLimit(lines, reservesSpace: reserves)
-                .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private var style: PublicTextStyle { card.tile.isRoster ? DeckStyle.tileName : DeckStyle.codexName }
-
-    private var text: some View {
+        let style = card.tile.isRoster ? DeckStyle.tileName : DeckStyle.codexName
         let ink = isSelected ? PublicColor.ground : card.isComing ? PublicColor.detail : PublicColor.text
-        return Text(card.name).publicText(style, color: ink).truncationMode(.tail)
+        let text = Text(card.name).publicText(style, color: ink)
+        ViewThatFits(in: .horizontal) {
+            text.lineLimit(1)
+            if card.tile.nameLines == 1 {
+                text.fontWidth(.condensed).lineLimit(1).minimumScaleFactor(0.85).allowsTightening(true)
+            } else {
+                if !card.name.contains(where: \.isWhitespace) {
+                    text.fontWidth(.condensed).lineLimit(1)
+                }
+                text.lineLimit(card.tile.nameLines)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
-
-    private var words: [String] { card.name.split(whereSeparator: \.isWhitespace).map(String.init) }
 }

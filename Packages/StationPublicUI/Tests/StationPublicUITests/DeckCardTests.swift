@@ -41,6 +41,50 @@ struct DeckCardTests {
                                 wearerName: wearer)
     }
 
+    private func nameFrame(_ card: DeckCard) throws -> CGRect {
+        var frame: CGRect?
+        let tile = DeckTile(card: card, showsArt: false) { frame = $0 }
+        let renderer = ImageRenderer(content: tile.frame(width: 118))
+        renderer.render { size, _ in
+            #expect(size == CGSize(width: 118, height: 178))
+        }
+        return try #require(frame)
+    }
+
+    @Test func galleryNamesUseOnlyTheLinesTheyNeedAboveTheMetadata() throws {
+        let short = try nameFrame(DeckCard(boss: boss("Vesper", weaknesses: [])))
+        let wrapped = try nameFrame(DeckCard(boss: boss("Dead End Butcher", weaknesses: [])))
+        let longest = try nameFrame(DeckCard(boss: boss("Phaethon of the Scorched Horizon", weaknesses: [])))
+        #expect(short.minY > wrapped.minY)
+        #expect(wrapped.minY > longest.minY)
+        #expect(short.maxY == wrapped.maxY)
+        #expect(wrapped.maxY == longest.maxY)
+    }
+
+    @Test func rankedGalleryNamesFitBesideTheChipAndOmitMissingMetadata() throws {
+        func bangboo(_ name: String, level: Int? = 60) -> DeckCard {
+            DeckCard(codexBangboo: .init(id: name, catalogID: nil, name: name, rarity: .s, attribute: nil,
+                                         faction: nil, art: nil, ownedLevel: level, ownedRank: nil))
+        }
+        let short = try nameFrame(bangboo("Ariel"))
+        let long = try nameFrame(bangboo("Sleepwalkerboo"))
+        let alone = try nameFrame(bangboo("Ariel", level: nil))
+        #expect(short.width == 64)
+        #expect(long.width == short.width)
+        #expect(long.height > short.height)
+        #expect(alone.minY > short.minY)
+    }
+
+    @Test func longRosterNamesKeepTheSameRoomForArt() throws {
+        func roster(_ name: String) -> DeckCard {
+            DeckCard(bangboo: .init(id: 1, name: name, rarity: .s, level: 60, rank: 5, art: nil), catalog: nil)
+        }
+        let short = try nameFrame(roster("Ariel"))
+        let long = try nameFrame(roster("Sleepwalkerboo"))
+        #expect(long.width == 90)
+        #expect(long.minY >= short.minY)
+    }
+
     @Test func bossNamesDropTheirTitleButKeepMaskedNamesWhole() {
         #expect(DeckFormat.bossName("Notorious - Pompey") == "Pompey")
         #expect(DeckFormat.bossName("Newborn Chain - ???") == "Newborn Chain - ???")
