@@ -20,6 +20,31 @@ struct StationPerfGuardTests {
         #expect(url == PublicCatalog.defaultOTAURL)
     }
 
+    @Test func todayReusesHistoryAcrossArtworkUpdatesAndTracksClaimClockAndAccountChanges() async throws {
+        let station = try await openScene(.today)
+        let initial = station.todayBoard
+        let event = try #require(initial.activeNow.rail.first { !$0.isClaimed })
+        for _ in 0..<100 {
+            station.inputs.companion.isLoadingCycle.toggle()
+            station.inputs.isReading.toggle()
+            _ = station.todayBoard
+        }
+        #expect(station.todayBoard == initial)
+        #expect(station.todayBoardMemo.buildCount == 1)
+
+        await station.setClaimed(true, eventID: event.id)
+        #expect(station.todayBoard.activeNow.toClaim == initial.activeNow.toClaim - 1)
+        #expect(station.todayBoard == TodayBoard(station.inputs))
+        station.inputs.now.addTimeInterval(3600)
+        #expect(station.todayBoard == TodayBoard(station.inputs))
+        station.inputs.account = .none
+        #expect(station.todayBoard.activity == nil)
+        station.inputs.isReading = true
+        #expect(station.todayBoard.connection == .reading)
+        station.inputs.isReading = false
+        #expect(station.todayBoard.connection == .noAccount)
+    }
+
     @Test func codexMemoSurvivesClockAndLoadingChanges() async throws {
         let station = try await openScene(.codex)
         station.inputs.now.addTimeInterval(-60)

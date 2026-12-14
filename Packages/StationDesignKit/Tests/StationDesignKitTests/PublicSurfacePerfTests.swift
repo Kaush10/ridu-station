@@ -3,6 +3,20 @@ import Testing
 @testable import StationDesignKit
 
 struct PublicSurfacePerfTests {
+    @Test func todayRailSharesOneGlassRasterAcrossAllEventCovers() throws {
+        let cache = PublicSurfaceRasterCache()
+        let size = CGSize(width: 268, height: 136)
+        let environment = EnvironmentValues()
+        func screen() -> CGImage? {
+            let glass = CRTGlass(radius: 14, depth: .card)
+            return cache.image(for: glass.surface, size: size, scale: 3, environment: environment)
+        }
+        let first = try #require(screen())
+        for _ in 1..<6 { #expect(screen() === first) }
+        #expect(cache.counts.misses == 1)
+        #expect(cache.counts.hits == 5)
+    }
+
     @Test(arguments: [OLEDChromaSeal.Variant.dailyPass(.peek, claimed: true), .dailyPass(.ticket, claimed: true),
                       .dailyPass(.ticket, claimed: false), .claimedCheck, .streakPip])
     func oledPlateReusesTheWarmRasterThroughTilt(variant: OLEDChromaSeal.Variant) throws {

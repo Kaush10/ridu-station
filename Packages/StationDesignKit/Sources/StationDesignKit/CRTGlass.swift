@@ -31,8 +31,8 @@ public struct CRTGlass: View, Equatable {
         self.depth = depth
     }
 
-    public var body: some View {
-        let glass = PublicSurface(
+    var surface: PublicSurface {
+        PublicSurface(
             shape: .rounded(radius),
             paints: [
                 .stripes(angle: 180, color: Color(rgba: 0x0000002E), from: 0, to: 1, period: 3),
@@ -41,11 +41,14 @@ public struct CRTGlass: View, Equatable {
             ],
             shadows: depth.shadows
         )
+    }
+
+    public var body: some View {
         // Fixed card screens share a raster. Morphing screens draw at their current extent.
         if depth == .card {
-            glass
+            surface
         } else {
-            glass.canvas.allowsHitTesting(false).accessibilityHidden(true)
+            surface.canvas.allowsHitTesting(false).accessibilityHidden(true)
         }
     }
 }

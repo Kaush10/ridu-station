@@ -10,7 +10,7 @@ struct TodayScreen: View {
     @State private var claim = TodayClaimStage()
 
     var body: some View {
-        let board = TodayBoard(station.inputs)
+        let board = station.todayBoard
         let cards = TodayAccountCards(in: station.inputs)
         #if DEBUG || TESTFLIGHT
         // Read in the same pass as the board: readiness and the inputs it vouches for change together.

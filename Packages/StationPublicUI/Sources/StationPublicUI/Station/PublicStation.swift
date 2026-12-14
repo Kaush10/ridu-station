@@ -121,6 +121,7 @@ public final class PublicStation {
     var diagnosticExport: String?
     @ObservationIgnored var pullImportTask: Task<Void, Never>?
     @ObservationIgnored var scheduledNotifications: [PublicNotification]?
+    @ObservationIgnored private(set) var todayBoardMemo = StationLiveMemo<TodayBoard.Input, TodayBoard>()
     @ObservationIgnored private(set) var codexBoardMemo = StationLiveMemo<CodexBoard.Input, CodexBoard>()
     @ObservationIgnored private(set) var agentsBoardMemo = StationLiveMemo<AgentsBoard.Input, AgentsBoard>()
     @ObservationIgnored private(set) var eventsBoardMemo = StationLiveMemo<EventsBoard.Input, EventsBoard>()
@@ -149,6 +150,13 @@ public final class PublicStation {
     }
 
     public func now() -> Date { services.now() }
+
+    var todayBoard: TodayBoard {
+        let inputs = inputs
+        return todayBoardMemo.value(for: TodayBoard.Input(inputs)) {
+            StationPerf.boardBuild.withIntervalSignpost("TodayBoard") { TodayBoard(inputs) }
+        }
+    }
 
     var codexBoard: CodexBoard {
         let input = CodexBoard.Input(inputs)

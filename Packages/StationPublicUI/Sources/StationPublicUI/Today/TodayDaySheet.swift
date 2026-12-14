@@ -9,12 +9,12 @@ struct TodayDaySheet: View {
     var body: some View {
         let inputs = station.inputs
         let shown = day ?? inputs.clock.day(containing: inputs.now)
-        let record = TodayBoard.day(shown, in: inputs)
+        let record = station.todayBoard.activity?.day(shown)
         StationDrawer(.fitted) {
             StationDrawerHeader(TodayFormat.title(of: shown))
             VStack(alignment: .leading, spacing: 12) {
                 if let record, record.state != .unobserved || !record.milestones.isEmpty {
-                    summary(record, bulbs: record.isToday && record.engagement != nil ? TodayBoard(inputs).bulbs : [])
+                    summary(record, bulbs: record.isToday && record.engagement != nil ? station.todayBoard.bulbs : [])
                     if !record.milestones.isEmpty {
                         milestones(record.milestones, catalog: inputs.catalog)
                     }

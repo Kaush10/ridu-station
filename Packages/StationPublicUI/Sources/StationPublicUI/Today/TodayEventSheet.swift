@@ -8,7 +8,7 @@ struct TodayEventSheet: View {
 
     var body: some View {
         let inputs = station.inputs
-        let event = query.flatMap { EventsBoard.event($0, in: inputs) } ?? TodayBoard(inputs).activeNow.rail.first
+        let event = query.flatMap { EventsBoard.event($0, in: inputs) } ?? station.todayBoard.activeNow.rail.first
         StationDrawer(.heroPeek) {
             if let event {
                 content(event, now: inputs.now, catalog: inputs.catalog)

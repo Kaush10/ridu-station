@@ -3,6 +3,30 @@ import StationCore
 import StationDesignKit
 
 public struct TodayBoard: Hashable, Sendable {
+    struct Input: Equatable {
+        let now: Date
+        let account: PublicAccount
+        let region: ServerRegion
+        let connection: Connection
+        let checkIn: CheckIn?
+        let snapshot: PublicEventsFeedClient.Snapshot?
+        let catalog: PublicCatalog
+        let archive: PublicArchive
+        let guestAssault: DeadlyAssaultCycleBrief?
+
+        init(_ inputs: PublicInputs) {
+            now = inputs.now
+            account = inputs.account
+            region = inputs.region
+            connection = TodayBoard.connection(inputs, snapshot: inputs.today)
+            checkIn = inputs.checkIn
+            snapshot = inputs.events?.content
+            catalog = inputs.catalog
+            archive = inputs.archive
+            guestAssault = inputs.account.isLinked ? nil : inputs.activeAssaultBrief
+        }
+    }
+
     public enum Connection: Hashable, Sendable {
         case noAccount
         case uidOnly
@@ -158,7 +182,8 @@ public struct TodayBoard: Hashable, Sendable {
         activeNow = Self.activeNow(inputs)
         activity = inputs.uid.map { PublicActivity(inputs, uid: $0) }
 
-        let closingSoon = !inputs.endgameClosingSoon.isEmpty || inputs.activeClaimable.contains(where: \.isUrgent)
+        let deadlines = inputs.endgameClosingSoon
+        let closingSoon = !deadlines.isEmpty || activeNow.rail.contains(where: \.isUrgent)
         let dailiesDone = !bulbs.isEmpty && bulbs.allSatisfy(\.isDone)
         lip = switch (isFresh, battery) {
         case (true, let battery?) where battery.cells.first == .capped: .red
@@ -178,7 +203,7 @@ public struct TodayBoard: Hashable, Sendable {
 
         slabs = Self.slabs(inputs, connection: connection)
 
-        needsYou = snapshot == nil ? [] : Self.needsYou(inputs, battery: battery)
+        needsYou = snapshot == nil ? [] : Self.needsYou(battery: battery, deadlines: deadlines, events: activeNow.rail)
     }
 
     public static func day(_ day: GameDay, in inputs: PublicInputs) -> PublicActivity.Day? {
@@ -291,13 +316,13 @@ public struct TodayBoard: Hashable, Sendable {
         return slabs
     }
 
-    static func needsYou(_ inputs: PublicInputs, battery: Battery?) -> [NeedsYou] {
+    static func needsYou(battery: Battery?, deadlines: [PublicEndgameDeadline], events: [PublicEventRow]) -> [NeedsYou] {
         var rows: [NeedsYou] = []
         if let battery, battery.isNearCap, case .charging(_, let fullAt) = battery.state {
             rows.append(.batteryNearCap(current: battery.current, max: battery.max, fullAt: fullAt))
         }
-        rows += inputs.endgameClosingSoon.map(NeedsYou.endgame)
-        rows += inputs.activeClaimable.filter(\.isUrgent).sorted { $0.ends < $1.ends }.map(NeedsYou.event)
+        rows += deadlines.map(NeedsYou.endgame)
+        rows += events.filter(\.isUrgent).sorted { $0.ends < $1.ends }.map(NeedsYou.event)
         return Array(rows.prefix(3))
     }
 }
