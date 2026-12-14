@@ -42,7 +42,8 @@ struct BossDossierSheet: View {
         let format = EndgameFormat(region: inputs.region)
 
         ScrollViewReader { reader in
-            StationDrawer(.heroPeek, spacing: 12, prefersFull: expandRequested || CodexDrawerFixture.opensFull) {
+            StationDrawer(.heroPeek, spacing: 12, prefersFull: expandRequested || CodexDrawerFixture.opensFull,
+                          footerStyle: .inset) {
                 VStack(alignment: .leading, spacing: 12) {
                     CodexSavedStatus(offline: inputs.isOffline || inputs.companion.isOffline,
                                      date: board.offlineSavedAt, region: inputs.region)
@@ -340,21 +341,10 @@ private struct BossDossierTabs: View {
     let tab: BossDossierTab
     let now: Date
     let select: (BossDossierTab) -> Void
-    @Environment(\.stationDrawerLandedLarge) private var large
 
     var body: some View {
-        if large {
-            BossTabStrip(tab: tab, detail: detail, select: select)
-                .padding(.horizontal, PublicMetric.gutter)
-                .padding(.vertical, 6)
-                .background {
-                    LinearGradient(colors: [.clear, PublicColor.recess, PublicColor.recess],
-                                   startPoint: .top, endPoint: .bottom)
-                        .padding(.top, -18)
-                        .ignoresSafeArea(edges: .bottom)
-                        .allowsHitTesting(false)
-                }
-        }
+        DrawerTabs(items: BossDossierTab.allCases, selection: tab, title: { $0.title }, symbol: { $0.symbol },
+                   detail: detail, identifier: "bossDossier", select: select)
     }
 
     private func detail(_ item: BossDossierTab) -> String {
@@ -377,6 +367,16 @@ private struct BossDossierTabs: View {
         case .yourRuns:
             let count = board.runs.count
             return count == 0 ? "NO RUNS" : count == 1 ? "1 RUN" : "\(count) RUNS"
+        }
+    }
+}
+
+private extension BossDossierTab {
+    var symbol: String {
+        switch self {
+        case .thisCycle: "calendar"
+        case .bossIntel: "scope"
+        case .yourRuns: "list.bullet.rectangle"
         }
     }
 }

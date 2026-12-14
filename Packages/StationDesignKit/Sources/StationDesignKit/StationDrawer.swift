@@ -84,6 +84,11 @@ nonisolated public enum StationDrawerLayout: Hashable, Sendable {
     case plain
 }
 
+public enum StationDrawerFooterStyle {
+    case bar
+    case inset
+}
+
 nonisolated private enum StationDrawerSpace {
     static let content = "StationDrawer.content"
 }
@@ -144,6 +149,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     private let fittedHeightCap: CGFloat?
     private let overhang: Binding<StationOverhang>?
     private let content: Content
+    private let footerStyle: StationDrawerFooterStyle
     private let footer: Footer
 
     @State private var detent: PresentationDetent
@@ -162,6 +168,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     public init(_ kind: StationDrawerKind, layout: StationDrawerLayout = .scroll, spacing: CGFloat = 16,
                 prefersFull: Bool = false, dismissDisabled: Bool = false, fittedHeightCap: CGFloat? = nil,
                 heroHeight: CGFloat? = nil, overhang: Binding<StationOverhang>? = nil,
+                footerStyle: StationDrawerFooterStyle = .bar,
                 @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
         self.kind = kind
         self.layout = layout
@@ -171,6 +178,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
         self.fittedHeightCap = fittedHeightCap
         self.overhang = overhang
         self.content = content()
+        self.footerStyle = footerStyle
         self.footer = footer()
         let height = kind == .heroPeek || kind == .overhang ? heroHeight : nil
         self._measuredHeight = State(initialValue: height)
@@ -324,6 +332,8 @@ public struct StationDrawer<Content: View, Footer: View>: View {
 
         if Footer.self == EmptyView.self {
             bodyView
+        } else if footerStyle == .inset {
+            bodyView.safeAreaInset(edge: .bottom, spacing: 0) { footer }
         } else {
             bodyView
                 .safeAreaBar(edge: .bottom, spacing: 0) {

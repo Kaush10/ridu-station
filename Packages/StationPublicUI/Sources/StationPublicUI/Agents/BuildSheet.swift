@@ -16,11 +16,12 @@ struct BuildSheet: View {
     var body: some View {
         if let board = BuildBoard(station.inputs, agent: agent) {
             let prefersFull = tab != .overview || expandRequested || AgentDrawerFixture.fullBuild
-            StationDrawer(.overhang, prefersFull: prefersFull, heroHeight: Self.heroHeight) {
+            StationDrawer(.overhang, prefersFull: prefersFull, heroHeight: Self.heroHeight, footerStyle: .inset) {
                 BuildDrawerContent(board: board, root: root, tab: $tab, expandRequested: $expandRequested,
                                    onStep: { agent = $0 })
             } footer: {
-                BuildTabs(board: board, tab: $tab)
+                DrawerTabs(items: BuildTab.allCases, selection: tab, title: { $0.rawValue.capitalized },
+                           symbol: { $0.symbol }, detail: { board.readout($0).line }, identifier: "build") { tab = $0 }
             }
             .scrollPosition($scroll)
             .onChange(of: tab) {
@@ -33,26 +34,13 @@ struct BuildSheet: View {
     }
 }
 
-private struct BuildTabs: View {
-    let board: BuildBoard
-    @Binding var tab: BuildTab
-    @Environment(\.stationDrawerLandedLarge) private var full
-
-    var body: some View {
-        if full {
-            DrawerTabs(items: BuildTab.allCases, selection: tab, title: { $0.rawValue.capitalized },
-                       detail: { board.readout($0).line }, identifier: "build", showsReadout: true) { tab = $0 }
-                .padding(.horizontal, PublicMetric.gutter)
-                .padding(.vertical, 6)
-                .background {
-                    LinearGradient(stops: [.init(color: .clear, location: 0),
-                                           .init(color: PublicColor.recess.opacity(0.9), location: 0.32),
-                                           .init(color: PublicColor.recess, location: 0.72)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .padding(.top, -18)
-                        .ignoresSafeArea(edges: .bottom)
-                        .allowsHitTesting(false)
-                }
+private extension BuildTab {
+    var symbol: String {
+        switch self {
+        case .overview: "person.crop.rectangle"
+        case .discs: "opticaldisc"
+        case .stats: "chart.bar.fill"
+        case .kit: "bolt.square"
         }
     }
 }

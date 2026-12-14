@@ -5,52 +5,74 @@ struct DrawerTabs<Item: Hashable>: View {
     let items: [Item]
     let selection: Item
     let title: (Item) -> String
+    let symbol: (Item) -> String
     let detail: (Item) -> String
     let identifier: String
-    var showsReadout = false
     let select: (Item) -> Void
-    @Namespace private var highlight
+    @Environment(\.stationDrawerLandedLarge) private var full
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(items, id: \.self) { item in
-                let selected = selection == item
-                Button { select(item) } label: {
-                    VStack(spacing: 2) {
-                        Text(title(item))
-                            .publicText(PublicTextStyle(14, .semibold, maxScale: 1.25),
-                                        color: selected ? PublicColor.chromePolishedInk : PublicColor.figureDim)
-                        if showsReadout {
-                            let value = detail(item)
-                            Text(value).publicRoll(value)
-                                .fixedPublicFont(.lcd(11, .medium))
-                                .foregroundStyle(selected ? PublicColor.chromeSatinInk : PublicColor.onAirPhosphor)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .frame(maxWidth: .infinity, minHeight: showsReadout ? 56 : 44)
-                    .background {
-                        if selected {
-                            AgentSheetStyle.satin(11)
-                                .matchedGeometryEffect(id: "selection", in: highlight)
-                                .padding(.vertical, 5)
-                        }
-                    }
-                    .contentShape(.rect)
+        if full {
+            HStack(spacing: 2) {
+                ForEach(items, id: \.self) { item in
+                    key(item)
                 }
-                .buttonStyle(AgentsPressStyle())
-                .accessibilityValue(detail(item))
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("\(identifier).tab.\(String(describing: item))")
             }
+            .padding(4)
+            .background {
+                PublicSurface.instrumentWell(radius: PublicRadius.well)
+                    .overlay { CRTGlass(radius: PublicRadius.well, depth: .strip).opacity(0.42) }
+            }
+            .drawerFrame()
+            .environment(\.stationSheetSurface, .solid)
+            .padding(.horizontal, PublicMetric.gutter + 4)
+            .padding(.top, 14)
+            .padding(.bottom, 2)
+            .background {
+                LinearGradient(stops: [.init(color: .clear, location: 0),
+                                       .init(color: PublicColor.recess.opacity(0.92), location: 0.24),
+                                       .init(color: PublicColor.recess, location: 0.44)],
+                               startPoint: .top, endPoint: .bottom)
+                    .padding(.top, -24)
+                    .ignoresSafeArea(edges: .bottom)
+                    .allowsHitTesting(false)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("\(identifier).tabs")
+            .transition(.opacity.animation(PublicMotion.wellReduced))
         }
-        .padding(.horizontal, 5)
-        .glassEffect(.station, in: .rect(cornerRadius: 16))
-        .animation(PublicMotion.reducedToFade(PublicMotion.channelSwitch, reduceMotion), value: selection)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("\(identifier).tabs")
+    }
+
+    private func key(_ item: Item) -> some View {
+        let selected = item == selection
+        let ink = selected ? PublicColor.chromeSatinInk : PublicColor.figureDim
+        return Button { select(item) } label: {
+            VStack(spacing: 4) {
+                Image(systemName: symbol(item))
+                    .fixedPublicFont(.symbol(17, .semibold))
+                    .foregroundStyle(ink)
+                    .frame(height: 20)
+                Text(title(item))
+                    .publicText(PublicTextStyle(13, .semibold, maxScale: 1.3), color: ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
+            }
+            .padding(.horizontal, 2)
+            .padding(.vertical, 5)
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 50)
+            .background {
+                AgentSheetStyle.satin(PublicRadius.iconWell)
+                    .scaleEffect(selected || reduceMotion ? 1 : 0.94)
+                    .opacity(selected ? 1 : 0)
+            }
+            .contentShape(.rect)
+            .animation(PublicMotion.reducedToFade(PublicMotion.tabSnap, reduceMotion), value: selected)
+        }
+        .buttonStyle(AgentsPressStyle())
+        .accessibilityLabel(title(item))
+        .accessibilityValue(detail(item))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("\(identifier).tab.\(String(describing: item))")
     }
 }
