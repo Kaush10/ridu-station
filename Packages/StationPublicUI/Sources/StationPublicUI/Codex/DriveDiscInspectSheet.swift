@@ -118,6 +118,8 @@ struct DriveDiscInspectSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .deckFace(board.id)
+            .contentShape(.rect)
+            .deckPager(enabled: index != nil && deck.sets.count > 1, page: page)
             HStack(spacing: 4) {
                 Text(deck.wornOnly ? "MOST WORN" : "DRIVE DISC CATALOG")
                     .publicText(PublicTextStyle(10, tracking: 0.10, color: PublicColor.detail))
@@ -132,7 +134,6 @@ struct DriveDiscInspectSheet: View {
         .padding(.top, 14)
         .padding(.bottom, 4)
         .publicSurface(.slab(shape: .continuous(28), contact: true))
-        .deckPager(enabled: index != nil && deck.sets.count > 1, page: page)
         .sensoryFeedback(PublicHaptics.segment, trigger: board.id)
     }
 

@@ -197,7 +197,7 @@ struct BossIntelPanel: View {
                         .publicText(CodexStyle.detail)
                 }
             }
-            .codexCard()
+            .codexCard(.drawerGroup(radius: CodexSheetStyle.cardRadius))
             .transition(.opacity)
             .animation(PublicMotion.headFade, value: board.isLoadingIntel)
         }
@@ -226,7 +226,7 @@ struct BossIntelPanel: View {
                     }
                 }
                 .padding(2)
-                .background(PublicColor.ground, in: .rect(cornerRadius: PublicRadius.well))
+                .publicSurface(.instrumentWell(radius: PublicRadius.well))
                 .sensoryFeedback(PublicHaptics.selection, trigger: phaseIndex)
             } else if hasBase {
                 Text("BASE STATS").publicText(CodexSheetStyle.kicker)

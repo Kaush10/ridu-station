@@ -19,14 +19,15 @@ struct DeckMotionTests {
     }
 
     @Test func insetSurfacesResolveToGlassOnlyAtThePeek() {
-        let wells = [AgentSheetStyle.lcd(16), AgentSheetStyle.well(17),
+        let wells = [AgentSheetStyle.lcd(16), PublicSurface.well(radius: 17),
                      CodexSheetStyle.readout]
         for well in wells {
             #expect(well.resolved(for: .glass) == PublicSurface.glassWell(shape: well.shape))
             #expect(well.resolved(for: .solid) == well)
         }
-        let card = AgentSheetStyle.card(18)
-        #expect(card.resolved(for: .glass) != card)
-        #expect(card.resolved(for: .solid) == card)
+        for card in [AgentSheetStyle.card(18), CodexSheetStyle.card] {
+            #expect(card.resolved(for: .glass) != card)
+            #expect(card.resolved(for: .solid) == card)
+        }
     }
 }

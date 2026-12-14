@@ -332,7 +332,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
 
         if Footer.self == EmptyView.self {
             bodyView
-        } else if footerStyle == .inset {
+        } else if tracksFrame && footerStyle == .inset {
             bodyView.safeAreaInset(edge: .bottom, spacing: 0) { footer }
         } else {
             bodyView

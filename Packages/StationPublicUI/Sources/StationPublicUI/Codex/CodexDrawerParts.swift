@@ -9,7 +9,8 @@ enum CodexSheetStyle {
     static let prose = PublicTextStyle(15, color: PublicColor.figureDim)
     static let cardRadius: CGFloat = 24
     static let litGreen = PublicColor.a1Green
-    static let readout = flat(PublicColor.lcdGlass, shape: .rounded(PublicRadius.drawerTile))
+    static let readout = AgentSheetStyle.lcd(PublicRadius.drawerTile)
+    static let card = PublicSurface.slab(shape: .continuous(cardRadius))
     static let face = flat(PublicColor.bezel, shape: .capsule)
 
     static func flat(_ ink: Color, shape: PublicShape, glass: PublicGlassRole = .well) -> PublicSurface {
@@ -22,10 +23,10 @@ enum CodexSheetStyle {
 }
 
 extension View {
-    func codexCard(padding: CGFloat = 16, opacity: Double = 1) -> some View {
-        self.padding(padding)
+    func codexCard(_ surface: PublicSurface = CodexSheetStyle.card) -> some View {
+        padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .publicSurface(CodexSheetStyle.flat(PublicColor.recess.opacity(opacity), shape: .rounded(CodexSheetStyle.cardRadius), glass: .group))
+            .publicSurface(surface)
     }
 }
 
@@ -36,7 +37,7 @@ struct CodexSelection: View {
 
     var body: some View {
         if selected {
-            let key = RoundedRectangle(cornerRadius: PublicRadius.iconWell).fill(PublicColor.machined)
+            let key = PublicSurface.metalKey(shape: .rounded(PublicRadius.iconWell))
             if reduceMotion {
                 key.transition(.opacity)
             } else {
@@ -195,7 +196,7 @@ struct CodexLoreBlock: View {
                 }
             }
         }
-        .codexCard()
+        .codexCard(.drawerGroup(radius: CodexSheetStyle.cardRadius))
     }
 }
 
@@ -252,13 +253,16 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
     @ViewBuilder let action: () -> Action
 
     var body: some View {
-        PublicColor.sidebarChamber.opacity(surface == .glass ? 0.68 : 1)
+        Color.clear
         .frame(height: 232)
         .overlay(alignment: .topLeading) {
             PublicFramedImage(art, framing: framing.cacheName, place: framing.place) { EmptyView() }
                 .deckFace(position)
                 .accessibilityHidden(true)
         }
+        .contentShape(.rect)
+        .deckPager(enabled: position != nil && count > 1, page: page)
+        .background(PublicColor.sidebarChamber.opacity(surface == .glass ? 0.68 : 1))
         .overlay(alignment: .leading) {
             LinearGradient(colors: [PublicColor.sidebarChamber.opacity(0.96), .clear],
                            startPoint: .leading, endPoint: .trailing)
@@ -274,6 +278,7 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
         .crtGlass(radius: PublicRadius.well, depth: .hero)
         .overlay(alignment: .bottomLeading) {
             identity().deckFace(position).padding(.leading, 16).padding(.bottom, 16)
+                .allowsHitTesting(false)
         }
         .overlay(alignment: .top) {
             HStack(alignment: .top, spacing: 0) {
@@ -287,7 +292,6 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
         }
         .clipShape(.rect(cornerRadius: PublicRadius.well))
         .drawerFrame()
-        .deckPager(enabled: position != nil && count > 1, page: page)
         .sensoryFeedback(PublicHaptics.segment, trigger: position)
     }
 }
@@ -315,7 +319,7 @@ struct CodexSpecialtyChip: View {
         .padding(.leading, 4)
         .padding(.trailing, 9)
         .frame(minHeight: 26)
-        .publicSurface(CodexSheetStyle.flat(PublicColor.bezel, shape: .capsule, glass: .pill))
+        .publicSurface(.drawerPill())
     }
 }
 

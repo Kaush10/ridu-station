@@ -21,7 +21,7 @@ struct DomainsSheet: View {
                 scopeKey(.sixty, board: board) { Text("Lv 60 · \(board.atSixty.count)") }
             }
             .padding(3)
-            .publicSurface(AgentSheetStyle.well(17))
+            .publicSurface(.well(radius: 17))
             if let ends = board.doubleDropEnds {
                 let remaining = EventsFormat.remaining(ends.timeIntervalSince(station.inputs.now))
                 HStack(spacing: 6) {
@@ -41,7 +41,7 @@ struct DomainsSheet: View {
                     ForEach(board.unsuited, id: \.name) { domain in
                         domainRow(name: domain.name, discs: domain.sets, count: 0, total: board.scoped.count, open: nil)
                             .padding(12)
-                            .publicSurface(AgentSheetStyle.well(20))
+                            .publicSurface(.well(radius: 20))
                     }
                 }
                 Button {

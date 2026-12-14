@@ -93,10 +93,6 @@ enum AgentSheetStyle {
     static let identity = PublicTextStyle(13, .semibold, color: PublicColor.white.opacity(0.85))
     static let sectionLabel = PublicTextStyle(10, tracking: 0.12, color: PublicColor.white.opacity(0.45))
     static let slab = PublicSurface.slab(shape: .continuous(24), contact: true)
-    static func well(_ radius: CGFloat) -> PublicSurface {
-        PublicSurface(shape: .continuous(radius), paints: [.solid(Color(rgba: 0x1A1B1EFF))],
-                      shadows: [.inset(0, 0, 0, 1, 0xFFFFFF0F)], glassRole: .well)
-    }
     static func card(_ radius: CGFloat) -> PublicSurface {
         PublicSurface(shape: .continuous(radius), paints: [.vertical([(0x2A2C30FF, 0), (0x17181BFF, 0.55), (0x0F1012FF, 1)])],
                       shadows: [.inset(0, 0, 0, 1, 0x000000CC), .inset(0, 1, 0, 0, 0xFFFFFF1A), .outer(0, 0, 0, 1, 0x000000FF),

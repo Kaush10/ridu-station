@@ -191,10 +191,8 @@ struct CodexAgentKitSheet: View {
                         }
                         .padding(.horizontal, 10)
                         .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                        .publicSurface(CodexSheetStyle.flat(
-                            selection == kind || (CodexDrawerFixture.matches("07.6") && kind == .basic)
-                                ? PublicColor.machined : PublicColor.recess,
-                            shape: .rounded(PublicRadius.instrument), glass: selection == kind ? .tile : .well))
+                        .publicSurface(selection == kind || (CodexDrawerFixture.matches("07.6") && kind == .basic)
+                                       ? .metalKey(shape: .rounded(PublicRadius.instrument)) : .drawerTile())
                         .contentShape(.rect)
                     }
                     .buttonStyle(AgentsPressStyle())
@@ -335,7 +333,7 @@ private struct AgentKitSections: View {
             Text(detail).publicText(PublicTextStyle(11, color: PublicColor.muted))
         }
         .padding(.vertical, 6)
-        .publicSurface(CodexSheetStyle.flat(PublicColor.slabTop, shape: .rounded(0)))
+        .publicSurface(CodexSheetStyle.flat(PublicColor.recess, shape: .rounded(0)))
     }
 
     private func kitTitle(_ kind: SkillKind) -> String {

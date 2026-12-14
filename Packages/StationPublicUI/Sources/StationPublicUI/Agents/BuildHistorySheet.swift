@@ -275,7 +275,7 @@ struct HistorySlotChanges: View {
                 }
                 .padding(.vertical, 12)
                 .padding(.horizontal, 14)
-                .publicSurface(AgentSheetStyle.well(18))
+                .publicSurface(.well(radius: 18))
                 .accessibilityElement(children: .combine)
                 if let moved = story.movedTo {
                     VStack(alignment: .leading, spacing: 6) {
@@ -390,7 +390,7 @@ struct HistorySnapshots: View {
             }
         }
         .padding(8)
-        .publicSurface(AgentSheetStyle.well(20))
+        .publicSurface(.well(radius: 20))
     }
 }
 

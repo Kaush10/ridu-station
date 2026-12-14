@@ -61,6 +61,8 @@ struct CodexBangbooSheet: View {
             }
             Text(name)
                 .publicText(PublicTextStyle(29, .heavy, tracking: -0.02))
+                .lineLimit(2)
+                .minimumScaleFactor(0.72)
                 .accessibilityAddTraits(.isHeader)
             if let attr = entry?.attribute {
                 HStack(spacing: 6) {
@@ -106,7 +108,7 @@ struct CodexBangbooSheet: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .publicSurface(CodexSheetStyle.flat(PublicColor.lcdGlass, shape: .rounded(PublicRadius.instrument)))
+        .publicSurface(AgentSheetStyle.lcd(PublicRadius.instrument))
     }
 
 }
@@ -155,7 +157,7 @@ private struct BangbooCatalogSkills: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
-        .publicSurface(CodexSheetStyle.flat(PublicColor.recess, shape: .rounded(CodexSheetStyle.cardRadius), glass: .group))
+        .publicSurface(CodexSheetStyle.card)
     }
 
     private func indexRow(_ label: String, skill: BangbooSkill, trailing: String? = nil) -> some View {
@@ -193,7 +195,7 @@ private struct BangbooCatalogSkills: View {
                         .publicText(PublicTextStyle(11, tabular: true, color: PublicColor.detail))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .publicSurface(CodexSheetStyle.flat(PublicColor.bezel, shape: .rounded(PublicRadius.iconWell)))
+                        .publicSurface(.well(radius: PublicRadius.iconWell))
                 }
             }
             CodexProse(paragraphs: skill.description.paragraphs)
@@ -248,7 +250,7 @@ private struct BangbooCatalogSkills: View {
                     }
                     .padding(.horizontal, 8)
                     .frame(minHeight: 30)
-                    .publicSurface(CodexSheetStyle.flat(PublicColor.sidebarChamber, shape: .capsule))
+                    .publicSurface(.drawerPill())
                     Text("in squad").publicText(CodexStyle.muted)
                 }
             }
@@ -295,7 +297,7 @@ private struct BangbooCatalogSkills: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
-        .publicSurface(CodexSheetStyle.flat(PublicColor.recess, shape: .rounded(CodexSheetStyle.cardRadius), glass: .group))
+        .publicSurface(CodexSheetStyle.card)
     }
 
     private func heading(_ label: String, _ name: String) -> some View {

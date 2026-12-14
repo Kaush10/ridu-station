@@ -34,7 +34,7 @@ struct ShareSheet: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 4)
-                .publicSurface(AgentSheetStyle.well(20))
+                .publicSurface(.well(radius: 20))
             }
         } footer: {
             if let board {

@@ -233,7 +233,7 @@ struct WEngineInspectSheet: View {
             }
         }
         .padding(2)
-        .publicSurface(CodexSheetStyle.flat(PublicColor.sidebarChamber, shape: .rounded(PublicRadius.lcd)))
+        .publicSurface(.well(radius: PublicRadius.lcd))
         .sensoryFeedback(PublicHaptics.selection, trigger: selection)
     }
 
@@ -257,7 +257,7 @@ struct WEngineInspectSheet: View {
                 .padding(.trailing, 10 + CGFloat(5 - refinement.rawValue) * 46)
                 .animation(PublicMotion.unlessReduced(PublicMotion.passLatch, reduceMotion), value: refinement)
         }
-        .publicSurface(CodexSheetStyle.flat(PublicColor.sidebarChamber, shape: .rounded(PublicRadius.instrument)))
+        .publicSurface(.instrumentWell())
     }
 
     private func tableRow(_ label: String, values: [String], refinement: WEngineRefinement, header: Bool) -> some View {

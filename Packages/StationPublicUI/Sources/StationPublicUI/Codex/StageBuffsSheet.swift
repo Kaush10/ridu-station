@@ -73,7 +73,7 @@ private struct StageBuffCard: View {
                     .padding(.leading, 6)
                     .padding(.trailing, 9)
                     .frame(minHeight: 24)
-                    .publicSurface(CodexSheetStyle.flat(PublicColor.bezel, shape: .capsule))
+                    .publicSurface(.drawerPill())
                 }
             }
             CodexProse(paragraphs: buff.mechanic.paragraphs, style: PublicTextStyle(13, color: PublicColor.figureDim))
@@ -82,7 +82,7 @@ private struct StageBuffCard: View {
         .padding(.top, 12)
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .publicSurface(CodexSheetStyle.flat(PublicColor.recess.opacity(0.8), shape: .rounded(CodexSheetStyle.cardRadius), glass: .group))
+        .publicSurface(CodexSheetStyle.card)
     }
 
     private var countText: String {
