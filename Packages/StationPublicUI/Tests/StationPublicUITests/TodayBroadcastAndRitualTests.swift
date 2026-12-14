@@ -144,6 +144,49 @@ struct TodayCheckInWindowTests {
         #expect(CheckInControl(window: window, action: .idle, selection: 27) == .missed)
     }
 
+    @MainActor @Test(arguments: [288, 370, 408] as [CGFloat])
+    func checkInDrawsSevenKeyFacesAClaimedWellAndTheHeadLamp(width: CGFloat) throws {
+        let inputs = PublicInputs(now: america(12, 14, 8, 0))
+        let rewards = Array(repeating: CheckIn.Reward(name: "W-Engine Power Supply", count: 2), count: 14)
+        let check = CheckIn(signedToday: true, totalDays: 14, rewards: rewards)
+        let panel = VStack(spacing: 8) {
+            PublicHeadSteadyLamp(model: PublicHeadModel(), tone: .green)
+            TodayCheckInRitual(window: TodayCheckInWindow(check, in: inputs)) {}
+        }
+        .frame(width: width)
+        .background(PublicColor.ground)
+        .environment(\.colorScheme, .dark)
+        .environment(\.dynamicTypeSize, .large)
+        let renderer = ImageRenderer(content: panel)
+        renderer.scale = 2
+        let image = try #require(renderer.cgImage)
+        let context = try #require(CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                             bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+        func green(_ x: CGFloat, _ y: CGFloat) -> Int {
+            let column = Int(x * renderer.scale), row = Int(y * renderer.scale)
+            guard (0..<image.width).contains(column), (0..<image.height).contains(row) else {
+                Issue.record("Sample lies outside the rendered control")
+                return 0
+            }
+            return Int(bytes[row * context.bytesPerRow + column * 4 + 1])
+        }
+        let height = CGFloat(image.height) / 2
+        let pitch = (width - 32) / 7
+        // Sample beside the day number and across the top rim of the claimed well, clear of the glyphs.
+        let top = height - 12 - PublicMetric.key - 11 - 7 - 74
+        #expect(green(width / 2, 10) > 130)
+        for slot in 0..<7 {
+            let edge = 16 + CGFloat(slot) * pitch
+            let face = green(edge + 8, top + 12)
+            #expect(face > green(edge, top + 12) + 18)
+            #expect((face > 180) == (slot == 6))
+        }
+        #expect(green(width - 73, height - 49) + 6 < green(width - 73, height - 59))
+    }
+
     @MainActor @Test func checkInKeepsItsFootprintAcrossConfirmation() {
         let inputs = PublicInputs(now: america(12, 4, 8, 0))
         let rewards = Array(repeating: CheckIn.Reward(name: "W-Engine Power Supply", count: 3), count: 7)

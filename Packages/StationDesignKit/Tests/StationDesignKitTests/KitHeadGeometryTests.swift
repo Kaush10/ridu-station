@@ -7,6 +7,16 @@ import Testing
 struct KitHeadGeometryTests {
     let head = PublicHeadGeometry(mediumHeight: 400, expandedHeight: 600, top: 106, screen: 874)
 
+    @Test func sidebarTravelKeepsTheSameHeadFrame() {
+        func frame(_ x: CGFloat, y: CGFloat = 0, width: CGFloat = 402) -> PublicHeadFrame {
+            PublicHeadFrame(viewport: CGRect(x: x, y: y, width: width, height: 840),
+                            safeTop: 106, bottomInset: 34, barBottom: 106)
+        }
+        #expect(frame(0) == frame(300))
+        #expect(frame(0) != frame(0, y: 10))
+        #expect(frame(0) != frame(0, width: 440))
+    }
+
     @Test func compactHeadIsTheStatusBarTheBarAndTheLipRow() {
         #expect(head.top + head.depth(.compact) == 134)
     }

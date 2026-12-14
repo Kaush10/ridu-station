@@ -216,7 +216,7 @@ struct TodayCheckInRitual: View {
             }
         }
         .frame(width: typeSize.isAccessibilitySize ? nil : 114)
-        .publicSurface(.well(radius: 22))
+        .background { PublicSurface.well(radius: 22).resolved(for: sheetSurface).direct }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .animation(reduceMotion ? nil : PublicMotion.light, value: action)
     }
@@ -287,7 +287,7 @@ private struct CheckInSpine: View, Equatable {
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
         .frame(height: 74)
-        .background { (selected ? Self.satin : Self.spine).equatable() }
+        .background { (selected ? Self.satin : Self.spine).direct }
         .padding(.horizontal, 2)
         .contentShape(.rect)
     }
@@ -303,7 +303,7 @@ private struct CheckInSpine: View, Equatable {
                 Image(systemName: "minus").fixedPublicFont(.symbol(12, .bold))
                     .foregroundStyle(selected ? PublicColor.onLit : PublicColor.muted)
             } else {
-                (day.isToday ? LipTone.amber : LipTone.unlit).lamp.equatable().frame(width: 14, height: 3)
+                (day.isToday ? LipTone.amber : LipTone.unlit).lamp.direct.frame(width: 14, height: 3)
             }
         }
         .frame(height: 13)

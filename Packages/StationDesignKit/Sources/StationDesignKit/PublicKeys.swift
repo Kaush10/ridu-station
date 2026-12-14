@@ -33,7 +33,7 @@ public struct PublicKeyStyle: ButtonStyle {
             .background {
                 switch kind {
                 case .metal: PublicSurface.metalKey().resolved(for: sheetSurface).equatable()
-                case .lit: PublicSurface.litKey().equatable()
+                case .lit: PublicSurface.litKey().direct
                 }
             }
             .contentShape([.interaction, .accessibility], compact

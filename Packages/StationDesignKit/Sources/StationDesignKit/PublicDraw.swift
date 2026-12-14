@@ -249,6 +249,22 @@ public struct PublicSurface: View, Equatable {
         #endif
     }
 
+    /// Small controls draw the face and its bevel together even on their first offscreen layout.
+    public var direct: some View {
+        Face(surface: self).equatable()
+    }
+
+    private struct Face: View, Equatable {
+        let surface: PublicSurface
+
+        var body: some View {
+            surface.canvas
+                .padding(-surface.outset)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
     var canvas: Canvas<EmptyView> {
         let outset = outset, shape = shape, paints = paints, shadows = shadows
         return Canvas { context, size in

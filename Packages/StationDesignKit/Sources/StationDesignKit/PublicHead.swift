@@ -469,6 +469,14 @@ nonisolated struct PublicHeadFrame: Hashable, Sendable {
     let bottomInset: CGFloat
     let barBottom: CGFloat?
 
+    init(viewport: CGRect, safeTop: CGFloat, bottomInset: CGFloat, barBottom: CGFloat?) {
+        // Horizontal page travel never changes the drawer's anchors.
+        self.viewport = CGRect(x: 0, y: viewport.minY, width: viewport.width, height: viewport.height)
+        self.safeTop = safeTop
+        self.bottomInset = bottomInset
+        self.barBottom = barBottom
+    }
+
     var origin: CGFloat {
         let strip = PublicHeadGeometry.strip
         let lower = max(min(safeTop, viewport.minY + strip), safeTop - strip)
@@ -711,14 +719,14 @@ struct PublicHeadSteadyLamp: View {
 
     var body: some View {
         ZStack {
-            tone.lamp(for: .rest, reduceMotion: reduceMotion).equatable()
-            tone.lamp(for: .open, reduceMotion: reduceMotion).equatable()
+            tone.lamp(for: .rest, reduceMotion: reduceMotion).direct
+            tone.lamp(for: .open, reduceMotion: reduceMotion).direct
                 .modifier(PublicHeadTrack(model: model, part: .lampOpen))
             if !reduceMotion {
-                tone.lamp(for: .armed, reduceMotion: false).equatable()
+                tone.lamp(for: .armed, reduceMotion: false).direct
                     .opacity(model.armed ? 1 : 0)
                     .animation(HeadTune.timed(PublicMotion.light), value: model.armed)
-                tone.lamp(for: .glint, reduceMotion: false).equatable()
+                tone.lamp(for: .glint, reduceMotion: false).direct
                     .modifier(HeadFlash(trigger: model.flashes))
             }
         }

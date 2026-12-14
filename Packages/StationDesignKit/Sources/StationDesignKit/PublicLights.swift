@@ -113,7 +113,7 @@ public struct LipLamp: View {
     }
 
     public var body: some View {
-        tone.lamp(for: state, reduceMotion: reduceMotion).equatable()
+        tone.lamp(for: state, reduceMotion: reduceMotion).direct
             .frame(width: Self.lamp.width, height: Self.lamp.height)
             .id(LipLampIdentity(tone: tone, state: state))
             .transition(.opacity.animation(state == .glint ? PublicMotion.light : PublicMotion.lipGlintFade))
