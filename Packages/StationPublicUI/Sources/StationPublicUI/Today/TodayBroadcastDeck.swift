@@ -105,7 +105,7 @@ struct TodayBroadcastDeck: View {
     @State private var lit = false
     /// Counts channel changes, each of which flickers the CRT's art.
     @State private var channelFlips = 0
-    @State private var posterTaps = 0
+    @State private var screenTaps = 0
     @State private var fit: CGFloat = 1
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
@@ -158,7 +158,7 @@ struct TodayBroadcastDeck: View {
                 shown == .pass ? PublicHaptics.batteryArm : PublicHaptics.selection
             }
             .sensoryFeedback(PublicHaptics.selection, trigger: channelFlips)
-            .sensoryFeedback(PublicHaptics.glassKey, trigger: posterTaps)
+            .sensoryFeedback(PublicHaptics.glassKey, trigger: screenTaps)
             .sensoryFeedback(PublicHaptics.passOpen, trigger: openCount)
             .sensoryFeedback(PublicHaptics.passTuck, trigger: tuckCount)
             .sensoryFeedback(PublicHaptics.claimLand, trigger: claim?.landings ?? 0)
@@ -267,7 +267,7 @@ struct TodayBroadcastDeck: View {
             }
             if let channel {
                 Button {
-                    posterTaps += 1
+                    screenTaps += 1
                     switch channel.destination {
                     case .event(let id): navigation.present(.event(id), on: .today)
                     case .events: openURL(PublicLink.url(to: .events, scheme: linkScheme))
@@ -312,7 +312,10 @@ struct TodayBroadcastDeck: View {
     @ViewBuilder private var lower: some View {
         ZStack(alignment: .bottom) {
             if let battery {
-                Button(action: onOpenDrawer) {
+                Button {
+                    screenTaps += 1
+                    onOpenDrawer()
+                } label: {
                     TodayBatteryBay(battery: battery, charged: showing(.battery))
                         .contentShape(.rect(cornerRadius: 16))
                 }

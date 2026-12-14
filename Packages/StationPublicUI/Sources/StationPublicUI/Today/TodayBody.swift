@@ -252,7 +252,10 @@ private struct TodayNeedsYou: View {
         switch row {
         case .batteryNearCap(let current, let max, let fullAt):
             let left = TodayFormat.closesIn(fullAt.timeIntervalSince(now))
-            Button { navigation.setDetent(.medium, of: .today) } label: {
+            Button {
+                openings += 1
+                navigation.setDetent(.medium, of: .today)
+            } label: {
                 TodaySlabRow(title: "Battery near cap", detail: "\(current) of \(max) · full at \(format.time(fullAt))",
                              chevron: true) {
                     TodayMetalSocket(symbol: "battery.75percent", tint: PublicColor.amber)
