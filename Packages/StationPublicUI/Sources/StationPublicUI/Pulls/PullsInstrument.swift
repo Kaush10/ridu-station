@@ -26,7 +26,7 @@ struct PullsInstrument: View {
                     .frame(minHeight: 44)
                     .contentShape(.rect)
                 }
-                .buttonStyle(PullsPressStyle())
+                .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
             }
         }
         .padding(EdgeInsets(top: 18, leading: 18, bottom: 10, trailing: 18))

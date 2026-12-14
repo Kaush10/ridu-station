@@ -8,13 +8,18 @@ struct AccountVerifySheet: View {
     @Environment(\.openURL) private var openURL
     @State private var page: PublicWebPage?
     @State private var accountRevision: UUID?
+    @State private var retrying = false
 
     var body: some View {
         let isPrivate = chroniclePrivateCode != nil
-        StationDrawer(.fitted) {
+        StationDrawer(.fitted, dismissDisabled: retrying) {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 8) {
-                    AccountLamp(lamp: .amber, size: 8)
+                    if retrying {
+                        PublicLoadingIndicator("Refreshing HoYoLAB")
+                    } else {
+                        AccountLamp(lamp: .amber, size: 8)
+                    }
                     Text("HOYOLAB").publicText(PublicType.kicker)
                 }
                 VStack(alignment: .leading, spacing: 8) {
@@ -51,6 +56,7 @@ struct AccountVerifySheet: View {
                 }
             }
             .padding(.horizontal, 4)
+            .disabled(retrying)
         }
         .task { await station.openArchiveIfNeeded() }
         .sheet(item: $page) { page in
@@ -64,6 +70,7 @@ struct AccountVerifySheet: View {
                     return true
                 },
                 done: {
+                    retrying = true
                     Task {
                         if accountRevision == station.accountRevision { await station.retryReads() }
                         dismiss()

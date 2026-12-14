@@ -35,26 +35,52 @@ extension View {
 }
 
 private struct BackupTransfer: ViewModifier {
+    private enum Activity: String {
+        case preparing = "Preparing backup…"
+        case recording = "Saving backup history…"
+        case reading = "Reading backup…"
+        case importing = "Importing backup…"
+    }
+
     @Binding var exporting: Bool
     @Binding var importing: Bool
     @Environment(PublicStation.self) private var station
     @State private var file: PublicBackupFile?
     @State private var presentsExporter = false
-    @State private var runningImport = false
+    @State private var activity: Activity?
+    @State private var failures = 0
+    @State private var fileReadFailed = false
     @State private var saved = 0
     @State private var replaces = 0
 
     func body(content: Content) -> some View {
         content
+            .disabled(activity != nil)
+            .safeAreaInset(edge: .bottom) {
+                if let activity {
+                    HStack(spacing: 8) {
+                        PublicLoadingIndicator(activity.rawValue).accessibilityHidden(true)
+                        Text(activity.rawValue).publicText(PublicType.rowTitle)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .publicSurface(.drawerPill())
+                    .padding(.bottom, 8)
+                }
+            }
             .onChange(of: exporting) { _, wants in
                 guard wants else { return }
                 exporting = false
+                guard activity == nil else { return }
+                activity = .preparing
                 Task {
+                    defer { activity = nil }
                     do {
                         file = try await station.backupFile()
                         presentsExporter = true
                     } catch {
                         station.backupExportIssue = .encoding
+                        failures += 1
                     }
                 }
             }
@@ -62,15 +88,31 @@ private struct BackupTransfer: ViewModifier {
                           contentType: .stationPublicBackup, defaultFilename: file.map(Self.baseName)) { result in
                 guard let file else { return }
                 guard case .success(let url) = result else {
+                    if case .failure(let error as CocoaError) = result, error.code == .userCancelled { return }
                     station.backupExportIssue = .files
+                    failures += 1
                     return
                 }
-                saved += 1
-                Task { await station.recordExport(file, to: url) }
+                activity = .recording
+                Task {
+                    await station.recordExport(file, to: url)
+                    activity = nil
+                    if station.backupExportIssue == nil { saved += 1 } else { failures += 1 }
+                }
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: PublicBackupDocument.readableContentTypes) { result in
-                guard case .success(let url) = result else { return }
-                Task { await station.readBackup(at: url) }
+                guard case .success(let url) = result else {
+                    if case .failure(let error as CocoaError) = result, error.code == .userCancelled { return }
+                    fileReadFailed = true
+                    failures += 1
+                    return
+                }
+                activity = .reading
+                Task {
+                    await station.readBackup(at: url)
+                    activity = nil
+                    if case .failed = station.backupImport { failures += 1 }
+                }
             }
             .confirmationDialog("Import this backup?", isPresented: confirming, titleVisibility: .visible) {
                 Button("Merge") { importBackup(.merge) }
@@ -81,6 +123,11 @@ private struct BackupTransfer: ViewModifier {
                 Button("Cancel", role: .cancel) { station.dismissBackupImport() }
             } message: {
                 Text(confirmMessage)
+            }
+            .alert("Couldn’t open the backup", isPresented: $fileReadFailed) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Choose a file that’s available on this device and try again.")
             }
             .alert(failureTitle, isPresented: failing) {
                 Button("OK", role: .cancel) { station.dismissBackupImport() }
@@ -94,9 +141,7 @@ private struct BackupTransfer: ViewModifier {
             }
             .sensoryFeedback(PublicHaptics.success, trigger: saved)
             .sensoryFeedback(PublicHaptics.warning, trigger: replaces)
-            .sensoryFeedback(PublicHaptics.success, trigger: station.backupImport) { _, now in
-                if case .imported = now { true } else { false }
-            }
+            .sensoryFeedback(PublicHaptics.failure, trigger: failures)
     }
 
     /// The exporter adds the type's extension itself.
@@ -105,16 +150,22 @@ private struct BackupTransfer: ViewModifier {
     }
 
     private func importBackup(_ mode: PublicBackupCodec.ImportMode) {
-        runningImport = true
+        guard activity == nil else { return }
+        activity = .importing
         Task {
             await station.importBackup(mode)
-            runningImport = false
+            activity = nil
+            switch station.backupImport {
+            case .imported: saved += 1
+            case .saveFailed: failures += 1
+            default: break
+            }
         }
     }
 
     private var confirming: Binding<Bool> {
-        Binding(get: { if !runningImport, case .confirm = station.backupImport { true } else { false } },
-                set: { if !$0, !runningImport, case .confirm = station.backupImport { station.dismissBackupImport() } })
+        Binding(get: { if activity == nil, case .confirm = station.backupImport { true } else { false } },
+                set: { if !$0, activity == nil, case .confirm = station.backupImport { station.dismissBackupImport() } })
     }
 
     private var failing: Binding<Bool> {

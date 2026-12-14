@@ -59,7 +59,7 @@ struct AccountColdStart: View {
 
     @ViewBuilder private var keys: some View {
         if board.isOffline {
-            Button("Try again") {
+            Button(retrying ? "Trying again…" : "Try again") {
                 retrying = true
                 Task {
                     await station.refresh()

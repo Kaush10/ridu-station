@@ -54,7 +54,7 @@ private struct PullsDialColumn: View {
                     .publicSurface(.metalKey())
                     .contentShape(.capsule)
                 }
-                .buttonStyle(PullsPressStyle())
+                .buttonStyle(EventsPressStyle(feel: nil))
                 .sensoryFeedback(PublicHaptics.metalKey, trigger: flips)
                 .accessibilityLabel("\(dial.title) next S-rank")
                 .accessibilityValue(dial.guaranteed ? "Guaranteed" : dial.odds)
@@ -183,17 +183,11 @@ struct PullsStepKey: View {
                 .stationInteractiveGlass(in: Circle())
                 .contentShape(.rect.inset(by: min(0, (size - 44) / 2)))
         }
-        .buttonStyle(PullsPressStyle())
+        .buttonStyle(EventsPressStyle(feel: nil))
         .buttonRepeatBehavior(.enabled)
         .disabled(!enabled)
         .sensoryFeedback(PublicHaptics.selection, trigger: taps)
         .accessibilityLabel(label)
-    }
-}
-
-struct PullsPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.publicPressed(configuration.isPressed)
     }
 }
 

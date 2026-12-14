@@ -57,9 +57,8 @@ struct PullsPlanEditor: View {
     @State private var engine: Int?
     @State private var generic: Bool
     @State private var targetAgent: AgentID?
-    @State private var saving = false
+    private var submission = PullsSave()
     @Environment(PublicStation.self) private var station
-    @Environment(\.dismiss) private var dismiss
 
     init(entry: PullsPlanEntry, plan: SavedPullPlan?) {
         self.entry = entry
@@ -94,7 +93,7 @@ struct PullsPlanEditor: View {
     }
 
     var body: some View {
-        StationDrawer(.heroPeek, prefersFull: mode != .empty) {
+        StationDrawer(.heroPeek, prefersFull: mode != .empty, dismissDisabled: submission.running) {
             HStack(spacing: 14) {
                 PullsPlanAvatar(avatar: .init(resolvedAvatar, catalog: catalog, stickers: stickers,
                                               remoteArt: station.inputs.remoteArt), size: 78)
@@ -110,6 +109,7 @@ struct PullsPlanEditor: View {
                 Text("Chibi").tag(Mode.chibi)
             }
             .pickerStyle(.segmented)
+            .sensoryFeedback(PublicHaptics.segment, trigger: mode)
             switch mode {
             case .empty: EmptyView()
             case .catalog: agentPicker
@@ -117,14 +117,18 @@ struct PullsPlanEditor: View {
             }
             if planID == nil { goalPicker.padding(.bottom, PublicMetric.gutter) }
         } footer: {
-            Button(planID == nil ? "Start Plan" : "Save Avatar", action: save)
+            Button(submission.running ? "Saving…" : (planID == nil ? "Start Plan" : "Save Avatar"), action: save)
                 .buttonStyle(PullsStyle.sheetKey(.lit))
-                .disabled(saving || (planID == nil && mindscape == nil && engine == nil)
+                .disabled((planID == nil && mindscape == nil && engine == nil)
                           || (entry == .unreleased && name.trimmedOrNil == nil)
                           || (mode == .catalog && resolvedAvatar == .none))
                 .padding(.horizontal, PublicMetric.gutter)
                 .padding(.bottom, 8)
         }
+        .pullsSaveFeedback(submission)
+        .sensoryFeedback(PublicHaptics.selection, trigger: avatar)
+        .sensoryFeedback(PublicHaptics.selection, trigger: mindscape)
+        .sensoryFeedback(PublicHaptics.selection, trigger: engine)
     }
 
     private var agentPicker: some View {
@@ -190,7 +194,7 @@ struct PullsPlanEditor: View {
             }
             .frame(width: 74)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(EventsPressStyle(feel: nil))
         .accessibilityLabel(title)
     }
 
@@ -217,10 +221,9 @@ struct PullsPlanEditor: View {
     private func save() {
         let label = entry == .unreleased ? name.trimmedOrNil : nil
         let goals = PullsPlanPreset.goals(agent: generic ? nil : targetAgent, label: label, mindscape: mindscape, engine: engine)
-        saving = true
-        Task {
+        submission.run {
             await station.savePlan(id: planID, name: name, goals: goals, avatar: resolvedAvatar)
-            dismiss()
+            return station.writeError == nil
         }
     }
 }

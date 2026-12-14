@@ -17,6 +17,7 @@ struct PublicWebView: View {
     var onCookies: (UUID, String) -> Void = { _, _ in }
     var onChecked: (UUID, String) -> Void = { _, _ in }
 
+    @State private var loading = true
     @State private var hasPopup = false
     @State private var popupBackTrigger = 0
     @State private var popupCloseTrigger = 0
@@ -51,7 +52,17 @@ struct PublicWebView: View {
                                        popupBackTrigger: popupBackTrigger, popupCloseTrigger: popupCloseTrigger,
                                        onLoaded: onLoaded, onNavigating: onNavigating, onNavigate: onNavigate,
                                        onFailed: onFailed, onCookies: onCookies, onChecked: onChecked,
-                                       onPopupState: { hasPopup = $0 })
+                                       onPopupState: { hasPopup = $0 }, onLoading: { loading = $0 })
+                .overlay(alignment: .topTrailing) {
+                    if loading {
+                        PublicLoadingIndicator("Loading HoYoLAB")
+                            .padding(10)
+                            .publicSurface(.drawerPill())
+                            .padding(12)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .onChange(of: attempt) { loading = true }
         }
         #else
         Color.white
@@ -73,6 +84,7 @@ private struct PublicWebViewRepresentable: UIViewRepresentable {
     let onCookies: (UUID, String) -> Void
     let onChecked: (UUID, String) -> Void
     let onPopupState: (Bool) -> Void
+    let onLoading: (Bool) -> Void
 
     /// Safari's name, so Google and Apple sign-in treat the page as Safari, not an embedded web view.
     static let safariName = "Version/\(ProcessInfo.processInfo.operatingSystemVersion.majorVersion).0 Mobile/15E148 Safari/604.1"
@@ -174,6 +186,7 @@ private struct PublicWebViewRepresentable: UIViewRepresentable {
         }
 
         func closeAllPopups() {
+            guard !popups.isEmpty else { return }
             for popup in popups { removePopup(popup) }
             popups.removeAll()
             if mainWebView != nil { syncPopupState() }
@@ -200,16 +213,19 @@ private struct PublicWebViewRepresentable: UIViewRepresentable {
             Task { [weak self] in
                 guard let self, mainWebView != nil else { return }
                 parent.onPopupState(!popups.isEmpty)
+                parent.onLoading((popups.last ?? mainWebView)?.isLoading == true)
             }
         }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            if webView === (popups.last ?? mainWebView) { parent.onLoading(true) }
             guard webView === mainWebView else { return }
             settledMainURL = nil
             parent.onNavigating(parent.attempt)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            if webView === (popups.last ?? mainWebView) { parent.onLoading(false) }
             if webView === mainWebView {
                 settledMainURL = webView.url
                 parent.onLoaded(parent.attempt)
@@ -229,6 +245,7 @@ private struct PublicWebViewRepresentable: UIViewRepresentable {
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             if webView === mainWebView {
+                parent.onLoading(false)
                 settledMainURL = nil
                 closeAllPopups()
                 parent.onFailed(parent.attempt, false)
@@ -239,8 +256,12 @@ private struct PublicWebViewRepresentable: UIViewRepresentable {
 
         private func failed(_ webView: WKWebView, error: any Error) {
             let urlError = error as? URLError
-            guard urlError?.code != .cancelled else { return }
+            if urlError?.code == .cancelled {
+                if webView === (popups.last ?? mainWebView) { parent.onLoading(webView.isLoading) }
+                return
+            }
             if webView === mainWebView {
+                parent.onLoading(false)
                 parent.onFailed(parent.attempt, urlError?.meansOffline == true)
             } else {
                 closePopup(webView)

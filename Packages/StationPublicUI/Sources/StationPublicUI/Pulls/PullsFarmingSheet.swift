@@ -21,6 +21,7 @@ struct PullsFarmingSheet: View {
 
     @Environment(PublicStation.self) private var station
     @State private var chosenPreset: Preset?
+    @State private var picks = 0
 
     var body: some View {
         let context = PullsContext(station.inputs, engine: GachaProbabilityEngine())
@@ -34,6 +35,8 @@ struct PullsFarmingSheet: View {
                 ForEach(Preset.allCases, id: \.self) { preset in
                     let day = preset.day(in: budget)
                     Button(preset.rawValue) {
+                        guard preset != selected else { return }
+                        picks += 1
                         chosenPreset = preset
                         if let day { select(day, context: context) }
                     }
@@ -84,6 +87,7 @@ struct PullsFarmingSheet: View {
                 }
             }
         }
+        .sensoryFeedback(PublicHaptics.selection, trigger: picks)
     }
 
     private func selectedPreset(in budget: PullsForecast.Budget) -> Preset {
@@ -101,6 +105,8 @@ struct PullsFarmingSheet: View {
                       budget: PullsForecast.Budget) -> some View {
         let selected = context.planner.income == plan
         return Button {
+            guard !selected else { return }
+            picks += 1
             Task { await station.setIncome(plan) }
         } label: {
             VStack(alignment: .leading, spacing: 4) {
@@ -113,7 +119,7 @@ struct PullsFarmingSheet: View {
             .padding(9)
             .publicSurface(selected ? .drawerGroup(radius: PublicRadius.well) : .well(radius: PublicRadius.well))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(EventsPressStyle(feel: nil))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

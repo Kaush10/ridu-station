@@ -5,6 +5,8 @@ import SwiftUI
 struct PullsImportSheet: View {
     @Environment(PublicStation.self) private var station
     @Environment(\.dismiss) private var dismiss
+    @State private var pasted = false
+    @State private var saveFailed = false
 
     var body: some View {
         let board = PullsImportBoard(station.pullImport, inputs: station.inputs)
@@ -20,7 +22,7 @@ struct PullsImportSheet: View {
                     .lineLimit(1)
                     .truncationMode(.head)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                PullsPasteKey(title: "Paste", prominent: false)
+                PullsPasteKey(title: "Paste", prominent: false, paste: paste)
                     .disabled(station.pullImport.isReading || station.isSavingPullImport)
             }
             .padding(.leading, 14)
@@ -30,20 +32,35 @@ struct PullsImportSheet: View {
             PullsImportCard(board: board)
             switch board.key {
             case .paste(let title):
-                PullsPasteKey(title: title, prominent: true)
+                PullsPasteKey(title: title, prominent: true, paste: paste)
             case .add(let title):
-                Button(title) {
+                if saveFailed {
+                    Text("Couldn’t add these pulls to the archive. Try again.")
+                        .publicText(PullsStyle.detail.colored(PublicColor.amber))
+                }
+                Button(station.isSavingPullImport ? "Saving pulls…" : title) {
+                    saveFailed = false
                     Task {
                         await station.addImportedPulls()
-                        if case .added = station.pullImport { dismiss() }
+                        if case .added = station.pullImport {
+                            dismiss()
+                        } else if case .preview = station.pullImport {
+                            saveFailed = true
+                        }
                     }
                 }
                 .buttonStyle(PullsStyle.sheetKey(.lit))
                 .disabled(station.isSavingPullImport)
             case .stop:
-                Button("Stop") { station.stopImport() }.buttonStyle(PullsStyle.sheetKey(.metal))
+                Button("Stop") {
+                    pasted = false
+                    station.stopImport()
+                }
+                .buttonStyle(PullsStyle.sheetKey(.metal))
             case .done:
-                Button("Done") { dismiss() }.buttonStyle(PullsStyle.sheetKey(.lit))
+                Button(station.isSavingPullImport ? "Refreshing profile…" : "Done") { dismiss() }
+                    .buttonStyle(PullsStyle.sheetKey(.lit))
+                    .disabled(station.isSavingPullImport)
             }
             Text(board.footnote)
                 .publicText(PullsStyle.muted)
@@ -51,7 +68,25 @@ struct PullsImportSheet: View {
                 .frame(maxWidth: .infinity)
         }
         .onDisappear { station.closeImport() }
-        .sensoryFeedback(PublicHaptics.success, trigger: board.lamp == .green && board.key == .done) { _, done in done }
+        .sensoryFeedback(trigger: board.key) { _, key in
+            guard pasted else { return nil }
+            switch key {
+            case .add: return PublicHaptics.selection
+            case .done: return board.lamp == .green ? PublicHaptics.success : PublicHaptics.warning
+            case .paste:
+                if board.lamp == .red { return PublicHaptics.failure }
+                return board.lamp == .amber ? PublicHaptics.warning : nil
+            case .stop: return nil
+            }
+        }
+        .sensoryFeedback(PublicHaptics.failure, trigger: saveFailed) { _, failed in failed }
+    }
+
+    private func paste(_ link: String) {
+        guard !station.pullImport.isReading, !station.isSavingPullImport else { return }
+        pasted = true
+        saveFailed = false
+        station.importPulls(link)
     }
 }
 
@@ -59,13 +94,13 @@ struct PullsImportSheet: View {
 private struct PullsPasteKey: View {
     let title: String
     let prominent: Bool
-    @Environment(PublicStation.self) private var station
+    let paste: @MainActor @Sendable (String) -> Void
 
     var body: some View {
-        let station = station
+        let paste = paste
         PasteButton(payloadType: String.self) { @Sendable strings in
             guard let text = strings.first else { return }
-            Task { @MainActor in station.importPulls(text) }
+            Task { @MainActor in paste(text) }
         }
         .labelStyle(.titleOnly)
         .buttonBorderShape(.capsule)
@@ -197,7 +232,7 @@ private struct PullsImportCard: View {
 
     @ViewBuilder private var lamp: some View {
         switch board.lamp {
-        case .spinning: ProgressView().controlSize(.small).tint(PublicColor.text)
+        case .spinning: PublicLoadingIndicator("Reading Signal Search history")
         case .green: PullsDot(color: PullsStyle.green)
         case .amber: PullsDot(color: PullsStyle.amber)
         case .red: PullsDot(color: PullsStyle.red)

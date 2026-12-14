@@ -77,14 +77,14 @@ struct PullsMarkPulledSheet: View {
     var goalID: UUID? = nil
     @State private var pull: Int?
     @Environment(PublicStation.self) private var station
-    @Environment(\.dismiss) private var dismiss
+    private var save = PullsSave()
 
     var body: some View {
         if let mark = goalID.flatMap({ PullsMarkPulled(station.inputs, goalID: $0) })
             ?? target.flatMap({ PullsMarkPulled(station.inputs, target: $0) }) {
             let pull = min(mark.range.upperBound, max(mark.range.lowerBound, pull ?? mark.medianPity))
             let caption = mark.caption(at: pull)
-            StationDrawer(.heroPeek) {
+            StationDrawer(.heroPeek, dismissDisabled: save.running) {
                 StationDrawerHeader("Mark pulled")
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 12) {
@@ -137,16 +137,19 @@ struct PullsMarkPulledSheet: View {
                 .padding(.horizontal, 14)
                 .publicSurface(.drawerGroup(radius: 18))
             } footer: {
-                Button(mark.archivesPlan ? "Mark pulled & Archive Plan" : "Mark pulled") {
-                    Task {
+                let title = mark.archivesPlan ? "Mark pulled & Archive Plan" : "Mark pulled"
+                Button(save.running ? "Saving…" : title) {
+                    save.run {
                         await station.markPulled(goalID: mark.goal.id, pityAtPull: pull)
-                        dismiss()
+                        let planner = station.inputs.archive.plans.planner(of: station.inputs.uid)
+                        return !planner.activeGoals.contains { $0.id == mark.goal.id }
                     }
                 }
                 .buttonStyle(PullsStyle.sheetKey(.lit))
-                    .padding(.horizontal, PublicMetric.gutter)
-                    .padding(.bottom, 8)
+                .padding(.horizontal, PublicMetric.gutter)
+                .padding(.bottom, 8)
             }
+            .pullsSaveFeedback(save)
         } else {
             StationDrawer(.heroPeek) {
                 StationDrawerHeader("Mark pulled")

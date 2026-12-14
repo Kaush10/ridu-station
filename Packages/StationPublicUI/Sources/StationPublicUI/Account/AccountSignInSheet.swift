@@ -8,6 +8,7 @@ struct AccountSignInSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var attempt: UUID?
     @State private var checks = 0
+    @State private var checking = false
     @State private var misses = 0
     @State private var verifyPage: PublicWebPage?
 
@@ -24,7 +25,11 @@ struct AccountSignInSheet: View {
                                       onNavigate: { station.signInNavigated(to: $1, attempt: $0) },
                                       onFailed: { station.advanceSignIn(.pageFailed($0, offline: $1)) },
                                       onCookies: { station.signInCookies($1, attempt: $0) },
-                                      onChecked: { if !station.checkSignIn($1, attempt: $0) { misses += 1 } })
+                                      onChecked: { id, header in
+                                          guard checking, id == self.attempt else { return }
+                                          checking = false
+                                          if station.signIn.canCheck, !station.checkSignIn(header, attempt: id) { misses += 1 }
+                                      })
                         .id(attempt)
                     }
                     if let status = AccountSignInStatus(flow) {
@@ -50,7 +55,14 @@ struct AccountSignInSheet: View {
             Button("Reload", systemImage: "arrow.clockwise") { reload() }.disabled(!flow.canReload)
         } bottom: {
             if flow.canCheck {
-                Button(checkTitle(flow)) { checks += 1 }
+                if checking {
+                    PublicLoadingIndicator("Checking sign-in")
+                } else {
+                    Button(checkTitle(flow)) {
+                        checking = true
+                        checks += 1
+                    }
+                }
             }
         }
         .sheet(item: $verifyPage) { page in
@@ -66,8 +78,12 @@ struct AccountSignInSheet: View {
             )
         }
         .sensoryFeedback(PublicHaptics.warning, trigger: misses)
-        .sensoryFeedback(PublicHaptics.success, trigger: flow) { _, now in
-            if case .signedIn = now { true } else { false }
+        .sensoryFeedback(trigger: flow) { old, now in
+            switch (old, now) {
+            case (.saving, .signedIn): PublicHaptics.success
+            case (.saving, .failed): PublicHaptics.failure
+            default: nil
+            }
         }
         .onChange(of: flow) { _, now in
             if case .signedIn = now { dismiss() }
@@ -105,6 +121,7 @@ struct AccountSignInSheet: View {
     }
 
     private func reload() {
+        checking = false
         attempt = station.openSignIn()
     }
 
@@ -281,18 +298,24 @@ struct AccountVerifyPage: View {
                 }
             }
         } leading: {
-            Button(role: .close) { dismiss() }
+            Button(role: .close) { dismiss() }.disabled(finishing)
         } trailing: {
-            Button("Done", role: .confirm) {
-                #if os(iOS)
-                finishing = true
-                checks += 1
-                #else
-                dismiss()
-                done()
-                #endif
+            if finishing {
+                PublicLoadingIndicator("Checking session")
+            } else {
+                Button("Done", role: .confirm) {
+                    #if os(iOS)
+                    saveFailed = false
+                    finishing = true
+                    checks += 1
+                    #else
+                    dismiss()
+                    done()
+                    #endif
+                }
+                .disabled(loadFailed)
             }
-            .disabled(finishing || loadFailed)
         }
+        .sensoryFeedback(PublicHaptics.failure, trigger: saveFailed) { _, failed in failed }
     }
 }

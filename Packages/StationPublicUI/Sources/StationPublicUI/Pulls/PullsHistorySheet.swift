@@ -5,6 +5,7 @@ import SwiftUI
 struct PullsHistoryPage: View {
     @Binding var channel: SignalChannel
     let sync: () -> Void
+    @State private var picks = 0
     @State private var percentile: PullsHistoryBoard.Percentile?
     @Environment(PublicStation.self) private var station
 
@@ -16,13 +17,17 @@ struct PullsHistoryPage: View {
                 let result = await PullsHistoryBoard.Percentile.calculate(input)
                 if !Task.isCancelled { percentile = result }
             }
-        Picker("Channel", selection: $channel) {
+        Picker("Channel", selection: Binding(get: { channel }, set: { selection in
+            guard selection != channel else { return }
+            channel = selection
+            picks += 1
+        })) {
             ForEach(SignalChannel.pullsOrder, id: \.self) { channel in
                 Text(channel.pullsTitle).tag(channel)
             }
         }
         .pickerStyle(.segmented)
-        .sensoryFeedback(PublicHaptics.segment, trigger: channel)
+        .sensoryFeedback(PublicHaptics.segment, trigger: picks)
         .padding(.vertical, 12)
         PullsSectionHeader("Luck Telemetry")
         if board.isEmpty {
@@ -119,6 +124,17 @@ private struct PullsLuckCard: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Luck percentile")
                 .accessibilityValue(PullsFormat.ordinal(percentile).number + PullsFormat.ordinal(percentile).suffix)
+            } else if board.percentileInput != nil {
+                VStack(spacing: 8) {
+                    HStack {
+                        Text("Luck percentile").publicText(PullsStyle.cardTitle)
+                        Spacer()
+                        PublicLoadingLine(width: 62, height: 20)
+                    }
+                    PublicLoadingLine(height: 6)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Calculating luck percentile")
             }
             if let narrative = board.narrative {
                 Text(narrative).publicText(PullsStyle.detail).fixedSize(horizontal: false, vertical: true)

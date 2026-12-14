@@ -10,6 +10,7 @@ struct AccountContent: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var disconnecting: AccountBoard.Connection?
     @State private var picks = 0
+    @State private var signOutFailures = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -17,7 +18,7 @@ struct AccountContent: View {
                 if let header = board.header {
                     AccountHeader(header: header, proxies: board.proxies, open: $open, picks: $picks)
                 }
-                if !board.wells.isEmpty {
+                if !board.wells.isEmpty || (station.inputs.account.isLinked && station.inputs.isReading) {
                     AccountWells(wells: board.wells)
                         .padding(.top, sheetSurface == .glass ? 16 : 14)
                 }
@@ -34,11 +35,14 @@ struct AccountContent: View {
         .confirmationDialog("Sign out of HoYoLAB?", isPresented: confirmsSignOut, titleVisibility: .visible,
                             presenting: disconnecting) { connection in
             Button("Sign out", role: .destructive) {
-                Task { await station.signOut(connection.id) }
+                Task {
+                    if !(await station.signOut(connection.id)) { signOutFailures += 1 }
+                }
             }
         } message: { connection in
             Text("Sign out of \(connection.title) on this phone? Saved records for \(connection.detail) stay on this phone.")
         }
+        .sensoryFeedback(PublicHaptics.failure, trigger: signOutFailures)
         .alert("Couldn't sign out", isPresented: signOutFailed) {
             Button("OK") { station.accountChangeError = nil }
         } message: {
@@ -57,9 +61,13 @@ struct AccountContent: View {
     @ViewBuilder private var sources: some View {
         AccountSection(title: "Sources")
         AccountList {
-            if let source = board.hoyolab { AccountSourceRow(source: source, open: $open) }
+            if let source = board.hoyolab {
+                AccountSourceRow(source: source, reading: station.inputs.isReading && station.inputs.account.isLinked, open: $open)
+            }
             if board.isChroniclePrivate { AccountChroniclePrivateHelp(open: $open) }
-            if let source = board.enka { AccountSourceRow(source: source, open: $open) }
+            if let source = board.enka {
+                AccountSourceRow(source: source, reading: station.inputs.agentReads.isReading, open: $open)
+            }
         }
     }
 
@@ -127,8 +135,11 @@ private struct AccountHeader: View {
                     .publicText(PublicTextStyle(13, color: PublicColor.detail))
                     .publicLineLimit()
                     .padding(.top, 2)
-                uidPicker
-                    .padding(.top, 4)
+                HStack(spacing: 8) {
+                    uidPicker
+                    if station.isChangingAccount { PublicLoadingIndicator("Updating account") }
+                }
+                .padding(.top, 4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -171,6 +182,7 @@ private struct AccountHeader: View {
     private func selection(for proxies: AccountBoard.Proxies) -> Binding<GameUID> {
         Binding(get: { proxies.options.first(where: \.isSelected)?.uid ?? proxies.options[0].uid },
                 set: { uid in
+                    guard uid != station.inputs.uid else { return }
                     picks += 1
                     Task { await station.selectProfile(uid) }
                 })
@@ -198,6 +210,18 @@ private struct AccountWells: View {
 
     var body: some View {
         AccountFigureRow {
+            if wells.isEmpty {
+                ForEach(0..<4, id: \.self) { _ in
+                    VStack(alignment: .leading, spacing: 6) {
+                        PublicLoadingLine(height: 20)
+                        PublicLoadingLine(width: 36)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .publicSurface(.drawerTile(radius: PublicRadius.instrument))
+                    .accessibilityHidden(true)
+                }
+            }
             ForEach(wells, id: \.label) { well in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(well.value).publicText(PublicType.figureLarge).publicRoll(well.value)
@@ -214,12 +238,15 @@ private struct AccountWells: View {
 
 private struct AccountSourceRow: View {
     let source: AccountBoard.Source
+    let reading: Bool
     @Binding var open: PublicAccountPage?
     @Environment(PublicStation.self) private var station
 
     var body: some View {
         AccountRow(title: source.title, detail: source.status.detail, lamp: source.status.lamp) {
-            if let action = source.action {
+            if reading {
+                PublicLoadingIndicator("Refreshing \(source.title)")
+            } else if let action = source.action {
                 Button(action.label) { run(action) }
                     .buttonStyle(AccountKeyStyle(kind: action.isLit ? .lit : .metal))
                     .disabled(!source.isEnabled)

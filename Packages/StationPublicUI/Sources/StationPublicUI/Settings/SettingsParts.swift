@@ -116,7 +116,7 @@ struct SettingsActionRow: View {
         Button(action: action) {
             SettingsRowLabel(title: title, symbol: symbol, symbolSize: symbolSize)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
     }
 }
 
@@ -128,7 +128,7 @@ struct SettingsLinkRow: View {
         Link(destination: destination) {
             SettingsRowLabel(title: title, symbol: "arrow.up.right", symbolSize: 13)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
     }
 }
 

@@ -119,7 +119,7 @@ struct PullsMarkPulledKey: View {
                 .frame(height: 32)
                 .publicSurface(.metalKey())
         }
-        .buttonStyle(PullsPressStyle())
+        .buttonStyle(EventsPressStyle(feel: PublicHaptics.metalKey))
         .frame(minHeight: 44)
     }
 }

@@ -23,7 +23,7 @@ struct PullsWalletCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(.rect)
             }
-            .buttonStyle(PullsPressStyle())
+            .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
             .accessibilityHint("Edits your wallet")
             PullsHairline()
             HStack(alignment: .lastTextBaseline) {
@@ -59,7 +59,7 @@ struct PullsWalletCard: View {
                 .frame(minHeight: 44)
                 .contentShape(.rect)
             }
-            .buttonStyle(PullsPressStyle())
+            .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
             .accessibilityLabel("Farming Forecast Breakdown")
             .accessibilityValue((wallet.selectedIncome?.pullsTitle ?? "Now") + " · " + wallet.horizonLabel)
             HStack(spacing: 6) {

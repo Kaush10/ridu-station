@@ -63,14 +63,47 @@ struct PullsTargetChoices: Hashable, Sendable {
     }
 }
 
+/// A sheet stays open with its edits intact if the archive write fails.
+struct PullsSave: DynamicProperty {
+    @Environment(\.dismiss) private var dismiss
+    @State private(set) var running = false
+    @State var failed = false
+
+    func run(_ write: @escaping @MainActor () async -> Bool) {
+        guard !running else { return }
+        running = true
+        Task {
+            if await write() {
+                dismiss()
+            } else {
+                running = false
+                failed = true
+            }
+        }
+    }
+}
+
+extension View {
+    func pullsSaveFeedback(_ save: PullsSave) -> some View {
+        disabled(save.running)
+            .alert("Couldn’t save changes", isPresented: save.$failed) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Check your archive in Settings and try again.")
+            }
+            .sensoryFeedback(PublicHaptics.failure, trigger: save.failed) { _, failed in failed }
+    }
+}
+
 struct PullsAddTargetSheet: View {
+    private var save = PullsSave()
     @State private var query = ""
     @Environment(PublicStation.self) private var station
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let choices = PullsTargetChoices(station.inputs, query: query)
-        StationModal("Add target") {
+        StationModal("Add target", isDirty: save.running) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(choices.groups, id: \.self) { group in
@@ -79,9 +112,9 @@ struct PullsAddTargetSheet: View {
                             ForEach(Array(group.choices.enumerated()), id: \.element) { index, choice in
                                 if index > 0 { PullsHairline().padding(.leading, 52) }
                                 PullsChoiceRow(choice: choice) { target in
-                                    Task {
+                                    save.run {
                                         await station.addTarget(target)
-                                        dismiss()
+                                        return station.inputs.archive.plans.planner(of: station.inputs.uid).queue.contains(target)
                                     }
                                 }
                             }
@@ -105,7 +138,10 @@ struct PullsAddTargetSheet: View {
             #endif
         } leading: {
             Button(role: .cancel) { dismiss() }
+        } trailing: {
+            if save.running { PublicLoadingIndicator("Adding target") }
         }
+        .pullsSaveFeedback(save)
     }
 }
 
@@ -156,6 +192,7 @@ private struct PullsChoiceRow: View {
 }
 
 struct PullsWalletSheet: View {
+    private var save = PullsSave()
     @Environment(PublicStation.self) private var station
     @Environment(\.dismiss) private var dismiss
     @State private var polychromes = 0
@@ -169,7 +206,7 @@ struct PullsWalletSheet: View {
     }
 
     var body: some View {
-        StationModal("Wallet", detents: [.medium, .large], isDirty: isDirty) {
+        StationModal("Wallet", detents: [.medium, .large], isDirty: isDirty || save.running) {
             Form {
                 Section {
                     field("Polychromes", $polychromes) { PolychromeGlyph() }
@@ -185,15 +222,20 @@ struct PullsWalletSheet: View {
         } leading: {
             Button(role: .cancel) { dismiss() }
         } trailing: {
-            Button("Save", role: .confirm) {
-                guard let wallet = PullWallet(polychromes: polychromes, encryptedMasterTapes: encrypted,
-                                              masterTapes: master, boopons: boopons) else { return }
-                Task {
-                    if await station.setWallet(wallet) { dismiss() }
+            if save.running {
+                PublicLoadingIndicator("Saving wallet")
+            } else {
+                let wallet = PullWallet(polychromes: polychromes, encryptedMasterTapes: encrypted,
+                                        masterTapes: master, boopons: boopons)
+                Button("Save", role: .confirm) {
+                    guard let wallet else { return }
+                    save.run { await station.setWallet(wallet) }
                 }
+                .disabled(wallet == nil)
             }
-            .disabled([polychromes, encrypted, master, boopons].contains { $0 < 0 })
         }
+        .pullsSaveFeedback(save)
+        .sensoryFeedback(PublicHaptics.metalKey, trigger: save.running) { _, running in running }
         .onAppear {
             guard let wallet = station.inputs.archive.plans.planner(of: station.inputs.uid).wallet else {
                 initialValues = (0, 0, 0, 0)

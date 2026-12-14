@@ -19,7 +19,7 @@ struct PullsScope: View {
                 }
                 Spacer(minLength: 0)
                 Button(action: editAvatar) { PullsPlanAvatar(avatar: avatar, size: 76) }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
                     .accessibilityLabel("Edit plan avatar, \(avatar.title)")
             }
             PullsScopePlot(odds: odds)
@@ -149,6 +149,7 @@ private struct PullsScopePlot: View {
         .background(PublicColor.lcdGlass, in: .rect(cornerRadius: 12))
         .crtGlass(radius: 12, depth: .card)
         .accessibilityElement(children: .ignore)
+        .sensoryFeedback(PublicHaptics.selection, trigger: scrubbed.map { $0 / 10 })
         .accessibilityLabel("Odds by initial pulls")
         .accessibilityValue("\(min(scrubbed ?? odds.now.budget, odds.axisEnd)) pulls, "
                             + PullsFormat.odds(odds.probability(at: scrubbed ?? odds.now.budget)))
