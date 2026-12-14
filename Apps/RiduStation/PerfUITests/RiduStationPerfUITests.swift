@@ -136,6 +136,33 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
 nonisolated final class DrawerInteractionTests: XCTestCase {
     @MainActor private lazy var app = XCUIApplication()
 
+    @MainActor func testSidebarSwipeOverAgentsGalleryDoesNotOpenBuild() {
+        open("agents", extra: ["-agents.layout.agents", "gallery", "-StationDrawerTrace"])
+        checkSidebarSwipe(over: "Yixuan, level ")
+    }
+
+    @MainActor func testSidebarSwipeOverCodexLedgerDoesNotOpenDossier() {
+        open("codex", route: "codex?category=bosses", extra: ["-codex.layout.bosses", "ledger", "-StationDrawerTrace"])
+        checkSidebarSwipe(over: "Corrupted Overlord Pompey,")
+    }
+
+    @MainActor private func checkSidebarSwipe(over prefix: String) {
+        let item = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+        XCTAssertTrue(item.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
+        let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 24, dy: item.frame.midY))
+        start.press(forDuration: 0.2, thenDragTo: start.withOffset(CGVector(dx: 240, dy: 0)),
+                    withVelocity: .slow, thenHoldForDuration: 0)
+        let close = app.buttons["sidebar.close"]
+        let trace = app.descendants(matching: .any)["stationDrawer.trace"]
+        XCTAssertTrue(close.wait(for: \.isEnabled, toEqual: true, timeout: 4), app.debugDescription)
+        XCTAssertFalse(trace.exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.45)).tap()
+        XCTAssertTrue(item.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        XCTAssertFalse(trace.exists)
+        start.tap()
+        XCTAssertTrue(trace.waitForExistence(timeout: 5), "A tap at the same point should open the drawer")
+    }
+
     @MainActor func testStageBuffsDismissFromCard() {
         open("codex", route: "codex?sheet=buffs")
         interruptThenDismiss(text("United Strength"))

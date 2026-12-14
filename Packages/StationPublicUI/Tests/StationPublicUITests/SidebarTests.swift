@@ -100,6 +100,24 @@ struct SidebarTests {
         #expect(SidebarMotion.width(for: screen) == width)
     }
 
+    @Test func closedSidebarClaimsOnlyRightwardEdgePans() throws {
+        let swipe = try #require(SidebarSwipe(isOpen: false, canOpenFromEdge: true, startX: 28))
+        #expect(swipe.accepts(CGPoint(x: 10, y: -4)))
+        #expect(!swipe.accepts(.zero))
+        #expect(!swipe.accepts(CGPoint(x: -10, y: 0)))
+        #expect(!swipe.accepts(CGPoint(x: 5, y: -12)))
+        #expect(!swipe.accepts(CGPoint(x: 10, y: 10)))
+        #expect(SidebarSwipe(isOpen: false, canOpenFromEdge: true, startX: 29) == nil)
+        #expect(SidebarSwipe(isOpen: false, canOpenFromEdge: false, startX: 4) == nil)
+    }
+
+    @Test func openSidebarCanDragFromAnywhereAndStillScrollVertically() throws {
+        let swipe = try #require(SidebarSwipe(isOpen: true, canOpenFromEdge: false, startX: 350))
+        #expect(swipe.accepts(CGPoint(x: -12, y: 1)))
+        #expect(swipe.accepts(CGPoint(x: 12, y: 1)))
+        #expect(!swipe.accepts(CGPoint(x: -4, y: 10)))
+    }
+
     @Test func tracksTheFingerAndBoundsBothEdges() {
         let drag = SidebarDrag(wasOpen: false, width: 300)
         #expect(drag.position(translation: -80) == 0)
@@ -300,7 +318,7 @@ struct SidebarTests {
         let actions = motion.actions
         #expect(!actions.isPresentingSidebar)
 
-        motion.updateDrag(translation: CGSize(width: 15, height: 0), startX: 4, canOpenFromEdge: true)
+        motion.updateDrag(translation: 15)
         #expect(actions.isPresentingSidebar)
         #expect(!actions.isOpen)
         #expect(motion.position(for: 300) == 15)
@@ -320,7 +338,7 @@ struct SidebarTests {
             transformChanged.withLock { $0 = true }
         }
 
-        motion.updateDrag(translation: CGSize(width: 80, height: 0), startX: 4, canOpenFromEdge: true)
+        motion.updateDrag(translation: 80)
         #expect(motion.actions === actions)
         #expect(motion.position(for: 300) == 80)
         #expect(!shellChanged.withLock { $0 })

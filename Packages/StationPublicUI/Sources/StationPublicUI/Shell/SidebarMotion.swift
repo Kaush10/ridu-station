@@ -27,6 +27,19 @@ enum SidebarMotion {
     }
 }
 
+enum SidebarSwipe {
+    case opening, closing
+
+    init?(isOpen: Bool, canOpenFromEdge: Bool, startX: CGFloat) {
+        guard isOpen || (canOpenFromEdge && startX <= 28) else { return nil }
+        self = isOpen ? .closing : .opening
+    }
+
+    func accepts(_ direction: CGPoint) -> Bool {
+        abs(direction.x) > abs(direction.y) && (self == .closing || direction.x > 0)
+    }
+}
+
 final class SidebarDrag {
     let wasOpen: Bool
     let width: CGFloat
@@ -127,18 +140,16 @@ final class SidebarMotionModel {
         }
     }
 
-    func updateDrag(translation: CGSize, startX: CGFloat, canOpenFromEdge: Bool) {
+    func updateDrag(translation: CGFloat) {
         guard !isSettling else { return }
         if drag == nil {
-            guard abs(translation.width) > abs(translation.height),
-                  isOpen || (canOpenFromEdge && startX <= 28 && translation.width > 0) else { return }
             dragInterval = StationPerf.begin("Sidebar.drag")
             rigid.prepare()
             drag = SidebarDrag(wasOpen: isOpen, width: width)
         }
         guard let drag else { return }
-        offset = drag.position(translation: translation.width)
-        if drag.crossesCommitPoint(translation: translation.width) {
+        offset = drag.position(translation: translation)
+        if drag.crossesCommitPoint(translation: translation) {
             rigid.impactOccurred(intensity: 0.55)
             rigid.prepare()
         }

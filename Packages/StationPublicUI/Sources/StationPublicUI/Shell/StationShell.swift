@@ -19,9 +19,6 @@ public struct StationShell<Page: View, Header: View, Rows: View, Footer: View>: 
 
     @State private var motion: SidebarMotionModel
     @State private var edgeSwipeBlocked = false
-    @GestureState private var tracking = false
-
-    private let coordinateSpace = "sidebar"
 
     public init(
         isOpen: Binding<Bool>,
@@ -119,13 +116,9 @@ public struct StationShell<Page: View, Header: View, Rows: View, Footer: View>: 
                                                 top: top, bottom: bottom, presentsSidebar: presentsSidebar))
             }
             .environment(\.stationShell, actions)
-            .coordinateSpace(.named(coordinateSpace))
-            .simultaneousGesture(dragGesture)
+            .gesture(SidebarPan(motion: motion, canOpenFromEdge: canOpenFromEdge && !edgeSwipeBlocked))
             .onChange(of: Layout(width: width, reduceMotion: reduceMotion), initial: true) { _, layout in
                 motion.layout(width: layout.width, reduceMotion: layout.reduceMotion, externalIsOpen: externalIsOpen)
-            }
-            .onChange(of: tracking) { _, active in
-                if !active { motion.cancelDrag() }
             }
             .onChange(of: externalIsOpen?.wrappedValue) { _, requested in
                 if let requested { motion.externalOpenChanged(requested) }
@@ -142,21 +135,63 @@ public struct StationShell<Page: View, Header: View, Rows: View, Footer: View>: 
         }
     }
 
-    private var dragGesture: some Gesture {
-        DragGesture(minimumDistance: 8, coordinateSpace: .named(coordinateSpace))
-            .updating($tracking) { _, active, _ in active = true }
-            .onChanged { value in
-                motion.updateDrag(translation: value.translation, startX: value.startLocation.x,
-                                  canOpenFromEdge: canOpenFromEdge && !edgeSwipeBlocked)
-            }
-            .onEnded { value in
-                motion.endDrag(translation: value.translation.width, velocity: value.velocity.width)
-            }
-    }
-
     private struct Layout: Equatable {
         let width: CGFloat
         let reduceMotion: Bool
+    }
+}
+
+/// A recognized pan cancels the press on the button that moves under the finger with the page.
+private struct SidebarPan: UIGestureRecognizerRepresentable {
+    let motion: SidebarMotionModel
+    let canOpenFromEdge: Bool
+
+    func makeUIGestureRecognizer(context: Context) -> Pan {
+        let pan = Pan()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = pan
+        updateUIGestureRecognizer(pan, context: context)
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ pan: Pan, context: Context) {
+        pan.swipeAt = { [converter = context.converter] point in
+            guard !motion.isSettling else { return nil }
+            return SidebarSwipe(isOpen: motion.isOpen, canOpenFromEdge: canOpenFromEdge,
+                                startX: converter.convert(globalPoint: point).x)
+        }
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: Pan, context: Context) {
+        let translation = pan.lead + pan.translation(in: nil).x
+        switch pan.state {
+        case .began, .changed: motion.updateDrag(translation: translation)
+        case .ended: motion.endDrag(translation: translation, velocity: pan.velocity(in: nil).x)
+        case .cancelled, .failed: motion.cancelDrag()
+        default: break
+        }
+    }
+
+    final class Pan: UIPanGestureRecognizer, UIGestureRecognizerDelegate {
+        var swipeAt: (CGPoint) -> SidebarSwipe? = { _ in nil }
+        private var swipe: SidebarSwipe?
+        private(set) var lead: CGFloat = 0
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            swipe = swipeAt(touch.location(in: nil))
+            return swipe != nil
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            let travel = translation(in: nil)
+            lead = travel.x
+            return swipe?.accepts(travel == .zero ? velocity(in: nil) : travel) == true
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other === (other.view as? UIScrollView)?.panGestureRecognizer
+        }
     }
 }
 
