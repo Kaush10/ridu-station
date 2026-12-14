@@ -2,9 +2,6 @@ import Foundation
 import StationCore
 import SwiftUI
 import Testing
-#if os(macOS)
-import AppKit
-#endif
 @testable import StationDesignKit
 @testable import StationPublicUI
 
@@ -123,50 +120,39 @@ struct TodayAccountCardsTests {
 }
 
 struct TodayCheckInWindowTests {
-    #if os(macOS)
-    @Test(arguments: [(viewport: 346.0, expected: 346.0), (viewport: 280.0, expected: 306.0)])
-    func theHostedCheckInRowExpandsToFitOrKeepsItsIdealWidth(viewport: CGFloat, expected: CGFloat) {
-        let row = TodayCheckInStripLayout(viewportWidth: viewport) {
-            HStack(spacing: 5) {
-                Color.clear.frame(width: 60, height: 84)
-                ForEach(0..<6) { _ in
-                    Color.clear.frame(width: 34, height: 84)
-                        .frame(maxWidth: .infinity)
-                }
+    @Test func inspectingAnotherDayCannotTriggerAClaim() {
+        var inputs = PublicInputs(now: america(12, 4, 8, 0))
+        let checkIn = CheckIn(signedToday: false, totalDays: 3, rewards: [])
+        let window = TodayCheckInWindow(checkIn, in: inputs)
+        #expect(CheckInControl(window: window, action: .idle, selection: nil) == .ready)
+        #expect(CheckInControl(window: window, action: .idle, selection: 2) == .back)
+        #expect(CheckInControl(window: window, action: .idle, selection: 7) == .back)
+        #expect(CheckInControl(window: window, action: .signing, selection: nil) == .sending)
+        #expect(CheckInControl(window: window, action: .failed(.decodeError), selection: nil) == .retry)
+        inputs.gate = .paused(.captchaRequired(retcode: 1034), since: inputs.now)
+        let paused = TodayCheckInWindow(checkIn, in: inputs)
+        #expect(CheckInControl(window: paused, action: .idle, selection: nil) == .paused("Verify HoYoLAB"))
+    }
+
+    @MainActor @Test func checkInKeepsItsFootprintAcrossConfirmation() {
+        let inputs = PublicInputs(now: america(12, 4, 8, 0))
+        let rewards = Array(repeating: CheckIn.Reward(name: "W-Engine Power Supply", count: 3), count: 7)
+        for width: CGFloat in [288, 343, 370] {
+            func size(signed: Bool, action: CheckInAction) -> CGSize {
+                let check = CheckIn(signedToday: signed, totalDays: signed ? 4 : 3, rewards: rewards)
+                let card = TodayCheckInRitual(window: TodayCheckInWindow(check, in: inputs), action: action) {}
+                let renderer = ImageRenderer(content: card)
+                renderer.proposedSize = ProposedViewSize(width: width, height: nil)
+                var measured = CGSize.zero
+                renderer.render { size, _ in measured = size }
+                return measured
             }
-            .padding(TodayCheckInStripLayout.padding)
+            let before = size(signed: false, action: .idle)
+            #expect(abs(before.width - width) < 0.01)
+            #expect(before.height > 140)
+            #expect(size(signed: false, action: .signing) == before)
+            #expect(size(signed: true, action: .idle) == before)
         }
-        let host = NSHostingView(rootView: row)
-        #expect(host.fittingSize == CGSize(width: expected, height: 96))
-    }
-    #endif
-
-    @Test func checkInStripPreservesFittedAndOverflowWidths() {
-        let fitted = TodayCheckInStripLayout.rowProposal(idealWidth: 306, viewportWidth: 346)
-        let exactFit = TodayCheckInStripLayout.rowProposal(idealWidth: 306, viewportWidth: 306)
-        let overflow = TodayCheckInStripLayout.rowProposal(idealWidth: 306, viewportWidth: 280)
-        #expect(fitted.width == 346)
-        #expect(exactFit.width == 306)
-        #expect(overflow == .unspecified)
-
-        let inputs = PublicInputs(now: america(2, 29, 8, 0, year: 2028))
-        let open = TodayCheckInWindow(.init(signedToday: false, totalDays: 28, rewards: []), in: inputs)
-        let signed = TodayCheckInWindow(.init(signedToday: true, totalDays: 29, rewards: []), in: inputs)
-        #expect(TodayCheckInStripLayout.maximumViewportWidth(days: open.days, tileFlipped: false) == 72)
-        #expect(TodayCheckInStripLayout.maximumViewportWidth(days: signed.days, tileFlipped: false) == 72)
-        #expect(TodayCheckInStripLayout.maximumViewportWidth(days: signed.days, tileFlipped: true) == nil)
-    }
-
-    @Test func onlyUnsignedSealedTilesBreatheAndRetryRestartsTheHalo() {
-        var phase = TodayCheckInRitualPhase.initial(signedToday: false)
-        #expect(phase.showsHalo(signedToday: false))
-        #expect(!phase.showsHalo(signedToday: true))
-        phase = phase.onTapSign()
-        #expect(!phase.showsHalo(signedToday: false))
-        #expect(phase.onSignedResult(succeeded: false).showsHalo(signedToday: false))
-        phase = phase.onSignedResult(succeeded: true)
-        #expect(!phase.showsHalo(signedToday: false))
-        #expect(!phase.onStampSettled().showsHalo(signedToday: true))
     }
 
     @Test func todayIsTheNextRewardSlotEvenAfterMissedDates() {
@@ -178,7 +164,7 @@ struct TodayCheckInWindowTests {
         #expect(window.days.map(\.id) == [8, 9, 10, 11, 12, 13, 14])
         #expect(window.days.first == .init(id: 8, state: .today(signed: false), reward: .init(name: "Polychrome", count: 20)))
         #expect(window.days.last == .init(id: 14, state: .upcoming, reward: nil))
-        #expect(window.summary == "7 of 11 signed in December")
+        #expect(window.count == "7 days")
     }
 
     @Test func signingKeepsTheCurrentRewardAndItsWeekInView() {
@@ -195,12 +181,12 @@ struct TodayCheckInWindowTests {
     @Test func monthBoundariesKeepTheFinalSlotsAndOmitAnImpossibleDenominator() {
         let beforeReset = PublicInputs(now: america(3, 1, 3, 59, year: 2028))
         let leapDay = TodayCheckInWindow(.init(signedToday: true, totalDays: 29, rewards: []), in: beforeReset)
-        #expect(leapDay.days == [.init(id: 29, state: .today(signed: true), reward: nil)])
-        #expect(leapDay.summary == "29 of 29 signed in February")
+        #expect(leapDay.days.map(\.id) == Array(23...29))
+        #expect(leapDay.today.id == 29 && leapDay.month == "February")
 
         let laggingCalendar = PublicInputs(now: america(3, 1, 8, 0))
         let summary = TodayCheckInWindow(.init(signedToday: true, totalDays: 3, rewards: []), in: laggingCalendar)
-        #expect(summary.summary == "3 signed in March")
+        #expect(summary.count == "3 days" && summary.month == "March")
     }
 
     @Test func signedTodayMarksTodaysDayAsSignedAlongsideCompletedDays() async throws {
@@ -211,10 +197,11 @@ struct TodayCheckInWindowTests {
         await station.signCheckIn()
         let signed = try #require(TodayAccountCards(in: station.inputs).checkIn)
         #expect(signed.signedToday)
+        #expect(CheckInControl(window: signed, action: .idle, selection: nil) == .received)
         #expect(signed.days.map(\.isSigned) == [true, true, true, true, false, false, false])
     }
 
-    @Test func broadcastBatteryMapsThreeInGameBulbsAndCheckInSummarySplitsLead() async throws {
+    @Test func broadcastBatteryMapsThreeInGameBulbsAndCheckInShowsMonthlyCount() async throws {
         let station = try await openScene(.today)
         let board = TodayBoard(station.inputs)
         let source = try #require(station.inputs.today?.battery)
@@ -229,7 +216,7 @@ struct TodayCheckInWindowTests {
 
         let checkInStation = try await openScene(.todayCheckIn)
         let ritual = try #require(TodayAccountCards(in: checkInStation.inputs).checkIn)
-        #expect(ritual.summaryLead == "3 of 4")
-        #expect(ritual.summaryTail == " signed in December")
+        #expect(ritual.count == "3 days")
+        #expect(ritual.month == "December")
     }
 }

@@ -91,13 +91,6 @@ public struct TodayBoard: Hashable, Sendable {
         case batteryNearCap(current: Int, max: Int, fullAt: Date)
         case endgame(PublicEndgameDeadline)
         case event(PublicEventRow)
-        case checkIn(reward: CheckIn.Reward?, resetsAt: Date)
-    }
-
-    public enum NeedsYouSection: Hashable, Sendable {
-        case rows([NeedsYou])
-        case calm
-        case hidden
     }
 
     public struct Progress: Hashable, Sendable {
@@ -148,7 +141,7 @@ public struct TodayBoard: Hashable, Sendable {
     public let battery: Battery?
     public let bulbs: [Bulb]
     public let engagement: Engagement?
-    public let needsYou: NeedsYouSection
+    public let needsYou: [NeedsYou]
     public let thisWeek: ThisWeek?
     public let activeNow: ActiveNow
     public let activity: PublicActivity?
@@ -185,8 +178,7 @@ public struct TodayBoard: Hashable, Sendable {
 
         slabs = Self.slabs(inputs, connection: connection)
 
-        let rows = snapshot == nil ? [] : Self.needsYou(inputs, battery: battery)
-        needsYou = if !rows.isEmpty { .rows(rows) } else if lip == .green { .calm } else { .hidden }
+        needsYou = snapshot == nil ? [] : Self.needsYou(inputs, battery: battery)
     }
 
     public static func day(_ day: GameDay, in inputs: PublicInputs) -> PublicActivity.Day? {
@@ -306,9 +298,6 @@ public struct TodayBoard: Hashable, Sendable {
         }
         rows += inputs.endgameClosingSoon.map(NeedsYou.endgame)
         rows += inputs.activeClaimable.filter(\.isUrgent).sorted { $0.ends < $1.ends }.map(NeedsYou.event)
-        if let checkIn = inputs.checkIn, !checkIn.signedToday {
-            rows.append(.checkIn(reward: checkIn.todaysReward, resetsAt: inputs.clock.nextDailyReset(after: inputs.now)))
-        }
         return Array(rows.prefix(3))
     }
 }

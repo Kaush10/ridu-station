@@ -19,10 +19,9 @@ struct TodayBoardTests {
         #expect(battery.isNearCap == false)
         #expect(battery.interKnotPassDaysLeft == 18)
         #expect(board.bulbs.map(\.daily) == [.engagement, .scratchCard, .videoStore, .checkIn])
-        #expect(board.needsYou == .rows([
+        #expect(board.needsYou == [
             .endgame(assaultDeadline),
-            .checkIn(reward: CheckIn.Reward(name: "W-Engine Power Supply", count: 3), resetsAt: america(12, 5, 4, 0)),
-        ]))
+        ])
 
         let week = try #require(board.thisWeek)
         #expect(week.resetsAt == america(12, 7, 4, 0))
@@ -110,7 +109,7 @@ struct TodayBoardTests {
         #expect(board.battery == nil)
         #expect(board.thisWeek == nil)
         #expect(board.activity == nil)
-        #expect(board.needsYou == .hidden)
+        #expect(board.needsYou.isEmpty)
         #expect(board.activeNow.rail.count == 6)
     }
 
@@ -124,7 +123,7 @@ struct TodayBoardTests {
         #expect(board.slabs == [.signedOut(estimatingFrom: america(12, 4, 6, 29))])
         #expect(board.readout == .battery(current: 214, max: 240, isEstimate: true,
                                           dailies: [false, true, true, false], weeklies: [true, false, false]))
-        #expect(board.needsYou == .rows([.endgame(assaultDeadline)]))
+        #expect(board.needsYou == [.endgame(assaultDeadline)])
         #expect(board.thisWeek?.asOf == america(12, 4, 6, 29))
     }
 
@@ -137,7 +136,7 @@ struct TodayBoardTests {
         #expect(board.slabs == [.patchMaintenance(backAt: america(12, 4, 14, 41)), .verify(since: america(12, 4, 8, 53))])
         #expect(board.battery?.current == 182)
         #expect(board.battery?.isEstimate == true)
-        #expect(board.needsYou == .rows([.endgame(assaultDeadline)]))
+        #expect(board.needsYou == [.endgame(assaultDeadline)])
         #expect(board.thisWeek?.asOf == america(12, 4, 8, 53))
     }
 
@@ -148,11 +147,10 @@ struct TodayBoardTests {
         #expect(board.lip == .amber)
         #expect(board.battery?.isNearCap == true)
         #expect(board.battery?.cells.filter { $0 == .lit }.count == 15)
-        #expect(board.needsYou == .rows([
+        #expect(board.needsYou == [
             .batteryNearCap(current: 232, max: 240, fullAt: america(12, 4, 10, 29)),
             .endgame(assaultDeadline),
-            .checkIn(reward: CheckIn.Reward(name: "W-Engine Power Supply", count: 3), resetsAt: america(12, 5, 4, 0)),
-        ]))
+        ])
     }
 
     @Test func cappedTurnsEveryCellRedAndCountsTheLoss() async throws {
@@ -164,10 +162,9 @@ struct TodayBoardTests {
         #expect(board.battery?.state == .capped(since: america(12, 4, 8, 53), lost: 8))
         #expect(board.readout == .battery(current: 240, max: 240, isEstimate: false,
                                           dailies: [true, true, true, false], weeklies: [true, false, false]))
-        #expect(board.needsYou == .rows([
+        #expect(board.needsYou == [
             .endgame(assaultDeadline),
-            .checkIn(reward: CheckIn.Reward(name: "W-Engine Power Supply", count: 3), resetsAt: america(12, 5, 4, 0)),
-        ]))
+        ])
     }
 
     @Test func calmIsGreenOnlyWhenEveryDailyIsDoneAndNothingCloses() async throws {
@@ -175,7 +172,7 @@ struct TodayBoardTests {
         let board = TodayBoard(station.inputs)
 
         #expect(board.lip == .green)
-        #expect(board.needsYou == .calm)
+        #expect(board.needsYou.isEmpty)
         #expect(board.bulbs.map(\.isDone) == [true, true, true, true])
         #expect(board.battery?.state == .charging(nextChargeAt: america(12, 4, 9, 47), fullAt: america(12, 5, 0, 5)))
         #expect(board.thisWeek?.ridu == .init(current: 1300, max: 1300))
@@ -188,7 +185,7 @@ struct TodayBoardTests {
         unsigned.checkIn = CheckIn(signedToday: false, totalDays: 3, rewards: [])
         let waiting = TodayBoard(unsigned)
         #expect(waiting.lip == .unlit)
-        #expect(waiting.needsYou == .rows([.checkIn(reward: nil, resetsAt: america(12, 5, 4, 0))]))
+        #expect(waiting.needsYou.isEmpty)
     }
 
     @Test func dayOneStartsTheArchiveToday() async throws {
@@ -239,7 +236,7 @@ struct TodayBoardTests {
         let board = TodayBoard(station.inputs)
         #expect(station.checkInAction == .idle)
         #expect(board.bulbs.map(\.isDone) == [true, true, true, true])
-        #expect(board.needsYou == .rows([.endgame(assaultDeadline)]))
+        #expect(board.needsYou == [.endgame(assaultDeadline)])
     }
 
     @Test func settingHuntClearsUpdatesThisWeek() async throws {

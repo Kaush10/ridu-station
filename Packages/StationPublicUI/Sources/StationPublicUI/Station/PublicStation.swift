@@ -370,7 +370,10 @@ public final class PublicStation {
         guard now != inputs.now else { return }
         let dayChanged = inputs.clock.day(containing: now) != inputs.clock.day(containing: inputs.now)
         inputs.now = now
-        if dayChanged { inputs.checkIn = nil }
+        if dayChanged {
+            inputs.checkIn = nil
+            if case .failed = checkInAction { checkInAction = .idle }
+        }
         inputs.redemptions = inputs.redemptions.mapValues { $0.on(.clockTicked(now)) }
     }
 
@@ -381,7 +384,10 @@ public final class PublicStation {
     /// Nil when HoYoLAB took no sign-in for this account; `checkInAction` then says why when it refused.
     @discardableResult
     func performCheckIn() async -> CheckIn.SignOutcome? {
-        guard let client, checkInAction != .signing, inputs.gate.allowsBackgroundRead(at: services.now()) else { return nil }
+        guard let client, !isChangingAccount, checkInAction != .signing,
+              inputs.gate.allowsBackgroundRead(at: services.now()) else { return nil }
+        if inputs.checkIn?.signedToday == true { return .alreadySigned }
+        let day = inputs.clock.day(containing: inputs.now)
         let revision = accountRevision
         let readGateRevision = gateRevision
         checkInAction = .signing
@@ -393,12 +399,18 @@ public final class PublicStation {
         do throws(HoYoLABError) {
             outcome = try await client.signCheckIn()
             guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
+            // HoYoLAB has accepted the claim. The calendar read reconciles the count and mustn't undo the receipt.
+            if let previous = inputs.checkIn, !previous.signedToday, (0..<day.day).contains(previous.totalDays),
+               day == inputs.clock.day(containing: services.now()) {
+                keepCheckIn(CheckIn(signedToday: true, totalDays: previous.totalDays + 1, rewards: previous.rewards))
+                checkInAction = .idle
+            }
             let checkIn = try await client.checkIn()
             guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
-            keepCheckIn(checkIn)
+            if checkIn.signedToday, day == inputs.clock.day(containing: inputs.now) { keepCheckIn(checkIn) }
         } catch {
             guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
-            checkInAction = .failed(error)
+            if outcome == nil { checkInAction = .failed(error) }
             if error.isGlobalFailure {
                 setGate(inputs.gate.on(.readFailed(error, at: services.now())))
             }
@@ -701,9 +713,11 @@ public final class PublicStation {
         guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision,
               refresh.gate == .open else { return }
         do throws(HoYoLABError) {
+            let wasSigned = inputs.checkIn?.signedToday == true
             let checkIn = try await client.checkIn()
             guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return }
-            keepCheckIn(checkIn)
+            let signedWhileReading = !wasSigned && inputs.checkIn?.signedToday == true
+            if checkIn.signedToday || !signedWhileReading { keepCheckIn(checkIn) }
             if !launchProgress.checkIn {
                 launchProgress.checkIn = true
                 launchChanged("check-in")

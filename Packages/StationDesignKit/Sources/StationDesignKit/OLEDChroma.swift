@@ -169,14 +169,12 @@ public struct OLEDChromaSeal: View {
 
     nonisolated public enum Variant: Hashable, Sendable {
         case dailyPass(PassSize, claimed: Bool)
-        case checkInReward(amount: Int)
         case claimedCheck
         case streakPip
 
         public var diameter: CGFloat {
             switch self {
             case .dailyPass(let size, _): size.rawValue
-            case .checkInReward: 44
             case .claimedCheck: 20
             case .streakPip: 10
             }
@@ -185,7 +183,7 @@ public struct OLEDChromaSeal: View {
         var rim: CGFloat {
             switch self {
             case .dailyPass(.peek, _): 1.5
-            case .dailyPass(.ticket, _), .checkInReward: 2
+            case .dailyPass(.ticket, _): 2
             case .claimedCheck, .streakPip: 1
             }
         }
@@ -198,7 +196,6 @@ public struct OLEDChromaSeal: View {
         var label: String {
             switch self {
             case .dailyPass(_, let claimed): claimed ? "+90, claimed today" : "+90, available today"
-            case .checkInReward(let amount): "Check-in reward, \(amount) Polychrome"
             case .claimedCheck: "Claimed"
             case .streakPip: "Streak day"
             }
@@ -373,13 +370,6 @@ private struct OLEDChromaFace: View {
                         .tracking(1.7)
                         .foregroundStyle(PublicColor.chromaSilver[1])
                 }
-            }
-        case .checkInReward(let amount):
-            VStack(spacing: 1) {
-                Image(systemName: "diamond.fill")
-                    .fixedPublicFont(.symbol(13, .semibold))
-                    .foregroundStyle(silver)
-                figure("×\(amount)", size: 11)
             }
         case .claimedCheck:
             Image(systemName: "checkmark")

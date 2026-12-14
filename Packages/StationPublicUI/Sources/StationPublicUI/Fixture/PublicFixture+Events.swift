@@ -17,10 +17,6 @@ extension PublicFixtureScene {
             PublicLink(root: .events, sheet: .codes, extras: ["ceremony": EventsCeremonyDebugStage.stage2Used.rawValue])
         case .eventsCodesAfterglow:
             PublicLink(root: .events, sheet: .codes, extras: ["ceremony": EventsCeremonyDebugStage.afterglow.rawValue])
-        case .todayCheckInStamping:
-            PublicLink(root: .today, extras: ["checkInStage": "stamping"])
-        case .todayCheckInStamped:
-            PublicLink(root: .today, extras: ["checkInStage": "stamped"])
         default:
             PublicLink(root: .events)
         }
@@ -32,11 +28,6 @@ extension PublicFixtureScene {
              .eventsCodesAlreadyUsed, .eventsCodesAfterglow:
             setup.ceremonyCodes = true
             setup.pulls = PublicFixture.PullsSetup()
-        case .todayCheckInStamping:
-            setup.passActive = false
-        case .todayCheckInStamped:
-            setup.passActive = false
-            setup.checkIn = "checkin-info-signed.json"
         default:
             break
         }

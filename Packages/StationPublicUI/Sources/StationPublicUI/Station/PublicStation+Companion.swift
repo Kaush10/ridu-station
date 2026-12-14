@@ -19,7 +19,6 @@ nonisolated public enum RiduStrollRole: String, Hashable, CaseIterable, Sendable
     case codesAlreadyUsed
     case codesAfterglow
     case allCaughtUp
-    case checkInStamped
     case endgameAfterglow
     case endgameTrophyCorner
 
@@ -29,7 +28,6 @@ nonisolated public enum RiduStrollRole: String, Hashable, CaseIterable, Sendable
         case .codesAlreadyUsed: "8891"
         case .codesAfterglow: "4983"
         case .allCaughtUp: "3294"
-        case .checkInStamped: "8896"
         case .endgameAfterglow: "5071"
         case .endgameTrophyCorner: "5072"
         }
@@ -39,7 +37,7 @@ nonisolated public enum RiduStrollRole: String, Hashable, CaseIterable, Sendable
         switch self {
         case .codesWaiting, .allCaughtUp: "794"
         case .codesAfterglow: "982"
-        case .codesAlreadyUsed, .checkInStamped: "1965"
+        case .codesAlreadyUsed: "1965"
         case .endgameAfterglow, .endgameTrophyCorner: "1035"
         }
     }

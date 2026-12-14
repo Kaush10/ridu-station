@@ -1,35 +1,8 @@
-import QuartzCore
 import SwiftUI
 import Testing
 @testable import StationDesignKit
 
 struct VisibleMotionTests {
-    @Test func haloOwnsOneOpacityAnimationOnlyWhileVisibleAndActive() throws {
-        let layer = CALayer()
-        for (appeared, visible, phase, reduced, expected) in [
-            (true, true, ScenePhase.active, false, true), (true, false, .active, false, false),
-            (true, true, .active, false, true), (true, true, .inactive, false, false),
-            (true, true, .background, false, false), (true, true, .active, false, true),
-            (true, true, .active, true, false), (false, true, .active, false, false),
-        ] {
-            let running = VisibleActivity<EmptyView>.runs(appeared: appeared, inViewport: visible,
-                                                       phase: phase, reduceMotion: reduced)
-            CheckInHalo.pulse(layer, running: running)
-            CheckInHalo.pulse(layer, running: running)
-            if expected {
-                let keys = try #require(layer.animationKeys())
-                #expect(keys.count == 1)
-                let animation = try #require(layer.animation(forKey: keys[0]) as? CABasicAnimation)
-                #expect(animation.keyPath == "opacity")
-                #expect(animation.fromValue as? Double == 0.18)
-                #expect(animation.toValue as? Double == 0.30)
-                #expect(animation.duration == 1.6 && animation.autoreverses)
-            } else {
-                #expect(layer.animationKeys()?.isEmpty != false)
-            }
-        }
-    }
-
     @Test func aPartiallyVisibleTileRunsUntilItsLastPointScrollsAway() {
         typealias Activity = VisibleActivity<EmptyView>
         let tile = CGSize(width: 60, height: 84)

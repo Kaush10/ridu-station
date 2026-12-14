@@ -123,8 +123,6 @@ nonisolated public enum PublicMotion {
     public static let ceremonyHoldReset = Animation.easeOut(duration: 0.18)
     public static let ceremonyReducedFade = Animation.easeInOut(duration: 0.15)
     public static let ceremonySealReducedFade = Animation.easeInOut(duration: 0.2)
-    static let checkInBreathDuration = 1.6
-    public static let checkInBreathe = Animation.easeInOut(duration: checkInBreathDuration)
     public static let afterglowStage = Animation.spring(response: 0.42, dampingFraction: 0.86)
     public static let afterglowStamp = Animation.spring(response: 0.30, dampingFraction: 0.62)
     public static let afterglowSticker = Animation.spring(response: 0.35, dampingFraction: 0.60)
@@ -180,7 +178,6 @@ nonisolated public enum PublicHaptics {
     public static let ceremonySealBreak = SensoryFeedback.impact(weight: .medium)
     public static let ceremonyStamp = SensoryFeedback.impact(flexibility: .rigid)
     public static let ceremonySkipped = SensoryFeedback.impact(flexibility: .soft)
-    public static let checkInTap = SensoryFeedback.impact(weight: .light)
     public static let afterglowTap = SensoryFeedback.impact(weight: .light)
     public static let afterglowLift = SensoryFeedback.impact(flexibility: .soft)
     public static let afterglowStar = SensoryFeedback.impact(flexibility: .rigid)

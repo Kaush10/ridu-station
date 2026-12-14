@@ -141,11 +141,7 @@ struct TodayFirstScreen: Equatable {
         if inputs.account.isLinked, board.battery != nil, inputs.today?.battery != nil { sections.append("battery") }
         if cards.pass != nil { sections.append("pass") }
         if cards.checkIn != nil { sections.append("check-in") }
-        switch board.needsYou {
-        case .rows(let rows): sections.append("needs-you:\(rows.count)")
-        case .calm: sections.append("calm")
-        case .hidden: break
-        }
+        if !board.needsYou.isEmpty { sections.append("needs-you:\(board.needsYou.count)") }
         if board.thisWeek != nil { sections.append("this-week") }
         if !board.activeNow.rail.isEmpty { sections.append("active-now:\(board.activeNow.rail.count)") }
         if board.activeNow.doubleDrop != nil { sections.append("double-drop") }

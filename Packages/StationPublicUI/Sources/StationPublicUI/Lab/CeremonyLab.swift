@@ -69,7 +69,7 @@ struct CeremonyLab: View {
                     .buttonStyle(.publicKey(.lit, fillsWidth: true))
                 Button("Endgame Afterglow") { replay = .endgame }
                     .buttonStyle(.publicKey(.metal, fillsWidth: true))
-                Button("Check-In Stamp Ritual") { replay = .checkIn }
+                Button("HoYoLAB check-in") { replay = .checkIn }
                     .buttonStyle(.publicKey(.metal, fillsWidth: true))
                 VisorGlareSlider(glare: $visorGlare)
                 VisorHardwarePicker(hardware: $visorHardware)
@@ -135,8 +135,8 @@ private struct CeremonyLabCheckIn: View {
 
     var body: some View {
         StationDrawer(.fitted) {
-            StationDrawerHeader("Check-In Stamp Ritual")
-            TodayCheckInRitual(window: CeremonyLabSamples.checkIn(in: inputs, signed: signed), inputs: inputs) {
+            StationDrawerHeader("HoYoLAB check-in")
+            TodayCheckInRitual(window: CeremonyLabSamples.checkIn(in: inputs, signed: signed)) {
                 signed = true
             }
         }

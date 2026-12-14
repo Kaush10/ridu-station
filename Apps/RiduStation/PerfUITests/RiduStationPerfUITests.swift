@@ -1,6 +1,33 @@
 import XCTest
 
 nonisolated final class RiduStationPerfUITests: XCTestCase {
+    @MainActor func testCheckInPreviewAndClaimKeepTheSpinesInPlace() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-PublicFixture", "today-check-in", "-PublicFixtureRemoteArt", "0"]
+        app.launch()
+        let claim = app.buttons["today.checkIn.claim"]
+        XCTAssertTrue(claim.waitForExistence(timeout: 15))
+        if !claim.isHittable { app.swipeUp() }
+        let today = app.buttons["Day 4, today"]
+        let dayFive = app.buttons["Day 5"]
+        XCTAssertTrue(today.isSelected)
+        let original = today.frame
+        dayFive.tap()
+        let back = app.buttons["today.checkIn.return"]
+        XCTAssertTrue(back.waitForExistence(timeout: 3))
+        XCTAssertTrue(dayFive.isSelected)
+        XCTAssertFalse(claim.exists)
+        back.tap()
+        XCTAssertTrue(claim.waitForExistence(timeout: 3))
+        claim.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["today.checkIn.received"].waitForExistence(timeout: 5))
+        XCTAssertFalse(claim.exists)
+        XCTAssertTrue(today.isSelected)
+        XCTAssertEqual(today.frame.midX, original.midX, accuracy: 1)
+        XCTAssertEqual(today.frame.midY, original.midY, accuracy: 1)
+    }
+
     @MainActor func testTodayScroll() throws {
         let app = launchToday()
         let scroll = app.scrollViews["today.scroll"]

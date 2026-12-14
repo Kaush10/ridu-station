@@ -92,9 +92,9 @@ nonisolated public enum PublicColor {
     public static let passStubMuted = Color(hex: 0x6A6A70)
     public static let passShadowTint = Color(hex: 0x0B0A1C)
     public static let passAmber = Color(hex: 0xFFC24A)
+    public static let logBlue = Color(hex: 0x8EDBFA)
+    public static let supplyViolet = Color(hex: 0xB4A2FF)
     public static let checkInCheckInk = Color(hex: 0x0B2A12)
-    public static let checkInDayMuted = Color(hex: 0x6E6E73)
-    public static let checkInRankAccent = Color(hex: 0x4DA3FF)
     public static let onAirPhosphor = Color(hex: 0xEAFFE8)
     public static let onAirGlow = Color(hex: 0x78FF8C, 0.55)
 
@@ -302,6 +302,7 @@ nonisolated public enum PublicRadius {
     public static let tick: CGFloat = 1
     public static let indicator: CGFloat = 2
     public static let placeholder: CGFloat = 3
+    public static let reward: CGFloat = 4
     public static let loadingBar: CGFloat = 4
     public static let pip: CGFloat = 1.5
     static let activityCell: CGFloat = 2.5

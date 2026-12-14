@@ -40,7 +40,7 @@ struct CeremonyLabTests {
 
         #expect(unsigned.days.first(where: { $0.id == 4 })?.state == .today(signed: false))
         #expect(signed.days.first(where: { $0.id == 4 })?.state == .today(signed: true))
-        #expect(signed.summary == "4 of 4 signed in December")
+        #expect(signed.count == "4 days" && signed.month == "December")
     }
 }
 #endif

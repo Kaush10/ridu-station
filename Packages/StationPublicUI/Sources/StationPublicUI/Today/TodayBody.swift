@@ -53,22 +53,14 @@ struct TodayBody: View {
                     }
                     .zIndex(1)
                     if let window = accountCards.checkIn {
-                        TodayCheckInRitual(window: window, inputs: inputs, action: station.checkInAction,
-                                           debugStage: checkInDebugStage, onSign: station.signCheckIn)
+                        TodayCheckInRitual(window: window, action: station.checkInAction, onSign: station.signCheckIn)
+                            .id(inputs.uid)
                             .padding(.top, hasBroadcast || accountCards.pass != nil ? 12 : 0)
                             .zIndex(2)
                     }
                 }
             }
-            switch board.needsYou {
-            case .rows(let rows):
-                let visible = accountCards.checkIn != nil ? rows.filter { row in
-                    if case .checkIn = row { false } else { true }
-                } : rows
-                if !visible.isEmpty { TodayNeedsYou(rows: visible) }
-            case .calm: TodayCalmLine()
-            case .hidden: EmptyView()
-            }
+            if !board.needsYou.isEmpty { TodayNeedsYou(rows: board.needsYou) }
             if let week = board.thisWeek {
                 TodayThisWeek(week: week)
             }
@@ -76,21 +68,6 @@ struct TodayBody: View {
         }
         // The spec stands the deck 16 below the head, at y 150 on a 402 pt phone.
         .padding(EdgeInsets(top: 16, leading: PublicMetric.gutter, bottom: 40, trailing: PublicMetric.gutter))
-        .sensoryFeedback(trigger: station.checkInAction) { old, new in
-            guard old == .signing else { return nil }
-            if new == .idle {
-                return accountCards.checkIn != nil ? nil : PublicHaptics.success
-            }
-            return PublicHaptics.failure
-        }
-    }
-
-    private var checkInDebugStage: String? {
-        #if DEBUG
-        navigation.extras(of: .today)["checkInStage"]
-        #else
-        nil
-        #endif
     }
 
     private var wellDebugPage: TodayPassWell.Page {
@@ -271,25 +248,6 @@ private struct TodayNeedsYou: View {
                 }
             }
             .buttonStyle(TodayRowButtonStyle())
-        case .checkIn(_, let resetsAt):
-            let reset = format.hour(resetsAt).split(separator: " ", maxSplits: 1).map(String.init)
-            let failed = if case .failed = station.checkInAction { true } else { false }
-            Button { Task { await station.signCheckIn() } } label: {
-                TodaySlabRow(title: "HoYoLAB check-in",
-                             detail: failed ? "Didn't go through. Tap to try again." : "Today's reward not claimed",
-                             detailColor: failed ? PublicColor.down : PublicColor.muted, chevron: true) {
-                    TodayMetalSocket(symbol: "calendar.badge.checkmark")
-                } trailing: {
-                    if station.checkInAction == .signing {
-                        ProgressView().frame(width: 52, alignment: .trailing)
-                    } else {
-                        TodayRowFigure(value: reset.first ?? "", unit: reset.count > 1 ? " \(reset[1])" : "", caption: "reset")
-                    }
-                }
-            }
-            .buttonStyle(TodayRowButtonStyle())
-            .disabled(station.checkInAction == .signing)
-            .accessibilityHint("Checks in on HoYoLAB")
         }
     }
 }
@@ -303,25 +261,8 @@ private extension PublicEndgameDeadline {
     }
 }
 
-private let todayWellRadius: CGFloat = 16
-
-private struct TodayCalmLine: View {
-    var body: some View {
-        HStack(spacing: 12) {
-            PublicBulbLamp(lit: true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Nothing needs you").publicText(PublicType.rowTitle)
-                Text("Dailies done. Nothing closes within a day.").publicText(PublicTextStyle(13, color: PublicColor.muted))
-            }
-        }
-        .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .publicSurface(.well(radius: todayWellRadius))
-        .accessibilityElement(children: .combine)
-    }
-}
-
 private struct TodayThisWeek: View {
+    private let radius: CGFloat = 16
     let week: TodayBoard.ThisWeek
     @Environment(PublicStation.self) private var station
     #if os(iOS)
@@ -346,8 +287,8 @@ private struct TodayThisWeek: View {
                                  max: lostVoid.max, meter: .segments)
                 }
             }
-            .clipShape(.rect(cornerRadius: todayWellRadius, style: .circular))
-            .publicSurface(.well(radius: todayWellRadius))
+            .clipShape(.rect(cornerRadius: radius, style: .circular))
+            .publicSurface(.well(radius: radius))
         }
     }
 

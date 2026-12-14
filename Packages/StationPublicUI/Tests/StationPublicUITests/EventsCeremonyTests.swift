@@ -320,22 +320,4 @@ struct EventsCeremonyTests {
             #expect(offline.stickerURL(for: role) == nil)
         }
     }
-
-    @Test func checkInRitualPhaseTransitionsMatchStampLifecycle() {
-        var phase = TodayCheckInRitualPhase.initial(signedToday: false)
-        #expect(phase == .sealed)
-
-        phase = phase.onTapSign()
-        #expect(phase == .signing)
-
-        #expect(phase.onSignedResult(succeeded: false) == .sealed)
-
-        phase = phase.onSignedResult(succeeded: true)
-        #expect(phase == .stamping)
-
-        phase = phase.onStampSettled()
-        #expect(phase == .stamped)
-
-        #expect(TodayCheckInRitualPhase.initial(signedToday: true) == .stamped)
-    }
 }

@@ -239,6 +239,35 @@ struct WatchCompanionBridgeTests {
         #expect(snapshot.dailies?.checkInSignedToday == true)
     }
 
+    @Test func acceptedCheckInUpdatesTheCardBeforeTheCalendarArrives() async throws {
+        let signs = Mutex(0)
+        let waiting = Mutex(false)
+        let (station, _) = try watchStation(.todayCheckIn) { request in
+            if request.url?.path().hasSuffix("/zzz/os/sign") == true {
+                signs.withLock { $0 += 1 }
+            }
+            if request.url?.path().hasSuffix("/zzz/os/info") == true, signs.withLock({ $0 }) > 0 {
+                waiting.withLock { $0 = true }
+                return .hold
+            }
+            return nil
+        }
+        await station.start()
+        let before = try #require(station.inputs.checkIn)
+        let task = Task { await station.signCheckIn() }
+        defer { task.cancel() }
+        try await until { waiting.withLock { $0 } }
+        let card = try #require(TodayAccountCards(in: station.inputs).checkIn)
+        #expect(card.signedToday)
+        #expect(card.total == before.totalDays + 1)
+        #expect(card.today.reward == before.todaysReward)
+        #expect(station.checkInAction == .idle)
+        await station.signCheckIn()
+        #expect(signs.withLock { $0 } == 1)
+        task.cancel()
+        await task.value
+    }
+
     @Test func aSignInThatLandsStaysClaimedWhenTheReadAfterItFails() async throws {
         let signed = Mutex(false)
         let (station, watch) = try watchStation(.todayCheckIn) { request in
@@ -259,6 +288,8 @@ struct WatchCompanionBridgeTests {
         }
         #expect(snapshot.dailies?.checkInSignedToday == true)
         #expect(snapshot.dailies?.canClaimCheckIn == false)
+        #expect(station.inputs.checkIn?.signedToday == true)
+        #expect(station.checkInAction == .idle)
     }
 
     @Test(arguments: [

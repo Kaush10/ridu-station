@@ -13,8 +13,7 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
     case todayCalm = "today-calm"
     case todayDayOne = "today-day-one"
     case todayCheckIn = "today-check-in"
-    case todayCheckInStamping = "today-check-in-stamping"
-    case todayCheckInStamped = "today-check-in-stamped"
+    case todayCheckInSigned = "today-check-in-signed"
     case todayPass = "today-pass"
     case todayPassWaiting = "today-pass-waiting"
     case todayPassUnverified = "today-pass-unverified"
@@ -83,7 +82,7 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
     public var link: PublicLink {
         switch self {
         case .today, .todayColdStart, .todaySignedOut, .todayVerify, .todayNearCap, .todayCapped, .todayCalm,
-             .todayDayOne, .todayCheckIn:
+             .todayDayOne, .todayCheckIn, .todayCheckInSigned:
             PublicLink(root: .today)
         case .todayPass, .todayPassWaiting, .todayPassUnverified, .todayPassStacked, .todayPassLastDay:
             PublicLink(root: .today, extras: ["deck": "pass"])
@@ -94,7 +93,7 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
         case .eventsCodes:
             PublicLink(root: .events, sheet: .codes)
         case .eventsCodesSealed, .eventsCodesStage2, .eventsCodesCooldown, .eventsCodesFinal,
-             .eventsCodesAlreadyUsed, .eventsCodesAfterglow, .todayCheckInStamping, .todayCheckInStamped:
+             .eventsCodesAlreadyUsed, .eventsCodesAfterglow:
             eventsCeremonyLink
         case .endgameFirstCycle:
             PublicLink(root: .endgame, detent: .expanded)
@@ -158,8 +157,9 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
             setup.redeemedToday = ["FINALITY34", "NEWERIDU34"]
         case .todayDayOne:
             setup.history = false
-        case .todayCheckIn:
+        case .todayCheckIn, .todayCheckInSigned:
             setup.passActive = false
+            if self == .todayCheckInSigned { setup.checkIn = "checkin-info-signed.json" }
         case .todayPass, .todayPassCalendar:
             break
         case .todayPassWaiting:
@@ -170,8 +170,7 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
             setup.passNote = .stacked
         case .todayPassLastDay:
             setup.passNote = .lastDay
-        case .todayCheckInStamping, .todayCheckInStamped,
-             .eventsCodesSealed, .eventsCodesStage2, .eventsCodesCooldown, .eventsCodesFinal,
+        case .eventsCodesSealed, .eventsCodesStage2, .eventsCodesCooldown, .eventsCodesFinal,
              .eventsCodesAlreadyUsed, .eventsCodesAfterglow:
             eventsCeremonySetup(&setup)
         case .eventsAllClaimed:

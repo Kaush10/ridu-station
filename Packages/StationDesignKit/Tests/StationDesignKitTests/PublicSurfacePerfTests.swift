@@ -4,7 +4,7 @@ import Testing
 
 struct PublicSurfacePerfTests {
     @Test(arguments: [OLEDChromaSeal.Variant.dailyPass(.peek, claimed: true), .dailyPass(.ticket, claimed: true),
-                      .dailyPass(.ticket, claimed: false), .checkInReward(amount: 60), .claimedCheck, .streakPip])
+                      .dailyPass(.ticket, claimed: false), .claimedCheck, .streakPip])
     func oledPlateReusesTheWarmRasterThroughTilt(variant: OLEDChromaSeal.Variant) throws {
         let cache = PublicSurfaceRasterCache()
         let diameter = variant.diameter - 2 * variant.rim
