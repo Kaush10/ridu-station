@@ -10,13 +10,6 @@ enum StationSearchEdit<Token> {
     case end
 }
 
-extension View {
-    func searchGlass(in shape: some Shape, interactive: Bool = false) -> some View {
-        background(.thinMaterial, in: shape)
-            .glassEffect(.clear.interactive(interactive), in: shape)
-    }
-}
-
 enum SearchFieldStyle {
     static let text = PublicTextStyle(17)
     static let height: CGFloat = 48
@@ -111,7 +104,7 @@ struct StationSearchBar<Token: SearchToken, SortMenu: View>: View {
         .frame(minHeight: SearchFieldStyle.height)
         .contentShape(.capsule)
         .onTapGesture { focused = true }
-        .searchGlass(in: .capsule)
+        .glassEffect(.station, in: .capsule)
         .glassEffectID("field", in: glass)
     }
 
@@ -138,7 +131,7 @@ struct StationSearchBar<Token: SearchToken, SortMenu: View>: View {
                 .frame(width: SearchFieldStyle.closeGlyph, height: SearchFieldStyle.closeGlyph)
                 .frame(width: SearchFieldStyle.height, height: SearchFieldStyle.height)
                 .contentShape(.circle)
-                .searchGlass(in: .circle, interactive: true)
+                .stationInteractiveGlass(in: Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Close search")

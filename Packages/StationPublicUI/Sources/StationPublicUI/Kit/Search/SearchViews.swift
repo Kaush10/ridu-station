@@ -385,6 +385,7 @@ struct StationSearch<Query: StationSearchQuery, SortMenu: View>: ViewModifier {
                 suggestions.offers ? AnyView(SearchSuggestionsList(suggestions: suggestions, commit: commit, apply: fix,
                                                                    open: open)) : nil
             })
+            .scrollEdgeEffectStyle(.soft, for: .bottom)
             .safeAreaBar(edge: .bottom) {
                 StationSearchBar(prompt: surface.prompt, text: text, tokens: query.tokens, selected: selected,
                                  focused: $focused, sortMenu: sortMenu, title: surface.title, icon: surface.icon,

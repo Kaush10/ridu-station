@@ -67,6 +67,23 @@ class CheckStyleTests(unittest.TestCase):
         self.assertIn("retired chromatic heading", result.stderr)
         self.assertEqual(result.stderr.count("mock glass action: use native interactive Liquid Glass"), 4)
 
+    def test_search_controls_use_one_layer_of_station_glass(self):
+        field = PUBLIC_UI + "Kit/Search/SearchField.swift"
+        sort = PUBLIC_UI + "Kit/Deck/ViewSortMenu.swift"
+        result = self.run_check({
+            field: "background(.thinMaterial, in: shape)\n    .glassEffect(.clear.interactive(), in: shape)",
+            sort: "menu.glassEffect(.regular.tint(PublicColor.black.opacity(0.55)), in: .circle)",
+        })
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(field, result.stderr)
+        self.assertIn(sort, result.stderr)
+        self.assertEqual(result.stderr.count("use Station glass"), 3)
+        result = self.run_check({
+            field: "field.glassEffect(.station, in: .capsule)",
+            sort: "menu.stationInteractiveGlass(in: Circle())",
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_liquid_glass_carries_no_painted_surface(self):
         path = PUBLIC_UI + "Kit/Search/SearchField.swift"
         washed = "\n".join([
@@ -75,10 +92,10 @@ class CheckStyleTests(unittest.TestCase):
             "}",
             ".background { PublicMorphSurface(.searchGlass(focused: focused)) }",
             ".contentShape(.capsule)",
-            ".glassEffect(.regular, in: .capsule)",
+            ".glassEffect(.station, in: .capsule)",
             ".glassEffectID(\"field\", in: glass)",
             "label",
-            "    .glassEffect(.regular, in: .circle)",
+            "    .glassEffect(.station, in: .circle)",
             "    .publicSurface(.glass())",
         ])
         result = self.run_check({path: washed})
@@ -92,7 +109,7 @@ class CheckStyleTests(unittest.TestCase):
             "    glyph.publicSurface(.slab())",
             "}",
             ".contentShape(.capsule)",
-            ".glassEffect(.regular, in: .capsule)",
+            ".glassEffect(.station, in: .capsule)",
             ".glassEffectID(\"field\", in: glass)",
         ])
         result = self.run_check({path: clean})

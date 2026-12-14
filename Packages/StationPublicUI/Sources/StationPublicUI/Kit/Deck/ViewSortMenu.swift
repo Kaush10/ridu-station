@@ -31,7 +31,7 @@ struct ViewSortMenu<Content: View>: View {
         }
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
-        .searchGlass(in: .circle, interactive: true)
+        .stationInteractiveGlass(in: Circle())
         .accessibilityLabel("View and sort")
         .accessibilityValue(layout == .gallery ? "Gallery" : "Ledger")
     }

@@ -53,6 +53,10 @@ ui_regression_rules = {
      public_ui + 'Codex/CodexScreen.swift'): (
         (re.compile(r'\.\s*publicSurface\s*\(\s*\.(?:drawerPill|glass)\s*\('), mock_glass),
     ),
+    (public_ui + 'Kit/Search/SearchField.swift', public_ui + 'Kit/Deck/ViewSortMenu.swift'): (
+        (re.compile(r'\b(?:background\s*\(\s*\.\w+Material\b|glassEffect\s*\(\s*\.(?:clear|regular)\b)'),
+         "search controls must use Station glass without a material backing or separate tint"),
+    ),
     (public_ui + 'Shell/SidebarPanel.swift',): (
         (re.compile(r'\.\s*background\s*\(\s*PublicColor\.bezel\s*,\s*in:\s*Circle\('), mock_glass),
     ),
