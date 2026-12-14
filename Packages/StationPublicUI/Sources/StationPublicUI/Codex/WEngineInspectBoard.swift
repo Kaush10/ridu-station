@@ -21,7 +21,6 @@ public struct WEngineInspectBoard: Hashable, Sendable {
     let signatureArt: URL?
     let signatureOnRoster: Bool
     let catalogEngine: CatalogWEngine?
-    let refinementRows: [WEngineCodexEntry.RefinementRow]
     let flavor: WikiLore?
     let lore: WikiLore?
     public let baseATK: ClosedRange<Int>?
@@ -52,7 +51,6 @@ public struct WEngineInspectBoard: Hashable, Sendable {
             inputs.roster?.agents?.value.contains { $0.id == artist.id } == true
         } ?? false
         self.catalogEngine = inputs.remoteArt ? catalogEngine : nil
-        self.refinementRows = entry?.refinementRows ?? []
         self.flavor = entry?.flavor
         self.lore = entry?.lore
         self.baseATK = entry?.baseATK

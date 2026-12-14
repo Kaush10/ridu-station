@@ -190,9 +190,8 @@ struct WEngineInspectSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("W-ENGINE PASSIVE").publicText(CodexSheetStyle.kicker)
             Text(board.passiveName ?? "W-Engine effect").publicText(CodexSheetStyle.cardTitle)
-            refinementKeys(refinement, owned: owned)
             CodexProse(paragraphs: passive.mechanic.paragraphs, litVariables: true, rollValues: true)
-            if !board.refinementRows.isEmpty { scalingTable(board.refinementRows, refinement: refinement) }
+            refinementKeys(refinement, owned: owned)
             if let flavor = board.flavor {
                 VStack(alignment: .leading, spacing: 6) {
                     EndgameHairline()
@@ -214,17 +213,12 @@ struct WEngineInspectSheet: View {
                     guard rank != refinement else { return }
                     withAnimation(PublicMotion.reducedToFade(PublicMotion.passLatch, reduceMotion)) { selection = rank }
                 } label: {
-                    HStack(spacing: 5) {
-                        Text("R\(rank.rawValue)")
-                            .publicText(PublicTextStyle(12, refinement == rank ? .bold : .semibold,
-                                                       color: refinement == rank ? PublicColor.text : PublicColor.muted))
-                        if rank == owned {
-                            PublicColor.lcdInk.clipShape(Circle()).frame(width: 5, height: 5)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background { CodexSelection(selected: refinement == rank, namespace: refinementKey) }
-                    .contentShape(.rect)
+                    Text("R\(rank.rawValue)")
+                        .publicText(PublicTextStyle(12, refinement == rank ? .bold : .semibold,
+                                                   color: refinement == rank ? PublicColor.text : PublicColor.muted))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background { CodexSelection(selected: refinement == rank, namespace: refinementKey) }
+                        .contentShape(.rect)
                 }
                 .buttonStyle(AgentsPressStyle())
                 .accessibilityAddTraits(refinement == rank ? .isSelected : [])
@@ -235,46 +229,5 @@ struct WEngineInspectSheet: View {
         .padding(2)
         .publicSurface(.well(radius: PublicRadius.lcd))
         .sensoryFeedback(PublicHaptics.selection, trigger: selection)
-    }
-
-    private func scalingTable(_ rows: [WEngineCodexEntry.RefinementRow], refinement: WEngineRefinement) -> some View {
-        let ranks = WEngineRefinement.allCases
-        return VStack(spacing: 0) {
-            tableRow("BY REFINEMENT", values: ranks.map { "R\($0.rawValue)" }, refinement: refinement, header: true)
-            ForEach(rows, id: \.variable) { row in
-                EndgameHairline()
-                tableRow(row.label ?? "Value \(row.variable)", values: ranks.map { row.values[$0] ?? "–" },
-                         refinement: refinement, header: false)
-            }
-        }
-        .padding(.vertical, 6)
-        .padding(.horizontal, 10)
-        .background(alignment: .trailing) {
-            Color.clear.publicSurface(CodexSheetStyle.flat(PublicColor.a1Green.opacity(0.08),
-                                                           shape: .rounded(PublicRadius.iconWell)))
-                .frame(width: 46)
-                .padding(.vertical, 4)
-                .padding(.trailing, 10 + CGFloat(5 - refinement.rawValue) * 46)
-                .animation(PublicMotion.unlessReduced(PublicMotion.passLatch, reduceMotion), value: refinement)
-        }
-        .publicSurface(.instrumentWell())
-    }
-
-    private func tableRow(_ label: String, values: [String], refinement: WEngineRefinement, header: Bool) -> some View {
-        HStack(spacing: 0) {
-            Text(label)
-                .publicText(header ? PublicTextStyle(9, tracking: 0.08, color: PublicColor.faint) : CodexStyle.detail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            ForEach(Array(values.enumerated()), id: \.offset) { index, value in
-                let picked = index + 1 == refinement.rawValue
-                Text(value)
-                    .publicText(PublicTextStyle(header ? 10 : 12, picked ? .bold : .regular, tabular: true,
-                                               color: picked ? (header ? PublicColor.text : PublicColor.a1Green) : PublicColor.muted))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .frame(width: 46)
-            }
-        }
-        .frame(minHeight: header ? 26 : 34)
     }
 }
