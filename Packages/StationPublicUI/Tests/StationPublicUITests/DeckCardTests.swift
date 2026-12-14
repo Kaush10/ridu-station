@@ -117,7 +117,7 @@ struct DeckCardTests {
         let codex = DeckCard(codexAgent: CodexBoard.AgentRow(
             id: AgentID(rawValue: 1091), name: "Miyabi", referenceName: "Miyabi", attribute: .ice, specialty: .anomaly,
             faction: nil, art: nil), rarity: .a, portrait: art, face: nil, owned: nil)
-        #expect(codex.rarity == .chip(.a))
+        #expect(codex.rarity == .edge(.a))
         #expect(!codex.tile.isRoster)
         #expect(codex.row.lanes == [.yours(nil), .chip(.a)])
     }

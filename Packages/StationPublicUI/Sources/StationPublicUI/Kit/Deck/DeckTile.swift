@@ -110,7 +110,14 @@ struct DeckTileName: View {
                 if !card.name.contains(where: \.isWhitespace) {
                     text.fontWidth(.condensed).lineLimit(1)
                 }
-                text.lineLimit(card.tile.nameLines)
+                if card.name.hasSuffix("boo"), !card.name.contains(where: \.isWhitespace) {
+                    Text(String(card.name.dropLast(3)) + "\u{200B}boo")
+                        .publicText(style, color: ink)
+                        .fontWidth(.condensed)
+                        .lineLimit(card.tile.nameLines)
+                } else {
+                    text.lineLimit(card.tile.nameLines)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

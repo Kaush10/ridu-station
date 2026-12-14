@@ -170,7 +170,7 @@ extension DeckCard {
             id: "codex-agent-\(codexAgent.id.rawValue)", name: codexAgent.name,
             art: .portrait(codexAgent.portrait, codexAgent.face),
             mark: attribute, edge: Attribute.tint(codexAgent.attribute, sub: codexAgent.subAttribute),
-            rarity: rank.map(DeckRarity.chip) ?? .none,
+            rarity: rank.map(DeckRarity.edge) ?? .none,
             tile: DeckTileText(nameLines: 1, meta: yours.map(DeckMeta.yours) ?? .catalog(faction ?? "", icon: factionIcon),
                                grade: nil, plate: .compact),
             row: DeckRowText(sub: .icons([attribute] + (factionIcon == nil ? [] : [factionIcon]),
@@ -187,7 +187,7 @@ extension DeckCard {
             id: "codex-coming-\(coming.name)", name: coming.name,
             art: coming.portrait == nil ? .monogram(AgentsPortrait.monogram(coming.name), label: "NO ART YET")
                 : .portrait(coming.portrait, coming.face),
-            mark: attribute, edge: Attribute.tint(coming.attribute), rarity: rank.map(DeckRarity.chip) ?? .none,
+            mark: attribute, edge: Attribute.tint(coming.attribute), rarity: rank.map(DeckRarity.edge) ?? .none,
             tile: DeckTileText(nameLines: 1, meta: .catalog(DeckFormat.coming), grade: nil, plate: .compact),
             row: DeckRowText(sub: .icons([attribute] + (factionIcon == nil ? [] : [factionIcon]),
                                          coming.faction ?? coming.attribute?.rawValue ?? ""),
