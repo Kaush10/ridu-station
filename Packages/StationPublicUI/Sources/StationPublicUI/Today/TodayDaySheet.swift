@@ -18,6 +18,14 @@ struct TodayDaySheet: View {
                     if !record.milestones.isEmpty {
                         milestones(record.milestones, catalog: inputs.catalog)
                     }
+                } else if inputs.isReading && inputs.account.isLinked && shown == inputs.clock.day(containing: inputs.now) {
+                    HStack(spacing: 10) {
+                        PublicLoadingIndicator("Reading today’s activity").accessibilityHidden(true)
+                        Text("Reading today’s activity…").publicText(PublicType.detail)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .publicSurface(.drawerGroup(radius: 16))
                 } else {
                     unobserved
                 }

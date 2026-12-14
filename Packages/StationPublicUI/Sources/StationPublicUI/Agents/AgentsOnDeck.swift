@@ -179,6 +179,7 @@ extension AgentsOnDeck {
 }
 
 struct AgentsDeckTab: Hashable, Sendable {
+    let linksAccount: Bool
     let title: String
     let line: String
     /// The other list's On Deck subject, the one a swap brings up.
@@ -186,6 +187,7 @@ struct AgentsDeckTab: Hashable, Sendable {
     let avatars: [AgentsOnDeck.Avatar]
 
     init(lockedWhileReading reading: Bool, showcase: Bool = false) {
+        linksAccount = !reading
         title = showcase ? "BANGBOOS + FULL ROSTER" : "BANGBOOS"
         line = reading ? "READING" : (showcase ? "LINK HOYOLAB" : "LINK HOYOLAB TO READ")
         last = nil
@@ -194,6 +196,7 @@ struct AgentsDeckTab: Hashable, Sendable {
 
     init(bangboosIn board: AgentsBoard, inputs: PublicInputs) {
         let order = AgentsOnDeck.bangboos(board)
+        linksAccount = false
         title = "BANGBOOS"
         line = "\(board.bangboos.count) · \(board.bangboosAtSixty) AT 60"
         last = order.first?.name.uppercased()
@@ -208,6 +211,7 @@ struct AgentsDeckTab: Hashable, Sendable {
         let order = AgentsOnDeck.flattened(sections)
         let lead = board.starredAgents.first ?? order.first
         let rest = order.filter { $0.id != lead?.id }
+        linksAccount = false
         title = "AGENTS"
         line = "\(board.count) · \(board.atSixty) AT 60"
         last = lead?.name.uppercased()

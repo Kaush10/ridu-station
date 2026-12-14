@@ -219,7 +219,6 @@ private struct TodayCodesSlab: View {
                     EventsPasteboard.copy(only)
                     copied = true
                 }
-                .sensoryFeedback(PublicHaptics.glassKey, trigger: copied) { _, now in now }
                 .task(id: copied) {
                     guard copied else { return }
                     try? await Task.sleep(for: .seconds(1.5))
@@ -228,8 +227,7 @@ private struct TodayCodesSlab: View {
                 .transition(.opacity)
             } else {
                 LitKey("Copy codes", compact: true, fillsWidth: true) {
-                    openings += 1
-                navigation.present(.codes, on: .today)
+                    navigation.present(.codes, on: .today)
                 }
                 .transition(.opacity)
             }

@@ -68,6 +68,15 @@ struct AgentsOnDeckTests {
         #expect(deck.strip == AgentsOnDeck.Strip(lead: "R5", delta: nil, isDown: false, line: "60 · 4 Ice"))
     }
 
+    @Test func anEmptyAgentsTabStillSwapsBackFromBangboos() {
+        let board = AgentsBoard(PublicInputs(now: .now))
+        let agents = AgentsDeckTab(agentsIn: board, sections: [])
+        #expect(agents.avatars.isEmpty)
+        #expect(!agents.linksAccount)
+        #expect(AgentsDeckTab(lockedWhileReading: false).linksAccount)
+        #expect(!AgentsDeckTab(lockedWhileReading: true).linksAccount)
+    }
+
     @Test func eachTabNamesTheOtherList() async throws {
         let inputs = try await inputs(remoteArt: true)
         let board = AgentsBoard(inputs)

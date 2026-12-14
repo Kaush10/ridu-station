@@ -8,10 +8,12 @@ struct TodayEventSheet: View {
 
     var body: some View {
         let inputs = station.inputs
-        let event = query.flatMap { EventsBoard.event($0, in: inputs) } ?? station.todayBoard.activeNow.rail.first
+        let event = if let query { EventsBoard.event(query, in: inputs) } else { station.todayBoard.activeNow.rail.first }
         StationDrawer(.heroPeek) {
             if let event {
                 content(event, now: inputs.now, catalog: inputs.catalog)
+            } else if inputs.events == nil {
+                EventDetailLoading().stationHero()
             } else {
                 Text("This event left the feed.")
                     .publicText(PublicType.detail)

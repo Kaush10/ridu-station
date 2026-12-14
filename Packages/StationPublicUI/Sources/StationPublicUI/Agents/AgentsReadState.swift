@@ -52,13 +52,31 @@ struct AgentsReadSlab: View {
     let kits: Int
     let present: (PublicSheetRoute) -> Void
 
+    @Environment(PublicStation.self) private var station
     private var reading: Bool { state == .firstRead }
+    private var showsTab: Bool { reading || !station.inputs.account.isLinked }
+    private var source: String {
+        guard station.inputs.uid != nil else { return "BUILDS · NOT LINKED" }
+        return station.inputs.account.isLinked ? "HOYOLAB" : "SHOWCASE"
+    }
 
     private var heading: String {
         switch state {
+        case .unread: "Roster not read yet"
         case .emptyRoster: "No agents on this account yet"
         case .emptyShowcase: "Your showcase is empty"
-        default: "Grade your own builds"
+        default: station.inputs.uid == nil ? "Grade your own builds" : "Showcase not read yet"
+        }
+    }
+
+    private var detail: String {
+        switch state {
+        case .emptyRoster: "Browse agent kits below. Refresh after you recruit an agent."
+        case .emptyShowcase: "Add agents to your in-game showcase or link HoYoLAB for your full roster."
+        case .unread: "Refresh your roster or check your HoYoLAB connection in Account."
+        default: station.inputs.uid == nil
+            ? "Add a UID to read your showcase, or sign in to HoYoLAB for the full roster."
+            : "Check your UID in Account or link HoYoLAB for your full roster."
         }
     }
 
@@ -79,6 +97,27 @@ struct AgentsReadSlab: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 6)
+                } else if station.inputs.uid != nil {
+                    HStack(spacing: 8) {
+                        if station.inputs.account.isLinked {
+                            Button {
+                                Task { await station.retryReads() }
+                            } label: {
+                                if station.inputs.isReading {
+                                    PublicLoadingIndicator("Refreshing agents")
+                                } else {
+                                    Text("Refresh")
+                                }
+                            }
+                            .buttonStyle(.publicKey(.metal, fillsWidth: true))
+                            .disabled(station.inputs.isReading)
+                        } else {
+                            Button("HoYoLAB sign-in") { present(.accountPage(.signIn)) }
+                                .buttonStyle(.publicKey(.lit, fillsWidth: true))
+                        }
+                        Button("Account") { present(.account) }
+                            .buttonStyle(.publicKey(.metal, fillsWidth: true))
+                    }
                 } else {
                     HStack(spacing: 8) {
                         Button("Add UID") { present(.accountPage(.uid)) }
@@ -89,11 +128,13 @@ struct AgentsReadSlab: View {
                 }
             }
             .zIndex(1)
-            AgentsTuckedTab(tab: AgentsDeckTab(lockedWhileReading: reading), onSwap: {})
-                .accessibilityHidden(true)
-                .allowsHitTesting(false)
+            if showsTab {
+                AgentsTuckedTab(tab: AgentsDeckTab(lockedWhileReading: reading)) { present(.accountPage(.signIn)) }
+                    .accessibilityHidden(reading)
+                    .allowsHitTesting(!reading)
+            }
         }
-        .modifier(AgentsDeckFit(height: AgentsOnDeckLayout.slabHeight + AgentsOnDeckLayout.peek))
+        .modifier(AgentsDeckFit(height: AgentsOnDeckLayout.slabHeight + (showsTab ? AgentsOnDeckLayout.peek : 0)))
         .padding(.horizontal, PublicMetric.gutter)
         .padding(.top, AgentsOnDeckLayout.slabTop)
     }
@@ -123,7 +164,7 @@ struct AgentsReadSlab: View {
                     Circle().fill(reading ? PublicColor.liveGreen : PublicColor.lampOff)
                         .frame(width: 7, height: 7)
                         .publicCastShadow(PublicColor.liveGreen.opacity(reading ? 0.7 : 0), radius: 3, shape: .capsule)
-                    Text(reading ? "READING HOYOLAB" : "NO ACCOUNT")
+                    Text(reading ? "READING HOYOLAB" : station.inputs.uid == nil ? "NO ACCOUNT" : "AGENTS")
                     Spacer()
                     if !reading { Text("\(kits) KITS") }
                 }
@@ -138,10 +179,10 @@ struct AgentsReadSlab: View {
                         bar(168, 30)
                         bar(120, 10)
                     } else {
-                        Text("BUILDS · NOT LINKED").fixedPublicFont(.lcd(10, .medium)).tracking(1.4)
+                        Text(source).fixedPublicFont(.lcd(10, .medium)).tracking(1.4)
                             .foregroundStyle(PublicColor.white.opacity(0.5))
                         Text(heading).publicText(PublicTextStyle(22, .bold, tracking: -0.01)).minimumScaleFactor(0.8)
-                        Text("Add a UID to read your showcase, or sign in to HoYoLAB for the full roster.")
+                        Text(detail)
                             .publicText(PublicTextStyle(14, color: PublicColor.detail)).lineSpacing(2)
                     }
                 }

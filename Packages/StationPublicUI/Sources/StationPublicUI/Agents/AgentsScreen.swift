@@ -173,7 +173,6 @@ struct AgentsScreen: View {
     private func onDeck(_ board: AgentsBoard, query: AgentsQuery) -> (deck: AgentsOnDeck?, tab: AgentsDeckTab?)? {
         let inputs = station.inputs
         let sections = board.sections(query)
-        let hasAgents = board.source != .none && !board.agents.isEmpty
         switch list {
         case .agents:
             let deck = AgentsOnDeck(agentsIn: board, sections: sections, inputs: inputs)
@@ -183,8 +182,7 @@ struct AgentsScreen: View {
             return deck == nil && tab == nil ? nil : (deck, tab)
         case .bangboos:
             let deck = AgentsOnDeck(bangboosIn: board, agentSections: sections, inputs: inputs)
-            let tab = hasAgents ? AgentsDeckTab(agentsIn: board, sections: sections) : nil
-            return deck == nil && tab == nil ? nil : (deck, tab)
+            return (deck, AgentsDeckTab(agentsIn: board, sections: sections))
         }
     }
 
@@ -216,7 +214,7 @@ struct AgentsScreen: View {
     }
 
     private func swap() {
-        if station.agentsBoard.source == .showcase {
+        if list == .agents && station.agentsBoard.source == .showcase {
             opens += 1
             present(.accountPage(.signIn))
             return

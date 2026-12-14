@@ -516,7 +516,7 @@ struct AgentsTuckedTab: View {
         .accessibilityLabel(tab.title.capitalized)
         .accessibilityValue([tab.line.lowercased(), tab.last.map { "last \($0.capitalized)" }]
             .compactMap(\.self).joined(separator: ", "))
-        .accessibilityHint(tab.avatars.isEmpty ? "Opens HoYoLAB sign-in" : "Swaps the deck")
+        .accessibilityHint(tab.linksAccount ? "Opens HoYoLAB sign-in" : "Swaps the deck")
         .accessibilityAddTraits(.isButton)
     }
 

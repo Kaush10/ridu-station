@@ -114,13 +114,15 @@ struct TodayActions: View {
                 Button("Account", systemImage: "person.crop.circle") { account() }
             }
         } label: {
-            if refreshing {
+            if station.checkInAction == .signing {
+                PublicLoadingIndicator("Checking in")
+            } else if refreshing {
                 PublicLoadingIndicator("Refreshing Today")
             } else {
                 Label("Actions", systemImage: "bolt.fill")
             }
         }
-        .disabled(refreshing)
+        .disabled(refreshing || station.checkInAction == .signing)
         .sensoryFeedback(PublicHaptics.success, trigger: completed)
         .sensoryFeedback(PublicHaptics.warning, trigger: interrupted)
     }

@@ -17,12 +17,7 @@ struct EventDetailSheet: View {
                                 companion: inputs.companion, fallbackCover: board.versionCover,
                                 remoteArt: inputs.remoteArt)
             } else if inputs.events == nil {
-                HStack(spacing: 8) {
-                    PublicLoadingIndicator("Loading the event").accessibilityHidden(true)
-                    Text("Loading the event…").publicText(EventsStyle.summary)
-                }
-                .accessibilityElement(children: .combine)
-                .stationHero()
+                EventDetailLoading().stationHero()
             } else {
                 Text("This event isn't running.")
                     .publicText(EventsStyle.summary)
@@ -44,6 +39,21 @@ struct EventDetailSheet: View {
         let running = board.toClaim + board.claimed
         return running.filter { $0.cover != nil }.max { $0.ends.timeIntervalSince($0.starts) < $1.ends.timeIntervalSince($1.starts) }
             ?? running.first
+    }
+}
+
+struct EventDetailLoading: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            PublicLoadingIndicator("Loading the event")
+                .frame(maxWidth: .infinity, minHeight: 193)
+                .publicSurface(.well(radius: 18))
+                .padding(3)
+                .publicSurface(.drawerTile(radius: 20))
+            PublicLoadingLine(width: 220, height: 24)
+            PublicLoadingLine(width: 130)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
