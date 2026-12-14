@@ -30,7 +30,6 @@ struct BossCycleReadout: View {
 
 struct BossCyclePanel: View {
     let board: BossDossierBoard
-    let openBuffs: (String?) -> Void
     let showIntel: () -> Void
 
     @Environment(PublicStation.self) private var station
@@ -43,9 +42,6 @@ struct BossCyclePanel: View {
             mechanic(stage.stageMechanic)
             if !stage.performanceRule.text.isEmpty || !stage.targetScores.isEmpty {
                 performance(stage)
-            }
-            if let buffs = board.cycleBrief?.selectableBuffs, !buffs.isEmpty {
-                buffRows(buffs)
             }
         case .outsideRotation:
             let dates = board.cycleBrief.map { EndgameFormat(region: inputs.region).range($0.startsAt, $0.endsAt) }
@@ -124,34 +120,6 @@ struct BossCyclePanel: View {
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .publicSurface(.lcdReadout)
-    }
-
-    private func buffRows(_ buffs: [CycleBuff]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("CYCLE BUFFS · PICK 1 PER RUN").publicText(CodexSheetStyle.kicker)
-                Spacer()
-                Button("All \(buffs.count) ›") { openBuffs(nil) }
-                    .frame(minHeight: 44)
-                    .publicText(PublicTextStyle(13, .semibold, color: PublicColor.detail))
-                    .buttonStyle(AgentsPressStyle())
-            }
-            ForEach(buffs, id: \.name) { buff in
-                Button { openBuffs(buff.name) } label: {
-                    HStack(spacing: 10) {
-                        CodexAssetIcon(url: buff.iconURL, fallback: String(buff.name.prefix(1)), size: 20)
-                        Text(buff.name).publicText(PublicTextStyle(14, .semibold))
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").publicText(CodexStyle.muted)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(AgentsPressStyle())
-                if buff.name != buffs.last?.name { EndgameHairline() }
-            }
-        }
-        .padding(.horizontal, 2)
     }
 }
 

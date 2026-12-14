@@ -12,13 +12,6 @@ struct BossDossierSheet: View {
     @State private var expandRequested: Bool
     @State private var phaseIndex = 0
     @State private var scroll = ScrollPosition(edge: .top)
-    @State private var buffs: StageSelection?
-
-    private struct StageSelection: Identifiable {
-        let id: String
-        let buff: String?
-    }
-
     @State private var read = CodexRead()
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
@@ -60,11 +53,7 @@ struct BossDossierSheet: View {
                 BossDossierPanels(tab: tab, select: select) {
                     switch tab {
                     case .thisCycle:
-                        BossCyclePanel(board: board) { buff in
-                            if let cycle = board.cycleBrief { buffs = StageSelection(id: cycle.cycleId, buff: buff) }
-                        } showIntel: {
-                            select(.bossIntel)
-                        }
+                        BossCyclePanel(board: board) { select(.bossIntel) }
                     case .bossIntel:
                         BossIntelPanel(board: board, phaseIndex: $phaseIndex, loading: read.loading,
                                        offline: inputs.isOffline || inputs.companion.isOffline) {
@@ -88,9 +77,6 @@ struct BossDossierSheet: View {
                     reader.scrollTo("boss.stun", anchor: .top)
                 }
             }
-        }
-        .sheet(item: $buffs) { selection in
-            StageBuffsSheet(cycleId: selection.id, buffName: selection.buff)
         }
         .sensoryFeedback(PublicHaptics.segment, trigger: tab)
         .sensoryFeedback(PublicHaptics.segment, trigger: name)
@@ -181,7 +167,7 @@ private struct BossDossierFront: View {
             .contentShape(.rect)
         }
         .buttonStyle(AgentsPressStyle())
-        .accessibilityHint("Shows the full stage mechanic, scoring and buffs")
+        .accessibilityHint("Shows the full stage mechanic and scoring rules")
         .deckFace(board.bossName)
         .deckPager(enabled: canPage, page: onPage)
     }
