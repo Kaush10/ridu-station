@@ -303,6 +303,8 @@ private extension PublicEndgameDeadline {
     }
 }
 
+private let todayWellRadius: CGFloat = 16
+
 private struct TodayCalmLine: View {
     var body: some View {
         HStack(spacing: 12) {
@@ -314,7 +316,7 @@ private struct TodayCalmLine: View {
         }
         .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .publicSurface(.well(radius: 16))
+        .publicSurface(.well(radius: todayWellRadius))
         .accessibilityElement(children: .combine)
     }
 }
@@ -344,12 +346,13 @@ private struct TodayThisWeek: View {
                                  max: lostVoid.max, meter: .segments)
                 }
             }
-            .publicSurface(.slab())
+            .clipShape(.rect(cornerRadius: todayWellRadius, style: .circular))
+            .publicSurface(.well(radius: todayWellRadius))
         }
     }
 
     /// Picks this week's free clears from a pop-up menu. On iOS the menu hangs off a clear UIKit button over the row,
-    /// because a SwiftUI `Menu` in the page redraws this slab and its header on every frame of a scroll.
+    /// because a SwiftUI `Menu` in the page redraws the weekly rows and header on every frame of a scroll.
     @ViewBuilder private var notoriousHunt: some View {
         let hunt = week.notoriousHunt
         let detail = "\(hunt.max) free clears a week"
