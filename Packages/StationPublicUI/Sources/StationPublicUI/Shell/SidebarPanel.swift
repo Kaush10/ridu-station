@@ -191,7 +191,7 @@ public struct StationShellAccountHeader: View {
     public var body: some View {
         HStack(spacing: 12) {
             Button {
-                if shell.isOpen { shell.close(withHaptic: false) }
+                if shell.isOpen { shell.close() }
                 openAccount()
             } label: {
                 HStack(spacing: 12) {
@@ -218,7 +218,7 @@ public struct StationShellAccountHeader: View {
             .accessibilityIdentifier("sidebar.account")
 
             Button {
-                if shell.isOpen { shell.close(withHaptic: false) }
+                if shell.isOpen { shell.close() }
                 if let openSettings {
                     openSettings()
                 } else {

@@ -278,6 +278,9 @@ public struct StationDrawer<Content: View, Footer: View>: View {
                     detent = .large
                 }
             }
+            .sensoryFeedback(PublicHaptics.detent, trigger: track.landed) { previous, current in
+                tracksFrame && !accessibility && !prefersFull && previous != nil && current != nil
+            }
             .onChange(of: detent) { _, selected in
                 guard tracksFrame else { return }
                 var next = track

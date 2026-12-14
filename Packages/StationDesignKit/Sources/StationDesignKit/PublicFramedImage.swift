@@ -29,6 +29,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
     private let placeholder: Placeholder
     @Environment(\.displayScale) private var displayScale
     @State private var size = CGSize.zero
+    @State private var failed: LoadKey?
     @State private var framed: (url: URL, framing: String, image: CGImage)?
     @State private var source: (url: URL, image: CGImage)?
 
@@ -45,6 +46,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
 
     public var body: some View {
         let canvas = PublicPixelSize(size, scale: displayScale)
+        let request = LoadKey(url: url, canvas: canvas, framing: framing, fade: fade, live: live)
         GeometryReader { proxy in
             let frame = proxy.size
             let rest = live ? nil : restImage(frame)
@@ -57,6 +59,8 @@ public struct PublicFramedImage<Placeholder: View>: View {
                 Image(decorative: rest, scale: displayScale).resizable()
                     .frame(width: frame.width, height: frame.height)
                     .transition(PublicReveal())
+            } else if url != nil && failed != request {
+                PublicArtworkSkeleton().transition(.identity)
             } else {
                 placeholder
                     .frame(width: frame.width, height: frame.height)
@@ -64,8 +68,8 @@ public struct PublicFramedImage<Placeholder: View>: View {
             }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-        .task(id: LoadKey(url: url, canvas: canvas, framing: framing, fade: fade, live: live)) {
-            await load(canvas: canvas)
+        .task(id: request) {
+            await load(request)
         }
         .clipped()
         .accessibilityHidden(true)
@@ -87,20 +91,21 @@ public struct PublicFramedImage<Placeholder: View>: View {
         return PublicImageCache.shared.cachedImage(for: url, maxPixelSize: Self.liveMaxPixelSize)
     }
 
-    private func load(canvas: PublicPixelSize?) async {
+    private func load(_ request: LoadKey) async {
         guard let url else {
             framed = nil
             source = nil
             return
         }
         if live {
-            guard source?.url != url,
-                  let image = await PublicImageCache.shared.image(for: url, maxPixelSize: Self.liveMaxPixelSize),
-                  !Task.isCancelled else { return }
+            guard source?.url != url else { return }
+            let image = await PublicImageCache.shared.image(for: url, maxPixelSize: Self.liveMaxPixelSize)
+            guard !Task.isCancelled else { return }
+            guard let image else { failed = request; return }
             source = (url, image)
             return
         }
-        guard let canvas else { return }
+        guard let canvas = request.canvas else { return }
         if let cached = PublicImageCache.shared.cachedFramedImage(for: url, canvas: canvas, framing: framing, fade: fade) {
             if framed?.image !== cached { framed = (url, framing, cached) }
             return
@@ -114,7 +119,8 @@ public struct PublicFramedImage<Placeholder: View>: View {
             place(pixels, frame).map { CGRect(x: $0.minX * scale, y: $0.minY * scale,
                                               width: $0.width * scale, height: $0.height * scale) }
         }
-        guard !Task.isCancelled, let image else { return }
+        guard !Task.isCancelled else { return }
+        guard let image else { failed = request; return }
         if framed?.url == url {
             framed = (url, framing, image)
         } else {

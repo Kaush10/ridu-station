@@ -63,11 +63,15 @@ public struct CodexArtwork: Sendable {
         try await wiki.interfaceAnimation(named: engine.name)
     }
 
+    public func wEngineDisc(for engine: CatalogWEngine) async throws -> Asset? {
+        guard let url = try await wEngineDiscURL(for: engine) else { return nil }
+        try Task.checkCancellation()
+        let asset = try await load(url)
+        return asset.format == .gif || asset.format == .webP ? asset : nil
+    }
+
     public func wEngineArt(for engine: CatalogWEngine, animated: Bool) async throws -> Asset {
-        if animated, let url = try? await wEngineDiscURL(for: engine),
-           let asset = try? await load(url), asset.format == .gif || asset.format == .webP {
-            return asset
-        }
+        if animated, let asset = try? await wEngineDisc(for: engine) { return asset }
         try Task.checkCancellation()
         return try await load(engine.icon)
     }

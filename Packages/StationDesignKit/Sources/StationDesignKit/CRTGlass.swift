@@ -32,18 +32,21 @@ public struct CRTGlass: View, Equatable {
     }
 
     public var body: some View {
-        let radius = radius, depth = depth
-        Canvas { context, size in
-            let rect = CGRect(origin: .zero, size: size)
-            let shape = PublicShape.rounded(radius)
-            let outline = shape.path(in: rect)
-            PublicDraw.fill(&context, outline, in: rect, with: .stripes(angle: 180, color: Color(rgba: 0x0000002E), from: 0, to: 1, period: 3))
-            PublicDraw.fill(&context, outline, in: rect, with: .linear(angle: 160, stops: [.init(color: Color(rgba: depth.sheen), location: 0),
-                                                                                         .init(color: .clear, location: depth.sheenEnd)]))
-            PublicDraw.insetShadows(&context, in: rect, shape: shape, shadows: depth.shadows)
+        let glass = PublicSurface(
+            shape: .rounded(radius),
+            paints: [
+                .stripes(angle: 180, color: Color(rgba: 0x0000002E), from: 0, to: 1, period: 3),
+                .linear(angle: 160, stops: [.init(color: Color(rgba: depth.sheen), location: 0),
+                                            .init(color: .clear, location: depth.sheenEnd)])
+            ],
+            shadows: depth.shadows
+        )
+        // Fixed card screens share a raster. Morphing screens draw at their current extent.
+        if depth == .card {
+            glass
+        } else {
+            glass.canvas.allowsHitTesting(false).accessibilityHidden(true)
         }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
@@ -134,6 +137,8 @@ public struct PublicRemoteImage<Placeholder: View>: View {
                     }
                 }
                 .transition(PublicReveal())
+            } else if isPending && Placeholder.self == EmptyView.self {
+                PublicArtworkSkeleton().transition(.identity)
             } else {
                 placeholder
                     .frame(width: box.size.width, height: box.size.height)

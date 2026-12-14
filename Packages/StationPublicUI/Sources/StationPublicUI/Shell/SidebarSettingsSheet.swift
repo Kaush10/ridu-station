@@ -11,6 +11,8 @@ struct SidebarSettingsSheet: View {
     #endif
     @Environment(PublicStation.self) private var station
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var readingStorage = true
+    @State private var cleared = 0
     @State private var exporting = false
     @State private var importing = false
     @State private var regionPicks = 0
@@ -37,7 +39,11 @@ struct SidebarSettingsSheet: View {
             }
         }
         .backupTransfer(exporting: $exporting, importing: $importing)
-        .task { await station.loadSettings() }
+        .task {
+            await station.loadSettings()
+            readingStorage = false
+        }
+        .sensoryFeedback(PublicHaptics.success, trigger: cleared)
         #if DEBUG || TESTFLIGHT
         .sheet(isPresented: $showsCeremonyLab) { CeremonyLab() }
         #endif
@@ -182,12 +188,30 @@ struct SidebarSettingsSheet: View {
     @ViewBuilder private func storage(_ board: SettingsBoard) -> some View {
         SettingsSection("Storage & cache")
         SettingsWell {
-            SettingsValueRow(title: "Local archive", value: SettingsBoard.bytes(board.backup.archiveBytes))
-            SettingsValueRow(title: "Companion disk cache", value: SettingsBoard.bytes(board.backup.companionCacheBytes))
-            SettingsValueRow(title: "Image disk cache", value: SettingsBoard.bytes(board.backup.imageCacheBytes))
+            storageValue("Local archive", bytes: board.backup.archiveBytes)
+            storageValue("Companion disk cache", bytes: board.backup.companionCacheBytes)
+            storageValue("Image disk cache", bytes: board.backup.imageCacheBytes)
             SettingsActionRow(title: "Clear image memory cache", symbol: "arrow.counterclockwise", symbolSize: 15) {
-                Task { await PublicImageCache.shared.clearMemory() }
+                Task {
+                    await PublicImageCache.shared.clearMemory()
+                    cleared += 1
+                }
             }
+        }
+    }
+
+    @ViewBuilder private func storageValue(_ title: String, bytes: Int?) -> some View {
+        if readingStorage && bytes == nil {
+            HStack {
+                Text(title).publicText(PublicTextStyle(15, .medium))
+                Spacer(minLength: 8)
+                PublicLoadingLine(width: 64)
+            }
+            .frame(minHeight: PublicMetric.tap)
+            .accessibilityElement(children: .combine)
+            .accessibilityValue("Calculating")
+        } else {
+            SettingsValueRow(title: title, value: SettingsBoard.bytes(bytes))
         }
     }
 

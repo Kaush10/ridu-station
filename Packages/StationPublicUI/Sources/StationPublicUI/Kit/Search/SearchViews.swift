@@ -90,7 +90,7 @@ private struct SearchAvatarView: View {
     var body: some View {
         switch avatar {
         case let .portrait(url, tint):
-            PublicRemoteImage(url, focus: .top) { Color.clear }
+            PublicRemoteImage(url, focus: .top)
                 .frame(width: SearchStyle.avatar, height: SearchStyle.avatar)
                 .background(url == nil ? Attribute.tint(tint).opacity(0.34) : PublicColor.bezel)
                 .clipShape(.circle)
@@ -371,12 +371,7 @@ struct StationSearch<Query: StationSearchQuery, SortMenu: View>: ViewModifier {
     let sortMenu: SortMenu
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selected: Query.Token?
-    @State private var fixes = 0
-
-    private struct Feedback: Equatable {
-        let tokens: Int
-        let fixes: Int
-    }
+    @State private var edits = 0
 
     func body(content: Content) -> some View {
         let suggestions = focused ? surface.suggestions(query) : nil
@@ -392,9 +387,7 @@ struct StationSearch<Query: StationSearchQuery, SortMenu: View>: ViewModifier {
                                  edit: edit, backspace: backspace)
             }
             .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: query.tokens)
-            .sensoryFeedback(PublicHaptics.selection, trigger: Feedback(tokens: query.tokens.count, fixes: fixes)) { old, new in
-                new.tokens > old.tokens || new.fixes != old.fixes
-            }
+            .sensoryFeedback(PublicHaptics.selection, trigger: edits)
             .onChange(of: focused) { _, editing in
                 if !editing { change { $0.end() } }
             }
@@ -417,10 +410,12 @@ struct StationSearch<Query: StationSearchQuery, SortMenu: View>: ViewModifier {
     private func backspace() -> Bool {
         var spent = false
         change { spent = $0.backspace() }
+        if spent { edits += 1 }
         return spent
     }
 
     private func edit(_ edit: StationSearchEdit<Query.Token>) {
+        edits += 1
         switch edit {
         case let .select(token): change { $0.select(token) }
         case let .remove(token): change { $0.remove(token) }
@@ -432,11 +427,12 @@ struct StationSearch<Query: StationSearchQuery, SortMenu: View>: ViewModifier {
     }
 
     private func commit(_ token: Query.Token) {
+        edits += 1
         change { $0.commit(token) }
     }
 
     private func fix(_ action: SearchRecoveryAction<Query.Token>) {
-        fixes += 1
+        edits += 1
         withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) { query.apply(action) }
     }
 }

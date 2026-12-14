@@ -312,6 +312,21 @@ struct SidebarTests {
     }
 
     #if os(iOS)
+    @Test(arguments: [true, false])
+    func selectionReplacesThePageBeforeTheSidebarStartsClosing(reduced: Bool) {
+        let motion = SidebarMotionModel(isOpen: true)
+        motion.layout(width: 300, reduceMotion: reduced, externalIsOpen: nil)
+        var root = PublicRoot.today
+        motion.actions.select {
+            #expect(motion.position(for: 300) == 300)
+            root = .codex
+        }
+        #expect(root == .codex)
+        #expect(motion.position(for: 300) == 0)
+        motion.actions.select { root = .events }
+        #expect(root == .codex)
+    }
+
     @Test func draggingKeepsShellActionsStableAndOnlyInvalidatesMotionReaders() {
         let motion = SidebarMotionModel(isOpen: false)
         motion.layout(width: 300, reduceMotion: false, externalIsOpen: nil)

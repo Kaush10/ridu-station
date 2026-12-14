@@ -104,8 +104,10 @@ final class SidebarMotionModel {
         open: { [weak self] tap in self?.settle(open: true, tap: tap) },
         close: { [weak self] tap in self?.settle(open: false, tap: tap) },
         select: { [weak self] changed, action in
-            if changed { self?.selection.selectionChanged() }
-            self?.settle(open: false, completion: action)
+            guard let self, canInteractWithSidebar else { return }
+            if changed { selection.selectionChanged() }
+            action()
+            settle(open: false, tap: !changed)
         },
         closeAndPerform: { [weak self] action in self?.settle(open: false, completion: action) },
         prepareTap: { [weak self] in self?.soft.prepare() },
@@ -178,6 +180,7 @@ final class SidebarMotionModel {
         guard !isSettling else { return }
         let interval = StationPerf.begin("StationShell.settle")
         targetOpen = open
+        if tap { soft.impactOccurred(intensity: 0.4) }
 
         let target = open ? width : 0
         let speed = SidebarMotion.initialVelocity(velocity, from: position(for: width), to: target)
@@ -199,7 +202,6 @@ final class SidebarMotionModel {
                 externalIsOpen.wrappedValue = open
             }
             isSettling = false
-            if tap { soft.impactOccurred(intensity: 0.4) }
             completion?()
             if let pending = pendingExternalOpen {
                 pendingExternalOpen = nil

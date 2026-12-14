@@ -60,7 +60,7 @@ struct WEngineDiscTests {
         #expect(poster == [frames[0]])
     }
 
-    @Test func unreadableDataLeavesTheStaticIconInPlace() async {
+    @Test func unreadableDataYieldsNoFramesForTheFallback() async {
         let frames = await capture(Data("not an image".utf8), animated: true, limit: 1)
         #expect(frames.isEmpty)
     }
@@ -74,7 +74,8 @@ struct WEngineDiscTests {
         // Qingming Birdcage has an English GIF. Cauldron of Clarity has a Japanese WebP.
         for id in [14137, 13019, 13101, 14134, 13005] {
             let engine = try #require(PublicCatalog.bundled.wEngine(id))
-            let asset = try await artwork.wEngineArt(for: engine, animated: true)
+            let disc = try await artwork.wEngineDisc(for: engine)
+            let asset = try #require(disc)
             #expect(asset.url != engine.icon)
             let source = try #require(CGImageSourceCreateWithData(asset.bytes as CFData, nil))
             let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
