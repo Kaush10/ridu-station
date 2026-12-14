@@ -53,7 +53,7 @@ struct TodayBody: View {
                     }
                     .zIndex(1)
                     if let window = accountCards.checkIn {
-                        TodayCheckInRitual(window: window, action: station.checkInAction, onSign: station.signCheckIn)
+                        TodayCheckInCard(window: window)
                             .id(inputs.uid)
                             .padding(.top, hasBroadcast || accountCards.pass != nil ? 12 : 0)
                             .zIndex(2)
@@ -76,6 +76,15 @@ struct TodayBody: View {
         #else
         .stats
         #endif
+    }
+}
+
+private struct TodayCheckInCard: View {
+    let window: TodayCheckInWindow
+    @Environment(PublicStation.self) private var station
+
+    var body: some View {
+        TodayCheckInRitual(window: window, action: station.checkInAction, onSign: station.signCheckIn)
     }
 }
 

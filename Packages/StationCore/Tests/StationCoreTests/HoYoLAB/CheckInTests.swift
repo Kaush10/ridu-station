@@ -19,6 +19,30 @@ struct CheckInTests {
         #expect(server.requests.allSatisfy { $0.header("x-rpc-signgame") == "zzz" })
     }
 
+    @Test func artworkAndMissedRewardsComeFromTheCalendar() async throws {
+        let icon = "https://act-webstatic.hoyoverse.com/reward.png"
+        let item = #"{"name":"Dennies","cnt":3000,"icon":"\#(icon)"}"#
+        let awards = Array(repeating: item, count: 30) + [#"{"name":"Logs","cnt":2,"icon":"http://example.org/log.png"}"#]
+        let list = awards.joined(separator: ",")
+        for makeup in [true, false] {
+            let server = StubServer { request in
+                if request.url.path().hasSuffix("/info") {
+                    return .json(#"{"retcode":0,"message":"OK","data":{"total_sign_day":24,"today":"2026-12-30","is_sign":false}}"#)
+                }
+                return .json(#"{"retcode":0,"message":"OK","data":{"month":12,"resign":\#(makeup),"awards":[\#(list)]}}"#)
+            }
+            let checkIn = try await HoYoLABFixtures.client(server).checkIn()
+            #expect(checkIn.todaysReward?.icon?.absoluteString == icon)
+            #expect(checkIn.rewards.last == .init(name: "Logs", count: 2))
+            #expect(checkIn.lastReachableDay == (makeup ? nil : 26))
+        }
+    }
+
+    @Test func rewardsCachedBeforeArtworkStillDecode() throws {
+        let data = Data(#"{"name":"Polychromes","count":20}"#.utf8)
+        #expect(try JSONDecoder().decode(CheckIn.Reward.self, from: data) == .init(name: "Polychromes", count: 20))
+    }
+
     @Test func checkInStillReadsWhenRewardsAreMissing() async throws {
         let server = StubServer { request in
             request.url.path().hasSuffix("/info") ? HoYoLABFixtures.json("checkin-info") : HoYoLABFixtures.retcode(-1)

@@ -1,4 +1,36 @@
-{"retcode":0,"message":"OK","data":{"month":12,"biz":"nap","resign":false,"awards":[
- {"icon":"","name":"Polychrome","cnt":20},{"icon":"","name":"Dennies","cnt":5000},{"icon":"","name":"Official Investigator Log","cnt":2},
- {"icon":"","name":"W-Engine Power Supply","cnt":3},{"icon":"","name":"Polychrome","cnt":20}
-]}}
+{
+  "retcode": 0,
+  "message": "OK",
+  "data": {
+    "month": 12,
+    "biz": "nap",
+    "resign": false,
+    "awards": [
+      {
+        "icon": "https://act-webstatic.hoyoverse.com/event-static/2024/06/11/d7da97e53408b8485a9f9f0fe339f853_2231547654644822801.png",
+        "name": "Polychrome",
+        "cnt": 20
+      },
+      {
+        "icon": "https://act-webstatic.hoyoverse.com/event-static/2024/06/11/a48b5572458c09cbeb2e1eb71bbe3a7d_4802697224426521219.png",
+        "name": "Dennies",
+        "cnt": 5000
+      },
+      {
+        "icon": "https://act-webstatic.hoyoverse.com/event-static/2024/06/11/44b4b886ce242797a4d6e4b7d3c349b0_5514956065044058103.png",
+        "name": "Official Investigator Log",
+        "cnt": 2
+      },
+      {
+        "icon": "https://act-webstatic.hoyoverse.com/event-static/2024/06/11/3b96568c4c9e878c4d2c1bcb1aad95f5_6098291568171604330.png",
+        "name": "W-Engine Power Supply",
+        "cnt": 3
+      },
+      {
+        "icon": "https://act-webstatic.hoyoverse.com/event-static/2024/06/11/d7da97e53408b8485a9f9f0fe339f853_2231547654644822801.png",
+        "name": "Polychrome",
+        "cnt": 20
+      }
+    ]
+  }
+}

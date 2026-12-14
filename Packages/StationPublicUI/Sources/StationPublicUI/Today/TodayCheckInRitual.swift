@@ -7,7 +7,7 @@ struct TodayCheckInWindow: Equatable {
         enum State: Equatable {
             case complete
             case today(signed: Bool)
-            case upcoming
+            case upcoming, missed
         }
 
         let id: Int
@@ -23,6 +23,7 @@ struct TodayCheckInWindow: Equatable {
 
     let days: [Day]
     let month: String
+    let remoteArt: Bool
     let total: Int
     let blocked: HoYoLABError?
     let today: Day
@@ -35,6 +36,7 @@ struct TodayCheckInWindow: Equatable {
     }
 
     init(_ checkIn: CheckIn, in inputs: PublicInputs) {
+        remoteArt = inputs.remoteArt
         let date = inputs.clock.day(containing: inputs.now)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = inputs.region.timeZone
@@ -51,7 +53,9 @@ struct TodayCheckInWindow: Equatable {
         days = (first..<(first + 7)).map { slot in
             if slot == index { return todaySlot }
             let reward = checkIn.rewards.indices.contains(slot) ? checkIn.rewards[slot] : nil
-            return Day(id: slot + 1, state: slot < index ? .complete : .upcoming, reward: reward)
+            let missed = checkIn.lastReachableDay.map { slot >= $0 } ?? false
+            let state: Day.State = slot < index ? .complete : missed ? .missed : .upcoming
+            return Day(id: slot + 1, state: state, reward: reward)
         }
         switch inputs.gate {
         case .paused(let error, _): blocked = error
@@ -62,11 +66,13 @@ struct TodayCheckInWindow: Equatable {
 }
 
 enum CheckInControl: Equatable {
-    case ready, sending, received, retry, paused(String), back
+    case ready, sending, received, retry, paused(String), upcoming, missed
 
     init(window: TodayCheckInWindow, action: CheckInAction, selection: Int?) {
-        if !window.selected(selection).isToday { self = .back }
-        else if window.signedToday { self = .received }
+        let day = window.selected(selection)
+        if day.isSigned { self = .received }
+        else if day.state == .missed { self = .missed }
+        else if !day.isToday { self = .upcoming }
         else if action == .signing { self = .sending }
         else if let reason = window.blocked {
             self = switch reason {
@@ -88,11 +94,8 @@ struct TodayCheckInRitual: View {
     let onSign: () async -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.displayScale) private var displayScale
     @State private var selection: Int?
-
-    private var control: CheckInControl {
-        CheckInControl(window: window, action: action, selection: selection)
-    }
 
     var body: some View {
         VStack(spacing: 11) {
@@ -109,12 +112,19 @@ struct TodayCheckInRitual: View {
             }
             .padding(.horizontal, 4)
 
+            let selected = window.selected(selection)
             HStack(spacing: 0) {
                 ForEach(window.days) { day in
-                    CheckInSpine(day: day, selected: day.id == (selection ?? window.today.id),
-                                 sending: day.isToday && action == .signing) {
-                        selection = day.isToday || selection == day.id ? nil : day.id
+                    Button {
+                        selection = day.isToday ? nil : day.id
+                    } label: {
+                        CheckInSpine(day: day, selected: day.id == selected.id).equatable()
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(day.isToday ? "Day \(day.id), today" : "Day \(day.id)")
+                    .accessibilityValue(day.accessibilityValue)
+                    .accessibilityAddTraits(day.id == selected.id ? .isSelected : [])
+                    .accessibilityHint("Shows reward details")
                 }
             }
             .disabled(action == .signing)
@@ -127,16 +137,28 @@ struct TodayCheckInRitual: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                 : AnyLayout(HStackLayout(spacing: 8))
             layout {
-                receipt
-                key
+                CheckInReward(reward: selected.reward, remoteArt: window.remoteArt)
+                key(CheckInControl(window: window, action: action, selection: selection))
             }
             .padding(.horizontal, 4)
         }
         .padding(.horizontal, 12)
         .padding(.top, 15)
         .padding(.bottom, 12)
-        .publicSurface(.slab(shape: .continuous(28)))
+        .background { PublicSlabBacking(cornerRadius: 28) }
+        .task(id: window.days.map { $0.reward?.icon }, priority: .utility) {
+            guard window.remoteArt else { return }
+            let size = CGSize(width: CheckInReward.edge, height: CheckInReward.edge)
+            let pixels = PublicImageCache.bucketedPixelSize(size, scale: displayScale)
+            var seen = Set<URL>()
+            for day in [window.today] + window.days {
+                guard !Task.isCancelled else { return }
+                guard let url = day.reward?.icon, seen.insert(url).inserted else { continue }
+                _ = await PublicImageCache.shared.image(for: url, maxPixelSize: pixels)
+            }
+        }
         .onChange(of: window.today.id) { selection = nil }
+        .onChange(of: window.month) { selection = nil }
         .sensoryFeedback(trigger: action) { old, new in
             guard old == .signing else { return nil }
             if case .failed = new { return PublicHaptics.failure }
@@ -155,47 +177,27 @@ struct TodayCheckInRitual: View {
             .animation(reduceMotion ? nil : PublicMotion.number, value: window.total)
     }
 
-    private var receipt: some View {
-        let day = window.selected(selection)
-        let label = switch day.state {
-        case .complete: "Day \(day.id) · Collected"
-        case .upcoming: "Day \(day.id) · Upcoming"
-        case .today: control == .retry ? "Check-in failed" : "Today’s reward"
-        }
-        return VStack(alignment: .leading, spacing: 3) {
-            Text(label).publicText(PublicType.detail, color: control == .retry ? PublicColor.down : PublicColor.detail)
-            if let reward = day.reward {
-                Text("\(reward.name) \(Text("×\(TodayFormat.number(reward.count))").foregroundStyle(PublicColor.figureDim))")
-                    .publicText(PublicType.rowTitle)
-                    .minimumScaleFactor(0.88)
-            } else {
-                Text("Reward unavailable").publicText(PublicType.rowTitle)
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, minHeight: PublicMetric.key, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .contentTransition(.opacity)
-        .animation(PublicMotion.light, value: day.id)
-    }
-
-    private var key: some View {
+    private func key(_ control: CheckInControl) -> some View {
         ZStack {
             switch control {
-            case .back:
-                Button("Today") { selection = nil }
-                    .buttonStyle(.publicKey(.metal, fillsWidth: true))
-                    .accessibilityIdentifier("today.checkIn.return")
+            case .upcoming, .missed:
+                Text(control == .missed ? "Missed" : "Upcoming")
+                    .publicText(PublicType.keyLabel, color: PublicColor.figureDim)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, minHeight: PublicMetric.key)
+                    .accessibilityIdentifier(control == .missed ? "today.checkIn.missed" : "today.checkIn.upcoming")
             case .received:
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark").fixedPublicFont(.symbol(14, .bold)).foregroundStyle(PublicColor.up)
                     Text("Claimed").publicText(PublicType.keyLabel)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
                 .frame(maxWidth: .infinity, minHeight: PublicMetric.key)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Checked in today")
+                .accessibilityLabel(selection == nil ? "Checked in today" : "Claimed")
                 .accessibilityIdentifier("today.checkIn.received")
-                .transition(reduceMotion ? .opacity : .scale(scale: 0.94).combined(with: .opacity))
             case .paused(let reason):
                 Text(reason).publicText(PublicType.detail)
                     .multilineTextAlignment(.center)
@@ -215,55 +217,78 @@ struct TodayCheckInRitual: View {
         .frame(width: typeSize.isAccessibilitySize ? nil : 114)
         .publicSurface(.well(radius: 22))
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .animation(reduceMotion ? PublicMotion.light : PublicMotion.tabSnap, value: control)
+        .animation(reduceMotion ? nil : PublicMotion.light, value: action)
     }
 }
 
-private struct CheckInSpine: View {
-    let day: TodayCheckInWindow.Day
-    let selected: Bool
-    let sending: Bool
-    let select: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+private extension TodayCheckInWindow.Day {
+    var accessibilityValue: String {
+        let item = reward.map { "\($0.count) \($0.name)" } ?? "Reward unavailable"
+        switch state {
+        case .complete, .today(signed: true): return "Claimed, \(item)"
+        case .upcoming: return "Upcoming, \(item)"
+        case .missed: return "Missed, \(item)"
+        case .today(signed: false): return item
+        }
+    }
+}
+
+private struct CheckInReward: View {
+    static let edge: CGFloat = 44
+    let reward: CheckIn.Reward?
+    let remoteArt: Bool
 
     var body: some View {
-        Button(action: select) {
-            VStack(spacing: 0) {
-                Text("\(day.id)")
-                    .publicText(PublicTextStyle(12, .bold, tabular: true,
-                                                color: selected ? PublicColor.onLit : PublicColor.figureDim, maxScale: 1.25))
-                Spacer(minLength: 0)
-                CheckInRewardGlyph(name: day.reward?.name, selected: selected)
-                    .frame(width: 26, height: 26)
-                    .opacity(day.isSigned && !selected ? 0.72 : 1)
-                Spacer(minLength: 0)
-                indicator.accessibilityHidden(true)
+        HStack(spacing: 6) {
+            if let reward {
+                PublicRemoteImage(remoteArt ? reward.icon : nil, fit: true) {
+                    Image(systemName: "gift.fill")
+                        .fixedPublicFont(.symbol(22, .semibold))
+                        .foregroundStyle(PublicColor.detail)
+                }
+                .frame(width: Self.edge, height: Self.edge)
+                Text("×\(TodayFormat.number(reward.count))")
+                    .publicText(PublicType.figureCard)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            } else {
+                Text("Reward unavailable").publicText(PublicType.detail)
             }
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity)
-            .frame(height: 74)
-            .background {
-                Self.spine.equatable()
-                Self.satin.equatable().opacity(selected ? 1 : 0)
-            }
-            .offset(y: reduceMotion ? 0 : sending ? 2 : selected ? -2 : 0)
-            .animation(reduceMotion ? PublicMotion.light : PublicMotion.tabSnap, value: selected)
-            .animation(reduceMotion ? nil : PublicMotion.land, value: sending)
-            .keyframeAnimator(initialValue: 1.0, trigger: day.isToday && day.isSigned) { [reduceMotion] face, scale in
-                face.scaleEffect(y: reduceMotion ? 1 : scale, anchor: .bottom)
-            } keyframes: { _ in
-                CubicKeyframe(0.955, duration: 0.065)
-                SpringKeyframe(1, duration: 0.27, spring: Spring(response: 0.22, dampingRatio: 0.68))
-            }
-            .padding(.horizontal, 2)
-            .contentShape(.rect)
         }
-        .buttonStyle(CheckInPress())
-        .accessibilityLabel(day.isToday ? "Day \(day.id), today" : "Day \(day.id)")
-        .accessibilityValue(accessibilityValue)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityRemoveTraits(selected ? [] : .isSelected)
-        .accessibilityHint("Shows reward details")
+        .frame(maxWidth: .infinity, minHeight: PublicMetric.key, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(reward.map { "\($0.count) \($0.name)" } ?? "Reward unavailable")
+    }
+}
+
+private struct CheckInSpine: View, Equatable {
+    let day: TodayCheckInWindow.Day
+    let selected: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.day == rhs.day && lhs.selected == rhs.selected
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("\(day.id)")
+                .publicText(PublicTextStyle(12, .bold, tabular: true,
+                                            color: selected ? PublicColor.onLit : PublicColor.figureDim, maxScale: 1.25))
+            Spacer(minLength: 0)
+            Image(systemName: "gift.fill")
+                .fixedPublicFont(.symbol(17, .semibold))
+                .foregroundStyle(selected ? PublicColor.onLit : PublicColor.detail)
+                .frame(width: 26, height: 26)
+            Spacer(minLength: 0)
+            indicator.accessibilityHidden(true)
+        }
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .frame(height: 74)
+        .background { (selected ? Self.satin : Self.spine).equatable() }
+        .padding(.horizontal, 2)
+        .contentShape(.rect)
     }
 
     private var indicator: some View {
@@ -273,6 +298,9 @@ private struct CheckInSpine: View {
                     .fixedPublicFont(.symbol(13, .heavy))
                     .foregroundStyle(selected ? PublicColor.checkInCheckInk : PublicColor.lampGreen)
                     .transition(reduceMotion ? .opacity : .offset(y: 4).combined(with: .opacity))
+            } else if day.state == .missed {
+                Image(systemName: "minus").fixedPublicFont(.symbol(12, .bold))
+                    .foregroundStyle(selected ? PublicColor.onLit : PublicColor.muted)
             } else {
                 (day.isToday ? LipTone.amber : LipTone.unlit).lamp.equatable().frame(width: 14, height: 3)
             }
@@ -281,61 +309,6 @@ private struct CheckInSpine: View {
         .animation(reduceMotion ? PublicMotion.light : PublicMotion.checkMorph, value: day.isSigned)
     }
 
-    private var accessibilityValue: String {
-        let reward = day.reward.map { "\($0.count) \($0.name)" } ?? "Reward unavailable"
-        return day.isSigned ? "Collected, \(reward)" : reward
-    }
-
     private static let satin = PublicSurface.litKey(shape: .rounded(10))
     private static let spine = PublicSurface.metalKey(shape: .rounded(10))
-}
-
-private struct CheckInPress: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.publicPressed(configuration.isPressed, release: PublicMotion.tabSnap)
-    }
-}
-
-private struct CheckInRewardGlyph: View {
-    let name: String?
-    let selected: Bool
-
-    var body: some View {
-        switch name?.lowercased() {
-        case "polychrome":
-            PolychromeGlyph()
-        case "denny", "dennies":
-            ZStack {
-                Circle().fill(.linearGradient(colors: [PublicColor.passYellow, PublicColor.amber],
-                                              startPoint: .topLeading, endPoint: .bottomTrailing))
-                Circle().strokeBorder(PublicColor.onLit, lineWidth: 1.5)
-                Circle().strokeBorder(PublicColor.onLit.opacity(0.45), lineWidth: 1).padding(3)
-                Image(systemName: "d.circle.fill").fixedPublicFont(.symbol(15, .bold))
-                    .foregroundStyle(PublicColor.passStubInk)
-            }.frame(width: 23, height: 23)
-        case let name? where name.contains("investigator log"):
-            cartridge("person.text.rectangle.fill", color: PublicColor.logBlue)
-        case let name? where name.contains("w-engine"):
-            cartridge("bolt.fill", color: PublicColor.supplyViolet)
-        default:
-            Image(systemName: name == nil ? "gift" : "gift.fill")
-                .fixedPublicFont(.symbol(17, .semibold))
-                .foregroundStyle(selected ? PublicColor.onLit : PublicColor.detail)
-        }
-    }
-
-    private func cartridge(_ symbol: String, color: Color) -> some View {
-        VStack(spacing: 2) {
-            Capsule().fill(PublicColor.onLit).frame(width: 10, height: 2)
-            Image(systemName: symbol).fixedPublicFont(.symbol(10, .bold))
-                .foregroundStyle(PublicColor.onLit)
-            Capsule().fill(PublicColor.onLit).frame(width: 12, height: 2)
-        }
-        .frame(width: 18, height: 23)
-        .background(.linearGradient(colors: [PublicColor.white, color, color.opacity(0.8)],
-                                    startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: .rect(cornerRadius: PublicRadius.reward))
-        .overlay { RoundedRectangle(cornerRadius: PublicRadius.reward).strokeBorder(PublicColor.onLit, lineWidth: 1.3) }
-        .rotationEffect(.degrees(-9))
-    }
 }

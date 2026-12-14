@@ -125,13 +125,23 @@ struct TodayCheckInWindowTests {
         let checkIn = CheckIn(signedToday: false, totalDays: 3, rewards: [])
         let window = TodayCheckInWindow(checkIn, in: inputs)
         #expect(CheckInControl(window: window, action: .idle, selection: nil) == .ready)
-        #expect(CheckInControl(window: window, action: .idle, selection: 2) == .back)
-        #expect(CheckInControl(window: window, action: .idle, selection: 7) == .back)
+        #expect(CheckInControl(window: window, action: .idle, selection: 2) == .received)
+        #expect(CheckInControl(window: window, action: .idle, selection: 7) == .upcoming)
         #expect(CheckInControl(window: window, action: .signing, selection: nil) == .sending)
         #expect(CheckInControl(window: window, action: .failed(.decodeError), selection: nil) == .retry)
         inputs.gate = .paused(.captchaRequired(retcode: 1034), since: inputs.now)
         let paused = TodayCheckInWindow(checkIn, in: inputs)
         #expect(CheckInControl(window: paused, action: .idle, selection: nil) == .paused("Verify HoYoLAB"))
+    }
+
+    @Test func missedIsReservedForRewardsBeyondTheLastReachableSlot() {
+        let inputs = PublicInputs(now: america(12, 30, 8, 0))
+        let checkIn = CheckIn(signedToday: false, totalDays: 24, rewards: [], lastReachableDay: 26)
+        let window = TodayCheckInWindow(checkIn, in: inputs)
+        #expect(CheckInControl(window: window, action: .idle, selection: 24) == .received)
+        #expect(CheckInControl(window: window, action: .idle, selection: 25) == .ready)
+        #expect(CheckInControl(window: window, action: .idle, selection: 26) == .upcoming)
+        #expect(CheckInControl(window: window, action: .idle, selection: 27) == .missed)
     }
 
     @MainActor @Test func checkInKeepsItsFootprintAcrossConfirmation() {
@@ -192,6 +202,7 @@ struct TodayCheckInWindowTests {
     @Test func signedTodayMarksTodaysDayAsSignedAlongsideCompletedDays() async throws {
         let station = try await openScene(.todayCheckIn)
         let unsigned = try #require(TodayAccountCards(in: station.inputs).checkIn)
+        #expect(unsigned.days.allSatisfy { $0.reward?.icon?.host == "act-webstatic.hoyoverse.com" })
         #expect(unsigned.days.map(\.isSigned) == [true, true, true, false, false, false, false])
 
         await station.signCheckIn()

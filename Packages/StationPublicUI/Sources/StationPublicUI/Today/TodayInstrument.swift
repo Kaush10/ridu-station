@@ -8,7 +8,6 @@ struct TodayInstrument: View {
     let board: TodayBoard
     let history: Bool
     let openDay: String?
-    let pick: (ActivityDay) -> Void
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
 
@@ -20,7 +19,8 @@ struct TodayInstrument: View {
                 .frame(height: TodayEngagementRow.height, alignment: .top)
                 .padding(EdgeInsets(top: 16, leading: 16, bottom: 0, trailing: 16))
             if let activity = board.activity {
-                well(activity)
+                TodayActivityWell(activity: activity, history: history, openDay: openDay)
+                    .equatable()
                     .padding(EdgeInsets(top: 18, leading: 16, bottom: 0, trailing: 16))
             }
         }
@@ -34,15 +34,6 @@ struct TodayInstrument: View {
                                isUncovered: !navigation.hasSheet(on: .today))
         } else {
             TodayDarkMessage(connection: board.connection)
-        }
-    }
-
-    @ViewBuilder private func well(_ activity: PublicActivity) -> some View {
-        if history {
-            TodayHistory(activity: activity, openDay: openDay, pick: pick)
-        } else {
-            ActivityGrid(months: TodayFormat.months(activity.weeks(18), style: .strip), style: .strip,
-                         selection: openDay, onPick: pick)
         }
     }
 }
@@ -309,16 +300,24 @@ private struct TodayStats: View {
     }
 }
 
-private struct TodayHistory: View {
+private struct TodayActivityWell: View, @MainActor Equatable {
     let activity: PublicActivity
+    let history: Bool
     let openDay: String?
-    let pick: (ActivityDay) -> Void
+    @Environment(PublicNavigation.self) private var navigation
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.history == rhs.history && lhs.openDay == rhs.openDay && lhs.activity == rhs.activity
+    }
 
     var body: some View {
+        let style: ActivityGrid.Style = history ? .calendar : .strip
+        let months = TodayFormat.months(activity.weeks(history ? 27 : 18), style: style)
         VStack(alignment: .leading, spacing: 14) {
-            ActivityGrid(months: TodayFormat.months(activity.weeks(27), style: .calendar), style: .calendar,
-                         selection: openDay, onPick: pick)
-            if activity.isDayOne {
+            ActivityGrid(months: months, style: style, selection: openDay) { day in
+                navigation.present(.day(GameDay(day.id)), on: .today)
+            }
+            if history && activity.isDayOne {
                 Text("History starts today. Days before \(TodayFormat.monthDay(of: activity.today)) stay unobserved.")
                     .publicText(PublicTextStyle(12, color: PublicColor.muted))
                     .padding(.horizontal, 4)

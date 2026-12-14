@@ -17,7 +17,10 @@ nonisolated struct PublicLaunchCache: Sendable {
         guard let data = try? Data(contentsOf: checkInFile),
               let kept = try? JSONDecoder().decode(KeptCheckIn.self, from: data), kept.account == account else { return nil }
         let day = GameDay(index: kept.day)
-        if day == today { return CheckIn(signedToday: kept.signedToday, totalDays: kept.totalDays, rewards: kept.rewards) }
+        if day == today {
+            return CheckIn(signedToday: kept.signedToday, totalDays: kept.totalDays, rewards: kept.rewards,
+                           lastReachableDay: kept.lastReachableDay)
+        }
         guard day < today else { return nil }
         let sameMonth = day.year == today.year && day.month == today.month
         return CheckIn(signedToday: false, totalDays: sameMonth ? kept.totalDays : 0, rewards: sameMonth ? kept.rewards : [])
@@ -25,7 +28,8 @@ nonisolated struct PublicLaunchCache: Sendable {
 
     func keep(_ checkIn: CheckIn, for account: HoYoLABAccountID, on day: GameDay) {
         let kept = KeptCheckIn(account: account, day: day.index, signedToday: checkIn.signedToday,
-                               totalDays: checkIn.totalDays, rewards: checkIn.rewards)
+                               totalDays: checkIn.totalDays, rewards: checkIn.rewards,
+                               lastReachableDay: checkIn.lastReachableDay)
         guard let data = try? JSONEncoder().encode(kept) else { return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? data.write(to: checkInFile, options: .atomic)
@@ -37,5 +41,6 @@ nonisolated struct PublicLaunchCache: Sendable {
         let signedToday: Bool
         let totalDays: Int
         let rewards: [CheckIn.Reward]
+        let lastReachableDay: Int?
     }
 }

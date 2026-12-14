@@ -245,6 +245,12 @@ public final class PublicStation {
     }
 
     private func keepCheckIn(_ checkIn: CheckIn) {
+        if let current = inputs.checkIn {
+            if current == checkIn { return }
+            // A successful status read can arrive without its calendar. Keep the matching receipt intact.
+            if checkIn.rewards.isEmpty, current.signedToday == checkIn.signedToday,
+               current.totalDays == checkIn.totalDays { return }
+        }
         inputs.checkIn = checkIn
         guard case .hoyolab(_, let account) = inputs.account else { return }
         launchCache.keep(checkIn, for: account, on: inputs.clock.day(containing: inputs.now))
@@ -402,7 +408,8 @@ public final class PublicStation {
             // HoYoLAB has accepted the claim. The calendar read reconciles the count and mustn't undo the receipt.
             if let previous = inputs.checkIn, !previous.signedToday, (0..<day.day).contains(previous.totalDays),
                day == inputs.clock.day(containing: services.now()) {
-                keepCheckIn(CheckIn(signedToday: true, totalDays: previous.totalDays + 1, rewards: previous.rewards))
+                keepCheckIn(CheckIn(signedToday: true, totalDays: previous.totalDays + 1, rewards: previous.rewards,
+                                    lastReachableDay: previous.lastReachableDay))
                 checkInAction = .idle
             }
             let checkIn = try await client.checkIn()

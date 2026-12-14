@@ -23,11 +23,11 @@ struct TodayScreen: View {
                    pageContentOwnsLayout: true) {
             BrushWordmark(wordmark)
         } medium: {
-            TodayInstrument(board: board, history: false, openDay: openDay, pick: pick)
+            TodayInstrument(board: board, history: false, openDay: openDay)
                 .publicHeadReadout(TodayFormat().headReadout(board, mode: cards.mode(deckMode), in: station.inputs))
         } expanded: {
             if board.activity != nil {
-                TodayInstrument(board: board, history: true, openDay: openDay, pick: pick)
+                TodayInstrument(board: board, history: true, openDay: openDay)
             }
         } content: {
             TodayBody(board: board, accountCards: cards, deckMode: $deckMode)
@@ -84,10 +84,6 @@ struct TodayScreen: View {
     private var openDay: String? {
         guard case .day(let day) = navigation.sheet(of: .today) else { return nil }
         return (day ?? station.inputs.clock.day(containing: station.inputs.now)).description
-    }
-
-    private func pick(_ day: ActivityDay) {
-        navigation.present(.day(GameDay(day.id)), on: .today)
     }
 }
 

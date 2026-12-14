@@ -371,8 +371,10 @@ public enum PublicFixture {
         guard let info = payload(body(checkIn.appending(path: "info"))),
               let total = info["total_sign_day"] as? Int, let signed = info["is_sign"] as? Bool else { return }
         let awards = payload(body(checkIn.appending(path: "home")))?["awards"] as? [[String: Any]] ?? []
-        let rewards = awards.compactMap { award in
-            (award["name"] as? String).flatMap { name in (award["cnt"] as? Int).map { CheckIn.Reward(name: name, count: $0) } }
+        let rewards: [CheckIn.Reward] = awards.compactMap { award in
+            guard let name = award["name"] as? String, let count = award["cnt"] as? Int else { return nil }
+            let icon = (award["icon"] as? String).flatMap { URL(string: $0) }
+            return CheckIn.Reward(name: name, count: count, icon: icon)
         }
         cache.keep(CheckIn(signedToday: signed, totalDays: total, rewards: rewards), for: jar.accountID,
                    on: region.clock.day(containing: now))
@@ -592,8 +594,7 @@ public enum PublicFixture {
             case "sg-public-api.hoyolab.com":
                 if path.hasSuffix("/zzz/os/info") { return .file(ledger.signed ? "checkin-info-signed.json" : files.checkIn) }
                 if path.hasSuffix("/zzz/os/home") {
-                    if !files.passActive, let data = checkInRitualHomeData() { return .data(data) }
-                    return .file("checkin-home.json")
+                    return .file(files.passActive ? "checkin-home.json" : "checkin-ritual.json")
                 }
                 if path.hasSuffix("/zzz/os/sign") {
                     ledger.sign()
@@ -636,23 +637,6 @@ public enum PublicFixture {
         payload["member_card"] = memberCard
         root["data"] = payload
         return try? JSONSerialization.data(withJSONObject: root)
-    }
-
-    nonisolated static func checkInRitualHomeData() -> Data? {
-        let awards: [[String: Any]] = [
-            ["icon": "", "name": "Polychrome", "cnt": 20],
-            ["icon": "", "name": "Dennies", "cnt": 5_000],
-            ["icon": "", "name": "Official Investigator Log", "cnt": 2],
-            ["icon": "", "name": "Polychrome", "cnt": 20],
-            ["icon": "", "name": "W-Engine Power Supply", "cnt": 3],
-            ["icon": "", "name": "Dennies", "cnt": 8_000],
-            ["icon": "", "name": "Official Investigator Log", "cnt": 3],
-        ]
-        let body: [String: Any] = [
-            "retcode": 0, "message": "OK",
-            "data": ["month": 12, "biz": "nap", "resign": false, "awards": awards],
-        ]
-        return try? JSONSerialization.data(withJSONObject: body)
     }
 
     nonisolated static func catalogData(generatedAt: Date, ceremonyCodes: Bool = false) -> Data? {

@@ -13,12 +13,19 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
         let dayFive = app.buttons["Day 5"]
         XCTAssertTrue(today.isSelected)
         let original = today.frame
+        let fifth = dayFive.frame
         dayFive.tap()
-        let back = app.buttons["today.checkIn.return"]
-        XCTAssertTrue(back.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["today.checkIn.upcoming"].waitForExistence(timeout: 3))
         XCTAssertTrue(dayFive.isSelected)
+        XCTAssertEqual(dayFive.frame.midY, fifth.midY, accuracy: 0.5)
         XCTAssertFalse(claim.exists)
-        back.tap()
+        let collected = app.buttons["Day 2"]
+        collected.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["today.checkIn.received"].waitForExistence(timeout: 3))
+        XCTAssertTrue(collected.isSelected)
+        XCTAssertFalse(claim.exists)
+        XCTAssertFalse(app.buttons["today.checkIn.return"].exists)
+        today.tap()
         XCTAssertTrue(claim.waitForExistence(timeout: 3))
         claim.tap()
         XCTAssertTrue(app.descendants(matching: .any)["today.checkIn.received"].waitForExistence(timeout: 5))

@@ -268,6 +268,22 @@ struct WatchCompanionBridgeTests {
         await task.value
     }
 
+    @Test func missingCalendarAfterSigningKeepsTheConfirmedRewardArt() async throws {
+        let signed = Mutex(false)
+        let (station, _) = try watchStation(.todayCheckIn) { request in
+            if request.url?.path().hasSuffix("/zzz/os/sign") == true { signed.withLock { $0 = true } }
+            if request.url?.path().hasSuffix("/zzz/os/home") == true, signed.withLock({ $0 }) {
+                return .data(Data(#"{"retcode":-1,"message":"Unavailable","data":null}"#.utf8))
+            }
+            return nil
+        }
+        await station.start()
+        let icon = try #require(station.inputs.checkIn?.todaysReward?.icon)
+        await station.signCheckIn()
+        #expect(station.inputs.checkIn?.signedToday == true)
+        #expect(station.inputs.checkIn?.todaysReward?.icon == icon)
+    }
+
     @Test func aSignInThatLandsStaysClaimedWhenTheReadAfterItFails() async throws {
         let signed = Mutex(false)
         let (station, watch) = try watchStation(.todayCheckIn) { request in
