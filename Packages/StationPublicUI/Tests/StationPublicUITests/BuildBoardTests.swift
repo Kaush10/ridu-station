@@ -5,6 +5,28 @@ import Testing
 @testable import StationPublicUI
 
 struct BuildBoardTests {
+    @Test func statsPrecedesDiscsInTheDrawerAndSwipeOrder() {
+        #expect(BuildTab.allCases == [.overview, .stats, .discs, .kit])
+    }
+
+    @Test func discSocketsClearTheEngineAndEachOther() {
+        for width: CGFloat in [256, 311, 338, 366] {
+            let wheel = DiscWheel(width: width)
+            let hub = CGPoint(x: width / 2, y: DiscWheel.height / 2)
+            #expect(wheel.disc >= 44)
+            for slot in DiscSlot.allCases {
+                let point = wheel.center(slot)
+                let distance = hypot(point.x - hub.x, point.y - hub.y)
+                #expect(distance > (wheel.disc * 1.06 + wheel.hub) / 2)
+                #expect(min(point.y, DiscWheel.height - point.y) >= wheel.disc / 2 + 4)
+                for other in DiscSlot.allCases where other > slot {
+                    let next = wheel.center(other)
+                    #expect(hypot(point.x - next.x, point.y - next.y) > wheel.disc * 1.06)
+                }
+            }
+        }
+    }
+
     private func build(_ agent: Int, in scene: PublicFixtureScene = .agents) async throws -> BuildBoard {
         let station = try await openScene(scene)
         await station.readAgents()
@@ -19,6 +41,9 @@ struct BuildBoardTests {
         #expect(report.precision == .exactEnka)
         #expect(report.ceilingLabel == "35.7 / 47.9 eff. rolls · Rupture ceiling")
         #expect(board.sets.map(\.name) == ["Yunkui Tales", "Branch & Blade Song"])
+        for item in try #require(board.build).discs {
+            #expect(board.slot(item.slot)?.setID == item.setID)
+        }
         #expect(board.sets.map(\.bonus) == ["4-piece on", "CRIT DMG +16%"])
         #expect(board.engine?.refinement == 2)
         #expect(board.engine?.isSignature == true)

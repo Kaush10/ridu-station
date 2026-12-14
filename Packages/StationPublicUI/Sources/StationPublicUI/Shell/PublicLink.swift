@@ -74,7 +74,7 @@ extension EndgameCycleRef {
 }
 
 public enum BuildTab: String, CaseIterable, Hashable, Sendable {
-    case overview, discs, stats, kit
+    case overview, stats, discs, kit
 }
 
 nonisolated public enum CodexCategory: String, CaseIterable, Identifiable, Hashable, Sendable {

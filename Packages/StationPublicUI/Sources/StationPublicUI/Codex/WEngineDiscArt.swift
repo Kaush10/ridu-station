@@ -15,8 +15,8 @@ struct WEngineDiscArt: View {
     @State private var visible = true
 
     private static let artwork = CodexArtwork()
-    private let ringSize: CGFloat = 176
-    private let artSize: CGFloat = 160
+    var ringSize: CGFloat = 176
+    private var artSize: CGFloat { ringSize * 10 / 11 }
 
     var body: some View {
         let animated = !reduceMotion && playAnimatedImages

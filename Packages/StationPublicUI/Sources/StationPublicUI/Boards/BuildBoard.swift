@@ -40,6 +40,7 @@ public struct BuildBoard: Hashable, Sendable {
     public struct Slot: Hashable, Sendable, Identifiable {
         public var id: DiscSlot { slot }
         public let slot: DiscSlot
+        public let setID: Int
         public let setName: String?
         public let rarity: Rarity?
         public let level: Int
@@ -138,7 +139,7 @@ public struct BuildBoard: Hashable, Sendable {
         slots = (build?.discs ?? []).map { disc in
             let scored = report?.slots.first { $0.slot == disc.slot }
             let rolls = readings[disc.slot]?.rolls ?? [:]
-            return Slot(slot: disc.slot, setName: sets[disc.setID]?.name, rarity: disc.rarity,
+            return Slot(slot: disc.slot, setID: disc.setID, setName: sets[disc.setID]?.name, rarity: disc.rarity,
                         level: disc.level, main: disc.main,
                         lines: disc.subs.map { sub in
                             Line(stat: sub.amount.stat, value: sub.amount.value, rolls: rolls[sub.amount.stat],

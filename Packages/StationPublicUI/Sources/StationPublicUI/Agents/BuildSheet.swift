@@ -325,10 +325,12 @@ private struct BuildDrawerContent: View {
                     BuildOverview(board: board, region: station.inputs.region, morph: morph,
                                   onHistory: { detail = .history }, onStats: { tab = .stats },
                                   onWeakest: inspect)
-                case .discs:
-                    BuildDiscs(board: board, inspectSet: inspectSet, picked: $picked)
                 case .stats:
                     BuildStats(board: board, isReading: isReading)
+                case .discs:
+                    BuildDiscs(board: board, inspectSet: inspectSet, picked: $picked) { engine in
+                        detail = .engine(engine.id, engine.name)
+                    }
                 case .kit:
                     BuildKit(board: board) { detail = .mindscape }
                 }
@@ -448,8 +450,6 @@ enum BuildStyle {
     static let small = PublicTextStyle(12, color: PublicColor.muted)
     static let dockFigure = PublicTextStyle(15, .bold, expanded: true, tabular: true, maxScale: 1.3)
     static let sectionTitle = PublicTextStyle(21, .bold, tracking: -0.015)
-    static let slotName = PublicTextStyle(13, color: PublicColor.muted, maxScale: 1.3)
-    static let empty = PublicTextStyle(15, .semibold, color: PublicColor.muted)
 
     static let skillUnlit = Color(hex: 0x23262B)
     static let meterUnlit = Color(hex: 0x2A2E34)
