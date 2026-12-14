@@ -81,6 +81,7 @@ nonisolated public enum StationDrawerKind: Hashable, Sendable {
 
 nonisolated public enum StationDrawerLayout: Hashable, Sendable {
     case scroll
+    case scrollFilling
     case plain
 }
 
@@ -154,6 +155,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
 
     @State private var detent: PresentationDetent
     @State private var measuredHeight: CGFloat?
+    @State private var viewport: CGFloat = 0
     @State private var footerHeight: CGFloat = 0
     @State private var bottomSafeArea: CGFloat = 0
     @State private var heroReporter = StationHeroReporter()
@@ -298,9 +300,10 @@ public struct StationDrawer<Content: View, Footer: View>: View {
 
     @ViewBuilder
     private var drawerContent: some View {
+        let fillHeight = layout == .scrollFilling && landedLarge && viewport > 0 ? viewport : nil
         let bodyView = Group {
             switch layout {
-            case .scroll:
+            case .scroll, .scrollFilling:
                 ScrollView {
                     VStack(alignment: .leading, spacing: spacing) {
                         content
@@ -308,7 +311,8 @@ public struct StationDrawer<Content: View, Footer: View>: View {
                     .padding(EdgeInsets(top: 22, leading: PublicMetric.gutter,
                                         bottom: bottomPadding,
                                         trailing: PublicMetric.gutter))
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: fillHeight, idealHeight: fillHeight,
+                           alignment: .topLeading)
                     .coordinateSpace(name: StationDrawerSpace.content)
                     .onGeometryChange(for: Int.self) { proxy in
                         Int(proxy.size.height.rounded(.up))
@@ -319,6 +323,11 @@ public struct StationDrawer<Content: View, Footer: View>: View {
                 }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    layout == .scrollFilling ? geometry.containerSize.height : 0
+                } action: { _, height in
+                    viewport = height
+                }
                 .ignoresSafeArea(.container, edges: kind == .fitted && !accessibility ? .bottom : [])
             case .plain:
                 if tracksFrame {

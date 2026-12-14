@@ -34,9 +34,10 @@ struct BossDossierSheet: View {
         let board = BossDossierBoard(inputs, bossName: name, cycleId: cycleId)
         let format = EndgameFormat(region: inputs.region)
 
+        let fill = (tab == .thisCycle && board.cycleState == .outsideRotation) || (tab == .yourRuns && board.runs.isEmpty)
         ScrollViewReader { reader in
-            StationDrawer(.heroPeek, spacing: 12, prefersFull: expandRequested || CodexDrawerFixture.opensFull,
-                          footerStyle: .inset) {
+            StationDrawer(.heroPeek, layout: fill ? .scrollFilling : .scroll, spacing: 12,
+                          prefersFull: expandRequested || CodexDrawerFixture.opensFull, footerStyle: .inset) {
                 VStack(alignment: .leading, spacing: 12) {
                     CodexSavedStatus(offline: inputs.isOffline || inputs.companion.isOffline,
                                      date: board.offlineSavedAt, region: inputs.region)

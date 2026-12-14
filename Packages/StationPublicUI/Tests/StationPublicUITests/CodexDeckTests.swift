@@ -7,6 +7,34 @@ import Testing
 struct CodexDeckTests {
     private let now = america(12, 4, 9, 41)
 
+    @Test func emptyDossierPreservesTheDisplayProportion() {
+        let content: CGFloat = 110
+        let original = DossierEmptyLayout.displayHeight(content: content, available: 242)
+        let expanded = DossierEmptyLayout.displayHeight(content: content, available: 363)
+        #expect(original == 94)
+        #expect(expanded == original * 1.5)
+        #expect(DossierEmptyLayout.displayHeight(content: 200, available: 120) == original)
+    }
+
+    @MainActor @Test func emptyDossierUsesSpareHeightAndKeepsItsMinimumOnShortScreens() {
+        for kind in [BossDossierEmpty.Kind.cycle, .runs] {
+            let panel = BossDossierEmpty(kind: kind, title: "No saved runs",
+                                         message: "Refresh Endgame after your first fight to see your score and team.",
+                                         actionTitle: "View Boss Intel", action: {})
+            func height(_ proposal: CGFloat?) -> CGFloat {
+                let renderer = ImageRenderer(content: panel)
+                renderer.proposedSize = ProposedViewSize(width: 288, height: proposal)
+                var height: CGFloat = 0
+                renderer.render { size, _ in height = size.height }
+                return height
+            }
+            let natural = height(nil)
+            #expect(natural > 94)
+            #expect(height(120) >= natural)
+            #expect(height(460) == 460)
+        }
+    }
+
     private func inputs() async throws -> PublicInputs {
         let station = try await openScene(.codex)
         await station.readAgents()
