@@ -182,7 +182,7 @@ struct DeckHeader: View {
                         chrome: chrome, pinned: pinned, onTrailing: onTrailing)
             // The height is a plain frame, not part of the faces' progress, so a scroll in the morph's transaction
             // sees the header's new height.
-            .frame(height: showsLanes ? DeckStyle.headerHeight : chrome.galleryHeight(section))
+            .frame(height: height)
             .animation(lanesAnimation, value: showsLanes)
             // The scroll view's space starts where its content rests, below every margin and inset: where headers pin.
             .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY <= 0.5 } action: {
@@ -191,6 +191,11 @@ struct DeckHeader: View {
             }
             .accessibilityElement(children: hasButton ? .contain : .combine)
             .accessibilityAddTraits(.isHeader)
+    }
+
+    private var height: CGFloat {
+        if showsLanes { return DeckStyle.ledgerHeaderHeight }
+        return hasButton ? DeckStyle.stageBuffsHeight : DeckStyle.galleryHeaderHeight
     }
 
     private var hasButton: Bool {
@@ -214,25 +219,22 @@ private struct DeckHeaderFaces: View, Animatable {
     }
 
     var body: some View {
-        let ledger = DeckMorph.shown(progress, arriving: toLedger)
-        let gallery = DeckMorph.shown(1 - progress, arriving: !toLedger)
         ZStack {
-            galleryFace.opacity(gallery).accessibilityHidden(gallery < 0.5)
-            ledgerFace.opacity(ledger).accessibilityHidden(ledger < 0.5)
+            galleryFace.opacity(max(0, 1 - 2 * progress)).accessibilityHidden(toLedger)
+                .allowsHitTesting(!toLedger)
+            ledgerFace.opacity(max(0, 2 * progress - 1)).accessibilityHidden(!toLedger)
+                .allowsHitTesting(toLedger)
         }
-        .frame(minHeight: 0, maxHeight: .infinity)
+        .padding(.top, 4)
+        .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .background {
-            ZStack {
-                PublicColor.ground
-                    .overlay(alignment: .bottom) {
-                        if pinned { Rectangle().fill(PublicColor.sidebarSelection).frame(height: 1).offset(y: 1) }
-                    }
-                    .opacity(gallery)
-                PublicColor.sidebarChamber
-                    .overlay(alignment: .top) { Rectangle().fill(PublicColor.sidebarSelection).frame(height: 1) }
-                    .overlay(alignment: .bottom) { Rectangle().fill(PublicColor.sidebarSelection).frame(height: 1) }
-                    .opacity(ledger)
-            }
+            PublicColor.ground
+                .overlay { PublicColor.sidebarChamber.opacity(progress) }
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(PublicColor.glassHairline)
+                .frame(height: 0.5)
+                .opacity(pinned ? 1 : progress)
         }
     }
 

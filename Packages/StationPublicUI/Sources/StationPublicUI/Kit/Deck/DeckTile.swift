@@ -23,10 +23,7 @@ struct DeckTile: View {
             if case .wellChip(let rank) = card.rarity { PublicRankChip(rank.rawValue, color: rank.color, onGlass: true) }
         } plate: {
             VStack(alignment: .leading, spacing: plate == .codex ? 3 : 1) {
-                HStack(alignment: plate == .compact ? .center : .top, spacing: 6) {
-                    title
-                    if case .chip(let rank) = card.rarity { PublicRankChip(rank.rawValue, color: rank.color) }
-                }
+                title
                 if !card.tile.meta.text.isEmpty || card.tile.meta.lead != .none || card.tile.grade != nil {
                     meta.frame(minHeight: plate == .roster ? nil : DeckStyle.codexLine)
                 }
@@ -101,27 +98,12 @@ struct DeckTileName: View {
     var body: some View {
         let style = card.tile.isRoster ? DeckStyle.tileName : DeckStyle.codexName
         let ink = isSelected ? PublicColor.ground : card.isComing ? PublicColor.detail : PublicColor.text
-        let text = Text(card.name).publicText(style, color: ink)
-        ViewThatFits(in: .horizontal) {
-            text.lineLimit(1)
-            if card.tile.nameLines == 1 {
-                text.fontWidth(.condensed).lineLimit(1).minimumScaleFactor(0.85).allowsTightening(true)
-            } else {
-                if !card.name.contains(where: \.isWhitespace) {
-                    text.fontWidth(.condensed).lineLimit(1)
-                }
-                let wrapped = DeckFormat.bangbooTitle(card.name)
-                if wrapped != card.name {
-                    Text(wrapped)
-                        .publicText(style, color: ink)
-                        .fontWidth(.condensed)
-                        .lineLimit(card.tile.nameLines)
-                        .minimumScaleFactor(0.8)
-                } else {
-                    text.lineLimit(card.tile.nameLines)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        let title = card.tile.nameLines > 1 ? DeckFormat.bangbooTitle(card.name, softBreak: true) : card.name
+        Text(title)
+            .publicText(style, color: ink)
+            .lineLimit(card.tile.nameLines)
+            .allowsTightening(true)
+            .minimumScaleFactor(card.tile.nameLines == 1 ? 0.85 : 1)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

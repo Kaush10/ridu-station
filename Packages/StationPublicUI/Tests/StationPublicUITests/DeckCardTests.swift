@@ -51,6 +51,24 @@ struct DeckCardTests {
         return try #require(frame)
     }
 
+    @Test func sectionHeadingsReserveSpaceForTheTitleAndControls() {
+        func height(_ section: DeckSection, chrome: DeckChrome, ledger: Bool = false) -> CGFloat {
+            let header = DeckHeader(section: section, lanes: [], showsLanes: ledger, chrome: chrome)
+            var height: CGFloat = 0
+            ImageRenderer(content: header.frame(width: 320)).render { size, _ in height = size.height }
+            return height
+        }
+        var section = DeckSection(id: "catalog", title: "Catalog", count: "29", icon: nil, cards: [])
+        for chrome in [DeckChrome.agents, .codex, .kits, .showcase] {
+            #expect(height(section, chrome: chrome) >= 24 + 2 * 14)
+            #expect(height(section, chrome: chrome, ledger: true) >= 44)
+        }
+        section.trailing = .note("3 on agents")
+        #expect(height(section, chrome: .codex) >= 52)
+        section.trailing = .stageBuffs(icons: [])
+        #expect(height(section, chrome: .codex) >= 44 + 2 * 8)
+    }
+
     @Test func galleryNamesUseOnlyTheLinesTheyNeedAboveTheMetadata() throws {
         let short = try nameFrame(DeckCard(boss: boss("Vesper", weaknesses: [])))
         let wrapped = try nameFrame(DeckCard(boss: boss("Dead End Butcher", weaknesses: [])))
@@ -61,7 +79,7 @@ struct DeckCardTests {
         #expect(wrapped.maxY == longest.maxY)
     }
 
-    @Test func rankedGalleryNamesFitBesideTheChipAndOmitMissingMetadata() throws {
+    @Test func rankedGalleryNamesUseTheWholePlateAndOmitMissingMetadata() throws {
         func bangboo(_ name: String, level: Int? = 60) -> DeckCard {
             DeckCard(codexBangboo: .init(id: name, catalogID: nil, name: name, rarity: .s, attribute: nil,
                                          faction: nil, art: nil, ownedLevel: level, ownedRank: nil))
@@ -69,7 +87,12 @@ struct DeckCardTests {
         let short = try nameFrame(bangboo("Ariel"))
         let long = try nameFrame(bangboo("Sleepwalkerboo"))
         let alone = try nameFrame(bangboo("Ariel", level: nil))
-        #expect(short.width == 64)
+        #expect(bangboo("Knightboo").rarity == .wellChip(.s))
+        #expect(short.width == 90)
+        for name in ["Excaliboo", "Knightboo", "Penguinboo", "Overtimeboo"] {
+            let frame = try nameFrame(bangboo(name))
+            #expect(frame == short)
+        }
         #expect(long.width == short.width)
         #expect(long.height > short.height)
         #expect(alone.minY > short.minY)
@@ -77,6 +100,7 @@ struct DeckCardTests {
 
     @Test func bangbooTitlesKeepCompoundSuffixesIntact() {
         #expect(DeckFormat.bangbooTitle("Sleepwalkerboo") == "Sleepwalker\nboo")
+        #expect(DeckFormat.bangbooTitle("Sleepwalkerboo", softBreak: true) == "Sleepwalker\u{200B}boo")
         #expect(DeckFormat.bangbooTitle("Butler") == "Butler")
         #expect(DeckFormat.bangbooTitle("Penguinboo") == "Penguinboo")
         #expect(DeckFormat.bangbooTitle("Agent Gulliver") == "Agent Gulliver")
@@ -228,7 +252,13 @@ struct DeckCardTests {
                        bands[1].id: CGRect(x: 0, y: 100, width: 402, height: 200),
                        "another-deck": CGRect(x: 0, y: 10, width: 402, height: 200)]
 
-        #expect(marks.place(in: [catalog]) == DeckPlace(id: bands[1].id, anchor: UnitPoint(x: 0.5, y: 0.25)))
+        let reading = DeckPlace(id: bands[1].id, anchor: UnitPoint(x: 0.5, y: 0.25))
+        #expect(marks.place(in: [catalog]) == reading)
+        #expect(marks.anchor(in: [catalog]) == nil)
+        marks.pinned.insert(catalog.id)
+        #expect(marks.anchor(in: [catalog]) == reading)
+        marks.bands.removeAll()
+        #expect(marks.anchor(in: [catalog]) == DeckPlace(id: catalog.id, anchor: .top))
         #expect(UnobservedScrollMarks().place(in: [catalog]) == nil)
     }
 

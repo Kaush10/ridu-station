@@ -47,10 +47,9 @@ enum DeckStyle {
     static let pip = CGSize(width: 5, height: 12)
     static let pipRadius: CGFloat = 1.5
     static let base: CGFloat = 2
-    static let headerHeight: CGFloat = 28
-    nonisolated static let galleryHeaderHeight: CGFloat = 44
-    nonisolated static let stageBuffsHeight: CGFloat = 36
-    nonisolated static let noteHeaderHeight: CGFloat = 22
+    static let ledgerHeaderHeight: CGFloat = 44
+    static let galleryHeaderHeight: CGFloat = 56
+    static let stageBuffsHeight: CGFloat = 64
     static let monoCount: CGFloat = 11
     static let monoLane: CGFloat = 9
     static let headerInset: CGFloat = 4

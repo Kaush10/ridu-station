@@ -151,7 +151,7 @@ struct CodexScreen: View {
             .padding(.horizontal, PublicMetric.gutter)
             .padding(.top, 14)
         }
-        Color.clear.frame(height: PublicMetric.sectionGap + (searched ? AgentsOnDeckLayout.slabTop : 0))
+        if searched { Color.clear.frame(height: AgentsOnDeckLayout.slabTop) }
     }
 
     static func counts(_ board: CodexBoard) -> [CodexCategory: Int] {

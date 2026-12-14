@@ -65,7 +65,7 @@ struct AgentsScreen: View {
                             }
                             if !searched, list == .agents, [.coldStart, .unread, .emptyShowcase, .emptyRoster].contains(state) {
                                 AgentsReadSlab(state: state, kits: board.kits.count, present: present)
-                                    .padding(.bottom, layout.wrappedValue == .gallery ? 30 : 20)
+                                    .padding(.bottom, layout.wrappedValue == .gallery ? 8 : 10)
                             }
                             lead(board, deck: deck, query: query, searched: searched)
                         } footer: { section in

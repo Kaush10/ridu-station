@@ -35,7 +35,7 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
         LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
             top()
             Color.clear
-                .frame(height: drawn == .ledger ? chrome.ledgerLead : 0)
+                .frame(height: chrome.topSpacing(for: drawn))
                 .animation(lead.morph, value: drawn)
             ForEach(sections) { section in
                 Section {
@@ -60,6 +60,7 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
                             if pinned { visible.pinned.insert(section.id) } else { visible.pinned.remove(section.id) }
                         }
                     }
+                    .background(PublicColor.ground)
                     .id(section.id)
                 }
             }
@@ -69,13 +70,10 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
         .onAppear { if drawnLayout == nil { drawnLayout = layout } }
         .onChange(of: layout) { _, next in
             order = DeckMorph.order(sections, visible: visible.cards)
-            // The pinned header is the reader's place. With none pinned the page is at its top, and stays there.
             let anchor = visible.anchor(in: sections)
-            // One transaction: the proxy places the anchor against the new layout, at the content margin where
-            // headers pin, and the scroll eases along with the morph.
             withAnimation(lead.crossfade) {
                 drawnLayout = next
-                if let anchor { proxy?.scrollTo(anchor, anchor: .top) }
+                if let anchor { proxy?.scrollTo(anchor.id, anchor: anchor.anchor) }
                 if next == .ledger { rail.scrollTo(edge: .leading) }
             }
         }
@@ -93,7 +91,7 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
 
     @ViewBuilder
     private func band(_ band: DeckBandCards, section: DeckSection) -> some View {
-        let top = band.isFirst ? chrome.cardLead(section, kind: kind) : 0
+        let top = band.isFirst ? DeckBand.lead : 0
         let cell = section.form.cell(count: section.cards.count)
         let trail = band.isLast ? chrome.sectionGap : chrome.rowGap
         if section.form == .rail {
@@ -198,8 +196,10 @@ final class UnobservedScrollMarks {
     /// The page's height between its insets (its container), the span a scroll anchor is measured in.
     var viewport: CGFloat = 0
 
-    func anchor(in sections: [DeckSection]) -> String? {
-        sections.last { pinned.contains($0.id) }?.id
+    /// Keep the visible cards under their heading when changing layouts, even deep in a long section.
+    func anchor(in sections: [DeckSection]) -> DeckPlace? {
+        guard let section = sections.last(where: { pinned.contains($0.id) }) else { return nil }
+        return place(in: [section]) ?? DeckPlace(id: section.id, anchor: .top)
     }
 
     /// The first band whose top is in view, and the anchor that lands it back at the same offset.

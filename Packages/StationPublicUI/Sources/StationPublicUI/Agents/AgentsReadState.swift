@@ -112,13 +112,13 @@ struct AgentsReadingDeck: View {
     var body: some View {
         LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
             AgentsReadSlab(state: .firstRead, kits: 0, present: present)
-                .padding(.bottom, layout == .gallery ? 30 : 16)
+                .padding(.bottom, layout == .gallery ? 8 : 16)
             Section {
                 if layout == .gallery {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                         ForEach(0..<9, id: \.self) { tile($0) }
                     }
-                    .padding(.top, 12)
+                    .padding(.top, DeckBand.lead)
                     .padding(.horizontal, PublicMetric.gutter)
                 } else {
                     ForEach(0..<7, id: \.self) { row($0) }

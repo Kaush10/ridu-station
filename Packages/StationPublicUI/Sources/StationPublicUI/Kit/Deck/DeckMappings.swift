@@ -141,7 +141,7 @@ extension DeckCard {
         let glyph = faction ?? codexBangboo.attribute?.rawValue
         self.init(
             id: "codex-bangboo-\(codexBangboo.id)", name: codexBangboo.name, art: .contained(codexBangboo.art),
-            mark: attribute, edge: Attribute.tint(codexBangboo.attribute), rarity: rank.map(DeckRarity.chip) ?? .none,
+            mark: attribute, edge: Attribute.tint(codexBangboo.attribute), rarity: rank.map(DeckRarity.wellChip) ?? .none,
             tile: DeckTileText(nameLines: 2, meta: owned.map(DeckMeta.yours) ?? .catalog(faction ?? "", icon: factionIcon),
                                grade: nil),
             row: DeckRowText(sub: glyph.map { .icons([faction == nil ? attribute : factionIcon], $0) } ?? .none,
@@ -224,9 +224,9 @@ enum DeckFormat {
         return tier.isEmpty ? nil : tier
     }
 
-    static func bangbooTitle(_ name: String) -> String {
+    static func bangbooTitle(_ name: String, softBreak: Bool = false) -> String {
         guard name.count > 10, name.hasSuffix("boo"), !name.contains(where: \.isWhitespace) else { return name }
-        return String(name.dropLast(3)) + "\nboo"
+        return String(name.dropLast(3)) + (softBreak ? "\u{200B}boo" : "\nboo")
     }
 
     static func bossName(_ name: String) -> String {

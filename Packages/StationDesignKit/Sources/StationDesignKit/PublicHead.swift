@@ -176,6 +176,9 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                     }
                     .overlay(alignment: .top) {
                         drawer
+                            .background(alignment: .top) {
+                                PublicColor.ground.frame(height: PublicHeadGeometry.lipRow).allowsHitTesting(false)
+                            }
                             .offset(y: recedeOffset)
                             .opacity(reduceMotion ? (1 - clampedRecede) : 1)
                             .allowsHitTesting(clampedRecede < 0.01)

@@ -47,13 +47,12 @@ enum DeckRank: String, Hashable, Sendable {
 
 enum DeckRarity: Hashable, Sendable {
     case edge(DeckRank)
-    case chip(DeckRank)
     case wellChip(DeckRank)
     case none
 
     var rank: DeckRank? {
         switch self {
-        case .edge(let rank), .chip(let rank), .wellChip(let rank): rank
+        case .edge(let rank), .wellChip(let rank): rank
         case .none: nil
         }
     }
@@ -169,38 +168,20 @@ enum DeckSectionTrailing: Hashable, Sendable {
 }
 
 nonisolated struct DeckChrome: Hashable, Sendable {
-    let galleryHeader: CGFloat
     let countFollowsTitle: Bool
     let rowGap: CGFloat
     let sectionGap: CGFloat
     let monoLedger: Bool
-    /// The Ledger list's own top pad above its first header, which the Gallery has none of: 02.2 lists from 516 and
-    /// pins its first header at 522. Codex keeps 14 above both forms.
-    var ledgerLead: CGFloat = 0
 
-    static let agents = DeckChrome(galleryHeader: DeckStyle.galleryHeaderHeight, countFollowsTitle: false,
-                                   rowGap: DeckBand.trail, sectionGap: DeckBand.trail, monoLedger: false, ledgerLead: 6)
-    static let showcase = DeckChrome(galleryHeader: 24, countFollowsTitle: false, rowGap: 8, sectionGap: 12,
-                                     monoLedger: false, ledgerLead: 6)
-    static let kits = DeckChrome(galleryHeader: 24, countFollowsTitle: false, rowGap: 18, sectionGap: 20,
-                                 monoLedger: false, ledgerLead: 6)
-    static let codex = DeckChrome(galleryHeader: 24, countFollowsTitle: true, rowGap: DeckBand.gap, sectionGap: 22,
-                                  monoLedger: true)
-
-    func galleryHeight(_ section: DeckSection) -> CGFloat {
-        guard countFollowsTitle else { return galleryHeader }
-        switch section.trailing {
-        case .stageBuffs: return DeckStyle.stageBuffsHeight
-        case .note: return DeckStyle.noteHeaderHeight
-        case nil: return galleryHeader
-        }
+    func topSpacing(for layout: CodexListLayout) -> CGFloat {
+        if self == .codex { return layout == .ledger ? PublicMetric.sectionGap : 4 }
+        return layout == .ledger ? 6 : 0
     }
 
-    func cardLead(_ section: DeckSection, kind: DeckKind) -> CGFloat {
-        guard countFollowsTitle else { return DeckBand.lead }
-        if case .note = section.trailing { return DeckBand.gap }
-        return kind == .codexBangboos || kind == .codexAgents ? 14 : DeckBand.lead
-    }
+    static let agents = DeckChrome(countFollowsTitle: false, rowGap: DeckBand.trail, sectionGap: 12, monoLedger: false)
+    static let showcase = DeckChrome(countFollowsTitle: false, rowGap: 8, sectionGap: 8, monoLedger: false)
+    static let kits = DeckChrome(countFollowsTitle: false, rowGap: 18, sectionGap: 12, monoLedger: false)
+    static let codex = DeckChrome(countFollowsTitle: true, rowGap: DeckBand.gap, sectionGap: 10, monoLedger: true)
 }
 
 struct DeckSection: Identifiable, Hashable, Sendable {

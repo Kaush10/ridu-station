@@ -332,7 +332,8 @@ private struct AgentKitSections: View {
             Spacer(minLength: 4)
             Text(detail).publicText(PublicTextStyle(11, color: PublicColor.muted))
         }
-        .padding(.vertical, 6)
+        .padding(.horizontal, DeckStyle.headerInset)
+        .padding(.vertical, 12)
         .publicSurface(CodexSheetStyle.flat(PublicColor.recess, shape: .rounded(0)))
     }
 

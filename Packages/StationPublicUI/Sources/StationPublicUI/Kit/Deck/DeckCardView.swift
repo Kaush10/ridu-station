@@ -140,7 +140,7 @@ nonisolated struct DeckCardLayout: Layout {
 nonisolated struct DeckBand: Layout {
     static let gutter: CGFloat = 16
     static let gap: CGFloat = 8
-    static let lead: CGFloat = 12
+    static let lead: CGFloat = 4
     static let trail: CGFloat = 20
 
     let top: CGFloat
