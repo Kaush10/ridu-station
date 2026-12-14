@@ -87,7 +87,8 @@ private struct OwnedBangbooDrawer: View {
                                 .allowsTightening(true)
                         }
                     }
-                    StationDisplayHeading(board.bangboo.name, size: 40, lineLimit: 2)
+                    StationDisplayHeading(DeckFormat.bangbooTitle(board.bangboo.name), size: 40, lineLimit: 2)
+                        .accessibilityLabel(board.bangboo.name)
                     HStack(spacing: 5) {
                         if let attribute = board.attribute {
                             OfficialIcon(attribute, size: 14)

@@ -75,6 +75,13 @@ struct DeckCardTests {
         #expect(alone.minY > short.minY)
     }
 
+    @Test func bangbooTitlesKeepCompoundSuffixesIntact() {
+        #expect(DeckFormat.bangbooTitle("Sleepwalkerboo") == "Sleepwalker\nboo")
+        #expect(DeckFormat.bangbooTitle("Butler") == "Butler")
+        #expect(DeckFormat.bangbooTitle("Penguinboo") == "Penguinboo")
+        #expect(DeckFormat.bangbooTitle("Agent Gulliver") == "Agent Gulliver")
+    }
+
     @Test func longRosterNamesKeepTheSameRoomForArt() throws {
         func roster(_ name: String) -> DeckCard {
             DeckCard(bangboo: .init(id: 1, name: name, rarity: .s, level: 60, rank: 5, art: nil), catalog: nil)

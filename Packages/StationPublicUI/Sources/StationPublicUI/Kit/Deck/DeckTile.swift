@@ -110,11 +110,13 @@ struct DeckTileName: View {
                 if !card.name.contains(where: \.isWhitespace) {
                     text.fontWidth(.condensed).lineLimit(1)
                 }
-                if card.name.hasSuffix("boo"), !card.name.contains(where: \.isWhitespace) {
-                    Text(String(card.name.dropLast(3)) + "\u{200B}boo")
+                let wrapped = DeckFormat.bangbooTitle(card.name)
+                if wrapped != card.name {
+                    Text(wrapped)
                         .publicText(style, color: ink)
                         .fontWidth(.condensed)
                         .lineLimit(card.tile.nameLines)
+                        .minimumScaleFactor(0.8)
                 } else {
                     text.lineLimit(card.tile.nameLines)
                 }

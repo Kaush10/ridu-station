@@ -59,7 +59,9 @@ struct CodexBangbooSheet: View {
                 if let rank { CodexRankStamp(rank: rank) }
                 Text("BANGBOO").publicText(PublicTextStyle(10, .medium, tracking: 0.14, color: PublicColor.figureDim))
             }
-            StationDisplayHeading(name, size: 40, lineLimit: 2)
+            StationDisplayHeading(DeckFormat.bangbooTitle(name), size: 40, lineLimit: 2)
+                .frame(maxWidth: 174, alignment: .leading)
+                .accessibilityLabel(name)
                 .accessibilityAddTraits(.isHeader)
             if let attr = entry?.attribute {
                 HStack(spacing: 6) {

@@ -224,6 +224,11 @@ enum DeckFormat {
         return tier.isEmpty ? nil : tier
     }
 
+    static func bangbooTitle(_ name: String) -> String {
+        guard name.count > 10, name.hasSuffix("boo"), !name.contains(where: \.isWhitespace) else { return name }
+        return String(name.dropLast(3)) + "\nboo"
+    }
+
     static func bossName(_ name: String) -> String {
         guard !name.contains("???"), let dash = name.range(of: " - ", options: .backwards) else { return name }
         let short = name[dash.upperBound...].trimmingCharacters(in: .whitespaces)
