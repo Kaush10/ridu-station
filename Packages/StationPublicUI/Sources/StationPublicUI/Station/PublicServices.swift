@@ -28,6 +28,7 @@ nonisolated public struct PublicServices: Sendable {
     let loadNotify: @Sendable () -> PublicNotifySettings
     let saveNotify: @Sendable (PublicNotifySettings) -> Void
     let liveActivitiesAllowed: @Sendable () -> Bool
+    let welcome: PublicWelcomeStore
     let signInCookieDebounce: Duration
     let buildRequestPause: Duration
     let webPages: PublicWebPages
@@ -52,6 +53,7 @@ nonisolated public struct PublicServices: Sendable {
          prepareCompanionCache: (@Sendable (URL) async -> Void)? = nil,
          saveFallbackRegion: @escaping @Sendable (ServerRegion) -> Void = { _ in },
          liveActivitiesAllowed: @escaping @Sendable () -> Bool = { true },
+         welcome: PublicWelcomeStore = .inMemory(),
          signInCookieDebounce: Duration = .milliseconds(800),
          buildRequestPause: Duration = .milliseconds(200),
          watchTransport: @escaping @MainActor @Sendable () -> (any WatchSessionTransport)? = { nil }) {
@@ -78,6 +80,7 @@ nonisolated public struct PublicServices: Sendable {
         self.loadNotify = loadNotify
         self.saveNotify = saveNotify
         self.liveActivitiesAllowed = liveActivitiesAllowed
+        self.welcome = welcome
         self.signInCookieDebounce = signInCookieDebounce
         self.buildRequestPause = buildRequestPause
         self.webPages = webPages
@@ -121,6 +124,7 @@ nonisolated public struct PublicServices: Sendable {
                        wikiAPIURL: PublicBannersFeedClient.apiURL,
                        saveFallbackRegion: { SavedFallbackRegion.save($0, to: preferences()) },
                        liveActivitiesAllowed: { Self.systemLiveActivitiesAllowed },
+                       welcome: .defaults(preferences),
                        watchTransport: { Self.systemWatchTransport })
     }
 

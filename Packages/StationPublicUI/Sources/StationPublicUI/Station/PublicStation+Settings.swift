@@ -197,6 +197,7 @@ extension PublicStation {
             return
         }
         quarantinedArchive = nil
+        admit()
         watchBridge.syncSelection()
         await publishWidgetFacts()
         if backupReadRevision == revision { backupImport = .imported(mode) }

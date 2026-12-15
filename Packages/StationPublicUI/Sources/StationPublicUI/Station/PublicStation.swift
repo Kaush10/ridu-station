@@ -68,6 +68,8 @@ public final class PublicStation {
     public private(set) var checkInAction = CheckInAction.idle
     public private(set) var launchReadiness = PublicLaunchReadiness.booting
     public private(set) var launchProgress = PublicLaunchProgress()
+    /// Settled as soon as the archive opens, without waiting for a feed or HoYoLAB.
+    public private(set) var welcomeState = PublicWelcomeState.loading
     #if DEBUG || TESTFLIGHT
     /// The launch hatch hears each readiness and progress change the moment it happens, not on SwiftUI's next pass:
     /// on a cold launch that pass waits behind Today's first layout.
@@ -308,12 +310,50 @@ public final class PublicStation {
             }
             resolveAccount(sessions: opened.sessions, force: true)
             catchUpClock(toReadsIn: opened.archive)
+            settleWelcome()
         case .failure(let error):
             writeError = error
             StationLog.record(.store(.archiveOpenFailed))
             inputs.archive = PublicArchive()
             resolveAccount(sessions: [:], force: true)
+            // An archive that won't open belongs to someone. Nothing is saved, and the next opening settles it.
+            welcomeState = services.welcome.load() == .welcome ? .welcome : .admitted
         }
+    }
+
+    /// A linked account outranks the saved decision: a sign-in or sign-out the app died in the middle of follows what
+    /// reached the archive. Without a decision, only an install with nothing saved is new.
+    private func settleWelcome() {
+        let decision = services.welcome.load()
+        let isLinked = inputs.archive.profiles.all.contains { $0.linkedAccount != nil }
+        let isReturning = quarantinedArchive != nil || inputs.archive != PublicArchive()
+        if isLinked || decision == .admitted || (decision == nil && isReturning) {
+            admit()
+        } else {
+            welcomeState = .welcome
+        }
+    }
+
+    /// Call once the change that lets you in is saved, before any read of the new account.
+    func admit() {
+        services.welcome.save(.admitted)
+        if welcomeState != .admitted { welcomeState = .admitted }
+    }
+
+    /// Enters without an account. The plans, claims and Proxies on this phone stay as they are.
+    public func continueAsGuest() {
+        guard welcomeState == .welcome else { return }
+        advanceSignIn(.youClose)
+        admit()
+    }
+
+    /// The last HoYoLAB account signed out. Closes a sign-in left open, so its answer can't link an account behind the
+    /// welcome.
+    func showWelcome() {
+        services.welcome.save(.welcome)
+        advanceSignIn(.youClose)
+        resetUIDLookup()
+        welcomeState = .welcome
     }
 
     public var nextBackgroundRefresh: Date? {

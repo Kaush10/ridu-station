@@ -166,6 +166,7 @@ extension PublicStation {
         setGate(.open)
         writeError = nil
         advanceSignIn(.saved(attempt))
+        admit()
         await reloadSelectedProfile()
     }
 
@@ -195,6 +196,7 @@ extension PublicStation {
         return true
     }
 
+    /// Signing out the last linked account shows the welcome, whichever Proxy is selected; its Proxies stay.
     @discardableResult
     public func signOut(_ account: HoYoLABAccountID? = nil) async -> Bool {
         await openArchiveIfNeeded()
@@ -203,27 +205,39 @@ extension PublicStation {
         isChangingAccount = true
         accountChangeError = nil
         defer { isChangingAccount = false }
+        let isLastAccount = Set(inputs.archive.profiles.all.compactMap(\.linkedAccount)) == [account]
+        // Saved before the unlink, so the next launch shows the welcome even if the app dies before this returns.
+        // Until the unlink reaches the archive, the linked account outranks it.
+        if isLastAccount { services.welcome.save(.welcome) }
         do throws(StationPublicStoreError) {
             try await store.unlinkHoYoLAB(account, in: services.vault)
         } catch {
+            if isLastAccount { admit() }
             StationLog.record(.auth(.sessionRemovalFailed))
             accountChangeError = error
             return false
         }
         services.saveGate(.open, account)
         await adoptArchive(from: store)
+        if isLastAccount { showWelcome() }
         await publishWidgetFacts()
         watchBridge.syncSelection()
         return true
     }
 
+    /// Picking a saved Proxy on the welcome also enters, even the one already selected.
     public func selectProfile(_ uid: GameUID) async {
         await openArchiveIfNeeded()
-        guard uid != inputs.uid, !isChangingAccount else { return }
+        guard !isChangingAccount else { return }
+        guard uid != inputs.uid else {
+            admit()
+            return
+        }
         isChangingAccount = true
         let saved = await write { (archive: inout PublicArchive) throws(PublicArchiveError) in try archive.profiles.select(uid) }
         isChangingAccount = false
         guard saved else { return }
+        admit()
         await reloadSelectedProfile()
     }
 
@@ -280,6 +294,7 @@ extension PublicStation {
         isChangingAccount = false
         guard saved else { return }
         uidLookup = uidLookup.on(.added(role))
+        admit()
         await reloadSelectedProfile()
     }
 }

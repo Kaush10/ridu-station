@@ -284,9 +284,11 @@ public enum PublicFixture {
     /// any Mac, and writes the scene's archive into a fresh temporary store. `checkInLatency` holds each HoYoLAB
     /// check-in reply that many seconds and `latency` every reply, like a slow network on launch; `offline` fails
     /// every request as if the phone had no connection. `warmCache` leaves the launch cache an earlier session would
-    /// have: the feeds and the check-in, as the scene's network serves them.
+    /// have: the feeds and the check-in, as the scene's network serves them. Every scene opens past the welcome; a
+    /// cold-start scene with `.inMemory()` is a new install.
     public static func services(for scene: PublicFixtureScene, remoteArt: Bool = false, checkInLatency: Double = 0,
-                                latency: Double = 0, offline: Bool = false, warmCache: Bool = false)
+                                latency: Double = 0, offline: Bool = false, warmCache: Bool = false,
+                                welcome: PublicWelcomeStore = .inMemory(.admitted))
         throws -> PublicServices {
         NSTimeZone.default = region.timeZone
         var setup = scene.setup
@@ -347,6 +349,7 @@ public enum PublicFixture {
                               notifier: notifier, loadNotify: notify.load, saveNotify: notify.save,
                               webPages: webPages, cloudKit: .noEntitlement,
                               prepareCompanionCache: prepareCache,
+                              welcome: welcome,
                               buildRequestPause: .zero)
     }
 
