@@ -67,7 +67,6 @@ public struct BossDossierBoard: Equatable, Sendable {
         return cycleBossNames[index + step]
     }
 
-    public let offlineSavedAt: Date?
     public let isLoadingIntel: Bool
 
     public init(_ inputs: PublicInputs, bossName: String, cycleId: String? = nil) {
@@ -161,10 +160,6 @@ public struct BossDossierBoard: Equatable, Sendable {
         self.resistances = mergedResistances
         self.runs = CodexDrawerFixture.matches("06.5b") ? [] : runEntries
         self.isLoadingIntel = companion.loadingBossKeys.contains(key)
-        let isOffline = inputs.isOffline || companion.isOffline
-        let savedAt = [intel?.savedAt, brief?.savedAt, companion.currentAssaultBrief?.savedAt]
-            .compactMap { $0 }.min()
-        self.offlineSavedAt = isOffline ? savedAt : nil
     }
 
     public var allResZero: Bool {

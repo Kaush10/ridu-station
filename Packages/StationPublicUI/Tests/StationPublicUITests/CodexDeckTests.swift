@@ -9,11 +9,12 @@ struct CodexDeckTests {
 
     @Test func emptyDossierPreservesTheDisplayProportion() {
         let content: CGFloat = 110
-        let original = DossierEmptyLayout.displayHeight(content: content, available: 242)
-        let expanded = DossierEmptyLayout.displayHeight(content: content, available: 363)
+        let layout = StationGlyphLayout()
+        let original = layout.displayHeight(content: content, available: 242)
+        let expanded = layout.displayHeight(content: content, available: 363)
         #expect(original == 94)
         #expect(expanded == original * 1.5)
-        #expect(DossierEmptyLayout.displayHeight(content: 200, available: 120) == original)
+        #expect(layout.displayHeight(content: 200, available: 120) == original)
     }
 
     @MainActor @Test func emptyDossierUsesSpareHeightAndKeepsItsMinimumOnShortScreens() {

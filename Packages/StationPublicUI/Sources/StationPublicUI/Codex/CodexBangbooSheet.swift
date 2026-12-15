@@ -21,8 +21,6 @@ struct CodexBangbooSheet: View {
 
         StationDrawer(.heroPeek, spacing: 14, prefersFull: CodexDrawerFixture.opensFull) {
             VStack(alignment: .leading, spacing: 14) {
-                CodexSavedStatus(offline: detail.offline || inputs.companion.isOffline || inputs.isOffline,
-                                 date: detail.savedAt, region: inputs.region)
                 CodexCatalogHero(art: inputs.remoteArt ? catalog.flatMap(CodexArtwork.bangbooPortrait) ?? catalog?.portrait : nil,
                                  framing: .bangboo, position: position, count: deck.count) { direction in
                     guard let position, deck.indices.contains(position + direction) else { return }
@@ -125,9 +123,9 @@ private struct BangbooCatalogSkills: View {
     var body: some View {
         switch detail {
         case .loading:
-            CodexUnreadCard(heading: "SKILLS · FROM THE WIKI", subject: "Bangboo skills", loading: true, offline: false)
-        case .unavailable(let offline):
-            CodexUnreadCard(heading: "SKILLS · FROM THE WIKI", subject: "Bangboo skills", loading: false, offline: offline, retry: retry)
+            CodexLoadingCard(heading: "SKILLS · FROM THE WIKI", subject: "Bangboo skills")
+        case .unavailable:
+            CodexStatusRow(subject: "Bangboo skills", retry: retry)
         case .ready(let board, _):
             VStack(alignment: .leading, spacing: 14) {
                 if large {

@@ -5,7 +5,6 @@ import SwiftUI
 
 struct CodexDrawerStateBoard: View {
     let board: String
-    @Environment(PublicStation.self) private var station
 
     var body: some View {
         StationDrawer(.workspace, layout: .plain) {
@@ -26,9 +25,9 @@ struct CodexDrawerStateBoard: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("07.8 · KIT TEXT STATES · SAME SLOT IN 07.5 / 07.6, 04.5 AND 07.3 / 07.4")
                     .publicText(CodexSheetStyle.kicker)
-                Text("What the kit shows before the wiki answers").publicText(CodexSheetStyle.cardTitle)
+                Text("Agent kit details").publicText(CodexSheetStyle.cardTitle)
             }
-            state("1 · LOADING · FIRST OPEN, NOTHING SAVED") {
+            state("1 · LOADING") {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
                         Text("KIT · FROM THE WIKI").publicText(CodexSheetStyle.kicker)
@@ -46,14 +45,9 @@ struct CodexDrawerStateBoard: View {
                 }
                 .codexCard()
             }
-            state("2 · SAVED REFERENCE · WIKI SLOW OR DOWN, CACHE SHOWN") {
+            state("2 · READY") {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text("KIT · FROM THE WIKI").publicText(CodexSheetStyle.kicker)
-                        Spacer()
-                        let date = PublicFixture.at(day: 3, hour: 21, minute: 40)
-                        Text(CodexSheetStyle.savedReference(date, region: station.inputs.region)).publicText(CodexStyle.muted)
-                    }
+                    Text("KIT · FROM THE WIKI").publicText(CodexSheetStyle.kicker)
                     EndgameHairline()
                     HStack(spacing: 12) {
                         Image(systemName: "circle.circle").publicText(PublicTextStyle(22, color: PublicColor.figureDim))
@@ -70,11 +64,8 @@ struct CodexDrawerStateBoard: View {
                 }
                 .codexCard()
             }
-            state("3 · OFFLINE · NO NETWORK, NOTHING SAVED") {
-                CodexUnreadCard(heading: "KIT · FROM THE WIKI", subject: "agent kit", loading: false, offline: true)
-            }
-            state("4 · UNAVAILABLE · ONLINE, THE WIKI FAILED") {
-                CodexUnreadCard(heading: "KIT · FROM THE WIKI", subject: "agent kit", loading: false, offline: false) {}
+            state("3 · UNAVAILABLE") {
+                CodexStatusRow(subject: "agent kit") {}
             }
         }
         .padding(.horizontal, 16)

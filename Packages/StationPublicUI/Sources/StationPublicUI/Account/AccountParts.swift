@@ -136,8 +136,8 @@ struct AccountKeyStyle: ButtonStyle {
             .frame(height: height)
             .background {
                 switch kind {
-                case .metal: PublicSurface.metalKey(shape: shape).resolved(for: sheetSurface).equatable()
-                case .lit: PublicSurface.litKey(shape: shape).equatable()
+                case .metal: PublicSurface.metalKey(shape: shape).resolved(for: sheetSurface).direct
+                case .lit: PublicSurface.litKey(shape: shape).direct
                 }
             }
             .contentShape([.interaction, .accessibility], hitShape)

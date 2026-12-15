@@ -743,7 +743,7 @@ def check_repo(repo_root=root):
                 if retired_sheet.search(source):
                     problems.append(
                         f"{filename}:{index + 1}: retired sheet wrapper: use StationDrawer(.heroPeek | .fitted | .workspace), "
-                        "StationModal (allowlisted), or StationOfflinePill"
+                        "or StationModal (allowlisted)"
                     )
                 if filename not in drawer_api and raw_presentation.search(source):
                     problems.append(

@@ -5,42 +5,21 @@ import SwiftUI
 struct CompanionDetailView<Value: Hashable & Sendable, Content: View>: View {
     let subject: String
     let load: () async -> CompanionDetail<Value>
-    let content: (Value, Date?) -> Content
-    private let defaultCacheLabel: Bool
+    @ViewBuilder let content: (Value) -> Content
 
     @Environment(PublicStation.self) private var station
     @State private var detail: CompanionDetail<Value> = .loading
     @State private var read = CodexRead()
 
-    init(subject: String, load: @escaping () async -> CompanionDetail<Value>, @ViewBuilder content: @escaping (Value) -> Content) {
-        self.subject = subject
-        self.load = load
-        self.content = { value, _ in content(value) }
-        defaultCacheLabel = true
-    }
-
-    init(subject: String, load: @escaping () async -> CompanionDetail<Value>,
-         @ViewBuilder contentWithCache: @escaping (Value, Date?) -> Content) {
-        self.subject = subject
-        self.load = load
-        content = contentWithCache
-        defaultCacheLabel = false
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: PublicMetric.sectionGap) {
             switch detail {
             case .loading:
-                CodexUnreadCard(heading: "FROM THE WIKI", subject: subject, loading: true, offline: false)
-            case .ready(let value, let cachedAt):
-                if defaultCacheLabel, let cachedAt {
-                    let region = station.inputs.region
-                    Text(CodexSheetStyle.savedReference(cachedAt, region: region)).publicText(CodexStyle.muted)
-                }
-                content(value, cachedAt)
-            case .unavailable(let offline):
-                CodexUnreadCard(heading: "FROM THE WIKI", subject: subject, loading: false,
-                                offline: offline) { read.retry() }
+                CodexLoadingCard(heading: "FROM THE WIKI", subject: subject)
+            case .ready(let value, _):
+                content(value)
+            case .unavailable:
+                CodexStatusRow(subject: subject) { read.retry() }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

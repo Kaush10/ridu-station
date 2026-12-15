@@ -86,7 +86,7 @@ struct EndgameShareSheet: View {
                         if inputs.account.isLinked && inputs.isReading {
                             PublicLoadingIndicator("Reading cycle results")
                         } else {
-                            Text("This cycle isn't on this phone.").publicText(EndgameStyle.detail)
+                            Text("Results for this cycle are unavailable.").publicText(EndgameStyle.detail)
                         }
                         Spacer(minLength: 0)
                     }

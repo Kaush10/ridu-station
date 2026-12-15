@@ -28,8 +28,6 @@ struct CodexAgentKitSheet: View {
         ScrollViewReader { scroll in
             StationDrawer(.heroPeek, spacing: 14, prefersFull: expanded || CodexDrawerFixture.opensFull) {
                 VStack(alignment: .leading, spacing: 14) {
-                    CodexSavedStatus(offline: detail.offline || inputs.companion.isOffline || inputs.isOffline,
-                                     date: detail.savedAt, region: inputs.region)
                     hero(agent, name: name, index: index, deck: deck, remoteArt: inputs.remoteArt)
                     ownedRow(agent, build: build, remoteArt: inputs.remoteArt)
                     if let entry { tileGrid(entry, build: build) }
@@ -215,9 +213,9 @@ struct CodexAgentKitSheet: View {
     private var status: some View {
         switch detail {
         case .loading:
-            CodexUnreadCard(heading: "KIT · FROM THE WIKI", subject: "agent kit", loading: true, offline: false)
-        case .unavailable(let offline):
-            CodexUnreadCard(heading: "KIT · FROM THE WIKI", subject: "agent kit", loading: false, offline: offline) {
+            CodexLoadingCard(heading: "KIT · FROM THE WIKI", subject: "agent kit")
+        case .unavailable:
+            CodexStatusRow(subject: "agent kit") {
                 read.retry()
             }
         case .ready:

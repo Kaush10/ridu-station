@@ -14,19 +14,13 @@ enum SearchStyle {
     static let fix = PublicTextStyle(14, .semibold)
     static let figure = PublicTextStyle(14, .semibold, tabular: true, color: PublicColor.up)
     static let monogram = PublicTextStyle(12, .bold, tracking: 0.06, color: PublicColor.faint)
-    static let kicker = PublicTextStyle(11, .semibold, tracking: 0.1, color: PublicColor.muted)
-    static let title = PublicTextStyle(24, .bold, tracking: -0.01)
-    static let body = PublicTextStyle(15, color: PublicColor.detail)
-    static let bare = PublicTextStyle(15, .semibold)
 
-    static let cardRadius: CGFloat = 28
     static let tileRadius = PublicRadius.lcd
     static let avatar: CGFloat = 36
     static let tile: CGFloat = 40
     static let chipIcon: CGFloat = 18
     static let detailIcon: CGFloat = 14
     static let fixIcon: CGFloat = 16
-    static let lamp: CGFloat = 7
     static let dividerInset: CGFloat = 58
     static let divider = PublicColor.white.opacity(PublicInkLevel.ghost)
     static let sectionGap: CGFloat = 22
@@ -86,6 +80,7 @@ private struct SearchTokenChip: View {
 
 private struct SearchAvatarView: View {
     let avatar: SearchAvatar
+    let tileSize: CGFloat
 
     var body: some View {
         switch avatar {
@@ -106,7 +101,7 @@ private struct SearchAvatarView: View {
                     .padding(fit ? 4 : 0)
                 }
             }
-            .frame(width: SearchStyle.tile, height: SearchStyle.tile)
+            .frame(width: tileSize, height: tileSize)
             .clipShape(.rect(cornerRadius: SearchStyle.tileRadius))
             .overlay { RoundedRectangle(cornerRadius: SearchStyle.tileRadius).strokeBorder(PublicColor.hairline) }
         }
@@ -117,20 +112,23 @@ private struct SearchRowLabel: View {
     let row: SearchRowFacts
     var matched: Range<String.Index>?
     var detail: String?
-    var detailStyle = SearchStyle.detail
-    var showsIcons = true
-    var nameLines = 1
+    var recovery = false
 
     var body: some View {
-        HStack(spacing: 12) {
-            SearchAvatarView(avatar: row.avatar)
-            VStack(alignment: .leading, spacing: 1) {
-                Self.name(row.name, matched: matched).publicText(SearchStyle.name).lineLimit(nameLines)
+        HStack(spacing: recovery ? 10 : 12) {
+            SearchAvatarView(avatar: row.avatar, tileSize: recovery ? SearchStyle.avatar : SearchStyle.tile)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: recovery ? 3 : 1) {
+                Self.name(row.name, matched: matched)
+                    .publicText(recovery ? PublicType.rowTitle : SearchStyle.name)
+                    .lineLimit(recovery ? nil : 1)
                 HStack(spacing: 4) {
-                    if showsIcons {
+                    if !recovery {
                         ForEach(row.icons, id: \.self) { OfficialIcon(url: $0, size: SearchStyle.detailIcon) }
                     }
-                    Text(detail ?? row.detail).publicText(detailStyle).lineLimit(1)
+                    Text(detail ?? row.detail)
+                        .publicText(recovery ? SearchStyle.wellDetail : SearchStyle.detail)
+                        .lineLimit(recovery ? nil : 1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -154,9 +152,6 @@ private struct SearchRowLabel: View {
 
 private struct SearchFixButton<Token: SearchToken>: View {
     let fix: SearchSuggestions<Token>.Fix
-    var height: CGFloat = 30
-    var leading: CGFloat = 7
-    var trailing: CGFloat = 10
     let apply: (SearchRecoveryAction<Token>) -> Void
 
     var body: some View {
@@ -165,9 +160,9 @@ private struct SearchFixButton<Token: SearchToken>: View {
                 SearchTokenIconView(icon: fix.icon, size: SearchStyle.fixIcon)
                 Text(fix.label).publicText(SearchStyle.fix).lineLimit(1)
             }
-            .padding(.leading, fix.icon == .none ? 12 : leading)
-            .padding(.trailing, fix.icon == .none ? 12 : trailing)
-            .frame(height: height)
+            .padding(.leading, fix.icon == .none ? 12 : 7)
+            .padding(.trailing, fix.icon == .none ? 12 : 10)
+            .frame(height: 30)
             .background(PublicColor.bezel, in: .capsule)
         }
         .buttonStyle(.plain)
@@ -278,66 +273,91 @@ private extension View {
     }
 }
 
-struct SearchRecoveryCard<Token: SearchToken>: View {
-    let card: SearchRecoveryCardModel<Token>
-    let apply: (SearchRecoveryAction<Token>) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var taps = 0
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 7) {
-                    Circle().fill(PublicColor.lampOff).frame(width: SearchStyle.lamp, height: SearchStyle.lamp)
-                    Text(card.kicker).fixedPublicFont(.lcd(11, .semibold)).tracking(1.1).foregroundStyle(PublicColor.muted)
-                }
-                Text(card.title).publicText(SearchStyle.title).fixedSize(horizontal: false, vertical: true)
-                if !card.body.isEmpty {
-                    Text(card.body).publicText(SearchStyle.body).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            if !card.fixes.isEmpty {
-                VStack(spacing: 0) {
-                    ForEach(card.fixes) { row in
-                        HStack(spacing: 12) {
-                            SearchRowLabel(row: row.row, detailStyle: SearchStyle.wellDetail, showsIcons: false, nameLines: 2)
-                            SearchFixButton(fix: row.fix, height: 32, leading: 8, trailing: 11, apply: tap)
-                        }
-                        .padding(.horizontal, 12)
-                        .frame(height: 60)
-                        .overlay(alignment: .top) {
-                            if row.id != card.fixes.first?.id { PublicColor.hairline.frame(height: 1) }
-                        }
-                    }
-                }
-                .background(PublicColor.sidebarChamber, in: .rect(cornerRadius: PublicRadius.drawerGroup))
-            }
-            HStack {
-                ForEach(card.actions) { fix in
-                    if fix.id != card.actions.first?.id { Spacer(minLength: 12) }
-                    Button { tap(fix.action) } label: { Text(fix.label).publicText(SearchStyle.bare) }
-                        .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 4)
+extension SearchRecoveryCardModel {
+    func copy<Query: StationSearchQuery>(for query: Query) -> (title: String, detail: String) where Query.Token == Token {
+        let text = query.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.tokens.isEmpty, !text.isEmpty {
+            let heading = query is AgentSearchQuery ? "No agents match “\(text)”" : title
+            return (heading, "Try a shorter name or check the spelling.")
         }
-        .padding(.top, 22)
-        .padding(.horizontal, 20)
-        .padding(.bottom, 20)
-        .background(PublicColor.recess, in: .rect(cornerRadius: SearchStyle.cardRadius))
-        .overlay { RoundedRectangle(cornerRadius: SearchStyle.cardRadius).strokeBorder(PublicColor.hairline) }
-        .sensoryFeedback(PublicHaptics.selection, trigger: taps)
-    }
-
-    private func tap(_ action: SearchRecoveryAction<Token>) {
-        taps += 1
-        withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) { apply(action) }
+        if case .rank? = fixes.first?.fix.icon,
+           case let .replaceToken(wanted, _)? = fixes.first?.fix.action,
+           case let .clearText(name)? = fixes.last?.fix.action {
+            return ("No \(wanted.label)-rank match for “\(name)”", "Change the rank or remove the name.")
+        }
+        return (title, body)
     }
 }
 
-extension SearchRecoveryCard {
-    init<Query: StationSearchQuery>(_ card: SearchRecoveryCardModel<Token>, query: Binding<Query>) where Query.Token == Token {
-        self.init(card: card) { query.wrappedValue.apply($0) }
+struct SearchRecoveryCard<Query: StationSearchQuery>: View {
+    let card: SearchRecoveryCardModel<Query.Token>
+    @Binding var query: Query
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(_ card: SearchRecoveryCardModel<Query.Token>, query: Binding<Query>) {
+        self.card = card
+        _query = query
+    }
+
+    var body: some View {
+        let copy = card.copy(for: query)
+        StationGlyphCard(systemName: "minus.magnifyingglass", minimumDisplay: card.fixes.isEmpty ? 112 : 94,
+                         title: copy.title, message: copy.detail) {
+            if !card.fixes.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(card.fixes) { row in
+                        repair(row)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .frame(minHeight: 68)
+                            .overlay(alignment: .top) {
+                                if row.id != card.fixes.first?.id { PublicColor.hairline.frame(height: 1) }
+                            }
+                    }
+                }
+                .publicSurface(.well(radius: PublicRadius.drawerTile))
+            }
+            ForEach(card.actions) { fix in
+                MetalKey(actionTitle(fix), fillsWidth: true) { tap(fix.action) }
+            }
+        }
+    }
+
+    private func repair(_ row: SearchRecoveryCardModel<Query.Token>.FixRow) -> some View {
+        let item = SearchRowLabel(row: row.row, recovery: true)
+            .accessibilityElement(children: .combine)
+        let stacked = VStack(alignment: .leading, spacing: 10) {
+            item
+            MetalKey(row.fix.label, fillsWidth: true) { tap(row.fix.action) }
+        }
+        return Group {
+            if typeSize.publicStacks {
+                stacked
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        item
+                        MetalKey(row.fix.label, compact: true) { tap(row.fix.action) }
+                            .fixedSize()
+                    }
+                    stacked
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func actionTitle(_ fix: SearchSuggestions<Query.Token>.Fix) -> String {
+        switch fix.action {
+        case .searchAll: "Clear search"
+        case .clearFilters: "Clear all filters"
+        default: fix.label
+        }
+    }
+
+    private func tap(_ action: SearchRecoveryAction<Query.Token>) {
+        withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) { query.apply(action) }
     }
 }
 

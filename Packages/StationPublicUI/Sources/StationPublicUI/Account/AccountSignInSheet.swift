@@ -145,7 +145,7 @@ enum AccountSignInStatus: Hashable {
         case .failed(let failure):
             switch failure {
             case .offline:
-                self = .failed(title: "You're offline", detail: "Turn off Airplane Mode or join Wi-Fi to reach HoYoLAB.")
+                self = .failed(title: "Can’t reach HoYoLAB", detail: "Turn off Airplane Mode or join Wi-Fi to reach HoYoLAB.")
             case .page:
                 self = .failed(title: "HoYoLAB's page didn't load", detail: "Reload to try again.")
             case .roles(.captchaRequired):
@@ -159,7 +159,7 @@ enum AccountSignInStatus: Hashable {
                                detail: "This HoYoLAB login has no Proxy. Sign in with the account you play on.")
             case .roles(let error):
                 self = .failed(title: "HoYoLAB didn't list your Proxies",
-                               detail: error == .offline ? "You're offline." : "Try again in a moment.")
+                               detail: error == .offline ? "Check your connection and try again." : "Try again in a moment.")
             case .keychain:
                 self = .failed(title: "Couldn't save the session", detail: "Try signing in again.")
             case .archive:

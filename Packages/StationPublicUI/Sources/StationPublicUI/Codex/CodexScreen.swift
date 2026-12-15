@@ -32,13 +32,11 @@ struct CodexScreen: View {
         let searched = matches != nil
         let loading = loadingSubject(category, board: board)
         let layout = preferences.layout(category)
-        let reference = CodexReference(offline: board.isOffline, catalog: inputs.catalogCheckedAt,
-                                       cycle: inputs.companion.currentAssaultBrief?.savedAt)
         let wordmark = BrushWordmark.Name.codex
-        let showStatus = read.failed || (read.loading && (reference == .offline || Self.counts(board)[category] == 0))
-        let readout = reference.readout(in: inputs.region.timeZone) ?? loading?.uppercased() ?? deck.readout
+        let showStatus = Self.counts(board)[category] == 0 && (read.loading || read.failed)
+        let readout = loading?.uppercased() ?? deck.readout
         ScrollViewReader { proxy in
-            PublicHead(detent: navigation.detentBinding(for: .codex), lip: board.isOffline ? .amber : .unlit,
+            PublicHead(detent: navigation.detentBinding(for: .codex), lip: .unlit,
                        readout: readout, title: wordmark.title, pageContentOwnsLayout: true) {
                 BrushWordmark(wordmark)
             } medium: {
@@ -48,7 +46,7 @@ struct CodexScreen: View {
             } content: {
                 VStack(spacing: 0) {
                     if showStatus {
-                        CodexStatusRow(subject: "Codex", loading: read.loading, offline: board.isOffline) { read.retry() }
+                        CodexStatusRow(subject: "Codex", loading: read.loading) { read.retry() }
                             .padding(.horizontal, PublicMetric.gutter).padding(.top, 12)
                     }
                     lead(deck, board: board, surface: surface, searched: searched, loading: loading)
@@ -161,7 +159,26 @@ struct CodexScreen: View {
                 AgentReadingRow(label: "Reading equipped W-Engines").padding(.horizontal, PublicMetric.gutter)
             }
         } else if deck.isEmpty && equippedOnly && station.inputs.equipmentUnavailable {
-            Text("Equipment unavailable").publicText(CodexStyle.detail).padding(.top, 14)
+            let retry = station.inputs.canRetryEquipment
+            StationGlyphCard(systemName: "icloud.and.arrow.down", title: "Can’t read equipped items",
+                             message: retry ? "Refresh to see which W-Engines your agents use."
+                                 : "Check your account to see which W-Engines your agents use.") {
+                if retry {
+                    MetalKey("Refresh equipment", fillsWidth: true) {
+                        Task {
+                            if station.inputs.account.isLinked {
+                                await station.retryBuilds()
+                            } else {
+                                await station.readAgents(force: true)
+                            }
+                        }
+                    }
+                } else {
+                    MetalKey("Show all W-Engines", fillsWidth: true) { preferences.equippedOnly.wrappedValue = false }
+                }
+            }
+            .padding(.horizontal, PublicMetric.gutter)
+            .padding(.top, 14)
         } else if searched && deck.isEmpty && !(read.loading && Self.counts(board)[deck.category] == 0) {
             Group {
                 if let card = surface.suggestions(for: navigation.codexSearch).recovery {
@@ -292,17 +309,17 @@ private struct CodexEmptySearch: View {
     let hasTokens: Bool
     let clearTokens: () -> Void
 
+    @Environment(PublicNavigation.self) private var navigation
+
     var body: some View {
-        VStack(spacing: 8) {
-            Text("No \(category.title) match").publicText(CodexStyle.cardTitle).multilineTextAlignment(.center)
+        StationGlyphCard(systemName: "minus.magnifyingglass", title: "No \(category.title) match",
+                         message: hasTokens ? "Try removing a filter." : "Try a shorter name or check the spelling.") {
             if hasTokens {
-                Button("Clear tokens", action: clearTokens)
-                    .buttonStyle(.publicKey(.metal, compact: true))
-                    .padding(.top, 6)
+                MetalKey("Clear tokens", fillsWidth: true, action: clearTokens)
+            } else {
+                MetalKey("Clear search", fillsWidth: true) { navigation.codexSearch.text = "" }
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 96)
     }
 }
 

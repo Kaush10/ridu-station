@@ -96,7 +96,7 @@ struct WidgetTimelineTests {
         #expect(Array(dates.prefix(3)) == [now, america(12, 4, 12, 59), america(12, 4, 13, 5)])
         let faces = dates.prefix(3).map { PublicWidgetBoard.face(source, at: $0).battery }
         #expect(faces.map(\.current) == [214, 215, 216])
-        #expect(faces.allSatisfy { $0.reading == .estimate(lastRead: america(12, 4, 9, 41)) })
+        #expect(faces.allSatisfy { $0.reading == .estimate })
     }
 
     @Test func afterTwoDaysTheBatteryStaysCappedAndTheTimelineStillIncludesReset() async throws {

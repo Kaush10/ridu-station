@@ -93,7 +93,9 @@ struct AccountUIDSheet: View {
             }
             .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(50)))
         case .failed(let uid, let error):
-            AccountRow(title: AccountBoard.enkaProblem(error), detail: "Check the UID, or show agents on your in-game profile.",
+            AccountRow(title: AccountBoard.enkaProblem(error),
+                       detail: error == .offline ? "Check your connection and try again."
+                           : "Check the UID, or show agents on your in-game profile.",
                        lamp: error == .offline ? .red : .amber)
             Button("Try again") {
                 station.editUID()

@@ -25,7 +25,6 @@ struct TodayBoardTests {
 
         let week = try #require(board.thisWeek)
         #expect(week.resetsAt == america(12, 7, 4, 0))
-        #expect(week.asOf == nil)
         #expect(week.notoriousHunt == .init(current: 3, max: 3))
         #expect(week.ridu == .init(current: 700, max: 1300))
         #expect(week.riduNextReward == 800)
@@ -120,11 +119,11 @@ struct TodayBoardTests {
         #expect(station.inputs.gate == .paused(.sessionExpired(retcode: -100), since: america(12, 4, 9, 41)))
         #expect(board.connection == .sessionExpired(lastRead: america(12, 4, 6, 29)))
         #expect(board.lip == .unlit)
-        #expect(board.slabs == [.signedOut(estimatingFrom: america(12, 4, 6, 29))])
+        #expect(board.slabs == [.signedOut])
         #expect(board.readout == .battery(current: 214, max: 240, isEstimate: true,
                                           dailies: [false, true, true, false], weeklies: [true, false, false]))
         #expect(board.needsYou == [.endgame(assaultDeadline)])
-        #expect(board.thisWeek?.asOf == america(12, 4, 6, 29))
+        #expect(board.thisWeek?.resetsAt == america(12, 7, 4, 0))
     }
 
     @Test func verifyAndMaintenancePauseTheVerdict() async throws {
@@ -133,11 +132,11 @@ struct TodayBoardTests {
 
         #expect(board.connection == .verify(since: america(12, 4, 8, 53)))
         #expect(board.lip == .unlit)
-        #expect(board.slabs == [.patchMaintenance(backAt: america(12, 4, 14, 41)), .verify(since: america(12, 4, 8, 53))])
+        #expect(board.slabs == [.patchMaintenance(backAt: america(12, 4, 14, 41)), .verify])
         #expect(board.battery?.current == 182)
         #expect(board.battery?.isEstimate == true)
         #expect(board.needsYou == [.endgame(assaultDeadline)])
-        #expect(board.thisWeek?.asOf == america(12, 4, 8, 53))
+        #expect(board.thisWeek?.resetsAt == america(12, 7, 4, 0))
     }
 
     @Test func nearCapLeadsNeedsYou() async throws {
@@ -256,8 +255,8 @@ struct TodayBoardTests {
         #expect(offlineBoard.connection == .offline(lastRead: america(12, 4, 9, 41), retryAt: retryAt))
         #expect(offlineBoard.slabs.isEmpty)
         #expect(offlineBoard.battery?.isEstimate == true)
-        #expect(offlineBoard.thisWeek?.asOf == america(12, 4, 9, 41))
-        #expect(AccountBoard(offlineInputs).hoyolab?.status.detail.hasPrefix("Offline") == true)
+        #expect(offlineBoard.thisWeek == station.todayBoard.thisWeek)
+        #expect(AccountBoard(offlineInputs).hoyolab?.status.detail == "Signed in")
 
         var unavailableInputs = station.inputs
         unavailableInputs.gate = .retryLater(.httpError(500), at: retryAt)
@@ -265,7 +264,7 @@ struct TodayBoardTests {
         #expect(unavailableBoard.connection == .unavailable(lastRead: america(12, 4, 9, 41), retryAt: retryAt))
         #expect(unavailableBoard.slabs.isEmpty)
         #expect(unavailableBoard.battery?.isEstimate == true)
-        #expect(unavailableBoard.thisWeek?.asOf == america(12, 4, 9, 41))
+        #expect(unavailableBoard.thisWeek == station.todayBoard.thisWeek)
         #expect(AccountBoard(unavailableInputs).hoyolab?.status.detail.hasPrefix("Unavailable") == true)
     }
 }

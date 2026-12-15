@@ -16,10 +16,6 @@ enum CodexSheetStyle {
     static func flat(_ ink: Color, shape: PublicShape, glass: PublicGlassRole = .well) -> PublicSurface {
         PublicSurface(shape: shape, paints: [.solid(ink)], glassRole: glass)
     }
-
-    static func savedReference(_ date: Date, region: ServerRegion) -> String {
-        CodexReference.saved(date).drawerText(in: region.timeZone) ?? ""
-    }
 }
 
 extension View {
@@ -44,36 +40,6 @@ struct CodexSelection: View {
                 key.matchedGeometryEffect(id: "selection", in: namespace)
             }
         }
-    }
-}
-
-struct CodexOfflinePill: View {
-    private let reference: String?
-
-    init(reference: String? = nil) {
-        self.reference = reference
-    }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(PublicColor.amber)
-                .frame(width: 7, height: 7)
-                .publicCastShadow(PublicColor.amber.opacity(0.7), radius: 3, shape: .capsule)
-            Text("Offline").publicText(PublicTextStyle(13, .semibold, maxScale: 1.15))
-            if let reference {
-                Text("·").publicText(PublicTextStyle(13, color: PublicColor.muted, maxScale: 1.15))
-                Text(reference)
-                    .publicText(PublicTextStyle(13, tabular: true, color: PublicColor.detail, maxScale: 1.15))
-            }
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
-        .frame(minHeight: 22)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(reference.map { "Offline, \($0)" } ?? "Offline")
-        .accessibilityIdentifier("companion.offline.status")
     }
 }
 
@@ -219,26 +185,17 @@ struct CodexLoadingRows: View {
     }
 }
 
-struct CodexUnreadCard: View {
+struct CodexLoadingCard: View {
     let heading: String
     let subject: String
-    let loading: Bool
-    let offline: Bool
-    var retry: (() -> Void)?
 
     var body: some View {
-        if loading {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(heading).publicText(CodexSheetStyle.kicker)
-                CodexLoadingRows()
-                CodexLoadingStatus(subject: subject)
-            }
-            .codexCard()
-        } else if let retry {
-            CodexStatusRow(subject: subject, offline: offline, retry: retry)
-        } else {
-            Text("Offline · no saved \(subject)").publicText(CodexStyle.detail).codexCard()
+        VStack(alignment: .leading, spacing: 12) {
+            Text(heading).publicText(CodexSheetStyle.kicker)
+            CodexLoadingRows()
+            CodexLoadingStatus(subject: subject)
         }
+        .codexCard()
     }
 }
 

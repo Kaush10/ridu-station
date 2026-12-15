@@ -105,9 +105,12 @@ private struct TodayReadingSlab: View {
 private struct TodayCheckInCard: View {
     let window: TodayCheckInWindow
     @Environment(PublicStation.self) private var station
+    @Environment(PublicNavigation.self) private var navigation
 
     var body: some View {
-        TodayCheckInRitual(window: window, action: station.checkInAction, onSign: station.signCheckIn)
+        TodayCheckInRitual(window: window, action: station.checkInAction, onAccount: { page in
+            navigation.present(.accountPage(page), on: .today)
+        }, onSign: station.signCheckIn)
     }
 }
 
@@ -144,22 +147,22 @@ private struct TodayStatusSlab: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-        case .signedOut(let from):
+        case .signedOut:
             TodaySlabRow(title: "HoYoLAB signed out",
-                         detail: from.map { "Estimating from \(format.time($0))" } ?? "Nothing read yet", chevron: false) {
+                         detail: "Sign in to refresh your progress.", chevron: false) {
                 TodayMetalSocket(symbol: "person")
             } trailing: {
                 LitKey("Sign in again", compact: true) { navigation.present(.accountPage(.signIn), on: .today) }
             }
-        case .verify(let since):
-            TodaySlabRow(title: "HoYoLAB check", detail: "Reads paused since \(format.time(since))", chevron: false) {
+        case .verify:
+            TodaySlabRow(title: "HoYoLAB check", detail: "Verify to refresh your progress.", chevron: false) {
                 TodayMetalSocket(symbol: "checkmark.shield")
             } trailing: {
                 LitKey("Verify", compact: true) { navigation.present(.accountPage(.verify), on: .today) }
             }
-        case .chroniclePrivate(let since):
+        case .chroniclePrivate:
             VStack(alignment: .leading, spacing: 0) {
-                TodaySlabRow(title: "Battle Chronicle private", detail: "Reads paused since \(format.time(since))", chevron: false) {
+                TodaySlabRow(title: "Battle Chronicle private", detail: "Game records are hidden.", chevron: false) {
                     TodayMetalSocket(symbol: "lock")
                 } trailing: {
                     LitKey("Open HoYoLAB", compact: true) { navigation.present(.accountPage(.verify), on: .today) }
@@ -185,34 +188,11 @@ private struct TodayLinkSlab: View {
     @Environment(PublicNavigation.self) private var navigation
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 14) {
-                HStack(spacing: 5) {
-                    ForEach(0..<4, id: \.self) { index in
-                        if index > 0 {
-                            RoundedRectangle(cornerRadius: PublicRadius.tick).fill(PublicColor.unlit).frame(width: 14, height: 2)
-                        }
-                        PublicBulbLamp(lit: false)
-                    }
-                }
-                .accessibilityHidden(true)
-                Text("Battery, dailies and endgame light up once you sign in.")
-                    .publicText(PublicTextStyle(13, color: PublicColor.muted))
-                    .lineSpacing(1.5)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .publicSurface(.well(radius: 14))
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Sign in with HoYoLAB").publicText(PublicType.sheetTitle).padding(.vertical, 1)
-                Text(uidOnly ? "Your UID shows its showcase agents. Signing in reads the rest."
-                     : "Stays on this phone. A UID alone shows your showcase agents.")
-                    .publicText(PublicType.detail)
-                    .lineSpacing(2.5)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 2)
+        StationGlyphCard(systemName: "person.text.rectangle", minimumDisplay: 104,
+                         title: uidOnly ? "Connect HoYoLAB" : "Welcome, Proxy",
+                         message: uidOnly
+                             ? "Sign in for Battery, daily tasks and the rest of your roster."
+                             : "Sign in for Battery and daily tasks, or add a UID to see your public showcase.") {
             HStack(spacing: 10) {
                 if !uidOnly {
                     MetalKey("Add a UID", fillsWidth: true) { navigation.present(.accountPage(.uid), on: .today) }
@@ -220,9 +200,6 @@ private struct TodayLinkSlab: View {
                 LitKey("Sign in", fillsWidth: true) { navigation.present(.accountPage(.signIn), on: .today) }
             }
         }
-        .padding(EdgeInsets(top: 18, leading: 16, bottom: 16, trailing: 16))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background { TodaySurfaces.slabBacking }
     }
 }
 
@@ -344,7 +321,6 @@ private struct TodayThisWeek: View, @MainActor Equatable {
     }
 
     private func trailing(_ format: TodayFormat) -> Text {
-        if let asOf = week.asOf { return Text("As of \(format.time(asOf))") }
         let span = TodayFormat.span(week.resetsAt.timeIntervalSince(now))
         return Text("Resets \(format.weekdayTime(week.resetsAt)) · \(Text(span).foregroundStyle(PublicColor.figureDim))")
     }

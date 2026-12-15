@@ -9,6 +9,21 @@ import UniformTypeIdentifiers
 @testable import StationPublicUI
 
 struct WEngineDiscTests {
+    @Test func pagingResetsPlaybackButResolvingTheItemIconDoesNot() throws {
+        let engine = try #require(PublicCatalog.bundled.wEngine(14137))
+        let other = try #require(PublicCatalog.bundled.wEngine(13019))
+        let first = WEngineDiscArt(engine: engine, fallback: nil, name: engine.name)
+        let resolved = WEngineDiscArt(engine: engine, fallback: engine.icon, name: engine.name)
+        let next = WEngineDiscArt(engine: other, fallback: other.icon, name: other.name)
+        #expect(first.source == resolved.source)
+        #expect(first.source != next.source)
+        #expect(first.itemIcon == engine.icon)
+        let iconOnly = WEngineDiscArt(engine: nil, fallback: engine.icon, name: engine.name)
+        let otherIcon = WEngineDiscArt(engine: nil, fallback: other.icon, name: other.name)
+        #expect(iconOnly.source != first.source)
+        #expect(iconOnly.source != otherIcon.source)
+    }
+
     @Test(arguments: [true, false])
     func centersTheRimWithAsymmetricPadding(transparent: Bool) throws {
         let context = try #require(CGContext(data: nil, width: 120, height: 114, bitsPerComponent: 8, bytesPerRow: 0,

@@ -310,7 +310,7 @@ struct TodayCodesCardTests {
         #expect(card.outcome == .none)
 
         let single = EventsBoard.Codes(new: Array(codes.new.prefix(1)), redeemed: [], expired: [],
-                                       newPolychromes: 200, checkedAt: codes.checkedAt, uid: nil,
+                                       newPolychromes: 200, uid: nil,
                                        region: codes.region, canRedeem: false)
         let oneCard = try #require(TodayCodesCard(single))
         #expect(oneCard.key == .copy)
@@ -326,7 +326,7 @@ struct TodayCodesCardTests {
                                  status: .new(answer.map { sent.on(.serverAnswered($0)) } ?? sent))
             }
             return try #require(TodayCodesCard(EventsBoard.Codes(
-                new: codes, redeemed: [], expired: [], newPolychromes: 0, checkedAt: until,
+                new: codes, redeemed: [], expired: [], newPolychromes: 0,
                 uid: fixtureRole.uid, region: .america, canRedeem: true)))
         }
 

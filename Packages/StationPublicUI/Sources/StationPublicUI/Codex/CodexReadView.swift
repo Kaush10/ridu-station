@@ -35,7 +35,6 @@ extension View {
 struct CodexStatusRow: View {
     let subject: String
     var loading = false
-    let offline: Bool
     let retry: () -> Void
 
     var body: some View {
@@ -64,7 +63,7 @@ struct CodexStatusRow: View {
 
     private var message: some View {
         let title = subject.prefix(1).uppercased() + subject.dropFirst()
-        return Text(offline ? "Offline · no saved \(subject)" : "\(title) unavailable")
+        return Text("\(title) unavailable")
             .publicText(PublicTextStyle(13, color: PublicColor.detail))
     }
 
@@ -82,32 +81,5 @@ struct CodexLoadingStatus: View {
             Text("Loading \(subject)...").publicText(PublicTextStyle(13, color: PublicColor.detail))
         }
         .padding(.horizontal, 4)
-    }
-}
-
-struct CodexSavedStatus: View {
-    let offline: Bool
-    let date: Date?
-    let region: ServerRegion
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Group {
-            if offline {
-                CodexOfflinePill(reference: date.flatMap { CodexReference.saved($0).drawerText(in: region.timeZone) })
-                    .transition(.opacity)
-            }
-        }
-        .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: offline)
-    }
-}
-
-extension CompanionDetail {
-    var savedAt: Date? {
-        if case .ready(_, let date) = self { date } else { nil }
-    }
-
-    var offline: Bool {
-        if case .unavailable(let offline) = self { offline } else { false }
     }
 }

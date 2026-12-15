@@ -70,13 +70,29 @@ struct AccountBoardTests {
         #expect(board.hoyolab?.action?.isLit == true)
     }
 
-    @Test func noProxyIsTheLinkCardOrTheOfflineCard() async throws {
+    @Test func noProxyUsesTheWelcomeCardWithOrWithoutConnectivity() async throws {
         let cold = try await board(.accountColdStart)
         #expect(cold.coldStart && !cold.isOffline)
         #expect(cold.header == nil && cold.hoyolab == nil && cold.proxies == nil)
 
         let offline = try await board(.accountOffline)
         #expect(offline.coldStart && offline.isOffline)
+    }
+
+    @Test func failedRefreshKeepsTheProfileAndShowcaseVisible() async throws {
+        let station = try await openScene(.account)
+        var inputs = station.inputs
+        let before = AccountBoard(inputs)
+        inputs.gate = .retryLater(.offline, at: inputs.now.addingTimeInterval(60))
+        inputs.agentReads.showcaseTriedAt = inputs.now
+        inputs.agentReads.showcaseError = .offline
+
+        let board = AccountBoard(inputs)
+        #expect(board.hoyolab?.status == .init(lamp: .green, detail: "Signed in"))
+        #expect(board.hoyolab?.isEnabled == false)
+        #expect(board.enka?.status == before.enka?.status)
+        #expect(board.enka?.isEnabled == false)
+        #expect(board.wells == before.wells)
     }
 
     @Test func offlineDisablesOnlyTheKeysThatNeedTheNetwork() {
@@ -86,7 +102,7 @@ struct AccountBoardTests {
 
         let board = AccountBoard(inputs)
         #expect(board.isOffline)
-        #expect(board.hoyolab == AccountBoard.Source(title: "HoYoLAB", status: .init(lamp: .red, detail: "Offline"),
+        #expect(board.hoyolab == AccountBoard.Source(title: "HoYoLAB", status: .init(lamp: .green, detail: "Signed in"),
                                                      action: .refreshHoYoLAB, isEnabled: false))
         #expect(board.enka?.isEnabled == false)
         #expect(board.connections.map(\.id) == [fixtureAccount])

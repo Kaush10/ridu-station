@@ -23,12 +23,10 @@ public struct DriveDiscInspectBoard: Hashable, Sendable {
     let twoPieceStat: StatAmount?
     let flavor: WikiLore?
     let partitions: [DriveDiscCodexEntry.Partition]
-    let rosterReadAt: Date?
     let hasWikiText: Bool
     public let twoPiece: StructuredMechanic
     public let fourPiece: StructuredMechanic
     public let wearers: [Wearer]
-    public let offlineSavedAt: Date?
     public let isLoading: Bool
 
     public init(_ inputs: PublicInputs, id: Int?, name: String) {
@@ -46,7 +44,6 @@ public struct DriveDiscInspectBoard: Hashable, Sendable {
         self.twoPieceStat = entry?.twoPieceStat ?? catalogSet?.twoPiece.stat
         self.flavor = entry?.flavor
         self.partitions = entry?.partitions ?? []
-        self.rosterReadAt = inputs.roster?.agents?.readAt
         self.hasWikiText = entry?.savedAt != nil
         self.domain = resolvedDomain
         let setsInDomain = resolvedDomain.map { catalog.discSets(in: $0) } ?? []
@@ -79,8 +76,6 @@ public struct DriveDiscInspectBoard: Hashable, Sendable {
         } ?? []
         let loadKey = id.map { "id:\($0)" } ?? "name:\(CodexKey.normalize(name))"
         self.isLoading = companion.loadingDriveDiscKeys.contains(loadKey)
-        let isOffline = inputs.isOffline || companion.isOffline
-        self.offlineSavedAt = isOffline ? entry?.savedAt : nil
     }
 
     public var domainChipLabel: String? {

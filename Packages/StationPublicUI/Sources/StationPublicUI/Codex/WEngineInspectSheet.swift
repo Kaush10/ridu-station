@@ -20,23 +20,21 @@ struct WEngineInspectSheet: View {
         let board = WEngineInspectBoard(inputs, id: engineID, name: engineName)
         let owned = board.wearers.first.flatMap { WEngineRefinement(rawValue: $0.refinement) }
         let refinement = selection ?? owned ?? .r1
-        let offline = inputs.isOffline || inputs.companion.isOffline
         let loading = read.loading || board.isLoading
         let unavailable = board.baseATK == nil && board.secondaryStat == nil && board.passives.isEmpty && (loading || read.failed)
 
         StationDrawer(.heroPeek, spacing: 12, prefersFull: CodexDrawerFixture.opensFull) {
             VStack(alignment: .leading, spacing: 14) {
-                CodexSavedStatus(offline: offline, date: board.offlineSavedAt, region: inputs.region)
                 identity(board)
                 if unavailable {
-                    CodexStatusRow(subject: "W-Engine details", loading: loading, offline: offline) { read.retry() }
+                    CodexStatusRow(subject: "W-Engine details", loading: loading) { read.retry() }
                 } else {
                     stats(board)
                 }
                 owner(board)
             }
             .fixedSize(horizontal: false, vertical: true)
-            .frame(minHeight: offline ? 360 : 326, alignment: .top)
+            .frame(minHeight: 326, alignment: .top)
             .stationHero()
 
             if let passive = board.passive(for: refinement) {
@@ -45,7 +43,7 @@ struct WEngineInspectSheet: View {
             } else if loading {
                 CodexLoadingRows().codexCard()
             } else if read.failed && !unavailable {
-                CodexStatusRow(subject: "W-Engine passive", offline: offline) { read.retry() }
+                CodexStatusRow(subject: "W-Engine passive") { read.retry() }
             }
             if let lore = board.lore {
                 CodexLoreBlock(title: "Story", pullQuote: lore.pullQuote.text, paragraphs: lore.body.paragraphs,

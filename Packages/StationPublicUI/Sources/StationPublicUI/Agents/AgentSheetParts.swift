@@ -30,24 +30,6 @@ extension AgentSheetKicker where Trailing == EmptyView {
     }
 }
 
-struct AgentSavedReference: View {
-    let date: Date
-    var showsTime = true
-    @Environment(PublicStation.self) private var station
-
-    var body: some View {
-        let timeZone = station.inputs.region.timeZone
-        let day = date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted,
-                                                  locale: Locale(identifier: "en_GB"), timeZone: timeZone)
-            .weekday(.abbreviated).day().month(.abbreviated).year(.omitted))
-        let time = CodexFormat.savedTime(date, timeZone: timeZone)
-        Text(showsTime ? "Saved reference · \(day), \(time)" : "Saved reference · \(day)")
-            .publicText(PublicTextStyle(10, color: PublicColor.muted))
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
-    }
-}
-
 struct AgentSheetLCDFigure: View {
     let text: String
     var amber = false

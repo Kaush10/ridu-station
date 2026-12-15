@@ -155,7 +155,7 @@ struct CeremonyLabRedeemReplay {
         let second = EventsBoard.Code(code: "LABSECOND", rewards: [PublicReward("Polychrome ×100"), PublicReward("Dennies ×30,000")],
                                       expires: nil, status: .new(CodeRedemption(accountLinked: true)))
         codes = EventsBoard.Codes(new: [first, second], redeemed: [], expired: [], newPolychromes: 200,
-                                  checkedAt: now, uid: nil, region: inputs.region, canRedeem: true)
+                                  uid: nil, region: inputs.region, canRedeem: true)
         usedCode = alreadyUsed ? first.code : nil
     }
 

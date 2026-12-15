@@ -1,7 +1,7 @@
 import StationCore
 import SwiftUI
 
-/// Everything closing soon, soonest first, with when the iPhone last synced.
+/// Everything closing soon, soonest first.
 struct TimersPage: View {
     let snapshot: WatchStationSnapshot
 
@@ -44,19 +44,15 @@ struct TimersContent: View {
                     }
                 }
             }
-            Text(syncLine)
-                .font(WatchType.caption)
-                .foregroundStyle(WatchColor.muted)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity)
+            if let proxy = snapshot.proxyName, !proxy.isEmpty {
+                Text(proxy)
+                    .font(WatchType.caption)
+                    .foregroundStyle(WatchColor.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity)
+            }
         }
-    }
-
-    private var syncLine: String {
-        let minutes = (date.timeIntervalSince(snapshot.syncedAt) / 60).rounded(.down)
-        let age = minutes < 1 ? "just now" : "\(WatchCountdown.precise(minutes * 60)) ago"
-        return ["Synced \(age)", snapshot.proxyName].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

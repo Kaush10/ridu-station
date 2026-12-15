@@ -60,11 +60,11 @@ struct StationPerfGuardTests {
         #expect(station.todayBoard.connection == .noAccount)
     }
 
-    @Test func codexMemoSurvivesClockAndLoadingChanges() async throws {
+    @Test func codexMemoSurvivesClockLoadingAndConnectivityChanges() async throws {
         let station = try await openScene(.codex)
         station.inputs.now.addTimeInterval(-60)
         let initial = station.codexBoard
-        #expect(!initial.isOffline)
+        #expect(!station.inputs.companion.isOffline)
         #expect(initial.wEngines.map(\.name).contains("Deep Sea Visitor"))
 
         station.tick()
@@ -73,8 +73,8 @@ struct StationPerfGuardTests {
         #expect(station.codexBoardMemo.buildCount == 1)
 
         station.inputs.companion.isOffline = true
-        #expect(station.codexBoard.isOffline)
-        #expect(station.codexBoardMemo.buildCount == 2)
+        #expect(station.codexBoard == initial)
+        #expect(station.codexBoardMemo.buildCount == 1)
     }
 
     @Test func agentsMemoReusesRosterUntilAnUpcomingBannerOpens() async throws {
@@ -199,14 +199,13 @@ struct StationPerfGuardTests {
     }
 
     @Test(arguments: [
-        (ServerRegion.america, "18:42", "Thu Dec 31, 6:42 PM", "Dec 2026"),
-        (.europe, "00:42", "Fri Jan 1, 12:42 AM", "Jan 2027"),
-        (.asia, "07:42", "Fri Jan 1, 7:42 AM", "Jan 2027"),
-        (.twHKMO, "07:42", "Fri Jan 1, 7:42 AM", "Jan 2027"),
+        (ServerRegion.america, "Thu Dec 31, 6:42 PM", "Dec 2026"),
+        (.europe, "Fri Jan 1, 12:42 AM", "Jan 2027"),
+        (.asia, "Fri Jan 1, 7:42 AM", "Jan 2027"),
+        (.twHKMO, "Fri Jan 1, 7:42 AM", "Jan 2027"),
     ])
-    func datesKeepTheirServerWallTime(region: ServerRegion, time: String, endgame: String, monthYear: String) {
+    func datesKeepTheirServerWallTime(region: ServerRegion, endgame: String, monthYear: String) {
         let date = america(12, 31, 18, 42)
-        #expect(CodexFormat.savedTime(date, timeZone: region.timeZone) == time)
         #expect(EndgameFormat(region: region).weekdayDayTime(date) == endgame)
         #expect(PullsFormat(region: region).monthYear(date) == monthYear)
         #expect(PullsFormat(region: region).day(day("2026-12-31")) == "Dec 31")

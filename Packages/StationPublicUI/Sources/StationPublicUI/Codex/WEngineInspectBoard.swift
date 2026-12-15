@@ -28,7 +28,6 @@ public struct WEngineInspectBoard: Hashable, Sendable {
     public let passiveName: String?
     public let passives: [WEngineRefinement: WEngineCodexEntry.Passive]
     public let wearers: [Wearer]
-    public let offlineSavedAt: Date?
     public let isLoading: Bool
 
     public init(_ inputs: PublicInputs, id: Int?, name: String) {
@@ -80,8 +79,6 @@ public struct WEngineInspectBoard: Hashable, Sendable {
         }
         let loadKey = id.map { "id:\($0)" } ?? "name:\(CodexKey.normalize(name))"
         self.isLoading = companion.loadingWEngineKeys.contains(loadKey)
-        let isOffline = inputs.isOffline || companion.isOffline
-        self.offlineSavedAt = isOffline ? entry?.savedAt : nil
     }
 
     public func passive(for refinement: WEngineRefinement) -> WEngineCodexEntry.Passive? {

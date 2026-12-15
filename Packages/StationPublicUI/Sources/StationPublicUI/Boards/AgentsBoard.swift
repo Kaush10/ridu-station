@@ -78,6 +78,12 @@ public struct AgentsBoard: Hashable, Sendable {
 
     public typealias Source = AgentsLoadState.Source
 
+    func buildsFailure(_ inputs: PublicInputs) -> HoYoLABError? {
+        guard inputs.account.isLinked, let error = inputs.agentReads.buildsError else { return nil }
+        if source == .hoyolab, error == .offline, agents.allSatisfy({ $0.build != nil }) { return nil }
+        return error
+    }
+
     func loadState(_ inputs: PublicInputs) -> AgentsLoadState.Roster {
         let reads = inputs.agentReads
         let empty = source == .none ? reads.showcaseError == .unavailable : agents.isEmpty

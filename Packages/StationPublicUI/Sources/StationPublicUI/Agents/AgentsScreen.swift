@@ -240,7 +240,7 @@ struct AgentsScreen: View {
             AgentsSearchSummary(summary: summary, layout: layout.wrappedValue)
         }
         if list == .agents {
-            if station.inputs.account.isLinked, let error = reads.buildsError {
+            if let error = board.buildsFailure(station.inputs) {
                 BuildReadErrorCard(error: error, isReading: reads.isReading, singleAgent: false,
                                    retry: { Task { await station.retryBuilds() } }, present: present)
                     .padding(.horizontal, PublicMetric.gutter)
@@ -349,7 +349,7 @@ struct AgentsScreen: View {
 
     private func instrument(_ board: AgentsBoard, expanded: Bool) -> some View {
         let inputs = station.inputs
-        let failure = inputs.showcaseFailure.map(AccountBoard.enkaProblem) ?? inputs.agentReads.buildsError.map {
+        let failure = inputs.showcaseFailure.map(AccountBoard.enkaProblem) ?? board.buildsFailure(inputs).map {
             AgentsFormat.buildsError($0).title
         }
         return AgentsInstrument(board: board, expanded: expanded, reading: inputs.readingRoster || inputs.readingEquipment,

@@ -28,11 +28,6 @@ enum CodexStyle {
 enum CodexFormat {
     static let locale = Locale(identifier: "en_US")
 
-    static func savedTime(_ date: Date, timeZone: TimeZone = .current) -> String {
-        CachedFormatters.shared.date(date, format: "HH:mm", locale: Locale(identifier: "en_US_POSIX"),
-                                     timeZone: timeZone)
-    }
-
     static func resistance(_ value: Double) -> String {
         String(percent(value).dropLast())
     }

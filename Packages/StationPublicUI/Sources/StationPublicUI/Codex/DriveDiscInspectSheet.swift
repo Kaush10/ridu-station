@@ -28,8 +28,6 @@ struct DriveDiscInspectSheet: View {
         ScrollViewReader { scroll in
             StationDrawer(.heroPeek, spacing: 14, prefersFull: CodexDrawerFixture.opensFull) {
                 VStack(alignment: .leading, spacing: 14) {
-                    CodexSavedStatus(offline: inputs.isOffline || inputs.companion.isOffline,
-                                     date: board.offlineSavedAt, region: inputs.region)
                     if loading {
                         CodexDiscLoading(name: board.name)
                     } else {
@@ -58,7 +56,7 @@ struct DriveDiscInspectSheet: View {
                         DiscPartitionCard(flavor: board.flavor, partitions: board.partitions)
                             .id(board.id)
                     }
-                    if !board.wearers.isEmpty { equipped(board, region: inputs.region) }
+                    if !board.wearers.isEmpty { equipped(board) }
                 }
             }
             .codexRead($read, resource: board.name, offline: inputs.isOffline) {
@@ -74,8 +72,7 @@ struct DriveDiscInspectSheet: View {
     }
 
     private var retryRow: some View {
-        let inputs = station.inputs
-        return CodexStatusRow(subject: "disc wiki details", offline: inputs.isOffline || inputs.companion.isOffline) {
+        CodexStatusRow(subject: "disc wiki details") {
             read.retry()
         }
     }
@@ -233,17 +230,10 @@ struct DriveDiscInspectSheet: View {
         .accessibilityIdentifier("driveDisc.partner")
     }
 
-    private func equipped(_ board: DriveDiscInspectBoard, region: ServerRegion) -> some View {
+    private func equipped(_ board: DriveDiscInspectBoard) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("EQUIPPED BY · \(board.wearers.count)").publicText(CodexSheetStyle.kicker)
-                Spacer(minLength: 4)
-                if let date = board.rosterReadAt {
-                    let stamp = CachedFormatters.shared.date(date, format: "EEE d MMM", locale: CodexFormat.locale, timeZone: region.timeZone)
-                    Text("HoYoLAB · \(stamp)").publicText(PublicTextStyle(12, color: PublicColor.faint))
-                }
-            }
-            .padding(.bottom, 6)
+            Text("EQUIPPED BY · \(board.wearers.count)").publicText(CodexSheetStyle.kicker)
+                .padding(.bottom, 6)
             ForEach(board.wearers) { wearer in
                 Button {
                     if let onWearer { onWearer(wearer.id) }

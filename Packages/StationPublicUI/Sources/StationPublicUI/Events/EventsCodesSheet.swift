@@ -166,7 +166,7 @@ struct EventsCodesSheet: View {
         #if DEBUG || TESTFLIGHT
         let kicker = isReplaying ? "CEREMONY LAB" : liveKicker
         let holdTitle = isReplaying ? "Hold to replay" : redeemTitle
-        let destination = isReplaying ? "Offline replay" : EventsFormat.uidLine(codes.uid, region: codes.region)
+        let destination = isReplaying ? "Preview only" : EventsFormat.uidLine(codes.uid, region: codes.region)
         #else
         let kicker = liveKicker
         let holdTitle = redeemTitle
@@ -585,7 +585,7 @@ struct EventsCodesSheet: View {
             sectionHeader("Expired", count: "\(codes.expired.count)").padding(.top, 8)
             historyWell(codes.expired, now: now, format: format)
         }
-        Text("From the public codes list · checked \(checked(codes.checkedAt, now: now, format: format))")
+        Text("From the public codes list")
             .publicText(EventsStyle.footnote)
             .frame(maxWidth: .infinity)
             .padding(.top, 6)
@@ -798,10 +798,6 @@ struct EventsCodesSheet: View {
         guard !isReplaying, let code = CodeRedemption.Code(rawValue: text) else { return }
         if !added.contains(code) { added.append(code) }
         Task { await queue.redeem([code], with: station) }
-    }
-
-    private func checked(_ date: Date, now: Date, format: EventsFormat) -> String {
-        format.startOfDay(date) == format.startOfDay(now) ? format.time(date) : format.day(date)
     }
 
     private func prefetchAfterglowSticker() async {

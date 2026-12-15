@@ -150,7 +150,6 @@ public struct CodexBoard: Hashable, Sendable {
     public let cycle: Cycle?
     public let region: ServerRegion
     public let currentCycleBuffCount: Int
-    public let isOffline: Bool
 
     struct Input: Equatable {
         let catalog: PublicCatalog
@@ -163,7 +162,6 @@ public struct CodexBoard: Hashable, Sendable {
         let assaultCycles: [AssaultCycle]
         let facts: CodexBoardFacts
         let remoteArt: Bool
-        let isOffline: Bool
         let region: ServerRegion
 
         init(_ inputs: PublicInputs) {
@@ -179,7 +177,6 @@ public struct CodexBoard: Hashable, Sendable {
                                     bossIntel: bossIntel.values.sorted { $0.name < $1.name }, engineIntel: engineIntel,
                                     archive: inputs.archive.endgame, uid: inputs.uid)
             remoteArt = inputs.remoteArt
-            isOffline = inputs.isOffline || inputs.companion.isOffline
             region = inputs.region
         }
     }
@@ -189,7 +186,6 @@ public struct CodexBoard: Hashable, Sendable {
     }
 
     init(_ input: Input) {
-        isOffline = input.isOffline
         currentCycleBuffCount = input.currentBrief?.selectableBuffs.count ?? 0
         bosses = Self.buildBosses(input)
         wEngines = Self.buildWEngines(input)

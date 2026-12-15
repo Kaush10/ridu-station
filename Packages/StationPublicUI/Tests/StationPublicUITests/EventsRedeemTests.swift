@@ -167,12 +167,12 @@ struct EventsRedeemTests {
             == .init(title: "Copy all 2 codes", payload: "FINALITY34\nNEWERIDU34"))
 
         let single = EventsBoard.Codes(new: Array(guestCodes.new.prefix(1)), redeemed: [], expired: [],
-                                       newPolychromes: 200, checkedAt: guestCodes.checkedAt, uid: nil,
+                                       newPolychromes: 200, uid: nil,
                                        region: guestCodes.region, canRedeem: false)
         #expect(EventsRedeemBay.guestCopy(for: single) == .init(title: "Copy code", payload: "FINALITY34"))
 
         let empty = EventsBoard.Codes(new: [], redeemed: [], expired: [], newPolychromes: 0,
-                                      checkedAt: guestCodes.checkedAt, uid: nil, region: guestCodes.region,
+                                      uid: nil, region: guestCodes.region,
                                       canRedeem: false)
         #expect(EventsRedeemBay.guestCopy(for: empty) == nil)
 

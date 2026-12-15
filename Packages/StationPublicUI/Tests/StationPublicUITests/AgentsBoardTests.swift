@@ -33,6 +33,26 @@ struct AgentsBoardTests {
         #expect(board.coming.map(\.opens) == [america(12, 12, 0, 0), america(12, 12, 0, 0)])
     }
 
+    @Test func lostConnectionOnlyPromptsForMissingBuilds() async throws {
+        let station = try await openScene(.agents)
+        await station.readAgents()
+        var inputs = station.inputs
+        let uid = try #require(inputs.uid)
+        let agent = try #require(inputs.roster?.agents?.value.first { $0.id == AgentID(1371) })
+        inputs.archive.roster.recordAgents([agent], for: uid, readAt: inputs.now)
+        inputs.agentReads.buildsError = .offline
+        let loaded = AgentsBoard(inputs)
+        #expect(loaded.agents.first?.build != nil)
+        #expect(loaded.buildsFailure(inputs) == nil)
+
+        inputs.archive.roster = .init()
+        inputs.archive.roster.recordAgents([agent], for: uid, readAt: inputs.now)
+        #expect(AgentsBoard(inputs).buildsFailure(inputs) == .offline)
+        let copy = AgentsFormat.buildsError(.offline, singleAgent: true)
+        #expect(copy.title == "Build unavailable")
+        #expect(copy.action == .retry)
+    }
+
     @Test func starredAgentsLeadAndLeaveTheirLevelSection() async throws {
         let board = try await board(.agents)
         let sections = board.sections(AgentsQuery())

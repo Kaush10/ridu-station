@@ -262,7 +262,7 @@ struct CodexBoardTests {
         #expect(CodexCategory.allCases.map(board.yours) == [5, 0, 0, 14, 36])
     }
 
-    @Test func offlineScenePreservesCompanionCacheSavedAtTimestamps() async throws {
+    @Test func populatedDrawersAreIdenticalAcrossConnectionChanges() async throws {
         let station = try await openScene(.codexOffline)
         #expect(station.codexBoard.cycle?.stars == 6)
         #expect(station.codexBoard.cycle?.score == 14_920)
@@ -275,12 +275,21 @@ struct CodexBoardTests {
         let disc = DriveDiscInspectBoard(station.inputs, id: 32700, name: "Branch & Blade Song")
         let buffs = StageBuffsBoard(station.inputs)
 
-        let expected = PublicFixture.codexCachedAt
-        #expect(dossier.offlineSavedAt == expected)
-        #expect(engine.offlineSavedAt == expected)
-        #expect(disc.offlineSavedAt == expected)
-        #expect(buffs.offlineSavedAt == expected)
-        #expect(CodexFormat.savedTime(expected, timeZone: ServerRegion.america.timeZone) == "08:15")
+        #expect(dossier.intel != nil)
+        #expect(!engine.passives.isEmpty)
+        #expect(disc.hasWikiText)
+        #expect(!buffs.buffs.isEmpty)
+        #expect(station.inputs.companion.wEngine(id: 14119, name: "Deep Sea Visitor")?.savedAt == PublicFixture.codexCachedAt)
+
+        var connected = station.inputs
+        connected.gate = .open
+        connected.events = nil
+        connected.companion.isOffline = false
+        #expect(!connected.isOffline)
+        #expect(dossier == BossDossierBoard(connected, bossName: "Dead End Butcher"))
+        #expect(engine == WEngineInspectBoard(connected, id: 14119, name: "Deep Sea Visitor"))
+        #expect(disc == DriveDiscInspectBoard(connected, id: 32700, name: "Branch & Blade Song"))
+        #expect(buffs == StageBuffsBoard(connected))
     }
 
     @Test func codexBoardDeduplicatesOwnedBangboosKeepingHighestLevelThenRank() throws {

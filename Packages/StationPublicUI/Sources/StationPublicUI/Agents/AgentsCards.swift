@@ -30,21 +30,13 @@ struct AgentsEmptySearch: View {
 
     var body: some View {
         let empty = AgentsFormat.empty(board, query: query)
-        VStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").publicText(PublicTextStyle(34, .regular, color: PublicColor.muted, maxScale: 1.2))
-                .padding(.bottom, 6)
-            Text(empty.title).publicText(AgentsStyle.emptyTitle).multilineTextAlignment(.center)
-            if let detail = empty.detail {
-                Text(detail).publicText(AgentsStyle.emptyDetail).multilineTextAlignment(.center)
-            }
+        StationGlyphCard(systemName: "minus.magnifyingglass", title: empty.title,
+                         message: empty.detail ?? "Try a shorter name or check the spelling.") {
             if query.isFiltered {
-                Button("Search all agents", action: clearFilters)
-                    .buttonStyle(.publicKey(.metal, compact: true))
-                    .padding(.top, 6)
+                MetalKey("Search all agents", fillsWidth: true, action: clearFilters)
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 110)
+        .padding(.top, 12)
     }
 }
 

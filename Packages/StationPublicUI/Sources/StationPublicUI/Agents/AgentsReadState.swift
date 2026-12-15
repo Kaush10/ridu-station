@@ -25,6 +25,17 @@ extension PublicInputs {
         (agentReads.buildsError != nil || showcaseFailure != nil) && roster?.buildsReadAt == nil
     }
 
+    @MainActor var canRetryEquipment: Bool {
+        guard uid != nil, equipmentUnavailable, !agentReads.isReading else { return false }
+        if !account.isLinked {
+            guard let failure = showcaseFailure else { return false }
+            return failure != .invalidUID && failure != .playerNotFound
+        }
+        if case .paused = gate { return false }
+        guard let error = agentReads.buildsError else { return false }
+        return AgentsFormat.buildsError(error).action == .retry
+    }
+
     func readingBuild(_ id: AgentID) -> Bool {
         agentReads.readingAgents.contains(id)
             || (readingEquipment && roster?.agents?.value.contains { $0.id == id } == true)
@@ -72,7 +83,9 @@ struct AgentsReadSlab: View {
     private var detail: String {
         switch state {
         case .emptyRoster: "Browse agent kits below. Refresh after you recruit an agent."
-        case .emptyShowcase: "Add agents to your in-game showcase or link HoYoLAB for your full roster."
+        case .emptyShowcase: station.inputs.account.isLinked
+            ? "Add agents to your in-game showcase or refresh to see your full roster."
+            : "Add agents to your in-game showcase or sign in to HoYoLAB to see your full roster."
         case .unread: "Refresh your roster or check your HoYoLAB connection in Account."
         default: station.inputs.uid == nil
             ? "Add a UID to read your showcase, or sign in to HoYoLAB for the full roster."
@@ -81,6 +94,53 @@ struct AgentsReadSlab: View {
     }
 
     var body: some View {
+        Group {
+            if state == .emptyShowcase {
+                StationGlyphCard(systemName: "person.crop.square", minimumDisplay: 104, title: heading, message: detail) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) { accountKeys }
+                        VStack(spacing: 10) { accountKeys }
+                    }
+                }
+            } else {
+                deck
+            }
+        }
+        .padding(.horizontal, PublicMetric.gutter)
+        .padding(.top, AgentsOnDeckLayout.slabTop)
+    }
+
+    @ViewBuilder
+    private var accountKeys: some View {
+        if station.inputs.uid != nil {
+            if station.inputs.account.isLinked {
+                Button {
+                    Task { await station.retryReads() }
+                } label: {
+                    if station.inputs.isReading {
+                        PublicLoadingIndicator("Refreshing agents")
+                    } else {
+                        Text("Refresh")
+                    }
+                }
+                .buttonStyle(.publicKey(.metal, fillsWidth: true))
+                .disabled(station.inputs.isReading)
+            } else {
+                Button("HoYoLAB sign-in") { present(.accountPage(.signIn)) }
+                    .buttonStyle(.publicKey(.lit, fillsWidth: true))
+                    .frame(minWidth: state == .emptyShowcase ? 186 : nil)
+            }
+            Button("Account") { present(.account) }
+                .buttonStyle(.publicKey(.metal, fillsWidth: true))
+        } else {
+            Button("Add UID") { present(.accountPage(.uid)) }
+                .buttonStyle(.publicKey(.lit, fillsWidth: true))
+            Button("HoYoLAB sign-in") { present(.accountPage(.signIn)) }
+                .buttonStyle(.publicKey(.metal, fillsWidth: true))
+        }
+    }
+
+    private var deck: some View {
         VStack(spacing: -AgentsOnDeckLayout.tuck) {
             AgentsSlab {
                 screen
@@ -97,34 +157,8 @@ struct AgentsReadSlab: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 6)
-                } else if station.inputs.uid != nil {
-                    HStack(spacing: 8) {
-                        if station.inputs.account.isLinked {
-                            Button {
-                                Task { await station.retryReads() }
-                            } label: {
-                                if station.inputs.isReading {
-                                    PublicLoadingIndicator("Refreshing agents")
-                                } else {
-                                    Text("Refresh")
-                                }
-                            }
-                            .buttonStyle(.publicKey(.metal, fillsWidth: true))
-                            .disabled(station.inputs.isReading)
-                        } else {
-                            Button("HoYoLAB sign-in") { present(.accountPage(.signIn)) }
-                                .buttonStyle(.publicKey(.lit, fillsWidth: true))
-                        }
-                        Button("Account") { present(.account) }
-                            .buttonStyle(.publicKey(.metal, fillsWidth: true))
-                    }
                 } else {
-                    HStack(spacing: 8) {
-                        Button("Add UID") { present(.accountPage(.uid)) }
-                            .buttonStyle(.publicKey(.lit, fillsWidth: true))
-                        Button("HoYoLAB sign-in") { present(.accountPage(.signIn)) }
-                            .buttonStyle(.publicKey(.metal, fillsWidth: true))
-                    }
+                    HStack(spacing: 8) { accountKeys }
                 }
             }
             .zIndex(1)
@@ -135,8 +169,6 @@ struct AgentsReadSlab: View {
             }
         }
         .modifier(AgentsDeckFit(height: AgentsOnDeckLayout.slabHeight + (showsTab ? AgentsOnDeckLayout.peek : 0)))
-        .padding(.horizontal, PublicMetric.gutter)
-        .padding(.top, AgentsOnDeckLayout.slabTop)
     }
 
     private var divider: some View {

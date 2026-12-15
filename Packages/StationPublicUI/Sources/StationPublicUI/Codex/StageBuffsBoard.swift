@@ -20,7 +20,6 @@ public struct StageBuffsBoard: Hashable, Sendable {
     let isLoading: Bool
     public let cycleID: String?
     public let buffs: [Item]
-    public let offlineSavedAt: Date?
 
     public init(_ inputs: PublicInputs, cycleId: String? = nil) {
         let companion = inputs.companion
@@ -45,7 +44,5 @@ public struct StageBuffsBoard: Hashable, Sendable {
                      iconURL: inputs.remoteArt ? buff.icon : nil)
             }
         }
-        let isOffline = inputs.isOffline || companion.isOffline
-        self.offlineSavedAt = isOffline ? brief?.savedAt : nil
     }
 }

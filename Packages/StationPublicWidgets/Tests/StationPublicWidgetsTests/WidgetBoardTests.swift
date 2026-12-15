@@ -76,7 +76,7 @@ struct WidgetBoardTests {
     @Test func aPausedReadShowsAnEstimateThatKeepsCharging() async throws {
         let face = PublicWidgetBoard.face(source(try await fixtureSnapshot(.widgetsPaused)), at: america(12, 4, 12, 53))
 
-        #expect(face.battery.reading == .estimate(lastRead: america(12, 4, 9, 41)))
+        #expect(face.battery.reading == .estimate)
         #expect(face.battery.current == 214)
         #expect(face.battery.meter.lit == 14)
         #expect(face.battery.isNearCap(at: face.date) == false)

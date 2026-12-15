@@ -67,7 +67,7 @@ struct CompanionDepthTests {
         #expect(room.resistances == [.physical])
     }
 
-    @Test func offlineDrawersKeepTheirSavedReferenceAndReportAColdMiss() async {
+    @Test func offlineReadsKeepTheirDataAndReportAColdMiss() async {
         let online = makeStation()
         _ = await online.loadBangbooDepth(named: "Butler")
         _ = await online.loadAgentKit(named: "Nicole")
@@ -94,7 +94,7 @@ struct CompanionDepthTests {
         } else {
             Issue.record("Expected the cached Shiyu rotation")
         }
-        #expect(offline.codexBoard.isOffline)
+        #expect(offline.inputs.companion.isOffline)
         let cold = makeStation(offline: { true })
         #expect(await cold.loadBangbooDepth(named: "Butler") == .unavailable(offline: true))
         #expect(await cold.loadAgentKit(named: "Nicole") == .unavailable(offline: true))
@@ -105,7 +105,7 @@ struct CompanionDepthTests {
         let offline = Mutex(true)
         let station = makeStation(offline: { offline.withLock { $0 } })
         await station.loadBossIntel(named: "Dead End Butcher")
-        #expect(station.codexBoard.isOffline)
+        #expect(station.inputs.companion.isOffline)
 
         offline.withLock { $0 = false }
         let result = await station.loadBangbooDepth(named: "Butler")
@@ -114,7 +114,7 @@ struct CompanionDepthTests {
             return
         }
         #expect(board.skills.first?.name == "Tea Break")
-        #expect(!station.codexBoard.isOffline)
+        #expect(!station.inputs.companion.isOffline)
     }
 
     private func makeStation(cache: URL? = nil, now: Date? = nil,

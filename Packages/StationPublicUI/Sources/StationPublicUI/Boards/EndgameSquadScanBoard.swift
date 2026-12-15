@@ -197,8 +197,6 @@ nonisolated public struct EndgameSquadScanSolveContext: Equatable, Sendable {
     }
 
     public var rosterCount: Int { rosterAgentIDs.count }
-
-    public var rosterReadAt: Date? { roster.agents?.readAt }
 }
 
 public enum EndgameSquadScanPlanner {

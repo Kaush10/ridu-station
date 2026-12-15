@@ -117,7 +117,7 @@ struct CodexFoundationTests {
         #expect(reopened[groupBy: .wEngines] == "specialty")
     }
 
-    @Test func countdownAndOldestSavedDateUseServerTime() throws {
+    @Test func countdownUsesServerTime() throws {
         let end = try #require(ISO8601DateFormatter().date(from: "2026-12-05T09:00:00Z"))
         let now = end - 18 * 3600 - 19 * 60
         let cycle = DeadlyAssaultCycleBrief(cycleId: "2026-11-21", startsAt: end - 14 * 86_400, endsAt: end,
@@ -125,11 +125,6 @@ struct CodexFoundationTests {
         #expect(cycle.countdown(at: now, region: .america) == "ENDS SAT 04:00 · 18H 19M")
         #expect(cycle.countdown(at: end - 90_000, region: .america) == "ENDS SAT 04:00 · 1D 1H")
         #expect(cycle.countdown(at: end, region: .asia) == "ENDED SAT 17:00")
-        let stamp = now - 86_400
-        let zone = ServerRegion.america.timeZone
-        #expect(CachedFormatters.shared.savedReference(stamp, timeZone: zone) == "Saved reference · Dec 3 · 09:41")
-        #expect(CachedFormatters.shared.codexOfflineReadout(catalogSavedAt: stamp, cycleSavedAt: now, timeZone: zone)
-                == "OFFLINE · SAVED THU 09:41")
     }
 
     @Test func enkaCatalogProvidesOfflineStatsAndBothSignatureRanks() throws {

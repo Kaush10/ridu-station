@@ -37,7 +37,7 @@ nonisolated public struct PublicWidgetFace: Hashable, Sendable {
         public enum Reading: Hashable, Sendable {
             case unlinked
             case live
-            case estimate(lastRead: Date)
+            case estimate
         }
 
         public static let nearCapWindow: TimeInterval = 3600
@@ -51,7 +51,7 @@ nonisolated public struct PublicWidgetFace: Hashable, Sendable {
         public let meter: CellMeterReading
 
         public var isCapped: Bool { cappedSince != nil }
-        public var isEstimate: Bool { if case .estimate = reading { true } else { false } }
+        public var isEstimate: Bool { reading == .estimate }
 
         func isNearCap(at date: Date) -> Bool {
             guard let fullAt, !isCapped else { return false }
@@ -196,7 +196,7 @@ nonisolated public enum PublicWidgetBoard {
                          meter: CellMeterReading(value: 0, capacity: 240))
         }
         let status: PublicWidgetFace.Battery.Reading = switch snapshot.readStatus(of: profile) {
-        case .estimate(let lastRead): .estimate(lastRead: lastRead)
+        case .estimate: .estimate
         case .live, .unread: .live
         }
         let estimate = reading.estimated(at: date)

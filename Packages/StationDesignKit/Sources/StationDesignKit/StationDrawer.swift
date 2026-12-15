@@ -479,37 +479,6 @@ public extension View {
     }
 }
 
-public struct StationOfflinePill: View {
-    private let savedText: String
-
-    public init(savedText: String) {
-        self.savedText = savedText
-    }
-
-    public var body: some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(PublicColor.amber)
-                .frame(width: 7, height: 7)
-                .publicCastShadow(PublicColor.amber.opacity(0.7), radius: 3, shape: .capsule)
-            HStack(spacing: 5) {
-                Text("Offline").publicText(PublicTextStyle(12.5, .semibold, maxScale: 1.15))
-                Text("·").publicText(PublicTextStyle(12.5, color: PublicColor.muted, maxScale: 1.15))
-                Text("saved \(savedText)").publicText(PublicTextStyle(12.5, tabular: true, color: PublicColor.muted, maxScale: 1.15))
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.85)
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 28)
-        .publicSurface(.drawerPill())
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Offline, saved \(savedText)")
-        .accessibilityIdentifier("companion.offline.status")
-    }
-}
-
 public struct StationDrawerHeader<Trailing: View>: View {
     private let title: String
     private let subtitle: String?

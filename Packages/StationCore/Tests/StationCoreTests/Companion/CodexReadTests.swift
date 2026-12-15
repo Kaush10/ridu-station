@@ -3,17 +3,6 @@ import Foundation
 import Testing
 
 struct CodexReadTests {
-    @Test func offlineDisplaysOldestVisibleReferenceInServerTime() {
-        let date = Date(timeIntervalSince1970: 1_796_335_800)
-        let cache = CodexReference(offline: true, catalog: date.addingTimeInterval(120), cycle: date)
-        #expect(cache == .saved(date))
-        #expect(CodexReference(offline: true, catalog: nil, cycle: nil) == .offline)
-        #expect(CodexReference(offline: false, catalog: date, cycle: nil) == .online)
-        let zone = TimeZone.gmt
-        #expect(cache.drawerText(in: zone) == "Saved reference · Thu 3 Dec · 22:10")
-        #expect(cache.readout(in: zone) == "OFFLINE · SAVED THU 22:10")
-    }
-
     @Test func qingRecoveryOnlyPromisesProvenAlternatives() throws {
         let engine = CodexSearchEngine(catalog: .bundled)
         let q = CodexSearchQuery(category: .wEngines, text: "qing", tokens: [.specialty(.rupture), .rank(.b)])

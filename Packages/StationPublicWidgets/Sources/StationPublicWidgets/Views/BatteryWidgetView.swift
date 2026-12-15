@@ -65,7 +65,7 @@ public struct PublicBatteryWidgetView: View {
             HStack {
                 Text("BATTERY").publicText(WidgetType.kicker)
                 Spacer()
-                if let next = battery.nextChargeAt, battery.reading == .live {
+                if let next = battery.nextChargeAt {
                     Text("+1 in \(WidgetClock.text(from: face.date, to: next, frozen: frozen))").publicText(WidgetType.quiet)
                 }
             }
@@ -89,9 +89,6 @@ public struct PublicBatteryWidgetView: View {
             if let since = battery.cappedSince {
                 Text("Capped since").publicText(WidgetType.quiet)
                 Text(format.time(since)).publicText(WidgetType.fullAt, color: PublicColor.down)
-            } else if case .estimate(let lastRead) = battery.reading {
-                Text("Read").publicText(WidgetType.quiet)
-                Text(format.time(lastRead)).publicText(WidgetType.fullAt)
             } else if let fullAt = battery.fullAt {
                 Text("Full at").publicText(WidgetType.quiet)
                 Text(format.time(fullAt)).publicText(WidgetType.fullAt)
@@ -135,13 +132,7 @@ public struct PublicBatteryWidgetView: View {
         switch battery.reading {
         case .unlinked:
             Text(compact ? "Link a proxy" : "Sign in with HoYoLAB to start").publicText(WidgetType.line).lineLimit(1)
-        case .estimate(let lastRead):
-            HStack(spacing: 6) {
-                WidgetLamp(tone: .amber, size: 6)
-                Text(compact ? "Read \(format.time(lastRead))" : "Read \(format.time(lastRead)) · sign in again")
-                    .publicText(WidgetType.line).lineLimit(1)
-            }
-        case .live:
+        case .live, .estimate:
             if let since = battery.cappedSince {
                 Text("Capped since \(format.time(since))").publicText(WidgetType.line, color: PublicColor.down).lineLimit(1)
             } else if let fullAt = battery.fullAt, let next = battery.nextChargeAt, !compact {

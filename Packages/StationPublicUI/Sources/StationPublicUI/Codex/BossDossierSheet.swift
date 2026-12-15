@@ -41,16 +41,12 @@ struct BossDossierSheet: View {
         ScrollViewReader { reader in
             StationDrawer(.heroPeek, layout: fill ? .scrollFilling : .scroll, spacing: 12,
                           prefersFull: expandRequested || CodexDrawerFixture.opensFull, footerStyle: .inset) {
-                VStack(alignment: .leading, spacing: 12) {
-                    CodexSavedStatus(offline: inputs.isOffline || inputs.companion.isOffline,
-                                     date: board.offlineSavedAt, region: inputs.region)
-                    BossDossierFront(board: board, tab: tab, phaseIndex: phaseIndex, expandRequested: $expandRequested,
-                                     onPage: { page(board, direction: $0) }) { destination in
-                        if destination == .bossIntel { phaseIndex = 0 }
-                        if destination == tab { tabChanges += 1 }
-                        else { select(destination) }
-                        expandRequested = true
-                    }
+                BossDossierFront(board: board, tab: tab, phaseIndex: phaseIndex, expandRequested: $expandRequested,
+                                 onPage: { page(board, direction: $0) }) { destination in
+                    if destination == .bossIntel { phaseIndex = 0 }
+                    if destination == tab { tabChanges += 1 }
+                    else { select(destination) }
+                    expandRequested = true
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .stationHero()
@@ -60,8 +56,7 @@ struct BossDossierSheet: View {
                     case .thisCycle:
                         BossCyclePanel(board: board) { selectFromKey(.bossIntel) }
                     case .bossIntel:
-                        BossIntelPanel(board: board, phaseIndex: $phaseIndex, loading: read.loading,
-                                       offline: inputs.isOffline || inputs.companion.isOffline) {
+                        BossIntelPanel(board: board, phaseIndex: $phaseIndex, loading: read.loading) {
                             read.retry()
                         }
                     case .yourRuns:

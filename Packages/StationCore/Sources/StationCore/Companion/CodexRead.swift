@@ -1,26 +1,5 @@
 import Foundation
 
-public enum CodexReference: Hashable, Sendable {
-    case online, offline
-    case saved(Date)
-
-    public init(offline: Bool, catalog: Date?, cycle: Date? = nil) {
-        guard offline else { self = .online; return }
-        self = [catalog, cycle].compactMap { $0 }.min().map(Self.saved) ?? .offline
-    }
-
-    public func readout(in zone: TimeZone) -> String? {
-        guard case .saved(let date) = self else { return nil }
-        return CachedFormatters.shared.codexOfflineReadout(catalogSavedAt: date, cycleSavedAt: nil, timeZone: zone)
-    }
-
-    public func drawerText(in zone: TimeZone) -> String? {
-        guard case .saved(let date) = self else { return nil }
-        let stamp = CachedFormatters.shared.referenceDate(date, format: "EEE d MMM · HH:mm", timeZone: zone)
-        return "Saved reference · \(stamp)"
-    }
-}
-
 /// M12. One resource's failures in a row: the second asks for failure feedback once, and a success starts again.
 public struct FailureStreak: Hashable, Sendable {
     /// Rises by one each time a second failure in a row asks for feedback and never falls, so a view plays the

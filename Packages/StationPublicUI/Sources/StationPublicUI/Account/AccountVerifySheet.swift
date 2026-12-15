@@ -14,25 +14,24 @@ struct AccountVerifySheet: View {
         let isPrivate = chroniclePrivateCode != nil
         StationDrawer(.fitted, dismissDisabled: retrying) {
             VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 8) {
-                    if retrying {
-                        PublicLoadingIndicator("Refreshing HoYoLAB")
-                    } else {
-                        AccountLamp(lamp: .amber, size: 8)
-                    }
-                    Text("HOYOLAB").publicText(PublicType.kicker)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(isPrivate ? "Battle Chronicle is private" : "HoYoLAB wants to check it's you")
+                StationGlyphDisplay(systemName: isPrivate ? "lock.fill" : "checkmark.shield")
+                    .frame(height: 104)
+                VStack(spacing: 8) {
+                    Text(isPrivate ? "Battle Chronicle is private" : "Verify your HoYoLAB account")
                         .publicText(PublicTextStyle(22, .bold, tracking: -0.01))
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     Text(isPrivate
-                         ? "Open Battle Chronicle on HoYoLAB, enable public game records in Settings, then tap Done."
-                         : "Solve one puzzle on HoYoLAB's page. Reads resume right after.")
-                        .publicText(PublicTextStyle(15, color: PublicColor.verifyDetail))
+                         ? "Enable public game records in Battle Chronicle settings, then tap Done."
+                         : "Complete the puzzle on HoYoLAB to resume syncing.")
+                        .publicText(PublicTextStyle(15, color: PublicColor.figureDim))
                         .fixedSize(horizontal: false, vertical: true)
+                    if retrying {
+                        PublicLoadingIndicator("Refreshing HoYoLAB")
+                    }
                 }
+                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
                 VStack(spacing: 10) {
                     Button(isPrivate ? "Open Battle Chronicle" : "Verify on HoYoLAB") {
                         accountRevision = station.accountRevision

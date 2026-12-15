@@ -121,7 +121,7 @@ struct TodayAccountCardsTests {
 
 struct TodayCheckInWindowTests {
     @Test func inspectingAnotherDayCannotTriggerAClaim() {
-        var inputs = PublicInputs(now: america(12, 4, 8, 0))
+        let inputs = PublicInputs(now: america(12, 4, 8, 0))
         let checkIn = CheckIn(signedToday: false, totalDays: 3, rewards: [])
         let window = TodayCheckInWindow(checkIn, in: inputs)
         #expect(CheckInControl(window: window, action: .idle, selection: nil) == .ready)
@@ -129,9 +129,53 @@ struct TodayCheckInWindowTests {
         #expect(CheckInControl(window: window, action: .idle, selection: 7) == .upcoming)
         #expect(CheckInControl(window: window, action: .signing, selection: nil) == .sending)
         #expect(CheckInControl(window: window, action: .failed(.decodeError), selection: nil) == .retry)
-        inputs.gate = .paused(.captchaRequired(retcode: 1034), since: inputs.now)
-        let paused = TodayCheckInWindow(checkIn, in: inputs)
-        #expect(CheckInControl(window: paused, action: .idle, selection: nil) == .paused("Verify HoYoLAB"))
+    }
+
+    @Test func accountGatesRouteOnlyTodaysUnclaimedReward() {
+        var inputs = PublicInputs(now: america(12, 4, 8, 0))
+        let gates: [(HoYoLABError, PublicAccountPage)] = [
+            (.captchaRequired(retcode: 1034), .verify),
+            (.chroniclePrivate(retcode: 10102), .verify),
+            (.sessionExpired(retcode: -100), .signIn),
+        ]
+        for (error, page) in gates {
+            inputs.gate = .paused(error, since: inputs.now)
+            let window = TodayCheckInWindow(.init(signedToday: false, totalDays: 3, rewards: []), in: inputs)
+            #expect(CheckInControl(window: window, action: .idle, selection: nil) == .account(page))
+            #expect(CheckInControl(window: window, action: .failed(error), selection: nil) == .account(page))
+            #expect(CheckInControl(window: window, action: .idle, selection: 2) == .received)
+            #expect(CheckInControl(window: window, action: .idle, selection: 5) == .upcoming)
+            let signed = TodayCheckInWindow(.init(signedToday: true, totalDays: 4, rewards: []), in: inputs)
+            #expect(CheckInControl(window: signed, action: .idle, selection: nil) == .received)
+        }
+    }
+
+    @Test func retryOnlyAppearsWhenTheClaimCanRun() {
+        var inputs = PublicInputs(now: america(12, 4, 8, 0))
+        let retryAt = inputs.now.addingTimeInterval(60)
+        let checkIn = CheckIn(signedToday: false, totalDays: 3, rewards: [])
+        inputs.gate = .retryLater(.offline, at: retryAt)
+        let waiting = TodayCheckInWindow(checkIn, in: inputs)
+        #expect(CheckInControl(window: waiting, action: .failed(.offline), selection: nil) == .paused("Check connection"))
+        inputs.now = retryAt
+        let ready = TodayCheckInWindow(checkIn, in: inputs)
+        #expect(CheckInControl(window: ready, action: .failed(.offline), selection: nil) == .retry)
+    }
+
+    @MainActor @Test func zeroWeeklyClearsDrawThreeSeparateUnlitSegments() throws {
+        let meter = PublicSegments(lit: 0, of: 3).frame(width: 120)
+        let renderer = ImageRenderer(content: meter)
+        renderer.scale = 3
+        let image = try #require(renderer.cgImage)
+        let context = try #require(CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                             bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+        let middle = bytes.advanced(by: image.height / 2 * context.bytesPerRow)
+        // The three centers are opaque and the four-point gaps are clear.
+        let samples = [19, 39, 60, 81, 101].map { middle[($0 * image.width / 120) * 4 + 3] }
+        #expect(samples == [255, 0, 255, 0, 255])
     }
 
     @Test func missedIsReservedForRewardsBeyondTheLastReachableSlot() {

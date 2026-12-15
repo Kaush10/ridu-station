@@ -156,7 +156,7 @@ public struct AccountBoard: Hashable, Sendable {
         case .paused:
             return source(.amber, "Verify in HoYoLAB" + read, .verify, enabled: !inputs.isOffline)
         case .retryLater(.offline, _):
-            return source(.red, "Offline" + read, .refreshHoYoLAB)
+            return source(.green, "Signed in", .refreshHoYoLAB, enabled: false)
         case .retryLater(.maintenance, let at):
             return source(.amber, "Maintenance · back about \(format.time(at))", .refreshHoYoLAB, enabled: false)
         case .retryLater(_, let at):
@@ -172,7 +172,8 @@ public struct AccountBoard: Hashable, Sendable {
         let status: Status
         if reads.isReading {
             status = Status(lamp: .green, detail: "Reading…")
-        } else if let error = reads.showcaseError, let tried = reads.showcaseTriedAt,
+        } else if let error = reads.showcaseError, error != .offline || showcase == nil,
+                  let tried = reads.showcaseTriedAt,
                   showcase.map({ tried > $0.readAt }) ?? true {
             status = Status(lamp: error == .offline ? .red : .amber, detail: Self.enkaProblem(error))
         } else if let showcase {
@@ -190,7 +191,7 @@ public struct AccountBoard: Hashable, Sendable {
         case .playerNotFound, .invalidUID: "No showcase for this UID"
         case .unavailable: "Enka is updating"
         case .rateLimited: "Enka is busy"
-        case .offline: "Offline"
+        case .offline: "Showcase unavailable"
         default: "Couldn't read Enka"
         }
     }

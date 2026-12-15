@@ -36,7 +36,7 @@ struct EndgameCycleSheet: View {
                 EndgameSectionHeader("Frontiers") { EmptyView() }
                 ShiyuFrontierDetails(cycleID: inputs.clock.day(containing: shiyu.cycle.opens).description)
             case nil:
-                Text("This cycle isn't on this phone.").publicText(EndgameStyle.detail)
+                Text("Results for this cycle are unavailable.").publicText(EndgameStyle.detail)
             }
         }
     }

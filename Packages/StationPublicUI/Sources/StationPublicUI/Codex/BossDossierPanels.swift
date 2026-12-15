@@ -52,8 +52,7 @@ struct BossCyclePanel: View {
             if board.bossName.contains("???") {
                 Text("Stage details are hidden until the boss is revealed.").publicText(CodexSheetStyle.prose)
             } else {
-                CodexStatusRow(subject: "stage details", loading: board.cycleState == .loading,
-                               offline: inputs.isOffline || inputs.companion.isOffline) {
+                CodexStatusRow(subject: "stage details", loading: board.cycleState == .loading) {
                     Task { await station.loadAssaultBriefs() }
                 }
                 MetalKey("View Boss Intel", action: showIntel)
@@ -128,7 +127,6 @@ struct BossIntelPanel: View {
     @Binding var phaseIndex: Int
     @Namespace private var phaseKey
     let loading: Bool
-    let offline: Bool
     let retry: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -159,7 +157,7 @@ struct BossIntelPanel: View {
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 Text("BATTLE OVERVIEW").publicText(CodexSheetStyle.kicker)
-                CodexStatusRow(subject: "boss intel", loading: board.isLoadingIntel || loading, offline: offline, retry: retry)
+                CodexStatusRow(subject: "boss intel", loading: board.isLoadingIntel || loading, retry: retry)
                 if !board.hasCatalogEntry {
                     Text("\(board.bossName) has no catalog entry yet, so only its name and stage brief show.")
                         .publicText(CodexStyle.detail)

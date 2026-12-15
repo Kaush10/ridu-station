@@ -430,12 +430,9 @@ struct EndgameSquadScanSpace: View {
     private var rosterFooterText: String {
         let count = solveContext.rosterCount
         if count == 0 {
-            return "Link HoYoLAB to scan your synced roster"
+            return "Link HoYoLAB to scan your roster"
         }
-        if let readAt = solveContext.rosterReadAt {
-            return "Reads your synced roster · \(count) agents · \(format.time(readAt))"
-        }
-        return "Reads your synced roster · \(count) agents"
+        return "Your roster · \(count) agents"
     }
 
     private static let customRowSurface = PublicSurface(

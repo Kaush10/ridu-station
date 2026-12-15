@@ -74,7 +74,6 @@ struct EventsBoardTests {
         #expect(codes.redeemed.map(\.code) == ["STATION2DEC"])
         #expect(codes.redeemed.first?.status == .redeemed(at: america(12, 2, 20, 12)))
         #expect(codes.expired.map(\.code) == ["NOVEMBER23ZZ", "HOLLOWDAY", "LIVE34FINALE"])
-        #expect(codes.checkedAt == america(12, 4, 9, 41))
         #expect(codes.uid?.rawValue == "1000000042")
         #expect(codes.canRedeem)
         #expect(codes.new.map(\.status) == [.new(CodeRedemption(accountLinked: true)), .new(CodeRedemption(accountLinked: true))])

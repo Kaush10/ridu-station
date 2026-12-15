@@ -39,7 +39,7 @@ struct BuildKit: View {
             .publicSurface(.well(radius: 18))
         }
         .sensoryFeedback(PublicHaptics.segment, trigger: selected)
-        CompanionDetailView(subject: "agent kit", load: { await station.loadBuildKit(named: name) }) { entry, cachedAt in
+        CompanionDetailView(subject: "agent kit", load: { await station.loadBuildKit(named: name) }) { entry in
             VStack(alignment: .leading, spacing: 12) {
                 if selected == .core {
                     if let passive = entry.corePassive {
@@ -65,7 +65,6 @@ struct BuildKit: View {
                 }
             }
             .deckFace(selected)
-            if let cachedAt { AgentSavedReference(date: cachedAt) }
         }
         .id(name)
     }

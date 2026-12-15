@@ -163,12 +163,12 @@ private struct OwnedBangbooDrawer: View {
                 EndgameHairline()
             }
             switch kit {
-            case .ready(let entry, let cachedAt):
-                OwnedBangbooKit(entry: entry, board: board, cachedAt: cachedAt).id(board.bangboo.id)
+            case .ready(let entry, _):
+                OwnedBangbooKit(entry: entry, board: board).id(board.bangboo.id)
             case .loading:
-                CodexUnreadCard(heading: "FROM THE WIKI", subject: "Bangboo skills", loading: true, offline: false)
-            case .unavailable(let offline):
-                CodexStatusRow(subject: "Bangboo skills", offline: offline) { read.retry() }
+                CodexLoadingCard(heading: "FROM THE WIKI", subject: "Bangboo skills")
+            case .unavailable:
+                CodexStatusRow(subject: "Bangboo skills") { read.retry() }
             }
         }
         .padding(16)
@@ -231,16 +231,13 @@ private struct BangbooPartnerRow: View {
 private struct OwnedBangbooKit: View {
     let entry: BangbooCodexEntry
     let board: BangbooBoard
-    let cachedAt: Date?
     @Environment(PublicStation.self) private var station
 
     var body: some View {
         let skills = [
             ("Active skill", entry.activeSkill), ("Additional ability", entry.additionalAbility), ("Chain attack", entry.chainAttack),
         ]
-        AgentSheetKicker(text: "Skills · From the wiki") {
-            if let cachedAt { AgentSavedReference(date: cachedAt, showsTime: false) }
-        }
+        AgentSheetKicker(text: "Skills · From the wiki")
         ForEach(skills, id: \.0) { kind, skill in
             if let skill {
                 OwnedBangbooSkill(row: BangbooSkillBoard(kind: kind, skill: skill), owned: board.bangboo.rank,

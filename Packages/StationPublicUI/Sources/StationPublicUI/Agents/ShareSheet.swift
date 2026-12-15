@@ -18,7 +18,7 @@ struct ShareSheet: View {
     var body: some View {
         let board = BuildBoard(station.inputs, agent: agent)
         let reading = board?.build == nil && (station.inputs.readingRoster || station.inputs.readingBuild(agent))
-        let key = reading ? nil : board.map { RenderKey(board: $0, footer: footer($0), slots: slots, scale: displayScale) }
+        let key = reading ? nil : board.map { RenderKey(board: $0, footer: footer, slots: slots, scale: displayScale) }
         let result = rendered?.key == key ? rendered : nil
         StationDrawer(.workspace, spacing: 12) {
             AgentSheetKicker(text: "Share build · \(board?.agent.name ?? "Agent") · Live preview")
@@ -106,7 +106,7 @@ struct ShareSheet: View {
 
     private struct RenderKey: Equatable {
         let board: BuildBoard
-        let footer: ShareCardFooter
+        let footer: String
         let slots: Bool
         let scale: CGFloat
     }
@@ -147,26 +147,17 @@ struct ShareSheet: View {
                   attributeImage: attributeArt.flatMap { $0.url == attributeURL(key.board) ? $0.image : nil })
     }
 
-    private func footer(_ board: BuildBoard) -> ShareCardFooter {
+    private var footer: String {
         let inputs = station.inputs
         let level = inputs.account.role.map { "Inter-Knot Lv \($0.level)" }
         let place = region ? EventsFormat.regionName(inputs.region) : nil
-        let left = [level, place].compactMap { $0 }.joined(separator: " · ")
-        let read = board.agent.build?.readAt.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted,
-                                                                        locale: EventsFormat.locale,
-                                                                        timeZone: inputs.region.timeZone))
-        return ShareCardFooter(left: left, right: read.map { "Read \($0)" })
+        return [level, place].compactMap { $0 }.joined(separator: " · ")
     }
-}
-
-struct ShareCardFooter: Equatable {
-    let left: String
-    let right: String?
 }
 
 struct ShareCard: View {
     let board: BuildBoard
-    let footer: ShareCardFooter
+    let footer: String
     let slots: Bool
     var portrait: CGImage?
     var engineImage: CGImage?
@@ -251,14 +242,12 @@ struct ShareCard: View {
             } else {
                 Text(ShareWords.ungraded(board.state)).publicText(ShareStyle.precision).padding(.horizontal, 6)
             }
-            StationHairline()
-            HStack {
-                Text(footer.left)
-                Spacer(minLength: 8)
-                if let right = footer.right { Text(right) }
+            if !footer.isEmpty {
+                StationHairline()
+                Text(footer).publicText(ShareStyle.footer)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 6)
             }
-            .publicText(ShareStyle.footer)
-            .padding(.horizontal, 6)
         }
         .padding(EdgeInsets(top: 6, leading: 6, bottom: 12, trailing: 6))
         .background { ShareStyle.card.equatable() }

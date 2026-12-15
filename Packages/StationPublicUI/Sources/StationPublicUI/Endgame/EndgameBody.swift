@@ -403,14 +403,13 @@ private struct EndgameNotRead: View {
 
     private var title: String {
         if read.reading { return isLinked ? "Reading HoYoLAB…" : "Loading this rotation…" }
-        if read.offline { return "Offline" }
-        return isLinked ? "Not read yet" : "Lineup unavailable"
+        return isLinked ? "Scores unavailable" : "Lineup unavailable"
     }
 
     private var detail: String {
         if read.reading { return isLinked ? "Scores arrive in a moment." : "Bosses and dates arrive in a moment." }
         if read.offline {
-            return isLinked ? "Scores arrive with the next HoYoLAB read once you're back online."
+            return isLinked ? "Reconnect to load your HoYoLAB scores."
                 : "Reconnect to load the current rotation, or link HoYoLAB."
         }
         return isLinked ? "Scores arrive with the next HoYoLAB read." : "Connect to load the current rotation, or link HoYoLAB."

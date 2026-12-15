@@ -42,9 +42,7 @@ public struct TodayBoard: Hashable, Sendable {
 
     public enum Slab: Hashable, Sendable {
         case patchMaintenance(backAt: Date)
-        case signedOut(estimatingFrom: Date?)
-        case verify(since: Date)
-        case chroniclePrivate(since: Date)
+        case signedOut, verify, chroniclePrivate
     }
 
     public enum Readout: Hashable, Sendable {
@@ -127,7 +125,6 @@ public struct TodayBoard: Hashable, Sendable {
         public static let riduTiers = [200, 400, 600, 800, 1000, 1300]
 
         public let resetsAt: Date
-        public let asOf: Date?
         public let notoriousHunt: Progress
         public let ridu: Progress?
         public let lostVoid: Progress?
@@ -178,7 +175,7 @@ public struct TodayBoard: Hashable, Sendable {
         battery = snapshot.map { Self.battery($0, now: now, isEstimate: !isFresh) }
         bulbs = snapshot.map { Self.bulbs($0, checkIn: inputs.checkIn) } ?? []
         engagement = snapshot.map { Self.engagement($0, inputs: inputs) }
-        thisWeek = snapshot.flatMap { Self.thisWeek(inputs, snapshot: $0, isFresh: isFresh) }
+        thisWeek = snapshot.flatMap { Self.thisWeek(inputs, snapshot: $0) }
         activeNow = Self.activeNow(inputs)
         activity = inputs.uid.map { PublicActivity(inputs, uid: $0) }
 
@@ -275,7 +272,7 @@ public struct TodayBoard: Hashable, Sendable {
                           scratch: snapshot.scratchCard == .scratched ? .done : .todo, video: video)
     }
 
-    static func thisWeek(_ inputs: PublicInputs, snapshot: TodaySnapshot, isFresh: Bool) -> ThisWeek? {
+    static func thisWeek(_ inputs: PublicInputs, snapshot: TodaySnapshot) -> ThisWeek? {
         guard let uid = inputs.uid, let hunt = try? inputs.archive.notoriousHunt(of: uid, at: inputs.now) else {
             return nil
         }
@@ -283,7 +280,7 @@ public struct TodayBoard: Hashable, Sendable {
         func progress(_ weekly: TodaySnapshot.Weekly?) -> Progress? {
             weekly.map { Progress(current: $0.resetsAt <= now ? 0 : $0.meter.current, max: $0.meter.max) }
         }
-        return ThisWeek(resetsAt: inputs.clock.nextWeeklyReset(after: now), asOf: isFresh ? nil : snapshot.readAt,
+        return ThisWeek(resetsAt: inputs.clock.nextWeeklyReset(after: now),
                         notoriousHunt: Progress(current: hunt.clears, max: NotoriousHuntWeek.weeklyRewardedClears),
                         ridu: progress(snapshot.riduWeekly), lostVoid: progress(snapshot.lostVoidBounty))
     }
@@ -307,9 +304,9 @@ public struct TodayBoard: Hashable, Sendable {
             slabs.append(.patchMaintenance(backAt: backAt))
         }
         switch connection {
-        case .sessionExpired(let lastRead): slabs.append(.signedOut(estimatingFrom: lastRead))
-        case .verify(let since): slabs.append(.verify(since: since))
-        case .chroniclePrivate(let since): slabs.append(.chroniclePrivate(since: since))
+        case .sessionExpired: slabs.append(.signedOut)
+        case .verify: slabs.append(.verify)
+        case .chroniclePrivate: slabs.append(.chroniclePrivate)
         case .maintenance(let until) where slabs.isEmpty: slabs.append(.patchMaintenance(backAt: until))
         case .noAccount, .uidOnly, .reading, .fresh, .maintenance, .offline, .unavailable: break
         }

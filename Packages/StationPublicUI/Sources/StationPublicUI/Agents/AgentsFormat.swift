@@ -164,7 +164,7 @@ enum AgentsFormat {
                                                 : "Some builds weren’t read yet. Tap any agent to load it or try again shortly.",
                             actionTitle: "Try again", action: .retry)
         case .offline:
-            BuildsErrorCopy(title: "Offline",
+            BuildsErrorCopy(title: singleAgent ? "Build unavailable" : "Builds unavailable",
                             detail: singleAgent ? "Connect to read this build from HoYoLAB."
                                                 : "Connect to read builds from HoYoLAB.",
                             actionTitle: "Try again", action: .retry)

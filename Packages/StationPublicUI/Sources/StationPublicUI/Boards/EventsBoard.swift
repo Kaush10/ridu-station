@@ -11,7 +11,6 @@ public struct EventsBoard: Hashable, Sendable {
         let snapshot: PublicEventsFeedClient.Snapshot?
         let banners: [SignalBanner]?
         let catalog: PublicCatalog
-        let catalogCheckedAt: Date?
         let claims: EventClaimStore
         let redemptions: [CodeRedemption.Code: CodeRedemption]
         let endgame: EndgameArchive
@@ -26,7 +25,6 @@ public struct EventsBoard: Hashable, Sendable {
             snapshot = inputs.events?.content
             banners = inputs.banners?.content
             catalog = inputs.catalog
-            catalogCheckedAt = inputs.catalogCheckedAt
             claims = inputs.archive.claims
             redemptions = inputs.redemptions
             endgame = inputs.archive.endgame
@@ -69,7 +67,6 @@ public struct EventsBoard: Hashable, Sendable {
         public let redeemed: [Code]
         public let expired: [Code]
         public let newPolychromes: Int
-        public let checkedAt: Date
         public let uid: GameUID?
         public let region: ServerRegion
         public let canRedeem: Bool
@@ -291,7 +288,6 @@ public struct EventsBoard: Hashable, Sendable {
         expired.sort { ($0.expires ?? .distantPast, $0.code) > ($1.expires ?? .distantPast, $1.code) }
         return Codes(new: new, redeemed: redeemed, expired: expired,
                      newPolychromes: new.flatMap(\.rewards).map(\.polychromes).reduce(0, +),
-                     checkedAt: inputs.catalogCheckedAt ?? inputs.catalog.generatedAt,
                      uid: inputs.uid, region: region, canRedeem: inputs.canRedeemCodes)
     }
 

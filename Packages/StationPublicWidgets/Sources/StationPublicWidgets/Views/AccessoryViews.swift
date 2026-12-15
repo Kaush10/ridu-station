@@ -118,12 +118,9 @@ public struct PublicAccessoryView: View {
                 Text("Battery").publicText(Self.lockTitle)
                 Text("—").publicText(Self.lockValue)
                 Text("Link a proxy in the app").publicText(Self.lockDetail)
-            case .estimate(let lastRead):
-                Text("Battery · est.").publicText(Self.lockTitle)
-                Text("≈\(battery.current ?? 0) of \(battery.max)").publicText(Self.lockValue)
-                Text("Read \(format.time(lastRead))").publicText(Self.lockDetail)
-            case .live:
-                Text("\(Text("\(battery.current ?? 0)")) \(Text(lockLine(battery)).foregroundStyle(WidgetInk.lockDim))")
+            case .live, .estimate:
+                let current = "\(battery.isEstimate ? "≈" : "")\(battery.current ?? 0)"
+                Text("\(Text(current)) \(Text(lockLine(battery)).foregroundStyle(WidgetInk.lockDim))")
                     .publicText(Self.lockValue)
                     .lineLimit(1)
                 lockCells(battery)

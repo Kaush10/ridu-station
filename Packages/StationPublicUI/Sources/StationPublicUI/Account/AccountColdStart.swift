@@ -1,4 +1,3 @@
-import StationCore
 import StationDesignKit
 import SwiftUI
 
@@ -6,64 +5,46 @@ struct AccountColdStart: View {
     let board: AccountBoard
     @Binding var open: PublicAccountPage?
     @Environment(PublicStation.self) private var station
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var retrying = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(spacing: 20) {
-                Text("Ridu Station")
-                    .publicText(PublicTextStyle(34, .bold, expanded: true, tracking: -0.02, maxScale: 1.3))
-                    .frame(maxWidth: .infinity)
-                    .accessibilityAddTraits(.isHeader)
-                PublicSlab {
-                    VStack(alignment: .leading, spacing: 14) {
-                        kicker.padding(.horizontal, 4)
-                        Text(board.isOffline ? "Turn off Airplane Mode or join Wi-Fi to reach HoYoLAB."
-                                             : "Battery, dailies and endgame come from HoYoLAB. Builds can come from an Enka showcase alone.")
-                            .publicText(PublicTextStyle(14, color: PublicColor.detail))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 4)
-                        keys
-                    }
-                }
-                .animation(PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion), value: board.isOffline)
-                Text(board.isOffline ? "Once linked, the app opens offline on the last read and counts battery on the phone."
-                                     : "You sign in on HoYoLAB's own page. This app keeps the session, never the password.")
-                    .publicText(PublicTextStyle(12.5, color: PublicColor.muted))
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
+        VStack(spacing: 16) {
+            StationGlyphCard(systemName: "person.text.rectangle", minimumDisplay: 130, title: "Welcome, Proxy",
+                             message: board.isOffline
+                                 ? "Connect to the internet to link an account, or explore as a guest."
+                                 : "Sign in for Battery, daily tasks and your full roster. A UID shows your public showcase.") {
+                keys
             }
-            .padding(.top, 8)
-            AccountPrivacyNotice()
-                .padding(.horizontal, 4)
-                .padding(.top, 16)
-        }
-    }
+            .animation(PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion), value: board.isOffline)
 
-    private var kicker: some View {
-        HStack(spacing: 10) {
-            Text(board.isOffline ? "YOU'RE OFFLINE" : "LINK YOUR PROXY").publicText(PublicType.kicker)
-            Spacer(minLength: 8)
-            if board.isOffline {
-                AccountLamp(lamp: .red, size: 10)
-            } else {
-                HStack(spacing: 8) {
-                    ForEach(0..<4, id: \.self) { _ in PublicBulbLamp(lit: false) }
-                }
-                .accessibilityHidden(true)
-            }
+            Button("Browse as guest") { dismiss() }
+                .buttonStyle(.publicKey(.metal, fillsWidth: true))
+            Text("Sign in on HoYoLAB’s own page. Ridu Station keeps the session on this iPhone and never sees your password.")
+                .publicText(PublicTextStyle(13, color: PublicColor.detail))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
+            AccountPrivacyNotice().padding(.horizontal, 4)
         }
+        .padding(.top, 8)
     }
 
     @ViewBuilder private var keys: some View {
         if board.isOffline {
-            Button(retrying ? "Trying again…" : "Try again") {
+            Button {
+                guard !retrying else { return }
                 retrying = true
                 Task {
                     await station.refresh()
                     retrying = false
+                }
+            } label: {
+                if retrying {
+                    ProgressView().tint(PublicColor.onLit).accessibilityLabel("Checking connection")
+                } else {
+                    Text("Try again")
                 }
             }
             .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(50)))

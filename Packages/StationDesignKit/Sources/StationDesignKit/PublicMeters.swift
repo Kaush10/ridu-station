@@ -71,9 +71,9 @@ public struct PublicSegments: View {
                 Group {
                     if index < lit {
                         PublicSurface(shape: .rounded(3), paints: [.vertical([(0x5CF27AFF, 0), (0x1FDC4AFF, 1)])],
-                                      shadows: [.outer(0, 0, 6, 0, 0x39D35359)])
+                                      shadows: [.outer(0, 0, 6, 0, 0x39D35359)]).direct
                     } else {
-                        PublicSurface(shape: .rounded(3), paints: [.solid(PublicColor.lampOff)])
+                        PublicSurface(shape: .rounded(3), paints: [.solid(PublicColor.lampOff)]).direct
                     }
                 }
                 .frame(height: 5)

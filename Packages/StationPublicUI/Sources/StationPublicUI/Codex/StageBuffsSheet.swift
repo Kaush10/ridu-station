@@ -16,8 +16,6 @@ struct StageBuffsSheet: View {
 
         ScrollViewReader { scroll in
             StationDrawer(.fitted, spacing: 10, fittedHeightCap: 542) {
-                CodexSavedStatus(offline: inputs.isOffline || inputs.companion.isOffline,
-                                 date: board.offlineSavedAt, region: inputs.region)
                 if loading {
                     CodexBuffsLoading()
                 } else {
@@ -34,7 +32,7 @@ struct StageBuffsSheet: View {
                     }
                     .padding(.horizontal, 4)
                     if board.buffs.isEmpty {
-                        CodexStatusRow(subject: "stage buffs", offline: inputs.isOffline || inputs.companion.isOffline) {
+                        CodexStatusRow(subject: "stage buffs") {
                             read.retry()
                         }
                     }

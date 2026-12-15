@@ -15,7 +15,7 @@ struct BuildReadErrorCard: View {
         case .captchaRequired: "VERIFICATION REQUIRED"
         case .chroniclePrivate: "CHRONICLE PRIVATE"
         case .rateLimited: "RATE LIMITED"
-        case .offline: "OFFLINE"
+        case .offline: "HOYOLAB"
         case .maintenance: "MAINTENANCE"
         case .httpError, .decodeError, .cancelled: "READ FAILED"
         }

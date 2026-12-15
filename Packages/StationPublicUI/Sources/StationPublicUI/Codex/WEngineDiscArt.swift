@@ -10,6 +10,13 @@ struct WEngineDiscArt: View {
     var ringSize: CGFloat = 176
     private var artSize: CGFloat { ringSize * 10 / 11 }
 
+    enum Source: Hashable {
+        case disc(Int), icon(URL?)
+    }
+
+    var source: Source { engine.map { .disc($0.id) } ?? .icon(fallback) }
+    var itemIcon: URL? { fallback ?? engine?.icon }
+
     var body: some View {
         ZStack {
             Color.clear.publicSurface(PublicSurface(
@@ -21,8 +28,9 @@ struct WEngineDiscArt: View {
             PublicSurface(shape: .capsule, paints: [.solid(PublicColor.sidebarChamber)],
                           shadows: [.outer(0, 10, 24, -6, 0x000000E6), .outer(0, 0, 28, -4, 0xFFB40040)])
                 .frame(width: artSize, height: artSize)
-            WEnginePlayback(engine: engine, fallback: fallback, name: name, artSize: artSize)
-                .id(engine?.id)
+            WEnginePlayback(engine: engine, fallback: itemIcon, name: name, artSize: artSize)
+                .id(source)
+                .transition(.identity)
                 .frame(width: artSize, height: artSize)
                 .clipShape(Circle())
         }
@@ -41,26 +49,33 @@ private struct WEnginePlayback: View {
     @Environment(\.accessibilityPlayAnimatedImages) private var playAnimatedImages
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
-    @State private var image: CGImage?
+    @State private var frame = Frame.loading
     @State private var visible = true
 
     private static let artwork = CodexArtwork()
-    @State private var failed = false
+
+    private enum Frame {
+        case loading, disc(CGImage), icon(CGImage), initials
+
+        var isDisc: Bool {
+            if case .disc = self { true } else { false }
+        }
+    }
 
     var body: some View {
         let animated = !reduceMotion && playAnimatedImages
         let active = visible && scenePhase == .active
         let pixels = Int((artSize * displayScale).rounded(.up))
         ZStack {
-            if let image {
+            switch engine == nil && fallback == nil ? .initials : frame {
+            case .disc(let image), .icon(let image):
                 Image(decorative: image, scale: displayScale)
                     .resizable().interpolation(.high).scaledToFill()
-            } else if engine == nil || failed {
-                PublicRemoteImage(fallback) {
-                    Text(EndgameArt.initials(of: name)).publicText(PublicType.rowTitle)
-                }
-                .scaleEffect(1.04)
-            } else {
+                    .scaleEffect(frame.isDisc ? 1 : 1.04)
+                    .transition(.opacity)
+            case .initials:
+                Text(EndgameArt.initials(of: name)).publicText(PublicType.rowTitle)
+            case .loading:
                 Circle().strokeBorder(PublicColor.figureDim.opacity(0.15), lineWidth: artSize * 0.095)
                     .padding(artSize * 0.07)
                 Circle().strokeBorder(PublicColor.figureDim.opacity(0.18), lineWidth: 1)
@@ -68,17 +83,29 @@ private struct WEnginePlayback: View {
                 PublicLoadingIndicator("Loading W-Engine")
             }
         }
-        .animation(reduceMotion ? nil : PublicMotion.unfold, value: image != nil)
+        .animation(reduceMotion ? nil : PublicMotion.unfold, value: frame.isDisc)
         .onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
         .task(id: Playback(pixels: pixels, animated: animated, active: active)) {
-            guard let engine, active else { return }
-            if let asset = try? await Self.artwork.wEngineDisc(for: engine), !Task.isCancelled {
+            guard active, pixels > 0, !Task.isCancelled else { return }
+            if engine != nil && !frame.isDisc { frame = .loading }
+            if let engine, let asset = try? await Self.artwork.wEngineDisc(for: engine), !Task.isCancelled {
                 await PublicAnimatedFrames.play(bytes: asset.bytes, maxPixels: pixels, animated: animated,
-                                                firstFrameCrop: WEngineDiscCrop.rect) { frame in
-                    if !Task.isCancelled { image = frame }
+                                                firstFrameCrop: WEngineDiscCrop.rect) { image in
+                    if !Task.isCancelled { frame = .disc(image) }
                 }
             }
-            if !Task.isCancelled && image == nil { failed = true }
+            guard !Task.isCancelled, !frame.isDisc else { return }
+            if let fallback {
+                let size = CGSize(width: artSize, height: artSize)
+                let limit = PublicImageCache.bucketedPixelSize(size, scale: displayScale)
+                let icon = await PublicImageCache.shared.image(for: fallback, maxPixelSize: limit)
+                guard !Task.isCancelled else { return }
+                if let icon {
+                    frame = .icon(icon)
+                    return
+                }
+            }
+            frame = .initials
         }
     }
 

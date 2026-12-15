@@ -66,7 +66,7 @@ struct TodayCheckInWindow: Equatable {
 }
 
 enum CheckInControl: Equatable {
-    case ready, sending, received, retry, paused(String), upcoming, missed
+    case ready, sending, received, retry, account(PublicAccountPage), paused(String), upcoming, missed
 
     init(window: TodayCheckInWindow, action: CheckInAction, selection: Int?) {
         let day = window.selected(selection)
@@ -76,12 +76,10 @@ enum CheckInControl: Equatable {
         else if action == .signing { self = .sending }
         else if let reason = window.blocked {
             self = switch reason {
-            case .captchaRequired: .paused("Verify HoYoLAB")
-            case .sessionExpired: .paused("Sign in again")
-            case .chroniclePrivate: .paused("Private Chronicle")
-            case .offline: .paused("Offline")
-            case .maintenance: .paused("Maintenance")
-            default: .paused("Try later")
+            case .captchaRequired, .chroniclePrivate: .account(.verify)
+            case .sessionExpired: .account(.signIn)
+            case .offline: .paused("Check connection")
+            default: .paused("Try again later")
             }
         } else if case .failed = action { self = .retry }
         else { self = .ready }
@@ -91,6 +89,7 @@ enum CheckInControl: Equatable {
 struct TodayCheckInRitual: View {
     let window: TodayCheckInWindow
     var action: CheckInAction = .idle
+    var onAccount: ((PublicAccountPage) -> Void)?
     let onSign: () async -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -199,6 +198,13 @@ struct TodayCheckInRitual: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(selection == nil ? "Checked in today" : "Claimed")
                 .accessibilityIdentifier("today.checkIn.received")
+            case .account(let page):
+                Button(page == .signIn ? "Sign in" : "Verify") { onAccount?(page) }
+                    .buttonStyle(.publicKey(.lit, fillsWidth: true))
+                    .minimumScaleFactor(0.75)
+                    .disabled(onAccount == nil)
+                    .accessibilityHint("Opens HoYoLAB account settings")
+                    .accessibilityIdentifier("today.checkIn.\(page.rawValue)")
             case .paused(let reason):
                 Text(reason).publicText(PublicType.detail)
                     .multilineTextAlignment(.center)
@@ -209,8 +215,9 @@ struct TodayCheckInRitual: View {
                     .frame(maxWidth: .infinity, minHeight: PublicMetric.key)
                     .accessibilityLabel("Checking in")
             case .ready, .retry:
-                Button(control == .retry ? "Retry" : "Check in") { Task { await onSign() } }
+                Button(control == .retry ? "Try again" : "Check in") { Task { await onSign() } }
                     .buttonStyle(.publicKey(.lit, fillsWidth: true))
+                    .minimumScaleFactor(0.75)
                     .accessibilityHint("Claims today’s HoYoLAB reward")
                     .accessibilityIdentifier("today.checkIn.claim")
             }
