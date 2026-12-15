@@ -59,7 +59,7 @@ You need Xcode 27.2 or later. Open `RiduStation.xcworkspace` and run the `RiduSt
 
 ### Optional iPhone icons
 
-The public build uses its bundled icon and hides the collection when the artwork is absent. The Watch keeps its own existing rendition. To prepare a licensed collection, run `uv run --with pillow python scripts/prepare-icons.py /path/to/Art` before opening Xcode. The folder needs the artwork index and both 1024 px PNGs for every entry in [Icons.txt](Apps/RiduStation/Icons.txt). The generated assets and build settings stay local to the checkout.
+The public build uses its bundled icon and hides the collection when the artwork is absent. The Watch keeps its own existing rendition. To prepare a licensed collection, run `uv run --with pillow python scripts/prepare-icons.py /path/to/Art` before opening Xcode. The folder needs the artwork index and both 1024 px PNGs for every entry in [Icons.txt](Apps/RiduStation/Icons.txt). Include four square RGB JPEGs for the store states (`state-asleep.jpg`, `state-doubt.jpg`, `state-huh.jpg` and `state-off.jpg`). The generated assets and build settings stay local to the checkout.
 
 In Settings, tap an icon to preview it. Wake is free. One non-consumable unlocks the other icons. You choose separately whether to change your Home Screen. The shared Debug scheme uses a local StoreKit configuration. Distribution builds read the localized price and signed entitlements from Apple. The product identifier is `com.kaush.ridustation.icons`.
 

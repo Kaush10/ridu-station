@@ -34,9 +34,10 @@ def prepare(folder):
         images = []
         previews = []
         group = ASSETS / f"{key}.appiconset"
-        preview = ASSETS / f"{key}Preview.imageset"
+        sizes = {"Tile": 180, "Strip": 354, "Preview": 888}
         group.mkdir(exist_ok=True, parents=True)
-        preview.mkdir(exist_ok=True, parents=True)
+        for suffix in sizes:
+            (ASSETS / f"{key}{suffix}.imageset").mkdir(exist_ok=True, parents=True)
         for mode in ("light", "dark"):
             path = folder / f"{key[7:]}-{mode}.png"
             traits = {"idiom": "universal"}
@@ -47,12 +48,24 @@ def prepare(folder):
                     raise ValueError(f"Expected an opaque 1024 px PNG at {path.name}")
                 rgb = img.resize((1, 1), Image.Resampling.BOX).getpixel((0, 0))
                 record[mode] = int.from_bytes(bytes((*rgb, 255)), "big")
-                img.resize((540, 540), Image.Resampling.LANCZOS).save(preview / f"{mode}.jpg", quality=94, subsampling=0)
+                for suffix, size in sizes.items():
+                    dest = ASSETS / f"{key}{suffix}.imageset" / f"{mode}.jpg"
+                    img.resize((size, size), Image.Resampling.LANCZOS).save(dest, quality=91, subsampling=0)
             copyfile(path, group / path.name)
             images.append(dict(traits, platform="ios", size="1024x1024", filename=path.name))
             previews.append(dict(traits, filename=f"{mode}.jpg"))
         save(group, images=images)
-        save(preview, images=previews)
+        for suffix in sizes:
+            save(ASSETS / f"{key}{suffix}.imageset", images=previews)
+    for expression in ("asleep", "doubt", "huh", "off"):
+        source = folder / f"state-{expression}.jpg"
+        group = ASSETS / f"IconState{expression.title()}.imageset"
+        group.mkdir(exist_ok=True, parents=True)
+        with Image.open(source) as img:
+            if img.mode != "RGB" or img.width != img.height or img.format != "JPEG":
+                raise ValueError(f"Expected a square RGB JPEG at {source.name}")
+        copyfile(source, group / source.name)
+        save(group, images=[dict(idiom="universal", filename=source.name)])
     catalog = ASSETS / "StationIcons.dataset"
     save(catalog, data=[dict(idiom="universal", filename="icons.json")])
     (catalog / "icons.json").write_text(json.dumps(records))

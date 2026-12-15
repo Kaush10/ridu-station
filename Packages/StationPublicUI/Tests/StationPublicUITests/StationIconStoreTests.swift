@@ -44,6 +44,18 @@ struct StationIconStoreTests {
         access.refresh(.none, revision: access.begin())
         #expect(!access.owned)
         #expect(access.status == .revoked)
+        #expect(!access.verifiedRevocation)
+    }
+
+    @Test func onlyVerifiedRefundCanResetTheInstalledIcon() {
+        var access = StationIconStore.Access()
+        access.refresh(.revoked(refund), revision: access.begin())
+        #expect(access.verifiedRevocation)
+        access.refresh(.active(refund), revision: access.begin())
+        #expect(!access.owned)
+        access.update(revoked: false, signed: refund.addingTimeInterval(1))
+        #expect(!access.verifiedRevocation)
+        #expect(access.owned)
     }
 
     @Test func aDelayedPurchaseAndStaleRestoreCannotUndoARefund() {

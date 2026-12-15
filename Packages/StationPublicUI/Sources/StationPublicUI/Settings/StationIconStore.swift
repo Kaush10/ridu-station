@@ -2,6 +2,7 @@
 import Foundation
 import Observation
 import StoreKit
+import UIKit
 
 @MainActor @Observable public final class StationIconStore {
     enum Status: Equatable {
@@ -12,8 +13,13 @@ import StoreKit
     private static let productID = "com.kaush.ridustation.icons"
     private var product: Product?
     private var access = Access()
-    private(set) var busy = false
+    enum Operation { case load, purchase, restore }
+    private(set) var operation: Operation?
+    var busy: Bool { operation != nil }
+    private(set) var resetCount = 0
+    private var resetting = false
     var owned: Bool { access.owned }
+    var refunded: Bool { access.verifiedRevocation }
     var status: Status { access.status }
     var displayPrice: String? { product?.displayPrice }
 
@@ -29,13 +35,34 @@ import StoreKit
     public static func start() {
         guard !StationIcon.collection.isEmpty else { return }
         _ = listener
-        Task { if !shared.busy { await shared.refresh() } }
+    }
+
+    public static func becameActive() async {
+        guard !StationIcon.collection.isEmpty, !shared.busy else { return }
+        await shared.refresh()
+        await shared.resetRefundedIcon()
+    }
+
+    // A missing entitlement alone can mean a different Apple Account. Only a signed
+    // revocation is evidence that iOS should return an installed alternate to Wake.
+    private func resetRefundedIcon() async {
+        let app = UIApplication.shared
+        guard access.verifiedRevocation, !resetting, app.applicationState == .active,
+              app.supportsAlternateIcons, app.alternateIconName != nil else { return }
+        resetting = true
+        defer { resetting = false }
+        do {
+            try await app.setAlternateIconName(nil)
+            resetCount += 1
+        } catch {
+            // Keep the installed indicator truthful. Retry next time the app becomes active.
+        }
     }
 
     func load() async {
         guard !busy else { return }
-        busy = true
-        defer { busy = false }
+        operation = .load
+        defer { operation = nil }
         await refresh()
         guard !Task.isCancelled else { return }
         let products = try? await Product.products(for: [Self.productID])
@@ -45,12 +72,12 @@ import StoreKit
     }
 
     func purchase() async {
-        guard !busy, !owned else { return }
+        guard !busy, !owned, status != .pending else { return }
         guard let product else {
             access.status = .unavailable
             return
         }
-        await perform {
+        await perform(.purchase) {
             switch try await product.purchase() {
             case .success(let result): await self.receive(result)
             case .pending: return .pending
@@ -63,22 +90,25 @@ import StoreKit
 
     func restore() async {
         guard !busy else { return }
-        await perform {
+        await perform(.restore) {
             try await AppStore.sync()
             await self.refresh(restoring: true)
             return nil
         }
     }
 
-    private func perform(_ action: () async throws -> Status?) async {
-        busy = true
-        defer { busy = false }
+    private func perform(_ kind: Operation, _ action: () async throws -> Status?) async {
+        operation = kind
+        defer { operation = nil }
+        let previous = status
         access.status = .idle
         let revision = access.begin()
         do {
             if let result = try await action(), revision == access.revision { access.status = result }
         } catch is CancellationError {
+            if revision == access.revision { access.status = previous }
         } catch StoreKitError.userCancelled {
+            if revision == access.revision { access.status = previous }
         } catch {
             if revision == access.revision { access.status = .failed }
         }
@@ -99,6 +129,11 @@ import StoreKit
             }
             entitlement = .revoked(transaction.signedDate)
         }
+        if case .none = entitlement,
+           case .verified(let last) = await Transaction.latest(for: Self.productID),
+           last.productID == Self.productID, last.productType == .nonConsumable, last.revocationDate != nil {
+            entitlement = .revoked(last.signedDate)
+        }
         guard !Task.isCancelled else { return }
         access.refresh(entitlement, revision: revision, restoring: restoring)
     }
@@ -111,6 +146,7 @@ import StoreKit
             guard transaction.productID == Self.productID, transaction.productType == .nonConsumable else { return }
             access.update(revoked: transaction.revocationDate != nil, signed: transaction.signedDate)
             await transaction.finish()
+            await resetRefundedIcon()
         }
     }
 
@@ -121,6 +157,7 @@ import StoreKit
         var status = Status.idle
         private(set) var revision = 0
         private var latestSignature: Date?
+        private(set) var verifiedRevocation = false
 
         mutating func begin() -> Int {
             revision += 1
@@ -132,6 +169,7 @@ import StoreKit
             if let latestSignature, signed < latestSignature || (signed == latestSignature && !revoked) { return }
             latestSignature = signed
             revision += 1
+            verifiedRevocation = revoked
             owned = !revoked
             status = revoked ? .revoked : .unlocked
         }
@@ -140,19 +178,23 @@ import StoreKit
             guard self.revision == revision else { return }
             switch entitlement {
             case .active(let signed):
-                if let latestSignature, signed < latestSignature { return }
+                if let latestSignature, signed < latestSignature || (signed == latestSignature && verifiedRevocation) { return }
                 latestSignature = signed
+                verifiedRevocation = false
                 owned = true
                 status = restoring ? .restored : .idle
             case .revoked(let signed):
                 if let latestSignature, signed < latestSignature { return }
                 latestSignature = signed
+                verifiedRevocation = true
                 owned = false
                 status = .revoked
             case .unverified:
+                verifiedRevocation = false
                 owned = false
                 status = .unverified
             case .none:
+                verifiedRevocation = false
                 if restoring { status = .nothingToRestore }
                 else if owned || status == .revoked { status = .revoked }
                 else if status != .pending { status = .idle }

@@ -93,6 +93,9 @@ struct RiduStationApp: App {
             .overlay(alignment: .topTrailing) { perfHUD }
             #endif
             .task(id: scenePhase) {
+                if scenePhase == .active { await StationIconStore.becameActive() }
+            }
+            .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
                 await Task { await station.start() }.value
             }

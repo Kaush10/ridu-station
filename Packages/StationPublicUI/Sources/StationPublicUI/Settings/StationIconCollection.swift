@@ -9,7 +9,9 @@ struct StationIcon: Identifiable, Decodable, Equatable {
     let light: UInt32
     let dark: UInt32
     var alternateName: String? { id == "Station01" ? nil : id }
-    var artwork: String { id + "Preview" }
+    func artwork(side: CGFloat) -> String {
+        id + (side <= 60 ? "Tile" : side <= 118 ? "Strip" : "Preview")
+    }
 
     // Source-only builds have no icon pack. A partial pack must never offer a purchase.
     static let collection: [Self] = {
@@ -75,6 +77,7 @@ struct StationIconRow: View {
                 StationIconSheet(preview: icon, active: $active)
             }
             .onAppear { active = UIApplication.shared.alternateIconName }
+            .onChange(of: StationIconStore.shared.resetCount) { active = UIApplication.shared.alternateIconName }
         }
     }
 }
@@ -83,16 +86,21 @@ struct StationIconArt: View {
     let icon: StationIcon
     let side: CGFloat
     let dark: Bool
+    @Environment(\.displayScale) private var scale
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: side * 0.225, style: .continuous)
-        Image(icon.artwork, bundle: .main)
+        Image(icon.artwork(side: side), bundle: .main)
             .resizable()
             .environment(\.colorScheme, dark ? .dark : .light)
             .frame(width: side, height: side)
             .clipShape(shape)
             .overlay { shape.strokeBorder(PublicColor.white.opacity(0.13), lineWidth: 1) }
-            .publicSurface(.slab(shape: .continuous(side * 0.225), contact: true))
+            .background {
+                // Keep the 296 pt slab and its shadow within the design kit’s 4 MiB raster cache.
+                Color.clear.publicSurface(.slab(shape: .continuous(side * 0.225), contact: true))
+                    .environment(\.displayScale, side > 118 ? min(scale, 2) : scale)
+            }
             .accessibilityHidden(true)
     }
 }

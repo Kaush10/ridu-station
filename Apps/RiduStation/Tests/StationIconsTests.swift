@@ -7,6 +7,7 @@ import Testing
 import UIKit
 
 @MainActor
+@Suite(.serialized)
 struct StationIconsTests {
     @Test func catalogMatchesCompiledIconsAndBothPreviewAppearances() throws {
         let icons = StationIcon.collection
@@ -22,12 +23,18 @@ struct StationIconsTests {
         #expect(icons.first?.name == "Wake")
         #expect(icons.first?.alternateName == nil)
         #expect(icons.last?.id == "Station110")
+        for expression in ["Huh", "Asleep", "Doubt", "Off"] {
+            #expect(UIImage(named: "IconState" + expression) != nil)
+        }
         for icon in icons {
-            let light = try #require(UIImage(named: icon.artwork, in: .main, compatibleWith: .init(userInterfaceStyle: .light)))
-            let dark = try #require(UIImage(named: icon.artwork, in: .main, compatibleWith: .init(userInterfaceStyle: .dark)))
-            #expect(light.cgImage?.width == 540)
-            #expect(dark.cgImage?.width == 540)
-            #expect(light.cgImage !== dark.cgImage)
+            for (side, pixels) in [(60, 180), (118, 354), (296, 888)] {
+                let name = icon.artwork(side: CGFloat(side))
+                let light = try #require(UIImage(named: name, in: .main, compatibleWith: .init(userInterfaceStyle: .light)))
+                let dark = try #require(UIImage(named: name, in: .main, compatibleWith: .init(userInterfaceStyle: .dark)))
+                #expect(light.cgImage?.width == pixels)
+                #expect(dark.cgImage?.width == pixels)
+                #expect(light.cgImage !== dark.cgImage)
+            }
         }
     }
 
@@ -63,6 +70,34 @@ struct StationIconsTests {
             await store.load()
         }
         #expect(!store.owned)
+        #expect(UIApplication.shared.alternateIconName == current)
+    }
+
+    @Test func deferredApprovalDoesNotChargeAgainOrApplyAnIcon() async throws {
+        let session = try SKTestSession(configurationFileNamed: "Icons")
+        session.disableDialogs = true
+        session.clearTransactions()
+        session.askToBuyEnabled = true
+        defer {
+            session.clearTransactions()
+            session.resetToDefaultState()
+        }
+        let store = StationIconStore.shared
+        let current = UIApplication.shared.alternateIconName
+        await store.load()
+        await store.purchase()
+        try #require(store.status == .pending)
+        #expect(!store.owned)
+        await store.purchase()
+        let transactions = session.allTransactions()
+        try #require(transactions.count == 1)
+        try session.approveAskToBuyTransaction(identifier: transactions[0].identifier)
+        let deadline = ContinuousClock.now + .seconds(6)
+        while !store.owned && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+            await store.load()
+        }
+        #expect(store.owned)
         #expect(UIApplication.shared.alternateIconName == current)
     }
 }
