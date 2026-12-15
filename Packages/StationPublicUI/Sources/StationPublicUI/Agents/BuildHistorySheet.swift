@@ -35,7 +35,7 @@ struct BuildHistorySheet: View {
             } else if station.inputs.readingBuild(agent) {
                 AgentReadingRow(label: "Reading build history")
             } else {
-                Text("No snapshots yet. Each refresh saves one.").publicText(BuildStyle.body)
+                Text("No snapshots yet. Refresh to save your first build.").publicText(BuildStyle.body)
             }
         }
         .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: board)

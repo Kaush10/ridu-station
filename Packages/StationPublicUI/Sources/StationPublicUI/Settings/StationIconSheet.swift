@@ -425,7 +425,7 @@ struct StationIconSheet: View {
             // iOS is the only authority on what changed, so the lamp follows it and never the request.
             active = store.installedIcon
             applying = false
-            notice = active == icon.alternateName ? nil : .changeFailed
+            notice = active == icon.alternateName ? nil : (store.refunded ? .refunded : .changeFailed)
             go(.browse)
         }
     }
