@@ -127,6 +127,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     private let pageContentOwnsLayout: Bool
     private let recedeProgress: CGFloat
     private let titleFace: Title
+    private let interactiveTitle: Bool
     private let trailingItems: Int
     private let medium: Medium
     private let expanded: Expanded
@@ -141,7 +142,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     /// Its height is part of the page's top inset at all times, so it never shifts the page as it appears.
     public init(detent: Binding<HeadDetent>, lip: LipTone, readout: String, pips: PublicReadoutPips? = nil,
                 title: String, trailingItems: Int = 1, pageScrollIdentifier: String? = nil,
-                recedeProgress: CGFloat = 0, pageContentOwnsLayout: Bool = false,
+                recedeProgress: CGFloat = 0, pageContentOwnsLayout: Bool = false, interactiveTitle: Bool = false,
                 @ViewBuilder titleFace: () -> Title, @ViewBuilder medium: () -> Medium,
                 @ViewBuilder expanded: () -> Expanded, @ViewBuilder content: () -> Content,
                 @ViewBuilder pinned: () -> Pinned) {
@@ -154,6 +155,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
         self.pageContentOwnsLayout = pageContentOwnsLayout
         self.recedeProgress = recedeProgress
         self.titleFace = titleFace()
+        self.interactiveTitle = interactiveTitle
         self.trailingItems = trailingItems
         self.medium = medium()
         self.expanded = expanded()
@@ -233,12 +235,21 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             #endif
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    PublicHeadDrum(model: model, width: drumWidth, readout: readout, pips: pips,
-                                   readoutStatus: readoutStatus, title: title, titleFace: titleFace,
-                                   reduceMotion: reduceMotion) {
-                        move(to: model.detent == .compact ? .medium : .compact, velocity: 0, touched: true)
+                    if interactiveTitle {
+                        titleFace
+                            .frame(width: drumWidth, height: PublicHeadGeometry.strip)
+                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: {
+                                model.barBottom = $0
+                            }
+                            .simultaneousGesture(drag)
+                    } else {
+                        PublicHeadDrum(model: model, width: drumWidth, readout: readout, pips: pips,
+                                       readoutStatus: readoutStatus, title: title, titleFace: titleFace,
+                                       reduceMotion: reduceMotion) {
+                            move(to: model.detent == .compact ? .medium : .compact, velocity: 0, touched: true)
+                        }
+                        .highPriorityGesture(drag)
                     }
-                    .highPriorityGesture(drag)
                 }
                 .sharedBackgroundVisibility(.hidden)
             }

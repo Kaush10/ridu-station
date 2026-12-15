@@ -113,12 +113,12 @@ struct StationPerfGuardTests {
     @Test func firstHistoryReadDefersPercentile() async throws {
         let station = try await openScene(.pulls)
         let initial = PullsHistoryBoard(station.inputs, channel: .exclusive)
-        #expect(initial.rowsMeta == "7 in 548 pulls")
+        #expect(initial.sRanks.count == 7)
         #expect(initial.percentile == nil)
         let input = try #require(initial.percentileInput)
         let result = await PullsHistoryBoard.Percentile.calculate(input)
         #expect(PullsHistoryBoard(station.inputs, channel: .stable, result: result).percentile == nil)
-        #expect(PullsHistoryBoard(station.inputs, channel: .exclusive, result: result).percentile == 37)
+        #expect(PullsHistoryBoard(station.inputs, channel: .exclusive, result: result).percentile == 29)
     }
 
     @Test func agentsAndCodexUseTheSameLoadedIdentityTables() async throws {

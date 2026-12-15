@@ -4,160 +4,227 @@ import SwiftUI
 
 struct PullsWalletFields: View {
     @Binding var draft: PullsWalletDraft
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let horizon: String
     @FocusState private var focused: String?
     @State private var showOther = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Picker("Available pulls", selection: $draft.manual) {
-                Text("Calculator").tag(false)
-                Text("Manual").tag(true)
+                Text("Resources").tag(false)
+                Text("Pull total").tag(true)
             }
             .pickerStyle(.segmented)
+            .controlSize(.large)
             .disabled(draft.wallet == nil)
             .sensoryFeedback(PublicHaptics.segment, trigger: draft.manual)
             .onChange(of: draft.manual) { focused = nil }
+            .padding(.bottom, 8)
 
             if draft.manual {
-                field("Limited pulls", $draft.manualText) { PullsTapeGlyph(encrypted: true) }
+                PullsBalanceField("Available pulls", $draft.manualText, $focused)
                 if let wallet = draft.wallet {
                     let poly = PullsFormat.number(wallet.polychromes)
                     let tapes = PullsFormat.number(wallet.encryptedMasterTapes)
-                    Text("Saves \(poly) Polychromes and \(tapes) Encrypted Master Tapes. Reducing the total uses tapes first.")
-                        .publicText(PullsStyle.detail)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("\(poly) Polychromes + \(tapes) encrypted tapes").publicText(PullsStyle.cardTitle)
+                        Text("Switch back to Resources to adjust the split.").publicText(.budgetNote)
+                    }
                 }
             } else {
-                field("Polychromes", $draft.polychromes) { PolychromeGlyph() }
-                field("Encrypted Master Tapes", $draft.encrypted) { PullsTapeGlyph(encrypted: true) }
-                Text("Each limited pull costs \(PullWallet.polychromesPerPull) Polychromes or one Encrypted Master Tape.")
-                    .publicText(PullsStyle.detail)
-            }
-
-            DisclosureGroup(isExpanded: $showOther) {
-                VStack(alignment: .leading, spacing: 10) {
-                    field("Master Tapes", $draft.master) { PullsTapeGlyph(encrypted: false) }
-                    field("Boopons", $draft.boopons) { PullsBooponGlyph() }
-                    Text("These count only toward Stable and Bangboo searches.").publicText(PullsStyle.detail)
-                }
-                .padding(.top, 6)
-            } label: {
-                Text("Other balances").publicText(PullsStyle.cardTitle).frame(minHeight: PublicMetric.tap)
-            }
-            .tint(PublicColor.detail)
-            .sensoryFeedback(PublicHaptics.selection, trigger: showOther)
-
-            PullsHairline()
-            Toggle("Cashback", isOn: $draft.cashback)
-                .publicText(PullsStyle.rowTitle)
-                .tint(PullsStyle.cashback)
-                .frame(minHeight: PublicMetric.tap)
-            let rate = PullWallet.residualSignalPerPull
-            Text("The simulator trades every \(rate) Residual Signal you have or earn for one extra pull. Your balance stays the same.")
-                .publicText(PullsStyle.detail)
-
-            if draft.cashback || !draft.validSignal {
-                field("Residual Signal", $draft.signal) {
-                    Image(systemName: "sparkles").foregroundStyle(PullsStyle.cashback)
-                }
-                if draft.cashback { profile }
+                PullsBalanceField("Polychromes", $draft.polychromes, $focused) { PolychromeGlyph() }
+                PullsBalanceField("Encrypted tapes", $draft.encrypted, $focused) { PullsTapeGlyph(encrypted: true) }
+                Text("\(PullWallet.polychromesPerPull) Polychromes or 1 tape buys a limited pull.")
+                    .publicText(.budgetNote)
             }
 
             if draft.wallet == nil {
                 Text(draft.validSignal ? "Enter a whole number of zero or more for each balance."
-                     : "Enter between 0 and \(PullsFormat.number(PullsWalletDraft.signalLimit)) Residual Signal.")
+                     : "Check Residual Signal in Simulate cashback.")
                     .publicText(PullsStyle.detail, color: PullsStyle.amber)
             }
+
+            otherBalances
+            PullsHairline()
+            VStack(spacing: 8) {
+                NavigationLink(value: PullsBudgetPage.cashback) {
+                    PullsBudgetRow(title: "Simulate cashback", value: draft.cashback ? "On" : "Off")
+                }
+                NavigationLink(value: PullsBudgetPage.forecast) {
+                    PullsBudgetRow(title: "Income forecast", value: horizon)
+                }
+                .disabled(draft.wallet == nil)
+            }
+            .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
         }
         .animation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion), value: draft.manual)
-        .animation(PublicMotion.unlessReduced(PublicMotion.deckMorph, reduceMotion), value: draft.cashback)
-        #if os(iOS)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { focused = nil }
+        .budgetKeyboard($focused)
+    }
+
+    private var otherBalances: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                focused = nil
+                withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) {
+                    showOther.toggle()
+                }
+            } label: {
+                let count = [draft.master, draft.boopons].filter { (Int($0) ?? 0) > 0 }.count
+                PullsBudgetRow(title: "Other balances", value: count.formatted(), expanded: showOther)
+            }
+            .buttonStyle(EventsPressStyle(feel: PublicHaptics.selection))
+            .accessibilityValue(showOther ? "Expanded" : "Collapsed")
+
+            if showOther {
+                PullsBalanceField("Master Tapes", $draft.master, $focused)
+                PullsBalanceField("Boopons", $draft.boopons, $focused)
             }
         }
-        #endif
+    }
+}
+
+struct PullsBudgetRow: View {
+    let title: String
+    let value: String
+    var expanded = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).publicText(PublicTextStyle(16, .medium))
+                if expanded { Text("Excluded from limited pulls").publicText(.budgetNote) }
+            }
+            Spacer(minLength: 0)
+            if !expanded {
+                Text(value).publicText(PublicTextStyle(15, .medium, color: PublicColor.detail))
+            }
+            Image(systemName: expanded ? "chevron.up" : "chevron.right")
+                .fixedPublicFont(.symbol(14, .semibold))
+                .foregroundStyle(PublicColor.detail)
+                .frame(width: 15)
+        }
+        .frame(minHeight: 50)
+        .contentShape(.rect)
+    }
+}
+
+struct PullsCashbackFields: View {
+    @Binding var draft: PullsWalletDraft
+    let budget: Int
+    @Environment(PublicStation.self) private var station
+    @FocusState private var focused: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle("Simulate cashback", isOn: $draft.cashback)
+                    .publicText(PublicType.sheetTitle)
+                    .frame(minHeight: PublicMetric.tap)
+                Text("Every \(PullWallet.residualSignalPerPull) Residual Signal funds another tape. This estimate never spends your balance.")
+                    .publicText(PublicTextStyle(15, color: PublicColor.detail))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            PullsBalanceField("Residual Signal", $draft.signal, $focused) {
+                Image(systemName: "sparkles").foregroundStyle(PullsStyle.cashback)
+            }
+            if !draft.validSignal {
+                Text("Enter between 0 and \(PullsFormat.number(PullsWalletDraft.signalLimit)) Residual Signal.")
+                    .publicText(PullsStyle.detail, color: PullsStyle.amber)
+            }
+            PullsHairline()
+            profile.disabled(!draft.cashback)
+            // Wallet, horizon and cashback edits move the marker but never change the raw curve.
+            if let raw = station.pullsBoard().odds?.raw, !raw.isEmpty {
+                HStack {
+                    Text("Without cashback").publicText(.budgetNote)
+                    Spacer()
+                    Text("\(PullsFormat.odds(raw[min(budget, raw.count - 1)])) chance")
+                        .publicText(PullsStyle.cardTitle)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .tint(PullsStyle.green)
+        .budgetKeyboard($focused)
     }
 
     private var profile: some View {
         let share = draft.profile.m6ARankShare
         let percent = share.formatted(.percent.precision(.fractionLength(0)))
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("A-rank agents at M6").publicText(PullsStyle.cardTitle)
+                Text("A-rank agents at M6").publicText(PullsStyle.rowTitle)
                 Spacer()
-                Text(percent).publicText(PullsStyle.incomeAmount)
+                Text(percent).publicText(PublicType.sheetTitle, color: PullsStyle.green)
             }
             .accessibilityHidden(true)
             Slider(value: Binding(get: { draft.profile.m6ARankShare },
                                   set: { draft.profile = .custom(m6ARankShare: $0) }),
                    in: 0...1, step: 0.05)
-                .tint(PullsStyle.cashback)
                 .accessibilityLabel("Share of A-rank agents at M6")
                 .accessibilityValue(percent)
+                .accessibilityHint("Estimate the share of your A-rank agents at max Mindscape.")
                 .sensoryFeedback(PublicHaptics.selection, trigger: share)
-            let payout = ResidualSignalPayout.aRankM6
-            let base = ResidualSignalPayout.aRankNonM6
-            Text("Estimate the share at max Mindscape. Each repeat of one of these agents gives \(payout) Signal instead of \(base).")
-                .publicText(PullsStyle.detail)
         }
     }
+}
 
-    private func field<Glyph: View>(_ title: String, _ value: Binding<String>, @ViewBuilder glyph: () -> Glyph)
-        -> some View {
+private struct PullsBalanceField<Glyph: View>: View {
+    let title: String
+    @Binding var text: String
+    let focus: FocusState<String?>.Binding
+    let glyph: Glyph
+
+    init(_ title: String, _ text: Binding<String>, _ focus: FocusState<String?>.Binding,
+         @ViewBuilder glyph: () -> Glyph = { EmptyView() }) {
+        self.title = title
+        _text = text
+        self.focus = focus
+        self.glyph = glyph()
+    }
+
+    var body: some View {
         HStack(spacing: 10) {
-            glyph().frame(width: 23, height: 23).accessibilityHidden(true)
-            Text(title).publicText(PullsStyle.body).accessibilityHidden(true)
+            if Glyph.self != EmptyView.self {
+                glyph.frame(width: 24, height: 24).accessibilityHidden(true)
+            }
+            Text(title).publicText(PublicTextStyle(16, .medium)).accessibilityHidden(true)
             Spacer(minLength: 0)
-            TextField("0", text: value)
+            TextField("0", text: Binding(get: {
+                if focus.wrappedValue != title, let count = Int(text) { return PullsFormat.number(count) }
+                return text
+            }, set: { text = $0 }))
+                .textFieldStyle(.plain)
                 #if os(iOS)
                 .keyboardType(.numberPad)
                 #endif
-                .focused($focused, equals: title)
+                .focused(focus, equals: title)
                 .multilineTextAlignment(.trailing)
-                .publicText(PullsStyle.incomeAmount)
-                .padding(.horizontal, 12)
-                .frame(minWidth: 88, maxWidth: 116, minHeight: PublicMetric.tap)
-                .publicSurface(.well(radius: PublicRadius.well))
+                .publicText(PublicTextStyle(17, .semibold, tabular: true))
+                .padding(.horizontal, 14)
+                .frame(minWidth: 88, maxWidth: 122, minHeight: 45)
+                .publicSurface(.instrumentWell(radius: PublicRadius.well))
                 .accessibilityLabel(title)
         }
     }
 }
 
-struct PullsWalletActions: View {
-    let draft: PullsWalletDraft
-    @Binding var saving: Bool
-    let close: () -> Void
-    @Environment(PublicStation.self) private var station
-    @State private var failed = false
+extension PublicTextStyle {
+    static let budgetNote = PublicTextStyle(14, color: PublicColor.detail)
+}
 
-    var body: some View {
-        HStack(spacing: 10) {
-            Button("Cancel", role: .cancel, action: close)
-                .buttonStyle(PullsStyle.sheetKey(.metal))
-            Button(saving ? "Saving…" : "Save", action: save)
-                .buttonStyle(PullsStyle.sheetKey(.lit, working: saving))
-                .disabled(draft.wallet == nil)
+private extension View {
+    func budgetKeyboard(_ focus: FocusState<String?>.Binding) -> some View {
+        #if os(iOS)
+        toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { focus.wrappedValue = nil }
+            }
         }
-        .disabled(saving)
-        .alert("Couldn’t save changes", isPresented: $failed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Check your archive in Settings and try again.")
-        }
-        .sensoryFeedback(PublicHaptics.failure, trigger: failed) { _, failure in failure }
-    }
-
-    private func save() {
-        guard !saving else { return }
-        saving = true
-        Task {
-            let saved = await draft.save(to: station)
-            StationSound.play(saved ? .latch : .softError)
-            saving = false
-            if saved { close() } else { failed = true }
-        }
+        #else
+        self
+        #endif
     }
 }

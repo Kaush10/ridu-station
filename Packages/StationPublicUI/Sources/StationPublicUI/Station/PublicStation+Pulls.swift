@@ -133,22 +133,20 @@ extension PublicStation {
         pullImportTask = Task { [weak self] in
             await self?.openArchiveIfNeeded()
             let archive = await self?.store?.archive
-            let history = archive.flatMap { archive in
-                archive.profiles.selectedUID.map { archive.pulls.history(of: $0) }
-            } ?? PullHistory()
+            let selected = archive?.profiles.selectedUID
+            let history = selected.flatMap { archive?.pulls.history(of: $0) } ?? PullHistory()
             guard !Task.isCancelled else { return }
             let (events, sink) = AsyncStream.makeStream(of: PullImportFlow.Event.self)
             let run = Task {
-                let final = await importer.run(link: pastedLink, archive: history,
-                                               onChange: { sink.yield(.importer($0, selected: nil)) },
-                                               onProgress: { sink.yield(.progress($0)) })
-                sink.yield(.importer(final, selected: nil))
+                _ = await importer.run(link: pastedLink, archive: history, selectedUID: selected,
+                                       onChange: { sink.yield(.importer($0, selected: nil)) },
+                                       onProgress: { sink.yield(.progress($0)) })
                 sink.finish()
             }
             await withTaskCancellationHandler {
                 for await event in events {
                     guard !Task.isCancelled else { break }
-                    self?.receiveImport(event)
+                    await self?.receiveImport(event)
                 }
             } onCancel: {
                 run.cancel()
@@ -156,12 +154,19 @@ extension PublicStation {
         }
     }
 
-    private func receiveImport(_ event: PullImportFlow.Event) {
+    private func receiveImport(_ event: PullImportFlow.Event) async {
         guard case .importer(let state, _) = event else {
             pullImport = pullImport.on(event)
             return
         }
-        pullImport = pullImport.on(.importer(state, selected: inputs.uid))
+        let next = pullImport.on(.importer(state, selected: inputs.uid))
+        if case .nothingNew(let link, let summary?) = next, let uid = summary.uid, inputs.uid == uid {
+            let saved = await persistPullImport(summary, selected: uid, uid: uid)
+            guard !Task.isCancelled, inputs.uid == uid, pullImport.isReading else { return }
+            pullImport = saved == nil ? .checkSaveFailed(link: link) : next
+        } else {
+            pullImport = next
+        }
     }
 
     func stopImport() {
@@ -177,46 +182,64 @@ extension PublicStation {
     }
 
     func addImportedPulls() async {
-        guard !isSavingPullImport, case .preview(_, let summary) = pullImport else { return }
-        let uid: GameUID
-        let creatingProfile: Bool
-        if let selected = inputs.uid {
-            guard summary.uid == selected else { return }
-            uid = selected
-            creatingProfile = false
-        } else {
-            guard let importedUID = summary.uid else { return }
-            uid = importedUID
-            creatingProfile = true
+        guard !isSavingPullImport, case .preview(let link, let summary) = pullImport, let uid = summary.uid else { return }
+        let selected = inputs.uid
+        guard selected == nil || selected == uid else {
+            pullImport = .otherUID(link: link, uid: uid)
+            return
         }
-        let revision = accountRevision
         isSavingPullImport = true
         defer { isSavingPullImport = false }
-        let records = summary.newRecords
-        let standardPool = inputs.catalog.standardPool.itemIDs
-        let now = services.now()
-        let previousRegion = inputs.region
-        let region = uid.region ?? previousRegion
-        let saved = await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
-            if creatingProfile {
-                let existing = archive.profiles[uid]
-                let role = existing?.role ?? GameRole(uid: uid, region: region, nickname: "Proxy", level: 0)
-                archive.profiles.upsert(role, linkedAccount: existing?.linkedAccount)
-                try archive.profiles.select(uid)
-                archive.absorbGuestScratchpad(into: uid)
-            }
-            _ = archive.pulls.merge(records, for: uid)
-            archive.pulls.recordSync(for: uid, at: now)
-            let history = archive.pulls.history(of: uid)
-            archive.plans.update(for: uid) { $0.adoptImported(history, standardPool: standardPool, at: now) }
+        guard let saved = await persistPullImport(summary, selected: selected, uid: uid) else {
+            if let current = inputs.uid, current != uid { pullImport = .otherUID(link: link, uid: uid) }
+            return
         }
-        guard saved else { return }
-        if inputs.uid == uid, creatingProfile || accountRevision == revision {
-            pullSyncReceipt = PullSyncReceipt(uid: uid, count: records.count)
-            pullImport = pullImport.on(.youAdd)
-        } else {
+        guard inputs.uid == uid else {
             closeImport()
+            return
         }
-        if creatingProfile { await reloadSelectedProfile() }
+        if saved.count > 0 {
+            let receipt = PullSyncReceipt(uid: uid, count: saved.count)
+            pullSyncReceipt = receipt
+            pullImport = .added(link: link, receipt: receipt, channels: saved.channels)
+        } else {
+            pullImport = .nothingNew(link: link, summary: summary)
+        }
+        if selected == nil {
+            Task { await reloadSelectedProfile() }
+        }
+    }
+
+    private struct SavedImport: Sendable {
+        let count: Int
+        let channels: Int
+    }
+
+    private func persistPullImport(_ summary: SignalSearchImporter.Summary, selected: GameUID?,
+                                   uid: GameUID) async -> SavedImport? {
+        await openArchiveIfNeeded()
+        guard let store, !Task.isCancelled, let region = uid.region, summary.uid == uid else { return nil }
+        do {
+            let saved = try await store.update { (archive: inout PublicArchive) throws(PublicArchiveError) -> SavedImport in
+                guard archive.profiles.selectedUID == selected else { throw .pullAccountChanged }
+                if selected == nil {
+                    archive.profiles.upsert(GameRole(uid: uid, region: region, nickname: "Proxy", level: 0),
+                                            linkedAccount: nil)
+                }
+                let history = archive.pulls.history(of: uid)
+                let fresh = summary.newRecords.filter { !history.contains($0.id) }
+                let count = archive.pulls.merge(fresh, for: uid)
+                archive.pulls.recordImport(for: uid, at: summary.importedAt, pityEvidence: summary.pityEvidence)
+                return SavedImport(count: count, channels: Set(fresh.map(\.channel)).count)
+            }
+            await adoptArchive(from: store)
+            writeError = nil
+            return saved
+        } catch {
+            await adoptArchive(from: store)
+            StationLog.record(.store(.archiveSaveFailed))
+            writeError = error
+            return nil
+        }
     }
 }

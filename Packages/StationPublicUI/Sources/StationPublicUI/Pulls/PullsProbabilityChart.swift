@@ -4,10 +4,14 @@ import SwiftUI
 
 struct PullsProbabilityChart: View {
     let board: PullsBoard
+    var draftOdds: PullsBoard.Odds?
+    var forecast = false
+    var breakdown: () -> Void = {}
 
     var body: some View {
-        if let odds = board.odds, let finalGoal = odds.goals.last {
-            ProbabilityInstrument(odds: odds, milestones: finalGoal.milestones)
+        if let odds = draftOdds ?? board.odds, let finalGoal = odds.goals.last {
+            ProbabilityInstrument(odds: odds, milestones: finalGoal.milestones,
+                                  draft: draftOdds != nil, forecast: forecast, breakdown: breakdown)
                 .id(board.simulation)
         }
     }
@@ -16,182 +20,175 @@ struct PullsProbabilityChart: View {
 private struct ProbabilityInstrument: View {
     let odds: PullsBoard.Odds
     let milestones: PullMilestones
+    let draft: Bool
+    let forecast: Bool
+    let breakdown: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var inspection: Int?
-    @GestureState private var horizontal: Bool?
+    @GestureState private var dragging: Int?
 
     private var budget: Int { odds.now.budget }
-    private var selected: Int { inspection ?? budget }
+    private var projection: PullsBoard.Odds.Marker? { forecast ? odds.horizon : nil }
+    private var selected: Int { dragging ?? inspection ?? projection?.budget ?? budget }
+    private var inspecting: Bool { dragging != nil || inspection != nil }
     private var percent: String { PullsProbabilityScale.percent(odds.probability(at: selected)) }
     private var scale: PullsProbabilityScale { PullsProbabilityScale(odds: odds) }
-    private var comparison: Bool { odds.includesCashback && odds.raw != odds.cashback }
+    private var caption: String { inspecting ? "PREVIEW" : projection?.title ?? (draft ? "DRAFT" : "AT BUDGET") }
 
     var body: some View {
-        VStack(spacing: 8) {
-            VStack(spacing: 8) {
-                VStack(spacing: 12) {
-                    readout
-                    plot
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(odds.includesCashback ? "Chance to reach all goals with cashback"
-                                    : "Chance to reach all goals without cashback")
-                .accessibilityValue("\(percent) with \(selected) initial pulls, budget \(budget)")
-                .accessibilityHint("Adjust to explore other budgets without changing your wallet.")
-                .accessibilityAdjustableAction { direction in
-                    switch direction {
-                    case .increment: if selected < scale.end { inspect(selected + 1) }
-                    case .decrement: inspect(max(0, min(selected - 1, scale.end)))
-                    @unknown default: break
+        VStack(spacing: 0) {
+            Button(action: breakdown) {
+                HStack(alignment: .top, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("ALL GOALS").publicText(PullsStyle.kicker, color: PublicColor.detail)
+                        Text(percent)
+                            .publicText(PublicTextStyle(40, .bold, expanded: true, tracking: -0.035,
+                                                        tabular: true, maxScale: 1.1), color: PublicColor.lcdInk)
+                            .contentTransition(.identity)
+                    }
+                    Spacer(minLength: 0)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(caption).publicText(PullsStyle.kicker, color: inspecting ? PublicColor.lcdInk : PullsStyle.dialAmber)
+                        Text("\(PullsFormat.number(selected)) pulls")
+                            .publicText(PublicTextStyle(19, .semibold, tabular: true, maxScale: 1.15))
                     }
                 }
-                .accessibilityAction(named: "Return to budget") { inspect(budget) }
-                key
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
+                .contentShape(.rect)
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 14)
-            .publicSurface(.instrumentWell())
+            .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
+            .accessibilityLabel("Odds by goal")
+            .accessibilityValue("\(percent) with \(selected) pulls")
+            plot
+            PullsHairline().padding(.horizontal, 14)
             HStack(spacing: 0) {
                 milestone(50, pulls: milestones.p50)
-                divider
                 milestone(80, pulls: milestones.p80)
-                divider
                 milestone(95, pulls: milestones.p95)
             }
+            .padding(.horizontal, 6)
         }
-        .padding(9)
-        .publicSurface(.slab())
-    }
-
-    private var readout: some View {
-        VStack(spacing: 2) {
-            HStack {
-                Text("ALL GOALS")
-                Spacer()
-                Text(inspection == nil ? "BUDGET" : "PREVIEW")
-            }
-            .publicText(PullsStyle.kicker.colored(PublicColor.detail))
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(percent).publicText(PublicTextStyle(37, .bold, tracking: -0.025, tabular: true,
-                                                         color: PublicColor.lcdInk, maxScale: 1.2))
-                Spacer(minLength: 0)
-                if selected > 999_999 {
-                    Text(PullsFormat.number(selected))
-                        .publicText(PullsStyle.detail.colored(PullsStyle.dialAmber))
-                        .multilineTextAlignment(.trailing)
-                        .lineLimit(2)
-                } else {
-                    Text(PullsFormat.number(selected))
-                        .publicText(PublicTextStyle(32, .bold, tabular: true, color: PullsStyle.dialAmber, maxScale: 1.2))
-                    Text(selected == 1 ? "pull" : "pulls").publicText(PullsStyle.detail)
-                }
-            }
-            .frame(minHeight: 46, alignment: .top)
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.65)
+        .padding(.bottom, 1)
     }
 
     private var plot: some View {
         GeometryReader { proxy in
-            let rect = PullsProbabilityScale.plot(in: proxy.size)
-            ProbabilityTrace(scale: scale, curve: odds.selectedCurve, baseline: comparison ? odds.raw : nil)
+            let size = CGSize(width: proxy.size.width, height: max(0, proxy.size.height - 30))
+            let rect = PullsProbabilityScale.plot(in: size)
+            ProbabilityTrace(scale: scale, curve: odds.selectedCurve, milestones: [milestones.p50, milestones.p80, milestones.p95])
                 .equatable()
+                .frame(height: size.height)
+                .frame(height: proxy.size.height, alignment: .top)
                 .overlay {
-                    Canvas { context, _ in
-                        let point = scale.point(selected, probability: odds.probability(at: selected), in: rect)
-                        let amber = PullsStyle.dialAmber
-                        if inspection != nil {
-                            let actual = scale.point(budget, probability: odds.now.probability, in: rect)
-                            let ring = CGRect(x: actual.x - 3, y: actual.y - 3, width: 6, height: 6)
-                            context.stroke(Path(ellipseIn: ring), with: .color(amber), lineWidth: 1.5)
-                        }
-                        var rule = Path()
-                        rule.move(to: CGPoint(x: point.x, y: rect.minY))
-                        rule.addLine(to: CGPoint(x: point.x, y: rect.maxY))
-                        context.stroke(rule, with: .color(amber.opacity(0.85)), lineWidth: 1)
-                        let dot = CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)
-                        context.fill(Path(ellipseIn: dot.insetBy(dx: -4, dy: -4)), with: .color(amber.opacity(0.18)))
-                        context.stroke(Path(ellipseIn: dot), with: .color(PublicColor.lcdGlass), lineWidth: 3)
-                        context.fill(Path(ellipseIn: dot), with: .color(amber))
-                    }
+                    ProbabilityCursor(scale: scale, rect: rect, budget: budget, curve: odds.selectedCurve,
+                                      position: Double(min(scale.end, selected)))
+                        .animation(PublicMotion.unlessReduced(TodayMotion.pace(PublicMotion.tabSnap),
+                                                              reduceMotion || dragging != nil), value: selected)
                 }
                 .contentShape(.rect)
-                .onTapGesture { inspect(scale.pulls(at: $0.x, in: rect)) }
-                .simultaneousGesture(DragGesture(minimumDistance: 12)
-                    .updating($horizontal) { drag, axis, _ in
-                        if axis == nil { axis = DeckSwipe.horizontal(drag.translation) }
+                .onTapGesture { point in
+                    let count = scale.pulls(at: point.x, in: rect)
+                    let marker = scale.point(budget, probability: 0, in: rect)
+                    inspection = abs(point.x - marker.x) <= 12 ? nil : count
+                }
+                .simultaneousGesture(DragGesture(minimumDistance: 6)
+                    .updating($dragging) { drag, value, _ in
+                        guard value != nil || DeckSwipe.horizontal(drag.translation) else { return }
+                        value = scale.pulls(at: drag.location.x, in: rect)
                     }
                     .onChanged { drag in
-                        guard horizontal ?? DeckSwipe.horizontal(drag.translation) else { return }
-                        inspect(scale.pulls(at: drag.location.x, in: rect))
+                        if DeckSwipe.horizontal(drag.translation) { inspection = nil }
                     })
         }
-        .frame(height: 162)
+        .padding(.horizontal, 6)
+        .frame(minHeight: 106)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(odds.includesCashback ? "Chance with cashback" : "Chance without cashback")
+        .accessibilityValue("\(percent) with \(selected) pulls, budget \(budget)")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: if selected < scale.end { inspection = selected + 1 }
+            case .decrement: inspection = max(0, min(selected - 1, scale.end))
+            @unknown default: break
+            }
+        }
+        .accessibilityAction(named: "Return to budget") { inspection = nil }
         .sensoryFeedback(PublicHaptics.selection, trigger: selected) { old, new in
-            [budget, milestones.p50, milestones.p80, milestones.p95].contains {
+            inspecting && [milestones.p50, milestones.p80, milestones.p95].contains {
                 (old < $0 && new >= $0) || (old > $0 && new <= $0)
             }
         }
     }
 
-    private func inspect(_ pulls: Int) {
-        inspection = pulls == budget ? nil : pulls
-    }
-
-    private var key: some View {
-        HStack(spacing: 6) {
-            Capsule().fill(PublicColor.liveGreen).frame(width: 14, height: 2)
-            Text(odds.includesCashback ? "Cashback" : "No cashback")
-            if comparison {
-                HStack(spacing: 2) {
-                    ForEach(0..<3) { _ in Rectangle().fill(PublicColor.detail).frame(width: 4, height: 1) }
-                }
-                Text("Base")
-            }
-            Spacer(minLength: 2)
-            if inspection == nil {
-                Text("Drag to inspect").accessibilityHidden(true)
-            } else {
-                Button {
-                    withAnimation(PublicMotion.unlessReduced(PublicMotion.wellReduced, reduceMotion)) { inspect(budget) }
-                } label: {
-                    Label(budget > 9999 ? "Budget" : "Budget \(budget)", systemImage: "arrow.uturn.backward")
-                        .foregroundStyle(PullsStyle.dialAmber)
-                        .frame(minHeight: 44)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Return to budget, \(budget) pulls")
-            }
-        }
-        .publicText(PullsStyle.caption.colored(PublicColor.detail))
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
-        .frame(minHeight: 44)
-    }
-
-    private var divider: some View {
-        Rectangle().fill(PublicColor.white.opacity(0.12)).frame(width: 1, height: 30)
-    }
-
     private func milestone(_ chance: Int, pulls: Int) -> some View {
-        Button { inspect(pulls) } label: {
-            VStack(spacing: 3) {
-                Text("\(chance)%").publicText(PullsStyle.kicker.colored(PublicColor.detail))
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(PullsFormat.number(pulls)).publicText(PublicType.figureCard)
-                    Text(pulls == 1 ? "pull" : "pulls").publicText(PullsStyle.muted)
-                }
+        Button { inspection = inspection == pulls ? nil : pulls } label: {
+            HStack(spacing: 6) {
+                Text("\(chance)%").publicText(PullsStyle.detail)
+                Text(PullsFormat.number(pulls))
+                    .publicText(PullsStyle.rowTitle, color: inspection == pulls ? PublicColor.lcdInk : PublicColor.text)
             }
             .lineLimit(1)
-            .minimumScaleFactor(0.75)
+            .minimumScaleFactor(0.64)
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(.rect)
         }
         .buttonStyle(EventsPressStyle(feel: nil))
-        .accessibilityLabel("\(chance)% chance by \(pulls) initial pulls")
-        .accessibilityHint("Inspect this milestone")
+        .accessibilityLabel("\(chance)% chance by \(pulls) pulls")
+        .accessibilityAddTraits(inspection == pulls ? .isSelected : [])
+    }
+}
+
+private struct ProbabilityCursor: View, Animatable {
+    let scale: PullsProbabilityScale
+    let rect: CGRect
+    let budget: Int
+    let curve: [Double]
+    var position: Double
+
+    nonisolated var animatableData: Double {
+        get { position }
+        set { position = newValue }
+    }
+
+    var body: some View {
+        let index = min(scale.end, max(0, Int(position.rounded())))
+        Canvas { context, size in
+            func point(_ n: Int) -> CGPoint {
+                scale.point(n, probability: curve[min(n, curve.count - 1)], in: rect)
+            }
+            func line(_ start: CGPoint, _ end: CGPoint, color: Color, width: CGFloat = 1, dash: [CGFloat] = []) {
+                var path = Path()
+                path.move(to: start)
+                path.addLine(to: end)
+                context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, dash: dash))
+            }
+            func pin(_ p: CGPoint, _ ink: Color, _ radius: CGFloat) {
+                line(CGPoint(x: p.x, y: rect.minY), CGPoint(x: p.x, y: rect.maxY), color: ink.opacity(0.85))
+                let dot = Path(ellipseIn: CGRect(x: p.x - radius, y: p.y - radius, width: radius * 2, height: radius * 2))
+                context.stroke(dot, with: .color(PublicColor.black), lineWidth: 2.5)
+                context.fill(dot, with: .color(ink))
+            }
+            let actual = point(budget), current = point(index)
+            let amber = PullsStyle.dialAmber, green = PublicColor.lcdInk
+            let preview = index != min(budget, scale.end)
+            let rail = size.height - 17
+            line(CGPoint(x: rect.minX, y: rail), CGPoint(x: rect.maxX, y: rail), color: PublicColor.black, width: 4)
+            line(CGPoint(x: rect.minX, y: rail - 2), CGPoint(x: rect.maxX, y: rail - 2), color: PublicColor.white.opacity(0.14))
+            pin(actual, amber, preview ? 2.5 : 3.5)
+            if preview {
+                line(CGPoint(x: actual.x, y: rail - 8), CGPoint(x: actual.x, y: rail + 8), color: amber)
+                line(CGPoint(x: rect.minX, y: current.y), current, color: PublicColor.detail, dash: [2, 3])
+                pin(current, green, 3.5)
+            }
+            let thumb = CGRect(x: current.x - 14, y: rail - 8, width: 28, height: 16)
+            context.fill(Path(roundedRect: thumb, cornerRadius: 5), with: .color(preview ? green : amber))
+            for x in [current.x - 4, current.x, current.x + 4] {
+                line(CGPoint(x: x, y: rail - 3), CGPoint(x: x, y: rail + 3), color: PublicColor.black.opacity(0.5))
+            }
+        }
     }
 }
 
@@ -218,7 +215,7 @@ struct PullsProbabilityScale: Equatable {
     }
 
     static func plot(in size: CGSize) -> CGRect {
-        CGRect(x: 36, y: 8, width: max(1, size.width - 48), height: max(1, size.height - 32))
+        CGRect(x: 36, y: 8, width: max(1, size.width - 51), height: max(1, size.height - 32))
     }
 
     func pulls(at x: CGFloat, in rect: CGRect) -> Int {
@@ -226,7 +223,7 @@ struct PullsProbabilityScale: Equatable {
         return Int((fraction * CGFloat(end)).rounded())
     }
 
-    func point(_ pulls: Int, probability: Double, in rect: CGRect) -> CGPoint {
+    nonisolated func point(_ pulls: Int, probability: Double, in rect: CGRect) -> CGPoint {
         CGPoint(x: rect.minX + rect.width * CGFloat(min(pulls, end)) / CGFloat(end),
                 y: rect.maxY - rect.height * probability)
     }
@@ -235,11 +232,11 @@ struct PullsProbabilityScale: Equatable {
 private struct ProbabilityTrace: View, Equatable {
     let scale: PullsProbabilityScale
     let curve: [Double]
-    let baseline: [Double]?
+    let milestones: [Int]
     @Environment(\.stationTypography) private var typography
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.scale == rhs.scale && lhs.curve == rhs.curve && lhs.baseline == rhs.baseline
+        lhs.scale == rhs.scale && lhs.curve == rhs.curve && lhs.milestones == rhs.milestones
     }
 
     var body: some View {
@@ -251,15 +248,17 @@ private struct ProbabilityTrace: View, Equatable {
             area.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
             area.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
             area.closeSubpath()
-            let ink = PublicColor.liveGreen
-            context.fill(area, with: .linearGradient(Gradient(colors: [ink.opacity(0.20), ink.opacity(0.02)]),
+            let ink = PublicColor.lcdInk
+            context.fill(area, with: .linearGradient(Gradient(colors: [ink.opacity(0.085), ink.opacity(0.01)]),
                                                      startPoint: rect.origin, endPoint: CGPoint(x: rect.minX, y: rect.maxY)))
-            if let baseline {
-                context.stroke(path(baseline, in: rect), with: .color(PublicColor.figureDim.opacity(0.65)),
-                               style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
-            }
-            context.stroke(trace, with: .color(ink.opacity(0.10)), style: StrokeStyle(lineWidth: 6, lineJoin: .round))
+            context.stroke(trace, with: .color(ink.opacity(0.055)), style: StrokeStyle(lineWidth: 6, lineJoin: .round))
             context.stroke(trace, with: .color(ink), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+            for count in milestones where curve.indices.contains(count) {
+                let p = scale.point(count, probability: curve[count], in: rect)
+                let dot = Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6))
+                context.fill(dot, with: .color(PublicColor.black))
+                context.stroke(dot, with: .color(ink), lineWidth: 1.5)
+            }
         }
     }
 

@@ -4,71 +4,70 @@ import SwiftUI
 
 struct PullsDials: View {
     let dials: [PullsBoard.Dial]
+    let diameter: CGFloat
+    let edit: (PullsBoard.Dial) -> Void
     let step: (SignalChannel, Int) -> Void
     let toggle: (SignalChannel) -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            ForEach(dials, id: \.channel) { dial in
-                PullsDialColumn(dial: dial, step: { step(dial.channel, $0) }, toggle: { toggle(dial.channel) })
+        VStack(spacing: 5) {
+            Capsule().fill(PublicColor.detail.opacity(0.48)).frame(width: 38, height: 4)
+                .accessibilityHidden(true)
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(dials, id: \.channel) { dial in
+                    PullsDialColumn(dial: dial, diameter: diameter, edit: { edit(dial) },
+                                    step: { step(dial.channel, $0) }, toggle: { toggle(dial.channel) })
+                }
             }
+            .frame(maxWidth: 510)
         }
-        .padding(EdgeInsets(top: 16, leading: 12, bottom: 14, trailing: 12))
+        .padding(.top, 7)
         .frame(maxWidth: .infinity)
-        .publicSurface(.slab())
     }
 }
 
 private struct PullsDialColumn: View {
     let dial: PullsBoard.Dial
+    let diameter: CGFloat
+    let edit: () -> Void
     let step: (Int) -> Void
     let toggle: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 7) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(dial.title).publicText(PullsStyle.cardTitle)
-                Spacer(minLength: 4)
-                Text("Hard \(dial.hardPity)").publicText(PullsStyle.muted)
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
-            .padding(.horizontal, 4)
+        VStack(spacing: 8) {
+            Text(dial.title).publicText(PullsStyle.cardTitle)
             PullsDial(dial: dial, step: step)
-            HStack(spacing: 0) {
-                PullsStepKey(symbol: "minus", label: "One fewer pull", enabled: dial.pity > dial.range.lowerBound) {
-                    step(-1)
-                }
-                .frame(width: 39, height: PublicMetric.tap)
+                .frame(width: diameter, height: diameter)
+                .onTapGesture(perform: edit)
+                .accessibilityAction(.default, edit)
+                .accessibilityHint("Double tap to enter pity or swipe to adjust")
+            HStack(spacing: 4) {
+                PullsStepKey(symbol: "minus", label: "One fewer \(dial.title) pull",
+                             enabled: dial.pity > dial.range.lowerBound, size: 44) { step(-1) }
                 Button(action: toggle) {
-                    HStack(spacing: 4) {
-                        PullsDot(color: dial.guaranteed ? PullsStyle.green : PublicColor.unlit)
-                            .publicPop(.medalPop, trigger: dial.guaranteed)
-                        ViewThatFits(in: .horizontal) {
-                            Text(dial.keyTitle).lineLimit(1).minimumScaleFactor(0.78)
-                                .frame(width: dial.guaranteed ? 70 : 40)
-                            Text(dial.guaranteed ? "100%" : dial.odds).lineLimit(1).minimumScaleFactor(0.7)
-                        }
-                        .publicText(dial.guaranteed ? PullsStyle.keyLabel : PullsStyle.keyLabelOff)
-                        .contentTransition(reduceMotion ? .opacity : .numericText())
+                    VStack(spacing: 4) {
+                        Text(dial.keyTitle)
+                            .publicText(dial.guaranteed ? PullsStyle.keyLabel : PullsStyle.keyLabelOff)
+                            .lineLimit(1).minimumScaleFactor(0.65)
+                            .contentTransition(reduceMotion ? .opacity : .numericText())
+                        Capsule().fill(dial.guaranteed ? PublicColor.lampGreen : PublicColor.unlit)
+                            .frame(width: 26, height: 3)
+                            .publicGlow(PublicColor.lampGreen.opacity(dial.guaranteed ? 0.5 : 0), radius: 4)
                     }
-                    .padding(.horizontal, 4)
-                    .frame(maxWidth: .infinity, minHeight: 32)
-                    .publicSurface(.metalKey())
+                    .padding(.horizontal, 3)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .publicSurface(.well())
                     .publicChromeSink()
-                    .frame(minHeight: PublicMetric.tap)
                     .contentShape(.rect)
                     .animation(PublicMotion.reducedToFade(PublicMotion.passLatch, reduceMotion), value: dial.guaranteed)
                 }
                 .buttonStyle(PublicChromePressStyle())
                 .accessibilityLabel("\(dial.title) next S-rank")
-                .accessibilityValue(dial.guaranteed ? "Guaranteed" : dial.odds)
+                .accessibilityValue(dial.keyTitle)
                 .accessibilityHint("Switches between guaranteed and \(dial.odds)")
-                PullsStepKey(symbol: "plus", label: "One more pull", enabled: dial.pity < dial.range.upperBound) {
-                    step(1)
-                }
-                .frame(width: 39, height: PublicMetric.tap)
+                PullsStepKey(symbol: "plus", label: "One more \(dial.title) pull",
+                             enabled: dial.pity < dial.range.upperBound, size: 44) { step(1) }
             }
         }
         .frame(maxWidth: .infinity)
@@ -279,49 +278,5 @@ private struct PullsBangbooMeter: View {
         }
         .frame(height: 6)
         .accessibilityHidden(true)
-    }
-}
-
-struct PullsPityNoteCard: View {
-    let note: PullsBoard.PityNote
-
-    var body: some View {
-        switch note {
-        case .soft(let target, let title, let detail):
-            PullsCallout(target: target, title: title, detail: detail)
-        case .hard(let target, let title, let detail):
-            PullsCallout(target: target, title: title, detail: detail, urgent: true)
-        case .coldStart:
-            EmptyView()
-        }
-    }
-}
-
-struct PullsCallout: View {
-    let target: PullsBoard.Target?
-    let title: String
-    let detail: String
-    var urgent = false
-
-    var body: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 12) {
-                if let target {
-                    AgentsPortrait(name: target.name, art: target.art, attribute: target.attribute, radius: 12,
-                                   monogram: 15)
-                        .frame(width: 44, height: 44)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).publicText(PullsStyle.rowTitle)
-                    Text(detail).publicText(urgent ? PullsStyle.detail.colored(PullsStyle.amber) : PullsStyle.detail)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .accessibilityElement(children: .combine)
-        }
-        .padding(.vertical, 14)
-        .padding(.horizontal, 16)
-        .publicSurface(.slab())
     }
 }

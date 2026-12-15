@@ -191,6 +191,84 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
 nonisolated final class DrawerInteractionTests: XCTestCase {
     @MainActor private lazy var app = XCUIApplication()
 
+    @MainActor func testPullsPushesDetailsOutsideDrawerAndReturnsToPlan() {
+        open("pulls")
+        let history = app.buttons["pulls.history"]
+        let milestone = app.buttons["80% chance by 194 pulls"]
+        XCTAssertTrue(milestone.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        milestone.tap()
+        XCTAssertTrue(app.staticTexts["PREVIEW"].waitForExistence(timeout: 4))
+        history.tap()
+        let recent = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Lycaon,'")).firstMatch
+        XCTAssertTrue(recent.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        recent.tap()
+        XCTAssertTrue(app.staticTexts["Later than most"].waitForExistence(timeout: 5))
+        XCTAssertTrue(history.waitForNonExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["Menu"].isHittable)
+        app.navigationBars.buttons.firstMatch.tap()
+        let log = app.buttons["Pull log, 548 pulls"]
+        XCTAssertTrue(log.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        log.tap()
+        let rank = app.buttons["A-rank, 52 pulls"]
+        XCTAssertTrue(rank.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(history.waitForNonExistence(timeout: 4))
+        rank.tap()
+        XCTAssertTrue(app.staticTexts["7 of 548 pulls"].waitForExistence(timeout: 4))
+        app.navigationBars.buttons.firstMatch.tap()
+        let plan = app.buttons["pulls.plan"]
+        XCTAssertTrue(plan.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        plan.tap()
+        XCTAssertTrue(app.buttons["pulls.budget"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.staticTexts["AT BUDGET"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor func testPullsStartsWithoutAnAgentAndCancelsBudget() {
+        open("pulls-cold-start")
+        let create = app.buttons["New plan"]
+        XCTAssertTrue(create.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        create.tap()
+        let start = app.buttons["Start plan"]
+        XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        start.tap()
+        let budget = app.buttons["Set budget"]
+        XCTAssertTrue(budget.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        budget.tap()
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        cancel.tap()
+        XCTAssertTrue(budget.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    }
+
+    @MainActor func testPullsArchivesAndRestoresActivePlan() {
+        open("pulls")
+        func tap(_ label: String) {
+            let button = app.buttons[label].firstMatch
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8))
+            button.tap()
+        }
+        tap("Manage plans")
+        tap("Archive Plan")
+        XCTAssertTrue(app.staticTexts["No other plan will be active."].waitForExistence(timeout: 5))
+        tap("Archive Plan")
+        tap("View archive")
+        tap("Restore Default Plan")
+        XCTAssertTrue(app.buttons["80% chance by 194 pulls"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["pulls.budget"].label.hasPrefix("84,"))
+    }
+
+    @MainActor func testPullsImportOffersSeparatePityReview() {
+        open("pulls-import")
+        let save = app.buttons["Save 64 pulls"]
+        XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        save.tap()
+        let review = app.buttons["Review pity for Plan"]
+        XCTAssertTrue(review.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        review.tap()
+        let update = app.buttons["Update pity"]
+        XCTAssertTrue(update.waitForExistence(timeout: 5))
+        XCTAssertFalse(update.isEnabled)
+    }
+
     @MainActor func testAgentsTopDrawerHidesAndRestoresSearchAndSort() {
         open("agents")
         let drawer = app.descendants(matching: .any)["publicHead.drum"]

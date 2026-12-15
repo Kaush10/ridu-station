@@ -11,6 +11,7 @@ public struct SignalSearchImporter: Sendable {
 
     public enum ImportError: Error, Hashable, Sendable {
         case invalidURL
+        case differentAccount(GameUID)
         case unsupportedServer
         case expiredAuthkey
         case rateLimited
@@ -27,8 +28,16 @@ public struct SignalSearchImporter: Sendable {
         /// The pulls this read found that the archive did not have, oldest first.
         public let newRecords: [PullRecord]
         public let progress: Progress
+        public let pityEvidence: [SignalChannel: PityEvidence]
 
         public var addedCount: Int { added.values.reduce(0, +) }
+    }
+
+    /// One uninterrupted run of server records ending at the latest S-rank.
+    public struct PityEvidence: Hashable, Codable, Sendable {
+        let newest: PullID
+        let sRank: PullID
+        let pullsSinceS: Int
     }
 
     /// What a run has read so far: every row HoYo sent, including rows the archive already holds.
@@ -71,7 +80,7 @@ public struct SignalSearchImporter: Sendable {
         self.sleep = sleep
     }
 
-    public func run(link text: String, archive: PullHistory = PullHistory(),
+    public func run(link text: String, archive: PullHistory = PullHistory(), selectedUID: GameUID? = nil,
                     onChange: @Sendable (State) -> Void = { _ in },
                     onProgress: @Sendable (Progress) -> Void = { _ in }) async -> State {
         var run = SignalImportRun(archive: archive)
@@ -85,6 +94,14 @@ public struct SignalSearchImporter: Sendable {
             apply(.youPasteBadLink)
             return run.state
         }
+        let configuration = session.configuration
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        let reader = URLSession(configuration: configuration)
+        defer { reader.finishTasksAndInvalidate() }
         apply(.youPasteLink(link))
         var sentRequest = false
         while true {
@@ -107,10 +124,15 @@ public struct SignalSearchImporter: Sendable {
                 }
             }
             sentRequest = true
-            switch await fetch(request, channel: channel, region: link.region) {
+            switch await fetch(request, channel: channel, region: link.region, using: reader) {
             case .cancelled: apply(.youCancel)
             case .refused(let error): apply(.serverRefused(error))
-            case .page(let page): apply(run.state == .validating ? .linkAccepted(page.uid) : .pageArrived(page))
+            case .page(let page):
+                if let uid = page.uid, let selectedUID, uid != selectedUID {
+                    apply(.serverRefused(.differentAccount(uid)))
+                } else {
+                    apply(run.state == .validating ? .linkAccepted(page.uid) : .pageArrived(page))
+                }
             }
         }
     }
@@ -121,12 +143,13 @@ public struct SignalSearchImporter: Sendable {
         case cancelled
     }
 
-    private func fetch(_ request: URLRequest, channel: SignalChannel, region: ServerRegion) async -> Outcome {
+    private func fetch(_ request: URLRequest, channel: SignalChannel, region: ServerRegion,
+                       using reader: URLSession) async -> Outcome {
         guard !Task.isCancelled else { return .cancelled }
         let data: Data
         let response: HTTPURLResponse
         do {
-            (data, response) = try await session.httpData(for: request)
+            (data, response) = try await reader.httpData(for: request)
         } catch let error as URLError where error.code == .cancelled {
             return .cancelled
         } catch is CancellationError {

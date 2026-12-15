@@ -57,7 +57,7 @@ struct PullHistoryTests {
         let summary = PullHistory(records: Self.pulls(.exclusive, from: 1, items))
             .summary(of: .exclusive, standardPool: Self.standardPool)
         #expect(summary.pullsPerS == [80, 10, 60, 75])
-        #expect(summary.averagePullsPerS == 56.25)
+        #expect(summary.averagePullsPerS == 145.0 / 3)
         #expect(summary.fiftyFiftyWins == 1)
         #expect(summary.fiftyFiftyLosses == 2)
         #expect(summary.isGuaranteed == true)
@@ -84,6 +84,50 @@ struct PullHistoryTests {
         #expect(summary.isGuaranteed == false)
         #expect(summary.fiftyFiftyLosses == 0)
         #expect(summary.pullsPerS == [51])
+    }
+
+    @Test func aStreakWithAnUnknownStartIsNeverScored() {
+        func summary(_ items: [(Int, Rarity)]) -> PullHistory.ChannelSummary {
+            PullHistory(records: Self.pulls(.exclusive, from: 1, items))
+                .summary(of: .exclusive, standardPool: Self.standardPool)
+        }
+
+        let open = summary(Self.filler(68))
+        #expect(open.pity == 68)
+        #expect(!open.isPityExact)
+        #expect(open.averagePullsPerS == nil)
+
+        let featuredFirst = summary(Self.filler(51) + [(1091, .s)] + Self.filler(12))
+        #expect(featuredFirst.sRanks.map(\.outcome) == [.noFiftyFifty])
+        #expect(featuredFirst.sRanks.map(\.isFeatured) == [true])
+        #expect(featuredFirst.sRanks.map(\.isFullStreak) == [false])
+        #expect(featuredFirst.fiftyFiftyWins == 0)
+        #expect(featuredFirst.averagePullsPerS == nil)
+        #expect(featuredFirst.pity == 12)
+        #expect(featuredFirst.isPityExact)
+    }
+
+    @Test func guaranteedAndPartialStreaksStayOutOfTheWinRate() {
+        let items = Self.filler(2) + [(1101, .s)] + Self.filler(67) + [(1091, .s)] + Self.filler(6) + [(1021, .s)]
+        let summary = PullHistory(records: Self.pulls(.exclusive, from: 1, items))
+            .summary(of: .exclusive, standardPool: Self.standardPool)
+        #expect(summary.sRanks.map(\.outcome) == [.lost, .guaranteed, .lost])
+        #expect(summary.fullStreaks.map(\.pity) == [68, 7])
+        #expect(summary.averagePullsPerS == 37.5)
+        #expect(summary.fiftyFiftyWins == 0)
+        #expect(summary.fiftyFiftyLosses == 2)
+        #expect(summary.isGuaranteed)
+    }
+
+    @Test func theLogCountsPityAndRestartsAfterAnSRank() {
+        let history = PullHistory(records: Self.pulls(.wEngine, from: 1, [
+            (12001, .b), (13001, .a), (14102, .s), (12001, .b), (14109, .s), (13001, .a),
+        ]) + Self.pulls(.stable, from: 50, Self.filler(3)))
+        let log = history.log(of: .wEngine)
+        #expect(log.map(\.id.rawValue) == [1, 2, 3, 4, 5, 6])
+        #expect(log.map(\.pity) == [1, 2, 3, 1, 2, 1])
+        #expect(log.map(\.isPityExact) == [false, false, false, true, true, true])
+        #expect(history.log(of: .bangboo).isEmpty)
     }
 
     @Test func roundTripsAsAPlainRecordArray() throws {

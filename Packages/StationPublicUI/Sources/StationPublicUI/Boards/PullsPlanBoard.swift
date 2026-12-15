@@ -127,12 +127,13 @@ extension PullsBoard {
         }
 
         init(context: PullsContext, budget: PullsForecast.Budget, current: PullSimulationReport,
-             future: PullSimulationReport?) {
-            let planner = context.planner
+             future: PullSimulationReport?, draft: PullPlanner? = nil) {
+            let planner = draft ?? context.planner
             includesCashback = planner.cashbackEnabled
             now = Marker(title: "NOW", report: current, includeCashback: includesCashback)
-            horizon = budget.horizon > context.today ? future.map {
-                Marker(title: "BY \(context.format.dayCaps(budget.horizon))", report: $0,
+            let day = draft?.effectiveHorizon ?? budget.horizon
+            horizon = day > context.today ? future.map {
+                Marker(title: "BY \(context.format.dayCaps(day))", report: $0,
                        includeCashback: planner.cashbackEnabled)
             } : nil
             raw = current.rawCDF

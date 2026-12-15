@@ -5,6 +5,8 @@ public enum PublicArchiveError: Error, Hashable, Sendable {
     case profileLinkedToAnotherAccount(GameUID)
     case unknownSnapshot(AgentID)
     case huntClearsOutOfRange(Int)
+    case pullAccountChanged
+    case pullPityReviewChanged
 }
 
 public struct PublicArchive: Hashable, Sendable {

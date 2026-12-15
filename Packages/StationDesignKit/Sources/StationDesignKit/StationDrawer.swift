@@ -432,10 +432,10 @@ private struct StationWindowMetrics {
 public extension StationDrawer where Footer == EmptyView {
     init(_ kind: StationDrawerKind, layout: StationDrawerLayout = .scroll, spacing: CGFloat = 16,
          prefersFull: Bool = false, dismissDisabled: Bool = false, fittedHeightCap: CGFloat? = nil,
-         overhang: Binding<StationOverhang>? = nil,
+         heroHeight: CGFloat? = nil, overhang: Binding<StationOverhang>? = nil,
          @ViewBuilder content: () -> Content) {
         self.init(kind, layout: layout, spacing: spacing, prefersFull: prefersFull, dismissDisabled: dismissDisabled,
-                  fittedHeightCap: fittedHeightCap, overhang: overhang, content: content, footer: { EmptyView() })
+                  fittedHeightCap: fittedHeightCap, heroHeight: heroHeight, overhang: overhang, content: content, footer: { EmptyView() })
     }
 }
 
@@ -623,3 +623,40 @@ private struct DrawerRelease: UIGestureRecognizerRepresentable {
     }
 }
 #endif
+
+/// A paged drawer keeps the native back gesture and a stable resting height across destinations.
+public struct StationNavigationDrawer<Page: Hashable, Content: View>: View {
+    private let path: Binding<[Page]>?
+    private let prefersFull: Bool
+    private let dismissDisabled: Bool
+    private let heroHeight: CGFloat
+    private let content: Content
+
+    public init(path: Binding<[Page]>, prefersFull: Bool = false, dismissDisabled: Bool = false,
+                heroHeight: CGFloat, @ViewBuilder content: () -> Content) {
+        self.path = path
+        self.prefersFull = prefersFull
+        self.dismissDisabled = dismissDisabled
+        self.heroHeight = heroHeight
+        self.content = content()
+    }
+
+    public init(prefersFull: Bool = false, heroHeight: CGFloat, @ViewBuilder content: () -> Content) where Page == Never {
+        path = nil
+        self.prefersFull = prefersFull
+        dismissDisabled = false
+        self.heroHeight = heroHeight
+        self.content = content()
+    }
+
+    public var body: some View {
+        StationDrawer(.heroPeek, layout: .plain, prefersFull: prefersFull, dismissDisabled: dismissDisabled,
+                      heroHeight: heroHeight) {
+            if let path {
+                NavigationStack(path: path) { content }
+            } else {
+                NavigationStack { content }
+            }
+        }
+    }
+}

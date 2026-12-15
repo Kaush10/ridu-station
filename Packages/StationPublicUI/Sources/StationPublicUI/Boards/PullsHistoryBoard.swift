@@ -1,68 +1,117 @@
 import Foundation
 import StationCore
 
+/// One channel of the saved pull history. Pity comes from the saved pulls, never from the plan.
 struct PullsHistoryBoard: Hashable, Sendable {
-    struct Sync: Hashable, Sendable {
-        struct Pity: Hashable, Sendable {
-            let channel: SignalChannel
-            let pity: Int
-            let detail: String
-        }
-
-        let timestamp: String
-        let pity: [Pity]
-        let confirmation: String?
-
-        init(_ inputs: PublicInputs, receipt: PullSyncReceipt?, engine: GachaProbabilityEngine) {
-            let planner = inputs.archive.plans.planner(of: inputs.uid)
-            let lastSync = inputs.uid.flatMap { inputs.archive.pulls.lastSyncedAt(for: $0) }
-                ?? planner.pity.values.filter { $0.source == .signalSearch }.compactMap(\.setAt).max()
-            let format = PullsFormat(region: inputs.region)
-            timestamp = lastSync.map { "Last synced · " + format.timestamp($0) } ?? "Never synced"
-            pity = SignalChannel.pullsOrder.map { channel in
-                let tally = planner.pity(on: channel)
-                let model = engine.model(for: channel)
-                let detail: String
-                switch channel {
-                case .exclusive: detail = tally.guaranteed ? "Guaranteed" : "50/50"
-                case .wEngine: detail = tally.guaranteed ? "Guaranteed" : "75/25"
-                case .bangboo, .stable: detail = "of \(model.hardPity)"
-                }
-                return Pity(channel: channel, pity: tally.pulls, detail: detail)
-            }
-            confirmation = receipt.flatMap { receipt in
-                guard receipt.uid == inputs.uid else { return nil }
-                return "Added \(PullsFormat.number(receipt.count)) pulls to your archive"
-            }
-        }
-    }
-
-    struct Stat: Hashable, Sendable {
-        let title: String
-        let figure: String
-        let unit: String?
-        let detail: String
-        let tone: PullsBoard.Tone
-    }
-
-    struct Row: Hashable, Sendable, Identifiable {
-        let id: PullID
-        let date: String
-        let year: String
+    struct Face: Hashable, Sendable {
         let name: String
         let art: URL?
         let attribute: Attribute?
-        let outcome: String
-        let pity: Int
-        let fraction: Double
-        let tone: PullsBoard.Tone
-        let firstBeyondHoYo: Bool
+        let kind: PullItemKind
+
+        init(_ record: PullRecord, inputs: PublicInputs) {
+            let catalog = inputs.catalog
+            kind = record.kind
+            switch record.kind {
+            case .agent:
+                let agent = catalog.agent(AgentID(record.itemID))
+                name = agent?.name ?? record.name
+                attribute = agent?.attribute
+                art = inputs.remoteArt ? agent?.portrait : nil
+            case .wEngine:
+                let engine = catalog.wEngine(record.itemID)
+                name = engine?.name ?? record.name
+                attribute = nil
+                art = inputs.remoteArt ? engine?.icon : nil
+            case .bangboo:
+                let bangboo = catalog.bangboos.first { $0.id == record.itemID }
+                name = bangboo?.name ?? record.name
+                attribute = bangboo?.attribute
+                art = inputs.remoteArt ? bangboo?.portrait : nil
+            }
+        }
     }
 
-    let sync: Sync
-    let subtitle: String
-    let channel: SignalChannel
-    let stats: [Stat]
+    struct SRank: Hashable, Sendable, Identifiable {
+        let id: PullID
+        let face: Face
+        let outcome: String
+        let day: String
+        let moment: String
+        let pity: Int
+        /// Pulls past the model average, negative when early. Nil when the streak began before the saved history.
+        let late: Int?
+        let lost: Bool
+        let isLatest: Bool
+        let firstBeyondHoYo: Bool
+
+        var figure: String { late == nil ? "\(pity)+" : "\(pity)" }
+
+        var shortLead: String? {
+            late.map { $0 == 0 ? "On average" : $0 > 0 ? "\($0) late" : "\(-$0) early" }
+        }
+
+        var lead: String {
+            guard let late else { return "Streak began before your first saved pull, so it isn’t scored" }
+            guard late != 0 else { return "Right on the average" }
+            let pulls = abs(late) == 1 ? "pull" : "pulls"
+            return "\(abs(late)) \(pulls) \(late > 0 ? "later" : "earlier") than average"
+        }
+    }
+
+    enum Next: Hashable, Sendable {
+        case guaranteed(String)
+        case open(String)
+        case within(Int)
+        case unknown
+
+        var title: String {
+            switch self {
+            case .guaranteed: "Guaranteed"
+            case .open(let odds): odds
+            case .within(let pulls): pulls == 1 ? "Next pull" : "Within \(pulls) pulls"
+            case .unknown: "Partial history"
+            }
+        }
+
+        var detail: String {
+            switch self {
+            case .guaranteed(let item): "Next S-rank \(item)\nis the featured one"
+            case .open: "Next S-rank"
+            case .within: "Next S-rank"
+            case .unknown: "Start unknown"
+            }
+        }
+    }
+
+    struct Record: Hashable, Sendable {
+        let odds: String
+        let wins: Int
+        let played: Int
+        let guaranteed: Int
+        let startUnknown: Bool
+
+        var title: String { "\(odds)s won" }
+
+        var detail: String {
+            var notes: [String] = []
+            if guaranteed > 0 {
+                notes.append(guaranteed == 1 ? "1 S-rank was guaranteed, so there was no \(odds) to win."
+                    : "\(guaranteed) S-ranks were guaranteed, so there was no \(odds) to win.")
+            }
+            if startUnknown { notes.append("The first may have been guaranteed, so it isn’t counted.") }
+            return notes.isEmpty ? "Every S-rank here came from a \(odds)." : notes.joined(separator: " ")
+        }
+    }
+
+    struct Peak: Hashable, Sendable {
+        /// Pulls from the oldest saved pull to this S-rank.
+        let position: Int
+        let pity: Int
+        let label: String
+        let isFullStreak: Bool
+    }
+
     struct Percentile: Sendable {
         let input: PullLuck.PercentileInput
         let value: Int
@@ -72,101 +121,359 @@ struct PullsHistoryBoard: Hashable, Sendable {
         }
     }
 
+    let channel: SignalChannel
+    let model: PityModel
+    let expected: Double
+    /// No saved pull on any channel.
+    let isArchiveEmpty: Bool
+    let status: String
+    let confirmation: String?
+
+    let totalPulls: Int
+    let pity: Int
+    let isPityExact: Bool
+    let next: Next
+    let record: Record?
+    let peaks: [Peak]
+
+    /// Newest first.
+    let sRanks: [SRank]
+    let average: Double?
+    let averageNote: String
+    let keptSince: String
     let percentileInput: PullLuck.PercentileInput?
     let percentile: Int?
-    let narrative: String?
-    let rowsTitle: String
-    let rowsMeta: String
-    let rows: [Row]
-    let keptSince: String
-    let isEmpty: Bool
+
+    var isEmpty: Bool { totalPulls == 0 }
+    var pityFigure: String { isPityExact ? "\(pity)" : "\(pity)+" }
 
     init(_ inputs: PublicInputs, channel: SignalChannel, receipt: PullSyncReceipt? = nil, result: Percentile? = nil,
          engine: GachaProbabilityEngine = GachaProbabilityEngine()) {
-        sync = Sync(inputs, receipt: receipt, engine: engine)
         let format = PullsFormat(region: inputs.region)
-        let catalog = inputs.catalog
         let history = inputs.uid.map { inputs.archive.pulls.history(of: $0) } ?? PullHistory()
-        let model = engine.model(for: channel)
-        let luck = PullLuck(history: history, channel: channel, standardPool: catalog.standardPool.itemIDs,
+        let luck = PullLuck(history: history, channel: channel, standardPool: inputs.catalog.standardPool.itemIDs,
                             engine: engine)
         let summary = luck.summary
-        let since = SignalSearchImporter.keptSince(inputs.now, on: inputs.region)
-        self.channel = channel
-        isEmpty = summary.totalPulls == 0
-        let earliest = history.records.map(\.time).min()
-        subtitle = "\(PullsFormat.number(history.records.count)) pulls"
-            + (earliest.map { " · since \(format.monthYear($0))" } ?? "")
-        keptSince = format.day(since)
-
         let odds = channel == .wEngine ? "75/25" : "50/50"
-        var stats: [Stat] = []
-        let rateNow = Int((luck.featuredRate * 100).rounded())
-        if let rate = luck.fiftyFiftyRate {
-            let played = summary.fiftyFiftyWins + summary.fiftyFiftyLosses
-            stats.append(Stat(title: "\(odds) win rate", figure: "\(Int((rate * 100).rounded()))", unit: "%",
-                              detail: "\(summary.fiftyFiftyWins) of \(played) · published \(rateNow)%",
-                              tone: rate >= luck.featuredRate ? .green : .amber))
+        let hasRoll = luck.hasFiftyFifty
+        let expected = luck.expectedPity
+        self.channel = channel
+        model = engine.model(for: channel)
+        self.expected = expected
+        isArchiveEmpty = history.isEmpty
+
+        let saved = "\(PullsFormat.number(history.records.count)) saved"
+        let sync = inputs.uid.flatMap { inputs.archive.pulls.lastSyncedAt(for: $0) }
+        status = sync.map { "\(saved) · Synced \(format.recent($0, now: inputs.now))" } ?? saved
+        confirmation = receipt.flatMap { receipt in
+            guard receipt.uid == inputs.uid else { return nil }
+            return receipt.count == 1 ? "Added 1 pull" : "Added \(PullsFormat.number(receipt.count)) pulls"
+        }
+
+        totalPulls = summary.totalPulls
+        pity = summary.pity
+        isPityExact = summary.isPityExact
+        next = if !summary.isPityExact {
+            .unknown
+        } else if !hasRoll {
+            .within(max(1, model.hardPity - summary.pity))
+        } else if summary.isGuaranteed {
+            .guaranteed(channel == .wEngine ? "W-Engine" : "Agent")
         } else {
-            stats.append(Stat(title: "S-ranks", figure: "\(summary.sRanks.count)", unit: nil,
-                              detail: "in \(PullsFormat.number(summary.totalPulls)) pulls", tone: .text))
+            .open(odds)
         }
-        if let average = summary.averagePullsPerS {
-            stats.append(Stat(title: "Avg S-rank pity", figure: PullsFormat.decimal(average), unit: nil,
-                              detail: "Expected " + PullsFormat.decimal(luck.expectedPity),
-                              tone: average > luck.expectedPity ? .amber : .green))
+        record = hasRoll ? Record(odds: odds, wins: summary.fiftyFiftyWins,
+                                  played: summary.fiftyFiftyWins + summary.fiftyFiftyLosses,
+                                  guaranteed: summary.sRanks.count { $0.outcome == .guaranteed },
+                                  startUnknown: summary.sRanks.first?.outcome == .noFiftyFifty) : nil
+
+        let since = SignalSearchImporter.keptSince(inputs.now, on: inputs.region)
+        keptSince = format.day(since)
+        var crossed = false
+        sRanks = summary.sRanks.reversed().enumerated().map { index, pull in
+            let beyond = !crossed && pull.record.time < since
+            if beyond { crossed = true }
+            return SRank(id: pull.id, face: Face(pull.record, inputs: inputs),
+                         outcome: Self.outcome(pull.outcome, odds: odds, hasRoll: hasRoll),
+                         day: format.recentDay(pull.record.time, now: inputs.now),
+                         moment: format.recentDay(pull.record.time, now: inputs.now) + ", " + format.time(pull.record.time),
+                         pity: pull.pity,
+                         late: pull.isFullStreak ? Int((Double(pull.pity) - expected).rounded()) : nil,
+                         lost: pull.outcome == .lost, isLatest: index == 0, firstBeyondHoYo: beyond)
         }
-        self.stats = stats
+        var position = 0
+        peaks = zip(summary.sRanks, sRanks.reversed()).map { pull, row in
+            position += pull.pity
+            return Peak(position: position, pity: pull.pity, label: "\(row.face.name) \(row.figure)",
+                        isFullStreak: pull.isFullStreak)
+        }
+
+        average = summary.averagePullsPerS
+        averageNote = Self.averageNote(summary, expected: expected)
         percentileInput = luck.percentileInput
         percentile = result?.input == percentileInput ? result?.value : nil
-        narrative = Self.narrative(luck, odds: "\(odds)s")
+    }
 
-        rowsTitle = "S-Rank Timeline"
-        rowsMeta = "\(summary.sRanks.count) in \(PullsFormat.number(summary.totalPulls)) pulls"
-        var crossed = false
-        rows = summary.sRanks.reversed().map { pull in
-            let record = pull.record
-            let beyond = !crossed && record.time < since
-            if beyond { crossed = true }
-            let agent = record.kind == .agent ? catalog.agent(AgentID(record.itemID)) : nil
-            let engine = record.kind == .wEngine ? catalog.wEngine(record.itemID) : nil
-            let outcome = switch pull.outcome {
-            case .won: "Won the \(odds)"
-            case .lost: "Lost the \(odds)"
-            case .guaranteed: "Guaranteed"
-            case .noFiftyFifty: "S-rank"
-            }
-            let date = format.monthDayCaps(record.time)
-            return Row(id: record.id, date: date.day, year: date.year, name: agent?.name ?? record.name,
-                       art: inputs.remoteArt ? agent?.portrait ?? engine?.icon : nil, attribute: agent?.attribute,
-                       outcome: outcome, pity: pull.pity, fraction: Double(pull.pity) / Double(model.hardPity),
-                       tone: pull.pity >= model.softPityStart ? .amber : .green, firstBeyondHoYo: beyond)
+    static func outcome(_ outcome: PullHistory.SRankPull.Outcome, odds: String, hasRoll: Bool) -> String {
+        switch outcome {
+        case .won: "Won the \(odds)"
+        case .lost: "Lost the \(odds)"
+        case .guaranteed: "Guaranteed"
+        case .noFiftyFifty: hasRoll ? "Featured" : "S-rank"
         }
     }
 
-    static func narrative(_ luck: PullLuck, odds: String) -> String? {
-        guard luck.summary.totalPulls > 0 else { return nil }
-        var fifty: (text: String, lucky: Bool)?
-        if let rate = luck.fiftyFiftyRate {
-            let lucky = rate > luck.featuredRate + 1e-9, unlucky = rate < luck.featuredRate - 1e-9
-            fifty = ("Your \(odds) ran " + (lucky ? "lucky" : unlucky ? "unlucky" : "even"), !unlucky)
+    private static func averageNote(_ summary: PullHistory.ChannelSummary, expected: Double) -> String {
+        let count = summary.fullStreaks.count
+        guard let average = summary.averagePullsPerS else {
+            return summary.sRanks.isEmpty ? "Scoring starts after your next S-rank."
+                : "The first streak began before your saved pulls. The next full one is scored."
         }
-        var pity: (text: String, lucky: Bool)?
-        if let average = luck.summary.averagePullsPerS {
-            let late = Int((average - luck.expectedPity).rounded())
-            pity = late > 0 ? ("S-ranks came \(late) \(late == 1 ? "pull" : "pulls") late on average", false)
-                : late < 0 ? ("S-ranks came \(-late) \(late == -1 ? "pull" : "pulls") early on average", true)
-                : ("S-ranks came right on time", true)
+        let streaks = count == 1 ? "1 full streak" : "\(count) full streaks"
+        guard count >= 5 else { return "From \(streaks), too few to show a pattern." }
+        let late = Int((average - expected).rounded())
+        guard late != 0 else { return "From \(streaks), right on the model average." }
+        let pulls = abs(late) == 1 ? "pull" : "pulls"
+        return "From \(streaks), \(abs(late)) \(pulls) \(late > 0 ? "later" : "earlier") than the model."
+    }
+}
+
+/// Where one S-rank sits among the pulls the model says S-ranks arrive on.
+struct PullsArrival: Hashable, Sendable {
+    let pull: PullsHistoryBoard.SRank
+    let model: PityModel
+    let expected: Double
+    /// The chance an S-rank arrives on each pull. Index 0 is always zero.
+    let probabilities: [Double]
+    let byPull: Double
+
+    init(_ pull: PullsHistoryBoard.SRank, model: PityModel, expected: Double) {
+        let distribution = model.pullsToNextS(pity: 0)
+        self.pull = pull
+        self.model = model
+        self.expected = expected
+        probabilities = distribution?.probabilities ?? []
+        byPull = distribution?.probability(within: pull.pity) ?? 0
+    }
+
+    var arrived: String { Self.share(byPull) }
+    var longer: String { Self.share(max(0, 1 - byPull)) }
+
+    var headline: String {
+        guard let late = pull.late else { return "This one isn’t scored" }
+        let timing = if byPull <= Self.lucky {
+            "Lucky timing"
+        } else if pull.pity >= model.hardPity {
+            "Hard pity"
+        } else if late < 0 {
+            "Earlier than average"
+        } else if late == 0 {
+            "Right on the average"
+        } else if byPull <= Self.typical {
+            "Later than average, still typical"
+        } else {
+            "Later than most"
         }
-        let first: String
-        switch (fifty, pity) {
-        case let (fifty?, pity?): first = fifty.text + (fifty.lucky == pity.lucky ? ", and " : ", but ") + pity.text
-        case let (fifty?, nil): first = fifty.text
-        case let (nil, pity?): first = pity.text.prefix(1).uppercased() + pity.text.dropFirst()
-        case (nil, nil): first = ""
+        return pull.lost && late < 0 ? "\(timing), lost the \(roll)" : timing
+    }
+
+    var explanation: String {
+        var text: String
+        if pull.late == nil {
+            text = "Its streak began before your first saved pull. It took at least \(pull.pity) pulls, and "
+                + (pull.lost || model.featuredRate == 1 ? "earlier ones may add to that."
+                    : "its starting pity and guarantee are unknown.")
+        } else if byPull <= Self.lucky {
+            let count = Int((byPull * 100).rounded())
+            text = count < 1 ? "Fewer than 1 in 100 arrive this early."
+                : "\(count <= 10 ? "Only" : "About") \(count) in 100 arrive this early."
+        } else if pull.pity >= model.hardPity {
+            text = "Pull \(model.hardPity) always brings an S-rank. Few streaks get this far."
+        } else if byPull <= Self.typical {
+            text = climb
+        } else {
+            let count = Int(((1 - byPull) * 100).rounded())
+            text = count < 1 ? "Fewer than 1 in 100 take longer." : "Only \(count) in 100 take longer."
         }
-        let total = PullsFormat.number(luck.summary.totalPulls)
-        let second = "Exact odds at the published rates for your \(total) pulls."
-        return first.isEmpty ? second : first + ". " + second
+        if pull.lost, model.featuredRate < 1 {
+            text += pull.isLatest ? " Your next S-rank on this channel is guaranteed featured."
+                : " That guaranteed the next S-rank."
+        }
+        return text
+    }
+
+    private var climb: String {
+        let start = model.softPityStart, end = min(model.hardPity, start + 8)
+        let share = probabilities.indices.contains(end) ? probabilities[start...end].reduce(0, +) : 0
+        return "About \(Int((share * 10).rounded())) in 10 S-ranks land on pulls \(start) to \(end), where odds climb. "
+            + "Early ones pull the average down."
+    }
+
+    struct Rate: Hashable, Sendable, Identifiable {
+        let title: String
+        let value: String
+        var id: String { title }
+    }
+
+    var rates: [Rate] {
+        let base = (model.baseRate * 100).formatted(.number.precision(.fractionLength(0...1)).locale(PullsFormat.locale))
+        return [Rate(title: "Pulls 1 to \(model.softPityStart - 1)", value: "\(base)% each"),
+                Rate(title: "From pull \(model.softPityStart)",
+                     value: "About \(Int((model.softPityStep * 100).rounded())) points more each pull"),
+                Rate(title: "Pull \(model.hardPity)", value: "Always an S-rank")]
+    }
+
+    var source: String { "The climb from pull \(model.softPityStart) is a community estimate." }
+
+    private var roll: String { model.featuredRate == 0.75 ? "75/25" : "50/50" }
+    private static let lucky = 0.25, typical = 0.9
+
+    static func share(_ value: Double) -> String {
+        if value > 0, value < 0.001 { return "<0.1%" }
+        if value < 1, value > 0.999 { return ">99.9%" }
+        guard value > 0, value < 1 else { return value == 0 ? "0%" : "100%" }
+        return value < 0.1 || value > 0.9 ? PullsFormat.decimal(value * 100) + "%" : "\(Int((value * 100).rounded()))%"
+    }
+}
+
+/// Every saved pull on a channel, grouped by server day.
+struct PullsLog: Sendable {
+    struct Input: Equatable {
+        let channel: SignalChannel
+        let history: PullHistory
+        let region: ServerRegion
+        let remoteArt: Bool
+        let catalogStamp: Date
+        let today: GameDay
+
+        init(_ inputs: PublicInputs, channel: SignalChannel) {
+            self.channel = channel
+            history = inputs.uid.map { inputs.archive.pulls.history(of: $0) } ?? PullHistory()
+            region = inputs.region
+            remoteArt = inputs.remoteArt
+            catalogStamp = inputs.catalog.generatedAt
+            today = inputs.clock.day(containing: inputs.now)
+        }
+    }
+
+    struct Filter: Equatable {
+        var query = ""
+        var ranks: Set<Rarity> = [.s, .a]
+        var kind: PullItemKind?
+    }
+
+    struct Entry: Hashable, Sendable, Identifiable {
+        let id: PullID
+        let face: PullsHistoryBoard.Face
+        let rarity: Rarity
+        let time: Date
+        let pity: Int
+        let isPityExact: Bool
+        let sRank: PullsHistoryBoard.SRank?
+
+        var pityFigure: String { isPityExact ? "\(pity)" : "\(pity)+" }
+    }
+
+    struct Day: Hashable, Sendable, Identifiable {
+        let id: Int
+        let title: String
+        let pulls: Int
+        let entries: [Entry]
+    }
+
+    let board: PullsHistoryBoard
+    /// Newest first.
+    let days: [Day]
+    let counts: [Rarity: Int]
+    let kinds: Set<PullItemKind>
+
+    @MainActor final class Memo {
+        private var memo = StationLiveMemo<Input, PullsLog>()
+
+        func value(for inputs: PublicInputs, channel: SignalChannel) -> PullsLog {
+            memo.value(for: Input(inputs, channel: channel)) { PullsLog(inputs, channel: channel) }
+        }
+    }
+
+    init(_ inputs: PublicInputs, channel: SignalChannel) {
+        let format = PullsFormat(region: inputs.region)
+        let input = Input(inputs, channel: channel)
+        let board = PullsHistoryBoard(inputs, channel: channel)
+        let sRanks = Dictionary(board.sRanks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var faces: [Int: PullsHistoryBoard.Face] = [:]
+        var counts: [Rarity: Int] = [:]
+        let offset = Double(inputs.region.utcOffsetSeconds)
+        var days: [Day] = []
+        var current: (id: Int, entries: [Entry])?
+
+        func close() {
+            guard let day = current, let first = day.entries.first else { return }
+            days.append(Day(id: day.id, title: format.recentDay(first.time, now: inputs.now), pulls: day.entries.count,
+                            entries: day.entries))
+        }
+        for pull in input.history.log(of: channel).reversed() {
+            let record = pull.record
+            let face = faces[record.itemID] ?? PullsHistoryBoard.Face(record, inputs: inputs)
+            faces[record.itemID] = face
+            let rarity = Self.rank(record.rarity)
+            counts[rarity, default: 0] += 1
+            let entry = Entry(id: record.id, face: face, rarity: rarity, time: record.time, pity: pull.pity,
+                              isPityExact: pull.isPityExact, sRank: sRanks[record.id])
+            let day = Int(((record.time.timeIntervalSince1970 + offset) / 86_400).rounded(.down))
+            if current?.id == day {
+                current?.entries.append(entry)
+            } else {
+                close()
+                current = (day, [entry])
+            }
+        }
+        close()
+        self.board = board
+        self.days = days
+        self.counts = counts
+        kinds = Set(faces.values.map(\.kind))
+    }
+
+    /// A day keeps its full pull count, whatever the filter hides.
+    func days(matching filter: Filter) -> [Day] {
+        let query = filter.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return days.compactMap { day in
+            let entries = day.entries.filter { entry in
+                filter.ranks.contains(entry.rarity) && (filter.kind == nil || entry.face.kind == filter.kind)
+                    && (query.isEmpty || entry.face.name.localizedStandardContains(query))
+            }
+            return entries.isEmpty ? nil : Day(id: day.id, title: day.title, pulls: day.pulls, entries: entries)
+        }
+    }
+
+    private static func rank(_ rarity: Rarity) -> Rarity { rarity == .unknown ? .b : rarity }
+}
+
+extension PullItemKind {
+    var pullsTitle: String {
+        switch self {
+        case .agent: "Agent"
+        case .wEngine: "W-Engine"
+        case .bangboo: "Bangboo"
+        }
+    }
+}
+
+extension PullsFormat {
+    func time(_ date: Date) -> String { string("h:mm a", date) }
+
+    /// "Dec 2", or "Dec 2, 2025" in another year.
+    func recentDay(_ date: Date, now: Date) -> String {
+        string(string("yyyy", date) == string("yyyy", now) ? "MMM d" : "MMM d, yyyy", date)
+    }
+
+    /// "today, 9:38 AM", or the day and time.
+    func recent(_ date: Date, now: Date) -> String {
+        let day = string("yyyyMMdd", date) == string("yyyyMMdd", now) ? "today" : recentDay(date, now: now)
+        return "\(day), \(time(date))"
+    }
+
+    private func string(_ format: String, _ date: Date) -> String {
+        CachedFormatters.shared.date(date, format: format, locale: Self.locale, timeZone: timeZone)
     }
 }

@@ -38,18 +38,45 @@ public struct PullHistory: Hashable, Sendable {
             if record.rarity >= .a { sinceA = 0 }
             guard record.rarity == .s else { continue }
             let offBanner = standardPool.contains(record.itemID)
+            let startKnown = !sRanks.isEmpty
             let outcome: SRankPull.Outcome = switch (tracksFeatured, guaranteed, offBanner) {
             case (false, _, _): .noFiftyFifty
             case (true, true, _): .guaranteed
+            // A guaranteed S-rank is never off-banner, so this one lost even when its streak's start is missing.
             case (true, false, true): .lost
-            case (true, false, false): .won
+            case (true, false, false): startKnown ? .won : .noFiftyFifty
             }
-            sRanks.append(SRankPull(record: record, pity: sinceS, outcome: outcome))
+            sRanks.append(SRankPull(record: record, pity: sinceS, outcome: outcome, isFullStreak: startKnown))
             sinceS = 0
             if tracksFeatured { guaranteed = offBanner }
         }
         return ChannelSummary(channel: channel, totalPulls: pulls.count, pity: sinceS, aRankPity: sinceA,
                               isGuaranteed: guaranteed, sRanks: sRanks)
+    }
+
+    /// Every pull on the channel with its place in the streak, oldest first. Pity restarts after an S-rank.
+    public func log(of channel: SignalChannel) -> [LoggedPull] {
+        var pity = 0
+        var startKnown = false
+        return records(on: channel).map { record in
+            pity += 1
+            defer {
+                if record.rarity == .s {
+                    pity = 0
+                    startKnown = true
+                }
+            }
+            return LoggedPull(record: record, pity: pity, isPityExact: startKnown)
+        }
+    }
+
+    public struct LoggedPull: Hashable, Sendable, Identifiable {
+        public let record: PullRecord
+        public let pity: Int
+        /// False before the first S-rank on the channel, where earlier pulls may be missing and `pity` is a lower bound.
+        public let isPityExact: Bool
+
+        public var id: PullID { record.id }
     }
 
     /// An S-rank pull: how many pulls it took and what it did to the channel's 50/50.
@@ -58,13 +85,16 @@ public struct PullHistory: Hashable, Sendable {
             case won
             case lost
             case guaranteed
-            /// A channel whose S-ranks are always its featured pool.
+            /// No 50/50 to count: the channel has none, or this is the first saved S-rank and it was featured, which a
+            /// guarantee from before the history may explain.
             case noFiftyFifty
         }
 
         public let record: PullRecord
         public let pity: Int
         public let outcome: Outcome
+        /// False for the first S-rank on the channel: pulls before the history may be missing, so `pity` is a lower bound.
+        public let isFullStreak: Bool
 
         public var id: PullID { record.id }
 
@@ -81,9 +111,14 @@ public struct PullHistory: Hashable, Sendable {
         public let sRanks: [SRankPull]
 
         public var pullsPerS: [Int] { sRanks.map(\.pity) }
+        /// Streaks with a known start, the only ones whose length can be compared with the model.
+        public var fullStreaks: [SRankPull] { sRanks.filter(\.isFullStreak) }
         public var averagePullsPerS: Double? {
-            sRanks.isEmpty ? nil : Double(sRanks.reduce(0) { $0 + $1.pity }) / Double(sRanks.count)
+            let streaks = fullStreaks
+            return streaks.isEmpty ? nil : Double(streaks.reduce(0) { $0 + $1.pity }) / Double(streaks.count)
         }
+        /// Before the first S-rank, earlier pulls may be missing: `pity` is a lower bound and the guarantee is unknown.
+        public var isPityExact: Bool { !sRanks.isEmpty }
         public var fiftyFiftyWins: Int { sRanks.count { $0.outcome == .won } }
         public var fiftyFiftyLosses: Int { sRanks.count { $0.outcome == .lost } }
 

@@ -5,63 +5,129 @@ import SwiftUI
 struct PullsEditTargetsSheet: View {
     let board: PullsBoard
     let oddsUnavailable: Bool
-    @Environment(PublicStation.self) private var station
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let queue = board.simulation.planner.queue
-        let fallback = board.odds == nil ? PullsContext(station.inputs, engine: GachaProbabilityEngine()) : nil
-        StationDrawer(.workspace, layout: .plain) {
-            VStack(alignment: .leading, spacing: 0) {
-                StationDrawerHeader("Targets")
-                    .padding(EdgeInsets(top: 22, leading: PublicMetric.gutter, bottom: 8, trailing: PublicMetric.gutter))
-                List {
-                    // The queue is available before the simulation has produced percentages.
-                    ForEach(queue, id: \.self) { target in
-                        row(target, result: board.targets.first { $0.target == target }, fallback: fallback)
-                            .listRowBackground(PublicColor.white.opacity(0.04))
-                    }
-                    .onMove { source, destination in
-                        Task { await station.moveTargets(fromOffsets: source, toOffset: destination) }
-                    }
-                    .onDelete { offsets in
-                        let removed = offsets.map { queue[$0] }
-                        Task { await station.removeTargets(removed) }
-                    }
-                }
-                #if os(iOS)
-                .environment(\.editMode, .constant(.active))
-                #endif
-                .scrollContentBackground(.hidden)
-            }
-        } footer: {
-            LitKey("Done", fillsWidth: true) { dismiss() }
-                .padding(EdgeInsets(top: 10, leading: PublicMetric.gutter, bottom: 10, trailing: PublicMetric.gutter))
+        if let plan = board.plans.active {
+            PullsPlanEditor(entry: .edit(plan.id), plan: plan)
+        } else {
+            PullsPlanEditor(entry: .new, plan: nil)
         }
     }
+}
 
-    private func row(_ target: PullTarget, result: PullsBoard.Target?, fallback: PullsContext?) -> some View {
-        let name = result?.name ?? fallback?.name(of: target) ?? target.description
-        let agent = fallback?.catalog.agent(target.agent)
-        let art: URL? = switch target.copy {
-        case .mindscape: agent?.portrait
-        case .wEngine: fallback?.catalog.signatureWEngine(of: target.agent)?.icon
-        }
-        return HStack(spacing: 12) {
-            AgentsPortrait(name: name, art: result?.art ?? fallback?.art(art),
-                           attribute: result?.attribute ?? agent?.attribute, radius: 10, monogram: 13)
-                .frame(width: 40, height: 40)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(name).publicText(PullsStyle.cardTitle)
-                if let result {
-                    Text("\(result.percent)% by the horizon").publicText(PullsStyle.muted)
-                } else if oddsUnavailable {
-                    Text("Odds unavailable").publicText(PullsStyle.muted)
-                } else {
-                    PublicLoadingLine(width: 108)
-                        .accessibilityLabel("Updating target odds")
-                }
+extension View {
+    func goalListRow() -> some View {
+        listRowInsets(EdgeInsets(top: 0, leading: 22, bottom: 0, trailing: 22))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+    }
+}
+
+struct PullsGoalRow: View {
+    let goal: PullGoal
+    let goals: [PullGoal]
+    let editing: Bool
+
+    var body: some View {
+        let index = goals.firstIndex(of: goal) ?? 0
+        let engine = goal.channel == .wEngine
+        let subtitle = "\(engine ? "W-Engine" : "Agent") · \(goals.levelLabel(for: goal))"
+        HStack(spacing: 8) {
+            Text("\(index + 1)").publicText(PullsStyle.number.colored(PublicColor.detail))
+                .frame(minWidth: 20, alignment: .leading)
+            PullsGoalSubject(id: goal.namedTarget?.agent, engine: engine, fallback: goal.displayTitle,
+                             detail: subtitle)
+            if editing {
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(PublicColor.detail)
+                    .accessibilityHidden(true)
             }
         }
+        .frame(minHeight: editing ? 70 : 74)
+        .contentShape(.rect)
+        .overlay(alignment: .bottom) {
+            if editing { PullsHairline().padding(.leading, 88) }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct PullsGoalOrder: View {
+    @State var goals: [PullGoal]
+    let apply: ([PullGoal]) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(PublicStation.self) private var station
+    @State private var moved: UUID?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("PULL FIRST").publicText(PullsStyle.kicker)
+                .padding(.horizontal, 22)
+                .padding(.vertical, 12)
+            List {
+                ForEach(goals) { goal in
+                    PullsGoalRow(goal: goal, goals: goals, editing: false)
+                        .goalListRow()
+                        .accessibilityActions {
+                            if let index = goals.firstIndex(of: goal) {
+                                if index > 0 && canMove(index, to: index - 1) {
+                                    Button("Move up") { move(IndexSet(integer: index), to: index - 1) }
+                                }
+                                if index + 1 < goals.count && canMove(index, to: index + 2) {
+                                    Button("Move down") { move(IndexSet(integer: index), to: index + 2) }
+                                }
+                            }
+                        }
+                }
+                .onMove(perform: move)
+                VStack(alignment: .leading, spacing: 14) {
+                    PullsHairline()
+                    if let consequence { Text(consequence).publicText(PullsStyle.rowTitle) }
+                    Text("Your budget goes to the first goal, then the next. Each copy follows its previous level.")
+                        .publicText(PullsStyle.detail)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, 20)
+                .goalListRow()
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            #if os(iOS)
+            .environment(\.editMode, .constant(.active))
+            #endif
+        }
+        .pullsPage("Reorder goals")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") {
+                    apply(goals)
+                    dismiss()
+                }
+                .buttonStyle(.publicKey(.lit, compact: true))
+            }
+            .sharedBackgroundVisibility(.hidden)
+        }
+        .sensoryFeedback(PublicHaptics.selection, trigger: goals)
+    }
+
+    private func canMove(_ index: Int, to destination: Int) -> Bool {
+        goals.moving(IndexSet(integer: index), to: destination) != goals
+    }
+
+    private func move(_ indices: IndexSet, to destination: Int) {
+        let order = goals.moving(indices, to: destination)
+        guard order != goals, let index = indices.first else { return }
+        moved = goals[index].id
+        goals = order
+    }
+
+    private var consequence: String? {
+        guard goals.count > 1 else { return nil }
+        let index = min(goals.firstIndex { $0.id == moved } ?? 0, goals.count - 2)
+        let context = PullsContext(station.inputs, engine: GachaProbabilityEngine())
+        func name(_ goal: PullGoal) -> String {
+            goal.namedTarget.map(context.name(of:)) ?? goal.displayTitle
+        }
+        return "Pull \(name(goals[index])) before \(name(goals[index + 1]))"
     }
 }

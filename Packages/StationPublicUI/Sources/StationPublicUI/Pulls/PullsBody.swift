@@ -5,245 +5,195 @@ import SwiftUI
 struct PullsBody: View {
     let board: PullsBoard
     let oddsUnavailable: Bool
+    let preview: PullsBoard.Simulation?
     let present: (PullsSheet) -> Void
-    let openHistory: () -> Void
+    let show: (PullsPanel) -> Void
+    let retry: () -> Void
     @Environment(PublicStation.self) private var station
-    @State private var starting = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var startFailed = false
+    @State private var draft: (input: PullsBoard.Simulation, odds: PullsBoard.Odds?)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Group {
-                if let plan = board.plans.active {
-                    planMenu(plan)
-                } else {
-                    coldStart
-                }
-            }
-            .animation(PublicMotion.reducedToFade(PublicMotion.passLatch, reduceMotion), value: board.plans.active?.id)
-
-            PullsWalletCard(wallet: board.wallet, editWallet: { present(.wallet) }, forecast: { present(.forecast) })
-            VStack(spacing: 4) {
-                PullsSectionHeader("Pity") {
-                    Button(action: openHistory) {
-                        HStack(spacing: 5) {
-                            Text(board.pitySource)
-                            Image(systemName: "clock.arrow.circlepath")
-                        }
-                        .publicText(PullsStyle.sectionMeta)
-                        .frame(minHeight: PublicMetric.tap)
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
-                    .accessibilityHint("Opens History & Sync")
-                }
-                PullsDials(dials: board.dials,
+        GeometryReader { proxy in
+            let inset = min(22, max(12, (proxy.size.width - 336) / 2))
+            let diameter = min(164, max(0, proxy.size.width - inset * 2 - 14) / 2,
+                               max(122, (proxy.size.height - 392) * 0.54))
+            VStack(spacing: 0) {
+                header.padding(.horizontal, inset)
+                display
+                    .padding(.horizontal, inset)
+                    .background(alignment: .bottom) { slot }
+                PullsDials(dials: board.dials, diameter: diameter, edit: { show(.pity($0)) },
                            step: { channel, step in Task { await station.stepPity(on: channel, by: step) } },
                            toggle: { channel in Task { await station.toggleGuarantee(on: channel) } })
-            }
-            if let plan = board.plans.active {
-                if !plan.goals.isEmpty {
-                    if let odds = board.odds {
-                        PullsProbabilityChart(board: board)
-                        PullsOutcomes(odds: odds)
-                    } else if oddsUnavailable {
-                        Text("Odds unavailable").publicText(PullsStyle.detail)
-                    } else {
-                        VStack(alignment: .leading, spacing: 14) {
-                            PublicLoadingLine(width: 120, height: 40)
-                            PublicLoadingLine(height: 162)
-                            PublicLoadingLine(height: 14)
-                        }
-                        .frame(minHeight: 340)
-                        .padding(16)
-                        .publicSurface(.slab())
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Calculating plan odds")
+                    .padding(.horizontal, max(10, inset - 2))
+                    .padding(.bottom, 12)
+                    .background {
+                        LinearGradient(colors: [PublicColor.slabTop, PublicColor.recess],
+                                       startPoint: .top, endPoint: .bottom)
+                            .padding(.bottom, -60)
+                            .overlay(alignment: .top) {
+                                Rectangle().fill(PublicColor.white.opacity(0.24)).frame(height: 1)
+                            }
+                            .publicCastShadow(PublicColor.black.opacity(0.68), radius: 5, y: -3, shape: .rounded(0))
                     }
-                }
-                if let note = board.pityNote { PullsPityNoteCard(note: note) }
-                targets
             }
-            PullsBangbooBay(bangboo: board.bangboo)
-            PullsBanners(board: board)
-            if let next = board.next {
-                PullsSectionHeader(next.title, meta: next.detail).publicText(PullsStyle.sectionMeta)
-                PullsNextPhase(next: next) { target in Task { await station.addTarget(target) } }
-            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
+        .containerRelativeFrame(.vertical) { height, _ in max(600, height) }
         .sensoryFeedback(trigger: board.plans.active?.id) { _, id in
             id == nil ? nil : PublicHaptics.passOpen
         }
-        .task(id: board.plans.active?.avatar) {
-            if case .riduStroll? = board.plans.active?.avatar {
-                await station.loadRiduStroll()
-            }
+        .task(id: preview) {
+            guard let preview, !preview.planner.activeGoals.isEmpty else { draft = nil; return }
+            do { try await Task.sleep(for: .milliseconds(70)) } catch { return }
+            let reports = await preview.run()
+            guard !Task.isCancelled else { return }
+            let context = PullsContext(station.inputs, engine: GachaProbabilityEngine())
+            draft = (preview, reports.map {
+                PullsBoard.Odds(context: context, budget: board.farming, current: $0.current,
+                                future: $0.future, draft: preview.planner)
+            })
         }
     }
 
-    private func planMenu(_ plan: SavedPullPlan) -> some View {
-        let avatar = PullsBoard.Avatar(plan.avatar, catalog: station.inputs.catalog,
-                                       stickers: station.inputs.companion.riduStroll,
-                                       remoteArt: station.inputs.remoteArt)
-        let summary = PullGoalSummary.compact(plan.goals) { station.inputs.catalog.agent($0)?.name ?? "Agent" }
+    private var header: some View {
+        let plan = board.plans.active
         return HStack(spacing: 8) {
-            Button { present(.planEditor(.edit(plan.id))) } label: {
-                HStack(spacing: 12) {
-                    PullsPlanAvatar(avatar: avatar, size: 54)
-                        .publicPop(.medalPop, trigger: plan.avatar)
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text(plan.name).publicText(PublicTextStyle(23, .bold)).lineLimit(2)
-                            Image(systemName: "pencil").fixedPublicFont(.symbol(14, .semibold))
+            Button { show(.library) } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 7) {
+                        Text(plan?.name ?? "No active plan")
+                            .publicText(PublicTextStyle(27, .bold, tracking: -0.025, maxScale: 1.25))
+                        if plan != nil {
+                            Image(systemName: "chevron.down")
+                                .fixedPublicFont(.symbol(14, .semibold))
                                 .foregroundStyle(PublicColor.detail)
                         }
-                        Text(summary.isEmpty ? "No targets" : summary).publicText(PullsStyle.detail).lineLimit(2)
                     }
-                    .multilineTextAlignment(.leading)
-                    Spacer(minLength: 0)
+                    Text(plan.map { plan in
+                        PullGoalSummary.compact(plan.goals) { station.inputs.catalog.agent($0)?.name ?? "Agent" }
+                    } ?? "Your balances and pity are saved.")
+                        .publicText(PullsStyle.detail)
                 }
+                .lineLimit(1)
+                .minimumScaleFactor(0.78)
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                 .contentShape(.rect)
             }
             .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
-            .accessibilityLabel("Edit plan, \(plan.name)")
-            .accessibilityValue(summary)
-            .accessibilityAddTraits(.isHeader)
-            .id(plan.id)
-            .transition(reduceMotion ? .opacity : .scale(scale: 0.94, anchor: .leading).combined(with: .opacity))
-            Menu {
-                Section("Active Plans") {
-                    ForEach(board.plans.available) { option in
-                        Button {
-                            guard option.id != plan.id else { return }
-                            Task { await station.selectPlan(option.id) }
-                        } label: {
-                            if option.id == plan.id { Label(option.name, systemImage: "checkmark") }
-                            else { Text(option.name) }
-                        }
-                    }
+            .accessibilityHint("Choose or manage plans")
+            Button(plan == nil ? "Plans" : "Goals") {
+                if let plan { present(.planEditor(.edit(plan.id))) } else { show(.library) }
+            }
+            .buttonStyle(.publicKey(.metal))
+        }
+        .frame(height: 78)
+    }
+
+    private var slot: some View {
+        UnevenRoundedRectangle(topLeadingRadius: PublicRadius.head, topTrailingRadius: PublicRadius.head)
+            .fill(LinearGradient(colors: [PublicColor.slabTop, PublicColor.recess],
+                                 startPoint: .top, endPoint: .bottom))
+            .overlay {
+                Capsule().fill(PublicColor.black).padding(.horizontal, 10).padding(.top, 14).padding(.bottom, -15)
+            }
+            .frame(height: 42)
+            .allowsHitTesting(false)
+    }
+
+    private var display: some View {
+        VStack(spacing: 0) {
+            glass
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(PublicColor.lcdGlass, in: .rect(cornerRadius: PublicRadius.drawerTile))
+                .overlay {
+                    RoundedRectangle(cornerRadius: PublicRadius.drawerTile)
+                        .strokeBorder(PublicColor.black.opacity(0.8), lineWidth: 1)
                 }
+            budget
+        }
+        .padding([.horizontal, .top], 9)
+        .padding(.bottom, 28)
+        .publicSurface(.slab())
+        .padding(.bottom, -28)
+        .frame(maxWidth: 620)
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var glass: some View {
+        let odds = preview == nil ? board.odds : (draft?.input == preview ? draft?.odds : nil)
+        if board.plans.active == nil || board.simulation.planner.activeGoals.isEmpty {
+            VStack(spacing: 12) {
+                Image(systemName: "waveform.path.ecg").fixedPublicFont(.symbol(35, .light))
+                    .foregroundStyle(PublicColor.lcdInk)
+                Text("What are you saving for?").publicText(PullsStyle.sectionTitle)
+                Text("Choose an agent now or decide later.").publicText(PullsStyle.detail)
+                Button("New plan") { present(.planEditor(.new)) }
+                    .buttonStyle(PullsStyle.sheetKey(.lit))
+                    .frame(maxWidth: 222)
                 if !board.plans.archived.isEmpty {
-                    Section("Archived") {
-                        ForEach(board.plans.archived) { archived in
-                            Button {
-                                present(.archivedPlan(archived.id))
-                            } label: {
-                                let spent = archived.archiveReceipt.map { " · \($0.pullsSpent) pulls" } ?? ""
-                                Text(archived.name + spent)
-                            }
-                        }
-                    }
+                    Button("View archive") { present(.archivedPlans) }
+                        .publicText(PullsStyle.cardTitle, color: PublicColor.lcdInk)
+                        .frame(minHeight: 44).buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
                 }
-                Button("New Plan", systemImage: "plus") { present(.planEditor(.new)) }
-                Button("Edit Plan", systemImage: "pencil") { present(.planEditor(.edit(plan.id))) }
-                Button("Archive Plan", systemImage: "archivebox") {
-                    Task { await station.archivePlan(plan.id) }
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .fixedPublicFont(.symbol(24, .medium))
-                    .foregroundStyle(PublicColor.detail)
-                    .frame(width: PublicMetric.tap, height: PublicMetric.tap)
-                    .contentShape(.rect)
             }
-            .menuIndicator(.hidden)
-            .accessibilityLabel("Manage plans")
+            .multilineTextAlignment(.center)
+            .minimumScaleFactor(0.8)
+        } else if !board.wallet.isSet && preview == nil {
+            message("How many pulls do you have?", detail: "Use a total or enter your resources.",
+                    action: "Set budget") { present(.wallet) }
+        } else if let odds, !odds.goals.isEmpty {
+            PullsProbabilityChart(board: board, draftOdds: preview == nil ? nil : odds,
+                                  forecast: preview?.projectedBudget != preview?.currentBudget,
+                                  breakdown: { show(.odds) })
+        } else if preview == nil ? oddsUnavailable : draft?.input == preview {
+            message("Odds unavailable", detail: "Your goals and wallet are saved.", action: "Try again", retry)
+        } else {
+            PublicLoadingIndicator("Calculating odds")
         }
     }
 
-    private var targets: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            PullsSectionHeader("Targets") {
-                if let horizon = board.odds?.horizon {
-                    Text(horizon.title).publicText(PullsStyle.kicker)
-                }
-                if !board.simulation.planner.queue.isEmpty {
-                    Button("Edit") { present(.editTargets) }
-                        .publicText(PullsStyle.sectionMeta)
-                        .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
-                }
-            }
-            if let alert = board.alert {
-                PullsCallout(target: alert.target, title: alert.title, detail: alert.detail)
-            }
-            if let odds = board.odds {
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(odds.goals) { goal in
-                        PullsGoalRow(goal: goal) { present(.markGoal(goal.id)) }
-                        PullsHairline()
-                    }
-                    addTarget
-                }
-                .padding(14)
-                .publicSurface(.slab())
-            } else {
-                if let plan = board.plans.active, !plan.goals.isEmpty {
-                    let context = PullsContext(station.inputs, engine: GachaProbabilityEngine())
-                    ForEach(plan.goals) { goal in
-                        HStack {
-                            Text(goal.namedTarget.map(context.name(of:)) ?? goal.displayTitle)
-                                .publicText(PullsStyle.rowTitle)
-                            Spacer()
-                            if !oddsUnavailable {
-                                PublicLoadingLine(width: 50, height: 14)
-                            }
-                        }
-                    }
-                }
-                addTarget
-            }
+    private func message(_ title: String, detail: String, action: String, _ tap: @escaping () -> Void) -> some View {
+        VStack(spacing: 12) {
+            Text(title).publicText(PullsStyle.sectionTitle)
+            Text(detail).publicText(PullsStyle.detail)
+            Button(action, action: tap).buttonStyle(PullsStyle.sheetKey(.lit)).frame(maxWidth: 224)
         }
+        .multilineTextAlignment(.center)
     }
 
-    private var addTarget: some View {
-        Button("Add an agent or W-Engine", systemImage: "plus") { present(.addTarget) }
-            .publicText(PullsStyle.detail)
-            .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
-            .frame(minHeight: 44)
-    }
-
-    private var coldStart: some View {
-        VStack(spacing: 10) {
-            Button("New Plan", systemImage: "plus") { present(.planEditor(.new)) }
-                .buttonStyle(PullsStyle.sheetKey(.lit))
-            HStack {
-                Button("Pick an agent", systemImage: "person.crop.circle") { present(.planEditor(.catalog)) }
-                Spacer()
-                Menu("Start without an agent") {
-                    ForEach(PullsPlanPreset.quick) { preset in
-                        Button(preset.title) { start(preset) }
+    private var budget: some View {
+        let wallet = board.wallet
+        return Button { present(.wallet) } label: {
+            HStack(spacing: 12) {
+                if wallet.isSet {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(PullsFormat.number(wallet.now))
+                            .publicText(PublicTextStyle(28, .bold, expanded: true, tabular: true, maxScale: 1.15),
+                                        color: PullsStyle.dialAmber)
+                            .publicRoll(number: Double(wallet.now))
+                        Text("pulls").publicText(PullsStyle.detail, color: PullsStyle.dialAmber)
                     }
-                    Button("Name unreleased agent", systemImage: "pencil") { present(.planEditor(.unreleased)) }
                 }
-            }
-            .publicText(PullsStyle.detail)
-            .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
-            .frame(minHeight: PublicMetric.tap)
-            if starting { PublicLoadingIndicator("Starting plan") }
-            if let last = board.plans.archived.first {
-                Button { present(.archivedPlans) } label: {
-                    Label(last.name + " · archived", systemImage: "archivebox")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Budget").publicText(PullsStyle.cardTitle)
+                    Text(wallet.isSet ? "\(PullsFormat.number(wallet.polychromes)) poly · \(wallet.encrypted) tapes" : "Not set")
                         .publicText(PullsStyle.detail)
-                        .frame(minHeight: PublicMetric.tap)
                 }
-                .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up").foregroundStyle(PublicColor.detail)
             }
+            .padding(.horizontal, 12)
+            .lineLimit(1)
+            .minimumScaleFactor(0.68)
+            .frame(height: 61)
+            .contentShape(.rect)
         }
-        .disabled(starting)
-        .alert("Couldn’t start plan", isPresented: $startFailed) { Button("OK", role: .cancel) {} }
-        .sensoryFeedback(PublicHaptics.failure, trigger: startFailed) { _, failed in failed }
-    }
-
-    private func start(_ preset: PullsPlanPreset) {
-        guard !starting else { return }
-        starting = true
-        Task {
-            let saved = await station.startGenericPlan(preset)
-            StationSound.play(saved ? .latch : .softError)
-            startFailed = !saved
-            starting = false
-        }
+        .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
+        .simultaneousGesture(DragGesture(minimumDistance: 14).onEnded { drag in
+            if drag.translation.height < -22 { present(.wallet) }
+        })
+        .accessibilityIdentifier("pulls.budget")
     }
 }
 
@@ -255,39 +205,19 @@ struct PullsBanners: View {
             PullsSectionHeader("Live Banners", meta: onNow.detail).publicText(PullsStyle.sectionMeta)
             PullsOnNow(onNow: onNow)
         }
+        if let next = board.next {
+            PullsSectionHeader(next.title, meta: next.detail).publicText(PullsStyle.sectionMeta)
+            PullsNextBanners(next: next)
+        }
+        PullsBangbooBay(bangboo: board.bangboo)
     }
 }
 
-private struct PullsGoalRow: View {
-    let goal: PullsBoard.Goal
-    let markPulled: () -> Void
+private struct PullsNextBanners: View {
+    let next: PullsBoard.NextPhase
+    @Environment(PublicStation.self) private var station
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(goal.name).publicText(PullsStyle.rowTitle)
-                Spacer(minLength: 8)
-                Text(PullsFormat.odds(goal.probability)).publicText(PullsStyle.body)
-            }
-            Canvas { context, size in
-                let rail = CGRect(x: 0, y: 4, width: size.width, height: 5)
-                let color = switch goal.lip {
-                case .crimson: PullsStyle.red
-                case .amber: PullsStyle.amber
-                default: PullsStyle.green
-                }
-                context.fill(Path(roundedRect: rail, cornerRadius: 2), with: .color(PullsStyle.well))
-                context.fill(Path(roundedRect: CGRect(x: 0, y: 4, width: size.width * goal.probability, height: 5),
-                                  cornerRadius: 2), with: .color(color))
-                for milestone in [0.50, 0.75, 0.95] {
-                    let tick = CGRect(x: size.width * milestone, y: 1, width: 1, height: 11)
-                    context.fill(Path(tick), with: .color(PublicColor.detail))
-                }
-            }
-            .frame(height: 13)
-            .accessibilityHidden(true)
-            Text(goal.detail).publicText(PullsStyle.muted)
-            if goal.canMarkPulled { PullsMarkPulledKey(action: markPulled) }
-        }
+        PullsNextPhase(next: next) { target in Task { await station.addTarget(target) } }
     }
 }

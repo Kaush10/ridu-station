@@ -89,3 +89,28 @@ public extension StationModal where Principal == EmptyView, Trailing == EmptyVie
                   principal: { EmptyView() }, leading: leading, trailing: { EmptyView() }, bottom: { EmptyView() })
     }
 }
+
+/// An editor that owns its navigation path and adjusts its height to the current step.
+public extension View {
+    func stationEditorPresentation(_ detents: Set<PresentationDetent>) -> some View {
+        presentationDetents(detents)
+            .presentationCornerRadius(34)
+            .presentationDragIndicator(.visible)
+            .preferredColorScheme(.dark)
+    }
+}
+
+public struct StationEditorCancel: ToolbarContent {
+    @Environment(\.dismiss) private var dismiss
+
+    public init() {}
+
+    public var body: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button("Cancel", role: .cancel) { dismiss() }
+                .buttonStyle(.publicKey(.metal, compact: true))
+                .fixedSize()
+        }
+        .sharedBackgroundVisibility(.hidden)
+    }
+}

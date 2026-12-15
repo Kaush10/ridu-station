@@ -63,40 +63,6 @@ struct PullsTargetChoices: Hashable, Sendable {
     }
 }
 
-/// A sheet stays open with its edits intact if the archive write fails.
-struct PullsSave: DynamicProperty {
-    @Environment(\.dismiss) private var dismiss
-    @State private(set) var running = false
-    @State var failed = false
-
-    func run(_ write: @escaping @MainActor () async -> Bool) {
-        guard !running else { return }
-        running = true
-        Task {
-            let saved = await write()
-            StationSound.play(saved ? .latch : .softError)
-            if saved {
-                dismiss()
-            } else {
-                running = false
-                failed = true
-            }
-        }
-    }
-}
-
-extension View {
-    func pullsSaveFeedback(_ save: PullsSave) -> some View {
-        disabled(save.running)
-            .alert("Couldn’t save changes", isPresented: save.$failed) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text("Check your archive in Settings and try again.")
-            }
-            .sensoryFeedback(PublicHaptics.failure, trigger: save.failed) { _, failed in failed }
-    }
-}
-
 struct PullsAddTargetSheet: View {
     private var save = PullsSave()
     @State private var query = ""
@@ -117,7 +83,7 @@ struct PullsAddTargetSheet: View {
                                     save.run {
                                         await station.addTarget(target)
                                         return station.inputs.archive.plans.planner(of: station.inputs.uid).queue.contains(target)
-                                    }
+                                    } then: { dismiss() }
                                 }
                             }
                         }
@@ -139,7 +105,7 @@ struct PullsAddTargetSheet: View {
             .searchable(text: $query, prompt: "Find an agent")
             #endif
         } leading: {
-            Button(role: .cancel) { dismiss() }
+            MetalKey("Cancel", compact: true) { dismiss() }
         } trailing: {
             if save.running { PublicLoadingIndicator("Adding target") }
         }
@@ -190,41 +156,5 @@ private struct PullsChoiceRow: View {
     private func title(_ target: PullTarget) -> String {
         guard case .mindscape(let level) = target.copy else { return target.description }
         return level == 0 ? choice.name : "\(choice.name) · M\(level)"
-    }
-}
-
-struct PullsWalletSheet: View {
-    @Environment(PublicStation.self) private var station
-    @Environment(\.dismiss) private var dismiss
-    @State private var draft: PullsWalletDraft?
-    @State private var saving = false
-
-    var body: some View {
-        StationModal("Wallet", isDirty: draft?.isDirty == true || saving) {
-            if let draft = Binding($draft) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        PullsWalletTotal(total: draft.wrappedValue.wallet?.limitedPulls)
-                        PullsHairline()
-                        PullsWalletFields(draft: draft)
-                    }
-                    .padding(16)
-                    .publicSurface(.slab())
-                    .padding(PublicMetric.gutter)
-                }
-                .scrollIndicators(.hidden)
-                .scrollDismissesKeyboard(.interactively)
-                .safeAreaInset(edge: .bottom) {
-                    PullsWalletActions(draft: draft.wrappedValue, saving: $saving) { dismiss() }
-                        .padding(PublicMetric.gutter)
-                }
-            }
-        } leading: {
-            EmptyView()
-        }
-        .disabled(saving)
-        .onChange(of: station.inputs.uid, initial: true) { _, uid in
-            draft = PullsWalletDraft(station.inputs.archive.plans.planner(of: uid))
-        }
     }
 }

@@ -16,19 +16,17 @@ struct PullsPlanPreset: Hashable, Identifiable {
     ]
 
     static func goals(agent: AgentID?, label: String?, mindscape: Int?, engine: Int?) -> [PullGoal] {
-        guard mindscape.map(PullTarget.mindscapes.contains) ?? true,
+        guard mindscape != nil || engine != nil,
+              mindscape.map(PullTarget.mindscapes.contains) ?? true,
               engine.map(PullTarget.refinements.contains) ?? true else { return [] }
-        if let agent {
-            let levels = (mindscape.map { "M\($0)" } ?? "") + (engine.map { "W\($0)" } ?? "")
-            return TargetPlan(agent: agent, levels)?.targets.map { PullGoal.named($0) } ?? []
-        }
-        let agents = mindscape.map { end in
-            (0...end).map { PullGoal.generic(channel: .exclusive, label: label, isDuplicate: $0 > 0) }
-        } ?? []
-        let engines = engine.map { end in
-            (1...end).map { _ in PullGoal.generic(channel: .wEngine, label: label.map { "\($0)'s W-Engine" }) }
-        } ?? []
-        return agents + engines
+        var goal = PullsGoalDraft()
+        goal.kind = mindscape == nil ? .engine : engine == nil ? .agent : .both
+        goal.agent = agent
+        goal.label = label
+        goal.agentCopies = (mindscape ?? 0) + 1
+        goal.engineCopies = engine ?? 1
+        goal.priority = .mindscapesFirst
+        return goal.makeGoals()
     }
 }
 
@@ -58,11 +56,14 @@ struct PullsPlanEditor: View {
         var stickerID: String?
         var stickerLabel = ""
         var generic = false
-        var mindscape: Int? = 0
-        var engine: Int?
+        var firstGoal = PullsGoalDraft()
+        var goals: [PullGoal]
+        let original: SavedPullPlan?
 
         init(entry: PullsPlanEntry, plan: SavedPullPlan?) {
             self.entry = entry
+            original = plan
+            goals = plan?.goals ?? []
             name = plan?.name ?? ""
             let avatar = plan?.avatar ?? .none
             mode = Mode(entry, avatar: avatar)
@@ -90,9 +91,9 @@ struct PullsPlanEditor: View {
 
         var canSave: Bool {
             if mode == .catalog && agent == nil { return false }
-            if planID != nil { return name.trimmedOrNil != nil }
+            if planID != nil { return name.trimmedOrNil != nil && !goals.isEmpty }
             if entry == .unreleased && name.trimmedOrNil == nil { return false }
-            return mindscape != nil || engine != nil
+            return firstGoal.valid
         }
 
         func defaultName(in catalog: PublicCatalog) -> String? {
@@ -100,26 +101,32 @@ struct PullsPlanEditor: View {
             return catalog.agent(id)?.name
         }
 
+        var resolvedFirstGoal: PullsGoalDraft {
+            var goal = firstGoal
+            goal.agent = mode == .catalog && !generic && entry != .unreleased ? agent : nil
+            goal.label = entry == .unreleased ? name.trimmedOrNil : nil
+            return goal
+        }
+
         func initialGoals() -> [PullGoal] {
-            guard planID == nil else { return [] }
-            let target = mode == .catalog && !generic && entry != .unreleased ? agent : nil
-            let label = entry == .unreleased ? name.trimmedOrNil : nil
-            return PullsPlanPreset.goals(agent: target, label: label, mindscape: mindscape, engine: engine)
+            planID == nil ? resolvedFirstGoal.makeGoals() : []
         }
     }
 
-    private enum Fold { case identity, targets }
-    @State private var draft: Draft
-    @State private var expanded: Fold?
-    @State private var search = ""
-    @FocusState private var searching: Bool
-    private var submission = PullsSave()
+    private enum Page: Hashable {
+        case choose, copies, avatar, reorder, mark(UUID)
+        case goal(PullGoal?)
+    }
+
     @Environment(PublicStation.self) private var station
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: Draft
+    @State private var path: [Page]
+    private var submission = PullsSave()
 
     init(entry: PullsPlanEntry, plan: SavedPullPlan?) {
         _draft = State(initialValue: Draft(entry: entry, plan: plan))
-        _expanded = State(initialValue: entry == .catalog || entry == .unreleased ? .identity : nil)
+        _path = State(initialValue: entry == .catalog ? [.choose] : [])
     }
 
     private var catalog: PublicCatalog { station.inputs.catalog }
@@ -127,67 +134,88 @@ struct PullsPlanEditor: View {
     private var creating: Bool { draft.planID == nil }
 
     var body: some View {
-        let preview = PullsBoard.Avatar(draft.avatar, catalog: catalog, stickers: stickers,
-                                        remoteArt: station.inputs.remoteArt)
-        let choosingAgent = draft.mode == .catalog && draft.agent == nil
-        let avatarTitle = choosingAgent ? "Choose an agent" : (draft.avatar == .none ? "None" : preview.title)
-        StationDrawer(.heroPeek, prefersFull: expanded == .identity && draft.mode != .empty,
-                      dismissDisabled: submission.running) {
-            StationDrawerHeader(creating ? "New Plan" : "Edit Plan")
-            HStack(spacing: 14) {
-                Button { toggle(.identity) } label: {
-                    PullsPlanAvatar(avatar: preview, size: 72)
-                        .id(preview.art)
-                        .transition(.opacity)
-                        .animation(PublicMotion.light, value: preview.art)
-                        .publicPop(.chipPop, trigger: preview.art)
-                }
-                .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
-                .accessibilityLabel("Change avatar, \(preview.title)")
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("PLAN NAME").publicText(PullsStyle.kicker)
-                    TextField(namePrompt, text: $draft.name)
-                        .accessibilityLabel("Plan name")
-                        .submitLabel(.done)
-                        .textFieldStyle(.plain)
-                        .publicText(PullsStyle.rowTitle)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: PublicMetric.tap)
-                        .publicSurface(.well(radius: PublicRadius.well))
+        NavigationStack(path: $path) {
+            Group {
+                if let plan = draft.original {
+                    queue(plan)
+                } else {
+                    newPlan
                 }
             }
-            VStack(spacing: 0) {
-                fold(.identity, title: creating ? "Agent or chibi" : "Avatar", value: avatarTitle)
-                if expanded == .identity {
-                    identityPicker.transition(.opacity)
-                }
-                if creating {
-                    PullsHairline()
-                    fold(.targets, title: "Targets", value: targetSummary)
-                    if expanded == .targets {
-                        goalPicker.transition(.opacity)
+            .pullsPage(creating ? "New plan" : "Goals")
+            .toolbar {
+                StationEditorCancel()
+                if !creating {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(submission.running ? "Saving…" : "Save", action: save)
+                            .buttonStyle(.publicKey(.lit, compact: true))
+                            .disabled(!draft.canSave)
                     }
+                    .sharedBackgroundVisibility(.hidden)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 4)
-            .publicSurface(.drawerGroup(radius: PublicRadius.slab))
-            if !creating {
-                Text("Changing the name or avatar keeps your targets and progress.")
-                    .publicText(PullsStyle.detail)
+            .navigationDestination(for: Page.self) { page in
+                switch page {
+                case .choose:
+                    PullsGoalChooser(engine: draft.firstGoal.kind == .engine, selected: draft.resolvedFirstGoal.agent) { id in
+                        chooseFirst(id)
+                    }
+                case .copies:
+                    PullsGoalEditor(draft: draft.resolvedFirstGoal, title: "Edit goal", canChoose: draft.entry != .unreleased) { goal in
+                        draft.firstGoal = goal
+                        if goal.agent != draft.resolvedFirstGoal.agent { chooseFirst(goal.agent) }
+                    }
+                case .goal(let goal):
+                    let edit = PullsGoalDraft(queue: draft.goals, editing: goal,
+                                              completed: draft.original?.completedGoals ?? [])
+                    PullsGoalEditor(draft: edit, title: goal == nil ? "Add goal" : "Edit goal") { edit in
+                        draft.goals = edit.applying(to: draft.goals)
+                    }
+                case .avatar:
+                    avatarEditor
+                case .reorder:
+                    PullsGoalOrder(goals: draft.goals) { draft.goals = $0 }
+                case .mark(let id):
+                    PullsMarkPulledPage(target: nil, goalID: id)
+                        .onChange(of: station.libraryPlanner.activeGoals) { _, goals in
+                            if goals != draft.original?.goals { dismiss() }
+                        }
+                }
             }
-        } footer: {
-            Button(submission.running ? "Saving…" : (creating ? "Start Plan" : "Save Changes"), action: save)
-                .buttonStyle(PullsStyle.sheetKey(.lit, working: submission.running))
-                .disabled(submission.running || !draft.canSave)
-                .padding(.horizontal, PublicMetric.gutter)
-                .padding(.bottom, 8)
         }
         .pullsSaveFeedback(submission)
-        .sensoryFeedback(PublicHaptics.selection, trigger: draft.agent)
-        .sensoryFeedback(PublicHaptics.selection, trigger: draft.stickerID)
-        .sensoryFeedback(PublicHaptics.selection, trigger: draft.mindscape)
-        .sensoryFeedback(PublicHaptics.selection, trigger: draft.engine)
+        .stationEditorPresentation(path.isEmpty ? [.height(creating ? 540 : 620), .large] : [.large])
+        .onChange(of: station.inputs.uid) { dismiss() }
+    }
+
+    private func chooseFirst(_ id: AgentID?) {
+        draft.mode = id == nil ? .empty : .catalog
+        draft.agent = id
+        draft.generic = false
+    }
+
+    private var nameField: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("PLAN NAME").publicText(PullsStyle.kicker)
+            HStack(spacing: 10) {
+                TextField(namePrompt, text: $draft.name)
+                    .accessibilityLabel("Plan name")
+                    .submitLabel(.done)
+                    .textFieldStyle(.plain)
+                    .publicText(PullsStyle.rowTitle)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 46)
+                    .publicSurface(.well(radius: 12))
+                if !creating || draft.entry == .unreleased || draft.mode != .empty {
+                    Button { path.append(.avatar) } label: {
+                        PullsPlanAvatar(avatar: .init(draft.avatar, catalog: catalog, stickers: stickers,
+                                                       remoteArt: station.inputs.remoteArt), size: 46)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Change plan avatar")
+                }
+            }
+        }
     }
 
     private var namePrompt: String {
@@ -195,88 +223,136 @@ struct PullsPlanEditor: View {
         return draft.defaultName(in: catalog) ?? (creating ? "Optional" : "Plan name")
     }
 
-    private var targetSummary: String {
-        let levels = [draft.mindscape.map { "M\($0)" }, draft.engine.map { "W\($0)" }].compactMap { $0 }
-        return levels.isEmpty ? "Choose a target" : levels.joined(separator: " + ")
-    }
-
-    private func toggle(_ fold: Fold) {
-        withAnimation(PublicMotion.unlessReduced(TodayMotion.pace(PublicMotion.deckMorph), reduceMotion)) {
-            expanded = expanded == fold ? nil : fold
-        }
-    }
-
-    private func fold(_ fold: Fold, title: String, value: String) -> some View {
-        Button { toggle(fold) } label: {
-            HStack(spacing: 8) {
-                Text(title).publicText(PullsStyle.rowTitle).layoutPriority(1)
-                Spacer(minLength: 4)
-                Text(value).publicText(PullsStyle.detail).lineLimit(1)
-                    .contentTransition(fold == .targets && !reduceMotion ? .numericText() : .opacity)
-                    .animation(PublicMotion.reducedToFade(PublicMotion.number, reduceMotion), value: value)
-                Image(systemName: "chevron.down")
-                    .fixedPublicFont(.symbol(12, .semibold))
-                    .foregroundStyle(PublicColor.muted)
-                    .rotationEffect(.degrees(expanded == fold ? 180 : 0))
-                    .accessibilityHidden(true)
-            }
-            .frame(minHeight: 48)
-            .contentShape(.rect)
-        }
-        .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
-        .accessibilityLabel(title)
-        .accessibilityValue("\(value), \(expanded == fold ? "expanded" : "collapsed")")
-    }
-
-    private var identityPicker: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Picker("Avatar", selection: $draft.mode) {
-                Text("None").tag(Mode.empty)
-                Text("Agent").tag(Mode.catalog)
-                Text("Chibi").tag(Mode.chibi)
-            }
-            .pickerStyle(.segmented)
-            .sensoryFeedback(PublicHaptics.segment, trigger: draft.mode)
-            switch draft.mode {
-            case .empty: EmptyView()
-            case .catalog: agentPicker
-            case .chibi: chibiPicker
-            }
-        }
-        .padding(.bottom, 12)
-        .animation(PublicMotion.unlessReduced(TodayMotion.pace(PublicMotion.deckMorph), reduceMotion), value: draft.mode)
-    }
-
-    private var agentPicker: some View {
-        let query = search.trimmedOrNil
-        let agents = catalog.agents.filter { agent in
-            agent.rarity == .s && (query.map {
-                agent.name.localizedStandardContains($0) || agent.fullName.localizedStandardContains($0)
-            } ?? true)
-        }.sorted { $0.name < $1.name }
-        return VStack(alignment: .leading, spacing: 8) {
-            TextField("Find an agent", text: $search)
-                .textFieldStyle(.roundedBorder)
-                .autocorrectionDisabled()
-                .focused($searching)
-            if agents.isEmpty {
-                Text("No matching S-rank agents.").publicText(PullsStyle.detail)
-            } else {
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 10) {
-                        ForEach(agents, id: \.id) { agent in
-                            avatarKey(.agent(agent.id), title: agent.name, selected: draft.agent == agent.id) {
-                                searching = false
-                                draft.agent = agent.id
-                            }
-                        }
+    private var newPlan: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                nameField
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("FIRST GOAL").publicText(PullsStyle.kicker)
+                    PullsGoalIdentity(goal: draft.resolvedFirstGoal) {
+                        path.append(draft.entry == .unreleased ? .avatar : .choose)
                     }
                 }
-                .scrollIndicators(.hidden)
+                PullsHairline()
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Pull for").publicText(PullsStyle.rowTitle)
+                    PullsGoalKinds(kind: $draft.firstGoal.kind)
+                    Button { path.append(.copies) } label: {
+                        HStack {
+                            Text(draft.resolvedFirstGoal.summary).publicText(PullsStyle.cardTitle)
+                            Spacer()
+                            Text("Edit copies")
+                            Image(systemName: "chevron.right").accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(PullsStyle.green)
+                }
             }
-            if creating && draft.entry != .unreleased && draft.agent != nil {
-                Toggle("Use generic targets", isOn: $draft.generic).publicText(PullsStyle.body)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 16)
+        }
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom) {
+            Button(submission.running ? "Starting…" : "Start plan", action: save)
+                .buttonStyle(PullsStyle.sheetKey(.lit, working: submission.running))
+                .disabled(!draft.canSave)
+                .padding(.horizontal, 22)
+                .padding(.bottom, 12)
+        }
+    }
+
+    private func queue(_ plan: SavedPullPlan) -> some View {
+        let planner = station.libraryPlanner
+        let dirty = plan.name != draft.name || plan.avatar != draft.avatar || plan.goals != draft.goals
+        return List {
+            nameField.padding(.top, 12).padding(.bottom, 20).goalListRow()
+            HStack {
+                Text("PULL ORDER").publicText(PullsStyle.kicker)
+                Spacer()
+                if draft.goals.count > 1 {
+                    Button("Reorder") { path.append(.reorder) }
+                        .buttonStyle(.publicKey(.metal, compact: true))
+                }
             }
+            .frame(minHeight: 44)
+            .goalListRow()
+            ForEach(draft.goals) { goal in
+                Button { path.append(.goal(goal)) } label: {
+                    PullsGoalRow(goal: goal, goals: draft.goals, editing: true)
+                }
+                .buttonStyle(.plain)
+                .goalListRow()
+                .swipeActions {
+                    Button("Remove", systemImage: "trash", role: .destructive) {
+                        draft.goals = draft.goals.removing(goal)
+                    }
+                }
+            }
+            Button("Add goal", systemImage: "plus") { path.append(.goal(nil)) }
+                .buttonStyle(.publicKey(.metal, compact: true))
+                .frame(minHeight: 58)
+                .goalListRow()
+            if planner.activePlanID == plan.id, let next = draft.goals.first {
+                VStack(spacing: 12) {
+                    Button("Mark a pull") { path.append(.mark(next.id)) }
+                        .buttonStyle(PullsStyle.sheetKey(.metal))
+                        .disabled(dirty)
+                    Text(dirty ? "Save your changes before marking a pull." : "Record a result and update your balance.")
+                        .publicText(PullsStyle.detail)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.vertical, 22)
+                .goalListRow()
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private var avatarEditor: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Picker("Avatar", selection: $draft.mode) {
+                    Text("None").tag(Mode.empty)
+                    Text("Agent").tag(Mode.catalog)
+                    Text("Chibi").tag(Mode.chibi)
+                }
+                .pickerStyle(.segmented)
+                if creating && draft.entry != .unreleased && draft.mode == .catalog && draft.agent != nil {
+                    Toggle("Use generic targets", isOn: $draft.generic)
+                }
+                if draft.mode == .chibi {
+                    chibiPicker
+                } else if draft.mode == .catalog {
+                    PullsGoalCatalog(engine: false, selected: draft.agent) { id in
+                        draft.agent = id
+                        draft.mode = id == nil ? .empty : .catalog
+                    }
+                }
+            }
+            .padding(22)
+        }
+        .scrollIndicators(.hidden)
+        .pullsPage("Plan avatar")
+        .sensoryFeedback(PublicHaptics.selection, trigger: draft.stickerID)
+    }
+
+    private func save() {
+        guard draft.canSave else { return }
+        let name = draft.name.trimmedOrNil ?? draft.defaultName(in: catalog) ?? ""
+        submission.run {
+            if let plan = draft.original {
+                return await station.saveGoalChanges(to: plan, name: name, avatar: draft.avatar, goals: draft.goals)
+            }
+            return await station.savePlan(id: nil, name: name, goals: draft.initialGoals(), avatar: draft.avatar)
+        } then: {
+            dismiss()
         }
     }
 
@@ -309,7 +385,7 @@ struct PullsPlanEditor: View {
                 Text("Ridu Stroll is unavailable. You can save the silhouette.")
                     .publicText(PullsStyle.detail)
             }
-            TextField("Chibi label (optional)", text: $draft.stickerLabel).textFieldStyle(.roundedBorder)
+            TextField("Chibi label (optional)", text: $draft.stickerLabel).textFieldStyle(.plain).padding(12).publicSurface(.well(radius: 12))
         }
         .task { await station.loadRiduStroll() }
     }
@@ -333,35 +409,9 @@ struct PullsPlanEditor: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private var goalPicker: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            LabeledContent("Agent") {
-                Picker("Agent", selection: $draft.mindscape) {
-                    Text("No agent").tag(nil as Int?)
-                    ForEach(PullTarget.mindscapes, id: \.self) { Text("M\($0)").tag(Optional($0)) }
-                }
-                .labelsHidden()
-            }
-            LabeledContent("W-Engine") {
-                Picker("W-Engine", selection: $draft.engine) {
-                    Text("No W-Engine").tag(nil as Int?)
-                    ForEach(PullTarget.refinements, id: \.self) { Text("W\($0)").tag(Optional($0)) }
-                }
-                .labelsHidden()
-            }
-        }
-    }
-
-    private func save() {
-        let name = draft.name.trimmedOrNil ?? draft.defaultName(in: catalog) ?? ""
-        let goals = draft.initialGoals()
-        submission.run {
-            await station.savePlan(id: draft.planID, name: name, goals: goals, avatar: draft.avatar)
-        }
-    }
 }
 
-private extension String {
+extension String {
     var trimmedOrNil: String? {
         let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed

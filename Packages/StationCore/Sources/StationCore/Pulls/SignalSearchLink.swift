@@ -45,7 +45,9 @@ struct SignalSearchLink: Hashable, Sendable {
         ]
         var components = URLComponents(url: Self.endpoint, resolvingAgainstBaseURL: false)!
         components.percentEncodedQuery = pairs.map { "\($0)=\(Self.encode($1))" }.joined(separator: "&")
-        return URLRequest(url: components.url!)
+        var request = URLRequest(url: components.url!, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        return request
     }
 
     private static let unreserved = CharacterSet(

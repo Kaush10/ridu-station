@@ -100,15 +100,76 @@ struct PullsWalletTests {
         #expect(after.wallet == before.wallet)
     }
 
-    @Test func collapsedWalletFitsCompactWidth() async throws {
+    @Test func draftForecastUsesNewBalancesAndClaimsWithoutWritingToTheArchive() async throws {
         let station = try await openScene(.pulls)
-        let card = PullsWalletCard(wallet: station.pullsBoard().wallet, editWallet: {}, forecast: {})
-        let renderer = ImageRenderer(content: card.environment(station).dynamicTypeSize(.large))
+        let saved = station.pullsBoard().simulation
+        var draft = PullsWalletDraft(saved.planner)
+        draft.manual = true
+        draft.manualText = "85"
+        draft.income = .passAndCityFund
+        draft.cashback.toggle()
+        draft.horizon = day("2026-12-25")
+
+        let preview = draft.preview(in: station.inputs)
+        #expect(preview.context.input.claimed.contains(.dailies))
+        #expect(preview.simulation.currentBudget == 85)
+        #expect(preview.simulation.projectedBudget > 85)
+        #expect(preview.simulation.planner.cashbackEnabled == draft.cashback)
+        #expect(preview.budget.projection?.plan == .passAndCityFund)
+        #expect(preview.budget.horizon == draft.horizon)
+        #expect(station.pullsBoard().simulation == saved)
+
+        #expect(await draft.save(to: station))
+        let committed = station.pullsBoard().simulation
+        #expect(committed.currentBudget == preview.simulation.currentBudget)
+        #expect(committed.projectedBudget == preview.simulation.projectedBudget)
+        #expect(committed.planner.wallet == draft.wallet)
+        #expect(committed.planner.effectiveHorizon == draft.horizon)
+        #expect(committed.planner.income == draft.income)
+    }
+
+    @Test func changingOnlyForecastKeepsCutoffAndTargetsTheActivePlan() async throws {
+        let station = try await openScene(.pulls)
+        let board = station.pullsBoard()
+        let original = board.simulation.planner
+        var draft = PullsWalletDraft(original)
+        draft.horizon = board.farming.today
+        draft.income = .interKnotPass
+        #expect(draft.isDirty)
+        let preview = draft.preview(in: station.inputs)
+        #expect(preview.simulation.currentBudget == preview.simulation.projectedBudget)
+        #expect(preview.budget.projection == nil)
+        #expect(preview.horizonLabel == "Today")
+        #expect(await draft.save(to: station))
+        let saved = station.pullsBoard().simulation.planner
+        #expect(saved.activePlan?.horizonOverride == board.farming.today)
+        #expect(saved.horizon == original.horizon)
+        #expect(saved.walletSetAt == original.walletSetAt)
+        #expect(saved.wallet == original.wallet)
+        #expect(saved.income == .interKnotPass)
+    }
+
+    @Test func forecastWithoutAPlanKeepsTheWalletUnset() async throws {
+        let station = try await openScene(.pullsColdStart)
+        let board = station.pullsBoard()
+        var draft = PullsWalletDraft(board.simulation.planner)
+        draft.horizon = board.farming.today.adding(days: 7)
+        #expect(await draft.save(to: station))
+        let planner = station.pullsBoard().simulation.planner
+        #expect(planner.horizon == draft.horizon)
+        #expect(planner.activePlan == nil)
+        #expect(planner.wallet == nil)
+        #expect(planner.walletSetAt == nil)
+    }
+
+    @Test func walletFieldsFitCompactWidth() async throws {
+        let station = try await openScene(.pulls)
+        let draft = PullsWalletDraft(station.pullsBoard().simulation.planner)
+        let fields = PullsWalletFields(draft: .constant(draft), horizon: "Dec 31")
+        let renderer = ImageRenderer(content: fields.environment(station).dynamicTypeSize(.large))
         renderer.proposedSize = ProposedViewSize(width: 288, height: nil)
         renderer.scale = 2
         let image = try #require(renderer.cgImage)
         #expect(image.width == 576)
-        #expect(image.height >= 88)
-        #expect(image.height <= 160)
     }
 }

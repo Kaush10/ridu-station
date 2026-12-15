@@ -30,14 +30,14 @@ struct PullLuckTests {
         #expect(luck.summary.totalPulls == 548)
         #expect(luck.summary.gachaPity == GachaPity(pulls: 62, guaranteed: true))
         #expect(luck.summary.sRanks.map(\.pity) == [72, 45, 71, 74, 76, 67, 81])
-        #expect(luck.summary.sRanks.map(\.outcome) == [.won, .won, .won, .lost, .guaranteed, .won, .lost])
-        #expect(luck.summary.fiftyFiftyWins == 4)
+        #expect(luck.summary.sRanks.map(\.outcome) == [.noFiftyFifty, .won, .won, .lost, .guaranteed, .won, .lost])
+        #expect(luck.summary.fiftyFiftyWins == 3)
         #expect(luck.summary.fiftyFiftyLosses == 2)
-        #expect(luck.fiftyFiftyRate == 4.0 / 6)
+        #expect(luck.fiftyFiftyRate == 3.0 / 5)
         #expect(luck.featuredRate == 0.5)
-        #expect(try #require(luck.summary.averagePullsPerS) == 486.0 / 7)
+        #expect(try #require(luck.summary.averagePullsPerS) == 414.0 / 6)
         #expect(abs(luck.expectedPity - 62.29733203963095) < 1e-9)
-        #expect(abs(try #require(luck.percentile) - 37.28220863716518) < 1e-9)
+        #expect(abs(try #require(luck.percentile) - 28.63054002359449) < 1e-9)
     }
 
     @Test func aChannelWithoutAFiftyFiftyCountsEverySRank() throws {
@@ -55,8 +55,26 @@ struct PullLuckTests {
         #expect(luck.summary.sRanks.map(\.outcome) == [.noFiftyFifty])
         #expect(luck.summary.pity == 20)
         #expect(abs(luck.expectedPity - 49.85447515946428) < 1e-9)
-        #expect(abs(try #require(luck.percentile) - 35.351738364388844) < 1e-9)
+        #expect(abs(try #require(luck.percentile) - 40.895346879861535) < 1e-9)
         #expect(PullLuck(history: PullHistory(), channel: .exclusive, standardPool: []).percentile == nil)
+    }
+
+    @Test func theFirstStreakSetsTheGuaranteeButNotTheLuck() throws {
+        func pulls(_ items: [Int]) -> PullHistory {
+            PullHistory(records: items.enumerated().map { index, item in
+                PullRecord(id: PullID(rawValue: UInt64(index + 1)), channel: .exclusive, itemID: item, name: "Agent",
+                           kind: .agent, rarity: item == 12_001 ? .b : .s, time: Date(timeIntervalSince1970: 0))
+            })
+        }
+        func luck(_ items: [Int]) -> PullLuck {
+            PullLuck(history: pulls(items), channel: .exclusive, standardPool: Self.standard)
+        }
+
+        #expect(luck([12_001, 12_001]).percentile == nil)
+        #expect(luck([12_001, 1261]).percentile == nil)
+        // One pull at 0.6%: an open 50/50 features it half the time, a guarantee always does.
+        #expect(abs(try #require(luck([1261, 12_001]).percentile) - 49.85) < 1e-9)
+        #expect(abs(try #require(luck([1211, 12_001]).percentile) - 49.7) < 1e-9)
     }
 
     @Test func percentileIsExactOnModelsSmallEnoughToCountByHand() throws {

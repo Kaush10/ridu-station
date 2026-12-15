@@ -42,13 +42,15 @@ final class ImportProbe: Sendable {
     var seen: [SignalSearchImporter.State] { states.withLock { $0 } }
     var slept: [Duration] { sleeps.withLock { $0 } }
 
-    func run(_ link: String = SignalFixtures.link, archive: PullHistory = PullHistory()) async
+    func run(_ link: String = SignalFixtures.link, archive: PullHistory = PullHistory(), selectedUID: GameUID? = nil) async
         -> SignalSearchImporter.State {
         let importer = SignalSearchImporter(session: server.session, now: { SignalFixtures.now }, sleep: { duration in
             let count = self.sleeps.withLock { $0.append(duration); return $0.count }
             if count == self.cancelOnSleep { throw CancellationError() }
         })
-        return await importer.run(link: link, archive: archive) { state in self.states.withLock { $0.append(state) } }
+        return await importer.run(link: link, archive: archive, selectedUID: selectedUID) { state in
+            self.states.withLock { $0.append(state) }
+        }
     }
 }
 
@@ -111,6 +113,7 @@ struct SignalSearchImporterTests {
         #expect(requests.map { $0.query("size") ?? "" } == ["1", "20", "20", "20", "20", "20"])
         #expect(requests[2].query("end_id") == SignalFixtures.exclusivePage2EndID)
         #expect(requests.allSatisfy { $0.query("authkey") == SignalFixtures.authkey })
+        #expect(requests.allSatisfy { $0.header("Cache-Control") == "no-store" })
         #expect(probe.slept == Array(repeating: .milliseconds(400), count: 5))
     }
 
@@ -215,6 +218,14 @@ struct SignalSearchImporterTests {
         let probe = ImportProbe { _ in SignalFixtures.reply("retcode-authkey-timeout") }
         #expect(await probe.run() == .failed(.expiredAuthkey))
         #expect(probe.seen == [.validating, .failed(.expiredAuthkey)])
+        #expect(probe.server.requests.count == 1)
+    }
+
+    @Test func differentAccountStopsAfterTheFirstIdentityCheck() async throws {
+        let probe = ImportProbe(SignalFixtures.history)
+        let selected = try #require(GameUID(rawValue: "1300000001"))
+        let imported = try #require(GameUID(rawValue: "1000000042"))
+        #expect(await probe.run(selectedUID: selected) == .failed(.differentAccount(imported)))
         #expect(probe.server.requests.count == 1)
     }
 
@@ -363,10 +374,33 @@ struct SignalImportRunTests {
         #expect(run.cursor == nil)
     }
 
-    @Test func fullPageThatReachesTheArchiveEndsTheChannel() {
-        let archive = PullHistory(records: Self.page(1, startingAt: 885).records)
-        let run = fetching(.exclusive, archive: archive).applying(.pageArrived(Self.page(20, startingAt: 900)))
-        #expect(run.state == .fetching(channel: .wEngine, page: 1, importedCount: 19))
+    @Test func overlapDoesNotEndTheReadBeforePityCanBeVerified() throws {
+        let first = Self.page(20, startingAt: 900)
+        let last = PullRecord(id: PullID(rawValue: 880), channel: .exclusive, itemID: 1141, name: "Lycaon",
+                              kind: .agent, rarity: .s, time: SignalFixtures.now)
+        let archive = PullHistory(records: Array(first.records.suffix(5)) + [last])
+        var run = fetching(.exclusive, archive: archive).applying(.pageArrived(first))
+        #expect(run.state == .fetching(channel: .exclusive, page: 2, importedCount: 15))
+        let second = SignalLogPage(uid: first.uid, records: [last], receivedAt: SignalFixtures.now)
+        run = run.applying(.pageArrived(second))
+        for channel in SignalChannel.importOrder.dropFirst() {
+            run = run.applying(.pageArrived(Self.page(0, startingAt: 1, on: channel)))
+        }
+        guard case .completed(let summary) = run.state else {
+            Issue.record("Expected a completed import")
+            return
+        }
+        let uid = try #require(summary.uid)
+        var store = PullHistoryStore()
+        store.merge(summary.history.records, for: uid)
+        let pool = StandardPool(agents: [AgentID(1141)], wEngines: [])
+        #expect(store.verifiedPity(on: .exclusive, for: uid, standardPool: pool) == nil)
+        store.recordImport(for: uid, at: summary.importedAt, pityEvidence: summary.pityEvidence)
+        #expect(store.verifiedPity(on: .exclusive, for: uid, standardPool: pool) == GachaPity(pulls: 20, guaranteed: true))
+        #expect(store.verifiedPity(on: .exclusive, for: uid, standardPool: .none) == nil)
+        #expect(store.verifiedPity(on: .stable, for: uid, standardPool: pool) == nil)
+        store.merge(Self.page(1, startingAt: 901).records, for: uid)
+        #expect(store.verifiedPity(on: .exclusive, for: uid, standardPool: pool) == nil)
     }
 
     @Test func lastChannelEndingCompletesOrReportsEmpty() {

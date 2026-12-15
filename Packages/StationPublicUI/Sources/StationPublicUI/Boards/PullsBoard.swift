@@ -16,7 +16,6 @@ struct PullsBoard: Hashable, Sendable {
     let lip: LipTone
     let income: Income
     let wallet: Wallet
-    let pitySource: String
     let dials: [Dial]
     let bangboo: Bangboo
     let alert: Alert?
@@ -71,9 +70,9 @@ struct PullsBoard: Hashable, Sendable {
         }
 
         func prepare(_ input: Simulation, isCurrent: () -> Bool) async {
-            guard completed?.input != input, !input.planner.activeGoals.isEmpty else { return }
+            guard (completed?.input != input || completed?.reports == nil), !input.planner.activeGoals.isEmpty else { return }
             let reports = await input.run()
-            guard !Task.isCancelled, isCurrent(), completed?.input != input else { return }
+            guard !Task.isCancelled, isCurrent(), completed?.input != input || completed?.reports == nil else { return }
             presentation = StationLiveMemo()
             completed = (input, reports)
             buildCount += 1
@@ -114,7 +113,6 @@ struct PullsBoard: Hashable, Sendable {
                             ])
         income = Income(context, horizon: budget.horizon, projection: budget.projection, byHorizon: budget.byHorizon)
         wallet = Wallet(context, horizon: budget.horizon, byHorizon: budget.byHorizon)
-        pitySource = Self.source(context)
         dials = [SignalChannel.exclusive, .wEngine].map { Dial(context, channel: $0) }
         bangboo = Bangboo(context)
         alert = urgent.map { Alert($0, context: context, goals: goals) }
@@ -129,13 +127,6 @@ struct PullsBoard: Hashable, Sendable {
             ? .amber : .unlit
     }
 
-    private static func source(_ context: PullsContext) -> String {
-        let tracked = [SignalChannel.exclusive, .wEngine].compactMap { context.planner.pity[$0] }
-        guard !tracked.contains(where: { $0.source == .manual }),
-              let synced = tracked.compactMap(\.setAt).max() else { return "Manual" }
-        return "Synced · " + PullsFormat.age(since: synced, now: context.now)
-    }
-
     struct Dial: Hashable, Sendable {
         enum Verdict: Hashable, Sendable {
             case calm, soft, hard
@@ -144,6 +135,7 @@ struct PullsBoard: Hashable, Sendable {
         let channel: SignalChannel
         private(set) var pity: Int
         let hardPity: Int
+        let source: String
         let softPityStart: Int
         let guaranteed: Bool
         let odds: String
@@ -154,6 +146,11 @@ struct PullsBoard: Hashable, Sendable {
             self.channel = channel
             self.pity = pity.pulls
             hardPity = model.hardPity
+            if let entry = context.planner.pity[channel], entry.source == .signalSearch, let synced = entry.setAt {
+                source = "Synced · " + PullsFormat.age(since: synced, now: context.now)
+            } else {
+                source = "Manual"
+            }
             softPityStart = model.softPityStart
             guaranteed = pity.guaranteed
             let featured = Int((model.featuredRate * 100).rounded())

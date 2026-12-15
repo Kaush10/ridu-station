@@ -27,6 +27,9 @@ struct SignalImportRun: Sendable {
     private var requestedCursors: Set<PullID> = []
     private var added: [SignalChannel: Int] = [:]
     private var uid: GameUID?
+    private var pityEvidence: [SignalChannel: SignalSearchImporter.PityEvidence] = [:]
+    private var pullsSinceSRank: [PullID] = []
+    private var canVerifyPity = true
     private(set) var progress = SignalSearchImporter.Progress()
 
     init(archive: PullHistory) {
@@ -68,7 +71,9 @@ struct SignalImportRun: Sendable {
         uid = uid ?? arrived.uid
         let count = importedCount + fresh.count
         let reachedArchive = arrived.records.contains { archive.contains($0.id) }
-        if arrived.records.count >= SignalSearchImporter.pageSize, !reachedArchive, !fresh.isEmpty,
+        let needsEvidence = collectPityEvidence(from: arrived.records, on: channel)
+        if arrived.records.count >= SignalSearchImporter.pageSize,
+           needsEvidence || (!reachedArchive && !fresh.isEmpty),
            page < Self.pagesPerChannel, let last = arrived.records.last, requestedCursors.insert(last.id).inserted {
             cursor = last.id
             state = .fetching(channel: channel, page: page + 1, importedCount: count)
@@ -76,6 +81,8 @@ struct SignalImportRun: Sendable {
         }
         cursor = nil
         requestedCursors.removeAll()
+        pullsSinceSRank.removeAll(keepingCapacity: true)
+        canVerifyPity = true
         let order = SignalChannel.importOrder
         if let index = order.firstIndex(of: channel), index + 1 < order.count {
             state = .fetching(channel: order[index + 1], page: 1, importedCount: count)
@@ -85,7 +92,25 @@ struct SignalImportRun: Sendable {
             state = .completed(SignalSearchImporter.Summary(uid: uid, importedAt: arrived.receivedAt,
                                                             history: archive.merging(fetched), added: added,
                                                             newRecords: fetched.sorted { $0.id < $1.id },
-                                                            progress: progress))
+                                                            progress: progress, pityEvidence: pityEvidence))
         }
+    }
+
+    private mutating func collectPityEvidence(from records: [PullRecord], on channel: SignalChannel) -> Bool {
+        guard canVerifyPity, pityEvidence[channel] == nil else { return false }
+        let hardPity = GachaProbabilityEngine().model(for: channel).hardPity
+        for record in records {
+            guard pullsSinceSRank.last.map({ record.id < $0 }) != false, pullsSinceSRank.count < hardPity else {
+                canVerifyPity = false
+                return false
+            }
+            if record.rarity == .s {
+                pityEvidence[channel] = .init(newest: pullsSinceSRank.first ?? record.id, sRank: record.id,
+                                              pullsSinceS: pullsSinceSRank.count)
+                return false
+            }
+            pullsSinceSRank.append(record.id)
+        }
+        return pullsSinceSRank.count < hardPity
     }
 }

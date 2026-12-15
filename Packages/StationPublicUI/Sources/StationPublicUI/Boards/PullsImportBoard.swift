@@ -1,113 +1,81 @@
 import Foundation
 import StationCore
 
-struct PullsImportBoard: Hashable, Sendable {
-    enum Lamp: Hashable, Sendable {
-        case green, amber, red, unlit, spinning
-    }
-
-    enum Key: Hashable, Sendable {
+struct PullsImportBoard {
+    enum Key: Hashable {
         case paste(String)
         case add(String)
         case stop
-        case done
+        case viewHistory
     }
 
-    struct Column: Hashable, Sendable {
-        let title: String
-        let figure: String
+    struct Row: Identifiable {
+        let channel: SignalChannel
         let detail: String
-        let lit: Bool
+        var active = false
+
+        var id: SignalChannel { channel }
     }
 
-    struct Row: Hashable, Sendable {
-        let title: String
-        let state: String
-        let active: Bool
-    }
-
-    struct Progress: Hashable, Sendable {
+    struct Progress {
         let fraction: Double
         let newest: String
         let reached: String
         let oldest: String
     }
 
-    struct Change: Hashable, Sendable {
-        let title: String
-        let detail: String
-        let name: String?
-        let art: URL?
-        let attribute: Attribute?
-    }
+    static let privateLinkNote = "Your link is read once and never saved."
+    static let linkSteps = ["Open Signal Search history in the game", "Copy its link", "Come back and paste it here"]
+    static let freshLinkSteps = [linkSteps[0], "Copy a fresh link", linkSteps[2]]
 
-    let field: String
-    let fieldIsEmpty: Bool
-    let lamp: Lamp
-    let title: String
-    let meta: String?
-    let message: String?
-    let steps: [String]
-    let checks: [PullImportFlow.Pasted.Check]
-    let progress: Progress?
-    let rows: [Row]
-    let columns: [Column]
-    let change: Change?
+    let header: String
     let key: Key
-    let footnote: String
+    let title: String
+    var figure: Int?
+    var figureLabel: String?
+    var meta: String?
+    var message: String?
+    var rows: [Row] = []
+    var steps: [String] = []
+    var checks: [PullImportFlow.Pasted.Check] = []
+    var progress: Progress?
+    var account: String?
+    var otherAccount: String?
+    var checkedAt: String?
+    var footnote: String?
+    var showsLink = false
+    var showsHistoryOnly = false
+    var showsPityReview = false
 
-    static let freshLinkSteps = ["Open Signal Search history in the game", "Copy its link again",
-                                 "Come back and paste it here"]
-
-    init(_ flow: PullImportFlow, inputs: PublicInputs, engine: GachaProbabilityEngine = GachaProbabilityEngine()) {
+    init(_ flow: PullImportFlow, inputs: PublicInputs) {
         let format = PullsFormat(region: inputs.region)
-        let since = SignalSearchImporter.keptSince(inputs.now, on: inputs.region)
-        func window(_ read: SignalSearchImporter.Progress?) -> String {
-            "\(format.day(since)) – \(format.day(read?.newest ?? inputs.now))"
-        }
-        let pool = inputs.catalog.standardPool.itemIDs
-        field = flow.link?.shown ?? "Paste your Signal Search link"
-        fieldIsEmpty = flow.link == nil
-        var steps: [String] = [], checks: [PullImportFlow.Pasted.Check] = [], rows: [Row] = []
-        var progress: Progress?, columns: [Column] = [], change: Change?, meta: String?, message: String?
-
-        func columnsOf(_ history: PullHistory) -> [Column] {
-            SignalChannel.pullsOrder.map { channel in
-                let summary = history.summary(of: channel, standardPool: pool)
-                let model = engine.model(for: channel)
-                let detail: String
-                switch channel {
-                case .exclusive: detail = summary.isGuaranteed ? "Guaranteed" : "50/50"
-                case .wEngine: detail = summary.isGuaranteed ? "Guaranteed" : "75/25 open"
-                case .bangboo, .stable: detail = "of \(model.hardPity)"
-                }
-                return Column(title: channel == .exclusive ? "Agent" : channel.pullsTitle, figure: "\(summary.pity)",
-                              detail: detail, lit: summary.isGuaranteed)
-            }
-        }
-
         switch flow {
         case .idle:
-            lamp = .unlit
-            title = "Where the link comes from"
-            steps = Self.freshLinkSteps.enumerated().map { $0.offset == 1 ? "Copy its link" : $0.element }
-            key = .paste("Paste link")
-            footnote = "Read once, never saved."
+            header = "Import history"
+            title = "Get a Signal Search link"
+            message = "Open Signal Search history in the game and copy its link. You can review the pulls before adding them here."
+            key = .paste("Paste Signal Search link")
+            footnote = Self.privateLinkNote
         case .reading(_, let state, let read):
-            lamp = .spinning
-            if case .fetching(let channel, let page, _) = state {
-                title = "Fetching page \(page)"
-                let order = SignalChannel.importOrder
-                let at = order.firstIndex(of: channel) ?? 0
-                rows = order.enumerated().map { index, each in
-                    let state = index < at ? "Done" : index == at ? "Page \(page)" : index == at + 1 ? "Next" : "Waiting"
-                    return Row(title: each.pullsTitle, state: state, active: index == at)
+            header = "Import history"
+            title = "Reading history…"
+            figure = read.read
+            showsLink = true
+            let order = SignalChannel.importOrder
+            if case .fetching(let channel, let page, _) = state, let current = order.firstIndex(of: channel) {
+                rows = order.enumerated().map { index, channel in
+                    let detail = switch index {
+                    case ..<current: "Done"
+                    case current: "Page \(page)"
+                    case current + 1: "Next"
+                    default: "Waiting"
+                    }
+                    return Row(channel: channel, detail: detail, active: index == current)
                 }
             } else {
-                title = "Checking the link"
-                rows = SignalChannel.importOrder.map { Row(title: $0.pullsTitle, state: "Waiting", active: false) }
+                rows = order.map { Row(channel: $0, detail: "Waiting") }
             }
-            meta = "\(PullsFormat.number(read.read)) pulls read"
+            let since = SignalSearchImporter.keptSince(inputs.now, on: inputs.region)
             let newest = read.newest ?? inputs.now
             let span = newest.timeIntervalSince(since)
             let elapsed = read.oldest.map { newest.timeIntervalSince($0) } ?? 0
@@ -116,68 +84,67 @@ struct PullsImportBoard: Hashable, Sendable {
                                 reached: read.oldest.map { "Back to \(format.day($0))" } ?? "",
                                 oldest: format.day(since))
             key = .stop
-            footnote = "HoYo sends \(SignalSearchImporter.pageSize) pulls a page. Keep the app open."
+            footnote = "Keep the app open while history is read."
         case .preview(_, let summary):
-            lamp = .green
-            title = "Read \(PullsFormat.number(summary.progress.read)) pulls"
-            meta = window(summary.progress)
-            columns = columnsOf(summary.history)
-            change = Self.change(summary, inputs: inputs, format: format, pool: pool)
-            key = .add("Add \(PullsFormat.number(summary.newRecords.count)) to my archive")
-            if inputs.uid == nil, let uid = summary.uid {
-                footnote = "Creates a profile for UID \(uid.rawValue) and sets pity and the guarantee. "
-                    + "Your wallet stays as you set it. The link is read once and never saved."
-            } else {
-                footnote = "Sets pity and the guarantee. Your wallet stays as you set it. The link is read once and never saved."
-            }
+            header = "Review import"
+            title = "New pulls"
+            figure = summary.addedCount
+            let channels = SignalChannel.importOrder.filter { summary.added[$0, default: 0] > 0 }
+            meta = "Across \(channels.count) \(channels.count == 1 ? "channel" : "channels")"
+            rows = SignalChannel.importOrder.map { Row(channel: $0, detail: PullsFormat.number(summary.added[$0, default: 0])) }
+            account = summary.uid.map(Self.maskedUID)
+            showsLink = true
+            showsHistoryOnly = true
+            key = .add("Save \(PullsFormat.number(summary.addedCount)) pulls")
+            footnote = Self.privateLinkNote
         case .nothingNew(_, let summary?):
-            lamp = .green
-            title = "Read \(PullsFormat.number(summary.progress.read)) pulls"
-            meta = window(summary.progress)
-            columns = columnsOf(summary.history)
-            change = Change(title: "Nothing new since your archive", detail: "Pity already follows these pulls.",
-                            name: nil, art: nil, attribute: nil)
-            key = .done
-            footnote = "History and pity unchanged."
+            header = "Import history"
+            title = "Up to date"
+            figure = 0
+            figureLabel = "new pulls"
+            meta = "All \(PullsFormat.number(summary.progress.read)) pulls read are already in History."
+            checkedAt = format.timestamp(summary.importedAt)
+            message = "New pulls may take time to appear in the game’s records. Try again later."
+            key = .viewHistory
         case .nothingNew(_, nil):
-            lamp = .unlit
-            title = "Read 0 pulls in 6 months"
-            meta = window(nil)
-            message = "The link works, but this account has no pulls in the last \(SignalSearchImporter.keptMonths) "
-                + "months, and HoYo keeps no more than that."
-            columns = columnsOf(PullHistory())
-            change = Change(title: "Nothing to change",
-                            detail: "Pity stays where you set it. Pull once in game, then import again.",
-                            name: nil, art: nil, attribute: nil)
-            key = .done
-            footnote = "History and pity unchanged."
-        case .otherUID(_, let summary):
-            lamp = .amber
-            title = "Another account's UID"
-            message = "This link reads UID \(summary.uid?.rawValue ?? "unknown"), not the account selected here. "
-                + "Switch accounts, or paste this account's link."
-            key = .paste("Paste a new link")
-            footnote = "Nothing imported. History and pity unchanged."
-        case .added(_, let count):
-            lamp = .green
-            title = "Added \(PullsFormat.number(count)) pulls"
-            message = "Pity and the guarantee now follow your history."
-            key = .done
-            footnote = "The link was read once and not saved."
+            header = "Import history"
+            title = "No pulls found"
+            figure = 0
+            figureLabel = "pulls read"
+            message = "The game returns Signal Search records from the past \(SignalSearchImporter.keptMonths) months."
+            key = .viewHistory
+        case .otherUID(_, let uid):
+            header = "Check account"
+            title = "Different account"
+            meta = "This link belongs to another UID."
+            account = inputs.uid.map(Self.maskedUID)
+            otherAccount = Self.maskedUID(uid)
+            message = "Switch accounts or copy a matching link."
+            key = .paste("Paste a different link")
+            footnote = "Nothing was saved."
+        case .added(_, let receipt, let channels):
+            header = "Import complete"
+            title = "Saved to History"
+            figure = receipt.count
+            figureLabel = receipt.count == 1 ? "pull" : "pulls"
+            meta = "\(channels) \(channels == 1 ? "channel" : "channels")"
+            account = Self.maskedUID(receipt.uid)
+            showsPityReview = true
+            key = .viewHistory
         case .failed(let link, let error):
-            lamp = .red
+            header = "Import history"
             key = .paste(error == .invalidURL ? "Paste again" : "Paste a new link")
-            footnote = "Nothing imported. History and pity unchanged."
+            footnote = "No pulls were added."
+            showsLink = true
             switch error {
             case .expiredAuthkey:
                 title = "Link expired"
-                message = "Signal Search links stop working after 24 hours. Get a fresh one:"
+                message = "Copy a fresh link to continue."
                 steps = Self.freshLinkSteps
             case .invalidURL:
                 title = "Not a Signal Search link"
-                meta = "From clipboard"
-                message = link.isLink ? "The clipboard holds a link to \(link.shown). A Signal Search link has all of these in it:"
-                    : "The clipboard holds text, not a link. A Signal Search link has all of these in it:"
+                message = link.isLink ? "Check that you copied the link from the game’s Signal Search history."
+                    : "Copy a link from the game’s Signal Search history."
                 checks = link.checks
             case .rateLimited:
                 title = "HoYo asked to slow down"
@@ -187,48 +154,22 @@ struct PullsImportBoard: Hashable, Sendable {
                 message = GameUID.globalServerErrorMessage
             case .network:
                 title = "The connection dropped"
-                message = "Nothing was read. Paste the link again to retry."
+                message = "Paste the link again to retry."
             case .emptyHistory:
-                title = "Read 0 pulls in 6 months"
-                message = "HoYo keeps no pulls for this account."
-            case .unexpectedResponse(let retcode):
-                title = "HoYo couldn't read the history"
-                message = retcode.map { "HoYo answered with code \($0). Paste the link again, or get a fresh one." }
-                    ?? "HoYo's answer didn't read as a history. Paste the link again, or get a fresh one."
+                title = "No pulls found"
+            case .differentAccount, .unexpectedResponse:
+                title = "History couldn’t be read"
+                message = "Paste the link again or copy a fresh one."
             }
+        case .checkSaveFailed:
+            header = "Import history"
+            title = "Couldn’t save the check"
+            message = "Paste the link again to retry."
+            key = .paste("Paste again")
         }
-        self.steps = steps
-        self.checks = checks
-        self.rows = rows
-        self.progress = progress
-        self.columns = columns
-        self.change = change
-        self.meta = meta
-        self.message = message
     }
 
-    private static func change(_ summary: SignalSearchImporter.Summary, inputs: PublicInputs, format: PullsFormat,
-                               pool: Set<Int>) -> Change {
-        let fresh = Set(summary.newRecords.map(\.id))
-        let sRanks = SignalChannel.pullsOrder.flatMap { channel in
-            summary.history.summary(of: channel, standardPool: pool).sRanks.filter { fresh.contains($0.id) }
-        }
-        .sorted { $0.record.time < $1.record.time }
-        let title = "\(PullsFormat.number(summary.newRecords.count)) new since your archive"
-        guard let latest = sRanks.last else {
-            return Change(title: title, detail: "No S-ranks among them", name: nil, art: nil, attribute: nil)
-        }
-        let agent = latest.record.kind == .agent ? inputs.catalog.agent(AgentID(latest.record.itemID)) : nil
-        let odds = latest.record.channel == .wEngine ? "75/25" : "50/50"
-        let outcome = switch latest.outcome {
-        case .won: "won the \(odds)"
-        case .lost: "lost the \(odds)"
-        case .guaranteed: "guaranteed"
-        case .noFiftyFifty: "S-rank"
-        }
-        let name = agent?.name ?? latest.record.name
-        let count = sRanks.count == 1 ? "1 S-rank" : "\(sRanks.count) S-ranks"
-        return Change(title: title, detail: "\(count) · \(name), \(format.day(latest.record.time)), \(outcome)",
-                      name: name, art: inputs.remoteArt ? agent?.portrait : nil, attribute: agent?.attribute)
+    static func maskedUID(_ uid: GameUID) -> String {
+        "•••• \(uid.rawValue.suffix(4))"
     }
 }

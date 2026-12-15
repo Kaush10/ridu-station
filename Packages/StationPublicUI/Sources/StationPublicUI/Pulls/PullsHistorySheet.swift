@@ -4,232 +4,198 @@ import SwiftUI
 
 struct PullsHistoryPage: View {
     @Binding var channel: SignalChannel
-    let sync: () -> Void
+    let importHistory: () -> Void
     @State private var picks = 0
-    @State private var percentile: PullsHistoryBoard.Percentile?
     @Environment(PublicStation.self) private var station
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let board = PullsHistoryBoard(station.inputs, channel: channel, receipt: station.pullSyncReceipt, result: percentile)
-        syncCard(board.sync)
-            .task(id: board.percentileInput) {
-                guard let input = board.percentileInput, percentile?.input != input else { return }
-                let result = await PullsHistoryBoard.Percentile.calculate(input)
-                if !Task.isCancelled { percentile = result }
+        let board = PullsHistoryBoard(station.inputs, channel: channel, receipt: station.pullSyncReceipt)
+        if board.isArchiveEmpty {
+            PullsHistoryEmpty(importHistory: importHistory)
+        } else {
+            VStack(alignment: .leading, spacing: 16) {
+                heading(board).padding(.top, 10)
+                picker
+                if board.isEmpty {
+                    PullsHistoryNote(title: "No \(channel.pullsTitle) pulls saved",
+                                     lines: ["Pulls you make on this channel appear after your next import."])
+                } else {
+                    overview(board)
+                    if board.sRanks.isEmpty { coverage(board) } else { recent(board) }
+                    logLink(board)
+                }
             }
+        }
+    }
+
+    private func heading(_ board: PullsHistoryBoard) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Your pulls").publicText(PullsHistoryStyle.title).accessibilityAddTraits(.isHeader)
+                Text(board.status).publicText(PullsStyle.detail)
+                if let confirmation = board.confirmation {
+                    Label(confirmation, systemImage: "checkmark.circle")
+                        .publicText(PullsStyle.detail, color: PublicColor.liveGreen)
+                        .accessibilityIdentifier("pulls-sync-saved")
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("Import", systemImage: "square.and.arrow.down", action: importHistory)
+                .buttonStyle(PublicKeyStyle(kind: .metal, height: PublicMetric.key, label: PublicType.keyLabel,
+                                            padding: 16, fillsWidth: false))
+                .fixedSize()
+                .accessibilityHint("Opens Signal Search import")
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private var picker: some View {
         Picker("Channel", selection: Binding(get: { channel }, set: { selection in
             guard selection != channel else { return }
-            channel = selection
+            withAnimation(PublicMotion.reducedToFade(PublicMotion.channelSwitch, reduceMotion)) { channel = selection }
             picks += 1
         })) {
-            ForEach(SignalChannel.pullsOrder, id: \.self) { channel in
+            ForEach(SignalChannel.importOrder, id: \.self) { channel in
                 Text(channel.pullsTitle).tag(channel)
             }
         }
         .pickerStyle(.segmented)
         .sensoryFeedback(PublicHaptics.segment, trigger: picks)
-        .padding(.vertical, 12)
-        PullsSectionHeader("Luck Telemetry")
-        if board.isEmpty {
-            Text("No \(channel.pullsTitle) pulls in your archive yet.")
-                .publicText(PullsStyle.detail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
-                .publicSurface(.slab())
-        } else {
-            PullsLuckCard(board: board)
-        }
-        PullsSectionHeader(board.rowsTitle, meta: board.rowsMeta).publicText(PullsStyle.sectionMeta)
-            .padding(.top, 16)
-        if board.rows.isEmpty {
-            Text("S-rank pulls will appear here.")
-                .publicText(PullsStyle.detail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
-                .publicSurface(.slab())
-        } else {
-            PullsSRankList(board: board)
+    }
+
+    private func overview(_ board: PullsHistoryBoard) -> some View {
+        PullsHistoryHousing {
+            PullsReadout(title: channel == .exclusive ? "Agent pity" : "\(channel.pullsTitle) pity",
+                         figure: board.pityFigure, unit: " / \(board.model.hardPity)", lead: board.next.title,
+                         leadColor: board.isPityExact ? PullsHistoryStyle.early : PullsHistoryStyle.late,
+                         note: board.next.detail)
+            PullsPityTrace(board).equatable()
+        } totals: {
+            HStack(alignment: .top, spacing: 8) {
+                PullsTotal(figure: PullsFormat.number(board.totalPulls), title: "Pulls")
+                PullsTotal(figure: "\(board.sRanks.count)", title: "S-ranks")
+                if let record = board.record {
+                    PullsTotal(figure: record.played > 0 ? "\(record.wins)" : "—",
+                               unit: record.played > 0 ? " of \(record.played)" : nil, title: record.title)
+                } else {
+                    PullsTotal(figure: "\(board.model.hardPity)", title: "Hard pity")
+                }
+            }
+            .padding(EdgeInsets(top: 12, leading: 8, bottom: 5, trailing: 8))
         }
     }
 
-    private func syncCard(_ status: PullsHistoryBoard.Sync) -> some View {
+    private func recent(_ board: PullsHistoryBoard) -> some View {
+        let rows = board.sRanks.prefix(2)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(rows.count == 1 ? "Recent S-rank" : "Recent S-ranks").publicText(PullsStyle.sectionTitle)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                NavigationLink {
+                    PullsSRanksPage(channel: channel)
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(board.sRanks.count == 1 ? "Details" : "All \(board.sRanks.count)")
+                            .publicText(PullsStyle.body, color: PublicColor.figureDim)
+                        PullsChevron()
+                    }
+                    .frame(minWidth: PublicMetric.tap, minHeight: PublicMetric.tap, alignment: .trailing)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
+                .accessibilityLabel("All S-ranks on \(channel.pullsTitle)")
+            }
+            .padding(.horizontal, 4)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(rows) { pull in
+                    if pull.id != rows.first?.id { StationHairline(leading: 76) }
+                    NavigationLink {
+                        PullsArrivalPage(pull: pull, channel: channel, model: board.model, expected: board.expected)
+                    } label: {
+                        PullsRecentRow(pull: pull)
+                    }
+                    .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
+                }
+                if rows.count == 1, let only = rows.first, only.late == nil {
+                    Text(only.lost || board.record == nil ? "The first streak is incomplete. Its starting pity is unknown."
+                        : "The first streak is incomplete. Its starting pity and guarantee are unknown.")
+                        .publicText(PullsStyle.detail)
+                        .padding(EdgeInsets(top: 0, leading: 14, bottom: 14, trailing: 14))
+                }
+            }
+            .publicSurface(.well(radius: PublicRadius.tile))
+        }
+    }
+
+    private func coverage(_ board: PullsHistoryBoard) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("History & Sync").publicText(PullsStyle.sectionTitle)
-                .accessibilityAddTraits(.isHeader)
-            Text(status.timestamp).publicText(PullsStyle.detail)
-            HStack(alignment: .top, spacing: 6) {
-                ForEach(status.pity, id: \.channel) { row in
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(row.channel.pullsTitle).publicText(PullsStyle.caption).lineLimit(1).minimumScaleFactor(0.7)
-                        Text("\(row.pity)").publicText(PullsStyle.statFigure)
-                        Text(row.detail).publicText(PullsStyle.caption).lineLimit(1).minimumScaleFactor(0.65)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(7)
-                    .publicSurface(.well(radius: 9))
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            if let confirmation = status.confirmation {
-                Label(confirmation, systemImage: "checkmark.circle")
-                    .publicText(PullsStyle.detail)
-                    .accessibilityIdentifier("pulls-sync-saved")
-            }
-            Button("Sync Signal Search", systemImage: "arrow.trianglehead.clockwise", action: sync)
-                .buttonStyle(PullsStyle.sheetKey(.lit))
+            PullsSectionHeader("Coverage")
+            PullsHistoryNote(title: "No S-rank saved yet", lines: [
+                "At least \(board.pity) \(board.pity == 1 ? "pull" : "pulls") since your last S-rank.",
+                "Earlier pulls may be missing. Scoring starts after your next S-rank.",
+            ])
         }
-        .padding(14)
-        .publicSurface(.slab())
+    }
+
+    private func logLink(_ board: PullsHistoryBoard) -> some View {
+        NavigationLink {
+            PullsLogPage(channel: channel)
+        } label: {
+            HStack(spacing: 8) {
+                Text("Pull log")
+                Spacer(minLength: 8)
+                Text("\(PullsFormat.number(board.totalPulls)) \(board.totalPulls == 1 ? "pull" : "pulls")")
+                    .publicText(PullsStyle.body, color: PublicColor.figureDim)
+                PullsChevron()
+            }
+        }
+        .buttonStyle(PublicKeyStyle(kind: .metal, height: 52, label: PullsHistoryStyle.rowTitle, padding: 18))
     }
 }
 
-private struct PullsLuckCard: View {
-    let board: PullsHistoryBoard
+struct PullsHistoryNote: View {
+    let title: String
+    let lines: [String]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                ForEach(board.stats, id: \.self) { stat in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(stat.title).publicText(PullsStyle.muted)
-                        PublicFigure(stat.figure, unit: stat.unit, style: PullsStyle.bigStat,
-                                     unitStyle: PullsStyle.percentUnit, color: PullsStyle.color(stat.tone))
-                        Text(stat.detail).publicText(PullsStyle.muted)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-                    .publicSurface(.well(radius: 14))
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            if let percentile = board.percentile {
-                VStack(spacing: 8) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("Luck percentile").publicText(PullsStyle.cardTitle)
-                        Spacer(minLength: 8)
-                        let ordinal = PullsFormat.ordinal(percentile)
-                        PublicFigure(ordinal.number, unit: ordinal.suffix, style: PullsStyle.percent,
-                                     unitStyle: PullsStyle.percentUnit)
-                    }
-                    PullsPercentileBar(fraction: Double(percentile) / 100)
-                    HStack {
-                        Text("Unluckier")
-                        Spacer()
-                        Text("Median")
-                        Spacer()
-                        Text("Luckier")
-                    }
-                    .publicText(PullsStyle.caption)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Luck percentile")
-                .accessibilityValue(PullsFormat.ordinal(percentile).number + PullsFormat.ordinal(percentile).suffix)
-            } else if board.percentileInput != nil {
-                VStack(spacing: 8) {
-                    HStack {
-                        Text("Luck percentile").publicText(PullsStyle.cardTitle)
-                        Spacer()
-                        PublicLoadingLine(width: 62, height: 20)
-                    }
-                    PublicLoadingLine(height: 6)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Calculating luck percentile")
-            }
-            if let narrative = board.narrative {
-                Text(narrative).publicText(PullsStyle.detail).fixedSize(horizontal: false, vertical: true)
-            }
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).publicText(PullsHistoryStyle.rowTitle)
+            ForEach(lines, id: \.self) { Text($0).publicText(PullsHistoryStyle.status) }
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .publicSurface(.slab())
+        .publicSurface(.well(radius: PublicRadius.tile))
+        .accessibilityElement(children: .combine)
     }
 }
 
-private struct PullsPercentileBar: View {
-    let fraction: Double
-
-    var body: some View {
-        Canvas { context, size in
-            let track = CGRect(x: 0, y: (size.height - 6) / 2, width: size.width, height: 6)
-            PublicDraw.surface(&context, in: track, shape: .rounded(3), paints: [.solid(PullsStyle.well)],
-                               shadows: [.inset(0, 1, 2, 0, 0x000000BF)])
-            PublicDraw.surface(&context, in: CGRect(x: 0, y: track.minY, width: size.width * fraction, height: 6),
-                               shape: .rounded(3), paints: [PullsMeter.paint(.text)])
-            context.fill(Path(CGRect(x: size.width / 2 - 0.5, y: 0, width: 1, height: size.height)),
-                         with: .color(PublicColor.muted))
-            var glow = context
-            glow.addFilter(.shadow(color: .white.opacity(0.6), radius: 4))
-            glow.fill(Path(roundedRect: CGRect(x: size.width * fraction - 1, y: 0, width: 2, height: size.height),
-                           cornerRadius: 1), with: .color(.white))
-        }
-        .frame(height: 14)
-        .accessibilityHidden(true)
-    }
-}
-
-private struct PullsSRankList: View {
-    let board: PullsHistoryBoard
-
-    var body: some View {
-        LazyVStack(spacing: 0) {
-            ForEach(Array(board.rows.enumerated()), id: \.element.id) { index, row in
-                if row.firstBeyondHoYo {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "archivebox")
-                            .fixedPublicFont(.symbol(13, .medium))
-                            .foregroundStyle(PublicColor.muted)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Beyond HoYo’s 6-month window")
-                                .publicText(PullsStyle.detail.colored(PublicColor.text))
-                            Text("Before \(board.keptSince) · kept in your archive").publicText(PullsStyle.muted)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 12)
-                    .publicSurface(.well(radius: 12))
-                    .padding(.vertical, 6)
-                    .accessibilityElement(children: .combine)
-                } else if index > 0 {
-                    PullsHairline()
-                }
-                PullsSRankRow(row: row)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 4)
-        .background {
-            PublicSlabBacking(cornerRadius: PublicRadius.slab)
-                .transition(.identity)
-        }
-    }
-}
-
-private struct PullsSRankRow: View {
-    let row: PullsHistoryBoard.Row
+private struct PullsRecentRow: View {
+    let pull: PullsHistoryBoard.SRank
 
     var body: some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(row.date).publicText(PullsStyle.date)
-                Text(row.year).publicText(PullsStyle.year)
-            }
-            .frame(width: 52, alignment: .leading)
-            AgentsPortrait(name: row.name, art: row.art, attribute: row.attribute, radius: 10, monogram: 13)
-                .frame(width: 38, height: 38)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(row.name).publicText(PullsStyle.cardTitle).lineLimit(1)
-                Text(row.outcome).publicText(PullsStyle.muted)
+            PullsFace(face: pull.face, size: 48)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(pull.face.name).publicText(PullsHistoryStyle.rowTitle).publicLineLimit()
+                Text("\(pull.outcome) · \(pull.day)").publicText(PullsStyle.detail).publicLineLimit()
             }
             Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 4) {
-                PublicFigure("\(row.pity)", style: PullsStyle.pityFigure)
-                PullsMeter(fraction: row.fraction, tone: row.tone, height: 5).frame(width: 52)
+            VStack(alignment: .trailing, spacing: 1) {
+                PublicFigure(pull.figure, style: PullsHistoryStyle.stat,
+                             color: pull.late == nil ? PublicColor.figureDim : nil)
+                if let lead = pull.shortLead {
+                    Text(lead).publicText(PullsStyle.detail, color: PullsHistoryStyle.lead(pull.late))
+                }
             }
         }
-        .padding(.vertical, 10)
+        .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 16))
+        .contentShape(.rect)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(row.name), \(row.date.capitalized) \(row.year)")
-        .accessibilityValue("\(row.outcome), pity \(row.pity)")
+        .accessibilityLabel("\(pull.face.name), \(pull.day)")
+        .accessibilityValue("\(pull.outcome), pull \(pull.figure). \(pull.lead)")
     }
 }

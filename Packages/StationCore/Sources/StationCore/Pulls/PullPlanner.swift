@@ -55,6 +55,7 @@ public struct SavedPullPlan: Hashable, Codable, Sendable, Identifiable {
     }
 
     public var namedTargets: [PullTarget] { goals.compactMap(\.namedTarget) }
+    public var completedGoals: [PullGoal] { progress?.completedGoals ?? [] }
 
     fileprivate static func uniqueGoals(_ goals: [PullGoal]) -> [PullGoal] {
         var seenIDs = Set<UUID>()
@@ -245,9 +246,12 @@ public struct PullPlanner: Hashable, Sendable {
     /// Takes each channel's pity and guarantee from an imported history; the wallet stays as the player set it.
     public mutating func adoptImported(_ history: PullHistory, standardPool: Set<Int>, at now: Date) {
         for channel in SignalChannel.importOrder where !history.records(on: channel).isEmpty {
-            pity[channel] = ChannelPity(pity: history.summary(of: channel, standardPool: standardPool).gachaPity,
-                                        source: .signalSearch, setAt: now)
+            setImportedPity(history.summary(of: channel, standardPool: standardPool).gachaPity, on: channel, at: now)
         }
+    }
+
+    public mutating func setImportedPity(_ value: GachaPity, on channel: SignalChannel, at now: Date) {
+        pity[channel] = ChannelPity(pity: value, source: .signalSearch, setAt: now)
     }
 
     /// Queues `target` once; a copy already queued stays where it is.
@@ -329,7 +333,6 @@ public struct PullPlanner: Hashable, Sendable {
         guard let index = activePlanIndex(for: id) else { return false }
         plans[index].archivedAt = now
         plans[index].archiveReceipt = receipt
-        plans[index].progress = nil
         plans[index].updatedAt = now
         if activePlanID == id { selectFirstActivePlan() }
         return true
@@ -438,6 +441,7 @@ public struct PullPlanner: Hashable, Sendable {
         progress.completedGoals.append(goal)
         progress.pullsSpent += pullsSpent
         progress.landedPity = pityAtPull
+        plans[planIndex].progress = progress
         plans[planIndex].goals.remove(at: goalIndex)
         if let finalCashbackProbability {
             let summary = PullGoalSummary.compact(progress.completedGoals) { agent in
@@ -448,7 +452,6 @@ public struct PullPlanner: Hashable, Sendable {
                                                      landedPity: pityAtPull, completedGoalsSummary: summary,
                                                      finalCashbackProbability: finalCashbackProbability))
         } else {
-            plans[planIndex].progress = progress
             plans[planIndex].updatedAt = now
         }
     }
@@ -480,6 +483,34 @@ public struct PullPlanner: Hashable, Sendable {
         plans.append(created)
         activePlanID = created.id
         return plans.count - 1
+    }
+}
+
+extension SavedPullPlan {
+    public var isCompleted: Bool {
+        archivedAt != nil && goals.isEmpty && (archiveReceipt?.landedPity ?? 0) > 0
+    }
+}
+
+extension PullPlanner {
+    /// Restore outstanding goals in place without changing the current wallet or pity.
+    @discardableResult
+    public mutating func restorePlan(_ id: UUID, at now: Date = Date()) -> Bool {
+        guard let index = plans.firstIndex(where: { $0.id == id && $0.archivedAt != nil && !$0.goals.isEmpty })
+        else { return false }
+        plans[index].archivedAt = nil
+        plans[index].archiveReceipt = nil
+        plans[index].updatedAt = now
+        return selectPlan(id)
+    }
+
+    @discardableResult
+    public mutating func duplicatePlan(_ id: UUID, at now: Date = Date()) -> SavedPullPlan? {
+        guard let plan = plans.first(where: { $0.id == id }) else { return nil }
+        let goals = plan.isCompleted ? plan.completedGoals : plan.goals
+        guard !plan.isCompleted || !goals.isEmpty else { return nil }
+        return createPlan(name: "\(plan.name) Copy", goals: goals.map { $0.withFreshID() },
+                          avatar: plan.isCompleted ? plan.avatar : .none, at: now)
     }
 }
 

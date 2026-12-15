@@ -6,6 +6,11 @@ nonisolated struct PullsWalletDraft: Equatable, Sendable {
     private let original: PullWallet?
     private let originalCashback: Bool
     private let originalProfile: PullCashbackProfile
+    private let originalIncome: PatchIncomeCalculator.Plan
+    private let originalHorizon: GameDay?
+    private let planID: UUID?
+    var income: PatchIncomeCalculator.Plan
+    var horizon: GameDay?
     var polychromes: String
     var encrypted: String
     var master: String
@@ -17,6 +22,11 @@ nonisolated struct PullsWalletDraft: Equatable, Sendable {
 
     init(_ planner: PullPlanner) {
         original = planner.wallet
+        originalIncome = planner.income
+        income = planner.income
+        originalHorizon = planner.effectiveHorizon
+        horizon = planner.effectiveHorizon
+        planID = planner.activePlanID
         let wallet = original ?? .empty
         polychromes = Self.text(wallet.polychromes)
         encrypted = Self.text(wallet.encryptedMasterTapes)
@@ -83,17 +93,58 @@ nonisolated struct PullsWalletDraft: Equatable, Sendable {
 
     var isDirty: Bool {
         wallet != (original ?? .empty) || cashback != originalCashback || profile != originalProfile
+            || horizon != originalHorizon || income != originalIncome
+    }
+
+    // Preview and commit must agree on which of today's claims the wallet already includes.
+    private func apply(_ wallet: PullWallet, to planner: inout PullPlanner, at now: Date) {
+        if wallet != (original ?? .empty) || (original == nil && !isDirty) {
+            planner.setWallet(wallet, at: now)
+        }
+        if cashback != originalCashback || profile != originalProfile {
+            planner.setCashback(enabled: cashback, profile: profile)
+        }
+        if income != originalIncome { planner.income = income }
+        if horizon != originalHorizon {
+            if let planID {
+                planner.setHorizonOverride(horizon, for: planID, at: now)
+            } else {
+                planner.horizon = horizon
+            }
+        }
+    }
+
+    @MainActor func preview(in inputs: PublicInputs) -> PullsBudgetPreview {
+        var copy = inputs
+        if isDirty, let wallet {
+            copy.archive.plans.update(for: inputs.uid) { apply(wallet, to: &$0, at: inputs.now) }
+        }
+        return PullsBudgetPreview(copy)
     }
 
     @MainActor func save(to station: PublicStation) async -> Bool {
         guard let wallet else { return false }
-        // A settings-only edit must not move the forecast's cutoff for already claimed rewards.
-        let setBalance = wallet != (original ?? .empty) || (original == nil && !isDirty)
         return await station.updatePlanner { planner, now in
-            if setBalance {
-                planner.setWallet(wallet, at: now)
-            }
-            planner.setCashback(enabled: cashback, profile: profile)
+            apply(wallet, to: &planner, at: now)
         }
+    }
+}
+
+struct PullsBudgetPreview {
+    let context: PullsContext
+    let budget: PullsForecast.Budget
+
+    init(_ inputs: PublicInputs) {
+        context = PullsContext(inputs, engine: GachaProbabilityEngine())
+        budget = PullsForecast.Budget(context)
+    }
+
+    var simulation: PullsBoard.Simulation {
+        PullsBoard.Simulation(planner: context.planner, currentBudget: context.walletNow,
+                              projectedBudget: budget.byHorizon)
+    }
+
+    var horizonLabel: String {
+        budget.horizon == budget.today ? "Today" : context.format.day(budget.horizon)
     }
 }

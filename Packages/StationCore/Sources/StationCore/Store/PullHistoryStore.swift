@@ -3,6 +3,7 @@ import Foundation
 public struct PullHistoryStore: Hashable, Codable, Sendable {
     private var histories: [GameUID: PullHistory]
     private var syncDates: [GameUID: Date]?
+    private var pityEvidence: [GameUID: [SignalChannel: SignalSearchImporter.PityEvidence]]?
 
     public init() {
         histories = [:]
@@ -24,14 +25,52 @@ public struct PullHistoryStore: Hashable, Codable, Sendable {
 
     public mutating func recordSync(for uid: GameUID, at date: Date) {
         var dates = syncDates ?? [:]
-        dates[uid] = max(dates[uid] ?? date, date)
+        guard dates[uid].map({ $0 < date }) != false else { return }
+        dates[uid] = date
         syncDates = dates
+        pityEvidence?[uid] = nil
+    }
+
+    public mutating func recordImport(for uid: GameUID, at date: Date,
+                                      pityEvidence: [SignalChannel: SignalSearchImporter.PityEvidence]) {
+        guard lastSyncedAt(for: uid).map({ $0 <= date }) != false else { return }
+        recordSync(for: uid, at: date)
+        var evidenceByUID = self.pityEvidence ?? [:]
+        evidenceByUID[uid] = pityEvidence
+        self.pityEvidence = evidenceByUID
+    }
+
+    public func verifiedPity(on channel: SignalChannel, for uid: GameUID, standardPool: StandardPool) -> GachaPity? {
+        guard let evidence = pityEvidence?[uid]?[channel] else { return nil }
+        let records = history(of: uid).records(on: channel)
+        guard records.last?.id == evidence.newest,
+              let reset = records.lastIndex(where: { $0.rarity == .s }),
+              records[reset].id == evidence.sRank, records.count - reset - 1 == evidence.pullsSinceS else { return nil }
+        let guaranteed: Bool
+        switch channel {
+        case .exclusive:
+            guard !standardPool.agents.isEmpty else { return nil }
+            guaranteed = standardPool.itemIDs.contains(records[reset].itemID)
+        case .wEngine:
+            guard !standardPool.wEngines.isEmpty else { return nil }
+            guaranteed = standardPool.itemIDs.contains(records[reset].itemID)
+        case .stable, .bangboo:
+            guaranteed = false
+        }
+        return GachaPity(pulls: evidence.pullsSinceS, guaranteed: guaranteed)
     }
 
     func merging(_ other: PullHistoryStore) -> PullHistoryStore {
         var merged = self
         merged.histories.merge(other.histories) { $0.merging($1.records) }
-        for (uid, date) in other.syncDates ?? [:] { merged.recordSync(for: uid, at: date) }
+        for (uid, date) in other.syncDates ?? [:] {
+            let previous = merged.lastSyncedAt(for: uid)
+            if let evidence = other.pityEvidence?[uid], previous.map({ $0 <= date }) != false {
+                merged.recordImport(for: uid, at: date, pityEvidence: evidence)
+            } else {
+                merged.recordSync(for: uid, at: date)
+            }
+        }
         return merged
     }
 }

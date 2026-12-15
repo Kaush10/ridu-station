@@ -120,16 +120,19 @@ public actor StationPublicStore {
         changeSubscribers[id] = nil
     }
 
-    public func update(_ change: @Sendable (inout PublicArchive) throws(PublicArchiveError) -> Void)
-        throws(StationPublicStoreError) {
+    @discardableResult
+    public func update<Result: Sendable>(_ change: @Sendable (inout PublicArchive) throws(PublicArchiveError) -> Result)
+        throws(StationPublicStoreError) -> Result {
         try Self.withArchiveLock(in: folder) { () throws(StationPublicStoreError) in
             var next = try loadForUpdate()
+            let result: Result
             do throws(PublicArchiveError) {
-                try change(&next)
+                result = try change(&next)
             } catch {
                 throw .rejected(error)
             }
             try commit(next)
+            return result
         }
     }
 

@@ -9,7 +9,8 @@ public struct PullLuck: Hashable, Sendable {
     /// Mean pulls per S-rank the model expects from a fresh pity.
     public let expectedPity: Double
     /// Where the player's featured S-rank count sits among every outcome of the same number of pulls, 0 to 100:
-    /// the share of outcomes with fewer, plus half the share with as many. Nil before the first pull.
+    /// the share of outcomes with fewer, plus half the share with as many. Counted from the first S-rank, where pity and
+    /// the guarantee are known; nil until a pull follows it.
     public var percentile: Double? { percentileInput?.value }
     public let percentileInput: PercentileInput?
 
@@ -20,9 +21,12 @@ public struct PullLuck: Hashable, Sendable {
         self.summary = summary
         featuredRate = model.featuredRate
         expectedPity = model.pullsToNextS(pity: 0)?.expectedPulls ?? Double(model.hardPity)
-        percentileInput = summary.totalPulls > 0
-            ? PercentileInput(observed: summary.sRanks.count(where: \.isFeatured), pulls: summary.totalPulls, model: model)
-            : nil
+        percentileInput = summary.sRanks.first.flatMap { first in
+            let pulls = summary.totalPulls - first.pity
+            guard pulls > 0 else { return nil }
+            return PercentileInput(observed: summary.fullStreaks.count(where: \.isFeatured), pulls: pulls,
+                                   guaranteed: !first.isFeatured, model: model)
+        }
     }
 
     public var hasFiftyFifty: Bool { featuredRate < 1 }
@@ -34,28 +38,32 @@ public struct PullLuck: Hashable, Sendable {
     }
 
     public struct PercentileInput: Hashable, Sendable {
-        public var value: Double { PullLuck.percentile(of: observed, in: pulls, model: model) }
+        public var value: Double {
+            PullLuck.percentile(of: observed, in: pulls, guaranteed: guaranteed, model: model)
+        }
 
-        let observed: Int
-        let pulls: Int
+        public let observed: Int
+        public let pulls: Int
+        let guaranteed: Bool
         let model: PityModel
     }
 
     private static let walked = Mutex<[PercentileInput: Double]>([:])
 
-    static func percentile(of observed: Int, in pulls: Int, model: PityModel) -> Double {
-        let outcome = PercentileInput(observed: observed, pulls: pulls, model: model)
+    static func percentile(of observed: Int, in pulls: Int, guaranteed: Bool = false, model: PityModel) -> Double {
+        let outcome = PercentileInput(observed: observed, pulls: pulls, guaranteed: guaranteed, model: model)
         if let known = walked.withLock({ $0[outcome] }) { return known }
-        let value = walk(observed: observed, pulls: pulls, model: model)
+        let value = walk(outcome)
         walked.withLock { $0[outcome] = value }
         return value
     }
 
-    private static func walk(observed: Int, pulls: Int, model: PityModel) -> Double {
+    private static func walk(_ input: PercentileInput) -> Double {
+        let observed = input.observed, pulls = input.pulls, model = input.model
         let hard = model.hardPity, overflow = observed + 1, buckets = overflow + 1
         func slot(_ pity: Int, _ guaranteed: Int, _ count: Int) -> Int { (pity * 2 + guaranteed) * buckets + count }
         var odds = [Double](repeating: 0, count: hard * 2 * buckets)
-        odds[slot(0, 0, 0)] = 1
+        odds[slot(0, input.guaranteed ? 1 : 0, 0)] = 1
         for _ in 0..<pulls {
             var next = [Double](repeating: 0, count: odds.count)
             for pity in 0..<hard {

@@ -36,7 +36,7 @@ struct PullsBoardTests {
         #expect(board.overview.budget == 84)
         #expect(board.overview.pity == "Pity 62 · Guaranteed")
         #expect(board.lip == .unlit)
-        #expect(board.pitySource.hasPrefix("Synced · "))
+        #expect(board.dials[0].source.hasPrefix("Synced · "))
         #expect(board.dials.map { [$0.title, "\($0.pity)", $0.caption, $0.keyTitle] }
             == [["Agent", "62", "28 to go", "Guaranteed"], ["W-Engine", "12", "68 to go", "75/25"]])
         #expect(board.bangboo.percent == 100)
@@ -200,7 +200,7 @@ struct PullsBoardTests {
         #expect(board.plans.available.isEmpty)
         #expect(board.odds == nil)
         #expect(board.readout == "0 PULLS")
-        #expect(board.pitySource == "Manual")
+        #expect(board.dials[0].source == "Manual")
         #expect(board.dials.map(\.pity) == [0, 0])
         #expect(board.wallet.now == 0)
         #expect(PullsPlanPreset.quick.map(\.title) == ["1 Agent", "M0+W1", "M2+W1"])
@@ -226,39 +226,90 @@ struct PullsBoardTests {
 
 @MainActor
 struct PullsHistoryBoardTests {
-    @Test func theExclusiveChannelReadsItsLuckAndEveryS() async throws {
+    private func board(_ channel: SignalChannel) async throws -> PullsHistoryBoard {
+        PullsHistoryBoard(try await openScene(.pulls).inputs, channel: channel)
+    }
+
+    private func arrival(_ name: String) async throws -> PullsArrival {
+        let board = try await board(.exclusive)
+        let pull = try #require(board.sRanks.first { $0.face.name == name })
+        return PullsArrival(pull, model: board.model, expected: board.expected)
+    }
+
+    @Test func theExclusiveChannelScoresOnlyFullStreaks() async throws {
         let inputs = try await openScene(.pulls).inputs
         let initial = PullsHistoryBoard(inputs, channel: .exclusive)
         let result = await PullsHistoryBoard.Percentile.calculate(try #require(initial.percentileInput))
         let board = PullsHistoryBoard(inputs, channel: .exclusive, result: result)
 
-        #expect(board.subtitle == "1,284 pulls · since Jun 2025")
-        #expect(board.stats.map { "\($0.title) \($0.figure)\($0.unit ?? "") · \($0.detail)" }
-            == ["50/50 win rate 67% · 4 of 6 · published 50%", "Avg S-rank pity 69.4 · Expected 62.3"])
-        #expect(board.stats.map(\.tone) == [.green, .amber])
-        #expect(board.percentile == 37)
-        #expect(board.narrative == "Your 50/50s ran lucky, but S-ranks came 7 pulls late on average. "
-            + "Exact odds at the published rates for your 548 pulls.")
-        #expect(board.rowsMeta == "7 in 548 pulls")
-        #expect(board.rows.map { "\($0.date) \($0.year) \($0.name) \($0.outcome) \($0.pity)" } == [
-            "NOV 14 2026 Lycaon Lost the 50/50 81", "OCT 22 2026 Harumasa Won the 50/50 67",
-            "AUG 9 2026 Yixuan Guaranteed 76", "JUL 2 2026 Rina Lost the 50/50 74",
-            "MAY 21 2026 Miyabi Won the 50/50 71", "FEB 9 2026 \u{4a}ane Won the 50/50 45",
-            "NOV 30 2025 Ye Shunguang Won the 50/50 72",
+        #expect(board.status == "1,284 saved")
+        #expect(board.totalPulls == 548)
+        #expect(board.pity == 62)
+        #expect(board.pityFigure == "62")
+        #expect(board.next == .guaranteed("Agent"))
+        #expect(board.sRanks.map { "\($0.day) \($0.face.name) \($0.outcome) \($0.figure) \($0.shortLead ?? "-")" } == [
+            "Nov 14 Lycaon Lost the 50/50 81 19 late", "Oct 22 Harumasa Won the 50/50 67 5 late",
+            "Aug 9 Yixuan Guaranteed 76 14 late", "Jul 2 Rina Lost the 50/50 74 12 late",
+            "May 21 Miyabi Won the 50/50 71 9 late", "Feb 9 \u{4a}ane Won the 50/50 45 17 early",
+            "Nov 30, 2025 Ye Shunguang Featured 72+ -",
         ])
-        #expect(board.rows.map(\.tone) == [.amber, .green, .amber, .amber, .green, .green, .green])
-        #expect(board.rows.filter(\.firstBeyondHoYo).map(\.name) == ["Miyabi"])
+        #expect(board.sRanks.filter(\.firstBeyondHoYo).map(\.face.name) == ["Miyabi"])
         #expect(board.keptSince == "Jun 4")
+        #expect(board.record.map { [$0.wins, $0.played, $0.guaranteed] } == [3, 5, 1])
+        #expect(board.record?.detail == "1 S-rank was guaranteed, so there was no 50/50 to win. "
+            + "The first may have been guaranteed, so it isn’t counted.")
+        #expect(board.average == 69)
+        #expect(board.averageNote == "From 6 full streaks, 7 pulls later than the model.")
+        #expect(board.percentile == 29)
     }
 
-    @Test func aChannelWithoutAFiftyFiftyCountsItsSRanks() async throws {
-        let board = PullsHistoryBoard(try await openScene(.pulls).inputs, channel: .stable)
+    @Test func eachChannelReadsItsOwnRules() async throws {
+        let stable = try await board(.stable), engine = try await board(.wEngine)
 
-        #expect(board.stats.first.map { "\($0.title) \($0.figure) \($0.detail)" } == "S-ranks 5 in 392 pulls")
-        #expect(board.rows.map(\.outcome) == Array(repeating: "S-rank", count: 5))
-        #expect(board.rows.filter(\.firstBeyondHoYo).map(\.name) == ["Grace"])
-        #expect(board.narrative == "S-ranks came 8 pulls late on average. "
-            + "Exact odds at the published rates for your 392 pulls.")
+        #expect(stable.record == nil)
+        #expect(stable.next == .within(49))
+        #expect(stable.sRanks.map(\.outcome) == Array(repeating: "S-rank", count: 5))
+        #expect(stable.sRanks.filter(\.firstBeyondHoYo).map(\.face.name) == ["Grace"])
+        #expect(engine.next == .open("75/25"))
+        #expect(engine.record?.title == "75/25s won")
+        #expect(engine.record.map { [$0.wins, $0.played] } == [0, 1])
+    }
+
+    @Test func theTraceEndsAtTheOpenStreak() async throws {
+        let board = try await board(.exclusive)
+        let last = try #require(board.peaks.last)
+        #expect(board.peaks.count == board.sRanks.count)
+        #expect(last.position + board.pity == board.totalPulls)
+        #expect(board.peaks.filter { !$0.isFullStreak }.map(\.label) == ["Ye Shunguang 72+"])
+    }
+
+    @Test func arrivalComparesAStreakWithTheModel() async throws {
+        let late = try await arrival("Lycaon"), typical = try await arrival("Yixuan")
+        let early = try await arrival("\u{4a}ane"), partial = try await arrival("Ye Shunguang")
+
+        #expect([late.headline, late.arrived, late.longer] == ["Later than most", "95.8%", "4.2%"])
+        #expect(late.explanation == "Only 4 in 100 take longer. Your next S-rank on this channel is guaranteed featured.")
+        #expect(typical.headline == "Later than average, still typical")
+        #expect(early.headline == "Lucky timing")
+        #expect(early.explanation == "About 24 in 100 arrive this early.")
+        #expect(partial.headline == "This one isn’t scored")
+        #expect(late.rates.last == PullsArrival.Rate(title: "Pull 90", value: "Always an S-rank"))
+    }
+
+    @Test func theLogFiltersWithoutChangingDayCounts() async throws {
+        let log = PullsLog(try await openScene(.pulls).inputs, channel: .exclusive)
+        #expect(log.days.map(\.pulls).reduce(0, +) == 548)
+        #expect(log.counts.values.reduce(0, +) == 548)
+        #expect(log.days.map(\.id) == log.days.map(\.id).sorted(by: >))
+
+        let sRanks = log.days(matching: .init(ranks: [.s])).flatMap(\.entries)
+        #expect(sRanks.map(\.sRank) == log.board.sRanks.map(Optional.some))
+
+        let found = log.days(matching: .init(query: " miyabi ", ranks: [.s]))
+        let day = try #require(found.first)
+        #expect(found.flatMap(\.entries).map(\.pityFigure) == ["71"])
+        #expect(day.pulls == log.days.first { $0.id == day.id }?.pulls)
+        #expect(log.days(matching: .init(ranks: [.s, .a, .b], kind: .bangboo)).isEmpty)
     }
 }
 
@@ -286,7 +337,7 @@ struct PullsMarkPulledTests {
 
         #expect(board.overview.pity == "Pity 0 · 50/50")
         #expect(board.targets.map(\.name) == ["Blazing Laurel", "Sunbringer"])
-        #expect(board.pitySource == "Manual")
+        #expect(board.dials[0].source == "Manual")
     }
 
     @Test func theDialKeysStepPityAndFlipTheGuarantee() async throws {
