@@ -1,20 +1,20 @@
 #if os(iOS)
 import StationDesignKit
-import StoreKit
 import SwiftUI
 import UIKit
 
 struct StationIconSheet: View {
     @State var preview: StationIcon
     @Binding var active: String?
+    var store = StationIconStore.shared
+    @State var stage = Stage.browse
+    @State var notice: Notice? = nil
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     /// An Ask to Buy approval can arrive days later, so the wait outlives the sheet and the launch.
     @AppStorage("station.icons.awaitingApproval") private var awaiting = false
     @AppStorage("station.icons.refundShown") private var refundShown = false
-    @State private var stage = Stage.browse
-    @State private var notice: Notice?
     @State private var dark = false
     @State private var asking = false
     @State private var applying = false
@@ -22,13 +22,12 @@ struct StationIconSheet: View {
     @State private var inspectedID: String?
     @State private var traySeeks = 0
     private let icons = StationIcon.collection
-    private let store = StationIconStore.shared
 
-    private enum Stage: Equatable {
+    enum Stage: Equatable {
         case browse, recovery(StationIconRecovery), unlocked(String)
     }
 
-    private enum Notice { case changeFailed, refunded }
+    enum Notice { case changeFailed, refunded }
 
     private var wake: StationIcon { icons.first ?? preview }
     private var current: StationIcon { icons.first { $0.alternateName == active } ?? wake }
@@ -71,7 +70,7 @@ struct StationIconSheet: View {
         }
         .onChange(of: store.status, initial: true) { _, status in follow(status) }
         .onChange(of: store.owned, initial: true) { _, owned in follow(owned: owned) }
-        .onChange(of: store.resetCount) { active = UIApplication.shared.alternateIconName }
+        .onChange(of: store.resetCount) { active = store.installedIcon }
         .onChange(of: stage) { UIAccessibility.post(notification: .screenChanged, argument: nil) }
         .sensoryFeedback(trigger: stage) { _, stage in
             switch stage {
@@ -198,7 +197,7 @@ struct StationIconSheet: View {
         if preview == wake { return "The original. Always free." }
         if !locked { return preview == current ? "In your collection" : "\(current.name) is on your Home Screen" }
         if store.status == .pending { return "Unlocks once the purchase is approved." }
-        if !AppStore.canMakePayments { return "Purchases are off on this iPhone" }
+        if !store.canMakePayments { return "Purchases are off on this iPhone" }
         if store.displayPrice == nil, !store.busy {
             return "The price didn’t load. You can still look through every icon."
         }
@@ -271,7 +270,7 @@ struct StationIconSheet: View {
     }
 
     @ViewBuilder private var unlockKey: some View {
-        if !AppStore.canMakePayments {
+        if !store.canMakePayments {
             Color.clear.frame(height: Self.keyHeight)
         } else if let price = store.displayPrice {
             key("Unlock \(paid) icons · \(price)", id: "unlock", action: buy)
@@ -378,7 +377,7 @@ struct StationIconSheet: View {
             case .unverified: go(.recovery(.unverified))
             case .failed: go(.recovery(failure))
             case .nothingToRestore: go(.recovery(.nothingToRestore))
-            case .unavailable: go(.recovery(AppStore.canMakePayments ? .unavailable : .purchasesOff))
+            case .unavailable: go(.recovery(store.canMakePayments ? .unavailable : .purchasesOff))
             // A refunded account still reports its old transaction, so there is nothing left to restore.
             case .revoked where failure == .restoreFailed: go(.recovery(.nothingToRestore))
             case _ where failure == .unavailable && store.displayPrice == nil: go(.recovery(.unavailable))
@@ -422,9 +421,9 @@ struct StationIconSheet: View {
         if preview == icon { notice = nil } else { seek(icon) }
         applying = true
         Task {
-            try? await UIApplication.shared.setAlternateIconName(icon.alternateName)
+            await store.install(icon.alternateName)
             // iOS is the only authority on what changed, so the lamp follows it and never the request.
-            active = UIApplication.shared.alternateIconName
+            active = store.installedIcon
             applying = false
             notice = active == icon.alternateName ? nil : .changeFailed
             go(.browse)

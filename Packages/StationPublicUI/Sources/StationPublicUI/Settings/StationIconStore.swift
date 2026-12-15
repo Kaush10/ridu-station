@@ -21,9 +21,51 @@ import UIKit
     var owned: Bool { access.owned }
     var refunded: Bool { access.verifiedRevocation }
     var status: Status { access.status }
-    var displayPrice: String? { product?.displayPrice }
+
+    var displayPrice: String? {
+        #if DEBUG || TESTFLIGHT
+        if let ceremonyLab { return ceremonyLab.price }
+        #endif
+        return product?.displayPrice
+    }
+
+    var canMakePayments: Bool {
+        #if DEBUG || TESTFLIGHT
+        if let ceremonyLab { return ceremonyLab.canMakePayments }
+        #endif
+        return AppStore.canMakePayments
+    }
+
+    var installedIcon: String? {
+        #if DEBUG || TESTFLIGHT
+        if ceremonyLab != nil { return ceremonyLabIcon }
+        #endif
+        return UIApplication.shared.alternateIconName
+    }
 
     private init() {}
+
+    #if DEBUG || TESTFLIGHT
+    @ObservationIgnored private var ceremonyLab: CeremonyLabIconScript?
+    @ObservationIgnored private var ceremonyLabIcon: String?
+
+    /// A store that answers from `script`. It never reaches StoreKit or the Home Screen icon.
+    init(ceremonyLab script: CeremonyLabIconScript) {
+        ceremonyLab = script
+        switch script.status {
+        case .unlocked: access.refresh(.active(.distantPast), revision: access.begin())
+        case .revoked: access.update(revoked: true, signed: .distantPast)
+        default: access.status = script.status
+        }
+    }
+
+    private func ceremonyLabAnswer(_ answer: Status) async throws -> Status? {
+        try await Task.sleep(for: .seconds(1.2))
+        guard answer == .unlocked || answer == .restored else { return answer }
+        access.refresh(.active(.now), revision: access.begin(), restoring: answer == .restored)
+        return nil
+    }
+    #endif
 
     // Static initialization installs exactly one listener, independent of the settings sheet's lifetime.
     private static let listener = Task {
@@ -63,6 +105,12 @@ import UIKit
         guard !busy else { return }
         operation = .load
         defer { operation = nil }
+        #if DEBUG || TESTFLIGHT
+        if let ceremonyLab {
+            _ = try? await ceremonyLabAnswer(ceremonyLab.check)
+            return
+        }
+        #endif
         await refresh()
         guard !Task.isCancelled else { return }
         let products = try? await Product.products(for: [Self.productID])
@@ -73,6 +121,12 @@ import UIKit
 
     func purchase() async {
         guard !busy, !owned, status != .pending else { return }
+        #if DEBUG || TESTFLIGHT
+        if let ceremonyLab {
+            await perform(.purchase) { try await self.ceremonyLabAnswer(ceremonyLab.purchase) }
+            return
+        }
+        #endif
         guard let product else {
             access.status = .unavailable
             return
@@ -90,11 +144,29 @@ import UIKit
 
     func restore() async {
         guard !busy else { return }
+        #if DEBUG || TESTFLIGHT
+        if let ceremonyLab {
+            await perform(.restore) { try await self.ceremonyLabAnswer(ceremonyLab.restore) }
+            return
+        }
+        #endif
         await perform(.restore) {
             try await AppStore.sync()
             await self.refresh(restoring: true)
             return nil
         }
+    }
+
+    /// Asks iOS for an icon. Read `installedIcon` for what it did.
+    func install(_ icon: String?) async {
+        #if DEBUG || TESTFLIGHT
+        if ceremonyLab != nil {
+            try? await Task.sleep(for: .seconds(0.6))
+            ceremonyLabIcon = icon
+            return
+        }
+        #endif
+        try? await UIApplication.shared.setAlternateIconName(icon)
     }
 
     private func perform(_ kind: Operation, _ action: () async throws -> Status?) async {

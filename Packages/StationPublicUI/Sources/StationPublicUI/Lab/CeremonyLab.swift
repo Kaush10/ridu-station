@@ -30,6 +30,7 @@ struct CeremonyLab: View {
             StationDrawerHeader("Ceremony Lab")
             Text("Replay ceremonies with sample data. Your account stays untouched.")
                 .publicText(PublicType.detail)
+            CeremonyLabPreviews()
             VStack(spacing: 10) {
                 Toggle("Already used (−2017)", isOn: $alreadyUsed)
                     .publicText(PublicType.rowTitle)
