@@ -32,7 +32,6 @@ struct KitGlassTileTests {
     }
 
     @Test func theGlassTileKeepsItsChromeMeasurements() {
-        #expect(GlassTileMetric.width == 118)
         #expect(GlassTileMetric.height == 178)
         #expect(GlassTileMetric.plateInset == 4)
         #expect(GlassTileMetric.plateRadius == 14)

@@ -84,14 +84,9 @@ nonisolated public enum PublicColor {
     static let batteryCobaltEdge = Color(hex: 0xDCE7FF)
     static let batteryCrimsonEdge = Color(hex: 0xFFD9DD)
 
-    public static let passPurple = Color(hex: 0x6A56E0)
-    public static let passHalo = Color(hex: 0x856EEE)
     public static let passYellow = Color(hex: 0xFFE908)
-    public static let passStubPaper = Color(hex: 0xEEE9FF)
     public static let passStubInk = Color(hex: 0x232327)
     public static let passStubMuted = Color(hex: 0x6A6A70)
-    public static let passShadowTint = Color(hex: 0x0B0A1C)
-    public static let passAmber = Color(hex: 0xFFC24A)
     public static let checkInCheckInk = Color(hex: 0x0B2A12)
     public static let onAirPhosphor = Color(hex: 0xEAFFE8)
     public static let onAirGlow = Color(hex: 0x78FF8C, 0.55)
@@ -161,8 +156,6 @@ nonisolated public enum PublicColor {
     public static let drawerCrimson = Color(hex: 0xE75A66)
     public static let drawerCrimsonTop = Color(hex: 0xF7737B)
     public static let drawerCrimsonEdge = Color(hex: 0xF8CED1)
-    public static let drawerSlab = Color(hex: 0x24262A)
-    public static let drawerWellBottom = Color(hex: 0x101113)
 
     // Today: head LCD state 2 dailies.
     public static let headDailyLit = Color(hex: 0xA6FF9E)
@@ -333,7 +326,6 @@ nonisolated public enum PublicRadius {
     public static let drawerGroup: CGFloat = 18
     public static let drawerTile: CGFloat = 16
     public static let heroSlab: CGFloat = 38
-    public static let heroArt: CGFloat = 26
 }
 
 nonisolated public enum PublicMetric {

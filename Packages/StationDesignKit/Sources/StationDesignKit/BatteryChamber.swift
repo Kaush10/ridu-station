@@ -29,7 +29,6 @@ nonisolated public struct BatteryChamberReading: Hashable, Sendable {
     public let value: Int
     public let state: State
     public let backup: Backup?
-    public var runsReady: Int { value / Self.pointsPerRun }
 
     public init(charging value: Int, secondsToFull: TimeInterval) {
         self.value = min(max(0, value), Self.capacity - 1)
@@ -80,107 +79,14 @@ nonisolated struct BatteryChamberPalette: Sendable {
     let edge: Color
 }
 
-public struct BatteryChamberGauge: View {
-    private let reading: BatteryChamberReading?
-
-    public init(_ reading: BatteryChamberReading?) {
-        self.reading = reading
-    }
-
-    public var body: some View {
-        VStack(spacing: 4) {
-            BatteryChamberStrip(reading: reading, style: .drawer)
-                .padding(6)
-                .publicSurface(.instrumentWell(radius: 10))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Battery")
-                .accessibilityValue(reading?.accessibilityValue ?? "Unavailable")
-            HStack(spacing: BatteryChamberStrip.Style.drawer.gap) {
-                ForEach(BatteryChamberReading.ceilings, id: \.self) { ceiling in
-                    Text(ceiling, format: .number)
-                        .publicText(PublicTextStyle(10, .medium, tabular: true, color: PublicColor.muted))
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
-            }
-            .padding(.horizontal, 6)
-            .accessibilityHidden(true)
-            if let reading, reading.state.isCapped {
-                backupRail(reading)
-            }
-        }
-    }
-
-    private func backupRail(_ reading: BatteryChamberReading) -> some View {
-        let estimate = reading.backup
-        let rate: String = if estimate?.gainedSinceCap == BatteryChamberReading.Backup.capacity {
-            "Max"
-        } else {
-            reading.state == .crimson ? "3× slower" : "1/18m"
-        }
-        return HStack(spacing: 6) {
-            Text("Backup").publicText(PublicTextStyle(13, .medium, color: PublicColor.muted))
-            if let estimate {
-                Text("+\(estimate.gainedSinceCap.formatted())")
-                    .publicText(PublicTextStyle(15, .semibold, tabular: true))
-                Text("est.")
-                    .publicText(PublicTextStyle(10, .medium, color: PublicColor.detail))
-                    .padding(.horizontal, 4)
-                    .publicSurface(PublicSurface(shape: .rounded(3), paints: [.solid(PublicColor.hairline)]))
-            } else {
-                Text("Filling").publicText(PublicTextStyle(13, .medium, color: PublicColor.detail))
-            }
-            Canvas { context, size in
-                let line = Path { path in
-                    path.move(to: CGPoint(x: 0, y: size.height / 2))
-                    path.addLine(to: CGPoint(x: size.width, y: size.height / 2))
-                }
-                context.stroke(line, with: .color(reading.state.palette.ink.opacity(0.65)),
-                               style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [4, 3]))
-            }
-            .frame(minWidth: 12, maxWidth: .infinity)
-            .frame(height: 2)
-            .accessibilityHidden(true)
-            Text(rate).publicText(PublicTextStyle(11, .medium, tabular: true, color: PublicColor.muted))
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-public struct BatteryChamberRunBar: View {
-    private let reading: BatteryChamberReading?
-
-    public init(_ reading: BatteryChamberReading?) {
-        self.reading = reading
-    }
-
-    public var body: some View {
-        BatteryChamberStrip(reading: reading, style: .bay)
-    }
-}
-
+/// The head LCD's four chambers.
 struct BatteryChamberStrip: View {
-    enum Style {
-        case drawer, bay, lcd
-
-        var gap: CGFloat { self == .lcd ? 2 : 6 }
-        var height: CGFloat {
-            switch self {
-            case .drawer: 16
-            case .bay: 14
-            case .lcd: 9
-            }
-        }
-        var inset: CGFloat { self == .lcd ? 0 : 2 }
-        var radius: CGFloat { self == .lcd ? 2 : 4 }
-    }
-
     let reading: BatteryChamberReading?
-    let style: Style
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        BatteryChamberTrack(value: Double(reading?.value ?? 0), palette: reading?.state.palette, style: style)
-            .frame(height: style.height)
+        BatteryChamberTrack(value: Double(reading?.value ?? 0), palette: reading?.state.palette)
+            .frame(height: 9)
             .animation(PublicMotion.unlessReduced(PublicMotion.chamberFill, reduceMotion), value: reading?.value)
             .accessibilityHidden(true)
     }
@@ -189,7 +95,6 @@ struct BatteryChamberStrip: View {
 private struct BatteryChamberTrack: View, Animatable {
     var value: Double
     let palette: BatteryChamberPalette?
-    let style: BatteryChamberStrip.Style
 
     nonisolated var animatableData: Double {
         get { value }
@@ -199,33 +104,32 @@ private struct BatteryChamberTrack: View, Animatable {
     var body: some View {
         Canvas { context, size in
             let count = CGFloat(BatteryChamberReading.chamberCount)
-            let width = (size.width - style.gap * (count - 1)) / count
-            guard width > 2 * style.inset else { return }
-            let trackShape = PublicShape.rounded(style.radius)
-            let fillShape = PublicShape.rounded(style.radius - style.inset)
+            let gap: CGFloat = 2
+            let width = (size.width - gap * (count - 1)) / count
+            guard width > 0 else { return }
+            let chamber = PublicShape.rounded(2)
             var filled = Path()
             var edges = Path()
             for (index, ceiling) in BatteryChamberReading.ceilings.enumerated() {
-                let track = CGRect(x: CGFloat(index) * (width + style.gap), y: 0, width: width, height: size.height)
-                context.fill(trackShape.path(in: track), with: .color(palette?.track ?? PublicColor.lampOff))
+                let track = CGRect(x: CGFloat(index) * (width + gap), y: 0, width: width, height: size.height)
+                context.fill(chamber.path(in: track), with: .color(palette?.track ?? PublicColor.lampOff))
                 guard palette != nil else { continue }
                 let fraction = BatteryChamberReading.fill(value, upTo: ceiling)
-                var fill = track.insetBy(dx: style.inset, dy: style.inset)
+                var fill = track
                 fill.size.width *= fraction
                 guard fill.width > 0 else { continue }
 
-                filled.addPath(fillShape.path(in: fill))
+                filled.addPath(chamber.path(in: fill))
                 if fraction < 1 {
                     let edge = CGRect(x: max(fill.minX, fill.maxX - 1), y: fill.minY, width: 1, height: fill.height)
                     edges.addRect(edge)
                 }
             }
             guard let palette, !filled.isEmpty else { return }
-            let top = CGPoint(x: 0, y: style.inset)
-            let bottom = CGPoint(x: 0, y: size.height - style.inset)
             var lit = context
-            lit.addFilter(.shadow(color: palette.ink.opacity(0.4), radius: style == .drawer ? 3 : 2))
-            lit.fill(filled, with: .linearGradient(Gradient(colors: palette.fill.reversed()), startPoint: top, endPoint: bottom))
+            lit.addFilter(.shadow(color: palette.ink.opacity(0.4), radius: 2))
+            lit.fill(filled, with: .linearGradient(Gradient(colors: palette.fill.reversed()), startPoint: .zero,
+                                                   endPoint: CGPoint(x: 0, y: size.height)))
             if !edges.isEmpty {
                 var edgeContext = context
                 edgeContext.clip(to: filled)

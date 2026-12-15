@@ -124,7 +124,6 @@ public struct PublicRankChip: View {
 }
 
 nonisolated public enum GlassTileMetric {
-    public static let width: CGFloat = 118
     public static let height: CGFloat = 178
     public static let plateInset: CGFloat = 4
     public static let plateRadius: CGFloat = 14

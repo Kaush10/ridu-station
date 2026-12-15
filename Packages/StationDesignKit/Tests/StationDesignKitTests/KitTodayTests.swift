@@ -55,7 +55,6 @@ struct KitTodayTests {
 
     @Test func todayWaitingAmberIsItsOwnInk() {
         #expect(rgb(PublicColor.waitingAmber) == 0xFFB21A)
-        #expect(rgb(PublicColor.passAmber) == 0xFFC24A)
         #expect(rgb(PublicColor.engageRim) == rgb(PublicColor.batteryGreenEdge))
         #expect(rgba(PublicColor.headDailyBloom) == 0xA6FF9E73)
     }
@@ -125,10 +124,9 @@ struct KitTodayTests {
     // MARK: Motion
 
     @Test func theModeSwitchAndRetunedPassSpringsMatchSpecMotion() {
-        #expect(PublicMotion.passSnapSpring == Spring(response: 0.38, dampingRatio: 0.72))
         #expect(PublicMotion.passLatchSpring == Spring(response: 0.34, dampingRatio: 0.66))
-        #expect(PublicMotion.passShootSpring == Spring(response: 0.30, dampingRatio: 0.80))
-        #expect(PublicMotion.tabSnapSpring == Spring(response: 0.24, dampingRatio: 0.80))
+        #expect(PublicMotion.passShoot == Animation.spring(response: 0.30, dampingFraction: 0.80))
+        #expect(PublicMotion.tabSnap == Animation.spring(response: 0.24, dampingFraction: 0.80))
         #expect(PublicMotion.ticketDrop == Animation.timingCurve(0.5, 0, 0.75, 0.55, duration: 0.11))
         #expect(PublicMotion.passReduced == Animation.easeInOut(duration: 0.2))
         #expect(PublicHaptics.engageCheckpoint == SensoryFeedback.impact(flexibility: .rigid, intensity: 0.6))

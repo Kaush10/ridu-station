@@ -25,23 +25,25 @@ public extension PublicSurface {
         shadows: [.inset(0, 2, 2, 0, 0x000000E6), .inset(0, 0, 0, 1, 0xFFFFFF0D), .outer(0, 1, 0, 0, 0xFFFFFF12)])
 
     static func well(radius: CGFloat = PublicRadius.well) -> PublicSurface {
-        PublicSurface(shape: .rounded(radius), paints: [.vertical([(0x121315FF, 0), (0x17181BFF, 1)])],
-                      shadows: wellFrame, glassRole: .well)
+        recess(.rounded(radius), glass: .well)
     }
 
     static func drawerGroup(radius: CGFloat = PublicRadius.instrument) -> PublicSurface {
-        PublicSurface(shape: .rounded(radius), paints: [.vertical([(0x121315FF, 0), (0x17181BFF, 1)])],
-                      shadows: wellFrame, glassRole: .group)
+        recess(.rounded(radius), glass: .group)
     }
 
     static func drawerTile(radius: CGFloat = PublicRadius.instrument) -> PublicSurface {
-        PublicSurface(shape: .rounded(radius), paints: [.vertical([(0x121315FF, 0), (0x17181BFF, 1)])],
-                      shadows: wellFrame, glassRole: .tile)
+        recess(.rounded(radius), glass: .tile)
     }
 
     static func drawerPill() -> PublicSurface {
-        PublicSurface(shape: .capsule, paints: [.vertical([(0x121315FF, 0), (0x17181BFF, 1)])],
-                      shadows: wellFrame, glassRole: .pill)
+        recess(.capsule, glass: .pill)
+    }
+
+    /// The one recessed face. `glass` is what it becomes on a glass sheet.
+    private static func recess(_ shape: PublicShape, glass: PublicGlassRole) -> PublicSurface {
+        PublicSurface(shape: shape, paints: [.vertical([(0x121315FF, 0), (0x17181BFF, 1)])],
+                      shadows: wellFrame, glassRole: glass)
     }
 
     static func instrumentWell(radius: CGFloat = PublicRadius.instrument) -> PublicSurface {

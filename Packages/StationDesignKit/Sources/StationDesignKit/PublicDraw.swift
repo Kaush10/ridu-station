@@ -272,11 +272,6 @@ public struct PublicSurface: View, Equatable {
             PublicDraw.surface(&context, in: rect, shape: shape, paints: paints, shadows: shadows)
         }
     }
-
-    /// The same surface with another background layer over its own.
-    public func painted(_ paint: PublicPaint) -> PublicSurface {
-        PublicSurface(shape: shape, paints: paints + [paint], shadows: shadows, glassRole: glassRole)
-    }
 }
 
 /// A surface behind a view at the view's size. A new size is a new canvas (`id`), because a canvas that is only

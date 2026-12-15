@@ -28,18 +28,15 @@ nonisolated public enum PublicMotion {
     public static let headDrum = Animation.spring(response: 0.42, dampingFraction: 0.72)
     public static let headDrumFade = Animation.easeOut(duration: 0.15)
     public static let lipGlintFade = Animation.easeOut(duration: 0.24)
-    public static let passSnapSpring = Spring(response: 0.38, dampingRatio: 0.72)
     /// The Today deck's boxes trading height: stiff, with under a 1% overshoot, so the well's top edge firms into place
     /// rather than wobbling. The slab's total height never moves, because every box rides the same spring.
     public static let deckMorph = Animation.spring(response: 0.28, dampingFraction: 0.84)
     public static let passLatchSpring = Spring(response: 0.34, dampingRatio: 0.66)
     public static let hatchSwingSpring = Spring(response: 0.34, dampingRatio: 0.55)
     public static let hatchPushSpring = Spring(response: 0.69, dampingRatio: 0.75)
-    public static let passLatch = Animation.spring(response: 0.34, dampingFraction: 0.66)
+    public static let passLatch = Animation.spring(passLatchSpring)
     /// Today mode switch: the pass deck shooting in, and the battery tab snapping to its tuck.
-    public static let passShootSpring = Spring(response: 0.30, dampingRatio: 0.80)
     public static let passShoot = Animation.spring(response: 0.30, dampingFraction: 0.80)
-    public static let tabSnapSpring = Spring(response: 0.24, dampingRatio: 0.80)
     public static let tabSnap = Animation.spring(response: 0.24, dampingFraction: 0.80)
     /// The ticket's exit: a 4 pt lift, then the drop out of the deck.
     public static let ticketLift = Animation.easeInOut(duration: 0.06)
@@ -80,7 +77,7 @@ nonisolated public enum PublicMotion {
     public static let todayScreenIn = Animation.easeOut(duration: 0.16)
     public static let todayScreenOut = Animation.easeIn(duration: 0.18)
     public static let crtOff = Animation.timingCurve(0.55, 0, 0.85, 0.4, duration: 0.15)
-    public static let crtOn = Animation.timingCurve(0.12, 0.75, 0.3, 1, duration: 0.36)
+    public static let crtOn = Animation.timingCurve(crtOnCurve, duration: crtOnDuration)
     /// `crtOn`'s curve and length, for keyframes that finish a power-on on it.
     public static let crtOnCurve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.12, y: 0.75),
                                                     endControlPoint: UnitPoint(x: 0.3, y: 1))
@@ -99,9 +96,9 @@ nonisolated public enum PublicMotion {
     /// it floats in depth on 2.4 s drifts and glints once over half a second; a tap calms the float in 120 ms. The open
     /// itself is a keyframe timeline beside the ceremony; the torn stub drops on a loose spring that overshoots to
     /// about 6.5° and hangs at 4.5°. Landed, the ticket drifts linearly for 330 ms, dips 140 ms, and 70 ms into the dip
-    /// the accelerating 300 ms pull takes it into the deck's slot, the stub sealing in its first 200 ms, and the deck
-    /// takes the hit on a squash. In depth its top tips toward you on the dip, leans furthest in over the pull's first
-    /// 160 ms, and squares up over the last 120 ms.
+    /// the accelerating 300 ms pull takes it into the deck's slot, the stub sealing in its first 200 ms. In
+    /// depth its top tips toward you on the dip, leans furthest in over the pull's first 160 ms, and squares up over
+    /// the last 120 ms.
     public static let claimDraw = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: 0.26)
     public static let claimRise = Animation.spring(response: 0.5, dampingFraction: 0.74)
     public static let claimDim = Animation.easeOut(duration: 0.32)
@@ -119,7 +116,6 @@ nonisolated public enum PublicMotion {
     public static let claimLift = Animation.easeOut(duration: 0.1)
     public static let claimFly = Animation.timingCurve(0.6, 0, 0.9, 0.55, duration: 0.3)
     public static let claimUndim = Animation.easeInOut(duration: 0.3)
-    public static let claimSquash = Animation.spring(response: 0.28, dampingFraction: 0.5)
     public static let claimReduced = Animation.easeInOut(duration: 0.2)
     public static let ceremonySealBreak = Animation.spring(response: 0.42, dampingFraction: 0.86)
     public static let ceremonyStamp = Animation.spring(response: 0.28, dampingFraction: 0.62)
@@ -137,9 +133,6 @@ nonisolated public enum PublicMotion {
     public static let afterglowStageReducedFade = Animation.easeInOut(duration: 0.25)
     public static let afterglowSealedPulse = Animation.easeInOut(duration: 1.2)
 
-    public static func passSnap(initialVelocity: Double, reduceMotion: Bool) -> Animation {
-        reduceMotion ? passReduced : .interpolatingSpring(passSnapSpring, initialVelocity: initialVelocity)
-    }
     /// Takes over whatever is in flight and lands at once, so a finger that catches a moving drawer holds it where it
     /// is drawn instead of having the rest of the settle added on top.
     public static let takeOver = Animation(PublicTakeOver())
@@ -162,7 +155,6 @@ nonisolated struct PublicTakeOver: CustomAnimation {
 
 nonisolated public enum PublicHaptics {
     static let shutter = SensoryFeedback.impact(weight: .medium, intensity: 0.65)
-    public static let litKey = SensoryFeedback.impact(flexibility: .rigid, intensity: 0.9)
     public static let metalKey = SensoryFeedback.impact(weight: .medium, intensity: 0.7)
     public static let glassKey = SensoryFeedback.impact(weight: .light, intensity: 0.6)
     public static let segment = SensoryFeedback.impact(flexibility: .rigid, intensity: 0.5)
@@ -338,27 +330,19 @@ nonisolated public struct PublicImpulse: Hashable, Sendable {
 public extension View {
     /// Scales up by `impulse` and springs back each time `trigger` changes. Still under Reduce Motion.
     func publicPop(_ impulse: PublicImpulse, trigger: some Equatable & Sendable) -> some View {
-        modifier(PublicImpulseEffect(impulse: impulse, trigger: trigger, hop: false))
-    }
-
-    /// Hops up by `impulse` points and springs back each time `trigger` changes. Still under Reduce Motion.
-    func publicHop(_ impulse: PublicImpulse, trigger: some Equatable & Sendable) -> some View {
-        modifier(PublicImpulseEffect(impulse: impulse, trigger: trigger, hop: true))
+        modifier(PublicImpulseEffect(impulse: impulse, trigger: trigger))
     }
 }
 
 private struct PublicImpulseEffect<Trigger: Equatable & Sendable>: ViewModifier {
     let impulse: PublicImpulse
     let trigger: Trigger
-    let hop: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         let velocity = reduceMotion ? 0 : impulse.startVelocity
         content.keyframeAnimator(initialValue: 0.0, trigger: trigger) { view, kick in
-            view
-                .scaleEffect(hop ? 1 : 1 + kick)
-                .offset(y: hop ? -kick : 0)
+            view.scaleEffect(1 + kick)
         } keyframes: { _ in
             SpringKeyframe(0, spring: impulse.spring, startVelocity: velocity)
         }

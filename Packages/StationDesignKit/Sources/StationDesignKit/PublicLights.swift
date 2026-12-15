@@ -405,7 +405,7 @@ struct PublicLCD: View {
                     .contentTransition(.numericText())
                     .fixedSize()
             }
-            BatteryChamberStrip(reading: status.reading, style: .lcd)
+            BatteryChamberStrip(reading: status.reading)
                 .frame(width: 34)
             Text(status.detail)
                 .fixedPublicFont(.lcd(12, .medium))

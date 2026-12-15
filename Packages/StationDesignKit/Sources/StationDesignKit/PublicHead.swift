@@ -27,10 +27,6 @@ private struct PublicHeadReadoutPreference: PreferenceKey {
 }
 
 public extension View {
-    func publicHeadBatteryStatus(_ status: PublicHeadBatteryStatus) -> some View {
-        preference(key: PublicHeadReadoutPreference.self, value: .battery(status))
-    }
-
     func publicHeadReadout(_ readout: PublicHeadReadout?) -> some View {
         preference(key: PublicHeadReadoutPreference.self, value: readout)
     }

@@ -6,24 +6,22 @@ import Testing
 
 struct KitInstrumentTests {
     @Test func chambersMeasureFullRunsAndPartialCharge() {
-        let cases: [(Int, Int, [Double])] = [
-            (0, 0, [0.0, 0, 0, 0]),
-            (60, 1, [1, 0, 0, 0]),
-            (120, 2, [1, 1, 0, 0]),
-            (179, 2, [1, 1, 59.0 / 60, 0]),
-            (180, 3, [1, 1, 1, 0]),
-            (182, 3, [1, 1, 1, 2.0 / 60]),
-            (218, 3, [1, 1, 1, 38.0 / 60]),
+        let cases: [(Int, [Double])] = [
+            (0, [0, 0, 0, 0]),
+            (60, [1, 0, 0, 0]),
+            (120, [1, 1, 0, 0]),
+            (179, [1, 1, 59.0 / 60, 0]),
+            (180, [1, 1, 1, 0]),
+            (182, [1, 1, 1, 2.0 / 60]),
+            (218, [1, 1, 1, 38.0 / 60]),
         ]
-        for (value, runs, fills) in cases {
+        for (value, fills) in cases {
             let reading = BatteryChamberReading(charging: value, secondsToFull: 20_880)
-            #expect(reading.runsReady == runs)
             for (ceiling, fill) in zip([60, 120, 180, 240], fills) {
                 #expect(abs(reading.fill(upTo: ceiling) - fill) < 0.000001)
             }
         }
         let full = BatteryChamberReading(cappedWith: nil)
-        #expect(full.runsReady == 4)
         #expect([60, 120, 180, 240].map { full.fill(upTo: $0) } == [1, 1, 1, 1])
     }
 
