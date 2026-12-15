@@ -20,6 +20,7 @@ struct TodayScreen: View {
             TodayBroadcastBattery(instrument: $0, dailies: board.bulbs,
                                   nextDailyReset: inputs.clock.nextDailyReset(after: inputs.now))
         }
+        let headReadout = TodayFormat().headReadout(board, mode: .battery, in: inputs)
         #if DEBUG || TESTFLIGHT
         // Read in the same pass as the board: readiness and the inputs it vouches for change together.
         let firstScreen = TodayFirstScreen(board: board, cards: cards, channels: channels, codes: codes,
@@ -31,11 +32,11 @@ struct TodayScreen: View {
                    pageContentOwnsLayout: true) {
             BrushWordmark(wordmark)
         } medium: {
-            TodayInstrument(board: board, instrument: instrument, history: false, openDay: openDay)
-                .modifier(TodayHeadReadout(board: board, cards: cards, inputs: inputs, mode: $deckMode))
+            TodayInstrument(board: board, instrument: instrument, history: false).equatable()
+                .modifier(TodayHeadReadout(base: headReadout, hasPass: cards.pass != nil, mode: $deckMode))
         } expanded: {
             if board.activity != nil {
-                TodayInstrument(board: board, instrument: instrument, history: true, openDay: openDay)
+                TodayInstrument(board: board, instrument: instrument, history: true).equatable()
             }
         } content: {
             TodayBody(board: board, accountCards: cards, channels: channels, broadcastBattery: broadcastBattery,
@@ -56,9 +57,9 @@ struct TodayScreen: View {
         .onChange(of: cards.pass == nil) { _, gone in
             if gone { deckMode = .battery }
         }
-        .onChange(of: navigation.extras(of: .today), initial: true) { _, extras in
-            openDeckRoute(extras)
-        }
+        #if DEBUG
+        .modifier(TodayDebugDeckRoute(mode: $deckMode))
+        #endif
         .toolbar {
             ToolbarItem(placement: .primaryAction) { TodayActions(board: board).stationToolbarGlass() }
                 .sharedBackgroundVisibility(.hidden)
@@ -83,28 +84,36 @@ struct TodayScreen: View {
             #endif
         }
     }
-
-    private func openDeckRoute(_ extras: [String: String]) {
-        #if DEBUG
-        if extras["deck"] == "pass" { deckMode = .pass }
-        #endif
-    }
-
-    private var openDay: String? {
-        guard case .day(let day) = navigation.sheet(of: .today) else { return nil }
-        return (day ?? station.inputs.clock.day(containing: station.inputs.now)).description
-    }
 }
 
-/// Read the binding here so a mode switch doesn't project the pass, check-in calendar and channels again.
-private struct TodayHeadReadout: ViewModifier {
-    let board: TodayBoard
-    let cards: TodayAccountCards
-    let inputs: PublicInputs
+#if DEBUG
+private struct TodayDebugDeckRoute: ViewModifier {
+    @Binding var mode: PublicHeadTodayStatus.Mode
+    @Environment(PublicNavigation.self) private var navigation
+
+    func body(content: Content) -> some View {
+        content.onChange(of: navigation.extras(of: .today), initial: true) { _, extras in
+            if extras["deck"] == "pass" { mode = .pass }
+        }
+    }
+}
+#endif
+
+/// Read the binding here so a mode switch reuses the formatted battery readout without rebuilding the instrument or
+/// activity history.
+struct TodayHeadReadout: ViewModifier {
+    let base: PublicHeadReadout
+    let hasPass: Bool
     @Binding var mode: PublicHeadTodayStatus.Mode
 
     func body(content: Content) -> some View {
-        content.publicHeadReadout(TodayFormat().headReadout(board, mode: cards.mode(mode), in: inputs))
+        content.publicHeadReadout(Self.resolved(base: base, hasPass: hasPass, mode: mode))
+    }
+
+    static func resolved(base: PublicHeadReadout, hasPass: Bool, mode: PublicHeadTodayStatus.Mode) -> PublicHeadReadout {
+        guard hasPass, mode == .pass, case .today(let status) = base else { return base }
+        return .today(PublicHeadTodayStatus(mode: .pass, reading: status.reading, fact: status.fact,
+                                            history: status.history, dailiesDone: status.dailiesDone, lip: status.lip))
     }
 }
 

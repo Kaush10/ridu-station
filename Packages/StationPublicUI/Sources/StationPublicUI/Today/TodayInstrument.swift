@@ -4,25 +4,27 @@ import SwiftUI
 
 /// Both detents stack the battery slab, a 402 × 59 slot and the history well, so the well's top holds still and only
 /// the slot and the well's contents change between them.
-struct TodayInstrument: View {
+struct TodayInstrument: View, @MainActor Equatable {
     let board: TodayBoard
     let instrument: TodayBatteryInstrument?
     let history: Bool
-    let openDay: String?
-    @Environment(PublicNavigation.self) private var navigation
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.board == rhs.board
+            && lhs.instrument?.battery == rhs.instrument?.battery
+            && lhs.instrument?.reading == rhs.instrument?.reading
+            && lhs.history == rhs.history
+    }
 
     var body: some View {
-        let detent = navigation.detent(of: .today)
-        let isLive = Self.tickerIsLive(detent: detent, history: history, hasActivity: board.activity != nil)
         VStack(alignment: .leading, spacing: 0) {
-            TodayBattery(instrument: instrument, isLive: isLive)
+            TodayBattery(instrument: instrument, history: history, hasActivity: board.activity != nil).equatable()
             slot
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: TodayEngagementRow.height, alignment: .top)
                 .padding(EdgeInsets(top: 16, leading: 16, bottom: 0, trailing: 16))
             if let activity = board.activity {
-                TodayActivityWell(activity: activity, history: history, openDay: openDay)
-                    .equatable()
+                TodayActivitySlot(activity: activity, history: history)
                     .padding(EdgeInsets(top: 18, leading: 16, bottom: 0, trailing: 16))
             }
         }
@@ -32,26 +34,60 @@ struct TodayInstrument: View {
         history ? detent == .expanded : (detent == .medium || (detent == .expanded && !hasActivity))
     }
 
+    static func openDay(for route: PublicSheetRoute?, today: GameDay) -> String? {
+        guard case .day(let day) = route else { return nil }
+        return (day ?? today).description
+    }
+
     @ViewBuilder private var slot: some View {
         if history {
-            if let activity = board.activity { TodayStats(activity: activity) }
+            if let activity = board.activity { TodayStats(activity: activity).equatable() }
         } else if let engagement = board.engagement {
-            TodayEngagementRow(engagement: engagement, isShown: navigation.detent(of: .today) == .medium,
-                               isUncovered: !navigation.hasSheet(on: .today))
+            TodayEngagementSlot(engagement: engagement)
         } else {
             TodayDarkMessage(connection: board.connection)
         }
     }
 }
 
-private struct TodayBattery: View {
+private struct TodayEngagementSlot: View {
+    let engagement: TodayBoard.Engagement
+    @Environment(PublicNavigation.self) private var navigation
+
+    var body: some View {
+        TodayEngagementRow(engagement: engagement, isShown: navigation.detent(of: .today) == .medium,
+                           isUncovered: !navigation.hasSheet(on: .today))
+    }
+}
+
+private struct TodayActivitySlot: View {
+    let activity: PublicActivity
+    let history: Bool
+    @Environment(PublicNavigation.self) private var navigation
+
+    var body: some View {
+        TodayActivityWell(activity: activity, history: history,
+                          openDay: TodayInstrument.openDay(for: navigation.sheet(of: .today), today: activity.today))
+            .equatable()
+    }
+}
+
+private struct TodayBattery: View, @MainActor Equatable {
     let instrument: TodayBatteryInstrument?
-    let isLive: Bool
+    let history: Bool
+    let hasActivity: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let ticker = PublicTextStyle(15, .semibold, tabular: true, maxScale: 1.25)
     private static let line = PublicTextStyle(13, tabular: true, color: PublicColor.muted, maxScale: 1.25)
     private static let note = PublicTextStyle(11, color: PublicColor.muted, maxScale: 1.2)
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.instrument?.battery == rhs.instrument?.battery
+            && lhs.instrument?.reading == rhs.instrument?.reading
+            && lhs.history == rhs.history
+            && lhs.hasActivity == rhs.hasActivity
+    }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -61,7 +97,7 @@ private struct TodayBattery: View {
                 if let instrument { status(instrument) }
             }
             .padding(.horizontal, 4)
-            TodaySlabGauge(reading: instrument?.reading)
+            TodaySlabGauge(reading: instrument?.reading).equatable()
         }
         .padding(EdgeInsets(top: 14, leading: 16, bottom: 0, trailing: 16))
     }
@@ -105,9 +141,9 @@ private struct TodayBattery: View {
                 switch instrument.battery.state {
                 case .charging(let next, let full):
                     if reading.state == .amber {
-                        TodayNearCapTicker(full: full, isLive: isLive)
+                        TodayNearCapTicker(full: full, history: history, hasActivity: hasActivity)
                     } else {
-                        TodayChargeTicker(next: next, full: full, isLive: isLive)
+                        TodayChargeTicker(next: next, full: full, history: history, hasActivity: hasActivity)
                     }
                 case .capped:
                     Text(TodayFormat.cappedDuration(instrument))
@@ -136,11 +172,15 @@ private struct TodayBattery: View {
     }
 }
 
-private struct TodaySlabGauge: View {
+private struct TodaySlabGauge: View, @MainActor Equatable {
     let reading: BatteryChamberReading?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let tick = PublicTextStyle(10, .medium, tabular: true, color: PublicColor.muted, maxScale: 1.25)
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.reading == rhs.reading
+    }
 
     var body: some View {
         VStack(spacing: 5) {
@@ -227,39 +267,55 @@ private struct TodaySlabChambers: View, Animatable {
 private struct TodayChargeTicker: View {
     let next: Date
     let full: Date
-    let isLive: Bool
+    let history: Bool
+    let hasActivity: Bool
     @Environment(PublicStation.self) private var station
+    @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VisibleClock(.periodic(from: .now, by: 1), enabled: isLive) {
-            let text = TodayFormat.nextCharge(next: next, full: full, now: station.now())
-            Text(text)
-                .publicText(TodayBattery.ticker)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .contentTransition(.numericText(countsDown: true))
-                .animation(PublicMotion.unlessReduced(PublicMotion.number, reduceMotion), value: text)
+        if TodayInstrument.tickerIsLive(detent: navigation.detent(of: .today), history: history, hasActivity: hasActivity) {
+            VisibleClock(.periodic(from: .now, by: 1)) { label }
+        } else {
+            label
         }
+    }
+
+    private var label: some View {
+        let text = TodayFormat.nextCharge(next: next, full: full, now: station.now())
+        return Text(text)
+            .publicText(TodayBattery.ticker)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .contentTransition(.numericText(countsDown: true))
+            .animation(PublicMotion.unlessReduced(PublicMotion.number, reduceMotion), value: text)
     }
 }
 
 private struct TodayNearCapTicker: View {
     let full: Date
-    let isLive: Bool
+    let history: Bool
+    let hasActivity: Bool
     @Environment(PublicStation.self) private var station
+    @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VisibleClock(.everyMinute, enabled: isLive) {
-            let text = "Full in \(TodayFormat.span(full.timeIntervalSince(station.now())))"
-            Text(text)
-                .publicText(TodayBattery.ticker)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .contentTransition(.numericText(countsDown: true))
-                .animation(PublicMotion.unlessReduced(PublicMotion.number, reduceMotion), value: text)
+        if TodayInstrument.tickerIsLive(detent: navigation.detent(of: .today), history: history, hasActivity: hasActivity) {
+            VisibleClock(.everyMinute) { label }
+        } else {
+            label
         }
+    }
+
+    private var label: some View {
+        let text = "Full in \(TodayFormat.span(full.timeIntervalSince(station.now())))"
+        return Text(text)
+            .publicText(TodayBattery.ticker)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .contentTransition(.numericText(countsDown: true))
+            .animation(PublicMotion.unlessReduced(PublicMotion.number, reduceMotion), value: text)
     }
 }
 
@@ -283,8 +339,12 @@ private struct TodayDarkMessage: View {
     }
 }
 
-private struct TodayStats: View {
+private struct TodayStats: View, @MainActor Equatable {
     let activity: PublicActivity
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.activity == rhs.activity
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {

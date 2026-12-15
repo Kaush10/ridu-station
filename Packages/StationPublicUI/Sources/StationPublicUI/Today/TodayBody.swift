@@ -36,7 +36,7 @@ struct TodayBody: View {
             }
             switch board.connection {
             case .noAccount, .uidOnly:
-                TodayLinkSlab(uidOnly: board.connection == .uidOnly)
+                TodayLinkSlab(uidOnly: board.connection == .uidOnly).equatable()
             case .reading where isReading && broadcastBattery == nil:
                 TodayReadingSlab()
             default:
@@ -50,7 +50,7 @@ struct TodayBody: View {
                     }
                     .zIndex(1)
                     if let window = accountCards.checkIn {
-                        TodayCheckInCard(window: window)
+                        TodayCheckInCard(window: window).equatable()
                             .id(uid)
                             .padding(.top, hasBroadcast || accountCards.pass != nil ? 12 : 0)
                             .zIndex(2)
@@ -102,10 +102,14 @@ private struct TodayReadingSlab: View {
     }
 }
 
-private struct TodayCheckInCard: View {
+private struct TodayCheckInCard: View, @MainActor Equatable {
     let window: TodayCheckInWindow
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.window == rhs.window
+    }
 
     var body: some View {
         TodayCheckInRitual(window: window, action: station.checkInAction, onAccount: { page in
@@ -131,9 +135,9 @@ private struct TodayStatusSlab: View {
     }
 
     @ViewBuilder private func row(_ slab: TodayBoard.Slab) -> some View {
-        let format = TodayFormat()
         switch slab {
         case .patchMaintenance(let backAt):
+            let format = TodayFormat()
             TodaySlabRow(title: "Patch maintenance", detail: "Game back at about \(format.time(backAt))", chevron: false) {
                 TodayMetalSocket(symbol: "wrench.adjustable")
             } trailing: {
@@ -183,9 +187,13 @@ private struct TodayStatusSlab: View {
     static let unit = PublicTextStyle(12, .medium, expanded: true, color: PublicColor.muted)
 }
 
-private struct TodayLinkSlab: View {
+private struct TodayLinkSlab: View, @MainActor Equatable {
     let uidOnly: Bool
     @Environment(PublicNavigation.self) private var navigation
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.uidOnly == rhs.uidOnly
+    }
 
     var body: some View {
         StationGlyphCard(systemName: "person.text.rectangle", minimumDisplay: 104,
@@ -203,23 +211,74 @@ private struct TodayLinkSlab: View {
     }
 }
 
-private struct TodayNeedsYou: View, @MainActor Equatable {
-    let rows: [TodayBoard.NeedsYou]
-    let now: Date
+struct TodayNeedsYou: View, @MainActor Equatable {
+    struct Row: Identifiable, Equatable {
+        enum Socket: Equatable {
+            case metal(symbol: String, tint: Color)
+            case crt(art: URL?, symbol: String)
+        }
+
+        enum Action: Equatable {
+            case battery
+            case endgame
+            case event(String)
+        }
+
+        let id: TodayBoard.NeedsYou
+        let title: String
+        let detail: String
+        let value: String
+        let unit: String
+        let caption: String
+        let socket: Socket
+        let action: Action
+    }
+
+    let items: [Row]
     @State private var openings = 0
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.openURL) private var openURL
     @Environment(\.publicLinkScheme) private var linkScheme
 
+    init(rows: [TodayBoard.NeedsYou], now: Date) {
+        var format: TodayFormat?
+        items = rows.map { row in
+            switch row {
+            case .batteryNearCap(let current, let max, let fullAt):
+                let clock = format ?? TodayFormat()
+                format = clock
+                let left = TodayFormat.closesIn(fullAt.timeIntervalSince(now))
+                return Row(id: row, title: "Battery near cap",
+                           detail: "\(current) of \(max) · full at \(clock.time(fullAt))",
+                           value: left.value, unit: left.unit, caption: "to full",
+                           socket: .metal(symbol: "battery.75percent", tint: PublicColor.amber),
+                           action: .battery)
+            case .endgame(let deadline):
+                let left = TodayFormat.closesIn(deadline.closes.timeIntervalSince(now))
+                return Row(id: row, title: TodayFormat.endgameName(deadline),
+                           detail: TodayFormat.endgameDetail(deadline),
+                           value: left.value, unit: left.unit, caption: "left",
+                           socket: .crt(art: nil, symbol: deadline.symbol),
+                           action: .endgame)
+            case .event(let event):
+                let left = TodayFormat.closesIn(event.ends.timeIntervalSince(now))
+                return Row(id: row, title: event.name, detail: "Not claimed yet",
+                           value: left.value, unit: left.unit, caption: "left",
+                           socket: .crt(art: event.cover, symbol: "sparkles.tv"),
+                           action: .event(event.id))
+            }
+        }
+    }
+
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.rows == rhs.rows && lhs.now == rhs.now
+        lhs.items == rhs.items
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             TodaySectionHeader("Needs you")
             VStack(spacing: 0) {
-                ForEach(Array(rows.enumerated()), id: \.element) { index, row in
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, row in
                     if index > 0 { TodayHairline() }
                     self.row(row)
                 }
@@ -229,51 +288,30 @@ private struct TodayNeedsYou: View, @MainActor Equatable {
         .sensoryFeedback(PublicHaptics.glassKey, trigger: openings)
     }
 
-    @ViewBuilder private func row(_ row: TodayBoard.NeedsYou) -> some View {
-        let format = TodayFormat()
-        switch row {
-        case .batteryNearCap(let current, let max, let fullAt):
-            let left = TodayFormat.closesIn(fullAt.timeIntervalSince(now))
-            Button {
-                openings += 1
+    private func row(_ row: Row) -> some View {
+        Button {
+            openings += 1
+            switch row.action {
+            case .battery:
                 navigation.setDetent(.medium, of: .today)
-            } label: {
-                TodaySlabRow(title: "Battery near cap", detail: "\(current) of \(max) · full at \(format.time(fullAt))",
-                             chevron: true) {
-                    TodayMetalSocket(symbol: "battery.75percent", tint: PublicColor.amber)
-                } trailing: {
-                    TodayRowFigure(value: left.value, unit: left.unit, caption: "to full", urgent: true)
-                }
-            }
-            .buttonStyle(TodayRowButtonStyle())
-        case .endgame(let deadline):
-            let left = TodayFormat.closesIn(deadline.closes.timeIntervalSince(now))
-            Button {
-                openings += 1
+            case .endgame:
                 openURL(PublicLink.url(to: .endgame, scheme: linkScheme))
-            } label: {
-                TodaySlabRow(title: TodayFormat.endgameName(deadline), detail: TodayFormat.endgameDetail(deadline),
-                             chevron: true) {
-                    TodayCRTSocket(art: nil, symbol: deadline.symbol)
-                } trailing: {
-                    TodayRowFigure(value: left.value, unit: left.unit, caption: "left", urgent: true)
-                }
+            case .event(let id):
+                navigation.present(.event(id), on: .today)
             }
-            .buttonStyle(TodayRowButtonStyle())
-        case .event(let event):
-            let left = TodayFormat.closesIn(event.ends.timeIntervalSince(now))
-            Button {
-                openings += 1
-                navigation.present(.event(event.id), on: .today)
-            } label: {
-                TodaySlabRow(title: event.name, detail: "Not claimed yet", chevron: true) {
-                    TodayCRTSocket(art: event.cover, symbol: "sparkles.tv")
-                } trailing: {
-                    TodayRowFigure(value: left.value, unit: left.unit, caption: "left", urgent: true)
+        } label: {
+            TodaySlabRow(title: row.title, detail: row.detail, chevron: true) {
+                switch row.socket {
+                case .metal(let symbol, let tint):
+                    TodayMetalSocket(symbol: symbol, tint: tint).equatable()
+                case .crt(let art, let symbol):
+                    TodayCRTSocket(art: art, symbol: symbol).equatable()
                 }
+            } trailing: {
+                TodayRowFigure(value: row.value, unit: row.unit, caption: row.caption, urgent: true).equatable()
             }
-            .buttonStyle(TodayRowButtonStyle())
         }
+        .buttonStyle(TodayRowButtonStyle())
     }
 }
 
@@ -286,21 +324,27 @@ private extension PublicEndgameDeadline {
     }
 }
 
-private struct TodayThisWeek: View, @MainActor Equatable {
+struct TodayThisWeek: View, @MainActor Equatable {
     private let radius: CGFloat = 16
     let week: TodayBoard.ThisWeek
-    let now: Date
+    let resetWeekdayTime: String
+    let resetSpan: String
+
+    init(week: TodayBoard.ThisWeek, now: Date) {
+        self.week = week
+        resetWeekdayTime = TodayFormat().weekdayTime(week.resetsAt)
+        resetSpan = TodayFormat.span(week.resetsAt.timeIntervalSince(now))
+    }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.week == rhs.week && lhs.now == rhs.now
+        lhs.week == rhs.week && lhs.resetWeekdayTime == rhs.resetWeekdayTime && lhs.resetSpan == rhs.resetSpan
     }
 
     var body: some View {
-        let format = TodayFormat()
         VStack(alignment: .leading, spacing: 10) {
-            TodaySectionHeader("This week", trailing: trailing(format))
+            TodaySectionHeader("This week", trailing: trailing)
             VStack(spacing: 0) {
-                TodayNotoriousHuntRow(hunt: week.notoriousHunt)
+                TodayNotoriousHuntRow(hunt: week.notoriousHunt).equatable()
                 if let ridu = week.ridu {
                     TodayHairline(inset: 16)
                     TodayWeekRow(title: "Ridu Weekly",
@@ -320,21 +364,24 @@ private struct TodayThisWeek: View, @MainActor Equatable {
         }
     }
 
-    private func trailing(_ format: TodayFormat) -> Text {
-        let span = TodayFormat.span(week.resetsAt.timeIntervalSince(now))
-        return Text("Resets \(format.weekdayTime(week.resetsAt)) · \(Text(span).foregroundStyle(PublicColor.figureDim))")
+    private var trailing: Text {
+        Text("Resets \(resetWeekdayTime) · \(Text(resetSpan).foregroundStyle(PublicColor.figureDim))")
     }
 }
 
 /// Picks this week's free clears from a pop-up menu. Isolated in its own view so press-highlight state never redraws
 /// the rest of This week. On iOS the menu hangs off a clear UIKit button over the row, because a SwiftUI `Menu` in the
 /// page redraws the weekly rows and header on every frame of a scroll.
-private struct TodayNotoriousHuntRow: View {
+private struct TodayNotoriousHuntRow: View, @MainActor Equatable {
     let hunt: TodayBoard.Progress
     @Environment(PublicStation.self) private var station
     #if os(iOS)
     @State private var menuPressed = false
     #endif
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.hunt == rhs.hunt
+    }
 
     var body: some View {
         let detail = "\(hunt.max) free clears a week"

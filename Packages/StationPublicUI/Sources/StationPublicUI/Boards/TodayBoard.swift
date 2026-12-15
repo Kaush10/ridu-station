@@ -11,18 +11,33 @@ public struct TodayBoard: Hashable, Sendable {
         let checkIn: CheckIn?
         let snapshot: PublicEventsFeedClient.Snapshot?
         let catalog: PublicCatalog
-        let archive: PublicArchive
+        let today: TodaySnapshot?
+        let profileRegion: ServerRegion?
+        let engagementLastPresented: Int
+        let activity: PlayActivityMatrix
+        let endgame: EndgameArchive
+        let builds: BuildSnapshotHistory
+        let pulls: PullHistoryStore
+        let claims: EventClaimStore
         let guestAssault: DeadlyAssaultCycleBrief?
 
         init(_ inputs: PublicInputs) {
+            let today = inputs.account.isLinked ? inputs.today : nil
             now = inputs.now
             account = inputs.account
             region = inputs.region
-            connection = TodayBoard.connection(inputs, snapshot: inputs.today)
+            connection = TodayBoard.connection(inputs, snapshot: today)
             checkIn = inputs.checkIn
             snapshot = inputs.events?.content
             catalog = inputs.catalog
-            archive = inputs.archive
+            self.today = today
+            profileRegion = inputs.uid.flatMap { inputs.archive.profiles[$0]?.role.region }
+            engagementLastPresented = today.map { inputs.archive.engagementLastPresented(for: $0.uid, at: inputs.now) } ?? 0
+            activity = inputs.archive.activity
+            endgame = inputs.archive.endgame
+            builds = inputs.archive.builds
+            pulls = inputs.archive.pulls
+            claims = inputs.archive.claims
             guestAssault = inputs.account.isLinked ? nil : inputs.activeAssaultBrief
         }
     }

@@ -2,61 +2,80 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
+struct TodayRailItem: Identifiable, Equatable {
+    let id: String
+    let cover: URL?
+    let name: String
+    let detail: String
+    let isClaimed: Bool
+
+    init(_ event: PublicEventRow, now: Date) {
+        id = event.id
+        cover = event.cover
+        name = event.name
+        detail = TodayFormat.cardDetail(event, now: now)
+        isClaimed = event.isClaimed
+    }
+}
+
 struct TodayActiveNow: View, @MainActor Equatable {
-    let active: TodayBoard.ActiveNow
+    let trailingLabel: String?
+    let rail: [TodayRailItem]
+    let doubleDrop: TodayBoard.DoubleDropCard?
+    let doubleDropTimeLeft: String?
     let codes: TodayCodesCard?
-    let now: Date
+
+    init(active: TodayBoard.ActiveNow, codes: TodayCodesCard?, now: Date) {
+        trailingLabel = if active.claimable > 0 {
+            active.allClaimed ? "All claimed" : "\(active.toClaim) to claim"
+        } else {
+            nil
+        }
+        rail = active.rail.map { TodayRailItem($0, now: now) }
+        doubleDrop = active.doubleDrop
+        doubleDropTimeLeft = active.doubleDrop.map { TodayFormat.left($0.ends.timeIntervalSince(now)) }
+        self.codes = codes
+    }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.active == rhs.active && lhs.codes == rhs.codes && lhs.now == rhs.now
+        lhs.trailingLabel == rhs.trailingLabel && lhs.rail == rhs.rail
+            && lhs.doubleDrop == rhs.doubleDrop && lhs.doubleDropTimeLeft == rhs.doubleDropTimeLeft
+            && lhs.codes == rhs.codes
     }
 
     var body: some View {
-        if !active.rail.isEmpty || active.doubleDrop != nil || codes != nil {
+        if !rail.isEmpty || doubleDrop != nil || codes != nil {
             VStack(alignment: .leading, spacing: 10) {
-                TodaySectionHeader("Active now", trailing: trailing)
-                if !active.rail.isEmpty {
-                    TodayRail(events: active.rail, now: now).equatable()
+                TodaySectionHeader("Active now", trailing: trailingLabel.map { Text($0) })
+                if !rail.isEmpty {
+                    TodayRail(items: rail).equatable()
                 }
-                if active.doubleDrop != nil || codes != nil {
+                if doubleDrop != nil || codes != nil {
                     HStack(spacing: 10) {
-                        if let drop = active.doubleDrop {
-                            TodayDoubleDropCard(drop: drop, timeLeft: TodayFormat.left(drop.ends.timeIntervalSince(now)))
-                                .equatable()
+                        if let drop = doubleDrop, let timeLeft = doubleDropTimeLeft {
+                            TodayDoubleDropCard(drop: drop, timeLeft: timeLeft).equatable()
                         }
-                        if let codes { TodayCodesSlab(card: codes) }
+                        if let codes { TodayCodesSlab(card: codes).equatable() }
                     }
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
     }
-
-    private var trailing: Text? {
-        guard active.claimable > 0 else { return nil }
-        return active.allClaimed ? Text("All claimed") : Text("\(active.toClaim) to claim")
-    }
 }
 
 private struct TodayRail: View, @MainActor Equatable {
-    let events: [PublicEventRow]
-    let now: Date
-    @Environment(PublicStation.self) private var station
-    @Environment(PublicNavigation.self) private var navigation
+    let items: [TodayRailItem]
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.events == rhs.events && lhs.now == rhs.now
+        lhs.items == rhs.items
     }
 
     var body: some View {
         ScrollView(.horizontal) {
             LazyHStack(spacing: 12) {
-                ForEach(events) { event in
-                    TodayEventCard(event: event, detail: TodayFormat.cardDetail(event, now: now)) {
-                        navigation.present(.event(event.id), on: .today)
-                    } tick: {
-                        Task { await station.setClaimed(!event.isClaimed, eventID: event.id) }
-                    }
+                ForEach(items) { item in
+                    TodayEventCard(item: item).equatable()
                 }
             }
             .scrollTargetLayout()
@@ -68,29 +87,34 @@ private struct TodayRail: View, @MainActor Equatable {
     }
 }
 
-private struct TodayEventCard: View {
-    let event: PublicEventRow
-    let detail: String
-    let open: () -> Void
-    let tick: () -> Void
+private struct TodayEventCard: View, @MainActor Equatable {
+    let item: TodayRailItem
     @State private var openings = 0
+    @Environment(PublicStation.self) private var station
+    @Environment(PublicNavigation.self) private var navigation
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.item == rhs.item
+    }
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             Button {
                 openings += 1
-                open()
+                navigation.present(.event(item.id), on: .today)
             } label: {
-                TodayEventCardFace(cover: event.cover, name: event.name, detail: detail).equatable()
+                TodayEventCardFace(cover: item.cover, name: item.name, detail: item.detail).equatable()
             }
             .buttonStyle(TodayCardButtonStyle())
             .sensoryFeedback(PublicHaptics.glassKey, trigger: openings)
-            .accessibilityLabel(event.name)
-            .accessibilityValue(detail)
+            .accessibilityLabel(item.name)
+            .accessibilityValue(item.detail)
             .accessibilityHint("Opens the event")
-            PublicTick(claimed: event.isClaimed, label: "\(event.name) claimed", action: tick)
-                .frame(width: 40, height: 40)
-                .padding(EdgeInsets(top: 0, leading: 0, bottom: 12, trailing: 10))
+            PublicTick(claimed: item.isClaimed, label: "\(item.name) claimed") {
+                Task { await station.setClaimed(!item.isClaimed, eventID: item.id) }
+            }
+            .frame(width: 40, height: 40)
+            .padding(EdgeInsets(top: 0, leading: 0, bottom: 12, trailing: 10))
         }
     }
 }
@@ -106,13 +130,13 @@ private struct TodayEventCardFace: View, @MainActor Equatable {
 
     var body: some View {
         VStack(spacing: 0) {
-            CRTArt(cover, radius: PublicRadius.bannerScreen, depth: .card)
+            artwork
                 .frame(height: 136)
                 .padding(EdgeInsets(top: 6, leading: 6, bottom: 0, trailing: 6))
             VStack(alignment: .leading, spacing: 3) {
                 Text(name).publicText(PublicType.rowTitle).lineLimit(1)
                 Text(detail)
-                    .publicText(PublicTextStyle(13, tabular: true, color: PublicColor.detail))
+                    .publicText(Self.detailStyle)
                     .lineLimit(1)
                     .contentTransition(.numericText())
             }
@@ -123,6 +147,19 @@ private struct TodayEventCardFace: View, @MainActor Equatable {
         .background { PublicMorphSurface(TodaySurfaces.eventCard) }
         .contentShape(.rect(cornerRadius: PublicRadius.banner))
     }
+
+    @ViewBuilder private var artwork: some View {
+        if let cover {
+            CRTArt(cover, radius: PublicRadius.bannerScreen, depth: .card)
+        } else {
+            PublicColor.artGround
+                .clipShape(.rect(cornerRadius: PublicRadius.bannerScreen))
+                .crtGlass(radius: PublicRadius.bannerScreen, depth: .card)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private static let detailStyle = PublicTextStyle(13, tabular: true, color: PublicColor.detail)
 }
 
 /// Area Patrol drops discs, so it points to Agents' disc picks.
@@ -175,13 +212,17 @@ private struct TodayDoubleDropCard: View, @MainActor Equatable {
     static let figure = PublicTextStyle(30, .bold, expanded: true, tracking: -0.02, tabular: true, maxScale: 1.2)
 }
 
-private struct TodayCodesSlab: View {
+private struct TodayCodesSlab: View, @MainActor Equatable {
     let card: TodayCodesCard
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var copied = false
     @State private var openings = 0
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.card == rhs.card
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

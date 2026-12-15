@@ -66,42 +66,57 @@ struct TodaySlabRow<Socket: View, Trailing: View>: View {
     }
 }
 
-struct TodayRowFigure: View {
+struct TodayRowFigure: View, @MainActor Equatable {
     let value: String
     let unit: String
     let caption: String
     var urgent = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.value == rhs.value && lhs.unit == rhs.unit && lhs.caption == rhs.caption && lhs.urgent == rhs.urgent
+    }
+
     var body: some View {
         VStack(alignment: .trailing, spacing: 1) {
-            PublicFigure(value, unit: unit, style: PublicTextStyle(16, .bold, expanded: true, tabular: true, maxScale: 1.3),
-                         unitStyle: PublicTextStyle(12, .medium, color: urgent ? PublicColor.amber.opacity(0.7) : PublicColor.text),
+            PublicFigure(value, unit: unit, style: Self.figureStyle,
+                         unitStyle: urgent ? Self.urgentUnitStyle : Self.unitStyle,
                          color: urgent ? PublicColor.amber : nil)
                 .animation(PublicMotion.unlessReduced(PublicMotion.number, reduceMotion), value: value)
-            Text(caption).publicText(PublicTextStyle(12, color: PublicColor.muted))
+            Text(caption).publicText(Self.captionStyle)
         }
         .frame(width: 52, alignment: .trailing)
         .accessibilityElement(children: .combine)
     }
+
+    private static let figureStyle = PublicTextStyle(16, .bold, expanded: true, tabular: true, maxScale: 1.3)
+    private static let unitStyle = PublicTextStyle(12, .medium, color: PublicColor.text)
+    private static let urgentUnitStyle = PublicTextStyle(12, .medium, color: PublicColor.amber.opacity(0.7))
+    private static let captionStyle = PublicTextStyle(12, color: PublicColor.muted)
 }
 
-struct TodayMetalSocket: View {
+struct TodayMetalSocket: View, @MainActor Equatable {
     let symbol: String
     var tint = PublicColor.figureDim
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.symbol == rhs.symbol && lhs.tint == rhs.tint
+    }
 
     var body: some View {
         Image(systemName: symbol)
             .fixedPublicFont(.symbol(18, .medium))
             .foregroundStyle(tint)
             .frame(width: 42, height: 42)
-            .background {
-                PublicSurface(shape: .rounded(11), paints: [.vertical([(0x3A3D42FF, 0), (0x26282CFF, 0.55), (0x1D1F22FF, 1)])],
-                              shadows: [.inset(0, 1, 0, 0, 0xFFFFFF2E), .inset(0, 0, 0, 1, 0xFFFFFF1A), .outer(0, 0, 0, 1, 0x000000FF)])
-                    .equatable()
-            }
+            .background { Self.surface.equatable() }
             .accessibilityHidden(true)
     }
+
+    private static let surface = PublicSurface(
+        shape: .rounded(11),
+        paints: [.vertical([(0x3A3D42FF, 0), (0x26282CFF, 0.55), (0x1D1F22FF, 1)])],
+        shadows: [.inset(0, 1, 0, 0, 0xFFFFFF2E), .inset(0, 0, 0, 1, 0xFFFFFF1A), .outer(0, 0, 0, 1, 0x000000FF)]
+    )
 }
 
 enum TodaySurfaces {
@@ -117,11 +132,15 @@ enum TodaySurfaces {
     )
 }
 
-struct TodayCRTSocket: View {
+struct TodayCRTSocket: View, @MainActor Equatable {
     let art: URL?
     let symbol: String
     var size: CGFloat = 42
     var radius: CGFloat = 11
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.art == rhs.art && lhs.symbol == rhs.symbol && lhs.size == rhs.size && lhs.radius == rhs.radius
+    }
 
     var body: some View {
         ZStack {
