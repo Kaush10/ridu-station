@@ -178,7 +178,7 @@ enum AccountSignInStatus: Hashable {
             case .offline:
                 self = .failed(title: "Can't reach HoYoLAB", detail: "Check your connection and try again.")
             case .page:
-                self = .failed(title: "HoYoLAB didn't load", detail: "Try again to reload.")
+                self = .failed(title: "HoYoLAB didn't load", detail: "Check your connection and try again.")
             case .roles(.captchaRequired):
                 self = .captcha(title: "HoYoLAB needs verification",
                                 detail: "Complete HoYoLAB's check, then tap Done to finish.")

@@ -88,7 +88,7 @@ struct AgentsReadSlab: View {
             : "Add agents to your showcase or sign in to HoYoLAB."
         case .unread: "Refresh or check HoYoLAB in Account."
         default: station.inputs.uid == nil
-            ? "Add a UID for showcase, or sign in to HoYoLAB."
+            ? "Add a showcase UID or sign in to HoYoLAB."
             : "Check your UID in Account or link HoYoLAB."
         }
     }

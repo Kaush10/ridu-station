@@ -291,7 +291,7 @@ struct PullsArrival: Hashable, Sendable {
         if pull.hasGap {
             text = "Some pulls are missing. Exact pull count unknown."
         } else if pull.late == nil {
-            text = "Started before first saved pull. At least \(pull.pity) pulls, "
+            text = "At least \(pull.pity) pulls, "
                 + (pull.lost || model.featuredRate == 1 ? "with earlier pulls missing."
                     : "starting pity and guarantee unknown.")
         } else if byPull <= Self.lucky {

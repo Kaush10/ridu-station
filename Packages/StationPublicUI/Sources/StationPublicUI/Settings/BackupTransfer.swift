@@ -202,7 +202,7 @@ private struct BackupTransfer: ViewModifier {
         let counts = SettingsBoard.BackupCounts(backup.archive)
         return "\(TodayFormat.number(counts.cycles)) endgame cycles, \(TodayFormat.number(counts.snapshots)) build "
             + "snapshots and \(TodayFormat.number(counts.pulls)) pulls from \(backup.exportedAt.formatted(date: .abbreviated, time: .shortened)). "
-            + "Merge keeps current data and adds what's new. Replace keeps only this backup."
+            + "Merge keeps current data and adds what's new. Replace discards anything missing from the backup."
     }
 
     private var failureTitle: String {

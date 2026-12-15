@@ -82,7 +82,7 @@ struct PullsOddsSheet: View {
                 Text("Chance of finishing all remaining goals within each pull count.")
                     .publicText(PullsStyle.body)
                 if let goal = odds.goals.last {
-                    Text("\(goal.milestones.p50) pulls reaches 50%. Milestones aren’t guarantees.")
+                    Text("Your chance reaches 50% at pull \(goal.milestones.p50). Milestones aren’t guarantees.")
                         .publicText(PullsStyle.body)
                 }
                 Text("Starting pity").publicText(PullsStyle.rowTitle)

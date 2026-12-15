@@ -14,7 +14,7 @@ struct AccountColdStart: View {
             StationGlyphCard(systemName: "person.text.rectangle", minimumDisplay: 130, title: "Welcome, Proxy",
                              message: board.isOffline
                                  ? "Go online to sign in, or browse as a guest."
-                                 : "Sign in for Battery, daily tasks and roster, or use a public showcase UID.") {
+                                 : "Sign in for Battery, daily tasks and your roster, or use a public showcase UID.") {
                 keys
             }
             .animation(PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion), value: board.isOffline)

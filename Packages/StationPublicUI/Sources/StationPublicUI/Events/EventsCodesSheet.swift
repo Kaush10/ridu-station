@@ -432,7 +432,7 @@ struct EventsCodesSheet: View {
                 .scaleEffect(afterglowShown || reduceMotion ? 1 : 0.92)
                 .animation(reduceMotion ? nil : PublicMotion.ceremonySealBreak, value: afterglowShown)
 
-                Text(isReplaying ? "Polychromes in this replay" : "Polychromes sent to in-game Mail")
+                Text(isReplaying ? "Polychromes in this replay" : "Check your in-game Mail for Polychromes")
                     .publicText(PublicTextStyle(14, color: PublicColor.figureDim))
                     .multilineTextAlignment(.center)
 
@@ -733,13 +733,13 @@ struct EventsCodesSheet: View {
         case .payoff:
             let accepted = conveyor.acceptedCount
             if accepted == conveyor.tickets.count {
-                return "All \(accepted) sent to in-game Mail"
+                return "All \(accepted) redeemed"
             }
-            return "\(accepted) \(accepted == 1 ? "code" : "codes") sent to in-game Mail"
+            return "\(accepted) \(accepted == 1 ? "code" : "codes") redeemed"
         case .stamped:
             guard let outcome = conveyor.currentTicket?.outcome else { return "" }
             switch outcome {
-            case .accepted: return "Sent to in-game Mail"
+            case .accepted: return "Check your in-game Mail"
             case .alreadyUsed: return "Already redeemed"
             case .expired: return "Code expired"
             case .invalid: return "Code not recognized"
@@ -765,7 +765,7 @@ struct EventsCodesSheet: View {
         if bonusCount > 0 {
             return "Polychromes, plus \(bonusCount) bonus \(bonusCount == 1 ? "item" : "items")"
         }
-        return "Polychromes sent to in-game Mail"
+        return "Polychromes to claim"
     }
 
     private func plannerCaption(added: Bool, walletPolychromes: Int?) -> String {

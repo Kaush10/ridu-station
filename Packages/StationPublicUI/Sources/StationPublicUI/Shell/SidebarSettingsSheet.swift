@@ -178,7 +178,7 @@ struct SidebarSettingsSheet: View {
             SettingsActionRow(title: "Export JSON backup", symbol: "square.and.arrow.up") { exporting = true }
             SettingsActionRow(title: "Import JSON backup", symbol: "square.and.arrow.down") { importing = true }
         }
-        SettingsFooter("Save to Files, or iCloud Drive if available. Successful exports also keep a local copy.")
+        SettingsFooter("Choose a folder in Files. Ridu Station also saves a local copy.")
     }
 
     @ViewBuilder private func backupCountsRow(_ counts: SettingsBoard.BackupCounts) -> some View {
