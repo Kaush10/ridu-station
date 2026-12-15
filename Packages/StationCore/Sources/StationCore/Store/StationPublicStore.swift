@@ -223,16 +223,20 @@ public actor StationPublicStore {
         }
     }
 
+    /// A reset saves an empty archive and nothing removes the file, so a saved file that vanished was lost. Treating it
+    /// as empty would erase the player's data here and, on the next sync, in iCloud.
     private func reloadArchive(from url: URL) throws(StationPublicStoreError) {
-        let data = try Self.fileStep { () throws(StoreFileError) in try StoreFiles.read(url) }
-        guard data != archiveData else { return }
-        if let data {
-            guard var current = try StoreFiles.decodeArchive(data) else { throw .unreadableArchive(url) }
-            current.absorbGuestScratchpad()
-            archive = current
-        } else {
-            archive = PublicArchive()
+        let saved = archiveData
+        let data = try Self.fileStep { () throws(StoreFileError) -> Data? in
+            if let data = try StoreFiles.read(url) { return data }
+            guard let saved else { return nil }
+            StationLog.record(.store(.fileReadFailed))
+            return try StoreFiles.restoreIfMissing(saved, to: url)
         }
+        guard let data, data != saved else { return }
+        guard var current = try StoreFiles.decodeArchive(data) else { throw .unreadableArchive(url) }
+        current.absorbGuestScratchpad()
+        archive = current
         archiveData = data
     }
 

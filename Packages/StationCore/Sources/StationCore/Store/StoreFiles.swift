@@ -78,6 +78,15 @@ enum StoreFiles {
         throw StoreFileError(destination, NSError(domain: NSPOSIXErrorDomain, code: Int(code)))
     }
 
+    /// Puts lost bytes back without replacing a file another writer saved first. Returns what `url` now holds.
+    static func restoreIfMissing(_ data: Data, to url: URL) throws(StoreFileError) -> Data {
+        let staging = url.deletingLastPathComponent().appending(path: ".restore-\(UUID().uuidString).tmp")
+        try write(data, to: staging)
+        defer { try? remove(staging) }
+        if try renameIfAbsent(staging, to: url) { return data }
+        return try read(url) ?? data
+    }
+
     static func contents(of folder: URL) throws(StoreFileError) -> [URL] {
         guard FileManager.default.fileExists(atPath: folder.path) else { return [] }
         do {
