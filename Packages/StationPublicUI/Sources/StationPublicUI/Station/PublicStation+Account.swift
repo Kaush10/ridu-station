@@ -262,8 +262,10 @@ extension PublicStation {
     public func lookUpUID(_ uid: GameUID) async {
         uidLookup = uidLookup.on(.youLookUp(uid))
         guard uidLookup == .looking(uid) else { return }
+        let revision = UUID()
+        uidLookupRevision = revision
         let tables = await enkaTables.tables
-        guard !Task.isCancelled, uidLookup == .looking(uid) else { return }
+        guard !Task.isCancelled, uidLookupRevision == revision, uidLookup == .looking(uid) else { return }
         let client = EnkaZZZClient(session: services.session, tables: tables, now: services.now)
         let result: Result<EnkaShowcase, EnkaError>
         do throws(EnkaError) {
@@ -271,6 +273,8 @@ extension PublicStation {
         } catch {
             result = .failure(error)
         }
+        // The UID alone can't tell this answer from a later lookup of the same UID.
+        guard uidLookupRevision == revision else { return }
         uidLookup = uidLookup.on(.answered(uid, result))
     }
 

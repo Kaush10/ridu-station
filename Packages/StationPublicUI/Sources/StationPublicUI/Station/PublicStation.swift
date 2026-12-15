@@ -102,10 +102,11 @@ public final class PublicStation {
     @ObservationIgnored private var lastHoYoLABReadAt: Date?
     @ObservationIgnored var accountRevision = UUID()
     @ObservationIgnored private var gateRevision: UInt64 = 0
-    @ObservationIgnored private var hoYoLABRefresh: (task: Task<Void, Never>, inBackground: Bool)?
+    @ObservationIgnored private var hoYoLABRefresh: (id: UUID, task: Task<Void, Never>, inBackground: Bool)?
     @ObservationIgnored var cancelPendingBackgroundRefresh: (() -> Void)?
     @ObservationIgnored private var activityBackfill: Task<Void, Never>?
     @ObservationIgnored var backupReadRevision = UUID()
+    @ObservationIgnored var uidLookupRevision = UUID()
     @ObservationIgnored private var feedRevision = UUID()
     @ObservationIgnored var regionRevision = UUID()
     @ObservationIgnored private var catalogRefresh: Task<Void, Never>?
@@ -382,6 +383,7 @@ public final class PublicStation {
 
     public func refresh() async {
         await openArchiveIfNeeded()
+        recoverSession()
         tick()
         refreshedAt = services.now()
         async let feeds: Void = refreshFeeds()
@@ -401,12 +403,15 @@ public final class PublicStation {
 
     public func resumed() async {
         async let permissions: Void = refreshSystemPermissions()
+        let recovered = recoverSession()
         tick()
         if let refreshedAt {
             let now = inputs.now
-            let readsDue = accountReadDue(at: now, since: lastHoYoLABReadAt ?? refreshedAt)
+            let readsDue = recovered || accountReadDue(at: now, since: lastHoYoLABReadAt ?? refreshedAt)
             async let reads: Void = readsDue ? refreshHoYoLAB() : ()
-            if now.timeIntervalSince(refreshedAt) >= Self.resumeAfter {
+            // Feeds that failed offline are still owed. Waiting out the interval would hold the station offline.
+            let feedsMissed = inputs.events?.origin == .bundled(fallbackFrom: .offline)
+            if feedsMissed || now.timeIntervalSince(refreshedAt) >= Self.resumeAfter {
                 self.refreshedAt = now
                 await refreshFeeds()
             }
@@ -418,9 +423,29 @@ public final class PublicStation {
     /// The player asked to read again after a pause (verify, sign in again, private chronicle).
     public func retryReads() async {
         await openArchiveIfNeeded()
+        recoverSession()
         StationLog.record(.refresh(.readsRetried))
-        setGate(inputs.gate.on(.youRetried))
+        let gate = inputs.gate.on(.youRetried)
+        // Reopening the gate discards the answer of a read already in flight, so joining that read would retry nothing.
+        if gate != inputs.gate { dropHoYoLABRefresh() }
+        setGate(gate)
         await refreshHoYoLAB()
+    }
+
+    /// The Keychain can refuse a read that works a moment later. While the archive still links the selected Proxy, a
+    /// missing session is asked for again instead of staying signed out until the next launch.
+    @discardableResult
+    private func recoverSession() -> Bool {
+        guard store != nil, !isChangingAccount, jar == nil,
+              inputs.archive.profiles.selected?.linkedAccount != nil else { return false }
+        resolveAccount()
+        return jar != nil
+    }
+
+    private func dropHoYoLABRefresh() {
+        hoYoLABRefresh?.task.cancel()
+        hoYoLABRefresh = nil
+        inputs.isReading = false
     }
 
     public func tick() {
@@ -468,7 +493,7 @@ public final class PublicStation {
         func answered() -> CheckIn.SignOutcome? { accountRevision == revision ? outcome : nil }
         do throws(HoYoLABError) {
             outcome = try await client.signCheckIn()
-            guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
+            guard !Task.isCancelled, accountRevision == revision else { return answered() }
             if outcome == .signed { onResult(.receipt) }
             // HoYoLAB has accepted the claim. The calendar read reconciles the count and mustn't undo the receipt.
             if let previous = inputs.checkIn, !previous.signedToday, (0..<day.day).contains(previous.totalDays),
@@ -477,6 +502,8 @@ public final class PublicStation {
                                     lastReachableDay: previous.lastReachableDay))
                 checkInAction = .idle
             }
+            // A read that failed meanwhile stops the next request, not the receipt.
+            guard gateRevision == readGateRevision else { return answered() }
             let checkIn = try await client.checkIn()
             guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
             tick()
@@ -602,12 +629,10 @@ public final class PublicStation {
         let uidChanged = account.role?.uid != inputs.uid
         accountRevision = UUID()
         gateRevision &+= 1
-        hoYoLABRefresh?.task.cancel()
-        hoYoLABRefresh = nil
+        dropHoYoLABRefresh()
         lastHoYoLABReadAt = nil
         activityBackfill?.cancel()
         activityBackfill = nil
-        inputs.isReading = false
         inputs.checkIn = nil
         checkInAction = .idle
         inputs.agentReads = AgentReads()
@@ -740,15 +765,16 @@ public final class PublicStation {
         guard !Task.isCancelled, inputs.gate.allowsBackgroundRead(at: services.now()),
               let client, let role = inputs.account.role else { return }
         inputs.isReading = true
+        let id = UUID()
         let task = Task { [weak self] in
             guard let self else { return }
             await readHoYoLAB(client, for: role, includeHistory: !inBackground, account: revision)
-            if accountRevision == revision {
+            if hoYoLABRefresh?.id == id {
                 hoYoLABRefresh = nil
                 inputs.isReading = false
             }
         }
-        hoYoLABRefresh = (task, inBackground)
+        hoYoLABRefresh = (id, task, inBackground)
         await withTaskCancellationHandler {
             await task.value
         } onCancel: {

@@ -57,8 +57,8 @@ nonisolated public enum PublicSignIn: Equatable, Sendable {
 
     public var canReload: Bool {
         switch self {
-        case .idle, .loading, .waiting, .notSignedIn, .failed: true
-        case .reading, .choosing, .saving, .signedIn: false
+        case .idle, .loading, .waiting, .notSignedIn, .signedIn, .failed: true
+        case .reading, .choosing, .saving: false
         }
     }
 
@@ -72,7 +72,9 @@ nonisolated public enum PublicSignIn: Equatable, Sendable {
     public func on(_ event: Event) -> PublicSignIn {
         switch (self, event) {
         case (.idle, .youOpen(let id)), (.loading, .youOpen(let id)), (.waiting, .youOpen(let id)),
-             (.notSignedIn, .youOpen(let id)), (.failed, .youOpen(let id)):
+             (.notSignedIn, .youOpen(let id)), (.failed, .youOpen(let id)),
+             // A sheet torn down while its save landed never closes the finished attempt.
+             (.signedIn, .youOpen(let id)):
             return .loading(id)
         case (.loading(let id), .pageLoaded(let page)) where id == page:
             return .waiting(id)
