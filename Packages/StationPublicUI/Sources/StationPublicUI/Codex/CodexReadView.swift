@@ -68,7 +68,7 @@ struct CodexStatusRow: View {
     }
 
     private var key: some View {
-        Button("Retry", action: retry).buttonStyle(.publicKey(.metal, compact: true, chromePress: true)).fixedSize()
+        Button("Retry", action: retry).buttonStyle(.publicKey(.metal, compact: true)).fixedSize()
             .accessibilityLabel("Retry loading \(subject)")
     }
 }

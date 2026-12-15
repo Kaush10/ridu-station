@@ -178,7 +178,8 @@ struct TodayCheckInRitual: View {
     }
 
     private func key(_ control: CheckInControl) -> some View {
-        ZStack {
+        let label = typeSize.isAccessibilitySize ? PublicType.keyLabel : PublicTextStyle(14, .bold, maxScale: 1.1)
+        return ZStack {
             switch control {
             case .upcoming, .missed:
                 Text(control == .missed ? "Missed" : "Upcoming")
@@ -190,17 +191,17 @@ struct TodayCheckInRitual: View {
             case .received:
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark").fixedPublicFont(.symbol(14, .bold)).foregroundStyle(PublicColor.up)
-                    Text("Claimed").publicText(PublicType.keyLabel)
+                    Text("Claimed")
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
-                .frame(maxWidth: .infinity, minHeight: PublicMetric.key)
+                .publicKeyReadout(.confirmed, label: label)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(selection == nil ? "Checked in today" : "Claimed")
                 .accessibilityIdentifier("today.checkIn.received")
             case .account(let page):
                 Button(page == .signIn ? "Sign in" : "Verify") { onAccount?(page) }
-                    .buttonStyle(.publicKey(.lit, fillsWidth: true))
+                    .buttonStyle(PublicKeyStyle(height: PublicMetric.key, label: label, padding: 16))
                     .minimumScaleFactor(0.75)
                     .disabled(onAccount == nil)
                     .accessibilityHint("Opens HoYoLAB account settings")
@@ -211,19 +212,25 @@ struct TodayCheckInRitual: View {
                     .padding(.horizontal, 8)
                     .frame(maxWidth: .infinity, minHeight: PublicMetric.key)
             case .sending:
-                ProgressView().controlSize(.small)
-                    .frame(maxWidth: .infinity, minHeight: PublicMetric.key)
+                Text("Checking…")
+                    .publicKeyReadout(.working, label: label)
                     .accessibilityLabel("Checking in")
             case .ready, .retry:
                 Button(control == .retry ? "Try again" : "Check in") { Task { await onSign() } }
-                    .buttonStyle(.publicKey(.lit, fillsWidth: true))
+                    .buttonStyle(PublicKeyStyle(height: PublicMetric.key, label: label, padding: 16))
                     .minimumScaleFactor(0.75)
                     .accessibilityHint("Claims today’s HoYoLAB reward")
                     .accessibilityIdentifier("today.checkIn.claim")
             }
         }
-        .frame(width: typeSize.isAccessibilitySize ? nil : 114)
-        .background { PublicSurface.well(radius: 22).resolved(for: sheetSurface).direct }
+        .frame(width: typeSize.isAccessibilitySize ? nil : 124)
+        .background {
+            switch control {
+            case .upcoming, .missed, .paused:
+                PublicSurface.well(radius: PublicRadius.instrument).resolved(for: sheetSurface).direct
+            default: EmptyView()
+            }
+        }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .animation(reduceMotion ? nil : PublicMotion.light, value: action)
     }

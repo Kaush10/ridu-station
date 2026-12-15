@@ -17,8 +17,8 @@ enum PullsStyle {
     static let keyLabel = PublicTextStyle(12, .bold, color: PublicColor.text, maxScale: 1.3)
     static let keyLabelOff = PublicTextStyle(12, .bold, color: Color(hex: 0xC9CCD1), maxScale: 1.3)
 
-    static func sheetKey(_ kind: PublicKeyKind) -> EventsKeyStyle {
-        EventsKeyStyle(kind: kind, height: 52, label: EventsStyle.bigKey)
+    static func sheetKey(_ kind: PublicKeyKind, working: Bool = false) -> PublicKeyStyle {
+        PublicKeyStyle(kind: kind, height: 52, label: EventsStyle.bigKey, phase: working ? .working : .ready)
     }
 
     static let dialFigure = PublicTextStyle(38, .bold, expanded: true, tabular: true, color: PublicColor.lcdInk,

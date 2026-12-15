@@ -1,6 +1,12 @@
 import SwiftUI
 
 nonisolated public enum PublicMotion {
+    static let shutterDown = Animation.easeOut(duration: 0.055)
+    static let shutterUp = Animation.spring(duration: 0.19, bounce: 0)
+    static let shutterContrast = Animation.easeOut(duration: 0.08)
+    static let shutterResult = Animation.easeOut(duration: 0.14)
+    static let shutterReturnLight = Animation.timingCurve(0.28, 0.02, 0.50, 1, duration: 0.32)
+    static let shutterIdleLight = Animation.timingCurve(0.28, 0.02, 0.50, 1, duration: 0.94)
     public static let press = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.12)
     public static let pressSink: CGFloat = 1
     public static let pressScale: CGFloat = 0.98
@@ -155,6 +161,7 @@ nonisolated struct PublicTakeOver: CustomAnimation {
 }
 
 nonisolated public enum PublicHaptics {
+    static let shutter = SensoryFeedback.impact(weight: .medium, intensity: 0.65)
     public static let litKey = SensoryFeedback.impact(flexibility: .rigid, intensity: 0.9)
     public static let metalKey = SensoryFeedback.impact(weight: .medium, intensity: 0.7)
     public static let glassKey = SensoryFeedback.impact(weight: .light, intensity: 0.6)

@@ -243,12 +243,12 @@ struct EventsRedeemBay: View {
                         copied = true
                     } label: {
                         HStack(spacing: 8) {
-                            EventsCopyGlyph(copied: copied, color: PublicColor.onLit)
+                            EventsCopyGlyph(copied: copied, color: copied ? PublicColor.up : PublicColor.onLit)
                             Text(copied ? "Copied" : guestCopy.title).contentTransition(.opacity)
                         }
                     }
-                    .buttonStyle(EventsKeyStyle(height: height, label: label))
-                    .sensoryFeedback(PublicHaptics.glassKey, trigger: copied) { _, now in now }
+                    .buttonStyle(PublicKeyStyle(height: height, label: label, phase: copied ? .confirmed : .ready))
+                    .disabled(copied)
                     .task(id: copied) {
                         guard copied else { return }
                         try? await Task.sleep(for: .seconds(1.5))
@@ -294,35 +294,26 @@ struct EventsRedeemBay: View {
                     Text(count == 1 ? "Redeem on HoYoLAB" : "Redeem \(count) on HoYoLAB").contentTransition(.numericText())
                 }
             }
-            .buttonStyle(EventsKeyStyle(height: height, label: label))
+            .buttonStyle(PublicKeyStyle(height: height, label: label))
             .transition(.opacity)
         case .held:
-            HStack(spacing: 8) {
-                EventsSpinner()
-                Text("Redeeming…").publicText(label, color: PublicColor.onLit.opacity(0.7))
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: height)
-            .publicSurface(EventsStyle.heldKey)
-            .accessibilityElement(children: .combine)
-            .transition(.opacity)
+            Text("Redeeming…")
+                .publicKeyReadout(.working, height: height, label: label)
+                .transition(.opacity)
         case .wait(let until):
             HStack(spacing: 8) {
-                Text("Try again in").publicText(label, color: PublicColor.onLit.opacity(0.7))
-                EventsWaitFigure(until: until, color: PublicColor.onLit.opacity(0.7), style: label.colored(PublicColor.onLit))
+                Text("Try again in")
+                EventsWaitFigure(until: until, color: PublicColor.detail, style: label.colored(PublicColor.detail))
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: height)
-            .publicSurface(EventsStyle.heldKey)
-            .accessibilityElement(children: .combine)
+            .publicKeyReadout(.ready, height: height, label: label)
+            .disabled(true)
             .transition(.opacity)
         case .sent:
             HStack(spacing: 8) {
                 EventsLamp()
-                Text("Sent to in-game mail").publicText(PublicTextStyle(15, .semibold, color: PublicColor.up))
+                Text("Sent to in-game mail")
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: PublicMetric.key)
+            .publicKeyReadout(.confirmed, height: height, label: label)
             .transition(.opacity)
         case .none:
             EmptyView()
@@ -493,7 +484,7 @@ struct EventsCodesSection: View {
                         .padding(.bottom, 14)
                 }
                 Button(codes.canRedeem ? "Open" : "View", action: onOpen)
-                    .buttonStyle(EventsKeyStyle(kind: .lit, height: 40, label: PublicType.keyLabel))
+                    .buttonStyle(PublicKeyStyle(kind: .lit, height: 40, label: PublicType.keyLabel))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

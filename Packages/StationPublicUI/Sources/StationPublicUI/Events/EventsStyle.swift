@@ -114,11 +114,6 @@ enum EventsStyle {
     static let fold = PublicSurface(shape: .rounded(0), paints: [.solid(PublicColor.recess)],
                                     shadows: [.inset(0, 1, 0, 0, 0x0000008C), .inset(0, 2, 4, 0, 0x00000059)])
 
-    static let heldKey = PublicSurface(shape: .capsule,
-                                       paints: [.vertical([(0xCDD0D4FF, 0), (0xDDE0E3FF, 0.6), (0xE6E8EBFF, 1)])],
-                                       shadows: [.inset(0, 2, 4, 0, 0x00000047), .inset(0, 0, 0, 1, 0x0000001A),
-                                                 .outer(0, 0, 0, 1, 0x000000FF), .outer(0, 1, 2, 0, 0x00000080)])
-
     static let dropSocket = PublicSurface.metalKey(shape: .rounded(12))
     static let linkRow = PublicSurface.metalKey(shape: .rounded(14))
 
@@ -323,37 +318,5 @@ private struct EventsFigureColumn: ViewModifier {
 extension View {
     func eventsFigureColumn(_ width: CGFloat) -> some View {
         modifier(EventsFigureColumn(width: width))
-    }
-}
-
-struct EventsKeyStyle: ButtonStyle {
-    var kind: PublicKeyKind = .lit
-    var height: CGFloat = 50
-    var label: PublicTextStyle = EventsStyle.sheetKey
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.stationSheetSurface) private var sheetSurface
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .publicText(label, color: kind == .lit ? PublicColor.onLit : PublicColor.text)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .padding(.horizontal, 22)
-            .frame(maxWidth: .infinity)
-            .frame(height: height)
-            .background {
-                switch kind {
-                case .metal: PublicSurface.metalKey().resolved(for: sheetSurface).equatable()
-                case .lit: PublicSurface.litKey().equatable()
-                }
-            }
-            .contentShape([.interaction, .accessibility], height < PublicMetric.tap
-                ? AnyShape(PublicHitArea(vertical: (PublicMetric.tap - height) / 2))
-                : AnyShape(Capsule()))
-            .publicPressed(configuration.isPressed)
-            .opacity(isEnabled ? 1 : 0.5)
-            .sensoryFeedback(kind == .lit ? PublicHaptics.litKey : PublicHaptics.metalKey, trigger: configuration.isPressed) { _, down in
-                down
-            }
     }
 }

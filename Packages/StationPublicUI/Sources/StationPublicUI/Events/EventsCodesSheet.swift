@@ -382,13 +382,13 @@ struct EventsCodesSheet: View {
                 VStack(spacing: 10) {
                     if needsSignIn(conveyor) {
                         Button("Sign in to HoYoLAB") { showsAccount = true }
-                            .buttonStyle(EventsKeyStyle(kind: .metal, height: 50, label: EventsStyle.sheetKey))
+                            .buttonStyle(PublicKeyStyle(kind: .metal, height: 50, label: EventsStyle.sheetKey))
                     }
                     Button("Done") {
                         queue.clearCeremony()
                         dismiss()
                     }
-                    .buttonStyle(EventsKeyStyle(kind: .lit, height: 56, label: EventsStyle.bigKey))
+                    .buttonStyle(PublicKeyStyle(kind: .lit, height: 56, label: EventsStyle.bigKey))
                 }
             } else {
                 cooldownBay(for: conveyor)
@@ -512,7 +512,7 @@ struct EventsCodesSheet: View {
                                  : "Add \(EventsFormat.number(afterglow.totalPolychromes)) to Pull Planner")
                         }
                     }
-                    .buttonStyle(EventsKeyStyle(kind: .metal, height: 50, label: EventsStyle.sheetKey))
+                    .buttonStyle(PublicKeyStyle(kind: .metal, height: 50, label: EventsStyle.sheetKey))
                     .disabled(afterglow.addedToPlanner || queue.isSavingReward)
                     .sensoryFeedback(PublicHaptics.success, trigger: afterglow.addedToPlanner) { _, now in now }
                     .sensoryFeedback(PublicHaptics.failure, trigger: queue.plannerFailurePulse)
@@ -528,7 +528,7 @@ struct EventsCodesSheet: View {
                 queue.clearCeremony()
                 dismiss()
             }
-            .buttonStyle(EventsKeyStyle(kind: .lit, height: 56, label: EventsStyle.bigKey))
+            .buttonStyle(PublicKeyStyle(kind: .lit, height: 56, label: EventsStyle.bigKey))
         }
         .onAppear {
             afterglowShown = true

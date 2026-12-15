@@ -43,7 +43,7 @@ struct BuildReadErrorCard: View {
                     Text(copy.actionTitle).opacity(busy ? 0 : 1)
                         .overlay { if busy { PublicLoadingIndicator("Retrying build read") } }
                 }
-                .buttonStyle(.publicKey(.metal, compact: true, chromePress: true))
+                .buttonStyle(.publicKey(.metal, compact: true))
                 .disabled(busy)
             }
             VStack(alignment: .leading, spacing: 3) {

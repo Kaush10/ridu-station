@@ -33,21 +33,15 @@ struct AccountColdStart: View {
 
     @ViewBuilder private var keys: some View {
         if board.isOffline {
-            Button {
+            Button(retrying ? "Checking connection…" : "Try again") {
                 guard !retrying else { return }
                 retrying = true
                 Task {
                     await station.refresh()
                     retrying = false
                 }
-            } label: {
-                if retrying {
-                    ProgressView().tint(PublicColor.onLit).accessibilityLabel("Checking connection")
-                } else {
-                    Text("Try again")
-                }
             }
-            .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(50)))
+            .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(50), phase: retrying ? .working : .ready))
             .disabled(retrying)
         } else {
             VStack(spacing: 10) {

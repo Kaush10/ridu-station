@@ -84,11 +84,11 @@ enum OLEDChromaActivity: Equatable {
     }
 }
 
-@MainActor @Observable private final class OLEDScrollState {
+@MainActor @Observable final class OLEDScrollState {
     var active = false
 }
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     @Entry var oledScrollStates: [OLEDScrollState] = []
 }
 

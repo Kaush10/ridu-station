@@ -322,6 +322,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
                     }
                 }
                 .scrollIndicators(.hidden)
+                .pausesOLEDChromaWhileScrolling()
                 .scrollBounceBehavior(.basedOnSize)
                 .onScrollGeometryChange(for: CGFloat.self) { geometry in
                     layout == .scrollFilling ? geometry.containerSize.height : 0

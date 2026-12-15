@@ -6,48 +6,42 @@ nonisolated public enum PublicKeyKind: Hashable, Sendable {
 
 public struct PublicKeyStyle: ButtonStyle {
     private let kind: PublicKeyKind
-    private let compact: Bool
+    private let height: CGFloat
     private let fillsWidth: Bool
-    private let chromePress: Bool
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.stationSheetSurface) private var sheetSurface
+    private let label: PublicTextStyle
+    private let padding: CGFloat
+    private let ink: Color?
+    private let phase: PublicKeyPhase
 
-    /// `chromePress` presses the key as raised chrome (08.16 M13): `PublicChromePressStyle` timing, no scale.
-    public init(_ kind: PublicKeyKind = .metal, compact: Bool = false, fillsWidth: Bool = false, chromePress: Bool = false) {
-        self.kind = kind
-        self.compact = compact
-        self.fillsWidth = fillsWidth
-        self.chromePress = chromePress
+    public init(_ kind: PublicKeyKind = .metal, compact: Bool = false, fillsWidth: Bool = false) {
+        self.init(kind: kind, height: compact ? PublicMetric.keyCompact : PublicMetric.key,
+                  label: PublicType.keyLabel, padding: compact ? 14 : 22, fillsWidth: fillsWidth)
     }
 
-    private var haptic: SensoryFeedback { kind == .lit ? PublicHaptics.litKey : PublicHaptics.metalKey }
+    public init(kind: PublicKeyKind = .lit, height: CGFloat, label: PublicTextStyle, padding: CGFloat = 22,
+                fillsWidth: Bool = true, ink: Color? = nil, phase: PublicKeyPhase = .ready) {
+        self.kind = kind
+        self.height = height
+        self.label = label
+        self.padding = padding
+        self.fillsWidth = fillsWidth
+        self.ink = ink
+        self.phase = phase
+    }
 
-    @ViewBuilder
     public func makeBody(configuration: Configuration) -> some View {
-        let face = configuration.label
-            .publicText(PublicType.keyLabel, color: kind == .lit ? PublicColor.onLit : PublicColor.text)
-            .lineLimit(1)
-            .padding(.horizontal, compact ? 14 : 22)
-            .frame(maxWidth: fillsWidth ? .infinity : nil)
-            .frame(height: compact ? PublicMetric.keyCompact : PublicMetric.key)
-            .background {
-                switch kind {
-                case .metal: PublicSurface.metalKey().resolved(for: sheetSurface).equatable()
-                case .lit: PublicSurface.litKey().direct
-                }
-            }
-            .contentShape([.interaction, .accessibility], compact
-                ? AnyShape(PublicHitArea(vertical: (PublicMetric.tap - PublicMetric.keyCompact) / 2))
-                : AnyShape(Capsule()))
-        if chromePress {
-            PublicChromePressBody(label: face.publicChromeSink().opacity(isEnabled ? 1 : 0.5),
-                                  isPressed: configuration.isPressed, haptic: haptic)
-        } else {
-            face
-                .publicPressed(configuration.isPressed)
-                .opacity(isEnabled ? 1 : 0.5)
-                .sensoryFeedback(haptic, trigger: configuration.isPressed) { _, down in down }
+        let key = HStack(spacing: 7) {
+            if phase == .working { ShutterSpinner() }
+            configuration.label
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .padding(.horizontal, padding)
+        .frame(maxWidth: fillsWidth ? .infinity : nil)
+        .frame(height: height)
+        .modifier(ShutterKey(kind: kind, height: height, label: label, ink: ink, phase: phase))
+        .contentShape([.interaction, .accessibility], PublicHitArea(vertical: max(0, PublicMetric.tap - height) / 2))
+        return PublicChromePressBody(label: key, isPressed: configuration.isPressed, haptic: PublicHaptics.shutter)
     }
 }
 
@@ -73,9 +67,8 @@ public extension View {
 }
 
 public extension ButtonStyle where Self == PublicKeyStyle {
-    static func publicKey(_ kind: PublicKeyKind = .metal, compact: Bool = false, fillsWidth: Bool = false,
-                          chromePress: Bool = false) -> PublicKeyStyle {
-        PublicKeyStyle(kind, compact: compact, fillsWidth: fillsWidth, chromePress: chromePress)
+    static func publicKey(_ kind: PublicKeyKind = .metal, compact: Bool = false, fillsWidth: Bool = false) -> PublicKeyStyle {
+        PublicKeyStyle(kind, compact: compact, fillsWidth: fillsWidth)
     }
 }
 

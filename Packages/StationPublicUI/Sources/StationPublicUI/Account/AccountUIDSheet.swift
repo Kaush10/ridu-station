@@ -69,11 +69,7 @@ struct AccountUIDSheet: View {
                 .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(50)))
                 .disabled(PublicUIDLookup.uid(from: text) == nil || station.inputs.isOffline)
         case .looking:
-            HStack(spacing: 10) {
-                ProgressView().controlSize(.small).tint(PublicColor.detail)
-                Text("Reading the Enka showcase…").publicText(PublicTextStyle(15, .medium))
-            }
-            .frame(maxWidth: .infinity, minHeight: 50)
+            Text("Reading the Enka showcase…").publicKeyReadout(.working, height: 50)
         case .found(let showcase):
             AccountList {
                 AccountRow(title: showcase.player.nickname,
@@ -91,7 +87,7 @@ struct AccountUIDSheet: View {
                     if case .found = station.uidLookup { saveFailed = true }
                 }
             }
-            .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(50)))
+            .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(50), phase: station.isChangingAccount ? .working : .ready))
         case .failed(let uid, let error):
             AccountRow(title: AccountBoard.enkaProblem(error),
                        detail: error == .offline ? "Check your connection and try again."

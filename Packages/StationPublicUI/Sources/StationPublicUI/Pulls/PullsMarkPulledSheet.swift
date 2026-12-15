@@ -145,7 +145,8 @@ struct PullsMarkPulledSheet: View {
                         return !planner.activeGoals.contains { $0.id == mark.goal.id }
                     }
                 }
-                .buttonStyle(PullsStyle.sheetKey(.lit))
+                .buttonStyle(PullsStyle.sheetKey(.lit, working: save.running))
+                .disabled(save.running)
                 .padding(.horizontal, PublicMetric.gutter)
                 .padding(.bottom, 8)
             }

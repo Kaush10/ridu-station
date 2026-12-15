@@ -123,38 +123,11 @@ struct AccountKeyStyle: ButtonStyle {
     let kind: PublicKeyKind
     var size = Size.row
     var label: Color?
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.stationSheetSurface) private var sheetSurface
+    var phase: PublicKeyPhase = .ready
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .publicText(style, color: label ?? (kind == .lit ? PublicColor.onLit : PublicColor.text))
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .padding(.horizontal, padding)
-            .frame(maxWidth: fills ? .infinity : nil)
-            .frame(height: height)
-            .background {
-                switch kind {
-                case .metal: PublicSurface.metalKey(shape: shape).resolved(for: sheetSurface).direct
-                case .lit: PublicSurface.litKey(shape: shape).direct
-                }
-            }
-            .contentShape([.interaction, .accessibility], hitShape)
-            .publicPressed(configuration.isPressed)
-            .opacity(isEnabled ? 1 : 0.45)
-            .sensoryFeedback(kind == .lit ? PublicHaptics.litKey : PublicHaptics.metalKey,
-                             trigger: configuration.isPressed) { _, down in down }
-    }
-
-    private var hitShape: AnyShape {
-        if case .row = size {
-            AnyShape(PublicHitArea(vertical: (PublicMetric.tap - PublicMetric.keyCompact) / 2))
-        } else if sheetSurface == .glass && kind == .metal {
-            AnyShape(Capsule())
-        } else {
-            AnyShape(Rectangle())
-        }
+        PublicKeyStyle(kind: kind, height: height, label: style, padding: padding, fillsWidth: fills,
+                       ink: label, phase: phase).makeBody(configuration: configuration)
     }
 
     private var style: PublicTextStyle {
@@ -162,14 +135,6 @@ struct AccountKeyStyle: ButtonStyle {
         case .row: PublicTextStyle(13, .semibold, maxScale: 1.3)
         case .capsule: PublicType.keyLabel
         case .slab(let height): height > 50 ? PublicTextStyle(16, .semibold) : PublicType.keyLabel
-        }
-    }
-
-    private var shape: PublicShape {
-        switch size {
-        case .row: .continuous(10)
-        case .capsule: .capsule
-        case .slab: .continuous(14)
         }
     }
 

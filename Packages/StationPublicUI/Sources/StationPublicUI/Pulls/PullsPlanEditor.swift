@@ -118,8 +118,8 @@ struct PullsPlanEditor: View {
             if planID == nil { goalPicker.padding(.bottom, PublicMetric.gutter) }
         } footer: {
             Button(submission.running ? "Saving…" : (planID == nil ? "Start Plan" : "Save Avatar"), action: save)
-                .buttonStyle(PullsStyle.sheetKey(.lit))
-                .disabled((planID == nil && mindscape == nil && engine == nil)
+                .buttonStyle(PullsStyle.sheetKey(.lit, working: submission.running))
+                .disabled(submission.running || (planID == nil && mindscape == nil && engine == nil)
                           || (entry == .unreleased && name.trimmedOrNil == nil)
                           || (mode == .catalog && resolvedAvatar == .none))
                 .padding(.horizontal, PublicMetric.gutter)

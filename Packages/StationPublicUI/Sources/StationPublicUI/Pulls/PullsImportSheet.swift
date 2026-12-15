@@ -49,7 +49,7 @@ struct PullsImportSheet: View {
                         }
                     }
                 }
-                .buttonStyle(PullsStyle.sheetKey(.lit))
+                .buttonStyle(PullsStyle.sheetKey(.lit, working: station.isSavingPullImport))
                 .disabled(station.isSavingPullImport)
             case .stop:
                 Button("Stop") {
@@ -59,7 +59,7 @@ struct PullsImportSheet: View {
                 .buttonStyle(PullsStyle.sheetKey(.metal))
             case .done:
                 Button(station.isSavingPullImport ? "Refreshing profile…" : "Done") { dismiss() }
-                    .buttonStyle(PullsStyle.sheetKey(.lit))
+                    .buttonStyle(PullsStyle.sheetKey(.lit, working: station.isSavingPullImport))
                     .disabled(station.isSavingPullImport)
             }
             Text(board.footnote)

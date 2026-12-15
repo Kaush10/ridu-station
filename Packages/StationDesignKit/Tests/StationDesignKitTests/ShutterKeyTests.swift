@@ -1,0 +1,61 @@
+import SwiftUI
+import Testing
+@testable import StationDesignKit
+
+struct ShutterKeyTests {
+    @Test func progressAndReceiptsSurviveDisablingRepeatTaps() {
+        #expect(ShutterState(phase: .ready, enabled: true, pressed: false) == .raised)
+        #expect(ShutterState(phase: .ready, enabled: true, pressed: true) == .held)
+        #expect(ShutterState(phase: .ready, enabled: false, pressed: true) == .disabled)
+        for pressed in [true, false] {
+            #expect(ShutterState(phase: .working, enabled: false, pressed: pressed) == .working)
+            #expect(ShutterState(phase: .confirmed, enabled: false, pressed: pressed) == .confirmed)
+        }
+    }
+
+    @Test func onlyOneVisibleKeyGetsTheIdleReflection() {
+        let lights = ShutterLights()
+        let secondary = UUID(), primary = UUID(), next = UUID()
+        lights.update(secondary, silver: false, visible: true)
+        #expect(lights.lead == secondary)
+        lights.update(primary, silver: true, visible: true)
+        lights.update(next, silver: false, visible: true)
+        #expect(lights.lead == primary)
+        lights.update(primary, silver: true, visible: false)
+        #expect(lights.lead == next)
+        lights.update(next, silver: false, visible: false)
+        lights.update(secondary, silver: false, visible: false)
+        #expect(lights.lead == nil)
+    }
+
+    @Test(arguments: [32, 44, 52] as [CGFloat])
+    func raisedAndRecessedPlatesDrawInsideTheSameHousing(height: CGFloat) throws {
+        func luma(_ kind: PublicKeyKind, phase: PublicKeyPhase = .ready, enabled: Bool = true) throws -> Int {
+            let key = Button("Agent") {}
+                .buttonStyle(PublicKeyStyle(kind: kind, height: height, label: PublicType.keyLabel, phase: phase))
+                .disabled(!enabled)
+                .frame(width: 206)
+            let renderer = ImageRenderer(content: key)
+            renderer.scale = 2
+            let image = try #require(renderer.cgImage)
+            #expect(image.width == 412)
+            #expect(image.height == Int(height * 2))
+            let context = try #require(CGContext(data: nil, width: image.width, height: image.height,
+                                                 bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                                 space: CGColorSpaceCreateDeviceRGB(),
+                                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+            let sample = image.height / 2 * context.bytesPerRow + 110 * 4
+            #expect(bytes[sample + 3] == 255)
+            return Int(bytes[sample + 1])
+        }
+        let silver = try luma(.lit)
+        let graphite = try luma(.metal)
+        #expect(silver > 190)
+        #expect((42...100).contains(graphite))
+        #expect(try luma(.lit, enabled: false) < graphite)
+        #expect(try luma(.lit, phase: .working, enabled: false) < graphite)
+        #expect(try luma(.lit, phase: .confirmed, enabled: false) < graphite)
+    }
+}

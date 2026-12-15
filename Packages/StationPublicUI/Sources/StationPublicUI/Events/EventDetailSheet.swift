@@ -135,7 +135,7 @@ struct EventDetailClaimFooter: View {
                     Text(claimed ? "Claimed" : "Mark claimed").contentTransition(.opacity)
                 }
             }
-            .buttonStyle(EventsKeyStyle(kind: claimed ? .metal : .lit, height: 56, label: EventsStyle.bigKey))
+            .buttonStyle(PublicKeyStyle(kind: claimed ? .metal : .lit, height: 56, label: EventsStyle.bigKey))
             .animation(PublicMotion.light, value: claimed)
             .sensoryFeedback(PublicHaptics.success, trigger: claimed) { _, now in now }
             .accessibilityHint(claimed ? "Marks it not claimed" : "")
