@@ -188,7 +188,7 @@ struct StationIconSheet: View {
     }
 
     private var detail: String {
-        if buying { return "Waiting for the App Store" }
+        if buying { return "Waiting for App Store" }
         switch notice {
         case .changeFailed: return "\(current.name) is still on your Home Screen"
         case .refunded: return "\(current == wake ? "Back to Wake" : "Wake is free"). The other \(paid) are locked."
@@ -196,10 +196,10 @@ struct StationIconSheet: View {
         }
         if preview == wake { return "The original. Always free." }
         if !locked { return preview == current ? "In your collection" : "\(current.name) is on your Home Screen" }
-        if store.status == .pending { return "Unlocks once the purchase is approved." }
+        if store.status == .pending { return "Unlocks once approved." }
         if !store.canMakePayments { return "Purchases are off on this iPhone" }
         if store.displayPrice == nil, !store.busy {
-            return "The price didn’t load. You can still look through every icon."
+            return "Couldn’t load the price. You can still browse every icon."
         }
         return "One purchase for every alternate icon."
     }
@@ -225,7 +225,7 @@ struct StationIconSheet: View {
     private var working: String? {
         if applying { return "Changing Icon" }
         switch store.operation {
-        case .purchase: return "Waiting for the App Store"
+        case .purchase: return "Waiting for App Store"
         case .restore: return "Restoring"
         case .load: return stage != .browse || (locked && store.displayPrice == nil) ? "Checking App Store" : nil
         default: return nil

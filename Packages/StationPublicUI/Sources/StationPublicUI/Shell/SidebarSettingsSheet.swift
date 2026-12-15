@@ -44,7 +44,7 @@ struct SidebarSettingsSheet: View {
                     .frame(minHeight: PublicMetric.tap)
                     .accessibilityIdentifier("public.settings.soundEffects")
                 }
-                SettingsFooter("Brief sounds for actions like claiming rewards. Quiet in Silent Mode or while other audio plays.")
+                SettingsFooter("Brief action sounds. Quiet in Silent Mode or while other audio plays.")
                 #endif
                 if let region = board.guestRegion { guestRegion(region) }
                 backup(board)
@@ -145,7 +145,7 @@ struct SidebarSettingsSheet: View {
             .frame(minHeight: PublicMetric.tap)
         }
         .padding(.top, 18)
-        SettingsFooter("Sets reset times, banners, and events while you browse as a guest.")
+        SettingsFooter("Sets guest reset times, banners and events.")
     }
 
     @ViewBuilder private func backup(_ board: SettingsBoard) -> some View {
@@ -153,10 +153,10 @@ struct SidebarSettingsSheet: View {
         SettingsWell {
             if station.quarantinedArchive != nil {
                 SettingsNoticeRow(lamp: .amber,
-                                  text: "Unreadable archive set aside. Import a JSON backup to restore your data.")
+                                  text: "Unreadable archive set aside. Import a JSON backup to restore.")
             }
             if station.writeError != nil {
-                SettingsNoticeRow(lamp: .red, text: "Ridu Station couldn't open or save the archive.")
+                SettingsNoticeRow(lamp: .red, text: "Couldn't open or save the archive.")
             }
             if board.backup.lastExport != nil {
                 VStack(alignment: .leading, spacing: 2) {
@@ -178,8 +178,7 @@ struct SidebarSettingsSheet: View {
             SettingsActionRow(title: "Export JSON backup", symbol: "square.and.arrow.up") { exporting = true }
             SettingsActionRow(title: "Import JSON backup", symbol: "square.and.arrow.down") { importing = true }
         }
-        SettingsFooter("Choose a destination in Files, including iCloud Drive when available. "
-                       + "The app also keeps a local copy of successful exports.")
+        SettingsFooter("Save to Files, or iCloud Drive if available. Successful exports also keep a local copy.")
     }
 
     @ViewBuilder private func backupCountsRow(_ counts: SettingsBoard.BackupCounts) -> some View {

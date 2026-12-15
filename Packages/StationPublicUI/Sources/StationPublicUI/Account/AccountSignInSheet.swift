@@ -120,7 +120,7 @@ struct AccountSignInSheet: View {
     private var guidanceBanner: some View {
         VStack(spacing: 0) {
             let guidance = if case .notSignedIn = station.signIn {
-                "Try your HoYoverse email. On PlayStation, link an email in the game first."
+                "Use your HoYoverse email. On PlayStation, link an email in-game first."
             } else {
                 "HoYoLAB checks your password. Your session stays in this iPhone’s Keychain."
             }
@@ -170,34 +170,34 @@ enum AccountSignInStatus: Hashable {
 
     init?(_ flow: PublicSignIn) {
         switch flow {
-        case .reading: self = .working("Reading your Proxies…")
+        case .reading: self = .working("Loading Proxies…")
         case .choosing(_, _, let roles): self = .choosing(roles)
-        case .saving: self = .working("Saving session on this iPhone…")
+        case .saving: self = .working("Saving session…")
         case .failed(let failure):
             switch failure {
             case .offline:
-                self = .failed(title: "Can't reach HoYoLAB", detail: "Check your internet connection and try again.")
+                self = .failed(title: "Can't reach HoYoLAB", detail: "Check your connection and try again.")
             case .page:
-                self = .failed(title: "HoYoLAB didn't load", detail: "Try again to reload the sign-in page.")
+                self = .failed(title: "HoYoLAB didn't load", detail: "Try again to reload.")
             case .roles(.captchaRequired):
                 self = .captcha(title: "HoYoLAB needs verification",
-                                detail: "Complete the check on HoYoLAB, then tap Done to finish signing in.")
+                                detail: "Complete HoYoLAB's check, then tap Done to finish.")
             case .accountOnly:
                 self = .failed(title: "Sign-in didn't finish",
-                               detail: "HoYoLAB didn't include Battle Chronicle access, so try signing in again.")
+                               detail: "Battle Chronicle access was missing. Sign in again.")
             case .noZZZRole:
                 self = .failed(title: "No Zenless Zone Zero account",
-                               detail: "Sign in with the HoYoLAB account that has your Proxy.")
+                               detail: "Use the HoYoLAB account linked to your Proxy.")
             case .roles(.sessionExpired):
-                self = .failed(title: "Sign-in session expired",
-                               detail: "Try again to sign in on HoYoLAB.")
+                self = .failed(title: "Session expired",
+                               detail: "Sign in on HoYoLAB again.")
             case .roles(let error):
-                self = .failed(title: "Couldn't load your Proxies",
+                self = .failed(title: "Couldn't load Proxies",
                                detail: error == .offline ? "Check your connection and try again." : "Try again in a moment.")
             case .keychain:
-                self = .failed(title: "Couldn't save the session", detail: "Try signing in again.")
+                self = .failed(title: "Couldn't save session", detail: "Try signing in again.")
             case .archive:
-                self = .failed(title: "Couldn't save the Proxy", detail: "Try signing in again.")
+                self = .failed(title: "Couldn't save Proxy", detail: "Try signing in again.")
             }
         case .idle, .loading, .waiting, .notSignedIn, .signedIn:
             return nil
@@ -224,7 +224,7 @@ private struct AccountSignInCard: View {
             case .choosing(let roles):
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Choose a Proxy").publicText(PublicTextStyle(16, .semibold))
-                    Text("Pick the Proxy to open first, and switch between them anytime in Account.")
+                    Text("Pick one to open first. Switch anytime in Account.")
                         .publicText(PublicTextStyle(13.5, color: PublicColor.detail))
                         .fixedSize(horizontal: false, vertical: true)
                     VStack(spacing: 8) {
@@ -330,7 +330,7 @@ struct AccountVerifyPage: View {
                     .padding(EdgeInsets(top: 0, leading: PublicMetric.gutter, bottom: 24, trailing: PublicMetric.gutter))
                 } else if saveFailed {
                     PublicSlab {
-                        Text("Couldn't save the updated session, so tap Done to try again.")
+                        Text("Couldn't save the session. Tap Done to try again.")
                             .publicText(PublicTextStyle(14, color: PublicColor.detail))
                     }
                     .padding(EdgeInsets(top: 0, leading: PublicMetric.gutter, bottom: 24, trailing: PublicMetric.gutter))

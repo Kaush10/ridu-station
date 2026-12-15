@@ -37,7 +37,7 @@ extension View {
 private struct BackupTransfer: ViewModifier {
     private enum Activity: String {
         case preparing = "Preparing backup…"
-        case recording = "Saving backup history…"
+        case recording = "Saving history…"
         case reading = "Reading backup…"
         case importing = "Importing backup…"
     }
@@ -114,7 +114,7 @@ private struct BackupTransfer: ViewModifier {
                     if case .failed = station.backupImport { failures += 1 }
                 }
             }
-            .confirmationDialog("Import this backup?", isPresented: confirming, titleVisibility: .visible) {
+            .confirmationDialog("Import backup?", isPresented: confirming, titleVisibility: .visible) {
                 Button("Merge") { importBackup(.merge) }
                 Button("Replace", role: .destructive) {
                     replaces += 1
@@ -124,10 +124,10 @@ private struct BackupTransfer: ViewModifier {
             } message: {
                 Text(confirmMessage)
             }
-            .alert("Couldn’t open the backup", isPresented: $fileReadFailed) {
+            .alert("Couldn’t open backup", isPresented: $fileReadFailed) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("Choose a file that’s available on this device and try again.")
+                Text("Choose a file available on this device.")
             }
             .alert(failureTitle, isPresented: failing) {
                 Button("OK", role: .cancel) { station.dismissBackupImport() }
@@ -189,10 +189,10 @@ private struct BackupTransfer: ViewModifier {
 
     private var exportFailureMessage: String {
         switch station.backupExportIssue {
-        case .encoding: "Ridu Station couldn't prepare your backup. Try exporting again."
-        case .files: "Files couldn't save your backup. Try another location."
-        case .phoneCopy: "Files saved your backup. Ridu Station couldn't keep an extra copy on this device."
-        case .history: "Files saved your backup. Ridu Station couldn't update your backup history."
+        case .encoding: "Couldn't prepare your backup. Try again."
+        case .files: "Couldn't save in Files. Try another location."
+        case .phoneCopy: "Backup saved in Files. Couldn't keep a local copy."
+        case .history: "Backup saved in Files. Couldn't update backup history."
         case nil: ""
         }
     }
@@ -201,21 +201,21 @@ private struct BackupTransfer: ViewModifier {
         guard case .confirm(let backup, _) = station.backupImport else { return "" }
         let counts = SettingsBoard.BackupCounts(backup.archive)
         return "\(TodayFormat.number(counts.cycles)) endgame cycles, \(TodayFormat.number(counts.snapshots)) build "
-            + "snapshots and \(TodayFormat.number(counts.pulls)) pulls, from \(backup.exportedAt.formatted(date: .abbreviated, time: .shortened)). "
-            + "Merge keeps everything here and adds what's new. Replace keeps only what's in the backup."
+            + "snapshots and \(TodayFormat.number(counts.pulls)) pulls from \(backup.exportedAt.formatted(date: .abbreviated, time: .shortened)). "
+            + "Merge keeps current data and adds what's new. Replace keeps only this backup."
     }
 
     private var failureTitle: String {
-        if station.backupImport == .saveFailed { return "Couldn't import the backup" }
+        if station.backupImport == .saveFailed { return "Couldn't import backup" }
         guard case .failed(let error, _) = station.backupImport else { return "" }
-        if case .newerSchema = error { return "This backup is from a newer version" }
-        return "That isn't a Ridu Station backup"
+        if case .newerSchema = error { return "Backup from a newer version" }
+        return "Not a Ridu Station backup"
     }
 
     private var failureMessage: String {
-        if station.backupImport == .saveFailed { return "Ridu Station couldn't save the archive. Try importing again." }
+        if station.backupImport == .saveFailed { return "Couldn't save the archive. Try again." }
         guard case .failed(let error, let name) = station.backupImport else { return "" }
         if case .newerSchema = error { return "Update Ridu Station, then import \(name) again." }
-        return "\(name) couldn't be read as a backup. Nothing changed."
+        return "Couldn't read \(name). Nothing changed."
     }
 }

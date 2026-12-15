@@ -19,10 +19,7 @@ struct StationIconUnlocked: View {
         VStack(alignment: .leading, spacing: 28) {
             // Art decodes per size, so the wall waits for its measured tile rather than guessing one.
             if side > 0 { wall.padding(.top, 24) }
-            StationIconHeading(title: title, detail: """
-                \(current.name) is still on your Home Screen.
-                Nothing changes until you choose.
-                """)
+            StationIconHeading(title: title, detail: "\(current.name) stays on your Home Screen until you choose another.")
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             let gaps = Self.gap * CGFloat(Self.columns - 1)

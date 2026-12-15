@@ -22,8 +22,8 @@ struct AccountVerifySheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     Text(isPrivate
-                         ? "Turn on public game records in Battle Chronicle settings, then tap Done."
-                         : "Complete the check on HoYoLAB, then tap Done to resume syncing.")
+                         ? "Turn on public game records in Battle Chronicle, then tap Done."
+                         : "Complete HoYoLAB's check, then tap Done to resume.")
                         .publicText(PublicTextStyle(15, color: PublicColor.figureDim))
                         .fixedSize(horizontal: false, vertical: true)
                     if retrying {

@@ -18,10 +18,10 @@ struct SettingsBoard: Equatable {
 
         var detail: String {
             switch self {
-            case .batteryBeforeCap: "Alerts up to 20 charges before Battery is full."
-            case .endgameClosing: "Alerts 24 hours before Shiyu Defense or Deadly Assault closes."
-            case .doubleDrops: "Alerts when a double-drop window opens."
-            case .liveActivity: "Shows Battery and endgame timers on the Lock Screen."
+            case .batteryBeforeCap: "Up to 20 charges before full."
+            case .endgameClosing: "24 hours before Shiyu Defense or Deadly Assault closes."
+            case .doubleDrops: "When a double-drop window opens."
+            case .liveActivity: "Battery and endgame timers on the Lock Screen."
             }
         }
 

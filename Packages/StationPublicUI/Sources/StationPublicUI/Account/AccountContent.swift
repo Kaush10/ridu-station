@@ -40,13 +40,13 @@ struct AccountContent: View {
                 }
             }
         } message: { connection in
-            Text("This removes the session for \(connection.title) (\(connection.detail)) and keeps saved records on this iPhone.")
+            Text("Removes the session for \(connection.title) (\(connection.detail)). Saved records stay on this iPhone.")
         }
         .sensoryFeedback(PublicHaptics.failure, trigger: signOutFailures)
         .alert("Couldn't sign out", isPresented: signOutFailed) {
             Button("OK") { station.accountChangeError = nil }
         } message: {
-            Text("The HoYoLAB session couldn't be removed from this iPhone, so try again.")
+            Text("The HoYoLAB session is still on this iPhone. Try again.")
         }
     }
 
@@ -99,9 +99,9 @@ struct AccountContent: View {
         AccountSection(title: "Privacy")
         AccountList(horizontalPadding: 14, verticalPadding: 4) {
             AccountPrivacyRow(symbol: "lock.fill", title: "Kept in Keychain",
-                              detail: "HoYoLAB sessions stay only on this iPhone, and signing out keeps your saved records.")
+                              detail: "HoYoLAB sessions stay only on this iPhone. Signing out keeps saved records.")
             AccountPrivacyRow(symbol: "arrow.right", title: "Sent directly",
-                              detail: "Your session goes only to HoYoLAB and HoYoverse, and Enka receives only your public UID.")
+                              detail: "Sessions go only to HoYoLAB and HoYoverse. Enka receives only your public UID.")
             AccountPrivacyNotice()
                 .padding(.top, 8)
         }

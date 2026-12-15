@@ -57,7 +57,7 @@ struct AccountUIDSheet: View {
 
     private func hint(_ uid: GameUID?) -> String {
         guard let region = uid?.region else {
-            return "Enter the UID from your in-game profile to load its public showcase."
+            return "Enter your in-game UID to load a public showcase."
         }
         return "\(EventsFormat.regionName(region)) server · public Enka showcase"
     }
@@ -77,7 +77,7 @@ struct AccountUIDSheet: View {
                 .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(50)))
                 .disabled(PublicUIDLookup.uid(from: text) == nil)
         case .looking:
-            Text("Reading Enka showcase…").publicKeyReadout(.working, height: 50)
+            Text("Loading Enka showcase…").publicKeyReadout(.working, height: 50)
         case .found(let showcase):
             let builds = showcase.builds.count
             AccountList {
@@ -86,10 +86,10 @@ struct AccountUIDSheet: View {
                            lamp: .green)
             }
             if saveFailed {
-                Text("Couldn't save this Proxy, so try again.")
+                Text("Couldn't save this Proxy. Try again.")
                     .publicText(PublicTextStyle(14, color: PublicColor.amber))
             }
-            Button(station.isChangingAccount ? "Adding Proxy…" : "Add Proxy") {
+            Button(station.isChangingAccount ? "Adding…" : "Add Proxy") {
                 saveFailed = false
                 Task {
                     await station.addLookedUpProxy()

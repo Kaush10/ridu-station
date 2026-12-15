@@ -317,7 +317,7 @@ struct AccountChroniclePrivateHelp: View {
             ? AnyLayout(VStackLayout(spacing: 10))
             : AnyLayout(HStackLayout(spacing: 10))
         VStack(alignment: .leading, spacing: 10) {
-            Text("Turn on public game records in Battle Chronicle settings, then try again.")
+            Text("Turn on public game records in Battle Chronicle, then try again.")
                 .publicText(PublicTextStyle(12.5, color: PublicColor.detail))
                 .fixedSize(horizontal: false, vertical: true)
             actions {

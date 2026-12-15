@@ -29,12 +29,12 @@ enum StationIconRecovery: Equatable {
     // Nothing here may say whether the player was charged. Only Apple knows.
     var detail: String {
         switch self {
-        case .nothingToRestore: "Not on this Apple Account. Sign in to the one that bought the icons, then try again."
-        case .pending: "Your icons unlock once the purchase is approved. You can leave this screen."
+        case .nothingToRestore: "Not on this Apple Account. Sign in to the account that bought the icons."
+        case .pending: "Icons unlock once approved. You can leave this screen."
         case .unverified: "The App Store hasn’t confirmed this purchase. Check again before buying twice."
-        case .purchaseFailed, .restoreFailed: "The App Store returned an error. Check your connection, then try again."
-        case .unavailable: "The price didn’t load, so there’s nothing to buy yet. You can still look through every icon."
-        case .purchasesOff: "Purchases are off on this iPhone. You can still look through every icon."
+        case .purchaseFailed, .restoreFailed: "App Store error. Check your connection and try again."
+        case .unavailable: "Couldn’t load the price yet. You can still browse every icon."
+        case .purchasesOff: "Purchases are off on this iPhone. You can still browse every icon."
         }
     }
 }
