@@ -4,29 +4,55 @@ import Observation
 import StoreKit
 import UIKit
 
+nonisolated enum StationIconOffer: Hashable, Sendable, CaseIterable {
+    case pack(StationIconPack), supporter
+
+    static var allCases: [Self] { StationIconPack.allCases.map(Self.pack) + [.supporter] }
+
+    var productID: String {
+        switch self {
+        case .pack(let pack): pack.productID
+        case .supporter: "com.kaush.ridustation.icons.supporter"
+        }
+    }
+}
+
 @MainActor @Observable public final class StationIconStore {
+    /// How the last request ended. Read ownership from `supporter`, `unlockedPacks` or `owns`.
     enum Status: Equatable {
         case idle, pending, unavailable, unverified, failed, restored, nothingToRestore, unlocked, revoked
     }
 
     static let shared = StationIconStore()
-    private static let productID = "com.kaush.ridustation.icons"
-    private var product: Product?
+    private var products: [StationIconOffer: Product] = [:]
     private var access = Access()
     enum Operation { case load, purchase, restore }
     private(set) var operation: Operation?
     var busy: Bool { operation != nil }
     private(set) var resetCount = 0
     private var resetting = false
-    var owned: Bool { access.owned }
-    var refunded: Bool { access.verifiedRevocation }
     var status: Status { access.status }
+    /// Everyone who bought the original all-icons unlock counts as a Supporter.
+    var supporter: Bool { access.supporter }
+    var unlockedPacks: Set<StationIconPack> { access.unlockedPacks }
+    /// Packs that a signed refund locked again.
+    var refundedPacks: Set<StationIconPack> { access.refundedPacks }
+    var refunded: Bool { !refundedPacks.isEmpty }
+    /// The request waiting for Ask to Buy approval.
+    var pendingOffer: StationIconOffer? { access.pendingOffer }
 
-    var displayPrice: String? {
+    func owns(_ pack: StationIconPack) -> Bool { unlockedPacks.contains(pack) }
+    /// Only Wake is free. Any other icon without a pack stays locked.
+    func owns(_ icon: StationIcon) -> Bool { icon.pack.map(owns) ?? (icon.alternateName == nil) }
+
+    func displayPrice(for offer: StationIconOffer) -> String? {
         #if DEBUG || TESTFLIGHT
-        if let ceremonyLab { return ceremonyLab.price }
+        if let ceremonyLab {
+            guard ceremonyLab.price != nil else { return nil }
+            return offer == .supporter ? "$19.99" : "$2.99"
+        }
         #endif
-        return product?.displayPrice
+        return products[offer]?.displayPrice
     }
 
     var canMakePayments: Bool {
@@ -43,27 +69,43 @@ import UIKit
         return UIApplication.shared.alternateIconName
     }
 
-    private init() {}
+    // The app uses `shared`. Tests make their own to start from a fresh launch.
+    init() {}
 
     #if DEBUG || TESTFLIGHT
     @ObservationIgnored private var ceremonyLab: CeremonyLabIconScript?
     @ObservationIgnored private var ceremonyLabIcon: String?
+    /// What the scripted Apple Account has bought.
+    @ObservationIgnored private var ceremonyLabAccount: [StationIconOffer] = []
 
     /// A store that answers from `script`. It never reaches StoreKit or the Home Screen icon.
-    init(ceremonyLab script: CeremonyLabIconScript) {
+    /// It opens with `packs` owned. Without them, the scripted account is a Supporter’s.
+    init(ceremonyLab script: CeremonyLabIconScript, packs: Set<StationIconPack> = []) {
         ceremonyLab = script
+        let owned = packs.map(StationIconOffer.pack)
+        ceremonyLabAccount = owned.isEmpty ? [.supporter] : owned
+        ceremonyLabUnlock(script.status == .unlocked ? ceremonyLabAccount : owned, signed: .distantPast)
         switch script.status {
-        case .unlocked: access.refresh(.active(.distantPast), revision: access.begin())
-        case .revoked: access.update(revoked: true, signed: .distantPast)
+        case .unlocked: break
+        case .pending:
+            access.pendingOffer = .supporter
+            access.status = .pending
+        case .revoked: access.update(.revoked(.distantPast), for: StationIconOffer.supporter.productID)
+        case .unverified: access.update(.unverified, for: StationIconOffer.supporter.productID)
         default: access.status = script.status
         }
     }
 
-    private func ceremonyLabAnswer(_ answer: Status) async throws -> Status? {
+    private func ceremonyLabAnswer(_ answer: Status, for offers: [StationIconOffer]) async throws -> Status? {
         try await Task.sleep(for: .seconds(1.2))
         guard answer == .unlocked || answer == .restored else { return answer }
-        access.refresh(.active(.now), revision: access.begin(), restoring: answer == .restored)
+        ceremonyLabUnlock(offers, signed: .now, restoring: answer == .restored)
         return nil
+    }
+
+    private func ceremonyLabUnlock(_ offers: [StationIconOffer], signed: Date, restoring: Bool = false) {
+        let entitlements = offers.reduce(into: [:]) { $0[$1.productID] = Access.Entitlement.active(signed) }
+        access.refresh(entitlements, revision: access.begin(), restoring: restoring)
     }
     #endif
 
@@ -89,8 +131,9 @@ import UIKit
     // revocation is evidence that iOS should return an installed alternate to Wake.
     private func resetRefundedIcon() async {
         let app = UIApplication.shared
-        guard access.verifiedRevocation, !resetting, app.applicationState == .active,
-              app.supportsAlternateIcons, app.alternateIconName != nil else { return }
+        guard !resetting, app.applicationState == .active, app.supportsAlternateIcons,
+              let pack = StationIcon.collection.first(where: { $0.alternateName == app.alternateIconName })?.pack,
+              refundedPacks.contains(pack) else { return }
         resetting = true
         defer { resetting = false }
         do {
@@ -107,32 +150,47 @@ import UIKit
         defer { operation = nil }
         #if DEBUG || TESTFLIGHT
         if let ceremonyLab {
-            _ = try? await ceremonyLabAnswer(ceremonyLab.check)
+            _ = try? await ceremonyLabAnswer(ceremonyLab.check, for: ceremonyLabAccount)
             return
         }
         #endif
         await refresh()
         guard !Task.isCancelled else { return }
-        let products = try? await Product.products(for: [Self.productID])
+        let loaded = try? await Product.products(for: StationIconOffer.allCases.map(\.productID))
         guard !Task.isCancelled else { return }
-        product = products?.first { $0.id == Self.productID && $0.type == .nonConsumable }
-        if product == nil, !owned, status == .idle { access.status = .unavailable }
+        if let loaded {
+            products = StationIconOffer.allCases.reduce(into: [:]) { products, offer in
+                products[offer] = loaded.first { $0.id == offer.productID && $0.type == .nonConsumable }
+            }
+        }
+        if products.isEmpty, !supporter, status == .idle { access.status = .unavailable }
     }
 
-    func purchase() async {
-        guard !busy, !owned, status != .pending, status != .unverified else { return }
-        guard canMakePayments, displayPrice != nil else {
+    func purchase(_ offer: StationIconOffer) async {
+        guard !busy, !access.covers(offer) else { return }
+        // A pack and Supporter overlap, so any unsettled request holds every purchase.
+        guard pendingOffer == nil else {
+            access.status = .pending
+            return
+        }
+        guard !access.unverified else {
+            access.status = .unverified
+            return
+        }
+        guard canMakePayments, displayPrice(for: offer) != nil else {
             access.status = .unavailable
             return
         }
         #if DEBUG || TESTFLIGHT
         if let ceremonyLab {
-            await perform(.purchase) { try await self.ceremonyLabAnswer(ceremonyLab.purchase) }
+            await perform(.purchase, of: offer) {
+                try await self.ceremonyLabAnswer(ceremonyLab.purchase, for: [offer])
+            }
             return
         }
         #endif
-        guard let product else { return }
-        await perform(.purchase) {
+        guard let product = products[offer] else { return }
+        await perform(.purchase, of: offer) {
             switch try await product.purchase() {
             case .success(let result): await self.receive(result)
             case .pending: return .pending
@@ -147,7 +205,9 @@ import UIKit
         guard !busy else { return }
         #if DEBUG || TESTFLIGHT
         if let ceremonyLab {
-            await perform(.restore) { try await self.ceremonyLabAnswer(ceremonyLab.restore) }
+            await perform(.restore) {
+                try await self.ceremonyLabAnswer(ceremonyLab.restore, for: self.ceremonyLabAccount)
+            }
             return
         }
         #endif
@@ -159,123 +219,205 @@ import UIKit
     }
 
     /// Asks iOS for an icon. Read `installedIcon` for what it did.
-    func install(_ icon: String?) async {
-        guard icon == nil || owned else { return }
+    func install(_ icon: StationIcon) async {
+        guard owns(icon) else { return }
         #if DEBUG || TESTFLIGHT
         if ceremonyLab != nil {
             try? await Task.sleep(for: .seconds(0.6))
             guard !Task.isCancelled else { return }
-            ceremonyLabIcon = icon
+            ceremonyLabIcon = icon.alternateName
             return
         }
         #endif
-        try? await UIApplication.shared.setAlternateIconName(icon)
-        if icon != nil, refunded { await resetRefundedIcon() }
+        try? await UIApplication.shared.setAlternateIconName(icon.alternateName)
+        // A refund can land while iOS is changing the icon.
+        await resetRefundedIcon()
     }
 
-    private func perform(_ kind: Operation, _ action: () async throws -> Status?) async {
+    private func perform(_ kind: Operation, of offer: StationIconOffer? = nil,
+                         _ action: () async throws -> Status?) async {
         operation = kind
         defer { operation = nil }
         let previous = status
         access.status = .idle
         let revision = access.begin()
+        let outcome: Status?
         do {
-            if let result = try await action(), revision == access.revision { access.status = result }
-        } catch is CancellationError {
-            if revision == access.revision { access.status = previous }
-        } catch StoreKitError.userCancelled {
-            if revision == access.revision { access.status = previous }
+            outcome = try await action()
+        } catch is CancellationError, StoreKitError.userCancelled {
+            outcome = previous
         } catch {
-            if revision == access.revision { access.status = .failed }
+            outcome = .failed
         }
+        // A transaction that arrived in the meantime is the better answer.
+        guard let outcome, !access.updated(offer, since: revision) else { return }
+        if outcome == .pending, let offer { access.pendingOffer = offer }
+        access.status = outcome
     }
 
     private func refresh(restoring: Bool = false) async {
         let revision = access.begin()
-        var entitlement = Access.Entitlement.none
-        for await result in Transaction.currentEntitlements(for: Self.productID) {
-            guard case .verified(let transaction) = result, transaction.productID == Self.productID,
-                  transaction.productType == .nonConsumable else {
-                entitlement = .unverified
-                continue
-            }
-            if transaction.revocationDate == nil {
-                entitlement = .active(transaction.signedDate)
-                break
-            }
-            entitlement = .revoked(transaction.signedDate)
+        var entitlements: [String: Access.Entitlement] = [:]
+        for await result in Transaction.currentEntitlements {
+            let id = result.unsafePayloadValue.productID
+            guard Access.productIDs.contains(id) else { continue }
+            if case .active = entitlements[id] { continue }
+            entitlements[id] = Access.Entitlement(result)
         }
-        if case .none = entitlement,
-           case .verified(let last) = await Transaction.latest(for: Self.productID),
-           last.productID == Self.productID, last.productType == .nonConsumable, last.revocationDate != nil {
-            entitlement = .revoked(last.signedDate)
+        for id in Access.productIDs where entitlements[id] == nil {
+            entitlements[id] = .missing
+            if let latest = await Transaction.latest(for: id), case .revoked(let signed) = Access.Entitlement(latest) {
+                entitlements[id] = .revoked(signed)
+            }
         }
         guard !Task.isCancelled else { return }
-        access.refresh(entitlement, revision: revision, restoring: restoring)
+        access.refresh(entitlements, revision: revision, restoring: restoring)
     }
 
     private func receive(_ result: VerificationResult<Transaction>) async {
-        switch result {
-        case .unverified(let transaction, _):
-            if transaction.productID == Self.productID, !owned { access.status = .unverified }
-        case .verified(let transaction):
-            guard transaction.productID == Self.productID, transaction.productType == .nonConsumable else { return }
-            access.update(revoked: transaction.revocationDate != nil, signed: transaction.signedDate)
-            await transaction.finish()
-            await resetRefundedIcon()
-        }
+        let id = result.unsafePayloadValue.productID
+        guard Access.productIDs.contains(id) else { return }
+        access.update(Access.Entitlement(result), for: id)
+        guard case .verified(let transaction) = result else { return }
+        await transaction.finish()
+        await resetRefundedIcon()
     }
 
     struct Access {
-        enum Entitlement { case none, active(Date), revoked(Date), unverified }
+        enum Entitlement {
+            case missing, active(Date), revoked(Date), unverified
 
-        private(set) var owned = false
+            init(_ result: VerificationResult<Transaction>) {
+                guard case .verified(let transaction) = result, transaction.productType == .nonConsumable else {
+                    self = .unverified
+                    return
+                }
+                let signed = transaction.signedDate
+                self = transaction.revocationDate == nil ? .active(signed) : .revoked(signed)
+            }
+        }
+
+        private struct Record {
+            var entitlement = Entitlement.missing
+            /// The newest signature seen. It outlives a missing entitlement, so an old transaction can't return.
+            var signed = Date.distantPast
+            /// When a purchase, approval or refund last changed this product.
+            var revision = 0
+        }
+
+        /// The original all-icons unlock. It's no longer sold, but it still unlocks everything.
+        static let originalProductID = "com.kaush.ridustation.icons"
+        static let productIDs = StationIconOffer.allCases.map(\.productID) + [originalProductID]
+
         var status = Status.idle
-        private(set) var revision = 0
-        private var latestSignature: Date?
-        private(set) var verifiedRevocation = false
+        var pendingOffer: StationIconOffer?
+        private var records: [String: Record] = [:]
+        private var revision = 0
+        private var read = 0
+
+        var supporter: Bool { active(StationIconOffer.supporter.productID) || active(Self.originalProductID) }
+
+        var unlockedPacks: Set<StationIconPack> {
+            Set(StationIconPack.allCases.filter { supporter || active($0.productID) })
+        }
+
+        var refundedPacks: Set<StationIconPack> {
+            let all = revoked(StationIconOffer.supporter.productID) || revoked(Self.originalProductID)
+            return Set(StationIconPack.allCases.filter { all || revoked($0.productID) }).subtracting(unlockedPacks)
+        }
+
+        var unverified: Bool {
+            !supporter && records.values.contains { if case .unverified = $0.entitlement { true } else { false } }
+        }
+
+        func covers(_ offer: StationIconOffer) -> Bool {
+            switch offer {
+            case .pack(let pack): unlockedPacks.contains(pack)
+            case .supporter: supporter
+            }
+        }
 
         mutating func begin() -> Int {
             revision += 1
+            read = revision
             return revision
         }
 
-        // The listener can deliver a refund while a purchase sheet or entitlement read is suspended.
-        mutating func update(revoked: Bool, signed: Date) {
-            if let latestSignature, signed < latestSignature || (signed == latestSignature && !revoked) { return }
-            latestSignature = signed
-            revision += 1
-            verifiedRevocation = revoked
-            owned = !revoked
-            status = revoked ? .revoked : .unlocked
+        /// Whether a transaction for `offer`, or for any product without one, arrived after `revision`.
+        func updated(_ offer: StationIconOffer?, since revision: Int) -> Bool {
+            records.contains { id, record in
+                record.revision > revision && (offer == nil || offer?.productID == id)
+            }
         }
 
-        mutating func refresh(_ entitlement: Entitlement, revision: Int, restoring: Bool = false) {
-            guard self.revision == revision else { return }
+        // The listener can deliver a refund while a purchase sheet or entitlement read is suspended.
+        mutating func update(_ entitlement: Entitlement, for productID: String) {
+            if case .unverified = entitlement, supporter || active(productID) { return }
+            guard apply(entitlement, to: productID) else { return }
+            revision += 1
+            records[productID]?.revision = revision
+            settlePending()
+            switch entitlement {
+            case .active: status = .unlocked
+            case .unverified: status = .unverified
+            // Losing one purchase changes nothing while another still covers its packs.
+            case .revoked where !refundedPacks.isEmpty: status = .revoked
+            case .revoked, .missing: break
+            }
+        }
+
+        /// Applies one read of every entitlement, except for products that changed while it ran.
+        mutating func refresh(_ entitlements: [String: Entitlement], revision: Int, restoring: Bool = false) {
+            guard read == revision else { return }
+            let before = unlockedPacks
+            let overtaken = updated(nil, since: revision)
+            for (id, entitlement) in entitlements where records[id, default: Record()].revision < revision {
+                apply(entitlement, to: id)
+            }
+            if restoring { pendingOffer = nil }
+            settlePending()
+            if restoring {
+                status = if !unlockedPacks.isEmpty { .restored }
+                    else if unverified { .unverified }
+                    else if !refundedPacks.isEmpty { .revoked }
+                    else { .nothingToRestore }
+            } else if !overtaken {
+                status = if unverified { .unverified }
+                    else if !before.isSubset(of: unlockedPacks) { .revoked }
+                    else if pendingOffer != nil { .pending }
+                    else if !refundedPacks.isEmpty { .revoked }
+                    else { .idle }
+            }
+        }
+
+        private mutating func settlePending() {
+            if let pendingOffer, covers(pendingOffer) { self.pendingOffer = nil }
+        }
+
+        /// Returns false for a transaction older than one already seen. A refund wins a tie.
+        @discardableResult
+        private mutating func apply(_ entitlement: Entitlement, to productID: String) -> Bool {
+            var record = records[productID, default: Record()]
             switch entitlement {
             case .active(let signed):
-                if let latestSignature, signed < latestSignature || (signed == latestSignature && verifiedRevocation) { return }
-                latestSignature = signed
-                verifiedRevocation = false
-                owned = true
-                status = restoring ? .restored : .idle
+                guard signed > record.signed || (signed == record.signed && !revoked(productID)) else { return false }
+                record.signed = signed
             case .revoked(let signed):
-                if let latestSignature, signed < latestSignature { return }
-                latestSignature = signed
-                verifiedRevocation = true
-                owned = false
-                status = .revoked
-            case .unverified:
-                verifiedRevocation = false
-                owned = false
-                status = .unverified
-            case .none:
-                verifiedRevocation = false
-                if restoring { status = .nothingToRestore }
-                else if owned || status == .revoked { status = .revoked }
-                else if status != .pending { status = .idle }
-                owned = false
+                guard signed >= record.signed else { return false }
+                record.signed = signed
+            case .missing, .unverified: break
             }
+            record.entitlement = entitlement
+            records[productID] = record
+            return true
+        }
+
+        private func active(_ productID: String) -> Bool {
+            if case .active = records[productID]?.entitlement { true } else { false }
+        }
+
+        private func revoked(_ productID: String) -> Bool {
+            if case .revoked = records[productID]?.entitlement { true } else { false }
         }
     }
 }

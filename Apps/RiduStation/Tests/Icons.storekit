@@ -13,6 +13,114 @@
     "productID": "com.kaush.ridustation.icons",
     "referenceName": "App icon collection",
     "type": "NonConsumable"
+  }, {
+    "displayPrice": "2.99",
+    "familyShareable": false,
+    "internalID": "7135231028",
+    "localizations": [{
+      "description": "Unlock the Studio app icons.",
+      "displayName": "Studio icon pack",
+      "locale": "en_US"
+    }],
+    "productID": "com.kaush.ridustation.icons.studio",
+    "referenceName": "Studio icon pack",
+    "type": "NonConsumable"
+  }, {
+    "displayPrice": "2.99",
+    "familyShareable": false,
+    "internalID": "7135231029",
+    "localizations": [{
+      "description": "Unlock the Signal app icons.",
+      "displayName": "Signal icon pack",
+      "locale": "en_US"
+    }],
+    "productID": "com.kaush.ridustation.icons.signal",
+    "referenceName": "Signal icon pack",
+    "type": "NonConsumable"
+  }, {
+    "displayPrice": "2.99",
+    "familyShareable": false,
+    "internalID": "7135231030",
+    "localizations": [{
+      "description": "Unlock the Optics app icons.",
+      "displayName": "Optics icon pack",
+      "locale": "en_US"
+    }],
+    "productID": "com.kaush.ridustation.icons.optics",
+    "referenceName": "Optics icon pack",
+    "type": "NonConsumable"
+  }, {
+    "displayPrice": "2.99",
+    "familyShareable": false,
+    "internalID": "7135231031",
+    "localizations": [{
+      "description": "Unlock the Arcade app icons.",
+      "displayName": "Arcade icon pack",
+      "locale": "en_US"
+    }],
+    "productID": "com.kaush.ridustation.icons.arcade",
+    "referenceName": "Arcade icon pack",
+    "type": "NonConsumable"
+  }, {
+    "displayPrice": "2.99",
+    "familyShareable": false,
+    "internalID": "7135231032",
+    "localizations": [{
+      "description": "Unlock the Clubs app icons.",
+      "displayName": "Clubs icon pack",
+      "locale": "en_US"
+    }],
+    "productID": "com.kaush.ridustation.icons.clubs",
+    "referenceName": "Clubs icon pack",
+    "type": "NonConsumable"
+  }, {
+    "displayPrice": "2.99",
+    "familyShareable": false,
+    "internalID": "7135231033",
+    "localizations": [{
+      "description": "Unlock the Orbit app icons.",
+      "displayName": "Orbit icon pack",
+      "locale": "en_US"
+    }],
+    "productID": "com.kaush.ridustation.icons.orbit",
+    "referenceName": "Orbit icon pack",
+    "type": "NonConsumable"
+  }, {
+    "displayPrice": "2.99",
+    "familyShareable": false,
+    "internalID": "7135231034",
+    "localizations": [{
+      "description": "Unlock the Print app icons.",
+      "displayName": "Print icon pack",
+      "locale": "en_US"
+    }],
+    "productID": "com.kaush.ridustation.icons.print",
+    "referenceName": "Print icon pack",
+    "type": "NonConsumable"
+  }, {
+    "displayPrice": "2.99",
+    "familyShareable": false,
+    "internalID": "7135231035",
+    "localizations": [{
+      "description": "Unlock the Fauna app icons.",
+      "displayName": "Fauna icon pack",
+      "locale": "en_US"
+    }],
+    "productID": "com.kaush.ridustation.icons.fauna",
+    "referenceName": "Fauna icon pack",
+    "type": "NonConsumable"
+  }, {
+    "displayPrice": "19.99",
+    "familyShareable": false,
+    "internalID": "7135231036",
+    "localizations": [{
+      "description": "Unlock every app icon pack.",
+      "displayName": "Supporter",
+      "locale": "en_US"
+    }],
+    "productID": "com.kaush.ridustation.icons.supporter",
+    "referenceName": "Supporter",
+    "type": "NonConsumable"
   }],
   "settings": {"_locale":"en_US","_storefront":"USA"},
   "subscriptionGroups": [],
