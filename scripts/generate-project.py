@@ -63,7 +63,8 @@ class Project:
         for mode, settings in configurations.items():
             settings = common | settings
             build_settings = " ".join(f"{k} = {v};" for k, v in settings.items())
-            ids.append(self.object(key + mode, "XCBuildConfiguration", name=mode,
+            base = {"baseConfigurationReference": self.icon_config} if key == NAME else {}
+            ids.append(self.object(key + mode, "XCBuildConfiguration", name=mode, **base,
                                    buildSettings=f"{{ {build_settings} }}"))
         return self.object(key + "-configs", "XCConfigurationList", buildConfigurations=array(ids),
                            defaultConfigurationIsVisible=0, defaultConfigurationName="Release")
@@ -166,16 +167,20 @@ class Project:
         watch_phase = self.embed("embed-watch", f"{WATCH}.app", "Embed Watch Content", 16,
                                  '"$(CONTENTS_FOLDER_PATH)/Watch"')
         assets = self.file(f"{APP}/Assets.xcassets", "folder.assetcatalog")
+        icons = self.file(f"{APP}/Icons.xcassets", "folder.assetcatalog")
+        config = f"{APP}/Icons.xcconfig"
+        self.icon_config = self.object(config, "PBXFileReference", lastKnownFileType="text.xcconfig",
+                                       path=config, sourceTree='"<group>"')
+        self.groups.append(self.icon_config)
         fixtures = self.file("Packages/StationPublicUI/TestSupport/StationPublicFixtureData/Fixture", "folder")
         app_privacy = self.file(f"{APP}/PrivacyInfo.xcprivacy", "text.xml")
         notices = self.file("THIRD_PARTY_NOTICES.md", "net.daringfireball.markdown")
         app = self.target(NAME, f"{APP}/Sources", f"{NAME}.app", "wrapper.application", "application", {
             **signing, "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE, "INFOPLIST_FILE": f"{APP}/Info.plist",
             "CODE_SIGN_ENTITLEMENTS": f"{APP}/{NAME}.entitlements",
-            "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
             "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
         }, packages=PACKAGES,
-            resources=(assets, fixtures, app_privacy, notices), extra_phases=(phase, watch_phase),
+            resources=(assets, icons, fixtures, app_privacy, notices), extra_phases=(phase, watch_phase),
             dependencies=(self.dependency("extension", WIDGET), self.dependency("watch", WATCH)),
             release={"EXCLUDED_SOURCE_FILE_NAMES": "Fixture"})
         tests = self.target(f"{NAME}Tests", f"{APP}/Tests", f"{NAME}Tests.xctest", "wrapper.cfbundle",
@@ -242,6 +247,7 @@ def scheme():
   </TestAction>
   <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB">
     <BuildableProductRunnable runnableDebuggingMode="0">{app}</BuildableProductRunnable>
+    <StoreKitConfigurationFileReference identifier="../../Apps/RiduStation/Tests/Icons.storekit"/>
   </LaunchAction>
   <ProfileAction buildConfiguration="Release">
     <BuildableProductRunnable runnableDebuggingMode="0">{app}</BuildableProductRunnable>

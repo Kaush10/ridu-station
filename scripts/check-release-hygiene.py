@@ -28,6 +28,7 @@ SOURCE_ROOTS = (
     Path("Apps/RiduStationWatch/Shared"),
     *(Path("Packages") / package / "Sources" for package in PACKAGES),
     Path("Apps/RiduStation/Assets.xcassets"),
+    Path("Apps/RiduStation/Icons.xcassets"),
 )
 STATION_LOGGER = Path("Packages/StationCore/Sources/StationCore/StationLog.swift")
 STYLE = runpy.run_path(str(ROOT / "scripts/check-style.py"))

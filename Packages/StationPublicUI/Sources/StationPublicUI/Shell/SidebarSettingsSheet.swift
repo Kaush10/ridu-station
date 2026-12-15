@@ -30,6 +30,9 @@ struct SidebarSettingsSheet: View {
                 StationDrawerHeader("Settings")
                     .padding(.horizontal, 4)
                     .padding(.top, 2)
+                #if os(iOS)
+                StationIconRow()
+                #endif
                 notifications(board)
                 #if os(iOS)
                 SettingsSection("Feedback")

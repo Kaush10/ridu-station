@@ -14,6 +14,10 @@ Linking HoYoLAB is optional. You sign in on HoYoLAB's own page in a temporary br
 
 To remove the session, open Account and choose **Sign out of HoYoLAB**. Your saved game records stay available offline.
 
+## Optional icon collection
+
+Apple processes purchases and restores for the alternate app icons. Ridu Station uses StoreKit to verify access on your device. The purchase belongs to your Apple Account and is independent of your game profile. Ridu Station does not receive your payment details.
+
 ## Requests to other services
 
 - With a linked profile, your iPhone sends your HoYoLAB session and the game identifiers needed for your records directly to HoYoLAB and HoYoverse. It also sends the requests you start for daily check-in and code redemption. iOS can refresh a linked Proxy in the background. You can turn off Background App Refresh in iOS Settings.

@@ -1,0 +1,20 @@
+{
+  "identifier": "7310B021-FA6F-495A-B7ED-058A6301EFB3",
+  "nonRenewingSubscriptions": [],
+  "products": [{
+    "displayPrice": "4.99",
+    "familyShareable": false,
+    "internalID": "7135231027",
+    "localizations": [{
+      "description": "Unlock all 35 alternate app icons for Ridu Station.",
+      "displayName": "App icon collection",
+      "locale": "en_US"
+    }],
+    "productID": "com.kaush.ridustation.icons",
+    "referenceName": "App icon collection",
+    "type": "NonConsumable"
+  }],
+  "settings": {"_locale":"en_US","_storefront":"USA"},
+  "subscriptionGroups": [],
+  "version": {"major":4,"minor":0}
+}

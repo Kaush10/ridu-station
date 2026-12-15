@@ -10,7 +10,7 @@ struct IsolationBoundaryTests {
     static let boundary = PublicBoundary(
         allowedImports: ["StationCore", "StationDesignKit", "SwiftUI", "UIKit", "Foundation", "Observation", "CoreGraphics",
                          "CoreImage", "Synchronization", "WebKit", "UniformTypeIdentifiers", "UserNotifications", "ActivityKit",
-                         "WatchConnectivity", "CoreHaptics", "CoreMotion", "Speech", "AVFAudio",
+                         "WatchConnectivity", "CoreHaptics", "CoreMotion", "Speech", "AVFAudio", "StoreKit",
                          // The Visor Hatch renders on its own Metal layer, off the SwiftUI frame loop, and blurs itself
                          // with Metal Performance Shaders for the focus pull.
                          "Metal", "MetalKit", "MetalPerformanceShaders", "QuartzCore"],

@@ -52,6 +52,7 @@ struct RiduStationApp: App {
         _ = StationMetricKitCollector.shared
         station = Self.launchStation
         Self.backgroundRefresh.register()
+        StationIconStore.start()
         #if DEBUG
         if let scene = Self.fixtureScene {
             let link = StationStateFixture.current?.link
