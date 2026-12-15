@@ -1,5 +1,7 @@
 import Foundation
+import Observation
 import StationCore
+import Synchronization
 import Testing
 @testable import StationDesignKit
 @testable import StationPublicUI
@@ -154,11 +156,46 @@ struct TodayPassTests {
         #expect(!TodayPassTug.acceptsPull(CGSize(width: 20, height: 0)))
     }
 
+    @Test(arguments: [TodayDeckSwitch.Mode.battery, .pass])
+    func tugUpdatesOnlyTheMovingParts(shown: TodayDeckSwitch.Mode) {
+        let deck = TodayDeckSwitch(at: shown)
+        let redraw = Mutex(false)
+        withObservationTracking {
+            _ = deck.boxes
+            _ = deck.content
+            _ = deck.flight
+            _ = deck.ticketScale
+            _ = deck.ticketClips
+            _ = shown == .battery ? deck.batteryTabOffset : deck.stubOffset
+        } onChange: {
+            redraw.withLock { $0 = true }
+        }
+
+        let movingTab: KeyPath<TodayDeckSwitch, CGFloat> = shown == .battery ? \.stubOffset : \.batteryTabOffset
+        let tabUpdates = Mutex(0)
+        for pull in 1...120 {
+            withObservationTracking {
+                _ = deck[keyPath: movingTab]
+            } onChange: {
+                tabUpdates.withLock { $0 += 1 }
+            }
+            let offset = TodayPassTug.offset(forPull: CGFloat(pull), battery: shown == .pass)
+            deck.pullTab(offset, showing: shown)
+            deck.holdTicket(underTug: offset, showing: shown)
+            #expect(deck[keyPath: movingTab] == offset)
+            #expect(deck.ticketY == (shown == .battery ? TodayPassTug.ticketRise(fromTug: offset) : 0))
+        }
+        #expect(tabUpdates.withLock { $0 } == 120)
+        #expect(!redraw.withLock { $0 })
+        _ = deck.begin(at: t0)
+        #expect(redraw.withLock { $0 })
+    }
+
     /// A pass that expires while the deck opens leaves it showing battery: the latch's completion settles there
     /// instead of holding the pass layout with no ticket or tab, with and without Reduce Motion.
     @Test(arguments: [false, true]) func aPassExpiringMidOpenSettlesTheDeckOnBattery(reduceMotion: Bool) throws {
-        var deck = TodayDeckSwitch(at: .battery)
-        let flight = try #require(began(&deck, at: t0))
+        let deck = TodayDeckSwitch(at: .battery)
+        let flight = try #require(deck.begin(at: t0))
         if reduceMotion {
             deck.place(at: .pass)
             deck.fadeContent(to: .pass)
@@ -183,14 +220,14 @@ struct TodayPassTests {
     /// The tuck's latch can complete before its lift, as it did on a device's first switch out of pass mode. The late
     /// drop must not shrink the parked ticket, or the next open shows it at 96%.
     @Test func aLateTicketDropAfterTheTuckFinishedLeavesTheTicketFullSize() throws {
-        var deck = TodayDeckSwitch(at: .pass)
-        let flight = try tuck(&deck)
+        let deck = TodayDeckSwitch(at: .pass)
+        let flight = try tuck(deck)
         deck.finish(.battery, showing: .battery, flight: flight)
         deck.dropTicket(showing: .battery, flight: flight)
         #expect(deck.ticketY == 346)
         #expect(deck.ticketScale == 1)
 
-        try open(&deck)
+        try open(deck)
         #expect(deck.ticketY == 0)
         #expect(deck.ticketScale == 1)
         #expect(!deck.ticketClips)
@@ -200,10 +237,10 @@ struct TodayPassTests {
 
     /// A late drop that lands after the deck has started opening again leaves the rising ticket alone.
     @Test func aLateTicketDropDuringTheNextOpenIsIgnored() throws {
-        var deck = TodayDeckSwitch(at: .pass)
-        let tuckFlight = try tuck(&deck)
+        let deck = TodayDeckSwitch(at: .pass)
+        let tuckFlight = try tuck(deck)
         deck.finish(.battery, showing: .battery, flight: tuckFlight)
-        let openFlight = try #require(began(&deck, at: t0))
+        let openFlight = try #require(deck.begin(at: t0))
         deck.shootTicket(fromTug: 0)
         deck.dropTicket(showing: .pass, flight: tuckFlight)
         deck.dropTicket(showing: .pass, flight: openFlight)
@@ -213,8 +250,8 @@ struct TodayPassTests {
 
     /// In order, the tuck drops the ticket to 266 at 96%, then parks it full size under the stub.
     @Test func aTuckDropsTheTicketThenParksItFullSize() throws {
-        var deck = TodayDeckSwitch(at: .pass)
-        let flight = try tuck(&deck)
+        let deck = TodayDeckSwitch(at: .pass)
+        let flight = try tuck(deck)
         deck.dropTicket(showing: .battery, flight: flight)
         #expect(deck.ticketY == 266)
         #expect(deck.ticketScale == 0.96)
@@ -232,30 +269,30 @@ struct TodayPassTests {
 
     /// Rapid taps: a second tap inside the flight is ignored, then the next switch starts once the first finishes.
     @Test func rapidTapsRunOneSwitchAtATime() throws {
-        var deck = TodayDeckSwitch(at: .battery)
-        let first = try #require(began(&deck, at: t0))
-        #expect(began(&deck, at: t0.addingTimeInterval(0.05)) == nil)
-        #expect(began(&deck, at: t0.addingTimeInterval(0.4)) == nil)
-        runOpen(&deck)
+        let deck = TodayDeckSwitch(at: .battery)
+        let first = try #require(deck.begin(at: t0))
+        #expect(deck.begin(at: t0.addingTimeInterval(0.05)) == nil)
+        #expect(deck.begin(at: t0.addingTimeInterval(0.4)) == nil)
+        runOpen(deck)
         deck.finish(.pass, showing: .pass, flight: first)
-        let second = try #require(began(&deck, at: t0.addingTimeInterval(0.7)))
+        let second = try #require(deck.begin(at: t0.addingTimeInterval(0.7)))
         #expect(second != first)
     }
 
     /// A switch whose completion SwiftUI dropped (the view scrolled off mid-flight) no longer blocks the next one,
     /// and its late completion cannot end the new switch.
     @Test func aDroppedCompletionNeverLocksTheDeck() throws {
-        var deck = TodayDeckSwitch(at: .battery)
-        let lost = try #require(began(&deck, at: t0))
+        let deck = TodayDeckSwitch(at: .battery)
+        let lost = try #require(deck.begin(at: t0))
         deck.shootTicket(fromTug: 0)
         deck.morphBoxes(to: .pass)
         #expect(deck.inFlight(at: t0.addingTimeInterval(0.9)))
         #expect(!deck.inFlight(at: t0.addingTimeInterval(TodayDeckSwitch.maxFlight)))
 
-        let next = try #require(began(&deck, at: t0.addingTimeInterval(1.5)))
+        let next = try #require(deck.begin(at: t0.addingTimeInterval(1.5)))
         deck.finish(.pass, showing: .pass, flight: lost)
         #expect(deck.flight?.id == next)
-        runTuck(&deck)
+        runTuck(deck)
         deck.finish(.battery, showing: .battery, flight: next)
         #expect(!deck.switching)
         #expect(deck.stubOffset == 0)
@@ -267,20 +304,20 @@ struct TodayPassTests {
     @Test(arguments: [TodayDeckSwitch.Mode.battery, .pass])
     func settlingMidFlightAlwaysLeavesTheShownModesTabHanging(shown: TodayDeckSwitch.Mode) throws {
         for interruptAfter in 0...4 {
-            var deck = TodayDeckSwitch(at: shown == .pass ? .battery : .pass)
-            let flight = try #require(began(&deck, at: t0))
-            let steps: [(inout TodayDeckSwitch) -> Void] = shown == .pass
+            let deck = TodayDeckSwitch(at: shown == .pass ? .battery : .pass)
+            let flight = try #require(deck.begin(at: t0))
+            let steps: [(TodayDeckSwitch) -> Void] = shown == .pass
                 ? [{ $0.shootTicket(fromTug: 30) }, { $0.morphBoxes(to: .pass) }, { $0.fadeContent(to: .pass) },
                    { $0.latchTab(for: .pass) }]
                 : [{ $0.clipTicket() }, { $0.tuckBatteryTab() }, { $0.liftTicket() }, { $0.morphBoxes(to: .battery) }]
-            for step in steps.prefix(interruptAfter) { step(&deck) }
+            for step in steps.prefix(interruptAfter) { step(deck) }
             deck.rest(at: shown)
             deck.finish(shown == .pass ? .battery : .pass, showing: shown, flight: flight)
             deck.dropTicket(showing: shown, flight: flight)
 
             #expect(rests(deck, at: shown))
             #expect(shown == .battery ? deck.stubOffset == 0 : deck.batteryTabOffset == 0)
-            #expect(began(&deck, at: t0.addingTimeInterval(0.01)) != nil)
+            #expect(deck.begin(at: t0.addingTimeInterval(0.01)) != nil)
         }
     }
 
@@ -288,14 +325,14 @@ struct TodayPassTests {
     /// hanging and the deck able to switch again.
     @Test func randomTapsAndInterruptionsNeverLoseAMode() throws {
         var generator = SeededGenerator(seed: 11)
-        var deck = TodayDeckSwitch(at: .battery)
+        let deck = TodayDeckSwitch(at: .battery)
         var shown = TodayDeckSwitch.Mode.battery
         var now = t0
         for _ in 0..<100 {
             now = now.addingTimeInterval(Double.random(in: 0.01...1.4, using: &generator))
-            guard let flight = began(&deck, at: now) else { continue }
+            guard let flight = deck.begin(at: now) else { continue }
             shown = shown == .battery ? .pass : .battery
-            shown == .pass ? runOpen(&deck) : runTuck(&deck)
+            shown == .pass ? runOpen(deck) : runTuck(deck)
             switch Int.random(in: 0..<3, using: &generator) {
             case 0: deck.finish(shown, showing: shown, flight: flight)
             case 1: deck.rest(at: shown)
@@ -306,7 +343,7 @@ struct TodayPassTests {
         }
         deck.rest(at: shown)
         #expect(rests(deck, at: shown))
-        #expect(began(&deck, at: now.addingTimeInterval(0.01)) != nil)
+        #expect(deck.begin(at: now.addingTimeInterval(0.01)) != nil)
     }
 
     /// Every part where `mode` keeps it at rest, with no switch under way.
@@ -332,16 +369,14 @@ struct TodayPassTests {
 
     private let t0 = Date(timeIntervalSinceReferenceDate: 800_000_000)
 
-    private func began(_ deck: inout TodayDeckSwitch, at now: Date) -> Int? { deck.begin(at: now) }
-
-    private func runOpen(_ deck: inout TodayDeckSwitch) {
+    private func runOpen(_ deck: TodayDeckSwitch) {
         deck.shootTicket(fromTug: 0)
         deck.morphBoxes(to: .pass)
         deck.fadeContent(to: .pass)
         deck.latchTab(for: .pass)
     }
 
-    private func runTuck(_ deck: inout TodayDeckSwitch) {
+    private func runTuck(_ deck: TodayDeckSwitch) {
         deck.clipTicket()
         deck.tuckBatteryTab()
         deck.liftTicket()
@@ -352,8 +387,8 @@ struct TodayPassTests {
 
     /// Pass to battery as the deck runs it, short of the lift's and latch's completions.
     @discardableResult
-    private func tuck(_ deck: inout TodayDeckSwitch) throws -> Int {
-        let flight = try #require(began(&deck, at: t0))
+    private func tuck(_ deck: TodayDeckSwitch) throws -> Int {
+        let flight = try #require(deck.begin(at: t0))
         deck.clipTicket()
         deck.tuckBatteryTab()
         deck.liftTicket()
@@ -364,9 +399,9 @@ struct TodayPassTests {
     }
 
     /// Battery to pass as the deck runs it, through the latch's completion.
-    private func open(_ deck: inout TodayDeckSwitch) throws {
-        let flight = try #require(began(&deck, at: t0.addingTimeInterval(5)))
-        runOpen(&deck)
+    private func open(_ deck: TodayDeckSwitch) throws {
+        let flight = try #require(deck.begin(at: t0.addingTimeInterval(5)))
+        runOpen(deck)
         deck.finish(.pass, showing: .pass, flight: flight)
     }
 
