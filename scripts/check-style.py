@@ -211,6 +211,7 @@ cond_directive = re.compile(r'^\s*#(if|elseif|else|endif)\b(.*)$')
 testflight_condition = re.compile(r'\bTESTFLIGHT\b')
 testflight_gate_error = "TESTFLIGHT is reserved for Ceremony Lab and requires #if DEBUG || TESTFLIGHT"
 ceremony_lab_files = {public_ui + path for path in (
+    "Welcome/FirstSignalView.swift",
     "Endgame/EndgameAfterglowSheet.swift",
     "Events/EventsCodesSheet.swift",
     "Lab/CeremonyLab.swift",

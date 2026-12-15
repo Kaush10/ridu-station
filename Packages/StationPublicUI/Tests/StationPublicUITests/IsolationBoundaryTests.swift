@@ -10,11 +10,13 @@ struct IsolationBoundaryTests {
     static let boundary = PublicBoundary(
         allowedImports: ["StationCore", "StationDesignKit", "SwiftUI", "UIKit", "Foundation", "Observation", "CoreGraphics",
                          "CoreImage", "Synchronization", "WebKit", "UniformTypeIdentifiers", "UserNotifications", "ActivityKit",
-                         "WatchConnectivity", "CoreHaptics", "CoreMotion", "Speech", "AVFAudio", "StoreKit",
+                         "WatchConnectivity", "CoreHaptics", "CoreMotion", "Speech", "AVFAudio", "AVFoundation", "StoreKit",
                          // The Visor Hatch renders on its own Metal layer, off the SwiftUI frame loop, and blurs itself
                          // with Metal Performance Shaders for the focus pull.
                          "Metal", "MetalKit", "MetalPerformanceShaders", "QuartzCore"],
-        allowedMedia: Set(cues + wordmarks.map { "StationPublicUI/Bundled/Wordmarks/\($0).png" }))
+        allowedMedia: Set(cues + ["StationPublicUI/Bundled/Welcome/FirstSignal-temp.mp4",
+                                  "StationPublicUI/Bundled/Welcome/Glass.png", "StationPublicUI/Bundled/Welcome/Poster.jpg"]
+            + wordmarks.map { "StationPublicUI/Bundled/Wordmarks/\($0).png" }))
     static let repository = packageRoot.deletingLastPathComponent().deletingLastPathComponent()
     static let widgetsPackage = repository.appending(path: "Packages/StationPublicWidgets")
     static let widgetsBoundary = PublicBoundary(allowedImports: [
@@ -64,16 +66,18 @@ struct IsolationBoundaryTests {
         #expect(try Self.boundary.fontFiles(packageRoot: Self.packageRoot) == [])
     }
 
-    @Test func uiSourcesBundleExactlyTheWordmarksAndSoundCues() throws {
+    @Test func uiSourcesBundleExactlyTheWordmarksSoundCuesAndWelcome() throws {
         #expect(try Self.boundary.unlistedMedia(packageRoot: Self.packageRoot) == [])
         #expect(try PublicBoundary(allowedImports: []).unlistedMedia(packageRoot: Self.packageRoot).sorted() == [
             "StationPublicUI/Bundled/Sounds/latch.wav", "StationPublicUI/Bundled/Sounds/pass.wav",
             "StationPublicUI/Bundled/Sounds/receipt.wav", "StationPublicUI/Bundled/Sounds/resolve.wav",
             "StationPublicUI/Bundled/Sounds/softError.wav",
+            "StationPublicUI/Bundled/Welcome/FirstSignal-temp.mp4",
+            "StationPublicUI/Bundled/Welcome/Glass.png", "StationPublicUI/Bundled/Welcome/Poster.jpg",
             "StationPublicUI/Bundled/Wordmarks/agents.png", "StationPublicUI/Bundled/Wordmarks/codex.png",
             "StationPublicUI/Bundled/Wordmarks/endgame.png",
             "StationPublicUI/Bundled/Wordmarks/events.png", "StationPublicUI/Bundled/Wordmarks/pulls.png",
-            "StationPublicUI/Bundled/Wordmarks/today.png",
+            "StationPublicUI/Bundled/Wordmarks/riduStation.png", "StationPublicUI/Bundled/Wordmarks/today.png",
         ])
     }
 

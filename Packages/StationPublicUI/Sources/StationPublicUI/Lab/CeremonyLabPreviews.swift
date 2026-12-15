@@ -98,7 +98,7 @@ struct CeremonyLabPreviews: View {
             CeremonyLabAccountReplay(state)
         #if os(iOS)
         case .firstSignal:
-            FirstSignalView(replay: true)
+            FirstSignalView(root: nil)
         case .icon(let state):
             if let icon = StationIcon.collection.dropFirst().first {
                 CeremonyLabIconReplay(state, icon: icon)

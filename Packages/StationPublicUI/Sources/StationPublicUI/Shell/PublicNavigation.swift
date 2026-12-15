@@ -64,6 +64,12 @@ public final class PublicNavigation {
         return nil
     }
 
+    func takeWelcomePage(on root: PublicRoot) -> PublicAccountPage? {
+        guard let page = sheet(of: root)?.accountPage, page == .signIn || page == .uid else { return nil }
+        slots[root] = nil
+        return page
+    }
+
     public func codexSheet(of root: PublicRoot) -> CodexSheetRoute? {
         if case .companion(let route)? = slots[root] { return route }
         return nil

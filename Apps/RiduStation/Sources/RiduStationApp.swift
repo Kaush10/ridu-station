@@ -68,13 +68,21 @@ struct RiduStationApp: App {
 
     var body: some Scene {
         WindowGroup {
-            StationShell(selection: $root, destinations: PublicRoot.allCases, onOpenSettings: {
-                navigation.presentSettings(on: root)
-            }, onOpenAccount: { destination in
-                navigation.present(.account, on: destination)
-            })
+            StationEntrance(root: root) {
+                StationShell(selection: $root, destinations: PublicRoot.allCases, onOpenSettings: {
+                    navigation.presentSettings(on: root)
+                }, onOpenAccount: { destination in
+                    navigation.present(.account, on: destination)
+                })
+                .overlay { PublicStageHost(stage: stage) }
+            }
             .background { PublicWidgetHost() }
-            .overlay { PublicStageHost(stage: stage) }
+            .onChange(of: station.welcomeState) { previous, current in
+                guard previous == .admitted, current == .welcome else { return }
+                root = .today
+                navigation = PublicNavigation()
+                stage = PublicStage()
+            }
             #if DEBUG || TESTFLIGHT
             .visorColdLaunch(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment)
             .visorHatchLabLaunch(arguments: ProcessInfo.processInfo.arguments)

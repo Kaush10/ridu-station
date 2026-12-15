@@ -5,6 +5,18 @@ import Testing
 @testable import StationPublicUI
 
 struct PublicLinkTests {
+    @Test func welcomeHandlesSignInAndUIDLinksOnceAndLeavesOtherRoutesForTheShell() throws {
+        let navigation = PublicNavigation()
+        for page in [PublicAccountPage.uid, .signIn] {
+            navigation.open(try #require(PublicLink(path: "today?sheet=account&page=\(page.rawValue)")))
+            #expect(navigation.takeWelcomePage(on: .today) == page)
+            #expect(!navigation.hasSheet(on: .today))
+        }
+        navigation.presentSettings(on: .today)
+        #expect(navigation.takeWelcomePage(on: .today) == nil)
+        #expect(navigation.isShowingSettings(of: .today))
+    }
+
     @Test func companionReferenceLinksOpenTheRequestedDrawer() {
         for (path, id) in [
             ("codex?sheet=agentKit&name=Nicole+Demara", "agentKit:Nicole Demara"),

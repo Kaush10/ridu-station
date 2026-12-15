@@ -275,6 +275,9 @@ private struct VisorColdLaunchModifier: ViewModifier {
                 station.onLaunchChange = { controller.launch($0, $1, sections: station.launchSections) }
                 controller.launch(station.launchReadiness, station.launchProgress, sections: station.launchSections)
             }
+            .onChange(of: station.welcomeState, initial: true) { _, state in
+                if runs, state == .welcome { controller.ready(cached: true) }
+            }
             .onDisappear { station.onLaunchChange = nil }
     }
 }
