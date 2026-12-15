@@ -119,7 +119,7 @@ struct AccountSignInSheet: View {
 
     private var guidanceBanner: some View {
         VStack(spacing: 0) {
-            Text("HoYoverse email and password sign-in is most reliable. PlayStation accounts need an email linked in-game first.")
+            Text("HoYoverse email sign-in works best here, and PlayStation accounts need an email linked in-game first.")
                 .publicText(PublicTextStyle(12, color: PublicColor.detail))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -167,24 +167,27 @@ enum AccountSignInStatus: Hashable {
         switch flow {
         case .reading: self = .working("Reading your Proxies…")
         case .choosing(_, _, let roles): self = .choosing(roles)
-        case .saving: self = .working("Saving the session on this phone…")
+        case .saving: self = .working("Saving session on this iPhone…")
         case .failed(let failure):
             switch failure {
             case .offline:
-                self = .failed(title: "Can’t reach HoYoLAB", detail: "Turn off Airplane Mode or join Wi-Fi to reach HoYoLAB.")
+                self = .failed(title: "Can't reach HoYoLAB", detail: "Check your internet connection and try again.")
             case .page:
-                self = .failed(title: "HoYoLAB's page didn't load", detail: "Reload to try again.")
+                self = .failed(title: "HoYoLAB didn't load", detail: "Try again to reload the sign-in page.")
             case .roles(.captchaRequired):
-                self = .captcha(title: "HoYoLAB wants a quick check",
-                                detail: "Solve the verification puzzle on HoYoLAB, then continue signing in.")
+                self = .captcha(title: "HoYoLAB needs verification",
+                                detail: "Complete the check on HoYoLAB, then tap Done to finish signing in.")
             case .accountOnly:
-                self = .failed(title: "HoYoLAB signed you in without game records",
-                               detail: "Try again and sign in on this page once more.")
+                self = .failed(title: "Sign-in didn't finish",
+                               detail: "HoYoLAB didn't include Battle Chronicle access, so try signing in again.")
             case .noZZZRole:
                 self = .failed(title: "No Zenless Zone Zero account",
-                               detail: "This HoYoLAB login has no Proxy. Sign in with the account you play on.")
+                               detail: "Sign in with the HoYoLAB account that has your Proxy.")
+            case .roles(.sessionExpired):
+                self = .failed(title: "Sign-in session expired",
+                               detail: "Try again to sign in on HoYoLAB.")
             case .roles(let error):
-                self = .failed(title: "HoYoLAB didn't list your Proxies",
+                self = .failed(title: "Couldn't load your Proxies",
                                detail: error == .offline ? "Check your connection and try again." : "Try again in a moment.")
             case .keychain:
                 self = .failed(title: "Couldn't save the session", detail: "Try signing in again.")
@@ -215,8 +218,8 @@ private struct AccountSignInCard: View {
                 }
             case .choosing(let roles):
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Which Proxy?").publicText(PublicTextStyle(16, .semibold))
-                    Text("This HoYoLAB login has more than one Zenless Zone Zero account. All of them stay on this phone.")
+                    Text("Choose a Proxy").publicText(PublicTextStyle(16, .semibold))
+                    Text("Pick the Proxy to open first, and switch between them anytime in Account.")
                         .publicText(PublicTextStyle(13.5, color: PublicColor.detail))
                         .fixedSize(horizontal: false, vertical: true)
                     VStack(spacing: 8) {
@@ -265,7 +268,7 @@ private struct AccountSignInCard: View {
 
 struct AccountVerifyPage: View {
     let page: PublicWebPage
-    var title: String = "Quick check"
+    var title: String = "Verify HoYoLAB"
     let onCookies: (String) -> Bool
     let done: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -308,7 +311,7 @@ struct AccountVerifyPage: View {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack(spacing: 8) {
                                 AccountLamp(lamp: .amber, size: 8)
-                                Text("HoYoLAB's page didn't load").publicText(PublicTextStyle(15, .semibold))
+                                Text("HoYoLAB didn't load").publicText(PublicTextStyle(15, .semibold))
                             }
                             Text("Reload to try again.").publicText(PublicTextStyle(14, color: PublicColor.detail))
                             Button("Reload") {
@@ -322,7 +325,7 @@ struct AccountVerifyPage: View {
                     .padding(EdgeInsets(top: 0, leading: PublicMetric.gutter, bottom: 24, trailing: PublicMetric.gutter))
                 } else if saveFailed {
                     PublicSlab {
-                        Text("Couldn't save the session. Tap Done to try again.")
+                        Text("Couldn't save the updated session, so tap Done to try again.")
                             .publicText(PublicTextStyle(14, color: PublicColor.detail))
                     }
                     .padding(EdgeInsets(top: 0, leading: PublicMetric.gutter, bottom: 24, trailing: PublicMetric.gutter))

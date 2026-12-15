@@ -40,13 +40,13 @@ struct AccountContent: View {
                 }
             }
         } message: { connection in
-            Text("Sign out of \(connection.title) on this phone? Saved records for \(connection.detail) stay on this phone.")
+            Text("This removes the session for \(connection.title) (\(connection.detail)) and keeps saved records on this iPhone.")
         }
         .sensoryFeedback(PublicHaptics.failure, trigger: signOutFailures)
         .alert("Couldn't sign out", isPresented: signOutFailed) {
             Button("OK") { station.accountChangeError = nil }
         } message: {
-            Text("Ridu Station couldn't disconnect this HoYoLAB account. Try again.")
+            Text("The HoYoLAB session couldn't be removed from this iPhone, so try again.")
         }
     }
 
@@ -73,7 +73,7 @@ struct AccountContent: View {
 
     @ViewBuilder private var proxiesOnPhone: some View {
         let count = board.totalUIDCount
-        AccountSection(title: "Proxies on this phone", trailing: "\(count) \(count == 1 ? "UID" : "UIDs")")
+        AccountSection(title: "Proxies on this iPhone", trailing: "\(count) \(count == 1 ? "UID" : "UIDs")")
         VStack(spacing: 8) {
             ForEach(board.connections) { connection in
                 AccountProxyWell(title: connection.title, detail: connection.countDetail,
@@ -99,9 +99,9 @@ struct AccountContent: View {
         AccountSection(title: "Privacy")
         AccountList(horizontalPadding: 14, verticalPadding: 4) {
             AccountPrivacyRow(symbol: "lock.fill", title: "Kept in Keychain",
-                              detail: "Each HoYoLAB session stays on this iPhone.")
-            AccountPrivacyRow(symbol: "arrow.right", title: "Sent only to HoYoLAB",
-                              detail: "Showcase reads use your public UID. Signing out keeps saved records on this phone.")
+                              detail: "HoYoLAB sessions stay only on this iPhone, and signing out keeps your saved records.")
+            AccountPrivacyRow(symbol: "arrow.right", title: "Sent directly",
+                              detail: "Your session goes only to HoYoLAB and HoYoverse, and Enka receives only your public UID.")
             AccountPrivacyNotice()
                 .padding(.top, 8)
         }

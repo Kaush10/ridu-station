@@ -57,9 +57,17 @@ struct AccountUIDSheet: View {
 
     private func hint(_ uid: GameUID?) -> String {
         guard let region = uid?.region else {
-            return "Your UID is on your in-game profile card. Its first digits name the server."
+            return "Enter the UID from your in-game profile to load its public showcase."
         }
-        return "\(EventsFormat.regionName(region)) server · builds from the Enka showcase on your profile"
+        return "\(EventsFormat.regionName(region)) server · public Enka showcase"
+    }
+
+    private func failureDetail(_ error: EnkaError) -> String {
+        switch error {
+        case .offline, .network: "Check your connection and try again."
+        case .playerNotFound, .invalidUID: "Check the UID, or show agents on your in-game profile."
+        case .unavailable, .rateLimited, .serverError, .unexpectedStatus, .malformedResponse: "Try again in a moment."
+        }
     }
 
     @ViewBuilder private func result(_ lookup: PublicUIDLookup) -> some View {
@@ -69,15 +77,16 @@ struct AccountUIDSheet: View {
                 .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(50)))
                 .disabled(PublicUIDLookup.uid(from: text) == nil || station.inputs.isOffline)
         case .looking:
-            Text("Reading the Enka showcase…").publicKeyReadout(.working, height: 50)
+            Text("Reading Enka showcase…").publicKeyReadout(.working, height: 50)
         case .found(let showcase):
+            let builds = showcase.builds.count
             AccountList {
                 AccountRow(title: showcase.player.nickname,
-                           detail: "Inter-Knot Lv \(showcase.player.interKnotLevel) · \(showcase.builds.count) showcase builds",
+                           detail: "Inter-Knot Lv \(showcase.player.interKnotLevel) · \(builds) showcase \(builds == 1 ? "build" : "builds")",
                            lamp: .green)
             }
             if saveFailed {
-                Text("Couldn’t save this Proxy. Try again.")
+                Text("Couldn't save this Proxy, so try again.")
                     .publicText(PublicTextStyle(14, color: PublicColor.amber))
             }
             Button(station.isChangingAccount ? "Adding Proxy…" : "Add Proxy") {
@@ -90,8 +99,7 @@ struct AccountUIDSheet: View {
             .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(50), phase: station.isChangingAccount ? .working : .ready))
         case .failed(let uid, let error):
             AccountRow(title: AccountBoard.enkaProblem(error),
-                       detail: error == .offline ? "Check your connection and try again."
-                           : "Check the UID, or show agents on your in-game profile.",
+                       detail: failureDetail(error),
                        lamp: error == .offline ? .red : .amber)
             Button("Try again") {
                 station.editUID()

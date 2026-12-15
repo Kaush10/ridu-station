@@ -22,8 +22,8 @@ struct AccountVerifySheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     Text(isPrivate
-                         ? "Enable public game records in Battle Chronicle settings, then tap Done."
-                         : "Complete the puzzle on HoYoLAB to resume syncing.")
+                         ? "Turn on public game records in Battle Chronicle settings, then tap Done."
+                         : "Complete the check on HoYoLAB, then tap Done to resume syncing.")
                         .publicText(PublicTextStyle(15, color: PublicColor.figureDim))
                         .fixedSize(horizontal: false, vertical: true)
                     if retrying {
@@ -47,7 +47,7 @@ struct AccountVerifySheet: View {
                         .buttonStyle(AccountKeyStyle(kind: .metal, size: .slab(52)))
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Battery and timers keep counting on this phone in the meantime.")
+                    Text("Battery and timers keep counting on this iPhone.")
                         .publicText(PublicTextStyle(13, color: PublicColor.muted))
                     if let code = pauseCode {
                         Text(verbatim: "HoYoLAB code \(code)").publicText(PublicTextStyle(12, tabular: true, color: PublicColor.verifyCode))
@@ -61,7 +61,7 @@ struct AccountVerifySheet: View {
         .sheet(item: $page) { page in
             AccountVerifyPage(
                 page: page,
-                title: isPrivate ? "Battle Chronicle" : "Quick check",
+                title: isPrivate ? "Battle Chronicle" : "Verify HoYoLAB",
                 onCookies: { header in
                     guard accountRevision == station.accountRevision else { return true }
                     guard station.mergeVerifyCookies(header) else { return false }

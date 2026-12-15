@@ -13,15 +13,15 @@ struct AccountColdStart: View {
         VStack(spacing: 16) {
             StationGlyphCard(systemName: "person.text.rectangle", minimumDisplay: 130, title: "Welcome, Proxy",
                              message: board.isOffline
-                                 ? "Connect to the internet to link an account, or explore as a guest."
-                                 : "Sign in for Battery, daily tasks and your full roster. A UID shows your public showcase.") {
+                                 ? "Connect to the internet to sign in, or browse as a guest."
+                                 : "Sign in for Battery, daily tasks and your roster, or use a UID for a public showcase.") {
                 keys
             }
             .animation(PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion), value: board.isOffline)
 
             Button("Browse as guest") { dismiss() }
                 .buttonStyle(.publicKey(.metal, fillsWidth: true))
-            Text("Sign in on HoYoLAB’s own page. Ridu Station keeps the session on this iPhone and never sees your password.")
+            Text("Ridu Station never sees your password and keeps your HoYoLAB session only in this iPhone's Keychain.")
                 .publicText(PublicTextStyle(13, color: PublicColor.detail))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
