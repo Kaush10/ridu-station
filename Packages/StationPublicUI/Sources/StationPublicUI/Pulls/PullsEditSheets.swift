@@ -73,7 +73,9 @@ struct PullsSave: DynamicProperty {
         guard !running else { return }
         running = true
         Task {
-            if await write() {
+            let saved = await write()
+            StationSound.play(saved ? .latch : .softError)
+            if saved {
                 dismiss()
             } else {
                 running = false
@@ -192,76 +194,37 @@ private struct PullsChoiceRow: View {
 }
 
 struct PullsWalletSheet: View {
-    private var save = PullsSave()
     @Environment(PublicStation.self) private var station
     @Environment(\.dismiss) private var dismiss
-    @State private var polychromes = 0
-    @State private var encrypted = 0
-    @State private var master = 0
-    @State private var boopons = 0
-    @State private var initialValues = (0, 0, 0, 0)
-
-    private var isDirty: Bool {
-        (polychromes, encrypted, master, boopons) != initialValues
-    }
+    @State private var draft: PullsWalletDraft?
+    @State private var saving = false
 
     var body: some View {
-        StationModal("Wallet", detents: [.medium, .large], isDirty: isDirty || save.running) {
-            Form {
-                Section {
-                    field("Polychromes", $polychromes) { PolychromeGlyph() }
-                    field("Encrypted Master Tapes", $encrypted) { PullsTapeGlyph(encrypted: true) }
-                    field("Master Tapes", $master) { PullsTapeGlyph(encrypted: false) }
-                    field("Boopons", $boopons) { PullsBooponGlyph() }
-                } footer: {
-                    Text("Limited pulls: \(PullWallet(polychromes: max(0, polychromes), encryptedMasterTapes: max(0, encrypted))?.limitedPulls ?? 0)")
+        StationModal("Wallet", isDirty: draft?.isDirty == true || saving) {
+            if let draft = Binding($draft) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        PullsWalletTotal(total: draft.wrappedValue.wallet?.limitedPulls)
+                        PullsHairline()
+                        PullsWalletFields(draft: draft)
+                    }
+                    .padding(16)
+                    .publicSurface(.slab())
+                    .padding(PublicMetric.gutter)
                 }
-                .listRowBackground(PublicColor.white.opacity(0.04))
+                .scrollIndicators(.hidden)
+                .scrollDismissesKeyboard(.interactively)
+                .safeAreaInset(edge: .bottom) {
+                    PullsWalletActions(draft: draft.wrappedValue, saving: $saving) { dismiss() }
+                        .padding(PublicMetric.gutter)
+                }
             }
-            .scrollContentBackground(.hidden)
         } leading: {
-            Button(role: .cancel) { dismiss() }
-        } trailing: {
-            if save.running {
-                PublicLoadingIndicator("Saving wallet")
-            } else {
-                let wallet = PullWallet(polychromes: polychromes, encryptedMasterTapes: encrypted,
-                                        masterTapes: master, boopons: boopons)
-                Button("Save", role: .confirm) {
-                    guard let wallet else { return }
-                    save.run { await station.setWallet(wallet) }
-                }
-                .disabled(wallet == nil)
-            }
+            EmptyView()
         }
-        .pullsSaveFeedback(save)
-        .sensoryFeedback(PublicHaptics.metalKey, trigger: save.running) { _, running in running }
-        .onAppear {
-            guard let wallet = station.inputs.archive.plans.planner(of: station.inputs.uid).wallet else {
-                initialValues = (0, 0, 0, 0)
-                return
-            }
-            polychromes = wallet.polychromes
-            encrypted = wallet.encryptedMasterTapes
-            master = wallet.masterTapes
-            boopons = wallet.boopons
-            initialValues = (wallet.polychromes, wallet.encryptedMasterTapes, wallet.masterTapes, wallet.boopons)
-        }
-    }
-
-    private func field<Glyph: View>(_ title: String, _ value: Binding<Int>, @ViewBuilder glyph: () -> Glyph)
-        -> some View {
-        HStack(spacing: 12) {
-            glyph().frame(width: 24, height: 24)
-            Text(title).publicText(PullsStyle.body)
-            Spacer(minLength: 8)
-            TextField(title, value: value, format: .number)
-                #if os(iOS)
-                .keyboardType(.numberPad)
-                #endif
-                .multilineTextAlignment(.trailing)
-                .publicText(PullsStyle.incomeAmount)
-                .frame(maxWidth: 120)
+        .disabled(saving)
+        .onChange(of: station.inputs.uid, initial: true) { _, uid in
+            draft = PullsWalletDraft(station.inputs.archive.plans.planner(of: uid))
         }
     }
 }

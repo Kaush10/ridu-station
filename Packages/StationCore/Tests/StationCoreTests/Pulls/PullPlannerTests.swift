@@ -104,6 +104,48 @@ struct PullPlannerTests {
         }
     }
 
+    @Test func identityEditsPreserveProgressThroughReloadAndArchiving() throws {
+        var planner = paper
+        let horizon = try #require(GameDay("2026-12-25"))
+        let plan = planner.createPlan(name: "Lighter", goals: [.named(lighterM0), .named(blazingLaurel)],
+                                      horizonOverride: horizon, avatar: .agent(Self.lighter), at: Self.setAt)
+        try planner.markPulled(lighterM0, pityAtPull: 76, at: Self.setAt)
+        let before = planner
+        let avatars: [PlanAvatar] = [.agent(Self.lighter), .agent(sunbringer.agent),
+                                     .riduStroll(stickerID: "1", customLabel: "Proxy"), .none]
+        for avatar in avatars {
+            let changed = planner.updatePlanIdentity(plan.id, name: "  Winter savings  ", avatar: avatar, at: Self.now)
+            #expect(changed)
+            planner = try JSONDecoder().decode(PullPlanner.self, from: JSONEncoder().encode(planner))
+            #expect(planner.activePlanID == plan.id)
+            #expect(planner.activePlan?.name == "Winter savings")
+            #expect(planner.activePlan?.avatar == avatar)
+            #expect(planner.activePlan?.updatedAt == Self.now)
+            #expect(planner.activeGoals == before.activeGoals)
+            #expect(planner.effectiveHorizon == horizon)
+            #expect(planner.wallet == before.wallet)
+            #expect(planner.walletSetAt == before.walletSetAt)
+            #expect(planner.pity == before.pity)
+        }
+
+        try planner.markPulled(goalID: plan.goals[1].id, pityAtPull: 15, at: Self.now)
+        let receipt = try #require(planner.archivedPlans.first?.archiveReceipt)
+        #expect(receipt.pullsSpent == 17)
+        #expect(receipt.landedPity == 15)
+        #expect(receipt.completedGoalsSummary == "Lighter M0 + W1")
+        let archived = planner
+        let edited = planner.updatePlanIdentity(plan.id, name: "Other", avatar: .agent(Self.lighter))
+        #expect(!edited)
+        #expect(planner == archived)
+    }
+
+    @Test func blankRenameCannotPartiallyChangeAnAvatar() {
+        var planner = paper
+        let changed = planner.updatePlanIdentity(PullPlanner.defaultPlanID, name: " \n", avatar: .agent(Self.lighter))
+        #expect(!changed)
+        #expect(planner == paper)
+    }
+
     @Test func archivesTheFullProgressAndSelectsTheNextPlan() throws {
         var planner = PullPlanner(wallet: PullWallet(polychromes: 0, encryptedMasterTapes: 4, residualSignal: 20))
         let next = planner.createPlan(name: "Next", goals: [.named(sunbringer)])

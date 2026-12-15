@@ -156,8 +156,12 @@ private struct BackupTransfer: ViewModifier {
             await station.importBackup(mode)
             activity = nil
             switch station.backupImport {
-            case .imported: saved += 1
-            case .saveFailed: failures += 1
+            case .imported:
+                saved += 1
+                StationSound.play(.latch)
+            case .saveFailed:
+                failures += 1
+                StationSound.play(.softError)
             default: break
             }
         }

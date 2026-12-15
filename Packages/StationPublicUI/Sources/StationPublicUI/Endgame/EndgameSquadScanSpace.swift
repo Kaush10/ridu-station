@@ -95,6 +95,7 @@ struct EndgameSquadScanSpace: View {
         .sensoryFeedback(PublicHaptics.metalKey, trigger: metalKeyPulse)
         .sensoryFeedback(PublicHaptics.segment, trigger: segmentPulse)
         .sensoryFeedback(PublicHaptics.success, trigger: successPulse)
+        .onChange(of: successPulse) { StationSound.play(.resolve) }
         .sheet(item: $whySquad) { squad in
             EndgameSquadWhySheet(squad: squad)
         }

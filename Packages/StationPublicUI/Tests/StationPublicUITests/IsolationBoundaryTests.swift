@@ -1,11 +1,12 @@
 import Foundation
-import StationPublicUI
+@testable import StationPublicUI
 import Testing
 
 struct IsolationBoundaryTests {
     static let packageRoot = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent()
     static let wordmarks = BrushWordmark.Name.allCases.map(\.rawValue)
+    static let cues = StationSound.allCases.map { "StationPublicUI/Bundled/Sounds/\($0.rawValue).wav" }
     static let boundary = PublicBoundary(
         allowedImports: ["StationCore", "StationDesignKit", "SwiftUI", "UIKit", "Foundation", "Observation", "CoreGraphics",
                          "CoreImage", "Synchronization", "WebKit", "UniformTypeIdentifiers", "UserNotifications", "ActivityKit",
@@ -13,7 +14,7 @@ struct IsolationBoundaryTests {
                          // The Visor Hatch renders on its own Metal layer, off the SwiftUI frame loop, and blurs itself
                          // with Metal Performance Shaders for the focus pull.
                          "Metal", "MetalKit", "MetalPerformanceShaders", "QuartzCore"],
-        allowedMedia: Set(wordmarks.map { "StationPublicUI/Bundled/Wordmarks/\($0).png" }))
+        allowedMedia: Set(cues + wordmarks.map { "StationPublicUI/Bundled/Wordmarks/\($0).png" }))
     static let repository = packageRoot.deletingLastPathComponent().deletingLastPathComponent()
     static let widgetsPackage = repository.appending(path: "Packages/StationPublicWidgets")
     static let widgetsBoundary = PublicBoundary(allowedImports: [
@@ -53,7 +54,7 @@ struct IsolationBoundaryTests {
             "Sources/RiduStationWidgetsBundle.swift:1 imports AppIntents",
             "Sources/RiduStationWidgetsBundle.swift:2 imports StationPublicWidgets",
         ])
-        #expect(Self.extensionBoundary.violations(in: "import WidgetKit\nimport StationPublicUI\nimport \u{4b}aushKit",
+        #expect(Self.extensionBoundary.violations(in: "import WidgetKit\n@testable import StationPublicUI\nimport \u{4b}aushKit",
                                                   file: "Probe.swift") == [
             "Probe.swift:2 imports StationPublicUI", "Probe.swift:3 imports \u{4b}aushKit", "Probe.swift:3 mentions \u{4b}aushKit",
         ])
@@ -63,9 +64,12 @@ struct IsolationBoundaryTests {
         #expect(try Self.boundary.fontFiles(packageRoot: Self.packageRoot) == [])
     }
 
-    @Test func uiSourcesBundleExactlyOneWordmarkPerName() throws {
+    @Test func uiSourcesBundleExactlyTheWordmarksAndSoundCues() throws {
         #expect(try Self.boundary.unlistedMedia(packageRoot: Self.packageRoot) == [])
         #expect(try PublicBoundary(allowedImports: []).unlistedMedia(packageRoot: Self.packageRoot).sorted() == [
+            "StationPublicUI/Bundled/Sounds/latch.wav", "StationPublicUI/Bundled/Sounds/pass.wav",
+            "StationPublicUI/Bundled/Sounds/receipt.wav", "StationPublicUI/Bundled/Sounds/resolve.wav",
+            "StationPublicUI/Bundled/Sounds/softError.wav",
             "StationPublicUI/Bundled/Wordmarks/agents.png", "StationPublicUI/Bundled/Wordmarks/codex.png",
             "StationPublicUI/Bundled/Wordmarks/endgame.png",
             "StationPublicUI/Bundled/Wordmarks/events.png", "StationPublicUI/Bundled/Wordmarks/pulls.png",

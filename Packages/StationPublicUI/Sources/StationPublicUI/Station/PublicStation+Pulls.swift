@@ -68,18 +68,29 @@ extension PublicStation {
         }
     }
 
-    func setCashback(_ enabled: Bool) async {
-        await updatePlanner { planner, _ in planner.setCashback(enabled: enabled) }
+    /// Starts and selects a plan without an agent. The default is one featured S-rank.
+    @discardableResult
+    func startGenericPlan(_ preset: PullsPlanPreset = .singleAgent) async -> Bool {
+        let goals = PullsPlanPreset.goals(agent: nil, label: nil, mindscape: preset.mindscape, engine: preset.engine)
+        return await savePlan(id: nil, name: preset.title, goals: goals, avatar: .none)
     }
 
-    func savePlan(id: UUID?, name: String, goals: [PullGoal], avatar: PlanAvatar) async {
-        await updatePlanner { planner, now in
-            if let id {
-                planner.renamePlan(id, to: name, at: now)
-                planner.setAvatar(avatar, for: id, at: now)
-            } else if !goals.isEmpty {
+    @discardableResult
+    func savePlan(id: UUID?, name: String, goals: [PullGoal], avatar: PlanAvatar) async -> Bool {
+        guard let id else {
+            guard !goals.isEmpty else { return false }
+            return await updatePlanner { planner, now in
                 planner.createPlan(name: name, goals: goals, avatar: avatar, at: now)
             }
+        }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let saved = await updatePlanner { planner, now in
+            planner.updatePlanIdentity(id, name: name, avatar: avatar, at: now)
+        }
+        guard saved else { return false }
+        return inputs.archive.plans.planner(of: inputs.uid).activePlans.contains {
+            $0.id == id && $0.name == trimmed && $0.avatar == avatar
         }
     }
 

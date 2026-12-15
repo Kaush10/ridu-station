@@ -173,7 +173,10 @@ private enum RepositoryBoundary {
         | \b(?:[J]ane|[M]atter)\b | (?-i:\b[J]ane[A-Z]\w* | \b[A]rchive(?!\x20Plan\b)(?:\b|(?!Action\b|InOrganizer\b)[A-Z]\w*))
         | (?<![\d.])100\.64(?:\.\d{1,3}\.\d{1,3})?\b | @[i]llinois\.edu
         """#)
-    private static let media = [
+    private static let sounds = ["latch", "pass", "receipt", "resolve", "softError"].map {
+        "Packages/StationPublicUI/Sources/StationPublicUI/Bundled/Sounds/\($0).wav"
+    }
+    private static let images = [
         "Apps/RiduStation/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
         "agents", "codex", "endgame", "events", "pulls", "today",
     ].map { name in
@@ -212,7 +215,9 @@ private enum RepositoryBoundary {
                 ? nil : "\(path) differs from the approved Tektur font"
         }
         let text: String
-        if media.contains(path), data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) {
+        let png = images.contains(path) && data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10])
+        let wave = sounds.contains(path) && data.starts(with: "RIFF".utf8) && data.dropFirst(8).starts(with: "WAVEfmt ".utf8)
+        if png || wave {
             text = String(decoding: data, as: UTF8.self)
         } else if let source = String(data: data, encoding: .utf8), !source.contains("\0") {
             text = source

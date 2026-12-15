@@ -43,8 +43,10 @@ struct PullsImportSheet: View {
                     Task {
                         await station.addImportedPulls()
                         if case .added = station.pullImport {
+                            StationSound.play(.latch)
                             dismiss()
                         } else if case .preview = station.pullImport {
+                            StationSound.play(.softError)
                             saveFailed = true
                         }
                     }
@@ -68,6 +70,9 @@ struct PullsImportSheet: View {
                 .frame(maxWidth: .infinity)
         }
         .onDisappear { station.closeImport() }
+        .onChange(of: station.pullImport) { previous, next in
+            if pasted, previous.isReading, case .failed = next { StationSound.play(.softError) }
+        }
         .sensoryFeedback(trigger: board.key) { _, key in
             guard pasted else { return nil }
             switch key {

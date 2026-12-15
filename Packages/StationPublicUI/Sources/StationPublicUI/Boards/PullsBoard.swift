@@ -142,7 +142,7 @@ struct PullsBoard: Hashable, Sendable {
         }
 
         let channel: SignalChannel
-        let pity: Int
+        private(set) var pity: Int
         let hardPity: Int
         let softPityStart: Int
         let guaranteed: Bool
@@ -158,6 +158,13 @@ struct PullsBoard: Hashable, Sendable {
             guaranteed = pity.guaranteed
             let featured = Int((model.featuredRate * 100).rounded())
             odds = "\(featured)/\(100 - featured)"
+        }
+
+        func scrubbed(by points: Double) -> Self {
+            var preview = self
+            let change = Int((points / 3).rounded())
+            preview.pity = min(range.upperBound, max(range.lowerBound, pity + change))
+            return preview
         }
 
         var title: String { channel == .exclusive ? "Agent" : "W-Engine" }

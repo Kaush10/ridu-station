@@ -2,6 +2,7 @@ import StationDesignKit
 import SwiftUI
 
 struct PullsInstrument: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let overview: PullsBoard.Overview
     let expanded: Bool
     let open: (PullsBoard.Destination) -> Void
@@ -9,7 +10,9 @@ struct PullsInstrument: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let now = overview.now {
-                PublicFigure(PullsFormat.odds(now.probability), style: PublicTextStyle(36, .bold, tabular: true, maxScale: 1.2))
+                PublicFigure(PullsProbabilityScale.percent(now.probability),
+                             style: PublicTextStyle(36, .bold, tabular: true, maxScale: 1.2))
+                    .publicRoll(number: now.probability * 100)
                 Text(now.verdict.headline).publicText(PullsStyle.detail)
             }
             budgetRuler
@@ -51,15 +54,15 @@ struct PullsInstrument: View {
                     }
                 }
             }
-            Canvas { context, size in
-                let currentWidth = size.width * CGFloat(current) / CGFloat(maximum)
-                let rail = CGRect(origin: .zero, size: size)
-                context.fill(Path(roundedRect: rail, cornerRadius: 2), with: .color(PublicColor.faint))
-                context.fill(Path(roundedRect: CGRect(x: 0, y: 0, width: currentWidth, height: size.height),
-                                  cornerRadius: 2), with: .color(PublicColor.detail))
-            }
-            .frame(height: 4)
-            .accessibilityHidden(true)
+            let fraction = CGFloat(current) / CGFloat(maximum)
+            Capsule().fill(PublicColor.faint)
+                .overlay {
+                    Capsule().fill(PublicColor.detail)
+                        .scaleEffect(x: fraction, anchor: .leading)
+                        .animation(PublicMotion.unlessReduced(PublicMotion.chamberFill, reduceMotion), value: fraction)
+                }
+                .frame(height: 4)
+                .accessibilityHidden(true)
         }
         .accessibilityElement(children: .combine)
     }

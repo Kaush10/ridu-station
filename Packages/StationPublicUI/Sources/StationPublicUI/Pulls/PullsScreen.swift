@@ -9,7 +9,8 @@ struct PullsScreen: View {
     @Environment(PublicNavigation.self) private var navigation
     @State private var mode = Mode.plan
     @State private var channel = SignalChannel.exclusive
-    @State private var picks = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var completionID: UUID?
     @State private var unavailable: PullsBoard.Simulation?
 
     var body: some View {
@@ -22,15 +23,11 @@ struct PullsScreen: View {
         } expanded: {
             PullsInstrument(overview: board.overview, expanded: true, open: open)
         } content: {
-            Picker("Pulls mode", selection: Binding(get: { mode }, set: { selection in
-                guard selection != mode else { return }
-                mode = selection
-                picks += 1
-            })) {
+            Picker("Pulls mode", selection: $mode) {
                 ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
-            .sensoryFeedback(PublicHaptics.segment, trigger: picks)
+            .sensoryFeedback(PublicHaptics.segment, trigger: mode)
             .padding(.horizontal, PublicMetric.gutter)
             .padding(.vertical, 12)
 
@@ -44,7 +41,49 @@ struct PullsScreen: View {
             }
             .padding(.horizontal, PublicMetric.gutter)
             .padding(.bottom, 32)
+            .animation(PublicMotion.reducedToFade(PublicMotion.channelSwitch, reduceMotion), value: mode)
         }
+        .onChange(of: board.plans.active) { previous, current in
+            guard let previous, previous.id != current?.id, previous.goals.count == 1,
+                  let archived = board.plans.archived.first(where: { $0.id == previous.id }),
+                  archived.goals.isEmpty, archived.archiveReceipt?.landedPity ?? 0 > 0 else { return }
+            completionID = archived.id
+        }
+        .overlay(alignment: .bottom) {
+            if let completionID, let plan = board.plans.archived.first(where: { $0.id == completionID }),
+               let receipt = plan.archiveReceipt {
+                Button {
+                    self.completionID = nil
+                    present(.archivedPlan(plan.id))
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .fixedPublicFont(.symbol(32, .bold))
+                            .foregroundStyle(PublicColor.liveGreen)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(plan.name) complete").publicText(PullsStyle.rowTitle).lineLimit(2)
+                            Text("\(receipt.pullsSpent) pulls · Landed at \(receipt.landedPity) pity")
+                                .publicText(PullsStyle.detail)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(PublicColor.detail)
+                    }
+                    .padding(16)
+                    .publicSurface(.slab(contact: true))
+                }
+                .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
+                .padding(PublicMetric.gutter)
+                .transition(reduceMotion ? .opacity : .asymmetric(
+                    insertion: .move(edge: .bottom).combined(with: .scale(scale: 0.94)), removal: .opacity))
+                .task(id: completionID) {
+                    do { try await TodayMotion.sleep(4) } catch { return }
+                    self.completionID = nil
+                }
+            }
+        }
+        .animation(PublicMotion.reducedToFade(TodayMotion.pace(PublicMotion.claimRise), reduceMotion),
+                   value: completionID)
+        .sensoryFeedback(PublicHaptics.claimLand, trigger: completionID) { _, id in id != nil }
         .task(id: board.simulation) {
             guard !board.simulation.planner.activeGoals.isEmpty, board.odds == nil else { return }
             await station.preparePullsOdds(board.simulation)

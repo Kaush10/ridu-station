@@ -153,6 +153,21 @@ extension EventsBoard.Codes {
     }
 }
 
+/// A batch has one result. Previously used and otherwise skipped codes stay silent.
+struct RedemptionFeedback {
+    private(set) var sound: StationSound?
+
+    mutating func record(_ answer: CodeRedemption.Answer?) {
+        switch answer {
+        case .redeemed: sound = .receipt
+        case .failed(.cancelled): break
+        case .captchaRequired, .sessionExpired, .failed:
+            if sound == nil { sound = .softError }
+        default: break
+        }
+    }
+}
+
 @Observable
 final class EventsRedeemQueue {
     private(set) var waiting: [CodeRedemption.Code] = []
@@ -193,8 +208,9 @@ final class EventsRedeemQueue {
             isRunning = false
         }
         waiting = codes
+        var feedback = RedemptionFeedback()
         while let code = waiting.first, !Task.isCancelled, station.accountRevision == revision {
-            await station.redeem(code)
+            feedback.record(await station.performRedemption(code))
             waiting.removeFirst()
             switch station.inputs.redemption(of: code).phase {
             case .rateLimited, .sessionExpired: waiting = []
@@ -202,6 +218,7 @@ final class EventsRedeemQueue {
             }
             if !waiting.isEmpty { try? await Task.sleep(for: spacing) }
         }
+        if station.accountRevision == revision { StationSound.play(feedback.sound) }
     }
 
     func runCeremony(codes: [EventsBoard.Code], version: String?, with station: PublicStation,
@@ -209,11 +226,13 @@ final class EventsRedeemQueue {
         guard !isRunning, !codes.isEmpty, !Task.isCancelled else { return }
         let revision = station.accountRevision
         ceremonyAccount = revision
+        var feedback = RedemptionFeedback()
         await runCeremony(codes: codes, version: version, reduceMotion: reduceMotion, now: station.now,
                           isCurrent: { station.accountRevision == revision }) { code in
-            await station.redeem(code)
+            feedback.record(await station.performRedemption(code))
             return station.inputs.redemption(of: code).phase
         }
+        if station.accountRevision == revision { StationSound.play(feedback.sound) }
     }
 
     func runCeremony(codes: [EventsBoard.Code], version: String?, reduceMotion: Bool = false,

@@ -23,45 +23,52 @@ private struct PullsDialColumn: View {
     let dial: PullsBoard.Dial
     let step: (Int) -> Void
     let toggle: () -> Void
-    @State private var flips = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 7) {
             HStack(alignment: .firstTextBaseline) {
                 Text(dial.title).publicText(PullsStyle.cardTitle)
                 Spacer(minLength: 4)
                 Text("Hard \(dial.hardPity)").publicText(PullsStyle.muted)
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
             .padding(.horizontal, 4)
             PullsDial(dial: dial, step: step)
-            HStack(spacing: 6) {
+            HStack(spacing: 0) {
                 PullsStepKey(symbol: "minus", label: "One fewer pull", enabled: dial.pity > dial.range.lowerBound) {
                     step(-1)
                 }
-                Button {
-                    flips += 1
-                    toggle()
-                } label: {
-                    HStack(spacing: 6) {
+                .frame(width: 39, height: PublicMetric.tap)
+                Button(action: toggle) {
+                    HStack(spacing: 4) {
                         PullsDot(color: dial.guaranteed ? PullsStyle.green : PublicColor.unlit)
-                        Text(dial.keyTitle)
-                            .publicText(dial.guaranteed ? PullsStyle.keyLabel : PullsStyle.keyLabelOff)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                            .publicPop(.medalPop, trigger: dial.guaranteed)
+                        ViewThatFits(in: .horizontal) {
+                            Text(dial.keyTitle).lineLimit(1).minimumScaleFactor(0.78)
+                                .frame(width: dial.guaranteed ? 70 : 40)
+                            Text(dial.guaranteed ? "100%" : dial.odds).lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                        .publicText(dial.guaranteed ? PullsStyle.keyLabel : PullsStyle.keyLabelOff)
+                        .contentTransition(reduceMotion ? .opacity : .numericText())
                     }
-                    .padding(.horizontal, 8)
-                    .frame(maxWidth: .infinity, minHeight: 30)
+                    .padding(.horizontal, 4)
+                    .frame(maxWidth: .infinity, minHeight: 32)
                     .publicSurface(.metalKey())
-                    .contentShape(.capsule)
+                    .publicChromeSink()
+                    .frame(minHeight: PublicMetric.tap)
+                    .contentShape(.rect)
+                    .animation(PublicMotion.reducedToFade(PublicMotion.passLatch, reduceMotion), value: dial.guaranteed)
                 }
-                .buttonStyle(EventsPressStyle(feel: nil))
-                .sensoryFeedback(PublicHaptics.metalKey, trigger: flips)
+                .buttonStyle(PublicChromePressStyle())
                 .accessibilityLabel("\(dial.title) next S-rank")
                 .accessibilityValue(dial.guaranteed ? "Guaranteed" : dial.odds)
                 .accessibilityHint("Switches between guaranteed and \(dial.odds)")
                 PullsStepKey(symbol: "plus", label: "One more pull", enabled: dial.pity < dial.range.upperBound) {
                     step(1)
                 }
+                .frame(width: 39, height: PublicMetric.tap)
             }
         }
         .frame(maxWidth: .infinity)
@@ -73,11 +80,38 @@ struct PullsDial: View {
     let step: (Int) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @GestureState private var travel: CGFloat?
+
     var body: some View {
+        let preview = dial.scrubbed(by: travel ?? 0)
+        face(preview)
+            .scaleEffect(travel != nil && !reduceMotion ? 1.035 : 1)
+            .animation(PublicMotion.unlessReduced(PublicMotion.tabSnap, reduceMotion), value: travel != nil)
+            .contentShape(.circle)
+            .simultaneousGesture(scrub)
+            .sensoryFeedback(PublicHaptics.selection, trigger: preview.pity / 5) { _, _ in travel != nil }
+            .sensoryFeedback(PublicHaptics.engageCheckpoint, trigger: dial.verdict) { _, new in new != .calm }
+    }
+
+    private var scrub: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .updating($travel) { drag, points, _ in
+                guard DeckSwipe.horizontal(drag.translation) else { return }
+                points = drag.translation.width
+            }
+            .onEnded { drag in
+                // GestureState can already have reset when SwiftUI delivers the last sample.
+                guard DeckSwipe.horizontal(drag.translation) else { return }
+                let change = dial.scrubbed(by: drag.translation.width).pity - dial.pity
+                if change != 0 { step(change) }
+            }
+    }
+
+    private func face(_ dial: PullsBoard.Dial) -> some View {
         let warm = dial.verdict != .calm
         let ink = dial.pity == 0 ? PublicColor.faint : PublicColor.text
         let glow = warm ? PullsStyle.amber : PublicColor.lcdInk
-        ZStack {
+        return ZStack {
             Circle()
                 .fill(RadialGradient(stops: [.init(color: PullsStyle.dialLight, location: 0),
                                              .init(color: PublicColor.lcdGlass, location: 0.62),
@@ -87,20 +121,24 @@ struct PullsDial: View {
                 .background { Circle().fill(PublicColor.white.opacity(0.07)).offset(y: 1) }
             PullsDialFace(pity: Double(dial.pity), hardPity: dial.hardPity, softPityStart: dial.softPityStart,
                           warm: warm)
-                .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: dial.pity)
+                .animation(PublicMotion.unlessReduced(TodayMotion.pace(PublicMotion.tabSnap),
+                                                      reduceMotion || travel != nil), value: dial.pity)
             VStack(spacing: 0) {
                 Text("\(dial.pity)")
                     .publicText(PullsStyle.dialFigure, color: ink)
                     .publicGlow(glow.opacity(dial.pity == 0 ? 0 : 0.25), radius: 14)
                     .publicRoll(number: Double(dial.pity))
+                    .transaction { if travel != nil { $0.animation = nil } }
                 Text(dial.caption)
                     .publicText(PullsStyle.muted, color: warm ? PullsStyle.amber : PublicColor.muted)
             }
         }
-        .frame(width: 148, height: 148)
+        .aspectRatio(1, contentMode: .fit)
+        .frame(maxWidth: 164)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(dial.title) pity")
         .accessibilityValue("\(dial.pity) of \(dial.hardPity), \(dial.caption), " + (dial.guaranteed ? "guaranteed" : dial.odds))
+        .accessibilityHint("Swipe left or right on the dial to change pity")
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: if dial.pity < dial.range.upperBound { step(1) }
@@ -125,7 +163,9 @@ private struct PullsDialFace: View, Animatable {
     var body: some View {
         let pity = pity, hard = hardPity, soft = softPityStart, warm = warm
         Canvas { context, size in
-            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let scale = min(size.width, size.height) / 148
+            context.scaleBy(x: scale, y: scale)
+            let center = CGPoint(x: 74, y: 74)
             let ticks = hard / 2, last = Double(max(1, hard - 2))
             func point(_ degrees: Double, _ radius: CGFloat) -> CGPoint {
                 let radians = degrees * .pi / 180

@@ -8,66 +8,72 @@ struct PullsBody: View {
     let present: (PullsSheet) -> Void
     let openHistory: () -> Void
     @Environment(PublicStation.self) private var station
-    @State private var starting: String?
-    @State private var planPicks = 0
+    @State private var starting = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var startFailed = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PublicMetric.sectionGap) {
-            if let plan = board.plans.active {
-                planMenu(plan)
-                let avatar = PullsBoard.Avatar(plan.avatar, catalog: station.inputs.catalog,
-                                               stickers: station.inputs.companion.riduStroll,
-                                               remoteArt: station.inputs.remoteArt)
-                if let odds = board.odds {
-                    PullsScope(odds: odds, avatar: avatar, editAvatar: { present(.planEditor(.edit(plan.id))) },
-                               setCashback: { enabled in Task { await station.setCashback(enabled) } })
-                        .id(plan.id)
+        VStack(alignment: .leading, spacing: 14) {
+            Group {
+                if let plan = board.plans.active {
+                    planMenu(plan)
                 } else {
-                    HStack(spacing: 12) {
-                        if !board.simulation.planner.activeGoals.isEmpty {
-                            if oddsUnavailable {
-                                Text("Odds unavailable").publicText(PullsStyle.detail)
-                            } else {
-                                VStack(alignment: .leading, spacing: 12) {
-                                    PublicLoadingLine(width: 120, height: 40)
-                                    PublicLoadingLine(height: 14)
-                                }
-                                .accessibilityElement(children: .ignore)
-                                .accessibilityLabel("Calculating plan odds")
-                            }
-                        }
-                        Spacer(minLength: 0)
-                        Button { present(.planEditor(.edit(plan.id))) } label: {
-                            PullsPlanAvatar(avatar: avatar, size: 76)
-                        }
-                        .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
-                        .accessibilityLabel("Edit plan avatar, \(avatar.title)")
-                    }
-                    .padding(16)
-                    .publicSurface(.slab())
+                    coldStart
                 }
-                targets
-            } else {
-                coldStart
             }
+            .animation(PublicMotion.reducedToFade(PublicMotion.passLatch, reduceMotion), value: board.plans.active?.id)
+
+            PullsWalletCard(wallet: board.wallet, editWallet: { present(.wallet) }, forecast: { present(.forecast) })
+            VStack(spacing: 4) {
+                PullsSectionHeader("Pity") {
+                    Button(action: openHistory) {
+                        HStack(spacing: 5) {
+                            Text(board.pitySource)
+                            Image(systemName: "clock.arrow.circlepath")
+                        }
+                        .publicText(PullsStyle.sectionMeta)
+                        .frame(minHeight: PublicMetric.tap)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
+                    .accessibilityHint("Opens History & Sync")
+                }
+                PullsDials(dials: board.dials,
+                           step: { channel, step in Task { await station.stepPity(on: channel, by: step) } },
+                           toggle: { channel in Task { await station.toggleGuarantee(on: channel) } })
+            }
+            if let plan = board.plans.active {
+                if !plan.goals.isEmpty {
+                    if let odds = board.odds {
+                        PullsProbabilityChart(board: board)
+                        PullsOutcomes(odds: odds)
+                    } else if oddsUnavailable {
+                        Text("Odds unavailable").publicText(PullsStyle.detail)
+                    } else {
+                        VStack(alignment: .leading, spacing: 14) {
+                            PublicLoadingLine(width: 120, height: 40)
+                            PublicLoadingLine(height: 162)
+                            PublicLoadingLine(height: 14)
+                        }
+                        .frame(minHeight: 340)
+                        .padding(16)
+                        .publicSurface(.slab())
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Calculating plan odds")
+                    }
+                }
+                if let note = board.pityNote { PullsPityNoteCard(note: note) }
+                targets
+            }
+            PullsBangbooBay(bangboo: board.bangboo)
             PullsBanners(board: board)
             if let next = board.next {
                 PullsSectionHeader(next.title, meta: next.detail).publicText(PullsStyle.sectionMeta)
                 PullsNextPhase(next: next) { target in Task { await station.addTarget(target) } }
             }
-            PullsSectionHeader("Pity") {
-                Button(board.pitySource, action: openHistory)
-                    .publicText(PullsStyle.sectionMeta)
-                    .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
-                    .accessibilityHint("Opens History & Sync")
-            }
-            PullsDials(dials: board.dials,
-                       step: { channel, step in Task { await station.stepPity(on: channel, by: step) } },
-                       toggle: { channel in Task { await station.toggleGuarantee(on: channel) } })
-            if let note = board.pityNote { PullsPityNoteCard(note: note) }
-            PullsBangbooBay(bangboo: board.bangboo)
-            PullsSectionHeader("Resources", meta: board.wallet.setLabel).publicText(PullsStyle.sectionMeta)
-            PullsWalletCard(wallet: board.wallet, editWallet: { present(.wallet) }, forecast: { present(.forecast) })
+        }
+        .sensoryFeedback(trigger: board.plans.active?.id) { _, id in
+            id == nil ? nil : PublicHaptics.passOpen
         }
         .task(id: board.plans.active?.avatar) {
             if case .riduStroll? = board.plans.active?.avatar {
@@ -77,16 +83,39 @@ struct PullsBody: View {
     }
 
     private func planMenu(_ plan: SavedPullPlan) -> some View {
-        HStack(spacing: 12) {
-            Text(plan.name).publicText(PublicTextStyle(28, .bold))
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 8)
+        let avatar = PullsBoard.Avatar(plan.avatar, catalog: station.inputs.catalog,
+                                       stickers: station.inputs.companion.riduStroll,
+                                       remoteArt: station.inputs.remoteArt)
+        let summary = PullGoalSummary.compact(plan.goals) { station.inputs.catalog.agent($0)?.name ?? "Agent" }
+        return HStack(spacing: 8) {
+            Button { present(.planEditor(.edit(plan.id))) } label: {
+                HStack(spacing: 12) {
+                    PullsPlanAvatar(avatar: avatar, size: 54)
+                        .publicPop(.medalPop, trigger: plan.avatar)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(plan.name).publicText(PublicTextStyle(23, .bold)).lineLimit(2)
+                            Image(systemName: "pencil").fixedPublicFont(.symbol(14, .semibold))
+                                .foregroundStyle(PublicColor.detail)
+                        }
+                        Text(summary.isEmpty ? "No targets" : summary).publicText(PullsStyle.detail).lineLimit(2)
+                    }
+                    .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
+            .accessibilityLabel("Edit plan, \(plan.name)")
+            .accessibilityValue(summary)
+            .accessibilityAddTraits(.isHeader)
+            .id(plan.id)
+            .transition(reduceMotion ? .opacity : .scale(scale: 0.94, anchor: .leading).combined(with: .opacity))
             Menu {
                 Section("Active Plans") {
                     ForEach(board.plans.available) { option in
                         Button {
                             guard option.id != plan.id else { return }
-                            planPicks += 1
                             Task { await station.selectPlan(option.id) }
                         } label: {
                             if option.id == plan.id { Label(option.name, systemImage: "checkmark") }
@@ -106,29 +135,29 @@ struct PullsBody: View {
                         }
                     }
                 }
-                Button("Start Next Plan", systemImage: "plus") { present(.planEditor(.new)) }
+                Button("New Plan", systemImage: "plus") { present(.planEditor(.new)) }
+                Button("Edit Plan", systemImage: "pencil") { present(.planEditor(.edit(plan.id))) }
                 Button("Archive Plan", systemImage: "archivebox") {
-                    planPicks += 1
                     Task { await station.archivePlan(plan.id) }
                 }
             } label: {
-                HStack(spacing: 5) {
-                    Text("Plan")
-                    Image(systemName: "chevron.up.chevron.down").accessibilityHidden(true)
-                }
-                .publicText(PullsStyle.keyLabel)
-                .frame(minHeight: PublicMetric.tap)
-                .contentShape(.rect)
+                Image(systemName: "ellipsis.circle")
+                    .fixedPublicFont(.symbol(24, .medium))
+                    .foregroundStyle(PublicColor.detail)
+                    .frame(width: PublicMetric.tap, height: PublicMetric.tap)
+                    .contentShape(.rect)
             }
-            .buttonStyle(.plain)
             .menuIndicator(.hidden)
-            .sensoryFeedback(PublicHaptics.selection, trigger: planPicks)
+            .accessibilityLabel("Manage plans")
         }
     }
 
     private var targets: some View {
         VStack(alignment: .leading, spacing: 12) {
             PullsSectionHeader("Targets") {
+                if let horizon = board.odds?.horizon {
+                    Text(horizon.title).publicText(PullsStyle.kicker)
+                }
                 if !board.simulation.planner.queue.isEmpty {
                     Button("Edit") { present(.editTargets) }
                         .publicText(PullsStyle.sectionMeta)
@@ -175,58 +204,46 @@ struct PullsBody: View {
     }
 
     private var coldStart: some View {
-        VStack(spacing: 13) {
-            Button { present(.planEditor(.new)) } label: {
-                PullsPlanAvatar(avatar: .init(.none, catalog: station.inputs.catalog, stickers: nil, remoteArt: false),
-                                size: 102)
+        VStack(spacing: 10) {
+            Button("New Plan", systemImage: "plus") { present(.planEditor(.new)) }
+                .buttonStyle(PullsStyle.sheetKey(.lit))
+            HStack {
+                Button("Pick an agent", systemImage: "person.crop.circle") { present(.planEditor(.catalog)) }
+                Spacer()
+                Menu("Start without an agent") {
+                    ForEach(PullsPlanPreset.quick) { preset in
+                        Button(preset.title) { start(preset) }
+                    }
+                    Button("Name unreleased agent", systemImage: "pencil") { present(.planEditor(.unreleased)) }
+                }
             }
+            .publicText(PullsStyle.detail)
             .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
-            .accessibilityLabel("Start a plan")
-            Text(board.plans.archived.isEmpty ? "Start a Plan" : "Start Next Plan")
-                .publicText(PublicTextStyle(30, .bold))
-                .accessibilityAddTraits(.isHeader)
+            .frame(minHeight: PublicMetric.tap)
+            if starting { PublicLoadingIndicator("Starting plan") }
             if let last = board.plans.archived.first {
                 Button { present(.archivedPlans) } label: {
                     Label(last.name + " · archived", systemImage: "archivebox")
                         .publicText(PullsStyle.detail)
+                        .frame(minHeight: PublicMetric.tap)
                 }
                 .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
-                if let receipt = last.archiveReceipt {
-                    Text(receipt.completedGoalsSummary).publicText(PullsStyle.muted)
-                }
-            }
-            Button("Pick an Agent", systemImage: "person.crop.circle") { present(.planEditor(.catalog)) }
-                .buttonStyle(PullsStyle.sheetKey(.lit))
-            Button("Name Unreleased Agent", systemImage: "pencil") { present(.planEditor(.unreleased)) }
-                .buttonStyle(PullsStyle.sheetKey(.metal))
-            Text("Quick Generic Odds").publicText(PullsStyle.kicker)
-            HStack(spacing: 8) {
-                ForEach(PullsPlanPreset.quick) { preset in
-                    Button {
-                        let goals = PullsPlanPreset.goals(agent: nil, label: nil, mindscape: preset.mindscape,
-                                                         engine: preset.engine)
-                        guard starting == nil else { return }
-                        starting = preset.id
-                        Task {
-                            await station.savePlan(id: nil, name: preset.title, goals: goals, avatar: .none)
-                            starting = nil
-                        }
-                    } label: {
-                        if starting == preset.id {
-                            PublicLoadingIndicator("Starting \(preset.title)").frame(maxWidth: .infinity)
-                        } else {
-                            Text(preset.title).frame(maxWidth: .infinity)
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                }
             }
         }
-        .sensoryFeedback(PublicHaptics.metalKey, trigger: starting) { _, now in now != nil }
-        .disabled(starting != nil)
-        .frame(maxWidth: .infinity)
-        .padding(16)
-        .publicSurface(.slab())
+        .disabled(starting)
+        .alert("Couldn’t start plan", isPresented: $startFailed) { Button("OK", role: .cancel) {} }
+        .sensoryFeedback(PublicHaptics.failure, trigger: startFailed) { _, failed in failed }
+    }
+
+    private func start(_ preset: PullsPlanPreset) {
+        guard !starting else { return }
+        starting = true
+        Task {
+            let saved = await station.startGenericPlan(preset)
+            StationSound.play(saved ? .latch : .softError)
+            startFailed = !saved
+            starting = false
+        }
     }
 }
 

@@ -309,6 +309,13 @@ public struct PullPlanner: Hashable, Sendable {
         return true
     }
 
+    /// Identity edits never replace the plan or retarget outstanding or completed pulls.
+    @discardableResult
+    public mutating func updatePlanIdentity(_ id: UUID, name: String, avatar: PlanAvatar, at now: Date = Date()) -> Bool {
+        guard renamePlan(id, to: name, at: now) else { return false }
+        return setAvatar(avatar, for: id, at: now)
+    }
+
     @discardableResult
     public mutating func setAvatar(_ avatar: PlanAvatar, for id: UUID, at now: Date = Date()) -> Bool {
         guard let index = activePlanIndex(for: id) else { return false }

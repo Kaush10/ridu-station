@@ -263,6 +263,7 @@ struct TodayClaimCeremony: View {
     private func claim() {
         guard phase == .focused else { return }
         phase = .claiming
+        StationSound.play(.pass)
         let plan = plan
         Task { @MainActor in
             if reduceMotion { await settleReduced() } else { await open(plan) }

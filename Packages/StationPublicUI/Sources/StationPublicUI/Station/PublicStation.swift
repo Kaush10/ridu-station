@@ -392,12 +392,12 @@ public final class PublicStation {
     }
 
     public func signCheckIn() async {
-        await performCheckIn()
+        await performCheckIn { StationSound.play($0) }
     }
 
     /// Nil when HoYoLAB took no sign-in for this account; `checkInAction` then says why when it refused.
     @discardableResult
-    func performCheckIn() async -> CheckIn.SignOutcome? {
+    func performCheckIn(onResult: (StationSound) -> Void = { _ in }) async -> CheckIn.SignOutcome? {
         guard let client, !isChangingAccount, checkInAction != .signing,
               inputs.gate.allowsBackgroundRead(at: services.now()) else { return nil }
         if inputs.checkIn?.signedToday == true { return .alreadySigned }
@@ -413,6 +413,7 @@ public final class PublicStation {
         do throws(HoYoLABError) {
             outcome = try await client.signCheckIn()
             guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
+            if outcome == .signed { onResult(.receipt) }
             // HoYoLAB has accepted the claim. The calendar read reconciles the count and mustn't undo the receipt.
             if let previous = inputs.checkIn, !previous.signedToday, (0..<day.day).contains(previous.totalDays),
                day == inputs.clock.day(containing: services.now()) {
@@ -425,7 +426,10 @@ public final class PublicStation {
             if checkIn.signedToday, day == inputs.clock.day(containing: inputs.now) { keepCheckIn(checkIn) }
         } catch {
             guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
-            if outcome == nil { checkInAction = .failed(error) }
+            if outcome == nil {
+                checkInAction = .failed(error)
+                if error != .cancelled { onResult(.softError) }
+            }
             if error.isGlobalFailure {
                 setGate(inputs.gate.on(.readFailed(error, at: services.now())))
             }
@@ -434,11 +438,16 @@ public final class PublicStation {
     }
 
     public func redeem(_ code: CodeRedemption.Code) async {
+        _ = await performRedemption(code)
+    }
+
+    /// Only an answer to this attempt counts toward a batch, never a cached redemption.
+    func performRedemption(_ code: CodeRedemption.Code) async -> CodeRedemption.Answer? {
         guard !Task.isCancelled, !isChangingAccount, inputs.canRedeemCodes, let client,
-              case .hoyolab(let role, let account) = inputs.account else { return }
+              case .hoyolab(let role, let account) = inputs.account else { return nil }
         let revision = accountRevision
         let state = inputs.redemption(of: code)
-        guard state.canSend else { return }
+        guard state.canSend else { return nil }
         let pending = state.on(.youTapRedeem)
         inputs.redemptions[code] = pending
         let answer = await client.redeem(code, for: role)
@@ -451,6 +460,7 @@ public final class PublicStation {
             guard archive.profiles[role.uid]?.linkedAccount == account else { return }
             archive.claims.logRedemption(of: code, answer: answer, at: at, for: role.uid)
         }
+        return !Task.isCancelled && accountRevision == revision ? answer : nil
     }
 
     public func setClaimed(_ claimed: Bool, eventID: String) async {

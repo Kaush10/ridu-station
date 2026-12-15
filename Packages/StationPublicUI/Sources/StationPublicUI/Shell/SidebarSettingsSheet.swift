@@ -16,6 +16,9 @@ struct SidebarSettingsSheet: View {
     @State private var exporting = false
     @State private var importing = false
     @State private var regionPicks = 0
+    #if os(iOS)
+    @AppStorage(StationSound.enabledKey) private var soundEffects = StationSound.enabledByDefault
+    #endif
     #if DEBUG || TESTFLIGHT
     @State private var showsCeremonyLab = false
     #endif
@@ -28,6 +31,18 @@ struct SidebarSettingsSheet: View {
                     .padding(.horizontal, 4)
                     .padding(.top, 2)
                 notifications(board)
+                #if os(iOS)
+                SettingsSection("Feedback")
+                SettingsWell {
+                    Toggle(isOn: $soundEffects) {
+                        Text("Sound effects").publicText(PublicTextStyle(15, .medium))
+                    }
+                    .tint(PublicColor.actionGreen)
+                    .frame(minHeight: PublicMetric.tap)
+                    .accessibilityIdentifier("public.settings.soundEffects")
+                }
+                SettingsFooter("Brief sounds for actions like claiming rewards. Quiet in Silent Mode or while other audio plays.")
+                #endif
                 if let region = board.guestRegion { guestRegion(region) }
                 backup(board)
                 storage(board)

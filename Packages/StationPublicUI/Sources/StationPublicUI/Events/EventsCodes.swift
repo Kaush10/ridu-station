@@ -183,7 +183,7 @@ struct EventsPressStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .publicPressed(configuration.isPressed)
+            .publicPressed(configuration.isPressed, release: PublicMotion.chromeRelease)
             .sensoryFeedback(trigger: configuration.isPressed) { _, down in down ? feel : nil }
     }
 }

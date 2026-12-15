@@ -47,6 +47,17 @@ struct PullsBoardTests {
         #expect(board.pityNote == nil)
     }
 
+    @Test func dialPreviewClampsEachChannelWithoutChangingPityOrGuarantee() async throws {
+        let board = try await board(.pulls)
+        for dial in board.dials {
+            #expect(dial.scrubbed(by: -300).pity == 0)
+            #expect(dial.scrubbed(by: 300).pity == dial.hardPity - 1)
+            #expect(dial.scrubbed(by: 15).pity == dial.pity + 5)
+            #expect(dial.scrubbed(by: -15).guaranteed == dial.guaranteed)
+            #expect(dial.scrubbed(by: 0) == dial)
+        }
+    }
+
     @Test func largestSavedWalletCanBeProjectedAndScrubbedToTheEnd() async throws {
         let station = try await openScene(.pulls)
         let wallet = try #require(PullWallet(polychromes: .max, encryptedMasterTapes: .max, boopons: .max))
@@ -56,9 +67,12 @@ struct PullsBoardTests {
         let odds = try #require(board.odds)
         #expect(board.wallet.byHorizon == Int.max)
         #expect(board.bangboo.caption == "\(Int.max) Boopons reach 80")
-        #expect(odds.budget(at: 1) == Int.max)
-        #expect(odds.budget(at: 1.1) == Int.max)
-        #expect(odds.budget(at: -0.1) == 0)
+        let scale = PullsProbabilityScale(odds: odds)
+        let rect = PullsProbabilityScale.plot(in: CGSize(width: 288, height: 162))
+        #expect(scale.pulls(at: rect.maxX, in: rect) == scale.end)
+        #expect(scale.pulls(at: rect.maxX + 1, in: rect) == scale.end)
+        #expect(scale.pulls(at: rect.minX - 1, in: rect) == 0)
+        #expect(odds.probability(at: scale.end) == odds.probability(at: Int.max))
     }
 
     @Test func eachTargetReadsItsOddsByTheHorizon() async throws {

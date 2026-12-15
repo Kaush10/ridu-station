@@ -120,14 +120,7 @@ extension PullsBoard {
         let initialTapeRange: ClosedRange<Int>
         let goals: [Goal]
 
-        var axisEnd: Int { max(raw.count - 1, horizon?.budget ?? now.budget, 1) }
         var selectedCurve: [Double] { includesCashback ? cashback : raw }
-
-        func budget(at fraction: Double) -> Int {
-            guard fraction > 0 else { return 0 }
-            guard fraction < 1 else { return axisEnd }
-            return Int(exactly: (fraction * Double(axisEnd)).rounded()) ?? axisEnd
-        }
 
         func probability(at budget: Int) -> Double {
             selectedCurve[min(max(budget, 0), selectedCurve.count - 1)]

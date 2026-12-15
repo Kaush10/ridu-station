@@ -289,14 +289,18 @@ private struct TodayCodesSlab: View {
     private func redeem() {
         guard station.inputs.canRedeemCodes else { return navigation.present(.codes, on: .today) }
         let codes = card.sendable
+        let revision = station.accountRevision
         Task {
-            for code in codes {
-                await station.redeem(code)
+            var feedback = RedemptionFeedback()
+            redemption: for code in codes {
+                guard !Task.isCancelled, station.accountRevision == revision else { return }
+                feedback.record(await station.performRedemption(code))
                 switch station.inputs.redemption(of: code).phase {
-                case .rateLimited, .captchaRequired, .sessionExpired, .failed: return
+                case .rateLimited, .captchaRequired, .sessionExpired, .failed: break redemption
                 default: continue
                 }
             }
+            if station.accountRevision == revision { StationSound.play(feedback.sound) }
         }
     }
 }
