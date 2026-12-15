@@ -191,6 +191,21 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
 nonisolated final class DrawerInteractionTests: XCTestCase {
     @MainActor private lazy var app = XCUIApplication()
 
+    @MainActor func testAgentsTopDrawerHidesAndRestoresSearchAndSort() {
+        open("agents")
+        let drawer = app.descendants(matching: .any)["publicHead.drum"]
+        let search = app.descendants(matching: .any)["Find an agent"].firstMatch
+        let sort = app.buttons["View and sort"]
+        XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
+        XCTAssertTrue(sort.isHittable)
+        drawer.tap()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(sort.waitForNonExistence(timeout: 4))
+        drawer.tap()
+        XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        XCTAssertTrue(sort.wait(for: \.isHittable, toEqual: true, timeout: 4))
+    }
+
     @MainActor func testSidebarSwipeOverAgentsGalleryDoesNotOpenBuild() {
         open("agents", extra: ["-agents.layout.agents", "gallery", "-StationDrawerTrace"])
         checkSidebarSwipe(over: "Yixuan, level ")

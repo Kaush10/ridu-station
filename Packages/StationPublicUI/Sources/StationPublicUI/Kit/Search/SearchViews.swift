@@ -401,11 +401,11 @@ struct StationSearch<Query: StationSearchQuery, SortMenu: View>: ViewModifier {
                                                                    open: open)) : nil
             })
             .scrollEdgeEffectStyle(.soft, for: .bottom)
-            .safeAreaBar(edge: .bottom) {
+            .modifier(PublicHeadBottomBar(onOpen: { focused = false }) {
                 StationSearchBar(prompt: surface.prompt, text: text, tokens: query.tokens, selected: selected,
                                  focused: $focused, sortMenu: sortMenu, title: surface.title, icon: surface.icon,
                                  edit: edit, backspace: backspace)
-            }
+            })
             .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: query.tokens)
             .sensoryFeedback(PublicHaptics.selection, trigger: edits)
             .onChange(of: focused) { _, editing in

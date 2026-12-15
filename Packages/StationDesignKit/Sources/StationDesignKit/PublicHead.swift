@@ -36,7 +36,17 @@ public extension View {
     }
 }
 
-@Observable final class PublicHeadModel {
+private struct PublicHeadPreference: PreferenceKey {
+    static let defaultValue: PublicHeadModel? = nil
+
+    static func reduce(value: inout PublicHeadModel?, nextValue: () -> PublicHeadModel?) {
+        value = nextValue() ?? value
+    }
+}
+
+@Observable final class PublicHeadModel: Equatable {
+    nonisolated static func == (lhs: PublicHeadModel, rhs: PublicHeadModel) -> Bool { lhs === rhs }
+
     var detent = HeadDetent.compact { didSet { turnDrum() } }
     var depth = PublicHeadGeometry.lipRow
     var held: CGFloat? { didSet { turnDrum() } }
@@ -194,6 +204,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             }
             .ignoresSafeArea(.container, edges: .top)
         }
+            .preference(key: PublicHeadPreference.self, value: model)
             .onPreferenceChange(PublicHeadReadoutPreference.self) { readoutStatus = $0 }
             .onDisappear { model.landingTask?.cancel() }
             .onChange(of: model.geometry, initial: true) { _, geometry in
@@ -492,7 +503,10 @@ nonisolated struct PublicHeadFrame: Hashable, Sendable {
 }
 
 struct PublicHeadSlide: ViewModifier, Animatable {
-    enum Part: Hashable { case surface, stretch, medium, expanded, lip, veil, recede, scrim, lampOpen }
+    enum Part: Hashable {
+        case surface, stretch, medium, expanded, lip, veil, recede, scrim, lampOpen
+        case bottomBar(height: CGFloat)
+    }
 
     var depth: CGFloat
     let stillDepth: CGFloat?
@@ -522,7 +536,16 @@ struct PublicHeadSlide: ViewModifier, Animatable {
                 .opacity(geometry.swap(level))
         case .lip: content.offset(y: place - PublicHeadGeometry.lipRow)
         case .veil:
-            content.blur(radius: geometry.veilBlur(level))
+            veiled(content, at: level)
+        case let .bottomBar(height):
+            if progress >= 1, height > 0 {
+                // A native Menu can stay in the accessibility tree at zero opacity. Keep just its inset.
+                Color.clear.frame(height: height).allowsHitTesting(false)
+            } else {
+                veiled(content, at: stillDepth == nil ? level : 0)
+                    .opacity(1 - progress)
+                    .transition(.identity)
+            }
         case .recede:
             let scale = geometry.recedeScale(at: level, amount: HeadTune.live.recede)
             // Keep the page's identity across detents. The identity effect registers no scroll geometry reads.
@@ -537,6 +560,10 @@ struct PublicHeadSlide: ViewModifier, Animatable {
         case .scrim: content.opacity(geometry.scrimOpacity(level))
         case .lampOpen: content.opacity(progress)
         }
+    }
+
+    private func veiled(_ content: Content, at level: CGFloat) -> some View {
+        content.blur(radius: geometry.veilBlur(level))
     }
 
     nonisolated static func recedeAnchor(scale: CGFloat, viewportBottom: () -> CGFloat) -> UnitPoint {
@@ -579,6 +606,39 @@ private struct HeadWindowMask: ViewModifier {
             LinearGradient(stops: frost.maskStops(open: open, foot: foot), startPoint: .top, endPoint: .bottom)
                 .frame(height: open)
         }
+    }
+}
+
+/// The bar lives outside the drawer's scroll view. Pass its model up once so only the bar tracks the drag.
+public struct PublicHeadBottomBar<Bar: View>: ViewModifier {
+    @State private var model: PublicHeadModel?
+    @State private var height: CGFloat = 0
+    private let bar: Bar
+    private let onOpen: () -> Void
+
+    public init(onOpen: @escaping () -> Void, @ViewBuilder bar: () -> Bar) {
+        self.onOpen = onOpen
+        self.bar = bar()
+    }
+
+    public func body(content: Content) -> some View {
+        content
+            .onPreferenceChange(PublicHeadPreference.self) { model = $0 }
+            .safeAreaBar(edge: .bottom) {
+                if let model {
+                    let open = model.detent != .compact
+                    bar
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                        .modifier(PublicHeadTrack(model: model, part: .bottomBar(height: height)))
+                        .allowsHitTesting(!open)
+                        .accessibilityHidden(open)
+                        .onChange(of: open, initial: true) { _, open in
+                            if open { onOpen() }
+                        }
+                } else {
+                    bar
+                }
+            }
     }
 }
 
