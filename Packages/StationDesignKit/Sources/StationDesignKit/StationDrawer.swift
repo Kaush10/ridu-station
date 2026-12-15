@@ -238,7 +238,9 @@ public struct StationDrawer<Content: View, Footer: View>: View {
         let _ = (heroReporter.onReport = reportHeroBottom)
         drawerContent
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom.rounded() } action: { inset in
-                applyBottomSafeArea(max(0, inset))
+                // A fitted detent already sits above the keyboard. Subtract only the window inset.
+                let bottom = kind == .fitted ? StationWindowMetrics.current()?.bottomInset : nil
+                applyBottomSafeArea(max(0, min(inset, bottom ?? inset)))
             }
             .stationSheetGround(activeSurface)
             #if os(iOS)
@@ -415,6 +417,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
 private struct StationWindowMetrics {
     let height: CGFloat
     let largeHeight: CGFloat
+    let bottomInset: CGFloat
 
     static func current() -> Self? {
         #if os(iOS)
@@ -422,7 +425,8 @@ private struct StationWindowMetrics {
         guard let window = scenes.lazy.compactMap(\.keyWindow).first ?? scenes.first?.windows.first,
               window.bounds.height > 0 else { return nil }
         let insets = window.safeAreaInsets
-        return Self(height: window.bounds.height, largeHeight: window.bounds.height - insets.top - insets.bottom)
+        return Self(height: window.bounds.height, largeHeight: window.bounds.height - insets.top - insets.bottom,
+                    bottomInset: insets.bottom)
         #else
         return nil
         #endif

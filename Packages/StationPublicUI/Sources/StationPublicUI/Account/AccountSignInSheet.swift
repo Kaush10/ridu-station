@@ -119,7 +119,12 @@ struct AccountSignInSheet: View {
 
     private var guidanceBanner: some View {
         VStack(spacing: 0) {
-            Text("HoYoverse email sign-in works best here, and PlayStation accounts need an email linked in-game first.")
+            let guidance = if case .notSignedIn = station.signIn {
+                "Try your HoYoverse email. On PlayStation, link an email in the game first."
+            } else {
+                "HoYoLAB checks your password. Your session stays in this iPhone’s Keychain."
+            }
+            Text(guidance)
                 .publicText(PublicTextStyle(12, color: PublicColor.detail))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)

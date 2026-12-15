@@ -75,7 +75,7 @@ struct AccountUIDSheet: View {
         case .editing, .added:
             Button("Look up") { lookUp(PublicUIDLookup.uid(from: text)) }
                 .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(50)))
-                .disabled(PublicUIDLookup.uid(from: text) == nil || station.inputs.isOffline)
+                .disabled(PublicUIDLookup.uid(from: text) == nil)
         case .looking:
             Text("Reading Enka showcase…").publicKeyReadout(.working, height: 50)
         case .found(let showcase):
@@ -106,12 +106,11 @@ struct AccountUIDSheet: View {
                 lookUp(uid)
             }
             .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(50)))
-            .disabled(station.inputs.isOffline)
         }
     }
 
     private func lookUp(_ uid: GameUID?) {
-        guard let uid, station.uidLookup == .editing, !station.inputs.isOffline else { return }
+        guard let uid, station.uidLookup == .editing else { return }
         focused = false
         Task { await station.lookUpUID(uid) }
     }

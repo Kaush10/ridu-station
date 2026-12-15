@@ -194,14 +194,14 @@ struct WelcomeLifecycleTests {
         #expect(await launch(services).welcomeState == .welcome)
     }
 
-    @Test func pickingASavedProxyOnTheWelcomeEnters() async throws {
+    @Test func aStaleProfileSelectionCannotBypassTheWelcome() async throws {
         let services = try PublicFixture.services(for: .account, welcome: .inMemory())
         let station = await launch(services)
         #expect(await station.signOut())
 
         await station.selectProfile(fixtureRole.uid)
-        #expect(station.welcomeState == .admitted)
-        #expect(await launch(services).welcomeState == .admitted)
+        #expect(station.welcomeState == .welcome)
+        #expect(await launch(services).welcomeState == .welcome)
     }
 
     @Test func aSignOutTheKeychainRefusesChangesNothing() async throws {

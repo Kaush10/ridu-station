@@ -225,19 +225,13 @@ extension PublicStation {
         return true
     }
 
-    /// Picking a saved Proxy on the welcome also enters, even the one already selected.
     public func selectProfile(_ uid: GameUID) async {
         await openArchiveIfNeeded()
-        guard !isChangingAccount else { return }
-        guard uid != inputs.uid else {
-            admit()
-            return
-        }
+        guard uid != inputs.uid, !isChangingAccount else { return }
         isChangingAccount = true
         let saved = await write { (archive: inout PublicArchive) throws(PublicArchiveError) in try archive.profiles.select(uid) }
         isChangingAccount = false
         guard saved else { return }
-        admit()
         await reloadSelectedProfile()
     }
 

@@ -20,12 +20,9 @@ struct AccountColdStart: View {
             .animation(PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion), value: board.isOffline)
 
             Button("Browse as guest") { dismiss() }
-                .buttonStyle(.publicKey(.metal, fillsWidth: true))
-            Text("Ridu Station never sees your password and keeps your HoYoLAB session only in this iPhone's Keychain.")
-                .publicText(PublicTextStyle(13, color: PublicColor.detail))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
+                .buttonStyle(.plain)
+                .publicText(PublicTextStyle(15, color: PublicColor.detail))
+                .frame(minHeight: PublicMetric.tap)
             AccountPrivacyNotice().padding(.horizontal, 4)
         }
         .padding(.top, 8)
