@@ -182,7 +182,7 @@ struct PullsLibrarySheet: View {
         return PullsLibraryPage {
             if let plan {
                 VStack(spacing: 10) {
-                    Text("Archive \(plan.name)?").publicText(PublicTextStyle(23, .bold))
+                    Text("Move \(plan.name) to the archive?").publicText(PublicTextStyle(23, .bold))
                         .accessibilityAddTraits(.isHeader)
                     Text(archiveSummary(plan.goals.count)).publicText(PullsStyle.detail)
                 }

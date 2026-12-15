@@ -59,7 +59,7 @@ private struct PullsBudgetEditor: View {
         .alert("Couldn’t save changes", isPresented: $failed) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Check Archive in Settings and try again.")
+            Text("Check your archive in Settings and try again.")
         }
         .sensoryFeedback(PublicHaptics.failure, trigger: failed) { _, failure in failure }
     }
