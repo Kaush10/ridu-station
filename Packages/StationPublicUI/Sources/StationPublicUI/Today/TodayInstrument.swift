@@ -9,13 +9,6 @@ struct TodayInstrument: View, @MainActor Equatable {
     let instrument: TodayBatteryInstrument?
     let history: Bool
 
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.board == rhs.board
-            && lhs.instrument?.battery == rhs.instrument?.battery
-            && lhs.instrument?.reading == rhs.instrument?.reading
-            && lhs.history == rhs.history
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             TodayBattery(instrument: instrument, history: history, hasActivity: board.activity != nil).equatable()
@@ -83,8 +76,7 @@ private struct TodayBattery: View, @MainActor Equatable {
     private static let note = PublicTextStyle(11, color: PublicColor.muted, maxScale: 1.2)
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.instrument?.battery == rhs.instrument?.battery
-            && lhs.instrument?.reading == rhs.instrument?.reading
+        lhs.instrument == rhs.instrument
             && lhs.history == rhs.history
             && lhs.hasActivity == rhs.hasActivity
     }
@@ -331,20 +323,16 @@ private struct TodayDarkMessage: View {
 
     private var message: String {
         switch connection {
-        case .noAccount: "Battery and dailies light up once you sign in."
-        case .uidOnly: "A UID shows showcase agents. Sign in for battery and dailies."
+        case .noAccount: "Sign in to see Battery and dailies."
+        case .uidOnly: "Your UID shows showcase agents. Sign in for Battery and dailies."
         case .reading: "Reading HoYoLAB…"
-        default: "Battery reads once HoYoLAB answers."
+        default: "Waiting for HoYoLAB to update Battery."
         }
     }
 }
 
 private struct TodayStats: View, @MainActor Equatable {
     let activity: PublicActivity
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.activity == rhs.activity
-    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {

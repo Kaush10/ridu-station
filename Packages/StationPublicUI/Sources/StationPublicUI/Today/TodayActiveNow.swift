@@ -37,12 +37,6 @@ struct TodayActiveNow: View, @MainActor Equatable {
         self.codes = codes
     }
 
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.trailingLabel == rhs.trailingLabel && lhs.rail == rhs.rail
-            && lhs.doubleDrop == rhs.doubleDrop && lhs.doubleDropTimeLeft == rhs.doubleDropTimeLeft
-            && lhs.codes == rhs.codes
-    }
-
     var body: some View {
         if !rail.isEmpty || doubleDrop != nil || codes != nil {
             VStack(alignment: .leading, spacing: 10) {
@@ -66,10 +60,6 @@ struct TodayActiveNow: View, @MainActor Equatable {
 
 private struct TodayRail: View, @MainActor Equatable {
     let items: [TodayRailItem]
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.items == rhs.items
-    }
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -123,10 +113,6 @@ private struct TodayEventCardFace: View, @MainActor Equatable {
     let cover: URL?
     let name: String
     let detail: String
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.cover == rhs.cover && lhs.name == rhs.name && lhs.detail == rhs.detail
-    }
 
     var body: some View {
         VStack(spacing: 0) {

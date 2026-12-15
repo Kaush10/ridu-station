@@ -99,10 +99,6 @@ struct TodayMetalSocket: View, @MainActor Equatable {
     let symbol: String
     var tint = PublicColor.figureDim
 
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.symbol == rhs.symbol && lhs.tint == rhs.tint
-    }
-
     var body: some View {
         Image(systemName: symbol)
             .fixedPublicFont(.symbol(18, .medium))
@@ -137,10 +133,6 @@ struct TodayCRTSocket: View, @MainActor Equatable {
     let symbol: String
     var size: CGFloat = 42
     var radius: CGFloat = 11
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.art == rhs.art && lhs.symbol == rhs.symbol && lhs.size == rhs.size && lhs.radius == rhs.radius
-    }
 
     var body: some View {
         ZStack {

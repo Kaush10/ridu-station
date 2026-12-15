@@ -336,10 +336,6 @@ struct TodayThisWeek: View, @MainActor Equatable {
         resetSpan = TodayFormat.span(week.resetsAt.timeIntervalSince(now))
     }
 
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.week == rhs.week && lhs.resetWeekdayTime == rhs.resetWeekdayTime && lhs.resetSpan == rhs.resetSpan
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             TodaySectionHeader("This week", trailing: trailing)

@@ -81,9 +81,10 @@ struct TodayScrollInvalidationTests {
         #expect(station.todayBoardMemo.buildCount == 1)
 
         // Roster and pull-plan mutations are not read by TodayBoard and must not rebuild history or board state.
-        station.inputs.archive.roster.recordBangboos([], for: uid, readAt: station.inputs.now)
+        let now = station.inputs.now
+        station.inputs.archive.roster.recordBangboos([], for: uid, readAt: now)
         let wallet = try #require(PullWallet(polychromes: 320, encryptedMasterTapes: 1))
-        station.inputs.archive.plans.update(for: uid) { $0.setWallet(wallet, at: station.inputs.now) }
+        station.inputs.archive.plans.update(for: uid) { $0.setWallet(wallet, at: now) }
         #expect(station.todayBoard == initial)
         #expect(station.todayBoardMemo.buildCount == 1)
 

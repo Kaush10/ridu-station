@@ -2,7 +2,7 @@ import Foundation
 import StationCore
 import StationDesignKit
 
-struct TodayBatteryInstrument {
+struct TodayBatteryInstrument: Equatable {
     let battery: TodayBoard.Battery
     let reading: BatteryChamberReading
 
