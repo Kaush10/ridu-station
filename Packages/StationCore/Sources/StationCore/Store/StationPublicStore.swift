@@ -188,9 +188,7 @@ public actor StationPublicStore {
 
     private func commit(_ updated: PublicArchive) throws(StationPublicStoreError) {
         var next = updated
-        if archive.profiles.selectedUID == nil, let firstUID = next.profiles.selectedUID {
-            next.absorbGuestScratchpad(into: firstUID)
-        }
+        next.absorbGuestScratchpad()
         guard next != archive else { return }
         let data: Data
         do {
@@ -229,7 +227,8 @@ public actor StationPublicStore {
         let data = try Self.fileStep { () throws(StoreFileError) in try StoreFiles.read(url) }
         guard data != archiveData else { return }
         if let data {
-            guard let current = try StoreFiles.decodeArchive(data) else { throw .unreadableArchive(url) }
+            guard var current = try StoreFiles.decodeArchive(data) else { throw .unreadableArchive(url) }
+            current.absorbGuestScratchpad()
             archive = current
         } else {
             archive = PublicArchive()
@@ -250,7 +249,9 @@ public actor StationPublicStore {
         guard let data = try fileStep({ () throws(StoreFileError) in try StoreFiles.read(archiveURL) }) else {
             return (PublicArchive(), nil, .fresh)
         }
-        if let archive = try StoreFiles.decodeArchive(data) {
+        if var archive = try StoreFiles.decodeArchive(data) {
+            // Migration can pair guest work with a saved profile. Settle it before a later switch changes the owner.
+            archive.absorbGuestScratchpad()
             return (archive, data, .loaded)
         }
         let aside = try fileStep { () throws(StoreFileError) in try setAside(archiveURL, at: now) }

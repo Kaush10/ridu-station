@@ -42,16 +42,18 @@ struct PullsHistoryBoard: Hashable, Sendable {
         /// Pulls past the model average, negative when early. Nil when the streak began before the saved history.
         let late: Int?
         let lost: Bool
-        let isLatest: Bool
+        let guaranteesNext: Bool
         let firstBeyondHoYo: Bool
+        let hasGap: Bool
 
-        var figure: String { late == nil ? "\(pity)+" : "\(pity)" }
+        var figure: String { hasGap ? "—" : late == nil ? "\(pity)+" : "\(pity)" }
 
         var shortLead: String? {
             late.map { $0 == 0 ? "On average" : $0 > 0 ? "\($0) late" : "\(-$0) early" }
         }
 
         var lead: String {
+            if hasGap { return "Missing pulls, so this streak isn’t scored" }
             guard let late else { return "Streak began before your first saved pull, so it isn’t scored" }
             guard late != 0 else { return "Right on the average" }
             let pulls = abs(late) == 1 ? "pull" : "pulls"
@@ -90,6 +92,7 @@ struct PullsHistoryBoard: Hashable, Sendable {
         let played: Int
         let guaranteed: Int
         let startUnknown: Bool
+        let hasUnscoredGap: Bool
 
         var title: String { "\(odds)s won" }
 
@@ -99,7 +102,9 @@ struct PullsHistoryBoard: Hashable, Sendable {
                 notes.append(guaranteed == 1 ? "1 S-rank was guaranteed, so there was no \(odds) to win."
                     : "\(guaranteed) S-ranks were guaranteed, so there was no \(odds) to win.")
             }
-            if startUnknown { notes.append("The first may have been guaranteed, so it isn’t counted.") }
+            if hasUnscoredGap {
+                notes.append("Featured S-ranks with unknown guarantees aren’t counted.")
+            } else if startUnknown { notes.append("The first may have been guaranteed, so it isn’t counted.") }
             return notes.isEmpty ? "Every S-rank here came from a \(odds)." : notes.joined(separator: " ")
         }
     }
@@ -110,6 +115,7 @@ struct PullsHistoryBoard: Hashable, Sendable {
         let pity: Int
         let label: String
         let isFullStreak: Bool
+        let hasGap: Bool
     }
 
     struct Percentile: Sendable {
@@ -145,7 +151,7 @@ struct PullsHistoryBoard: Hashable, Sendable {
     let percentile: Int?
 
     var isEmpty: Bool { totalPulls == 0 }
-    var pityFigure: String { isPityExact ? "\(pity)" : "\(pity)+" }
+    var pityFigure: String { pity >= model.hardPity ? "—" : isPityExact ? "\(pity)" : "\(pity)+" }
 
     init(_ inputs: PublicInputs, channel: SignalChannel, receipt: PullSyncReceipt? = nil, result: Percentile? = nil,
          engine: GachaProbabilityEngine = GachaProbabilityEngine()) {
@@ -185,7 +191,8 @@ struct PullsHistoryBoard: Hashable, Sendable {
         record = hasRoll ? Record(odds: odds, wins: summary.fiftyFiftyWins,
                                   played: summary.fiftyFiftyWins + summary.fiftyFiftyLosses,
                                   guaranteed: summary.sRanks.count { $0.outcome == .guaranteed },
-                                  startUnknown: summary.sRanks.first?.outcome == .noFiftyFifty) : nil
+                                  startUnknown: summary.sRanks.first?.outcome == .noFiftyFifty,
+                                  hasUnscoredGap: summary.sRanks.contains { $0.hasGap && $0.outcome == .noFiftyFifty }) : nil
 
         let since = SignalSearchImporter.keptSince(inputs.now, on: inputs.region)
         keptSince = format.day(since)
@@ -199,13 +206,14 @@ struct PullsHistoryBoard: Hashable, Sendable {
                          moment: format.recentDay(pull.record.time, now: inputs.now) + ", " + format.time(pull.record.time),
                          pity: pull.pity,
                          late: pull.isFullStreak ? Int((Double(pull.pity) - expected).rounded()) : nil,
-                         lost: pull.outcome == .lost, isLatest: index == 0, firstBeyondHoYo: beyond)
+                         lost: pull.outcome == .lost, guaranteesNext: index == 0 && summary.isGuaranteed,
+                         firstBeyondHoYo: beyond, hasGap: pull.hasGap)
         }
         var position = 0
         peaks = zip(summary.sRanks, sRanks.reversed()).map { pull, row in
             position += pull.pity
             return Peak(position: position, pity: pull.pity, label: "\(row.face.name) \(row.figure)",
-                        isFullStreak: pull.isFullStreak)
+                        isFullStreak: pull.isFullStreak, hasGap: pull.hasGap)
         }
 
         average = summary.averagePullsPerS
@@ -226,6 +234,7 @@ struct PullsHistoryBoard: Hashable, Sendable {
     private static func averageNote(_ summary: PullHistory.ChannelSummary, expected: Double) -> String {
         let count = summary.fullStreaks.count
         guard let average = summary.averagePullsPerS else {
+            if summary.sRanks.contains(where: \.hasGap) { return "Scoring resumes with the next full streak." }
             return summary.sRanks.isEmpty ? "Scoring starts after your next S-rank."
                 : "The first streak began before your saved pulls. The next full one is scored."
         }
@@ -279,7 +288,9 @@ struct PullsArrival: Hashable, Sendable {
 
     var explanation: String {
         var text: String
-        if pull.late == nil {
+        if pull.hasGap {
+            text = "Some pulls are missing. The saved records can’t tell us which pull brought this S-rank."
+        } else if pull.late == nil {
             text = "Its streak began before your first saved pull. It took at least \(pull.pity) pulls, and "
                 + (pull.lost || model.featuredRate == 1 ? "earlier ones may add to that."
                     : "its starting pity and guarantee are unknown.")
@@ -296,7 +307,7 @@ struct PullsArrival: Hashable, Sendable {
             text = count < 1 ? "Fewer than 1 in 100 take longer." : "Only \(count) in 100 take longer."
         }
         if pull.lost, model.featuredRate < 1 {
-            text += pull.isLatest ? " Your next S-rank on this channel is guaranteed featured."
+            text += pull.guaranteesNext ? " Your next S-rank on this channel is guaranteed featured."
                 : " That guaranteed the next S-rank."
         }
         return text
@@ -370,8 +381,9 @@ struct PullsLog: Sendable {
         let pity: Int
         let isPityExact: Bool
         let sRank: PullsHistoryBoard.SRank?
+        let hasGap: Bool
 
-        var pityFigure: String { isPityExact ? "\(pity)" : "\(pity)+" }
+        var pityFigure: String { hasGap ? "—" : isPityExact ? "\(pity)" : "\(pity)+" }
     }
 
     struct Day: Hashable, Sendable, Identifiable {
@@ -411,14 +423,14 @@ struct PullsLog: Sendable {
             days.append(Day(id: day.id, title: format.recentDay(first.time, now: inputs.now), pulls: day.entries.count,
                             entries: day.entries))
         }
-        for pull in input.history.log(of: channel).reversed() {
+        for pull in input.history.log(of: channel, standardPool: inputs.catalog.standardPool.itemIDs).reversed() {
             let record = pull.record
             let face = faces[record.itemID] ?? PullsHistoryBoard.Face(record, inputs: inputs)
             faces[record.itemID] = face
             let rarity = Self.rank(record.rarity)
             counts[rarity, default: 0] += 1
             let entry = Entry(id: record.id, face: face, rarity: rarity, time: record.time, pity: pull.pity,
-                              isPityExact: pull.isPityExact, sRank: sRanks[record.id])
+                              isPityExact: pull.isPityExact, sRank: sRanks[record.id], hasGap: pull.hasGap)
             let day = Int(((record.time.timeIntervalSince1970 + offset) / 86_400).rounded(.down))
             if current?.id == day {
                 current?.entries.append(entry)

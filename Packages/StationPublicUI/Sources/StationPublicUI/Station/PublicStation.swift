@@ -333,8 +333,7 @@ public final class PublicStation {
         await openArchiveIfNeeded()
         let now = services.now()
         guard !Task.isCancelled, store != nil, inputs.account.isLinked, hoYoLABRefresh == nil,
-              inputs.gate.allowsBackgroundRead(at: now),
-              lastHoYoLABReadAt.map({ now.timeIntervalSince($0) >= Self.resumeAfter }) ?? true else { return }
+              accountReadDue(at: now, since: lastHoYoLABReadAt) else { return }
         tick()
         StationLog.record(.refresh(.accountRefreshStarted))
         await refreshHoYoLAB(inBackground: true)
@@ -350,12 +349,28 @@ public final class PublicStation {
         _ = await (feeds, reads)
     }
 
-    /// The app came back to the foreground: the clock catches up, and the reads run again once they are stale.
+    // A background refresh can make the account fresher than the feeds. A server reset or
+    // elapsed retry deadline supersedes the ordinary fifteen-minute interval.
+    private func accountReadDue(at now: Date, since last: Date?) -> Bool {
+        guard inputs.account.isLinked, inputs.gate.allowsBackgroundRead(at: now) else { return false }
+        if case .retryLater = inputs.gate { return true }
+        guard let last else { return true }
+        return now.timeIntervalSince(last) >= Self.resumeAfter
+            || inputs.clock.day(containing: last) != inputs.clock.day(containing: now)
+    }
+
     public func resumed() async {
         async let permissions: Void = refreshSystemPermissions()
         tick()
-        if let refreshedAt, services.now().timeIntervalSince(refreshedAt) >= Self.resumeAfter {
-            await refresh()
+        if let refreshedAt {
+            let now = inputs.now
+            let readsDue = accountReadDue(at: now, since: lastHoYoLABReadAt ?? refreshedAt)
+            async let reads: Void = readsDue ? refreshHoYoLAB() : ()
+            if now.timeIntervalSince(refreshedAt) >= Self.resumeAfter {
+                self.refreshedAt = now
+                await refreshFeeds()
+            }
+            await reads
         }
         await permissions
     }
@@ -400,6 +415,7 @@ public final class PublicStation {
     func performCheckIn(onResult: (StationSound) -> Void = { _ in }) async -> CheckIn.SignOutcome? {
         guard let client, !isChangingAccount, checkInAction != .signing,
               inputs.gate.allowsBackgroundRead(at: services.now()) else { return nil }
+        tick()
         if inputs.checkIn?.signedToday == true { return .alreadySigned }
         let day = inputs.clock.day(containing: inputs.now)
         let revision = accountRevision
@@ -423,6 +439,7 @@ public final class PublicStation {
             }
             let checkIn = try await client.checkIn()
             guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
+            tick()
             if checkIn.signedToday, day == inputs.clock.day(containing: inputs.now) { keepCheckIn(checkIn) }
         } catch {
             guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
@@ -738,11 +755,18 @@ public final class PublicStation {
         guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision,
               refresh.gate == .open else { return }
         do throws(HoYoLABError) {
-            let wasSigned = inputs.checkIn?.signedToday == true
-            let checkIn = try await client.checkIn()
-            guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return }
-            let signedWhileReading = !wasSigned && inputs.checkIn?.signedToday == true
-            if checkIn.signedToday || !signedWhileReading { keepCheckIn(checkIn) }
+            // Never file a reply from before reset under the next day. Retry the status once.
+            for _ in 0..<2 {
+                let day = inputs.clock.day(containing: inputs.now)
+                let wasSigned = inputs.checkIn?.signedToday == true
+                let checkIn = try await client.checkIn()
+                guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return }
+                tick()
+                guard day == inputs.clock.day(containing: inputs.now) else { continue }
+                let signedWhileReading = !wasSigned && inputs.checkIn?.signedToday == true
+                if checkIn.signedToday || !signedWhileReading { keepCheckIn(checkIn) }
+                break
+            }
             if !launchProgress.checkIn {
                 launchProgress.checkIn = true
                 launchChanged("check-in")
@@ -852,7 +876,15 @@ public final class PublicStation {
             let seconds = Date().timeIntervalSince1970
             do { try await Task.sleep(for: .seconds(60 - seconds.truncatingRemainder(dividingBy: 60))) }
             catch { return }
-            tick()
+            await foregroundMinute()
+        }
+    }
+
+    func foregroundMinute() async {
+        let day = inputs.clock.day(containing: inputs.now)
+        tick()
+        if day != inputs.clock.day(containing: inputs.now) {
+            await refreshHoYoLAB()
         }
     }
 

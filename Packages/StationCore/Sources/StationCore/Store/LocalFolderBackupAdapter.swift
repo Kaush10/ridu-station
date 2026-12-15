@@ -22,6 +22,11 @@ public struct LocalFolderBackupAdapter: BackupSyncAdapter {
     public var availability: BackupAvailability { .available }
 
     public func deliver(_ file: PublicBackupFile) async throws(BackupSyncError) -> BackupDelivery {
+        do {
+            _ = try PublicBackupCodec.decode(file.data)
+        } catch {
+            throw .unreadableBackup(error)
+        }
         let stored = try BackupSyncError.fileStep { () throws(StoreFileError) in
             try StoreFiles.createFolder(folder)
             let stored = try store(file)
@@ -63,10 +68,18 @@ public struct LocalFolderBackupAdapter: BackupSyncAdapter {
         try StoreFiles.write(file.data, to: staging)
         defer { try? StoreFiles.remove(staging) }
 
-        var collision = 0
+        // Retention can leave gaps. Reusing one would sort this save behind an older save at the same instant.
+        let ending = "." + PublicBackupCodec.fileExtension
+        var collision: Int64 = 0
+        for url in try StoreFiles.contents(of: folder) {
+            let name = url.lastPathComponent
+            guard name.hasPrefix(stem + "_"), name.hasSuffix(ending),
+                  let sequence = UInt32(name.dropFirst(stem.count + 1).dropLast(ending.count)) else { continue }
+            collision = max(collision, Int64(sequence) + 1)
+        }
         while true {
-            let suffix = collision == 0 ? "" : String(format: "_%06ld", collision)
-            let url = folder.appending(path: stem + suffix + "." + PublicBackupCodec.fileExtension)
+            let suffix = collision == 0 ? "" : String(format: "_%06lld", collision)
+            let url = folder.appending(path: stem + suffix + ending)
             if try StoreFiles.renameIfAbsent(staging, to: url) { return url }
             collision += 1
         }
@@ -79,7 +92,8 @@ public struct LocalFolderBackupAdapter: BackupSyncAdapter {
             guard name.hasPrefix(PublicBackupCodec.fileNamePrefix),
                   name.hasSuffix("." + PublicBackupCodec.fileExtension),
                   let data = try StoreFiles.read(url) else { continue }
-            let date = Result { () throws(PublicBackupError) in try PublicBackupCodec.exportedAt(of: data) }
+            // Only restorable archives may displace a good copy, even when the header is intact.
+            let date = Result { () throws(PublicBackupError) in try PublicBackupCodec.decode(data).exportedAt }
             backups.append(StoredBackup(url: url, date: date))
         }
         return backups.sorted { lhs, rhs in
@@ -87,7 +101,7 @@ public struct LocalFolderBackupAdapter: BackupSyncAdapter {
             case (.success(let left), .success(let right)) where left != right: left > right
             case (.success, .failure): true
             case (.failure, .success): false
-            default: lhs.url.lastPathComponent > rhs.url.lastPathComponent
+            default: lhs.url.lastPathComponent.compare(rhs.url.lastPathComponent, options: .numeric) == .orderedDescending
             }
         }
     }

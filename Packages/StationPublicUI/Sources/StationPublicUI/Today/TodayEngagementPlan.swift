@@ -30,7 +30,8 @@ struct TodayEngagementGeometry {
     }
 }
 
-struct TodayEngagementDisplay: Equatable {
+/// The chip alone reads the 30 Hz count. The fill and medals observe their own cues.
+@MainActor @Observable final class TodayEngagementDisplay {
     /// Where the fill and the first arc are headed. Each leg retargets it.
     var value: Double
     var count: Int
@@ -76,14 +77,24 @@ struct TodayEngagementPlan {
         let from: Int
         let to: Int
         let start: TimeInterval
+        private let spring: Spring?
+
+        init(curve: Curve, from: Int, to: Int, start: TimeInterval) {
+            self.curve = curve
+            self.from = from
+            self.to = to
+            self.start = start
+            // A leg has hundreds of millisecond samples, all on the same spring.
+            spring = curve.spring.map { Spring(response: $0.response, dampingRatio: $0.damping) }
+        }
 
         /// How far along the leg is, `elapsed` seconds after it starts. A spring passes 1 before it settles.
         func progress(after elapsed: TimeInterval) -> Double {
             guard elapsed > 0 else { return 0 }
-            guard let spring = curve.spring else {
+            guard let spring else {
                 return UnitCurve.easeInOut.value(at: min(1, elapsed / TodayEngagementPlan.reducedDuration))
             }
-            return Spring(response: spring.response, dampingRatio: spring.damping).value(target: 1.0, time: elapsed)
+            return spring.value(target: 1.0, time: elapsed)
         }
     }
 
@@ -129,7 +140,10 @@ struct TodayEngagementPlan {
             for stop in stops {
                 let curve: Curve = stop == to ? .land : stop <= checkpoints[0].value ? .arc : .step
                 legs.append(Leg(curve: curve, from: last, to: stop, start: start))
-                start = Self.time(reaching: stop, from: from, legs: legs, after: start) + Self.pauseAtCheckpoint
+                if stop != to {
+                    start = Self.time(reaching: stop, after: start) { Self.value(at: $0, from: from, legs: legs) }
+                        + Self.pauseAtCheckpoint
+                }
                 last = stop
             }
         }
@@ -137,8 +151,7 @@ struct TodayEngagementPlan {
 
         var moments = legs.map { Moment(time: $0.start, cue: .leg($0)) }
         let crossed = checkpoints.filter { from < $0.value && $0.value <= to }
-        for checkpoint in crossed {
-            let time = Self.time(reaching: checkpoint.value, from: from, legs: legs, after: 0)
+        Self.forEachCrossing(crossed, value: { Self.value(at: $0, from: from, legs: legs) }) { checkpoint, time in
             if !reduceMotion { moments.append(Moment(time: time - Self.squashLead, cue: .squash(checkpoint.number))) }
             moments.append(Moment(time: time, cue: .reach(checkpoint.number)))
             if checkpoint.value == max {
@@ -174,9 +187,23 @@ struct TodayEngagementPlan {
         legs.reduce(Double(from)) { $0 + Double($1.to - $1.from) * $1.progress(after: time - $1.start) }
     }
 
-    private static func time(reaching target: Int, from: Int, legs: [Leg], after start: TimeInterval) -> TimeInterval {
+    typealias Checkpoint = (number: Int, value: Int)
+
+    /// A higher checkpoint can't have been reached before the first sample at the lower one.
+    /// Resume on that exact millisecond, including ties and spring overshoot.
+    static func forEachCrossing(_ checkpoints: [Checkpoint], value: (TimeInterval) -> Double,
+                                visit: (Checkpoint, TimeInterval) -> Void) {
+        var cursor: TimeInterval = 0
+        for checkpoint in checkpoints {
+            cursor = time(reaching: checkpoint.value, after: cursor, value: value)
+            visit(checkpoint, cursor)
+        }
+    }
+
+    private static func time(reaching target: Int, after start: TimeInterval,
+                             value: (TimeInterval) -> Double) -> TimeInterval {
         var time = start
-        while value(at: time, from: from, legs: legs) < Double(target) - 0.05, time < limit {
+        while value(time) < Double(target) - 0.05, time < limit {
             time += 0.001
         }
         return time

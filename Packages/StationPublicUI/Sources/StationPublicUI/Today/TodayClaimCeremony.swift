@@ -106,6 +106,7 @@ struct TodayClaimCeremony: View {
         .onDisappear { stage.land() }
         .sensoryFeedback(trigger: beat) { _, beat in beat.feedback }
         .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier("today.passClaim")
         .accessibilityLabel("Inter-Knot Pass, claimed today")
         .accessibilityValue("\(pass.hero) Polychromes collected")
         .accessibilityHint("Puts the pass in the deck")

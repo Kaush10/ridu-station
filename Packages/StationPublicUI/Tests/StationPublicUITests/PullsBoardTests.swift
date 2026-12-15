@@ -275,6 +275,26 @@ struct PullsHistoryBoardTests {
         #expect(engine.record.map { [$0.wins, $0.played] } == [0, 1])
     }
 
+    @Test func missingPullsNeverDisplayAsImpossiblePity() async throws {
+        var inputs = try await openScene(.today).inputs
+        let uid = try #require(inputs.uid)
+        let records = (1...201).map { index in
+            PullRecord(id: PullID(rawValue: UInt64(index)), channel: .exclusive, itemID: 1091, name: "Example",
+                       kind: .agent, rarity: index == 1 || index == 111 ? .s : .b, time: inputs.now)
+        }
+        inputs.archive.pulls = PullHistoryStore()
+        inputs.archive.pulls.merge(records, for: uid)
+        let board = PullsHistoryBoard(inputs, channel: .exclusive)
+        let pull = try #require(board.sRanks.first)
+        #expect(pull.figure == "—")
+        #expect(board.pityFigure == "—")
+        #expect(board.next == .unknown)
+        let arrival = PullsArrival(pull, model: board.model, expected: board.expected)
+        #expect(arrival.explanation.contains("missing"))
+        let log = PullsLog(inputs, channel: .exclusive)
+        #expect(log.days.flatMap(\.entries).filter { $0.pityFigure == "—" }.count == 200)
+    }
+
     @Test func theTraceEndsAtTheOpenStreak() async throws {
         let board = try await board(.exclusive)
         let last = try #require(board.peaks.last)

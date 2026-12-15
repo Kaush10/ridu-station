@@ -79,14 +79,13 @@ extension PublicStation {
             pendingVerifyJar = nil
         case (.choosing(let attempt, let jar, _), .waiting):
             cookieGate.reset(attempt: attempt, pending: jar)
+        case (.reading(let attempt, let jar), .failed(.roles(let error))) where error.canRetryWithSignInSession:
+            cookieGate.pauseForRetry(attempt: attempt)
+            pendingVerifyJar = jar
         case (_, .idle), (_, .reading), (_, .failed):
             cancelSignInCookieDebounce()
             cookieGate.reset(attempt: nil)
-            if case .reading(_, let jar) = before, case .failed(.roles(.captchaRequired)) = signIn {
-                pendingVerifyJar = jar
-            } else {
-                pendingVerifyJar = nil
-            }
+            pendingVerifyJar = nil
         default:
             break
         }
@@ -102,25 +101,35 @@ extension PublicStation {
 
     /// A Battle Chronicle verification page for a sign-in attempt whose role lookup hit CAPTCHA (`1034`/`10035`).
     public func signInVerifyPage() -> PublicWebPage? {
-        pendingVerifyJar.map(services.webPages.verify)
+        guard case .failed(.roles(.captchaRequired)) = signIn else { return nil }
+        return pendingVerifyJar.map(services.webPages.verify)
     }
 
     /// Merges refreshed cookies from a sign-in verification sheet into the pending sign-in session.
-    public func mergeSignInVerifyCookies(_ header: String) {
-        guard let jar = pendingVerifyJar else { return }
+    public func mergeSignInVerifyCookies(_ header: String, attempt: UUID? = nil) {
+        guard case .failed(.roles(.captchaRequired)) = signIn, let jar = pendingVerifyJar,
+              attempt == nil || attempt == cookieGate.retryAttempt else { return }
         pendingVerifyJar = jar.merging(cookieHeader: header)
     }
 
     /// Retries role lookup after solving a CAPTCHA during sign-in without asking the player to sign in again.
     @discardableResult
-    public func retrySignInAfterVerify() -> UUID? {
-        guard let jar = pendingVerifyJar else { return nil }
+    public func retrySignInAfterVerify(attempt: UUID? = nil) -> UUID? {
+        guard case .failed(.roles(.captchaRequired)) = signIn, let current = cookieGate.retryAttempt else { return nil }
+        return retrySignInRoleRead(attempt: attempt ?? current)
+    }
+
+    /// Retry only the failed request. Reload remains available for signing in with another account.
+    @discardableResult
+    func retrySignInRoleRead(attempt failed: UUID) -> UUID? {
+        guard cookieGate.retryAttempt == failed, let jar = pendingVerifyJar else { return nil }
         let attempt = openSignIn()
         advanceSignIn(.cookies(attempt, jar))
         return attempt
     }
 
     private func readRoles(_ jar: HoYoLABCookieJar, attempt: UUID) async {
+        guard signIn == .reading(attempt, jar) else { return }
         let client = HoYoLABPublicClient(session: services.session, jar: jar, now: services.now)
         do throws(HoYoLABError) {
             advanceSignIn(.rolesRead(attempt, try await client.gameRoles()))
@@ -272,5 +281,15 @@ extension PublicStation {
         guard saved else { return }
         uidLookup = uidLookup.on(.added(role))
         await reloadSelectedProfile()
+    }
+}
+
+private extension HoYoLABError {
+    var canRetryWithSignInSession: Bool {
+        switch self {
+        case .captchaRequired, .offline, .cancelled, .maintenance, .rateLimited: true
+        case .httpError(let status): status < 0 || status == 408 || status >= 500
+        case .sessionExpired, .chroniclePrivate, .decodeError: false
+        }
     }
 }

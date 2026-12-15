@@ -14,7 +14,7 @@ struct TodayEngagementBar: View {
             let geometry = TodayEngagementGeometry(barWidth: box.size.width)
             ZStack(alignment: .topLeading) {
                 Self.capsule.frame(height: 42)
-                TodayEngagementChip(count: display.count, max: max, isFull: display.isFull, finishes: finishes)
+                TodayEngagementChip(display: display, max: max, finishes: finishes)
                     .offset(x: 5, y: 5)
                 Group {
                     Self.track
@@ -52,13 +52,14 @@ struct TodayEngagementBar: View {
 }
 
 private struct TodayEngagementChip: View {
-    let count: Int
+    let display: TodayEngagementDisplay
     let max: Int
-    let isFull: Bool
     let finishes: Int
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let count = display.count
+        let isFull = display.isFull
         HStack(spacing: 3) {
             TodayEngagementFlame()
                 .fill(PublicColor.liveGreen)

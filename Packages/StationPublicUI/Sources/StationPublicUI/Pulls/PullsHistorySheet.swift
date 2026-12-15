@@ -134,7 +134,7 @@ struct PullsHistoryPage: View {
         VStack(alignment: .leading, spacing: 10) {
             PullsSectionHeader("Coverage")
             PullsHistoryNote(title: "No S-rank saved yet", lines: [
-                "At least \(board.pity) \(board.pity == 1 ? "pull" : "pulls") since your last S-rank.",
+                "\(board.pity) \(board.pity == 1 ? "pull" : "pulls") saved on this channel.",
                 "Earlier pulls may be missing. Scoring starts after your next S-rank.",
             ])
         }

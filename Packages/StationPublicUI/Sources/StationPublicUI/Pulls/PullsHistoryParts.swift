@@ -169,6 +169,11 @@ struct PullsPityTrace: View, Equatable {
         average = board.expected
     }
 
+    private var spokenPity: String {
+        if pity >= hardPity { return "unknown pity" }
+        return isPityExact ? "\(pity)" : "at least \(pity)"
+    }
+
     var body: some View {
         VStack(spacing: 6) {
             Canvas { context, size in
@@ -194,7 +199,7 @@ struct PullsPityTrace: View, Equatable {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Pity over \(total) pulls")
         .accessibilityValue("\(peaks.count) \(peaks.count == 1 ? "S-rank" : "S-ranks"), now at "
-            + "\(isPityExact ? "" : "at least ")\(pity), model average \(PullsFormat.decimal(average))")
+            + "\(spokenPity), model average \(PullsFormat.decimal(average))")
     }
 
     private func draw(_ context: inout GraphicsContext, in rect: CGRect) {
@@ -221,12 +226,13 @@ struct PullsPityTrace: View, Equatable {
         }
         var start = 0
         for peak in peaks {
+            defer { start = peak.position }
+            guard !peak.hasGap else { continue }
             climb(from: start, to: peak.position, pity: peak.pity, known: peak.isFullStreak, drops: true)
             let top = point(peak.position, peak.pity)
             marks.addEllipse(in: CGRect(x: top.x - 2.5, y: top.y - 2.5, width: 5, height: 5))
-            start = peak.position
         }
-        climb(from: start, to: total, pity: pity, known: isPityExact, drops: false)
+        if pity < hardPity { climb(from: start, to: total, pity: pity, known: isPityExact, drops: false) }
 
         var floor = Path()
         floor.move(to: CGPoint(x: rect.minX, y: rect.maxY))
@@ -249,6 +255,7 @@ struct PullsPityTrace: View, Equatable {
             context.fill(marks, with: .color(PublicColor.lcdGlass))
             context.stroke(marks, with: .color(ink), lineWidth: 1.2)
         }
+        guard pity < hardPity else { return }
         let now = point(total, pity)
         let halo = CGRect(x: now.x - 7, y: now.y - 7, width: 14, height: 14)
         context.fill(Path(ellipseIn: halo), with: .color(ink.opacity(0.08)))
@@ -263,7 +270,7 @@ struct PullsPityTrace: View, Equatable {
         // Keep the entire label above the trace, including taller adjacent streaks.
         let ceiling = min(clear.minY, peaks.reduce(rect.maxY) { min($0, point($1).y) })
         var rightEdge = rect.maxX
-        for peak in peaks.suffix(2).reversed() {
+        for peak in peaks.suffix(2).reversed() where !peak.hasGap {
             let text = context.resolve(Text(peak.label).font(typography.font(PullsHistoryStyle.axisMark, scale: scale))
                 .foregroundStyle(PublicColor.text))
             let size = text.measure(in: rect.size)

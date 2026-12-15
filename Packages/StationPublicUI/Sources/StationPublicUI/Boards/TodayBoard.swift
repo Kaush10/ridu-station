@@ -157,6 +157,8 @@ public struct TodayBoard: Hashable, Sendable {
 
     public let connection: Connection
     public let lip: LipTone
+    /// The head also warns for an expiring double drop. The board lip keeps its own narrower rule.
+    let headClosingSoon: Bool
     public let readout: Readout
     public let slabs: [Slab]
     public let battery: Battery?
@@ -181,6 +183,8 @@ public struct TodayBoard: Hashable, Sendable {
 
         let deadlines = inputs.endgameClosingSoon
         let closingSoon = !deadlines.isEmpty || activeNow.rail.contains(where: \.isUrgent)
+        let dropEnds = activeNow.doubleDrop?.ends
+        headClosingSoon = closingSoon || dropEnds.map { $0 <= now.addingTimeInterval(urgentWindow) } == true
         let dailiesDone = !bulbs.isEmpty && bulbs.allSatisfy(\.isDone)
         lip = switch (isFresh, battery) {
         case (true, let battery?) where battery.cells.first == .capped: .red

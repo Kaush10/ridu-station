@@ -58,11 +58,19 @@ public enum PublicBackupCodec {
     }
 
     public static func decode(_ data: Data) throws(PublicBackupError) -> PublicBackup {
-        let exportedAt = try exportedAt(of: data)
-        guard let envelope = try? StoreFiles.decoder().decode(StoreBackupEnvelope.self, from: data) else {
+        guard let header = try? StoreFiles.decoder().decode(StoreBackupHeader.self, from: data) else {
             throw .unreadable
         }
-        return PublicBackup(exportedAt: exportedAt, archive: envelope.archive)
+        guard header.format == contentTypeIdentifier else { throw .notAStationPublicBackup }
+        guard let version = header.schemaVersion else { throw .unreadable }
+        guard version <= PublicArchive.schemaVersion else {
+            throw .newerSchema(found: version, supported: PublicArchive.schemaVersion)
+        }
+        guard version == PublicArchive.schemaVersion,
+              let envelope = try? StoreFiles.decoder().decode(StoreBackupEnvelope.self, from: data) else {
+            throw .unreadable
+        }
+        return PublicBackup(exportedAt: envelope.exportedAt, archive: envelope.archive)
     }
 
     public static func applying(_ backup: PublicBackup, to archive: PublicArchive, mode: ImportMode) -> PublicArchive {
@@ -71,24 +79,11 @@ public enum PublicBackupCodec {
         case .merge: archive.merging(backup.archive)
         }
     }
-
-    static func exportedAt(of data: Data) throws(PublicBackupError) -> Date {
-        guard let header = try? StoreFiles.decoder().decode(StoreBackupHeader.self, from: data) else {
-            throw .unreadable
-        }
-        guard header.format == contentTypeIdentifier else { throw .notAStationPublicBackup }
-        guard let version = header.schemaVersion, let exportedAt = header.exportedAt else { throw .unreadable }
-        guard version <= PublicArchive.schemaVersion else {
-            throw .newerSchema(found: version, supported: PublicArchive.schemaVersion)
-        }
-        return exportedAt
-    }
 }
 
 private struct StoreBackupHeader: Decodable {
     let format: String?
     let schemaVersion: Int?
-    let exportedAt: Date?
 }
 
 private struct StoreBackupEnvelope: Codable {

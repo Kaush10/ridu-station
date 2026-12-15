@@ -343,11 +343,12 @@ struct TodayPassWell: View {
     /// the chip slides over flat, pops back up as it lands, and the segment haptic lands with it.
     private var toggle: some View {
         let lifted = held != page && !sliding
-        return HStack(spacing: 2) {
+        // Each key extends outwards from the divider. Keep the track and icon centers fixed.
+        return HStack(spacing: 0) {
             segment(.stats, label: "Stats")
             segment(.calendar, label: "Calendar")
         }
-        .padding(3)
+        .frame(width: 64, height: 26)
         .background(alignment: .topLeading) {
             ZStack {
                 Color.clear.publicSurface(Self.flatChip)
@@ -370,10 +371,9 @@ struct TodayPassWell: View {
         } label: {
             TodayPassToggleIcon(page: target, ink: chosen ? PublicColor.chromePolishedInk : PublicColor.chromeGraphiteInk)
                 .frame(width: 12, height: 10)
-                .frame(width: 28, height: 20)
-                .padding(.vertical, 12)
+                .offset(x: target == .stats ? 7 : -7)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
-                .padding(.vertical, -12)
         }
         .buttonStyle(TodaySegmentStyle(dims: !chosen) { pressed in
             if pressed { held = target } else if held == target { held = nil }

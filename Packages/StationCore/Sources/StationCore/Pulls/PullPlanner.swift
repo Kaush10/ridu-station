@@ -188,6 +188,16 @@ public struct PullPlanner: Hashable, Sendable {
             .map(\.plan)
     }
 
+    func absorbingGuest(_ guest: Self) -> Self {
+        var result = merging(guest)
+        if result.wallet == nil {
+            result.wallet = guest.wallet
+            result.walletSetAt = guest.walletSetAt
+        }
+        result.pity.merge(guest.pity) { saved, _ in saved }
+        return result
+    }
+
     func merging(_ other: Self) -> Self {
         if self == PullPlanner() { return other }
 

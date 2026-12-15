@@ -124,7 +124,7 @@ struct TodayFormat {
 
     func headReadout(_ board: TodayBoard, mode: PublicHeadTodayStatus.Mode, in inputs: PublicInputs) -> PublicHeadReadout {
         let instrument = TodayBatteryInstrument(board, in: inputs)
-        let lip = LipVerdict.resolve(battery: instrument?.reading.state, closingSoon: Self.closingSoon(in: inputs))
+        let lip = LipVerdict.resolve(battery: instrument?.reading.state, closingSoon: board.headClosingSoon)
         guard let instrument else {
             return .battery(PublicHeadBatteryStatus(reading: nil, quantity: nil, detail: "BATTERY UNAVAILABLE", lip: lip))
         }
@@ -192,12 +192,6 @@ struct TodayFormat {
         guard minutes >= 60 else { return "\(minutes)M" }
         let remainder = minutes % 60
         return "\(minutes / 60)H\(remainder < 10 ? "0" : "")\(remainder)"
-    }
-
-    private static func closingSoon(in inputs: PublicInputs) -> Bool {
-        if !inputs.endgameClosingSoon.isEmpty || inputs.activeClaimable.contains(where: \.isUrgent) { return true }
-        let edge = inputs.now.addingTimeInterval(urgentWindow)
-        return inputs.activeDoubleDrops.contains { $0.window.interval(on: inputs.region).end <= edge }
     }
 
     static func readout(_ readout: TodayBoard.Readout) -> String {

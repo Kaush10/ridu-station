@@ -160,7 +160,7 @@ private struct PullsLogRow: View {
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(entry.face.name), \(entry.rarity.rawValue)-rank")
-        .accessibilityValue("\(detail), pity \(entry.isPityExact ? "" : "at least ")\(entry.pity)")
+        .accessibilityValue(entry.hasGap ? "\(detail), pity unknown" : "\(detail), pity \(entry.isPityExact ? "" : "at least ")\(entry.pity)")
     }
 }
 

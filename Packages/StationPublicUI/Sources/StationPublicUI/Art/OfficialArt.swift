@@ -34,9 +34,13 @@ extension OfficialIcon {
             .map { Image(decorative: $0, scale: CGFloat(menuPixels) / 16).renderingMode(.original) }
     }
 
-    static func warm(_ urls: [URL?]) async {
-        for url in urls.compactMap(\.self) {
-            _ = await PublicImageCache.shared.image(for: url, maxPixelSize: menuPixels)
+    static func warm(_ urls: [URL?], load: @MainActor (URL, Int) async -> Void = { url, pixels in
+        _ = await PublicImageCache.shared.image(for: url, maxPixelSize: pixels)
+    }) async {
+        for case let url? in urls {
+            // The cache may share the current load with a visible icon. Stop scheduling the rest.
+            guard !Task.isCancelled else { return }
+            await load(url, menuPixels)
         }
     }
 

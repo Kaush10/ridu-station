@@ -6,16 +6,16 @@ import SwiftUI
 /// the slot and the well's contents change between them.
 struct TodayInstrument: View {
     let board: TodayBoard
+    let instrument: TodayBatteryInstrument?
     let history: Bool
     let openDay: String?
-    @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
 
     var body: some View {
         let detent = navigation.detent(of: .today)
         let isLive = Self.tickerIsLive(detent: detent, history: history, hasActivity: board.activity != nil)
         VStack(alignment: .leading, spacing: 0) {
-            TodayBattery(instrument: TodayBatteryInstrument(board, in: station.inputs), isLive: isLive)
+            TodayBattery(instrument: instrument, isLive: isLive)
             slot
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: TodayEngagementRow.height, alignment: .top)

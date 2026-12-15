@@ -103,7 +103,7 @@ public struct PullPlanStore: Hashable, Sendable {
     /// Adds guest plans to the UID's planner, keeping the UID's active selection.
     public mutating func absorbGuest(into uid: GameUID) {
         guard let guestPlan = guest else { return }
-        plans[uid] = planner(of: uid).merging(guestPlan)
+        plans[uid] = planner(of: uid).absorbingGuest(guestPlan)
         guest = nil
     }
 

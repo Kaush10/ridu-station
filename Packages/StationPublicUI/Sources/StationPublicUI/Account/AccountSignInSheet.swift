@@ -6,19 +6,27 @@ struct AccountSignInSheet: View {
     @Environment(PublicStation.self) private var station
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var attempt: UUID?
+    // A role retry gets a new request ID, but must not load another login page behind the verification sheet.
+    @State private var loginAttempt: UUID?
     @State private var checks = 0
     @State private var checking = false
     @State private var misses = 0
-    @State private var verifyPage: PublicWebPage?
+    @State private var verification: Verification?
+
+    private struct Verification: Identifiable {
+        let id = UUID()
+        let attempt: UUID
+        let page: PublicWebPage
+    }
 
     var body: some View {
         let flow = station.signIn
+        let retryAttempt = station.cookieGate.retryAttempt
         StationModal(isDirty: flow.isSaving) {
             VStack(spacing: 0) {
                 guidanceBanner
                 ZStack(alignment: .bottom) {
-                    if let attempt {
+                    if let attempt = loginAttempt {
                         PublicWebView(page: station.signInPage, attempt: attempt, checks: checks,
                                       onLoaded: { station.advanceSignIn(.pageLoaded($0)) },
                                       onNavigating: { station.signInNavigationStarted(attempt: $0) },
@@ -26,20 +34,36 @@ struct AccountSignInSheet: View {
                                       onFailed: { station.advanceSignIn(.pageFailed($0, offline: $1)) },
                                       onCookies: { station.signInCookies($1, attempt: $0) },
                                       onChecked: { id, header in
-                                          guard checking, id == self.attempt else { return }
+                                          guard checking, id == loginAttempt else { return }
                                           checking = false
                                           if station.signIn.canCheck, !station.checkSignIn(header, attempt: id) { misses += 1 }
                                       })
                         .id(attempt)
+                        .allowsHitTesting(flow.canCheck || flow == .loading(attempt))
                     }
                     if let status = AccountSignInStatus(flow) {
                         AccountSignInCard(
                             status: status,
                             canVerify: station.signInVerifyPage() != nil,
-                            retry: { reload() },
-                            verify: { verifyPage = station.signInVerifyPage() },
-                            choose: { station.advanceSignIn(.youChoose($0)) },
-                            cancelChoosing: { station.advanceSignIn(.youCancelChoosing) }
+                            retry: {
+                                guard station.signIn == flow else { return }
+                                if let retryAttempt {
+                                    station.retrySignInRoleRead(attempt: retryAttempt)
+                                } else {
+                                    reload()
+                                }
+                            },
+                            verify: {
+                                guard let retryAttempt, let page = station.signInVerifyPage() else { return }
+                                verification = Verification(attempt: retryAttempt, page: page)
+                            },
+                            choose: { if station.signIn == flow { station.advanceSignIn(.youChoose($0)) } },
+                            cancelChoosing: {
+                                guard station.signIn == flow else { return }
+                                checking = false
+                                station.advanceSignIn(.youCancelChoosing)
+                                loginAttempt = flow.attempt
+                            }
                         )
                         .padding(EdgeInsets(top: 0, leading: PublicMetric.gutter, bottom: 24, trailing: PublicMetric.gutter))
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
@@ -65,15 +89,16 @@ struct AccountSignInSheet: View {
                 }
             }
         }
-        .sheet(item: $verifyPage) { page in
+        .sheet(item: $verification) { challenge in
             AccountVerifyPage(
-                page: page,
+                page: challenge.page,
                 onCookies: {
-                    station.mergeSignInVerifyCookies($0)
+                    guard verification?.id == challenge.id else { return false }
+                    station.mergeSignInVerifyCookies($0, attempt: challenge.attempt)
                     return true
                 },
                 done: {
-                    if let retry = station.retrySignInAfterVerify() { attempt = retry }
+                    station.retrySignInAfterVerify(attempt: challenge.attempt)
                 }
             )
         }
@@ -88,8 +113,8 @@ struct AccountSignInSheet: View {
         .onChange(of: flow) { _, now in
             if case .signedIn = now { dismiss() }
         }
-        .task { if attempt == nil { attempt = station.openSignIn() } }
-        .onDisappear { station.advanceSignIn(.youClose) }
+        .task { if loginAttempt == nil { reload() } }
+        .onDisappear { if verification == nil { station.advanceSignIn(.youClose) } }
     }
 
     private var guidanceBanner: some View {
@@ -121,8 +146,9 @@ struct AccountSignInSheet: View {
     }
 
     private func reload() {
+        guard station.signIn.canReload else { return }
         checking = false
-        attempt = station.openSignIn()
+        loginAttempt = station.openSignIn()
     }
 
     private func close() {
@@ -256,14 +282,18 @@ struct AccountVerifyPage: View {
                     page: page,
                     attempt: attempt,
                     checks: checks,
-                    onLoaded: { _ in loadFailed = false },
-                    onFailed: { _, _ in
+                    onLoaded: { id in if id == attempt { loadFailed = false } },
+                    onFailed: { id, _ in
+                        guard id == attempt else { return }
                         finishing = false
                         loadFailed = true
                     },
-                    onCookies: { _, header in _ = onCookies(header) },
-                    onChecked: { _, header in
-                        guard finishing else { return }
+                    onCookies: { id, header in
+                        guard id == attempt, !loadFailed else { return }
+                        _ = onCookies(header)
+                    },
+                    onChecked: { id, header in
+                        guard id == attempt, finishing else { return }
                         finishing = false
                         saveFailed = !onCookies(header)
                         if !saveFailed {
@@ -283,6 +313,7 @@ struct AccountVerifyPage: View {
                             Text("Reload to try again.").publicText(PublicTextStyle(14, color: PublicColor.detail))
                             Button("Reload") {
                                 loadFailed = false
+                                saveFailed = false
                                 attempt = UUID()
                             }
                             .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(48)))

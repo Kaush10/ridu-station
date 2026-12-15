@@ -113,8 +113,10 @@ public struct PublicArchive: Hashable, Sendable {
         roster.recordBuildsRead(for: uid, at: readAt)
     }
 
-    /// Moves local guest Pulls planner and Event claims into `uid` without overwriting existing UID data.
-    public mutating func absorbGuestScratchpad(into uid: GameUID) {
+    /// Moves guest plans and Event claims into the selected profile without overwriting its own. The app reads the
+    /// guest scratchpad only while no profile is selected, so work left there afterwards would be out of reach.
+    mutating func absorbGuestScratchpad() {
+        guard let uid = profiles.selectedUID else { return }
         plans.absorbGuest(into: uid)
         claims.absorbGuest(into: uid)
     }

@@ -25,8 +25,12 @@ public struct PullHistory: Hashable, Sendable {
         records.filter { $0.channel == channel }
     }
 
-    public func summary(of channel: SignalChannel, standardPool: Set<Int>) -> ChannelSummary {
+    /// A streak can't run past hard pity, and a guaranteed S-rank can't be off-banner. Either one means HoYo purged an
+    /// S-rank before it could be imported, so the streak it left behind is never scored as a full one.
+    public func summary(of channel: SignalChannel, standardPool: Set<Int>,
+                        engine: GachaProbabilityEngine = GachaProbabilityEngine()) -> ChannelSummary {
         let tracksFeatured = channel == .exclusive || channel == .wEngine
+        let hardPity = engine.model(for: channel).hardPity
         let pulls = records(on: channel)
         var sinceS = 0
         var sinceA = 0
@@ -38,43 +42,53 @@ public struct PullHistory: Hashable, Sendable {
             if record.rarity >= .a { sinceA = 0 }
             guard record.rarity == .s else { continue }
             let offBanner = standardPool.contains(record.itemID)
-            let startKnown = !sRanks.isEmpty
-            let outcome: SRankPull.Outcome = switch (tracksFeatured, guaranteed, offBanner) {
+            let gap = sinceS > hardPity || (guaranteed && offBanner)
+            let startKnown = !sRanks.isEmpty && !gap
+            let outcome: SRankPull.Outcome = switch (tracksFeatured, offBanner, startKnown) {
             case (false, _, _): .noFiftyFifty
-            case (true, true, _): .guaranteed
             // A guaranteed S-rank is never off-banner, so this one lost even when its streak's start is missing.
-            case (true, false, true): .lost
-            case (true, false, false): startKnown ? .won : .noFiftyFifty
+            case (true, true, _): .lost
+            case (true, false, true): guaranteed ? .guaranteed : .won
+            case (true, false, false): .noFiftyFifty
             }
-            sRanks.append(SRankPull(record: record, pity: sinceS, outcome: outcome, isFullStreak: startKnown))
+            sRanks.append(SRankPull(record: record, pity: sinceS, outcome: outcome, isFullStreak: startKnown,
+                                    hasGap: gap))
             sinceS = 0
             if tracksFeatured { guaranteed = offBanner }
         }
+        let isPityExact = !sRanks.isEmpty && sinceS < hardPity
         return ChannelSummary(channel: channel, totalPulls: pulls.count, pity: sinceS, aRankPity: sinceA,
-                              isGuaranteed: guaranteed, sRanks: sRanks)
+                              isPityExact: isPityExact, isGuaranteed: isPityExact && guaranteed, sRanks: sRanks)
     }
 
     /// Every pull on the channel with its place in the streak, oldest first. Pity restarts after an S-rank.
-    public func log(of channel: SignalChannel) -> [LoggedPull] {
+    public func log(of channel: SignalChannel, standardPool: Set<Int> = [],
+                    engine: GachaProbabilityEngine = GachaProbabilityEngine()) -> [LoggedPull] {
+        let summary = summary(of: channel, standardPool: standardPool, engine: engine)
+        var streak = summary.sRanks.makeIterator()
+        var next = streak.next()
         var pity = 0
-        var startKnown = false
+        let openGap = summary.pity >= engine.model(for: channel).hardPity
         return records(on: channel).map { record in
             pity += 1
             defer {
                 if record.rarity == .s {
                     pity = 0
-                    startKnown = true
+                    next = streak.next()
                 }
             }
-            return LoggedPull(record: record, pity: pity, isPityExact: startKnown)
+            return LoggedPull(record: record, pity: pity, isPityExact: next?.isFullStreak ?? summary.isPityExact,
+                              hasGap: next?.hasGap ?? openGap)
         }
     }
 
     public struct LoggedPull: Hashable, Sendable, Identifiable {
         public let record: PullRecord
         public let pity: Int
-        /// False before the first S-rank on the channel, where earlier pulls may be missing and `pity` is a lower bound.
+        /// False before the first S-rank on the channel, where earlier pulls may be missing, and in a streak that runs
+        /// past hard pity, which is missing an S-rank. `pity` then only counts the saved pulls.
         public let isPityExact: Bool
+        public let hasGap: Bool
 
         public var id: PullID { record.id }
     }
@@ -85,16 +99,18 @@ public struct PullHistory: Hashable, Sendable {
             case won
             case lost
             case guaranteed
-            /// No 50/50 to count: the channel has none, or this is the first saved S-rank and it was featured, which a
-            /// guarantee from before the history may explain.
+            /// No 50/50 to count: the channel has none, or this S-rank was featured and its streak's start is missing,
+            /// so a guarantee from an unsaved S-rank may explain it.
             case noFiftyFifty
         }
 
         public let record: PullRecord
         public let pity: Int
         public let outcome: Outcome
-        /// False for the first S-rank on the channel: pulls before the history may be missing, so `pity` is a lower bound.
+        /// False when the streak's start is missing: the first S-rank on the channel, or one that can't directly follow
+        /// the S-rank saved before it. `pity` then only counts the saved pulls.
         public let isFullStreak: Bool
+        public let hasGap: Bool
 
         public var id: PullID { record.id }
 
@@ -106,6 +122,9 @@ public struct PullHistory: Hashable, Sendable {
         public let totalPulls: Int
         public let pity: Int
         public let aRankPity: Int
+        /// False before the first S-rank, and once the open streak reaches hard pity without one: an S-rank may be
+        /// missing, so `pity` only counts the saved pulls and the guarantee is unknown.
+        public let isPityExact: Bool
         public let isGuaranteed: Bool
         /// Oldest first.
         public let sRanks: [SRankPull]
@@ -117,8 +136,6 @@ public struct PullHistory: Hashable, Sendable {
             let streaks = fullStreaks
             return streaks.isEmpty ? nil : Double(streaks.reduce(0) { $0 + $1.pity }) / Double(streaks.count)
         }
-        /// Before the first S-rank, earlier pulls may be missing: `pity` is a lower bound and the guarantee is unknown.
-        public var isPityExact: Bool { !sRanks.isEmpty }
         public var fiftyFiftyWins: Int { sRanks.count { $0.outcome == .won } }
         public var fiftyFiftyLosses: Int { sRanks.count { $0.outcome == .lost } }
 

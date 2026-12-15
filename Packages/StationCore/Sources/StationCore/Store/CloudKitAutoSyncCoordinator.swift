@@ -64,6 +64,7 @@ public actor CloudKitAutoSyncCoordinator {
     private let store: StationPublicStore
     private let cloud: CloudKitBackupAdapter
     private let baselineURL: URL
+    private var canUseBaseline: Bool
     private let debounce: Duration
     private let now: @Sendable () -> Date
     private let sleep: @Sendable (Duration) async throws -> Void
@@ -78,6 +79,8 @@ public actor CloudKitAutoSyncCoordinator {
         self.store = store
         self.cloud = cloud
         baselineURL = store.folder.appending(path: Self.baselineFileName)
+        // A missing or quarantined archive is not a local deletion to upload over the last good backup.
+        canUseBaseline = store.opening == .loaded
         self.debounce = debounce
         self.now = now
         self.sleep = sleep
@@ -172,7 +175,7 @@ public actor CloudKitAutoSyncCoordinator {
 
     private func attempt(with records: any CloudKitPrivateRecordStore) async throws(BackupSyncError) -> CloudSyncOutcome {
         let local = await store.archive
-        let baseline = readBaseline()
+        let baseline = try readBaseline()
         let remote = try await records.header()
         let step = CloudSyncStep(local: local, baseline: baseline, remote: remote?.value.digest)
         switch step {
@@ -213,13 +216,20 @@ public actor CloudKitAutoSyncCoordinator {
     }
 
     /// A missing or unreadable baseline counts as never synced, which merges instead of overwriting.
-    private func readBaseline() -> CloudSyncBaseline? {
-        guard let data = try? StoreFiles.read(baselineURL) else { return nil }
-        return try? StoreFiles.decoder().decode(CloudSyncBaseline.self, from: data)
+    private func readBaseline() throws(BackupSyncError) -> CloudSyncBaseline? {
+        guard let data = try BackupSyncError.fileStep({ () throws(StoreFileError) in try StoreFiles.read(baselineURL) }),
+              let baseline = try? StoreFiles.decoder().decode(CloudSyncBaseline.self, from: data) else { return nil }
+        if canUseBaseline || baseline.archive == PublicArchive() { return baseline }
+
+        // Keep the old copy, but don't let a relaunch after offline edits mistake it for this archive's baseline.
+        let aside = store.folder.appending(path: "cloudkit-sync.orphaned-\(UUID().uuidString).json")
+        try BackupSyncError.fileStep { () throws(StoreFileError) in try StoreFiles.move(baselineURL, to: aside) }
+        return nil
     }
 
     private func writeBaseline(_ baseline: CloudSyncBaseline) throws(BackupSyncError) {
         guard let data = try? StoreFiles.encoder().encode(baseline) else { throw .unencodable }
         try BackupSyncError.fileStep { () throws(StoreFileError) in try StoreFiles.write(data, to: baselineURL) }
+        canUseBaseline = true
     }
 }

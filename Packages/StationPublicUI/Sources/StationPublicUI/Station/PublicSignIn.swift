@@ -79,8 +79,7 @@ nonisolated public enum PublicSignIn: Equatable, Sendable {
         case (.loading(let id), .pageFailed(let page, let offline)) where id == page,
              (.waiting(let id), .pageFailed(let page, let offline)) where id == page,
              (.notSignedIn(let id), .pageFailed(let page, let offline)) where id == page,
-             (.reading(let id, _), .pageFailed(let page, let offline)) where id == page,
-             (.choosing(let id, _, _), .pageFailed(let page, let offline)) where id == page:
+             (.reading(let id, _), .pageFailed(let page, let offline)) where id == page:
             return .failed(offline ? .offline : .page)
         case (.loading(let id), .cookies(let page, let jar)) where id == page,
              (.waiting(let id), .cookies(let page, let jar)) where id == page,
@@ -91,7 +90,10 @@ nonisolated public enum PublicSignIn: Equatable, Sendable {
         case (.waiting(let id), .accountOnly(let page)) where id == page,
              (.notSignedIn(let id), .accountOnly(let page)) where id == page:
             return .failed(.accountOnly)
-        case (.reading(let id, let jar), .rolesRead(let page, let roles)) where id == page:
+        case (.reading(let id, let jar), .rolesRead(let page, let rows)) where id == page:
+            // The picker and the archive both identify a Proxy by UID, even if two rows disagree on its display name.
+            var seen = Set<GameUID>()
+            let roles = rows.filter { seen.insert($0.uid).inserted }
             switch roles.count {
             case 0: return .failed(.noZZZRole)
             case 1: return .saving(id, jar, roles: roles, chosen: roles[0])
@@ -128,6 +130,7 @@ nonisolated public struct PublicSignInCookieGate: Equatable, Sendable {
 
     public private(set) var attempt: UUID?
     public private(set) var pending: HoYoLABCookieJar?
+    private(set) var retryAttempt: UUID?
     private var settledOnChronicle = false
 
     public init() {}
@@ -140,7 +143,14 @@ nonisolated public struct PublicSignInCookieGate: Equatable, Sendable {
     public mutating func reset(attempt: UUID?, pending: HoYoLABCookieJar? = nil) {
         self.attempt = attempt
         self.pending = pending
+        retryAttempt = nil
         settledOnChronicle = false
+    }
+
+    /// Stop listening to the login page while a failed role read waits for verification or a retry.
+    mutating func pauseForRetry(attempt: UUID) {
+        reset(attempt: nil)
+        retryAttempt = attempt
     }
 
     public mutating func receive(_ header: String, attempt: UUID) -> Decision {

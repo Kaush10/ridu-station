@@ -137,6 +137,7 @@ private struct PublicWebViewRepresentable: UIViewRepresentable {
         var loadTask: Task<Void, Never>?
         var cookieTask: Task<Void, Never>?
         private var popups: [WKWebView] = []
+        private var mainNavigation: WKNavigation?
         private var settledMainURL: URL?
         private var seededCookies = false
 
@@ -146,6 +147,8 @@ private struct PublicWebViewRepresentable: UIViewRepresentable {
 
         func load(in view: WKWebView) {
             loadTask?.cancel()
+            cookieTask?.cancel()
+            mainNavigation = nil
             view.stopLoading()
             settledMainURL = nil
             closeAllPopups()
@@ -166,8 +169,8 @@ private struct PublicWebViewRepresentable: UIViewRepresentable {
                 }
                 guard !Task.isCancelled else { return }
                 switch page.source {
-                case .remote(let url): view.load(URLRequest(url: url))
-                case .inline(let html, let baseURL): view.loadHTMLString(html, baseURL: baseURL)
+                case .remote(let url): mainNavigation = view.load(URLRequest(url: url))
+                case .inline(let html, let baseURL): mainNavigation = view.loadHTMLString(html, baseURL: baseURL)
                 }
             }
         }
@@ -220,11 +223,13 @@ private struct PublicWebViewRepresentable: UIViewRepresentable {
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
             if webView === (popups.last ?? mainWebView) { parent.onLoading(true) }
             guard webView === mainWebView else { return }
+            mainNavigation = navigation
             settledMainURL = nil
             parent.onNavigating(parent.attempt)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard webView !== mainWebView || navigation === mainNavigation else { return }
             if webView === (popups.last ?? mainWebView) { parent.onLoading(false) }
             if webView === mainWebView {
                 settledMainURL = webView.url
@@ -235,17 +240,20 @@ private struct PublicWebViewRepresentable: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
+            guard webView !== mainWebView || navigation === mainNavigation else { return }
             failed(webView, error: error)
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
                      withError error: any Error) {
+            guard webView !== mainWebView || navigation === mainNavigation else { return }
             failed(webView, error: error)
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             if webView === mainWebView {
                 parent.onLoading(false)
+                mainNavigation = nil
                 settledMainURL = nil
                 closeAllPopups()
                 parent.onFailed(parent.attempt, false)

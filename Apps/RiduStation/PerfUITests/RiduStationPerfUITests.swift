@@ -43,9 +43,9 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
         XCTAssertTrue(pass.waitForExistence(timeout: 5), app.debugDescription)
         let baseline = try XCTUnwrap(scroll.value as? String, "Today scroll did not expose its offset")
         let baselineOffset = try XCTUnwrap(Int(baseline), "Invalid Today scroll offset: \(baseline)")
-        // Start below the drawer in the page gutter, outside the Pass's drag area.
-        let returnStart = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.25))
-        let returnEnd = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.94))
+        // Start below the drawer and clear of the system edge gestures on larger phones.
+        let returnStart = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.32))
+        let returnEnd = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.90))
 
         measure(metrics: [XCTOSSignpostMetric.scrollingAndDecelerationMetric, XCTHitchMetric(application: app)]) {
             XCTAssertTrue(pass.isHittable, "The upward swipe must start on the pass tab")
@@ -86,7 +86,9 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
     }
 
     @MainActor func testPassTabTugAndTapsSwitchTheDeck() {
-        let app = launchToday()
+        // This tests the tab and well, not the modal ticket that can cover a claimed pass.
+        let app = launchToday(extra: ["-PublicRoute", "today", "-TodayClaimCeremonyReplays", "0",
+                                      "-TodayClaimCeremonyOnce", "0"], fixture: "today-pass-waiting")
         let scroll = app.scrollViews["today.scroll"]
         let pass = scroll.descendants(matching: .any)["today.interKnotPass"]
         let battery = scroll.descendants(matching: .any)["today.batteryTab"]
@@ -106,16 +108,37 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
         waitForPassMode(true, "Tugging the pass tab did not open pass mode")
 
         let calendar = scroll.buttons["Calendar"]
-        calendar.tap()
+        // A regular XCUI tap can auto-scroll the already visible well on a scaled deck.
+        // Tap the actual center and require the selection to change without moving Today.
+        let before = scroll.value as? String
+        XCTAssertTrue(calendar.waitForExistence(timeout: 5))
+        calendar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let chosen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: calendar)
         XCTAssertEqual(XCTWaiter.wait(for: [chosen], timeout: 5), .completed,
                        "The Calendar toggle did not take the tap\n\(app.debugDescription)")
 
+        XCTAssertEqual(scroll.value as? String, before)
         battery.tap()
         waitForPassMode(false, "Tapping the battery tab did not return to battery mode")
 
         pass.tap()
         waitForPassMode(true, "Tapping the pass tab did not open pass mode")
+    }
+
+    @MainActor func testCalendarIsAvailableAfterTheClaimLands() {
+        let app = launchToday(extra: ["-TodayClaimCeremony", "1", "-TodayClaimCeremonyReplays", "0"])
+        let scroll = app.scrollViews["today.scroll"]
+        let pass = scroll.descendants(matching: .any)["today.interKnotPass"]
+        XCTAssertTrue(pass.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        pass.tap()
+        let ticket = app.descendants(matching: .any)["today.passClaim"]
+        XCTAssertTrue(ticket.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        ticket.tap()
+        XCTAssertTrue(ticket.waitForNonExistence(timeout: 6))
+        let calendar = scroll.buttons["Calendar"]
+        XCTAssertTrue(calendar.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        calendar.tap()
+        XCTAssertTrue(calendar.wait(for: \.isSelected, toEqual: true, timeout: 5))
     }
 
     @MainActor func testTopDrawerOpenAndClose() {
@@ -177,11 +200,11 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
         }
     }
 
-    @MainActor private func launchToday() -> XCUIApplication {
+    @MainActor private func launchToday(extra: [String] = [], fixture: String = "today") -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-PublicFixture", "today", "-PublicFixtureRemoteArt", "0",
-                               "-StationPerf", "1", "-StationPerfHUD", "0"]
+        app.launchArguments = ["-PublicFixture", fixture, "-PublicFixtureRemoteArt", "0",
+                               "-StationPerf", "1", "-StationPerfHUD", "0"] + extra
         app.launch()
         XCTAssertTrue(app.buttons["sidebar.open"].waitForExistence(timeout: 10))
         return app
@@ -347,6 +370,28 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         drag(from: rest + 180, by: 140, speed: .fast, hold: 0.4)
         XCTAssertEqual(title.frame.minY, rest, accuracy: 3)
         dismiss(title)
+    }
+
+    @MainActor func testFixtureSignInRecoversAfterAnEmptyCheckAndReload() {
+        open("account-cold-start")
+        let start = app.buttons["Sign in with HoYoLAB"]
+        XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        start.tap()
+
+        let check = app.buttons["I'm signed in"]
+        XCTAssertTrue(check.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        check.tap()
+        XCTAssertTrue(app.buttons["Not signed in yet · Check again"].waitForExistence(timeout: 5))
+        app.buttons["Reload"].tap()
+        XCTAssertTrue(check.wait(for: \.isHittable, toEqual: true, timeout: 10))
+
+        // Only the local fixture page exposes this control. No credentials or real sign-in are involved.
+        let fixture = app.webViews.buttons["Sign in as the fixture Proxy"]
+        XCTAssertTrue(fixture.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        fixture.tap()
+        XCTAssertTrue(app.staticTexts["Enka showcase"].waitForExistence(timeout: 15))
+        XCTAssertFalse(start.exists)
+        XCTAssertFalse(fixture.exists)
     }
 
     @MainActor func testAccountDismissFromSources() {

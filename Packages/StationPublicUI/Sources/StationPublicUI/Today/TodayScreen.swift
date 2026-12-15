@@ -15,13 +15,10 @@ struct TodayScreen: View {
         let cards = TodayAccountCards(in: inputs)
         let channels = TodayBroadcastChannel.channels(in: inputs, activeNow: board.activeNow)
         let codes = TodayCodesCard.resolve(board: board, inputs: inputs)
-        let broadcastBattery: TodayBroadcastBattery? = if inputs.account.isLinked, let battery = board.battery,
-                                                          let source = inputs.today?.battery {
-            TodayBroadcastBattery(instrument: TodayBatteryInstrument(battery, source: source, now: inputs.now),
-                                  dailies: board.bulbs,
+        let instrument = TodayBatteryInstrument(board, in: inputs)
+        let broadcastBattery = instrument.map {
+            TodayBroadcastBattery(instrument: $0, dailies: board.bulbs,
                                   nextDailyReset: inputs.clock.nextDailyReset(after: inputs.now))
-        } else {
-            nil
         }
         #if DEBUG || TESTFLIGHT
         // Read in the same pass as the board: readiness and the inputs it vouches for change together.
@@ -34,11 +31,11 @@ struct TodayScreen: View {
                    pageContentOwnsLayout: true) {
             BrushWordmark(wordmark)
         } medium: {
-            TodayInstrument(board: board, history: false, openDay: openDay)
-                .publicHeadReadout(TodayFormat().headReadout(board, mode: cards.mode(deckMode), in: inputs))
+            TodayInstrument(board: board, instrument: instrument, history: false, openDay: openDay)
+                .modifier(TodayHeadReadout(board: board, cards: cards, inputs: inputs, mode: $deckMode))
         } expanded: {
             if board.activity != nil {
-                TodayInstrument(board: board, history: true, openDay: openDay)
+                TodayInstrument(board: board, instrument: instrument, history: true, openDay: openDay)
             }
         } content: {
             TodayBody(board: board, accountCards: cards, channels: channels, broadcastBattery: broadcastBattery,
@@ -96,6 +93,18 @@ struct TodayScreen: View {
     private var openDay: String? {
         guard case .day(let day) = navigation.sheet(of: .today) else { return nil }
         return (day ?? station.inputs.clock.day(containing: station.inputs.now)).description
+    }
+}
+
+/// Read the binding here so a mode switch doesn't project the pass, check-in calendar and channels again.
+private struct TodayHeadReadout: ViewModifier {
+    let board: TodayBoard
+    let cards: TodayAccountCards
+    let inputs: PublicInputs
+    @Binding var mode: PublicHeadTodayStatus.Mode
+
+    func body(content: Content) -> some View {
+        content.publicHeadReadout(TodayFormat().headReadout(board, mode: cards.mode(mode), in: inputs))
     }
 }
 
