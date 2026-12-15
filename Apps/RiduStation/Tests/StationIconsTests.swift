@@ -73,6 +73,67 @@ struct StationIconsTests {
         #expect(UIApplication.shared.alternateIconName == current)
     }
 
+    @Test func failedPurchaseAndRestoreRecoverWithoutPhantomOwnership() async throws {
+        let session = try SKTestSession(configurationFileNamed: "Icons")
+        session.disableDialogs = true
+        session.clearTransactions()
+        defer {
+            session.clearTransactions()
+            session.resetToDefaultState()
+        }
+        let store = StationIconStore.shared
+        let original = UIApplication.shared.alternateIconName
+        await store.load()
+        try #require(!store.owned)
+        try await session.setSimulatedError(.generic(.unknown), forAPI: .purchase)
+        await store.purchase()
+        #expect(store.status == .failed)
+        #expect(!store.owned)
+        #expect(!store.busy)
+        try await session.setSimulatedError(nil, forAPI: .purchase)
+        try await session.setSimulatedError(.generic(.unknown), forAPI: .appStoreSync)
+        await store.restore()
+        #expect(store.status == .failed)
+        #expect(!store.owned)
+        #expect(!store.busy)
+        try await session.setSimulatedError(nil, forAPI: .appStoreSync)
+        await store.restore()
+        #expect(store.status == .nothingToRestore)
+        #expect(!store.owned)
+        await store.purchase()
+        #expect(store.owned)
+        #expect(UIApplication.shared.alternateIconName == original)
+    }
+
+    @Test func declinedApprovalAllowsANewRequestAfterCheckingPurchases() async throws {
+        let session = try SKTestSession(configurationFileNamed: "Icons")
+        session.disableDialogs = true
+        session.clearTransactions()
+        session.askToBuyEnabled = true
+        defer {
+            session.clearTransactions()
+            session.resetToDefaultState()
+        }
+        let store = StationIconStore.shared
+        await store.load()
+        await store.purchase()
+        try #require(store.status == .pending)
+        let pending = try #require(session.allTransactions().first)
+        try session.declineAskToBuyTransaction(identifier: pending.identifier)
+        // Xcode 27.2 also lists the failed Ask to Buy record in currentEntitlements.
+        // Verify the decline first, then model the empty account Apple returns in production.
+        if let declined = session.allTransactions().first(where: { $0.identifier == pending.identifier }) {
+            try #require(declined.state == .failed)
+            try session.deleteTransaction(identifier: declined.identifier)
+        }
+        await store.restore()
+        #expect(store.status == .nothingToRestore)
+        #expect(!store.owned)
+        session.askToBuyEnabled = false
+        await store.purchase()
+        #expect(store.owned)
+    }
+
     @Test func deferredApprovalDoesNotChargeAgainOrApplyAnIcon() async throws {
         let session = try SKTestSession(configurationFileNamed: "Icons")
         session.disableDialogs = true

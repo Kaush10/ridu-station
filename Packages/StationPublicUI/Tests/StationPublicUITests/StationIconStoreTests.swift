@@ -7,6 +7,34 @@ struct StationIconStoreTests {
     private let purchase = Date(timeIntervalSince1970: 100)
     private let refund = Date(timeIntervalSince1970: 200)
 
+    #if DEBUG
+    @Test func theStoreEnforcesPaymentAndIconAccessEvenForLateActions() async {
+        let blocked = StationIconStore(ceremonyLab: CeremonyLabIconState.purchasesOff.script)
+        await blocked.purchase()
+        #expect(!blocked.owned)
+        #expect(!blocked.busy)
+        let locked = StationIconStore(ceremonyLab: CeremonyLabIconState.buy.script)
+        await locked.install("Station04")
+        #expect(locked.installedIcon == nil)
+        let uncertain = StationIconStore(ceremonyLab: CeremonyLabIconState.unverified.script)
+        await uncertain.purchase()
+        #expect(uncertain.status == .unverified)
+        #expect(!uncertain.owned)
+    }
+    #endif
+
+    @Test func aLateApprovalCannotSupersedeANewerSignedRevocation() {
+        var access = StationIconStore.Access()
+        access.update(revoked: false, signed: purchase)
+        let read = access.begin()
+        access.update(revoked: true, signed: refund)
+        access.refresh(.active(purchase), revision: read)
+        access.update(revoked: false, signed: refund)
+        #expect(!access.owned)
+        #expect(access.verifiedRevocation)
+        #expect(access.status == .revoked)
+    }
+
     @Test func onlyAnActiveEntitlementUnlocksThePack() {
         var access = StationIconStore.Access()
         #expect(!access.owned)

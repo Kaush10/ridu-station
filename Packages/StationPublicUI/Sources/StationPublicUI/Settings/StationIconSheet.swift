@@ -188,7 +188,7 @@ struct StationIconSheet: View {
     }
 
     private var detail: String {
-        if buying { return "Waiting for App Store" }
+        if buying { return "Waiting for the App Store" }
         switch notice {
         case .changeFailed: return "\(current.name) is still on your Home Screen"
         case .refunded: return "\(current == wake ? "Back to Wake" : "Wake is free"). The other \(paid) are locked."
@@ -225,9 +225,9 @@ struct StationIconSheet: View {
     private var working: String? {
         if applying { return "Changing Icon" }
         switch store.operation {
-        case .purchase: return "Waiting for App Store"
+        case .purchase: return "Waiting for the App Store"
         case .restore: return "Restoring"
-        case .load: return stage != .browse || (locked && store.displayPrice == nil) ? "Checking App Store" : nil
+        case .load: return stage != .browse || (locked && store.displayPrice == nil) ? "Checking the App Store" : nil
         default: return nil
         }
     }
@@ -271,7 +271,7 @@ struct StationIconSheet: View {
 
     @ViewBuilder private var unlockKey: some View {
         if !store.canMakePayments {
-            Color.clear.frame(height: Self.keyHeight)
+            key("Why Can’t I Buy?", id: "purchasesOff") { go(.recovery(.purchasesOff)) }
         } else if let price = store.displayPrice {
             key("Unlock \(paid) icons · \(price)", id: "unlock", action: buy)
         } else {

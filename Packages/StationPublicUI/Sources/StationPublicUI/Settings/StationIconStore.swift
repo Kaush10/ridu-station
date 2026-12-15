@@ -120,17 +120,18 @@ import UIKit
     }
 
     func purchase() async {
-        guard !busy, !owned, status != .pending else { return }
+        guard !busy, !owned, status != .pending, status != .unverified else { return }
+        guard canMakePayments, displayPrice != nil else {
+            access.status = .unavailable
+            return
+        }
         #if DEBUG || TESTFLIGHT
         if let ceremonyLab {
             await perform(.purchase) { try await self.ceremonyLabAnswer(ceremonyLab.purchase) }
             return
         }
         #endif
-        guard let product else {
-            access.status = .unavailable
-            return
-        }
+        guard let product else { return }
         await perform(.purchase) {
             switch try await product.purchase() {
             case .success(let result): await self.receive(result)
@@ -159,14 +160,17 @@ import UIKit
 
     /// Asks iOS for an icon. Read `installedIcon` for what it did.
     func install(_ icon: String?) async {
+        guard icon == nil || owned else { return }
         #if DEBUG || TESTFLIGHT
         if ceremonyLab != nil {
             try? await Task.sleep(for: .seconds(0.6))
+            guard !Task.isCancelled else { return }
             ceremonyLabIcon = icon
             return
         }
         #endif
         try? await UIApplication.shared.setAlternateIconName(icon)
+        if icon != nil, refunded { await resetRefundedIcon() }
     }
 
     private func perform(_ kind: Operation, _ action: () async throws -> Status?) async {
