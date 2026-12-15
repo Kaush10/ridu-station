@@ -1,11 +1,10 @@
 import SwiftUI
 
 nonisolated public enum PublicMotion {
-    static let shutterDown = Animation.easeOut(duration: 0.055)
-    static let shutterUp = Animation.spring(duration: 0.19, bounce: 0)
+    static let shutterDown = Animation.timingCurve(0.2, 0.76, 0.32, 1, duration: 0.075)
+    static let shutterUp = Animation.spring(duration: 0.21, bounce: 0)
     static let shutterContrast = Animation.easeOut(duration: 0.08)
     static let shutterResult = Animation.easeOut(duration: 0.14)
-    static let shutterReturnLight = Animation.timingCurve(0.28, 0.02, 0.50, 1, duration: 0.32)
     static let shutterIdleLight = Animation.timingCurve(0.28, 0.02, 0.50, 1, duration: 0.94)
     public static let press = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.12)
     public static let pressSink: CGFloat = 1

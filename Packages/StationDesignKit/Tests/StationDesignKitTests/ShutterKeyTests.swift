@@ -28,11 +28,12 @@ struct ShutterKeyTests {
         #expect(lights.lead == nil)
     }
 
-    @Test(arguments: [32, 44, 52] as [CGFloat])
+    @Test(arguments: [32, 44, 52, 55] as [CGFloat])
     func raisedAndRecessedPlatesDrawInsideTheSameHousing(height: CGFloat) throws {
-        func luma(_ kind: PublicKeyKind, phase: PublicKeyPhase = .ready, enabled: Bool = true) throws -> Int {
-            let key = Button("Agent") {}
-                .buttonStyle(PublicKeyStyle(kind: kind, height: height, label: PublicType.keyLabel, phase: phase))
+        func luma(_ kind: PublicKeyKind, pressed: Bool = false, phase: PublicKeyPhase = .ready, enabled: Bool = true) throws -> Int {
+            let key = Text("Agent").frame(maxWidth: .infinity).frame(height: height)
+                .modifier(ShutterKey(kind: kind, height: height, label: PublicType.keyLabel, ink: nil, phase: phase))
+                .environment(\.publicChromePressed, pressed)
                 .disabled(!enabled)
                 .frame(width: 206)
             let renderer = ImageRenderer(content: key)
@@ -52,6 +53,10 @@ struct ShutterKeyTests {
         }
         let silver = try luma(.lit)
         let graphite = try luma(.metal)
+        let heldSilver = try luma(.lit, pressed: true)
+        let heldGraphite = try luma(.metal, pressed: true)
+        #expect(heldSilver < silver && heldSilver > silver * 9 / 10)
+        #expect(heldGraphite < graphite && heldGraphite > graphite * 8 / 10)
         #expect(silver > 190)
         #expect((42...100).contains(graphite))
         #expect(try luma(.lit, enabled: false) < graphite)

@@ -293,8 +293,6 @@ nonisolated enum ShutterColor {
     static let graphiteRail = [0x666B74, 0x282B30, 0x111216, 0x50545C]
     static let silver = [0xA5A9B1, 0xF2F2F2, 0xBFC2CA, 0xE7E9EE]
     static let graphite = [0x292C31, 0x454850, 0x27292E, 0x383B41]
-    static let heldSilver = [0x96989E, 0xD3D6DA]
-    static let heldGraphite = [0x18191D, 0x34353A]
     static let disabled = [0x303237, 0x26282C]
     static let working = [0x202226, 0x26282C]
     static let confirmed = [0x101513, 0x18221B]

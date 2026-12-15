@@ -34,6 +34,7 @@ struct AccountUIDSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .contentTransition(.opacity)
                 result(lookup)
+                submit(lookup, uid: uid)
             }
             .disabled(station.isChangingAccount)
             .animation(PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion), value: lookup)
@@ -72,12 +73,8 @@ struct AccountUIDSheet: View {
 
     @ViewBuilder private func result(_ lookup: PublicUIDLookup) -> some View {
         switch lookup {
-        case .editing, .added:
-            Button("Look up") { lookUp(PublicUIDLookup.uid(from: text)) }
-                .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(50)))
-                .disabled(PublicUIDLookup.uid(from: text) == nil)
-        case .looking:
-            Text("Loading Enka showcase…").publicKeyReadout(.working, height: 50)
+        case .editing, .looking, .added:
+            EmptyView()
         case .found(let showcase):
             let builds = showcase.builds.count
             AccountList {
@@ -89,24 +86,39 @@ struct AccountUIDSheet: View {
                 Text("Couldn't save this Proxy. Try again.")
                     .publicText(PublicTextStyle(14, color: PublicColor.amber))
             }
-            Button(station.isChangingAccount ? "Adding…" : "Add Proxy") {
+        case .failed(_, let error):
+            AccountRow(title: AccountBoard.enkaProblem(error),
+                       detail: failureDetail(error),
+                       lamp: error == .offline ? .red : .amber)
+        }
+    }
+
+    /// One physical key stays in the drawer as the result above it changes.
+    private func submit(_ lookup: PublicUIDLookup, uid: GameUID?) -> some View {
+        let key: (String, PublicKeyPhase) = switch lookup {
+        case .editing: ("Look up", .ready)
+        case .looking: ("Loading Enka showcase…", .working)
+        case .found: station.isChangingAccount ? ("Adding…", .working) : ("Add Proxy", .ready)
+        case .failed: ("Try again", .ready)
+        case .added: ("Proxy added", .confirmed)
+        }
+        return Button(key.0) {
+            switch lookup {
+            case .editing: lookUp(uid)
+            case .failed(let previous, _):
+                station.editUID()
+                lookUp(previous)
+            case .found:
                 saveFailed = false
                 Task {
                     await station.addLookedUpProxy()
                     if case .found = station.uidLookup { saveFailed = true }
                 }
+            case .looking, .added: break
             }
-            .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(50), phase: station.isChangingAccount ? .working : .ready))
-        case .failed(let uid, let error):
-            AccountRow(title: AccountBoard.enkaProblem(error),
-                       detail: failureDetail(error),
-                       lamp: error == .offline ? .red : .amber)
-            Button("Try again") {
-                station.editUID()
-                lookUp(uid)
-            }
-            .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(50)))
         }
+        .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(50), phase: key.1))
+        .disabled(key.1 != .ready || (lookup == .editing && uid == nil))
     }
 
     private func lookUp(_ uid: GameUID?) {
