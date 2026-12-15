@@ -12,7 +12,7 @@ struct BuildStats: View {
     var body: some View {
         let stats = board.stats
         if stats.isEmpty {
-            Text("No stats available for \(board.agent.name) yet.")
+            Text("No stats yet.")
                 .publicText(BuildStyle.body)
         } else {
             VStack(alignment: .leading, spacing: 12) {

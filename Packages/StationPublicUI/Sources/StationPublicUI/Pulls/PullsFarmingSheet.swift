@@ -60,8 +60,8 @@ struct PullsForecastFields: View {
                 }
                 .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
             } else {
-                Text(budget.horizon == budget.today ? "Today uses your wallet balance only."
-                     : "A banner calendar is needed to estimate income.").publicText(.budgetNote)
+                Text(budget.horizon == budget.today ? "Today counts your wallet only."
+                     : "Income estimates need a banner calendar.").publicText(.budgetNote)
             }
         }
     }
@@ -106,8 +106,8 @@ struct PullsForecastFields: View {
 
     private var footnote: String {
         let date = context.format.day(budget.today)
-        let claims = context.input.claimed.isEmpty ? "" : " Already claimed rewards are excluded."
-        return "From \(date).\(claims) Your wallet still holds \(PullsFormat.number(context.walletNow)) pulls."
+        let claims = context.input.claimed.isEmpty ? "" : " Claimed rewards excluded."
+        return "From \(date).\(claims) Wallet holds \(PullsFormat.number(context.walletNow)) pulls."
     }
 }
 

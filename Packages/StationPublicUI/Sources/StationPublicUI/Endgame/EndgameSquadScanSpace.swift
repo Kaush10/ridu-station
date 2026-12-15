@@ -257,7 +257,7 @@ struct EndgameSquadScanSpace: View {
             .publicHitOutset(horizontal: 8)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Mode: \(mode.title)")
+        .accessibilityLabel("\(mode.title) mode")
         .accessibilityIdentifier("endgame.squadScan.modeMenu")
     }
 
@@ -274,7 +274,7 @@ struct EndgameSquadScanSpace: View {
                 Text("Squad Scan")
                     .publicText(EndgameStyle.scanScopeTitle)
                     .accessibilityAddTraits(.isHeader)
-                Text("Three squads from your roster, no agent used twice.")
+                Text("Three squads from your roster, no repeated agents.")
                     .publicText(EndgameStyle.scanScopeSubtitle)
             }
             .padding(EdgeInsets(top: 10, leading: 20, bottom: 22, trailing: 20))
@@ -343,7 +343,7 @@ struct EndgameSquadScanSpace: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text("Custom")
                                 .publicText(EndgameStyle.scanCustomTitle)
-                            Text("Choose bosses or lock favorite agents")
+                            Text("Pick bosses or pin agents")
                                 .publicText(EndgameStyle.detail, color: PublicColor.muted)
                                 .lineLimit(1)
                         }
@@ -684,7 +684,7 @@ struct EndgameSquadScanSpace: View {
                     Circle()
                         .fill(PublicColor.dimMetal)
                         .frame(width: 3, height: 3)
-                    Text(deck.options.count > 1 ? "Swipe for the next best" : "Best fit for your roster")
+                    Text(deck.options.count > 1 ? "Swipe for next option" : "Best fit for your roster")
                         .publicText(EndgameStyle.scanCounterHint)
                 }
 
@@ -693,21 +693,21 @@ struct EndgameSquadScanSpace: View {
                         Image(systemName: "lock.fill")
                             .fixedPublicFont(.symbol(10.5, .medium))
                             .foregroundStyle(EndgameStyle.scanHintIcon)
-                        Text("Tap an agent to pin")
+                        Text("Tap agent to pin")
                             .publicText(EndgameStyle.muted)
                     }
                     HStack(spacing: 5) {
                         Image(systemName: "info.circle")
                             .fixedPublicFont(.symbol(11, .medium))
                             .foregroundStyle(EndgameStyle.scanHintIcon)
-                        Text("Tap a grade for why")
+                        Text("Tap grade for details")
                             .publicText(EndgameStyle.muted)
                     }
                 }
                 .padding(.top, 2)
 
                 if !deck.unknownAgentNames.isEmpty {
-                    Text("Skipped new agents: \(deck.unknownAgentNames.joined(separator: ", "))")
+                    Text("Skipped \(deck.unknownAgentNames.joined(separator: ", "))")
                         .publicText(EndgameStyle.caption, color: PublicColor.faint)
                         .lineLimit(1)
                         .padding(.horizontal, PublicMetric.gutter)
@@ -725,7 +725,7 @@ struct EndgameSquadScanSpace: View {
                 .fill(EndgameStyle.scanAmberDot)
                 .frame(width: 7, height: 7)
                 .publicCastShadow(EndgameStyle.scanAmberDot.opacity(0.7), radius: 3, shape: .capsule)
-            Text("Thin roster  ·  some picks are stand-ins")
+            Text("Thin roster · includes stand-ins")
                 .publicText(EndgameStyle.scanThinRoster)
                 .lineLimit(1)
         }
@@ -733,7 +733,7 @@ struct EndgameSquadScanSpace: View {
         .frame(height: 28)
         .publicSurface(.glassPill())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Thin roster, some picks are stand-ins")
+        .accessibilityLabel("Thin roster, includes stand-ins")
         .accessibilityIdentifier("endgame.squadScan.thinRosterPill")
     }
 

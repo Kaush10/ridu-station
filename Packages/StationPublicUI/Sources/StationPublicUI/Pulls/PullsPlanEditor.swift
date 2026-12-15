@@ -302,7 +302,7 @@ struct PullsPlanEditor: View {
                     Button("Mark a pull") { path.append(.mark(next.id)) }
                         .buttonStyle(PullsStyle.sheetKey(.metal))
                         .disabled(dirty)
-                    Text(dirty ? "Save your changes before marking a pull." : "Record a result and update your balance.")
+                    Text(dirty ? "Save changes before marking a pull." : "Log a pull and update budget.")
                         .publicText(PullsStyle.detail)
                         .multilineTextAlignment(.center)
                 }
@@ -382,7 +382,7 @@ struct PullsPlanEditor: View {
             } else if station.inputs.companion.isLoadingRiduStroll {
                 ProgressView("Loading Ridu Stroll")
             } else {
-                Text("Ridu Stroll is unavailable. You can save the silhouette.")
+                Text("Ridu Stroll unavailable. Silhouette still saves.")
                     .publicText(PullsStyle.detail)
             }
             TextField("Chibi label (optional)", text: $draft.stickerLabel).textFieldStyle(.plain).padding(12).publicSurface(.well(radius: 12))

@@ -66,7 +66,7 @@ extension View {
             .alert("Couldn’t save changes", isPresented: save.$failed) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("Check the current plan and try again.")
+                Text("Check this plan and try again.")
             }
             .sensoryFeedback(PublicHaptics.failure, trigger: save.failed) { _, failed in failed }
     }

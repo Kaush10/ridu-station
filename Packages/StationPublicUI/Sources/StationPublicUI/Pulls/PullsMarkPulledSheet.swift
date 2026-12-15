@@ -146,7 +146,7 @@ struct PullsMarkPulledPage: View {
                 pityControl(mark, value: value)
                 preview(mark, value: value)
             } else {
-                Text("The target is unavailable to mark.").publicText(PullsStyle.detail)
+                Text("Target unavailable.").publicText(PullsStyle.detail)
             }
         } footer: {
             if let mark, let value {
@@ -253,7 +253,7 @@ struct PullsMarkPulledPage: View {
                 PullsHairline()
             }
             previewRow(mark.pityLabel, "0 · \(mark.resetOdds)")
-            Text([mark.debits(at: value), "Imported History keeps its original records."].compactMap { $0 }
+            Text([mark.debits(at: value), "Imported History stays unchanged."].compactMap { $0 }
                 .joined(separator: " "))
                 .publicText(PullsStyle.detail)
                 .padding(.top, 7)

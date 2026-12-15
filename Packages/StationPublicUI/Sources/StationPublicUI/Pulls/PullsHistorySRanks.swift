@@ -54,7 +54,7 @@ struct PullsSRanksPage: View {
                         Image(systemName: "archivebox")
                             .fixedPublicFont(.symbol(13, .medium))
                             .foregroundStyle(PublicColor.muted)
-                        Text("Before \(board.keptSince). HoYo no longer lists these, but your archive keeps them.")
+                        Text("Before \(board.keptSince). Older than HoYo’s window, kept in your archive.")
                             .publicText(PullsStyle.detail)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -117,9 +117,9 @@ struct PullsSRanksPage: View {
                 Text("Luckier")
             }
             .publicText(PullsStyle.caption)
-            Text("\(input.observed) \(item.lowercasedFirst)\(input.observed == 1 ? "" : "s") in the "
+            Text("\(input.observed) \(item.lowercasedFirst)\(input.observed == 1 ? "" : "s") in "
                 + "\(PullsFormat.number(input.pulls)) \(input.pulls == 1 ? "pull" : "pulls") since your first saved S-rank, "
-                + "placed among every outcome of the model. Other players aren’t compared.")
+                + "scored against the model alone.")
                 .publicText(PullsStyle.detail)
                 .fixedSize(horizontal: false, vertical: true)
         }

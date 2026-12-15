@@ -19,7 +19,7 @@ struct PullsArchiveSheet: View {
                         PullsReceiptPage(plan: plan) { dismiss() }
                     } else {
                         PullsLibraryPage {
-                            Text("This receipt is unavailable.").publicText(PullsStyle.detail)
+                            Text("Receipt unavailable.").publicText(PullsStyle.detail)
                         }
                         .pullsPage("Receipt")
                     }
@@ -46,7 +46,7 @@ struct PullsArchivePage: View {
         let completed = plans.filter(\.isCompleted)
         PullsLibraryPage {
             if plans.isEmpty {
-                Text("Archived plans will appear here.").publicText(PullsStyle.detail)
+                Text("No archived plans yet.").publicText(PullsStyle.detail)
             }
             if !archived.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
@@ -67,7 +67,7 @@ struct PullsArchivePage: View {
                 }
             }
             if archived.contains(where: { !$0.goals.isEmpty }) {
-                Text("Restoring resumes unfinished goals with your current balance and pity.")
+                Text("Restoring resumes unfinished goals with current balance and pity.")
                     .publicText(PullsStyle.detail)
             }
         }

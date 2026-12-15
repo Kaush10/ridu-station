@@ -29,18 +29,18 @@ struct PullsWalletFields: View {
                     let tapes = PullsFormat.number(wallet.encryptedMasterTapes)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("\(poly) Polychromes + \(tapes) encrypted tapes").publicText(PullsStyle.cardTitle)
-                        Text("Switch back to Resources to adjust the split.").publicText(.budgetNote)
+                        Text("Switch to Resources to edit the split.").publicText(.budgetNote)
                     }
                 }
             } else {
                 PullsBalanceField("Polychromes", $draft.polychromes, $focused) { PolychromeGlyph() }
                 PullsBalanceField("Encrypted tapes", $draft.encrypted, $focused) { PullsTapeGlyph(encrypted: true) }
-                Text("\(PullWallet.polychromesPerPull) Polychromes or 1 tape buys a limited pull.")
+                Text("\(PullWallet.polychromesPerPull) Polychromes or 1 tape per pull.")
                     .publicText(.budgetNote)
             }
 
             if draft.wallet == nil {
-                Text(draft.validSignal ? "Enter a whole number of zero or more for each balance."
+                Text(draft.validSignal ? "Enter 0 or more for each balance."
                      : "Check Residual Signal in Simulate cashback.")
                     .publicText(PullsStyle.detail, color: PullsStyle.amber)
             }
@@ -121,7 +121,7 @@ struct PullsCashbackFields: View {
                 Toggle("Simulate cashback", isOn: $draft.cashback)
                     .publicText(PublicType.sheetTitle)
                     .frame(minHeight: PublicMetric.tap)
-                Text("Every \(PullWallet.residualSignalPerPull) Residual Signal funds another tape. This estimate never spends your balance.")
+                Text("\(PullWallet.residualSignalPerPull) Residual Signal funds 1 tape. Your balance isn’t spent.")
                     .publicText(PublicTextStyle(15, color: PublicColor.detail))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -129,7 +129,7 @@ struct PullsCashbackFields: View {
                 Image(systemName: "sparkles").foregroundStyle(PullsStyle.cashback)
             }
             if !draft.validSignal {
-                Text("Enter between 0 and \(PullsFormat.number(PullsWalletDraft.signalLimit)) Residual Signal.")
+                Text("Enter 0 to \(PullsFormat.number(PullsWalletDraft.signalLimit)) Residual Signal.")
                     .publicText(PullsStyle.detail, color: PullsStyle.amber)
             }
             PullsHairline()
@@ -164,7 +164,7 @@ struct PullsCashbackFields: View {
                    in: 0...1, step: 0.05)
                 .accessibilityLabel("Share of A-rank agents at M6")
                 .accessibilityValue(percent)
-                .accessibilityHint("Estimate the share of your A-rank agents at max Mindscape.")
+                .accessibilityHint("Share of A-rank agents at M6.")
                 .sensoryFeedback(PublicHaptics.selection, trigger: share)
         }
     }

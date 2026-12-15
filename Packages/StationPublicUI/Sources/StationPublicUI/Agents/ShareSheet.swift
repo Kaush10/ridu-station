@@ -31,7 +31,7 @@ struct ShareSheet: View {
                     shareOption("Slot breakdown", detail: "Six slot scores under the grade", isOn: $slots)
                         .disabled(board.report == nil)
                     StationHairline()
-                    shareOption("Server region", detail: "Shows \(EventsFormat.regionName(station.inputs.region)) in the footer", isOn: $region)
+                    shareOption("Server region", detail: "Show \(EventsFormat.regionName(station.inputs.region)) in footer", isOn: $region)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 4)
@@ -39,7 +39,7 @@ struct ShareSheet: View {
             } else if reading {
                 AgentReadingRow(label: "Reading build")
             } else {
-                Text("This build is unavailable.").publicText(BuildStyle.body)
+                Text("Build unavailable.").publicText(BuildStyle.body)
             }
         } footer: {
             if let board, key != nil {

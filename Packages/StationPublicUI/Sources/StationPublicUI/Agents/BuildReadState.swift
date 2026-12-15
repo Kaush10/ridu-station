@@ -98,7 +98,7 @@ struct BuildProgressLine: View {
                 }
                 .buttonStyle(AgentsPressStyle())
             } else {
-                Text(discs == 0 ? "Grades appear once \(board.agent.name) has discs on" : "The full grade shows once all six slots are filled.")
+                Text(discs == 0 ? "Equip discs to grade \(board.agent.name)." : "Equip all 6 discs to grade.")
                     .publicText(BuildStyle.body)
             }
         }
@@ -127,7 +127,7 @@ struct BuildUngradedLine: View {
             }
             let name = Text(board.agent.name).fontWeight(.semibold).foregroundStyle(PublicColor.text)
             let reason = count == 1 ? "One disc doesn't" : "\(count) discs don't"
-            Text("\(reason) match HoYoLAB's roll steps. Put \(name) in your in-game showcase to grade from exact rolls.")
+            Text("\(reason) match HoYoLAB roll steps. Add \(name) to your showcase for exact rolls.")
                 .publicText(BuildStyle.body).lineSpacing(1).fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 2).padding(.top, 2)

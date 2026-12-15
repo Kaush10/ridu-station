@@ -85,7 +85,7 @@ struct EndgameSquadScanPreBattleEntry: View {
                         Text("Run Squad Scan")
                             .publicText(EndgameStyle.scanEntryTitle)
                             .lineLimit(1)
-                        Text("Three squads for three bosses, no agent twice")
+                        Text("Three boss squads, no repeated agents")
                             .publicText(EndgameStyle.detail)
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
@@ -108,7 +108,7 @@ struct EndgameSquadScanPreBattleEntry: View {
             .buttonStyle(EndgamePressStyle())
             .sensoryFeedback(PublicHaptics.metalKey, trigger: tapCount)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Run Squad Scan. Three squads for three bosses, no agent twice.")
+            .accessibilityLabel("Run Squad Scan. Three boss squads, no repeated agents.")
             .accessibilityIdentifier("endgame.squadScan.entryCard")
         }
     }

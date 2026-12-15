@@ -19,7 +19,7 @@ struct PullsHistoryPage: View {
                 picker
                 if board.isEmpty {
                     PullsHistoryNote(title: "No \(channel.pullsTitle) pulls saved",
-                                     lines: ["Pulls you make on this channel appear after your next import."])
+                                     lines: ["New pulls on this channel appear after your next import."])
                 } else {
                     overview(board)
                     if board.sRanks.isEmpty { coverage(board) } else { recent(board) }
@@ -120,8 +120,8 @@ struct PullsHistoryPage: View {
                     .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
                 }
                 if rows.count == 1, let only = rows.first, only.late == nil {
-                    Text(only.lost || board.record == nil ? "The first streak is incomplete. Its starting pity is unknown."
-                        : "The first streak is incomplete. Its starting pity and guarantee are unknown.")
+                    Text(only.lost || board.record == nil ? "First streak incomplete. Starting pity unknown."
+                        : "First streak incomplete. Starting pity and guarantee unknown.")
                         .publicText(PullsStyle.detail)
                         .padding(EdgeInsets(top: 0, leading: 14, bottom: 14, trailing: 14))
                 }
@@ -135,7 +135,7 @@ struct PullsHistoryPage: View {
             PullsSectionHeader("Coverage")
             PullsHistoryNote(title: "No S-rank saved yet", lines: [
                 "\(board.pity) \(board.pity == 1 ? "pull" : "pulls") saved on this channel.",
-                "Earlier pulls may be missing. Scoring starts after your next S-rank.",
+                "Earlier pulls may be missing. Scoring begins next S-rank.",
             ])
         }
     }

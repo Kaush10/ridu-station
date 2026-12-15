@@ -89,12 +89,12 @@ struct EndgameSquadWhySheet: View {
     private var footerText: String {
         let pinned = squad.pinnedNames
         guard !pinned.isEmpty else {
-            return "No agent is used twice across the three squads."
+            return "No agent repeats across squads."
         }
         if pinned.count == 1 {
-            return "\(pinned[0]) stays pinned here. No one is used twice."
+            return "\(pinned[0]) pinned here. No agent repeats."
         }
-        return "\(pinned.joined(separator: " and ")) stay pinned here. No one is used twice."
+        return "\(pinned.joined(separator: " and ")) pinned here. No agent repeats."
     }
 }
 
@@ -132,7 +132,7 @@ struct EndgameSquadCustomSheet: View {
 
     var body: some View {
         StationDrawer(.workspace, spacing: 18) {
-            StationDrawerHeader("Custom scan", subtitle: "Swap bosses or pin favorite agents to a room.") {
+            StationDrawerHeader("Custom scan", subtitle: "Swap bosses or pin agents per room.") {
                 if !pinsByEncounter.isEmpty {
                     Button("Clear pins") {
                         pinsByEncounter = [:]

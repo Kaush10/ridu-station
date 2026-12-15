@@ -65,7 +65,7 @@ struct BuildOverview: View {
         case .kit:
             BuildSuggested(board: board)
         case .noProfile:
-            Text("No grading profile for \(board.agent.name) yet.").publicText(BuildStyle.body)
+            Text("No grading profile yet.").publicText(BuildStyle.body)
         }
     }
 }
@@ -268,7 +268,7 @@ struct BuildProgress: View {
 
 extension BuildOverviewWords {
     static func progress(_ board: BuildBoard) -> String {
-        var words = "Equip all six discs to see \(board.agent.name)’s grade."
+        var words = "Equip 6 discs to grade \(board.agent.name)."
         if let short = board.fourPieceShort {
             let count = ["", "One more", "Two more", "Three more"][min(short.needs, 3)]
             words += " \(count) \(short.name) disc\(short.needs == 1 ? "" : "s") turn\(short.needs == 1 ? "s" : "") on the 4-piece bonus."
@@ -283,7 +283,7 @@ struct BuildUngraded: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("HoYoLAB · ungraded").publicText(BuildStyle.title)
-            Text("One disc's values don't match HoYoLAB's roll steps, so its rolls can't be counted. Put \(board.agent.name) in your in-game showcase to grade from exact rolls.")
+            Text("A disc’s values don’t match HoYoLAB roll steps. Add \(board.agent.name) to your showcase for exact rolls.")
                 .publicText(BuildStyle.body)
                 .fixedSize(horizontal: false, vertical: true)
         }

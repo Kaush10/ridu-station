@@ -10,7 +10,7 @@ struct AgentsLinkRow: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("See all your agents").publicText(AgentsStyle.rowTitle)
-                    Text("Link HoYoLAB to add the rest of your roster").publicText(AgentsStyle.rowDetail).lineLimit(1)
+                    Text("Link HoYoLAB for your full roster").publicText(AgentsStyle.rowDetail).lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right").publicText(PublicTextStyle(15, .semibold, color: PublicColor.detail, maxScale: 1.2))

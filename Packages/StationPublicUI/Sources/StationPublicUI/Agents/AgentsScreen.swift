@@ -262,7 +262,7 @@ struct AgentsScreen: View {
         } else if station.inputs.readingBangboos {
             AgentReadingRow(label: "Reading Bangboos").padding(.horizontal, PublicMetric.gutter)
         } else if board.bangboos.isEmpty {
-            Text(station.inputs.account.isLinked ? "Bangboos show after HoYoLAB is read." : "Link HoYoLAB to read your Bangboos.")
+            Text(station.inputs.account.isLinked ? "Bangboos appear after HoYoLAB syncs." : "Link HoYoLAB to load Bangboos.")
                 .publicText(DeckStyle.note)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, PublicMetric.gutter + DeckStyle.headerInset)

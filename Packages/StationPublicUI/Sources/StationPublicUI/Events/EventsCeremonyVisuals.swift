@@ -232,7 +232,7 @@ struct EventsHoldToRedeemKey: View {
         .sensoryFeedback(PublicHaptics.ceremonySealBreak, trigger: committedCount)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityHint("Hold to start redeeming, or activate to redeem")
+        .accessibilityHint("Hold or activate to redeem")
         .accessibilityAddTraits(.isButton)
         .disabled(!enabled)
         .accessibilityAction {
@@ -731,7 +731,7 @@ struct EventsKeepsakeShareCard: View {
                         .publicText(EventsStyle.ceremonyTallyAfterglow)
                         .publicGlow(PublicColor.white.opacity(0.15), radius: 16)
                 }
-                Text("Polychromes sent to your in-game Mail")
+                Text("Polychromes sent to in-game Mail")
                     .publicText(PublicTextStyle(14, color: PublicColor.figureDim))
                 Text("\(Text("≈\(afterglow.formattedPulls) pulls").foregroundStyle(PublicColor.text).fontWeight(.semibold))  at 160 each")
                     .publicText(EventsStyle.ceremonyPullsUnit)

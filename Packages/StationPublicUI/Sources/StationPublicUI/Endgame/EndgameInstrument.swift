@@ -94,7 +94,7 @@ private struct EndgameShiyuBay: View {
                 }
             }
         case .resets(_, let closes):
-            EndgameBay("Shiyu Defense", detail: Text("Scores show once HoYoLAB is linked"), bars: []) {
+            EndgameBay("Shiyu Defense", detail: Text("Link HoYoLAB for scores"), bars: []) {
                 EndgameBayCountdown(lead: "resets in", interval: closes.timeIntervalSince(now))
             } mark: {
                 EndgameBayDash()
@@ -102,7 +102,7 @@ private struct EndgameShiyuBay: View {
                 Text("Not linked").publicText(EndgameStyle.rowTitle)
             }
         case .unknown:
-            EndgameBay("Shiyu Defense", detail: Text("Arrives with the next HoYoLAB read"), bars: []) {
+            EndgameBay("Shiyu Defense", detail: Text("Loads on next refresh"), bars: []) {
                 EmptyView()
             } mark: {
                 EndgameBayDash()
@@ -150,7 +150,7 @@ private struct EndgameAssaultBay: View {
                 stars(tally.cycle.stars)
             }
         case .unlinked(_, let closes, _):
-            EndgameBay("Deadly Assault", detail: Text("Stars show once HoYoLAB is linked"), bars: []) {
+            EndgameBay("Deadly Assault", detail: Text("Link HoYoLAB for stars"), bars: []) {
                 EndgameBayCountdown(lead: "closes in", interval: closes.timeIntervalSince(now),
                                     urgent: closes.timeIntervalSince(now) <= urgentWindow)
             } mark: {
@@ -159,7 +159,7 @@ private struct EndgameAssaultBay: View {
                 Text("Not linked").publicText(EndgameStyle.rowTitle)
             }
         case .unknown:
-            EndgameBay("Deadly Assault", detail: Text("Arrives with the next HoYoLAB read"), bars: []) {
+            EndgameBay("Deadly Assault", detail: Text("Loads on next refresh"), bars: []) {
                 EmptyView()
             } mark: {
                 EndgameAssaultMark()

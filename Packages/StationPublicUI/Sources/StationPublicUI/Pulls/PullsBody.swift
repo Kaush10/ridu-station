@@ -72,7 +72,7 @@ struct PullsBody: View {
                     }
                     Text(plan.map { plan in
                         PullGoalSummary.compact(plan.goals) { station.inputs.catalog.agent($0)?.name ?? "Agent" }
-                    } ?? "Your balances and pity are saved.")
+                    } ?? "Balances and pity saved.")
                         .publicText(PullsStyle.detail)
                 }
                 .lineLimit(1)
@@ -127,7 +127,7 @@ struct PullsBody: View {
                 Image(systemName: "waveform.path.ecg").fixedPublicFont(.symbol(35, .light))
                     .foregroundStyle(PublicColor.lcdInk)
                 Text("What are you saving for?").publicText(PullsStyle.sectionTitle)
-                Text("Choose an agent now or decide later.").publicText(PullsStyle.detail)
+                Text("Pick an agent now or later.").publicText(PullsStyle.detail)
                 Button("New plan") { present(.planEditor(.new)) }
                     .buttonStyle(PullsStyle.sheetKey(.lit))
                     .frame(maxWidth: 222)
@@ -140,14 +140,14 @@ struct PullsBody: View {
             .multilineTextAlignment(.center)
             .minimumScaleFactor(0.8)
         } else if !board.wallet.isSet && preview == nil {
-            message("How many pulls do you have?", detail: "Use a total or enter your resources.",
+            message("How many pulls do you have?", detail: "Enter a total or your balances.",
                     action: "Set budget") { present(.wallet) }
         } else if let odds, !odds.goals.isEmpty {
             PullsProbabilityChart(board: board, draftOdds: preview == nil ? nil : odds,
                                   forecast: preview?.projectedBudget != preview?.currentBudget,
                                   breakdown: { show(.odds) })
         } else if preview == nil ? oddsUnavailable : draft?.input == preview {
-            message("Odds unavailable", detail: "Your goals and wallet are saved.", action: "Try again", retry)
+            message("Odds unavailable", detail: "Goals and wallet stay saved.", action: "Try again", retry)
         } else {
             PublicLoadingIndicator("Calculating odds")
         }

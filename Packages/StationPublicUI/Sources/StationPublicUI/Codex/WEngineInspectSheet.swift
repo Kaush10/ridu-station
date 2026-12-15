@@ -137,7 +137,7 @@ struct WEngineInspectSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Not on your agents").publicText(PublicType.rowTitle)
                     if let name = board.signatureAgentName {
-                        Text(board.signatureOnRoster ? "Signature · \(name)" : "Signature · \(name), not on your roster")
+                        Text(board.signatureOnRoster ? "Signature · \(name)" : "Signature · \(name), not owned")
                             .publicText(CodexStyle.detail)
                     }
                 }

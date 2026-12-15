@@ -177,7 +177,7 @@ private struct BossDossierFront: View {
             .contentShape(.rect)
         }
         .buttonStyle(AgentsPressStyle())
-        .accessibilityHint("Shows the full stage mechanic and scoring rules")
+        .accessibilityHint("Shows stage mechanic and scoring")
         .deckFace(board.bossName)
         .deckPager(enabled: canPage, page: onPage)
     }
@@ -267,7 +267,7 @@ private struct BossDossierFront: View {
                 } else {
                     Button { expand(.bossIntel) } label: { signals }
                         .buttonStyle(AgentsPressStyle())
-                        .accessibilityHint("Shows resistances and stun windows in Boss Intel")
+                        .accessibilityHint("Opens resistances and stun windows")
                         .accessibilityIdentifier("bossDossier.hero.signals")
                 }
             }

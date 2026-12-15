@@ -15,7 +15,7 @@ struct BangbooSheet: View {
             } else if station.inputs.readingBangboos {
                 AgentReadingRow(label: "Reading Bangboos")
             } else {
-                Text("This Bangboo isn't in your roster.").publicText(BuildStyle.body).padding(24)
+                Text("Not in your roster.").publicText(BuildStyle.body).padding(24)
             }
         }
     }
@@ -250,7 +250,7 @@ private struct OwnedBangbooKit: View {
                 HStack {
                     Text("BASE STATS · LV 60/60").publicText(PublicType.kicker)
                     Spacer(minLength: 4)
-                    Text("Yours: Lv \(board.bangboo.level)").publicText(BuildStyle.small)
+                    Text("Yours · Lv \(board.bangboo.level)").publicText(BuildStyle.small)
                 }
                 HStack(alignment: .top, spacing: 6) {
                     ForEach(stats, id: \.stat) { stat in

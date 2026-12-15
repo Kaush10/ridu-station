@@ -24,8 +24,8 @@ struct PullsImportBoard {
         let oldest: String
     }
 
-    static let privateLinkNote = "Your link is read once and never saved."
-    static let linkSteps = ["Open Signal Search history in the game", "Copy its link", "Come back and paste it here"]
+    static let privateLinkNote = "Link read once, never saved."
+    static let linkSteps = ["Open in-game Signal Search history", "Copy the link", "Paste it here"]
     static let freshLinkSteps = [linkSteps[0], "Copy a fresh link", linkSteps[2]]
 
     let header: String
@@ -53,7 +53,7 @@ struct PullsImportBoard {
         case .idle:
             header = "Import history"
             title = "Get a Signal Search link"
-            message = "Open Signal Search history in the game and copy its link. You can review the pulls before adding them here."
+            message = "Copy your in-game Signal Search history link. Review pulls before saving."
             key = .paste("Paste Signal Search link")
             footnote = Self.privateLinkNote
         case .reading(_, let state, let read):
@@ -84,7 +84,7 @@ struct PullsImportBoard {
                                 reached: read.oldest.map { "Back to \(format.day($0))" } ?? "",
                                 oldest: format.day(since))
             key = .stop
-            footnote = "Keep the app open while history is read."
+            footnote = "Keep app open while reading."
         case .preview(_, let summary):
             header = "Review import"
             title = "New pulls"
@@ -102,21 +102,21 @@ struct PullsImportBoard {
             title = "Up to date"
             figure = 0
             figureLabel = "new pulls"
-            meta = "All \(PullsFormat.number(summary.progress.read)) pulls read are already in History."
+            meta = "All \(PullsFormat.number(summary.progress.read)) pulls already saved."
             checkedAt = format.timestamp(summary.importedAt)
-            message = "New pulls may take time to appear in the game’s records. Try again later."
+            message = "New pulls take time to appear in-game. Try again later."
             key = .viewHistory
         case .nothingNew(_, nil):
             header = "Import history"
             title = "No pulls found"
             figure = 0
             figureLabel = "pulls read"
-            message = "The game returns Signal Search records from the past \(SignalSearchImporter.keptMonths) months."
+            message = "Signal Search returns the past \(SignalSearchImporter.keptMonths) months."
             key = .viewHistory
         case .otherUID(_, let uid):
             header = "Check account"
             title = "Different account"
-            meta = "This link belongs to another UID."
+            meta = "Link belongs to another UID."
             account = inputs.uid.map(Self.maskedUID)
             otherAccount = Self.maskedUID(uid)
             message = "Switch accounts or copy a matching link."
@@ -139,32 +139,32 @@ struct PullsImportBoard {
             switch error {
             case .expiredAuthkey:
                 title = "Link expired"
-                message = "Copy a fresh link to continue."
+                message = "Copy a fresh link."
                 steps = Self.freshLinkSteps
             case .invalidURL:
                 title = "Not a Signal Search link"
-                message = link.isLink ? "Check that you copied the link from the game’s Signal Search history."
-                    : "Copy a link from the game’s Signal Search history."
+                message = link.isLink ? "Copy the link from in-game Signal Search history."
+                    : "Copy a link from in-game Signal Search history."
                 checks = link.checks
             case .rateLimited:
                 title = "HoYo asked to slow down"
-                message = "Wait a minute, then paste the link again."
+                message = "Wait a minute, then paste again."
             case .unsupportedServer:
                 title = "Unsupported UID"
                 message = GameUID.globalServerErrorMessage
             case .network:
-                title = "The connection dropped"
-                message = "Paste the link again to retry."
+                title = "Connection lost"
+                message = "Paste again to retry."
             case .emptyHistory:
                 title = "No pulls found"
             case .differentAccount, .unexpectedResponse:
-                title = "History couldn’t be read"
-                message = "Paste the link again or copy a fresh one."
+                title = "Couldn’t read history"
+                message = "Paste again or copy a fresh link."
             }
         case .checkSaveFailed:
             header = "Import history"
-            title = "Couldn’t save the check"
-            message = "Paste the link again to retry."
+            title = "Couldn’t save check"
+            message = "Paste again to retry."
             key = .paste("Paste again")
         }
     }

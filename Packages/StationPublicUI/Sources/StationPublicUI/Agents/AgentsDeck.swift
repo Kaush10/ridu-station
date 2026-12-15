@@ -66,7 +66,7 @@ struct AgentsDeck: Hashable {
             }
             return DeckSection(id: "agents-\(title)", title: title, count: "\(cards.count)",
                                icon: section.kind == .starred ? .star : nil, cards: cards,
-                               note: section.kind == .starred ? "Star agents from their build page to pin them here." : nil)
+                               note: section.kind == .starred ? "Star agents on their build page to pin them." : nil)
         }
         let coming = selecting ? [] : board.comingShown(query)
         if !coming.isEmpty {

@@ -161,8 +161,8 @@ struct CodexScreen: View {
         } else if deck.isEmpty && equippedOnly && station.inputs.equipmentUnavailable {
             let retry = station.inputs.canRetryEquipment
             StationGlyphCard(systemName: "icloud.and.arrow.down", title: "Can’t read equipped items",
-                             message: retry ? "Refresh to see which W-Engines your agents use."
-                                 : "Check your account to see which W-Engines your agents use.") {
+                             message: retry ? "Refresh to see equipped W-Engines."
+                                 : "Check Account to see equipped W-Engines.") {
                 if retry {
                     MetalKey("Refresh equipment", fillsWidth: true) {
                         Task {

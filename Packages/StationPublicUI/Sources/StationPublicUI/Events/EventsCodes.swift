@@ -260,7 +260,7 @@ struct EventsRedeemBay: View {
                         EventsGlyph.link
                             .stroke(PublicColor.figureDim, style: StrokeStyle(lineWidth: 1.7, lineCap: .round))
                             .frame(width: 18, height: 18)
-                        Text("Link HoYoLAB to redeem in one tap")
+                        Text("Link HoYoLAB for one-tap redeem")
                             .publicText(PublicType.rowTitle)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         EventsGlyph.chevron
@@ -436,7 +436,7 @@ struct EventsCodesSection: View {
                     } else if !codes.redeemed.isEmpty || !codes.expired.isEmpty {
                         EventsHistoryFold(codes: codes, now: now, format: format, alone: true)
                     } else {
-                        Text("No codes right now")
+                        Text("No active codes")
                             .publicText(PublicTextStyle(15, color: PublicColor.detail))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 16)

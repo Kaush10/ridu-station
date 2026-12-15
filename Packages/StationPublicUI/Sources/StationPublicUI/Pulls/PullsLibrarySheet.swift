@@ -108,7 +108,7 @@ struct PullsLibrarySheet: View {
                 .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
                 PullsHairline()
             }
-            Text("Wallet and pity are shared across plans.").publicText(PullsStyle.detail)
+            Text("Plans share one wallet and pity.").publicText(PullsStyle.detail)
         } footer: {
             PullsLibraryKey(title: "New plan") { editor = Editor(entry: .new) }
         }
@@ -162,7 +162,7 @@ struct PullsLibrarySheet: View {
                     action("Archive Plan") { path.append(.confirmArchive(plan.id)) }
                 }
             } else {
-                Text("This plan is unavailable.").publicText(PullsStyle.detail)
+                Text("Plan unavailable.").publicText(PullsStyle.detail)
             }
         }
         .pullsPage(plan?.name ?? "Plan actions")
@@ -182,7 +182,7 @@ struct PullsLibrarySheet: View {
         return PullsLibraryPage {
             if let plan {
                 VStack(spacing: 10) {
-                    Text("Move \(plan.name) to archived plans?").publicText(PublicTextStyle(23, .bold))
+                    Text("Archive \(plan.name)?").publicText(PublicTextStyle(23, .bold))
                         .accessibilityAddTraits(.isHeader)
                     Text(archiveSummary(plan.goals.count)).publicText(PullsStyle.detail)
                 }
@@ -199,7 +199,7 @@ struct PullsLibrarySheet: View {
                 .padding(10)
                 .publicSurface(.well(radius: 14))
             } else {
-                Text("This plan is unavailable.").publicText(PullsStyle.detail)
+                Text("Plan unavailable.").publicText(PullsStyle.detail)
             }
         } footer: {
             if let plan {
@@ -214,10 +214,10 @@ struct PullsLibrarySheet: View {
     private func archiveSummary(_ count: Int) -> String {
         let detail: String
         switch count {
-        case 0: detail = "The plan will move to archived plans."
-        case 1: detail = "Its unfinished goal will move to archived plans."
-        default: detail = "Its \(count) unfinished goals will move to archived plans."
+        case 0: detail = "Moves this plan to the archive."
+        case 1: detail = "Moves its unfinished goal to the archive."
+        default: detail = "Moves its \(count) unfinished goals to the archive."
         }
-        return detail + "\nYour wallet and pity are shared across plans."
+        return detail + "\nWallet and pity stay unchanged."
     }
 }

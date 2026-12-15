@@ -46,11 +46,11 @@ struct BossCyclePanel: View {
         case .outsideRotation:
             let dates = board.cycleBrief.map { EndgameFormat(region: inputs.region).range($0.startsAt, $0.endsAt) }
             BossDossierEmpty(kind: .cycle, title: "Outside this cycle",
-                             message: "\(board.shortName) isn’t in the Deadly Assault lineup\(dates.map { " for " + $0 } ?? "").",
+                             message: "\(board.shortName) isn’t in Deadly Assault\(dates.map { " for " + $0 } ?? "").",
                              actionTitle: "View Boss Intel", action: showIntel)
         case .loading, .unavailable:
             if board.bossName.contains("???") {
-                Text("Stage details are hidden until the boss is revealed.").publicText(CodexSheetStyle.prose)
+                Text("Stage details unlock when revealed.").publicText(CodexSheetStyle.prose)
             } else {
                 CodexStatusRow(subject: "stage details", loading: board.cycleState == .loading) {
                     Task { await station.loadAssaultBriefs() }
@@ -153,13 +153,13 @@ struct BossIntelPanel: View {
                     .id("boss.notes")
             }
         } else if board.bossName.contains("???") {
-            Text("Intel is hidden until the boss is revealed.").publicText(CodexSheetStyle.prose)
+            Text("Intel unlocks when revealed.").publicText(CodexSheetStyle.prose)
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 Text("BATTLE OVERVIEW").publicText(CodexSheetStyle.kicker)
                 CodexStatusRow(subject: "boss intel", loading: board.isLoadingIntel || loading, retry: retry)
                 if !board.hasCatalogEntry {
-                    Text("\(board.bossName) has no catalog entry yet, so only its name and stage brief show.")
+                    Text("No catalog entry yet. Showing name and stage brief only.")
                         .publicText(CodexStyle.detail)
                 }
             }
@@ -328,7 +328,7 @@ struct BossRunsPanel: View {
         if board.runs.isEmpty {
             let listed = board.stageBrief != nil
             BossDossierEmpty(kind: .runs, title: "No saved runs",
-                             message: "After you fight \(board.shortName) in Deadly Assault, refresh Endgame to see your score and team here.",
+                             message: "Fight \(board.shortName) in Deadly Assault, then refresh Endgame to see runs here.",
                              actionTitle: listed ? "View stage" : "View Boss Intel") {
                 select(listed ? .thisCycle : .bossIntel)
             }

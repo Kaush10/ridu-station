@@ -73,7 +73,7 @@ private struct EndgameUsageGrid: View {
                     .accessibilityValue("Ran \(row.count) of \(row.ran.count) cycles")
                 }
                 if usage.rows.isEmpty {
-                    Text("No teams kept for this mode yet").publicText(EndgameStyle.detail)
+                    Text("No saved teams yet").publicText(EndgameStyle.detail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }

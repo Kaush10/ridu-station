@@ -19,30 +19,30 @@ struct PullsPityTransferSheet: View {
                     .disabled(saving)
             }
             if let review {
-                Text("Choose which channels to update.").publicText(PullsStyle.body)
+                Text("Choose channels to update.").publicText(PullsStyle.body)
                 if let checkedAt = review.checkedAt {
                     let checked = PullsFormat(region: station.inputs.region).timestamp(checkedAt)
                     Text("Imported \(checked) · UID \(PullsImportBoard.maskedUID(review.uid))")
                         .publicText(PullsStyle.detail)
                 } else {
-                    Text("Import Signal Search history to review pity.")
+                    Text("Import history to review pity.")
                         .publicText(PullsStyle.detail)
                 }
                 ForEach(review.rows) { row in
                     channelRow(row)
                 }
             } else {
-                Text("Import Signal Search history to review pity.")
+                Text("Import history to review pity.")
                     .publicText(PullsStyle.detail)
             }
         } footer: {
             if let review {
                 VStack(alignment: .leading, spacing: 8) {
                     if saveFailed {
-                        Text("Couldn’t update pity. Review the current values and choose channels again.")
+                        Text("Couldn’t update pity. Check values and choose channels again.")
                             .publicText(PullsStyle.detail.colored(PublicColor.amber))
                     }
-                    Text(channels.isEmpty ? "Choose the channels whose pity you want to copy."
+                    Text(channels.isEmpty ? "Select channels to copy."
                          : "Copy pity and guarantee for \(selectedNames).")
                         .publicText(PullsStyle.detail)
                     Button(saving ? "Updating pity…" : updateTitle) {
@@ -97,10 +97,10 @@ struct PullsPityTransferSheet: View {
                 readout("In History", value: row.imported.map { Self.value($0, on: row.channel) } ?? "Unverified")
             }
             if row.imported == nil {
-                Text("Copy requires a verified streak from the last S-rank. Import a fresh link to check.")
+                Text("Needs a verified streak from your last S-rank. Import a fresh link.")
                     .publicText(PullsStyle.muted)
             } else if row.manualIsNewer {
-                Text("You edited Plan pity after this import.")
+                Text("Plan pity edited since import.")
                     .publicText(PullsStyle.detail.colored(PullsStyle.amber))
             }
         }

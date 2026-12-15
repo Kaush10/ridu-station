@@ -146,13 +146,13 @@ enum AgentsFormat {
         switch error {
         case .sessionExpired:
             BuildsErrorCopy(title: "HoYoLAB session expired",
-                            detail: singleAgent ? "Sign in again to read this agent’s build."
-                                                : "Sign in again to read builds for your full roster.",
+                            detail: singleAgent ? "Sign in again to read this build."
+                                                : "Sign in again to read all builds.",
                             actionTitle: "Sign in again", action: .signIn)
         case .captchaRequired:
             BuildsErrorCopy(title: "Verify in HoYoLAB",
-                            detail: singleAgent ? "HoYoLAB asked for verification before reading this build."
-                                                : "HoYoLAB asked for verification before reading agent builds.",
+                            detail: singleAgent ? "Verify in HoYoLAB to read this build."
+                                                : "Verify in HoYoLAB to read agent builds.",
                             actionTitle: "Verify", action: .verify)
         case .chroniclePrivate:
             BuildsErrorCopy(title: "Battle Chronicle is private",
@@ -160,22 +160,22 @@ enum AgentsFormat {
                             actionTitle: "Open HoYoLAB", action: .openHoYoLAB)
         case .rateLimited:
             BuildsErrorCopy(title: "HoYoLAB is busy",
-                            detail: singleAgent ? "Try reading this build again in a moment."
-                                                : "Some builds weren’t read yet. Tap any agent to load it or try again shortly.",
+                            detail: singleAgent ? "Try again in a moment."
+                                                : "Some builds skipped. Tap an agent to load or try again.",
                             actionTitle: "Try again", action: .retry)
         case .offline:
             BuildsErrorCopy(title: singleAgent ? "Build unavailable" : "Builds unavailable",
-                            detail: singleAgent ? "Connect to read this build from HoYoLAB."
-                                                : "Connect to read builds from HoYoLAB.",
+                            detail: singleAgent ? "Connect to load this build."
+                                                : "Connect to load builds.",
                             actionTitle: "Try again", action: .retry)
         case .maintenance:
             BuildsErrorCopy(title: "HoYoLAB maintenance",
-                            detail: "Agent builds will be readable once maintenance ends.",
+                            detail: "Try again after maintenance ends.",
                             actionTitle: "Try again", action: .retry)
         case .httpError, .decodeError, .cancelled:
             BuildsErrorCopy(title: singleAgent ? "Couldn’t read build" : "Couldn’t read all builds",
-                            detail: singleAgent ? "HoYoLAB didn’t return this agent’s build. Try again in a moment."
-                                                : "HoYoLAB didn’t return every agent build. Tap any agent to load it or try again.",
+                            detail: singleAgent ? "HoYoLAB didn’t return this build. Try again."
+                                                : "Some builds didn’t load. Tap an agent or try again.",
                             actionTitle: "Try again", action: .retry)
         }
     }

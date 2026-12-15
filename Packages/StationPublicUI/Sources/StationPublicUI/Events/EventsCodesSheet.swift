@@ -83,7 +83,7 @@ struct EventsCodesSheet: View {
             Button("Redeem") { redeemSingle(entry) }
             Button("Cancel", role: .cancel) { entry = "" }
         } message: {
-            Text("HoYoLAB sends its rewards to \(EventsFormat.uidLine(codes.uid, region: codes.region)).")
+            Text("Rewards go to \(EventsFormat.uidLine(codes.uid, region: codes.region)).")
         }
         .sheet(isPresented: $showsAccount) { AccountSignInSheet() }
         .sensoryFeedback(PublicHaptics.ceremonyStamp, trigger: queue.stampPulse)
@@ -432,7 +432,7 @@ struct EventsCodesSheet: View {
                 .scaleEffect(afterglowShown || reduceMotion ? 1 : 0.92)
                 .animation(reduceMotion ? nil : PublicMotion.ceremonySealBreak, value: afterglowShown)
 
-                Text(isReplaying ? "Polychromes in this replay" : "Polychromes sent to your in-game Mail")
+                Text(isReplaying ? "Polychromes in this replay" : "Polychromes sent to in-game Mail")
                     .publicText(PublicTextStyle(14, color: PublicColor.figureDim))
                     .multilineTextAlignment(.center)
 
@@ -564,7 +564,7 @@ struct EventsCodesSheet: View {
                 sectionHeader("New", count: nil)
                 codeRowsWell(mine, now: now, format: format)
             } else {
-                Text("No new codes. New ones show here when the public list adds them.")
+                Text("No new codes. New entries appear from the public list.")
                     .publicText(EventsStyle.summary)
                     .padding(.horizontal, 4)
             }
@@ -642,7 +642,7 @@ struct EventsCodesSheet: View {
                 valueText: formattedSeconds(remaining),
                 unitSuffix: "S",
                 remainingFraction: total > 0 ? remaining / total : 0,
-                footnote: "HoYoVerse spaces codes 5.5 s apart"
+                footnote: "5.5 s cooldown between codes"
             )
         case .sending, .stamped:
             EventsCooldownLCD(
@@ -650,7 +650,7 @@ struct EventsCodesSheet: View {
                 valueText: formattedSeconds(EventsCeremony.defaultCooldown),
                 unitSuffix: "S",
                 remainingFraction: 1,
-                footnote: "HoYoVerse spaces codes 5.5 s apart"
+                footnote: "5.5 s cooldown between codes"
             )
         }
         bay.overlay(alignment: .topTrailing) {
@@ -710,12 +710,12 @@ struct EventsCodesSheet: View {
         case .stamped, .payoff:
             switch ticket.outcome {
             case .accepted: return "\(ticket.code) accepted"
-            case .alreadyUsed: return "\(ticket.code) was already used"
+            case .alreadyUsed: return "\(ticket.code) already used"
             case .expired: return "\(ticket.code) expired"
-            case .invalid: return "\(ticket.code) wasn't recognized"
+            case .invalid: return "\(ticket.code) not recognized"
             case .ineligible: return "\(ticket.code) isn't eligible"
             case .rateLimited: return "HoYoLAB asked for a moment"
-            case .captchaRequired: return "HoYoLAB asked for a captcha"
+            case .captchaRequired: return "Verification needed"
             case .sessionExpired: return "HoYoLAB signed out"
             case .failed: return "Couldn't send \(ticket.code)"
             case .sending: return "Sending \(ticket.code)…"
@@ -727,26 +727,26 @@ struct EventsCodesSheet: View {
     private func statusSubtitle(for conveyor: EventsCeremony.ConveyorState) -> String {
         switch conveyor.subphase {
         case .cooldown:
-            return "Sends itself when the timer empties"
+            return "Sends automatically at 0"
         case .sending:
             return "Talking to HoYoLAB"
         case .payoff:
             let accepted = conveyor.acceptedCount
             if accepted == conveyor.tickets.count {
-                return "All \(accepted) are on their way to your in-game Mail"
+                return "All \(accepted) sent to in-game Mail"
             }
-            return "\(accepted) \(accepted == 1 ? "code is" : "codes are") on its way to your in-game Mail"
+            return "\(accepted) \(accepted == 1 ? "code" : "codes") sent to in-game Mail"
         case .stamped:
             guard let outcome = conveyor.currentTicket?.outcome else { return "" }
             switch outcome {
-            case .accepted: return "On its way to your in-game Mail"
-            case .alreadyUsed: return "This account redeemed it earlier"
-            case .expired: return "HoYoLAB says this code has ended"
-            case .invalid: return "HoYoLAB doesn't recognize this code"
-            case .ineligible: return "This UID can't claim this code yet"
-            case .rateLimited: return "Try remaining codes again shortly"
+            case .accepted: return "Sent to in-game Mail"
+            case .alreadyUsed: return "Already redeemed"
+            case .expired: return "Code expired"
+            case .invalid: return "Code not recognized"
+            case .ineligible: return "UID not eligible yet"
+            case .rateLimited: return "Try remaining codes shortly"
             case .captchaRequired: return "Verify in HoYoLAB and try again"
-            case .sessionExpired: return "Sign in to HoYoLAB again to continue"
+            case .sessionExpired: return "Sign in to HoYoLAB again"
             case .failed(.offline): return "No connection · try again"
             case .failed(.maintenance): return "HoYoLAB is down for maintenance"
             case .failed: return "Didn't go through · try again"
@@ -765,7 +765,7 @@ struct EventsCodesSheet: View {
         if bonusCount > 0 {
             return "Polychromes, plus \(bonusCount) bonus \(bonusCount == 1 ? "item" : "items")"
         }
-        return "Polychromes sent to your in-game Mail"
+        return "Polychromes sent to in-game Mail"
     }
 
     private func plannerCaption(added: Bool, walletPolychromes: Int?) -> String {
@@ -776,9 +776,9 @@ struct EventsCodesSheet: View {
             return "Added to Pull Planner"
         }
         if let walletPolychromes {
-            return "Pull Planner shows \(EventsFormat.number(walletPolychromes)) until you add it"
+            return "Pull Planner stays at \(EventsFormat.number(walletPolychromes)) until added"
         }
-        return "Pull Planner isn't updated until you add it"
+        return "Not added to Pull Planner yet"
     }
 
     private func formattedSeconds(_ interval: TimeInterval) -> String {

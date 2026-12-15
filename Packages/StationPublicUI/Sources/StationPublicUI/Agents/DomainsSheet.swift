@@ -68,7 +68,7 @@ struct DomainsSheet: View {
                 .buttonStyle(AgentsPressStyle())
             }
             if board.domains.isEmpty, !station.inputs.readingRoster, station.inputs.agentReads.buildsError == nil {
-                Text(board.scoped.isEmpty ? "No agents at Lv 60 yet." : "No domain drops a 4-piece set these agents use.")
+                Text(board.scoped.isEmpty ? "No agents at Lv 60 yet." : "No domain matches these agents’ 4-piece sets.")
                     .publicText(BuildStyle.body).padding(.horizontal, 4)
             }
         }

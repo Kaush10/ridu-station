@@ -74,7 +74,7 @@ struct AgentsReadSlab: View {
     private var heading: String {
         switch state {
         case .unread: "Roster not read yet"
-        case .emptyRoster: "No agents on this account yet"
+        case .emptyRoster: "No agents yet"
         case .emptyShowcase: "Your showcase is empty"
         default: station.inputs.uid == nil ? "Grade your own builds" : "Showcase not read yet"
         }
@@ -82,14 +82,14 @@ struct AgentsReadSlab: View {
 
     private var detail: String {
         switch state {
-        case .emptyRoster: "Browse agent kits below. Refresh after you recruit an agent."
+        case .emptyRoster: "Browse kits below. Refresh after recruiting an agent."
         case .emptyShowcase: station.inputs.account.isLinked
-            ? "Add agents to your in-game showcase or refresh to see your full roster."
-            : "Add agents to your in-game showcase or sign in to HoYoLAB to see your full roster."
-        case .unread: "Refresh your roster or check your HoYoLAB connection in Account."
+            ? "Add agents to your showcase or refresh for your full roster."
+            : "Add agents to your showcase or sign in to HoYoLAB."
+        case .unread: "Refresh or check HoYoLAB in Account."
         default: station.inputs.uid == nil
-            ? "Add a UID to read your showcase, or sign in to HoYoLAB for the full roster."
-            : "Check your UID in Account or link HoYoLAB for your full roster."
+            ? "Add a UID for showcase, or sign in to HoYoLAB."
+            : "Check your UID in Account or link HoYoLAB."
         }
     }
 

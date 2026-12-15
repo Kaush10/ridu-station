@@ -16,7 +16,7 @@ struct PullsHistoryEmpty: View {
                 Text("No pulls yet")
                     .publicText(PullsStyle.sectionTitle)
                     .accessibilityAddTraits(.isHeader)
-                Text("Import your in-game history to see your pulls in one place.")
+                Text("Import Signal Search history to track your pulls here.")
                     .publicText(PullsStyle.detail)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -26,7 +26,7 @@ struct PullsHistoryEmpty: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Get a Signal Search link").publicText(PullsStyle.rowTitle)
-                Text("Open Signal Search history in the game and copy its link. You can review the pulls before adding them here.")
+                Text("Copy your in-game Signal Search history link. Review pulls before saving.")
                     .publicText(PullsStyle.detail)
                     .fixedSize(horizontal: false, vertical: true)
                 PullsPasteKey(title: "Paste Signal Search link") { link in

@@ -402,17 +402,17 @@ private struct EndgameNotRead: View {
     }
 
     private var title: String {
-        if read.reading { return isLinked ? "Reading HoYoLAB…" : "Loading this rotation…" }
+        if read.reading { return isLinked ? "Reading HoYoLAB…" : "Loading rotation…" }
         return isLinked ? "Scores unavailable" : "Lineup unavailable"
     }
 
     private var detail: String {
-        if read.reading { return isLinked ? "Scores arrive in a moment." : "Bosses and dates arrive in a moment." }
+        if read.reading { return isLinked ? "Loading scores." : "Loading bosses and dates." }
         if read.offline {
-            return isLinked ? "Reconnect to load your HoYoLAB scores."
-                : "Reconnect to load the current rotation, or link HoYoLAB."
+            return isLinked ? "Reconnect to load scores."
+                : "Reconnect to load this rotation, or link HoYoLAB."
         }
-        return isLinked ? "Scores arrive with the next HoYoLAB read." : "Connect to load the current rotation, or link HoYoLAB."
+        return isLinked ? "Scores load on the next refresh." : "Connect to load this rotation, or link HoYoLAB."
     }
 }
 
@@ -1032,12 +1032,12 @@ private struct EndgameFooterMenuSlab: View {
                 }
                 EndgameHairline()
                 row("Team usage", action: { present(.teams(.assault)) }) {
-                    Text("Who you ran, and how each team scored").publicText(EndgameStyle.detail)
+                    Text("Teams used and scores per cycle").publicText(EndgameStyle.detail)
                 }
                 EndgameHairline()
             }
             row("Pull Advisor", action: openPullAdvisor) {
-                Text("Which unowned agent lifts your roster most").publicText(EndgameStyle.detail)
+                Text("Best unowned agent for your roster").publicText(EndgameStyle.detail)
             }
             .accessibilityIdentifier("endgame.pullAdvisor.entry")
         }

@@ -35,7 +35,7 @@ struct BuildHistorySheet: View {
             } else if station.inputs.readingBuild(agent) {
                 AgentReadingRow(label: "Reading build history")
             } else {
-                Text("No snapshots yet. Each read of this build saves one.").publicText(BuildStyle.body)
+                Text("No snapshots yet. Each refresh saves one.").publicText(BuildStyle.body)
             }
         }
         .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: board)
@@ -154,7 +154,7 @@ struct HistorySummary: View {
             if board.isFirst {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("History starts here").publicText(HistoryStyle.rowTitle)
-                    Text("This is \(board.agent.name)'s first snapshot. Each refresh saves another, and slot changes show up here from the next one.")
+                    Text("First snapshot for \(board.agent.name). Slot changes appear after the next refresh.")
                         .publicText(HistoryStyle.body)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -243,7 +243,7 @@ struct HistorySlotChanges: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if board.slots.isEmpty {
-                Text("No disc changed between these snapshots.").publicText(HistoryStyle.body).padding(4)
+                Text("No disc changes.").publicText(HistoryStyle.body).padding(4)
             }
             ForEach(board.slots, id: \.change.slot) { story in
                 VStack(alignment: .leading, spacing: story.change.kind == .leveled ? 6 : 10) {
@@ -260,7 +260,7 @@ struct HistorySlotChanges: View {
                     }
                     if story.change.kind == .leveled {
                         if let stat = story.newRollOn {
-                            Text("The new roll landed on \(BuildFormat.statName(stat))").publicText(HistoryStyle.body)
+                            Text("New roll on \(BuildFormat.statName(stat))").publicText(HistoryStyle.body)
                         }
                         let changed = substatsChanged(story)
                         if !changed.isEmpty {
@@ -283,7 +283,7 @@ struct HistorySlotChanges: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("\(moved.name) equipped it on \(format.day(moved.at))").publicText(HistoryStyle.changeTitle)
                         if let before = board.baseline?.numbers?.tier, let now = board.compared?.numbers?.tier, before > now {
-                            Text("Swap it back in game to get \(before.rawValue) again.").publicText(HistoryStyle.body)
+                            Text("Swap back in game for \(before.rawValue).").publicText(HistoryStyle.body)
                         }
                     }
                     .padding(12)

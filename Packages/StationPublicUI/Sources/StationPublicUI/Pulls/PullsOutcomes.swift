@@ -18,7 +18,7 @@ struct PullsOutcomes: View {
                     }
                 }
                 if odds.includesCashback {
-                    Text("Green bonus pulls are the median cashback estimate.").publicText(PullsStyle.muted)
+                    Text("Green pulls show median cashback.").publicText(PullsStyle.muted)
                 }
                 outcome
             }

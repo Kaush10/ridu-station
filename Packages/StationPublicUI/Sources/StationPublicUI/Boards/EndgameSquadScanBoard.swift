@@ -575,7 +575,7 @@ public enum EndgameSquadScanPlanner {
                 id: "element",
                 icon: .element(attr),
                 lead: "\(bossLabel) resists \(carryName)'s attribute,",
-                detail: "so buffs and timing do the heavy lifting."
+                detail: "so rely on buffs and timing."
             )
         } else if primaryReasons.contains(where: { $0.kind == .offElement }) {
             let attr = weakness ?? carry?.attribute ?? .physical
@@ -590,8 +590,8 @@ public enum EndgameSquadScanPlanner {
             elementSentence = EndgameSquadScanWhySentence(
                 id: "element",
                 icon: .element(attr),
-                lead: "\(carryName) leads the damage,",
-                detail: "with a clean matchup into \(bossLabel)."
+                lead: "\(carryName) leads the damage",
+                detail: "against \(bossLabel)."
             )
         }
 
@@ -604,55 +604,55 @@ public enum EndgameSquadScanPlanner {
                 id: "rhythm",
                 icon: .rhythm,
                 lead: "\(stunner.name) stuns, \(carry.name) finishes.",
-                detail: "Their timing lines up cleanly."
+                detail: "Stun windows line up."
             )
         } else if reasons.contains(where: { $0.effects.contains(.vortex) }) {
             rhythmSentence = EndgameSquadScanWhySentence(
                 id: "rhythm", icon: .rhythm,
-                lead: "Apply a second Anomaly while Windswept is active",
-                detail: "to trigger Vortex and deal area damage."
+                lead: "Apply a second Anomaly during Windswept",
+                detail: "to trigger Vortex area damage."
             )
         } else if anomalyPair.count >= 2, reasons.contains(where: { $0.effects.contains(.disorder) }) {
             rhythmSentence = EndgameSquadScanWhySentence(
                 id: "rhythm",
                 icon: .rhythm,
                 lead: "\(anomalyPair[0].name) and \(anomalyPair[1].name) trigger Disorder.",
-                detail: "Their buildup cycles flow smoothly together."
+                detail: "Buildup cycles pair well."
             )
         } else if reasons.contains(where: { $0.kind == .bossOpening }) {
             rhythmSentence = EndgameSquadScanWhySentence(
                 id: "rhythm",
                 icon: .rhythm,
-                lead: "The squad exploits \(bossLabel)'s openings,",
-                detail: "turning parries and windows into clean bursts."
+                lead: "Fits \(bossLabel)'s openings",
+                detail: "for parry and burst windows."
             )
         } else if reasons.contains(where: { $0.kind == .archetypeMatchup && $0.points > 0 }) {
             rhythmSentence = EndgameSquadScanWhySentence(
                 id: "rhythm",
                 icon: .rhythm,
-                lead: "The fight favors \(carryName)'s style,",
-                detail: "keeping the rotation steady from start to finish."
+                lead: "Fits \(carryName)'s rotation",
+                detail: "across the fight."
             )
         } else if reasons.contains(where: { $0.kind == .fieldTimeCompetition }) {
             rhythmSentence = EndgameSquadScanWhySentence(
                 id: "rhythm",
                 icon: .rhythm,
-                lead: "Two agents share field time,",
-                detail: "so swap cleanly between burst windows."
+                lead: "Two agents share field time.",
+                detail: "Swap between bursts."
             )
         } else if reasons.contains(where: { $0.kind == .stunnerless }) {
             rhythmSentence = EndgameSquadScanWhySentence(
                 id: "rhythm",
                 icon: .rhythm,
-                lead: "No stunner anchors the burst window,",
-                detail: "so damage stays steady across the fight."
+                lead: "No stunner in this squad.",
+                detail: "Damage stays steady."
             )
         } else {
             rhythmSentence = EndgameSquadScanWhySentence(
                 id: "rhythm",
                 icon: .rhythm,
-                lead: "\(carryName) gets the field time needed,",
-                detail: "with teammates rotating in cleanly."
+                lead: "\(carryName) holds field time",
+                detail: "while teammates rotate in."
             )
         }
 
@@ -665,36 +665,36 @@ public enum EndgameSquadScanPlanner {
             synergySentence = EndgameSquadScanWhySentence(
                 id: "synergy",
                 icon: .synergy,
-                lead: "A stand-in slot covers this lineup,",
-                detail: "keeping your other bosses staffed without overlap."
+                lead: "Uses a stand-in slot",
+                detail: "so other rooms stay staffed."
             )
         } else if hasInactiveBonus {
             synergySentence = EndgameSquadScanWhySentence(
                 id: "synergy",
                 icon: .synergy,
-                lead: "Not every bonus ability switches on,",
-                detail: "a fair trade to keep all three squads separate."
+                lead: "Some bonus abilities stay off",
+                detail: "to keep all three squads separate."
             )
         } else if let supporter {
             synergySentence = EndgameSquadScanWhySentence(
                 id: "synergy",
                 icon: .synergy,
-                lead: "\(supporter.name) lifts them both,",
-                detail: "and every bonus ability switches on."
+                lead: "\(supporter.name) buffs both,",
+                detail: "with all bonus abilities active."
             )
         } else if reasons.contains(where: { $0.kind == .supportless }) {
             synergySentence = EndgameSquadScanWhySentence(
                 id: "synergy",
                 icon: .synergy,
-                lead: "Built for direct damage here,",
-                detail: "saving your supports for the other fights."
+                lead: "Direct damage lineup,",
+                detail: "saving supports for other rooms."
             )
         } else {
             synergySentence = EndgameSquadScanWhySentence(
                 id: "synergy",
                 icon: .synergy,
-                lead: "Team buffs pass cleanly to \(carryName),",
-                detail: "and every bonus ability switches on."
+                lead: "Buffs feed \(carryName),",
+                detail: "with all bonus abilities active."
             )
         }
 

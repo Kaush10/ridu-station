@@ -51,11 +51,11 @@ struct PullsGoalEditor: View {
                         }
                         preview
                     } else if draft.kind == .engine {
-                        Text("Only W-Engine pity applies. This goal won’t include an agent.")
+                        Text("Uses W-Engine pity only. No agent included.")
                             .publicText(PullsStyle.detail)
                     }
                 } else {
-                    Text("This exceeds M6 or W5. Reduce copies or change the goal.").publicText(PullsStyle.detail)
+                    Text("Exceeds M6 or W5. Lower copies or change the goal.").publicText(PullsStyle.detail)
                 }
             }
             .padding(.horizontal, 22)

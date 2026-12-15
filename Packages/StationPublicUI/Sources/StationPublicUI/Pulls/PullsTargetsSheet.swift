@@ -83,7 +83,7 @@ struct PullsGoalOrder: View {
                 VStack(alignment: .leading, spacing: 14) {
                     PullsHairline()
                     if let consequence { Text(consequence).publicText(PullsStyle.rowTitle) }
-                    Text("Your budget goes to the first goal, then the next. Each copy follows its previous level.")
+                    Text("Budget funds goals in order. Copies follow prior levels.")
                         .publicText(PullsStyle.detail)
                         .fixedSize(horizontal: false, vertical: true)
                 }

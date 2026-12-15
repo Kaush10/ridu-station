@@ -33,8 +33,8 @@ struct PullsImportSheet: View {
                     Label(board.showsHistoryOnly ? "History only" : "Plan values kept",
                           systemImage: board.showsHistoryOnly ? "tray" : "checkmark.shield")
                         .publicText(PullsStyle.cardTitle)
-                    Text(board.showsHistoryOnly ? "Apply pity to Plan separately after import."
-                         : "Review imported pity before replacing any values you entered by hand.")
+                    Text(board.showsHistoryOnly ? "Copy pity to Plan after import."
+                         : "Review imported pity before overwriting manual values.")
                         .publicText(PullsStyle.detail)
                         .fixedSize(horizontal: false, vertical: true)
                     if board.showsPityReview {
@@ -47,7 +47,7 @@ struct PullsImportSheet: View {
         } footer: {
             VStack(spacing: 8) {
                 if saveFailed {
-                    Text("Couldn’t save these pulls. Try again.")
+                    Text("Couldn’t save pulls. Try again.")
                         .publicText(PullsStyle.detail.colored(PublicColor.amber))
                 }
                 key(for: board)

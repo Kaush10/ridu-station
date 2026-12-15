@@ -35,7 +35,7 @@ struct BuildSheet: View {
                 if station.inputs.readingRoster {
                     AgentReadingRow(label: "Reading agent")
                 } else {
-                    Text("This agent is unavailable.").publicText(BuildStyle.body)
+                    Text("Agent unavailable.").publicText(BuildStyle.body)
                 }
             }
         }
@@ -441,7 +441,7 @@ struct BuildEngineRow: View {
                         BuildCells(lit: engine.refinement, of: 5, height: 8, color: PublicColor.amber, spacing: 3).frame(width: 52)
                     }
                 } else {
-                    Text(hasBuild ? "Equip one in game, then refresh" : "Not read yet")
+                    Text(hasBuild ? "Equip in game, then refresh" : "Not read yet")
                         .publicText(BuildStyle.label)
                 }
             }

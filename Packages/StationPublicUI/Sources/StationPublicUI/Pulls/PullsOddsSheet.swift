@@ -15,7 +15,7 @@ struct PullsOddsSheet: View {
                         ForEach(odds.goals) { goal in
                             row(goal)
                         }
-                        Text("Each chance includes every goal above it.").publicText(PullsStyle.detail)
+                        Text("Includes all goals above.").publicText(PullsStyle.detail)
                         NavigationLink {
                             explanation(odds)
                         } label: {
@@ -79,17 +79,17 @@ struct PullsOddsSheet: View {
             VStack(alignment: .leading, spacing: 16) {
                 summary(odds)
                 Text("Read the curve").publicText(PullsStyle.rowTitle)
-                Text("Each point gives the chance of finishing all remaining goals by that many pulls.")
+                Text("Chance of finishing all remaining goals within each pull count.")
                     .publicText(PullsStyle.body)
                 if let goal = odds.goals.last {
-                    Text("\(goal.milestones.p50) is the first budget to reach 50%. A milestone doesn’t guarantee a win.")
+                    Text("\(goal.milestones.p50) pulls reaches 50%. Milestones aren’t guarantees.")
                         .publicText(PullsStyle.body)
                 }
                 Text("Starting pity").publicText(PullsStyle.rowTitle)
                 ForEach(board.dials, id: \.channel) { dial in
                     Text("\(dial.title) · \(dial.pity) of \(dial.hardPity) · \(dial.keyTitle)").publicText(PullsStyle.body)
                 }
-                Text("Soft pity and cashback are estimates. These odds come from the model, independent of other players.")
+                Text("Soft pity and cashback are estimates from the model alone.")
                     .publicText(PullsStyle.detail)
                 PullsOutcomes(odds: odds)
             }

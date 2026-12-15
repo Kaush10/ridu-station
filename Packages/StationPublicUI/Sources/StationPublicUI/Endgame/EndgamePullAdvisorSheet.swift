@@ -18,7 +18,7 @@ struct EndgamePullAdvisorSheet: View {
         let context = PullAdvisorContext(inputs: station.inputs)
         let prompt = PullAdvisorBoard.prompt(for: context)
         StationDrawer(prompt == nil ? .workspace : .fitted, spacing: 18) {
-            StationDrawerHeader("Pull Advisor", subtitle: "Which unowned agent lifts your roster most") {
+            StationDrawerHeader("Pull Advisor", subtitle: "Best unowned agent for your roster") {
                 if case .advice(let advice) = board, !advice.candidates.isEmpty {
                     scopeMenu
                 }
@@ -35,15 +35,15 @@ struct EndgamePullAdvisorSheet: View {
                 .accessibilityLabel("Weighing every unowned agent")
             case .guest:
                 promptCard(title: "Link HoYoLAB to begin",
-                           detail: "Pull Advisor reads the agents you own, then weighs every unowned agent against your roster gaps and boss teams.",
+                           detail: "Scores unowned agents against your roster gaps and boss teams.",
                            linkTitle: "Link HoYoLAB")
             case .noAgents where station.inputs.isReading:
                 promptCard(title: "Reading your roster…",
-                           detail: "Pull Advisor weighs every unowned agent once HoYoLAB returns the agents you own.",
+                           detail: "Scores unowned agents once HoYoLAB returns your roster.",
                            linkTitle: nil, reading: true)
             case .noAgents:
                 promptCard(title: "No agents synced yet",
-                           detail: "Your roster appears here after the next HoYoLAB read. Pull Advisor needs it to weigh each unowned agent.",
+                           detail: "Refresh HoYoLAB to load your roster and score unowned agents.",
                            linkTitle: nil)
             case .advice(let advice):
                 adviceContent(advice)
@@ -336,7 +336,7 @@ private struct EndgamePullAdvisorRow: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title.capitalized): \(bosses.joined(separator: ", "))")
+        .accessibilityLabel("\(title.capitalized), \(bosses.joined(separator: ", "))")
     }
 }
 

@@ -318,7 +318,7 @@ struct EndgameAfterglowSheet: View {
         .frame(height: 96, alignment: .top)
         .publicSurface(.slab())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Next: \(nextBeat.boss.name), sealed")
+        .accessibilityLabel("Next, \(nextBeat.boss.name), sealed")
     }
 
     @ViewBuilder

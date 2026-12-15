@@ -159,7 +159,7 @@ struct CodexLoreBlock: View {
                 if let closingQuote {
                     Text(closingQuote)
                         .publicText(PublicTextStyle(15, italic: true, color: PublicColor.figureDim))
-                    if let attribution { Text("—\(attribution)").publicText(CodexStyle.muted) }
+                    if let attribution { Text(attribution).publicText(CodexStyle.muted) }
                 }
             }
         }

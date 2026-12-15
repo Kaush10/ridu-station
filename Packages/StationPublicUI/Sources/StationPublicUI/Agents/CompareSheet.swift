@@ -76,7 +76,7 @@ struct CompareSheet: View {
                     Button("Open \(agent.name)’s build") { navigation.presentBuild(of: id, on: root) }
                         .buttonStyle(.publicKey(.metal, compact: true))
                 }
-                Text("Add an agent to compare builds.").publicText(BuildStyle.body)
+                Text("Add an agent to compare.").publicText(BuildStyle.body)
             }
         }
         .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: selected)

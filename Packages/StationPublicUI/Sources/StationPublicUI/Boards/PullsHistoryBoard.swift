@@ -53,8 +53,8 @@ struct PullsHistoryBoard: Hashable, Sendable {
         }
 
         var lead: String {
-            if hasGap { return "Missing pulls, so this streak isn’t scored" }
-            guard let late else { return "Streak began before your first saved pull, so it isn’t scored" }
+            if hasGap { return "Missing pulls. Streak unscored" }
+            guard let late else { return "Started before first saved pull. Unscored" }
             guard late != 0 else { return "Right on the average" }
             let pulls = abs(late) == 1 ? "pull" : "pulls"
             return "\(abs(late)) \(pulls) \(late > 0 ? "later" : "earlier") than average"
@@ -236,7 +236,7 @@ struct PullsHistoryBoard: Hashable, Sendable {
         guard let average = summary.averagePullsPerS else {
             if summary.sRanks.contains(where: \.hasGap) { return "Scoring resumes with the next full streak." }
             return summary.sRanks.isEmpty ? "Scoring starts after your next S-rank."
-                : "The first streak began before your saved pulls. The next full one is scored."
+                : "First streak incomplete. Next full streak is scored."
         }
         let streaks = count == 1 ? "1 full streak" : "\(count) full streaks"
         guard count >= 5 else { return "From \(streaks), too few to show a pattern." }
@@ -289,17 +289,17 @@ struct PullsArrival: Hashable, Sendable {
     var explanation: String {
         var text: String
         if pull.hasGap {
-            text = "Some pulls are missing. The saved records can’t tell us which pull brought this S-rank."
+            text = "Some pulls are missing. Exact pull count unknown."
         } else if pull.late == nil {
-            text = "Its streak began before your first saved pull. It took at least \(pull.pity) pulls, and "
-                + (pull.lost || model.featuredRate == 1 ? "earlier ones may add to that."
-                    : "its starting pity and guarantee are unknown.")
+            text = "Started before first saved pull. At least \(pull.pity) pulls, "
+                + (pull.lost || model.featuredRate == 1 ? "with earlier pulls missing."
+                    : "starting pity and guarantee unknown.")
         } else if byPull <= Self.lucky {
             let count = Int((byPull * 100).rounded())
             text = count < 1 ? "Fewer than 1 in 100 arrive this early."
                 : "\(count <= 10 ? "Only" : "About") \(count) in 100 arrive this early."
         } else if pull.pity >= model.hardPity {
-            text = "Pull \(model.hardPity) always brings an S-rank. Few streaks get this far."
+            text = "Pull \(model.hardPity) guarantees an S-rank."
         } else if byPull <= Self.typical {
             text = climb
         } else {
@@ -316,8 +316,8 @@ struct PullsArrival: Hashable, Sendable {
     private var climb: String {
         let start = model.softPityStart, end = min(model.hardPity, start + 8)
         let share = probabilities.indices.contains(end) ? probabilities[start...end].reduce(0, +) : 0
-        return "About \(Int((share * 10).rounded())) in 10 S-ranks land on pulls \(start) to \(end), where odds climb. "
-            + "Early ones pull the average down."
+        return "About \(Int((share * 10).rounded())) in 10 S-ranks land between pulls \(start) and \(end). "
+            + "Early pulls lower the average."
     }
 
     struct Rate: Hashable, Sendable, Identifiable {
@@ -334,7 +334,7 @@ struct PullsArrival: Hashable, Sendable {
                 Rate(title: "Pull \(model.hardPity)", value: "Always an S-rank")]
     }
 
-    var source: String { "The climb from pull \(model.softPityStart) is a community estimate." }
+    var source: String { "Rates from pull \(model.softPityStart) are a community estimate." }
 
     private var roll: String { model.featuredRate == 0.75 ? "75/25" : "50/50" }
     private static let lucky = 0.25, typical = 0.9

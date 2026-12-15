@@ -19,7 +19,7 @@ struct EventDetailSheet: View {
             } else if inputs.events == nil {
                 EventDetailLoading().stationHero()
             } else {
-                Text("This event isn't running.")
+                Text("Event not running.")
                     .publicText(EventsStyle.summary)
                     .stationHero()
             }
@@ -45,7 +45,7 @@ struct EventDetailSheet: View {
 struct EventDetailLoading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            PublicLoadingIndicator("Loading the event")
+            PublicLoadingIndicator("Loading event")
                 .frame(maxWidth: .infinity, minHeight: 193)
                 .publicSurface(.well(radius: 18))
                 .padding(3)

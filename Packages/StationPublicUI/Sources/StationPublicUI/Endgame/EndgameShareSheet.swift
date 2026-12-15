@@ -75,10 +75,10 @@ struct EndgameShareSheet: View {
                     }
                     .sensoryFeedback(PublicHaptics.success, trigger: saved)
                     .sensoryFeedback(PublicHaptics.failure, trigger: exportFailed) { _, failed in failed }
-                    .alert("Couldn’t export the card", isPresented: $exportFailed) {
+                    .alert("Couldn’t export card", isPresented: $exportFailed) {
                         Button("OK", role: .cancel) {}
                     } message: {
-                        Text("Try copying the image again or saving it to Files.")
+                        Text("Copy again or save to Files.")
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 16) {
@@ -86,7 +86,7 @@ struct EndgameShareSheet: View {
                         if inputs.account.isLinked && inputs.isReading {
                             PublicLoadingIndicator("Reading cycle results")
                         } else {
-                            Text("Results for this cycle are unavailable.").publicText(EndgameStyle.detail)
+                            Text("Cycle results unavailable.").publicText(EndgameStyle.detail)
                         }
                         Spacer(minLength: 0)
                     }
