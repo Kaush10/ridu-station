@@ -101,12 +101,9 @@ public struct InterKnotMembershipHistory: Codable, Hashable, Sendable {
                 claims[today] = observed
             }
         }
-        return InterKnotPassProjection(
-            today: today, firstObservedDay: firstObservedDay(for: snapshot.uid, clock: clock),
-            finalClaimDay: Self.firstInactiveDay(expiresAt: expiresAt, clock: clock).adding(days: -1),
-            isLastDay: snapshot.interKnotPass.isLastDay(at: now), claims: claims,
-            polychromesToCome: snapshot.interKnotPass.polychromesToCome(at: now, claimedToday: claims[today] == .claimed)
-        )
+        let finalClaimDay = Self.firstInactiveDay(expiresAt: expiresAt, clock: clock).adding(days: -1)
+        return InterKnotPassProjection(today: today, firstObservedDay: firstObservedDay(for: snapshot.uid, clock: clock),
+                                       finalClaimDay: max(finalClaimDay, today), claims: claims)
     }
 
     private static func claim(from value: Bool?) -> Claim {
@@ -117,9 +114,9 @@ public struct InterKnotMembershipHistory: Codable, Hashable, Sendable {
         }
     }
 
+    /// The expiry game day still offers a claim when expiry falls after its reset. An expiry within a minute of the
+    /// reset is the reset: HoYoLAB sends whole seconds left, and the read is stamped once the answer arrives.
     private static func firstInactiveDay(expiresAt: Date, clock: GameClock) -> GameDay {
-        let expiryDay = clock.day(containing: expiresAt)
-        // The expiry game day still offers a claim when expiry falls after its reset.
-        return clock.start(of: expiryDay) == expiresAt ? expiryDay : expiryDay.adding(days: 1)
+        clock.day(containing: expiresAt.addingTimeInterval(-60)).adding(days: 1)
     }
 }

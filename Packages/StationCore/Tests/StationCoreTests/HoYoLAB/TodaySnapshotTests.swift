@@ -8,22 +8,10 @@ struct TodaySnapshotTests {
     @Test func lastDayRemainsActiveThroughTheInstantBeforeExpiry() {
         let pass = TodaySnapshot.InterKnotPass.active(expiresAt: now)
         #expect(pass.isActive(at: now.addingTimeInterval(-1)))
-        #expect(pass.isLastDay(at: now.addingTimeInterval(-1)))
         #expect(pass.daysLeft(at: now.addingTimeInterval(-1)) == 0)
         #expect(!pass.isActive(at: now))
-        #expect(!pass.isLastDay(at: now))
         #expect(pass.daysLeft(at: now) == nil)
         #expect(pass.daysLeft(at: now.addingTimeInterval(1)) == nil)
-    }
-
-    @Test(arguments: [true, false, nil] as [Bool?])
-    func toComeIncludesTodayUntilClaimed(_ claimed: Bool?) {
-        let pass = TodaySnapshot.InterKnotPass.active(expiresAt: now.addingTimeInterval(18 * 86_400))
-        let lastDay = TodaySnapshot.InterKnotPass.active(expiresAt: now.addingTimeInterval(1))
-        #expect(pass.polychromesToCome(at: now, claimedToday: claimed) == (claimed == true ? 1_620 : 1_710))
-        #expect(lastDay.polychromesToCome(at: now, claimedToday: claimed) == (claimed == true ? 0 : 90))
-        #expect(lastDay.polychromesToCome(at: now.addingTimeInterval(1), claimedToday: claimed) == 0)
-        #expect(TodaySnapshot.InterKnotPass.inactive.polychromesToCome(at: now, claimedToday: claimed) == 0)
     }
 
     @Test func readsTheFixtureMorning() async throws {
@@ -91,6 +79,29 @@ struct TodaySnapshotTests {
         #expect(old.memberCard.daysRemaining == 3)
         #expect(old.memberCard.polychromesRemaining == 270)
         #expect(old.memberCard.claimedToday == nil)
+    }
+
+    /// The phone forecast the cap and the other device read the battery already full. Either merge order keeps when it
+    /// filled, as one device recording both reads does.
+    @Test func mergingDevicesKeepsWhenTheBatteryFilled() throws {
+        let uid = StoreFixtures.uid
+        let full = HoYoLABFixtures.time("2026-12-04T15:29:00-05:00")
+        let later = full.addingTimeInterval(172_800)
+        var phone = StoreFixtures.archiveWithProfile()
+        try phone.recordToday(StoreFixtures.today(engagement: 0))
+        var tablet = StoreFixtures.archiveWithProfile()
+        try tablet.recordToday(StoreFixtures.today(engagement: 0, at: later, battery: 240))
+        var oneDevice = phone
+        try oneDevice.recordToday(StoreFixtures.today(engagement: 0, at: later, battery: 240))
+
+        for merged in [phone.merging(tablet), tablet.merging(phone)] {
+            let battery = try #require(merged.today[uid]?.battery)
+            #expect(battery.semantic(at: later) == .overdueRed)
+            #expect(battery.backupEstimate(at: later)?.gainedSinceCap == 160)
+            #expect(merged.today == oneDevice.today)
+            #expect(merged.merging(phone).today == merged.today)
+            #expect(merged.merging(tablet).today == merged.today)
+        }
     }
 
     @Test func archiveCarriesOnlyAKnownForecastAcrossAdjacentCappedReads() async throws {

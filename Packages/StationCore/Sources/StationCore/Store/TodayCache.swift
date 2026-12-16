@@ -20,8 +20,9 @@ public struct TodayCache: Hashable, Codable, Sendable {
 
     func merging(_ other: TodayCache) -> TodayCache {
         var merged = self
-        for snapshot in other.latest.values where merged.latest[snapshot.uid].map({ snapshot.readAt > $0.readAt }) ?? true {
-            merged.latest[snapshot.uid] = snapshot
+        merged.latest.merge(other.latest) { local, incoming in
+            incoming.readAt > local.readAt ? incoming.retainingBatteryForecast(from: local)
+                : local.retainingBatteryForecast(from: incoming)
         }
         return merged
     }

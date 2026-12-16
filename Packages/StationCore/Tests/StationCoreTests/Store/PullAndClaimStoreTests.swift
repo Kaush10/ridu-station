@@ -38,6 +38,36 @@ struct PullStoreTests {
         #expect(merged.merging(backup) == merged)
     }
 
+    /// Merge keeps current data and adds what's new: a balance this phone never set comes from the other copy.
+    @Test func mergingAddsABalancePityAndHorizonThisPhoneNeverSet() throws {
+        let wallet = try #require(PullWallet(polychromes: 12_480, encryptedMasterTapes: 6))
+        let saved = GachaPity(pulls: 62, guaranteed: true)
+        let current = GachaPity(pulls: 9, guaranteed: false)
+        var backup = PullPlanStore()
+        backup.update(for: uid) {
+            $0.setWallet(wallet, at: StoreFixtures.now)
+            $0.setPity(saved, on: .exclusive, at: StoreFixtures.now)
+            $0.setPity(saved, on: .wEngine, at: StoreFixtures.now)
+            $0.horizon = StoreFixtures.day("2026-12-31")
+        }
+        var phone = PullPlanStore()
+        phone.update(for: uid) {
+            $0.createPlan(name: "New phone", at: StoreFixtures.now)
+            $0.setPity(current, on: .wEngine, at: StoreFixtures.now)
+        }
+
+        let merged = phone.merging(backup)
+        let planner = merged.planner(of: uid)
+        #expect(planner.wallet == wallet)
+        #expect(planner.walletSetAt == StoreFixtures.now)
+        #expect(planner.pity(on: .exclusive) == saved)
+        #expect(planner.pity(on: .wEngine) == current)
+        #expect(planner.horizon == GameDay("2026-12-31"))
+        #expect(planner.plans.map(\.name) == ["New phone"])
+        #expect(merged.planner(of: StoreFixtures.otherUID) == PullPlanner())
+        #expect(merged.merging(backup) == merged)
+    }
+
     @Test func guestPlannerPersistsAndHandsOffWithoutOverwritingExistingUID() throws {
         let guestWallet = try #require(PullWallet(polychromes: 9_600, encryptedMasterTapes: 10))
         let existingWallet = try #require(PullWallet(polychromes: 3_200, encryptedMasterTapes: 2))
