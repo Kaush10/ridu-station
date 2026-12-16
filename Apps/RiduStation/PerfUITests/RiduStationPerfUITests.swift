@@ -280,14 +280,30 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
     }
 
     @MainActor func testReviewRemainingCodesKeepsTheEarnedRewardAvailable() {
+        reviewRemainingCodes()
+        app.buttons["Results"].tap()
+        saveEarnedReward()
+    }
+
+    @MainActor func testRetryingTwoRejectedCodesKeepsTheFirstRewardAvailable() {
+        reviewRemainingCodes()
+        let redeem = app.buttons["Redeem 2 codes"]
+        redeem.tap()
+        XCTAssertTrue(redeem.waitForNonExistence(timeout: 5))
+        saveEarnedReward()
+    }
+
+    @MainActor private func reviewRemainingCodes() {
         open("events-codes-sealed", route: "events?sheet=codes&ceremony=interrupted")
         let review = app.buttons["Review remaining codes"]
         XCTAssertTrue(review.wait(for: \.isHittable, toEqual: true, timeout: 12))
         review.tap()
-        XCTAssertTrue(app.buttons["Redeem 2 codes"].waitForExistence(timeout: 5))
-        app.buttons["Results"].tap()
+        XCTAssertTrue(app.buttons["Redeem 2 codes"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+    }
+
+    @MainActor private func saveEarnedReward() {
         let save = app.buttons["Add 100 to Plan"]
-        XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 12))
         save.tap()
         XCTAssertTrue(app.staticTexts["Added to Plan"].waitForExistence(timeout: 5))
         XCTAssertFalse(save.exists)
@@ -387,6 +403,45 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         let title = text("Stage buffs")
         scrollAndReturn(title)
         dismiss(text("United Strength"))
+    }
+
+    @MainActor func testChangingTheInspectedIconClearsTheLastFailure() {
+        open("settings")
+        _ = text("Settings")
+        let lab = app.buttons["Ceremony Lab"]
+        for _ in 0..<5 where !lab.isHittable { app.swipeUp() }
+        XCTAssertTrue(lab.isHittable)
+        lab.tap()
+        let picker = app.buttons["public.lab.route"]
+        XCTAssertTrue(picker.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        picker.tap()
+        let failure = app.buttons["Icon didn’t change"]
+        let middle = app.buttons["Choose a Proxy"]
+        XCTAssertTrue(middle.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        // Keep the gesture inside the menu after the original row scrolls offscreen.
+        let frame = middle.frame
+        let center = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+        let start = center.withOffset(CGVector(dx: 0, dy: 120))
+        let end = center.withOffset(CGVector(dx: 0, dy: -170))
+        for _ in 0..<3 where !failure.isHittable {
+            start.press(forDuration: 0, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        XCTAssertTrue(failure.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        failure.tap()
+        app.buttons["public.lab.open"].tap()
+
+        let retry = app.buttons["Try Again"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["Alley Cat icon"].tap()
+        let preview = app.descendants(matching: .any)["public.icons.inspector.preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        preview.swipeLeft()
+        app.buttons["public.icons.inspector.back"].tap()
+        let use = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Use '")).firstMatch
+        XCTAssertTrue(use.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertFalse(retry.exists)
+        use.tap()
+        XCTAssertTrue(app.buttons["On your Home Screen"].waitForExistence(timeout: 5))
     }
 
     @MainActor func testSettingsScrollAndDismiss() {
