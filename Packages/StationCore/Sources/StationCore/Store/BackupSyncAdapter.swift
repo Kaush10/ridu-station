@@ -46,6 +46,9 @@ public enum BackupSyncError: Error, Hashable, Sendable {
     case unencodable
     case cloud(CloudSyncFailure)
     case localStore(StationPublicStoreError)
+    /// This iPhone last synced with another iCloud account. Answer with `confirmAccount(_:_:)`; until then nothing is
+    /// uploaded to the new account and no record here changes.
+    case accountChanged(to: CloudAccountID)
 }
 
 public struct BackupRecord: Hashable, Codable, Sendable {

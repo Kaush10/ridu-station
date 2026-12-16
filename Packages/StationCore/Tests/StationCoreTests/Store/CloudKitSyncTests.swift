@@ -225,7 +225,7 @@ struct CloudKitSyncTests {
 
         try await first.store.update { _ = $0.pulls.merge([StoreFixtures.pull(1_700_000_101)], for: StoreFixtures.uid) }
         try await second.store.update { _ = $0.pulls.merge([StoreFixtures.pull(1_700_000_202)], for: StoreFixtures.uid) }
-        await cloud.beforeNextSave { _ = try? await first.sync.sync() }
+        await cloud.beforeNext(.save) { _ = try? await first.sync.sync() }
 
         #expect(try await second.sync.sync() == .merged)
         let remote = try #require(try await CloudKitBackupAdapter(records: cloud).fetchLatestBackup()?.archive)
@@ -332,16 +332,8 @@ private actor Gate {
 /// Another device saves `file` just before each of the next `count` saves, so each of those saves conflicts.
 private func rivalSaves(_ count: Int, of file: PublicBackupFile, into cloud: MemoryCloudRecords) async {
     guard count > 0 else { return }
-    await cloud.beforeNextSave {
+    await cloud.beforeNext(.save) {
         _ = try? await cloud.save(CloudBackupRecord(file: file), replacing: await cloud.stored?.version)
         await rivalSaves(count - 1, of: file, into: cloud)
     }
-}
-
-private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
-    for _ in 0..<500 {
-        if await condition() { return true }
-        try? await Task.sleep(for: .milliseconds(10))
-    }
-    return false
 }

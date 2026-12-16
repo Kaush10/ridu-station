@@ -75,9 +75,22 @@ public struct CloudVersioned<Value: Hashable & Sendable>: Hashable, Sendable {
     }
 }
 
+/// CloudKit's opaque user record name. It differs per Apple ID and says nothing else about who is signed in.
+public struct CloudAccountID: RawRepresentable, Hashable, Codable, Sendable {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+}
+
 /// The one backup record in the user's iCloud private database. Implementations map their transport errors to
-/// `BackupSyncError` and return nil when no backup exists yet.
+/// `BackupSyncError` and return nil when no backup exists yet. Every call answers for whoever is signed in right then.
 public protocol CloudKitPrivateRecordStore: Sendable {
+    /// Throws `.cloud(.notAuthenticated)` when no iCloud account is signed in and usable.
+    func accountID() async throws(BackupSyncError) -> CloudAccountID
+    /// Yields when an account signs in, signs out, or changes status. Watching starts before this returns.
+    func accountChanges() -> AsyncStream<Void>
     func header() async throws(BackupSyncError) -> CloudVersioned<CloudBackupHeader>?
     func record() async throws(BackupSyncError) -> CloudVersioned<CloudBackupRecord>?
     /// Saves only if the server still holds `version`; nil means no record may exist yet.

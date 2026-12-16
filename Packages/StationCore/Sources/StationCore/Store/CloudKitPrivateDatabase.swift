@@ -20,8 +20,34 @@ struct CloudKitPrivateDatabase: CloudKitPrivateRecordStore {
         static let header = [fileName, exportedAt, digest]
     }
 
-    private var database: CKDatabase {
-        CKContainer(identifier: containerIdentifier).privateCloudDatabase
+    private var container: CKContainer { CKContainer(identifier: containerIdentifier) }
+    private var database: CKDatabase { container.privateCloudDatabase }
+
+    func accountID() async throws(BackupSyncError) -> CloudAccountID {
+        do {
+            if let failure = BackupSyncError(accountStatus: try await container.accountStatus()) { throw failure }
+            return CloudAccountID(rawValue: try await container.userRecordID().recordName)
+        } catch let error as BackupSyncError {
+            throw error
+        } catch {
+            throw BackupSyncError(cloudKit: error)
+        }
+    }
+
+    func accountChanges() -> AsyncStream<Void> {
+        Self.accountChanges(in: .default, holding: container)
+    }
+
+    /// CloudKit posts `CKAccountChanged` only while the app holds a container, so the stream keeps one.
+    static func accountChanges(in center: NotificationCenter, holding container: CKContainer?) -> AsyncStream<Void> {
+        let (changes, continuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        nonisolated(unsafe) let observer = center.addObserver(forName: .CKAccountChanged, object: nil, queue: nil) { _ in
+            continuation.yield()
+        }
+        continuation.onTermination = { _ in
+            withExtendedLifetime(container) { center.removeObserver(observer) }
+        }
+        return changes
     }
 
     func header() async throws(BackupSyncError) -> CloudVersioned<CloudBackupHeader>? {
@@ -113,6 +139,16 @@ struct CloudKitPrivateDatabase: CloudKitPrivateRecordStore {
 }
 
 extension BackupSyncError {
+    /// Nil when the account is ready to sync.
+    init?(accountStatus: CKAccountStatus) {
+        switch accountStatus {
+        case .available: return nil
+        case .couldNotDetermine: self = .cloud(.serviceUnavailable)
+        case .noAccount, .restricted, .temporarilyUnavailable: self = .cloud(.notAuthenticated)
+        @unknown default: self = .cloud(.notAuthenticated)
+        }
+    }
+
     init(cloudKit error: any Error) {
         guard let error = error as? CKError else {
             self = (error as NSError).domain == NSURLErrorDomain ? .cloud(.networkUnavailable)
