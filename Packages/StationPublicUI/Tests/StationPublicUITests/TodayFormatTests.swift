@@ -291,12 +291,16 @@ struct TodayCodesCardTests {
         #expect("\(card.titleCount) \(card.title)" == "2 new codes")
         #expect(card.detail == "Ready to redeem")
 
-        for code in codes.sendableEntries { await station.redeem(try #require(CodeRedemption.Code(rawValue: code.code))) }
+        station.redeemQueue.spacing = .zero
+        await station.redeemQueue.runCeremony(codes: codes.sendableEntries, version: nil, with: station)
 
         let settled = try #require(TodayCodesCard(EventsBoard.codes(station.inputs)))
-        #expect(settled.status == .done(redeemed: 2))
-        #expect(settled.polychromes == 300)
-        #expect("\(settled.titleCount) \(settled.title)" == "2 codes redeemed")
+        let receipt = try CodeReceipt(#require(station.redeemQueue.ceremony))
+        #expect(receipt.model.tickets.map(receipt.status) == ["Redeemed", "Already used"])
+        #expect(settled.polychromes == receipt.amount)
+        #expect(settled.status == .done(redeemed: 1))
+        #expect(settled.polychromes == 200)
+        #expect("\(settled.titleCount) \(settled.title)" == "1 code redeemed")
         #expect(TodayBoard(station.inputs).activeNow.codes == nil)
     }
 
