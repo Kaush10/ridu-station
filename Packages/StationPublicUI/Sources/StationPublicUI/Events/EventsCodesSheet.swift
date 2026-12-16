@@ -203,7 +203,7 @@ struct EventsCodesSheet: View {
                     if credit.addedToPlanner {
                         Text("Added to Plan").publicKeyReadout(.confirmed, height: 48)
                     } else if queue.isSavingReward {
-                        Text("Updating Plan…").publicKeyReadout(.working, height: 48)
+                        Text("Updating Plan…").publicKeyReadout(.working, kind: .metal, height: 48)
                     } else {
                         Button("Add \(EventsFormat.number(credit.totalPolychromes)) to Plan") {
                             saveFailed = false

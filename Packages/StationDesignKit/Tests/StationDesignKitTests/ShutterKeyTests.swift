@@ -46,12 +46,15 @@ struct ShutterKeyTests {
 
     @Test(arguments: [32, 44, 52, 55] as [CGFloat])
     func raisedAndRecessedPlatesDrawInsideTheSameHousing(height: CGFloat) throws {
-        func luma(_ kind: PublicKeyKind, pressed: Bool = false, phase: PublicKeyPhase = .ready, enabled: Bool = true) throws -> Int {
+        func luma(_ kind: PublicKeyKind, surface: StationSheetSurface = .solid,
+                  pressed: Bool = false, phase: PublicKeyPhase = .ready, enabled: Bool = true) throws -> Int {
             let key = Text("Agent").frame(maxWidth: .infinity).frame(height: height)
                 .modifier(ShutterKey(kind: kind, height: height, label: PublicType.keyLabel, ink: nil, phase: phase))
                 .environment(\.publicChromePressed, pressed)
+                .environment(\.stationSheetSurface, surface)
                 .disabled(!enabled)
                 .frame(width: 206)
+                .background(PublicColor.chromeGraphiteLit)
             let renderer = ImageRenderer(content: key)
             renderer.scale = 2
             let image = try #require(renderer.cgImage)
@@ -76,7 +79,18 @@ struct ShutterKeyTests {
         #expect(silver > 190)
         #expect((42...100).contains(graphite))
         #expect(try luma(.lit, enabled: false) < graphite)
-        #expect(try luma(.lit, phase: .working, enabled: false) < graphite)
+        for kind in [PublicKeyKind.lit, .metal] {
+            for surface in [StationSheetSurface.solid, .glass] {
+                let ready = try luma(kind, surface: surface)
+                let held = try luma(kind, surface: surface, pressed: true)
+                let working = try luma(kind, surface: surface, phase: .working, enabled: false)
+                #expect(held < ready)
+                #expect(abs(working - held) <= 1)
+                #expect(kind == .lit ? working > 160 : working < 110)
+            }
+        }
+        #expect(try luma(.lit, surface: .glass) != silver)
+        #expect(try luma(.metal, surface: .glass) != graphite)
         #expect(try luma(.lit, phase: .confirmed, enabled: false) < graphite)
     }
 }

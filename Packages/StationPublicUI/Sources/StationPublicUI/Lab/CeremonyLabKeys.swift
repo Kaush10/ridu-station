@@ -7,6 +7,7 @@ import SwiftUI
 struct CeremonyLabKeys: View {
     @Environment(\.dismiss) private var dismiss
     @State private var state = CeremonyLabKeyState.ready
+    @State private var surface = StationSheetSurface.solid
     @State private var runsOnPress = false
     @State private var presses = 0
 
@@ -34,7 +35,7 @@ struct CeremonyLabKeys: View {
                     .accessibilityIdentifier("public.lab.keys.close")
             }
             Spacer(minLength: 28)
-            keys
+            keys.environment(\.stationSheetSurface, surface)
             Spacer(minLength: 28)
             controls
         }
@@ -62,6 +63,12 @@ struct CeremonyLabKeys: View {
 
     private var controls: some View {
         VStack(spacing: 16) {
+            Picker("Surface", selection: $surface) {
+                Text("Solid").tag(StationSheetSurface.solid)
+                Text("Glass").tag(StationSheetSurface.glass)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("public.lab.keys.surface")
             Picker("Key state", selection: $state) {
                 ForEach(CeremonyLabKeyState.allCases, id: \.self) { Text($0.title).tag($0) }
             }

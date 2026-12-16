@@ -16,6 +16,8 @@ struct StationIconSheet: View {
     @AppStorage("station.icons.refundsShown") private var refundsShown = ""
     @State private var dark = false
     @State private var requestType: StationIconStore.Operation?
+    @State private var visibleOperation: StationIconStore.Operation?
+    private var operation: StationIconStore.Operation? { requestType ?? store.operation }
     private var asking: Bool { requestType != nil }
     @State private var applying = false
     @State private var inspecting = false
@@ -32,8 +34,8 @@ struct StationIconSheet: View {
 
     private var wake: StationIcon { icons.first ?? preview }
     private var current: StationIcon { icons.first { $0.alternateName == active } ?? wake }
-    private var locked: Bool { !store.owns(preview) }
-    private var buying: Bool { (requestType ?? store.operation) == .purchase }
+    private var locked: Bool { !store.canInstall(preview) }
+    private var buying: Bool { operation == .purchase }
     private var allOwned: Bool { store.unlockedPacks.count == StationIconPack.allCases.count }
     private var winnings: [StationIcon] {
         let packs = won ?? store.unlockedPacks
@@ -55,8 +57,15 @@ struct StationIconSheet: View {
             StationIconInspector(preview: $preview, dark: $dark)
         }
         .task {
+            guard !store.devicePreview else { return }
             if !allOwned, store.displayPrice(for: .supporter) == nil { await store.load() }
             followAccess()
+        }
+        .task(id: operation) {
+            visibleOperation = nil
+            guard let operation else { return }
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            visibleOperation = operation
         }
         .onChange(of: store.refundedPacks) { _, _ in followAccess() }
         .onChange(of: store.unlockedPacks) { _, _ in followAccess() }
@@ -221,7 +230,8 @@ struct StationIconSheet: View {
         if notice == .changeFailed { return "\(current.name) is still on your Home Screen." }
         if notice == .refunded { return "You can still use Wake and any packs you own." }
         guard let pack = preview.pack else { return "The original. Always free." }
-        return "\(pack.title) · \(packIcons.count) icons" + (locked ? " · One-time purchase" : " · Owned")
+        let access = store.devicePreview ? "Local preview" : locked ? "One-time purchase" : "Owned"
+        return "\(pack.title) · \(packIcons.count) icons · \(access)"
     }
 
     private struct Key {
@@ -238,7 +248,15 @@ struct StationIconSheet: View {
         }
     }
 
-    private var controls: some View {
+    @ViewBuilder private var controls: some View {
+        if store.devicePreview && stage == .packs {
+            LitKey("Done", fillsWidth: true) { dismiss() }
+        } else {
+            storeControls
+        }
+    }
+
+    private var storeControls: some View {
         let key = primary
         return VStack(spacing: 4) {
             Button(key.title, action: key.action)
@@ -252,13 +270,20 @@ struct StationIconSheet: View {
 
     private var primary: Key {
         if applying { return Key("Changing icon", "working", phase: .working) }
-        if let operation = requestType ?? store.operation {
+        if let operation {
+            guard visibleOperation == operation else {
+                return Key(restingKey.title, "working", phase: .working)
+            }
             switch operation {
             case .purchase: return Key("Waiting for the App Store", "working", phase: .working)
             case .restore: return Key("Restoring purchases", "working", phase: .working)
             case .load: return Key("Checking the App Store", "working", phase: .working)
             }
         }
+        return restingKey
+    }
+
+    private var restingKey: Key {
         switch stage {
         case .packs:
             if allOwned { return Key("All packs unlocked", "owned", phase: .confirmed) }
@@ -413,7 +438,7 @@ struct StationIconSheet: View {
     }
 
     private func followAccess() {
-        guard !asking else { return }
+        guard !store.devicePreview, !asking else { return }
         if let packs = awaiting?.approvedPacks(in: store) {
             guard packs.isEmpty else {
                 celebrate(packs)
@@ -435,7 +460,7 @@ struct StationIconSheet: View {
 
     private func apply() {
         let icon = preview
-        guard !applying, store.owns(icon) else { return }
+        guard !applying, store.canInstall(icon) else { return }
         applying = true
         Task {
             await store.install(icon)

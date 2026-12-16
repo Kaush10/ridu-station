@@ -2,6 +2,8 @@ import SwiftUI
 
 nonisolated public enum PublicKeyKind: Hashable, Sendable {
     case metal, lit
+
+    var ink: Color { self == .lit ? PublicColor.onLit : PublicColor.text }
 }
 
 public struct PublicKeyStyle: ButtonStyle {
@@ -34,11 +36,11 @@ public struct PublicKeyStyle: ButtonStyle {
             .opacity(phase == .working && !fillsWidth ? 0 : 1)
             .overlay {
                 if phase == .working && !fillsWidth {
-                    ProgressView().controlSize(.small).tint(PublicColor.text).accessibilityHidden(true)
+                    ProgressView().controlSize(.small).tint(kind.ink).accessibilityHidden(true)
                 }
             }
             .overlay(alignment: .leading) {
-                if phase == .working && fillsWidth { ShutterSpinner().offset(x: -21) }
+                if phase == .working && fillsWidth { ShutterSpinner(kind: kind).offset(x: -21) }
             }
             .padding(.horizontal, phase == .working && fillsWidth ? 21 : 0)
             .lineLimit(1)

@@ -16,22 +16,18 @@ nonisolated enum ShutterState: Equatable {
     }
 
     var recessed: Bool { self != .raised }
-    var readout: Bool { self != .raised && self != .held }
+    var readout: Bool { self == .confirmed || self == .disabled }
 
     var readoutColors: [Int] {
-        switch self {
-        case .confirmed: ShutterColor.confirmed
-        case .disabled: ShutterColor.disabled
-        default: ShutterColor.working
-        }
+        self == .confirmed ? ShutterColor.confirmed : ShutterColor.disabled
     }
 }
 
 public extension View {
-    func publicKeyReadout(_ phase: PublicKeyPhase, height: CGFloat = PublicMetric.key,
+    func publicKeyReadout(_ phase: PublicKeyPhase, kind: PublicKeyKind = .lit, height: CGFloat = PublicMetric.key,
                           label: PublicTextStyle = PublicType.keyLabel) -> some View {
         HStack(spacing: 6) {
-            if phase == .working { ShutterSpinner() }
+            if phase == .working { ShutterSpinner(kind: kind) }
             self
         }
         .lineLimit(1)
@@ -39,19 +35,20 @@ public extension View {
         .padding(.horizontal, 15)
         .frame(maxWidth: .infinity)
         .frame(height: height)
-        .modifier(ShutterKey(kind: .lit, height: height, label: label, ink: nil, phase: phase))
+        .modifier(ShutterKey(kind: kind, height: height, label: label, ink: nil, phase: phase))
         .accessibilityElement(children: .combine)
     }
 }
 
 struct ShutterSpinner: View {
+    let kind: PublicKeyKind
     @State private var visible = false
 
     var body: some View {
         Color.clear
             .frame(width: 14, height: 14)
             .overlay {
-                if visible { ProgressView().controlSize(.small).tint(PublicColor.text) }
+                if visible { ProgressView().controlSize(.small).tint(kind.ink) }
             }
             .accessibilityHidden(true)
             .task {
@@ -68,10 +65,12 @@ struct ShutterKey: ViewModifier {
     let ink: Color?
     let phase: PublicKeyPhase
     @Environment(\.publicChromePressed) private var pressed
+    @Environment(\.stationSheetSurface) private var surface
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     private var state: ShutterState { ShutterState(phase: phase, enabled: enabled, pressed: pressed) }
+    private var flat: Bool { surface == .glass }
     private var silver: Bool { kind == .lit }
     private var compact: Bool { height < PublicMetric.key }
     private var rim: CGFloat { compact ? 2 : 4 }
@@ -87,7 +86,7 @@ struct ShutterKey: ViewModifier {
     }
 
     private var response: Animation {
-        if reduced { return PublicMotion.shutterContrast }
+        if flat || reduced { return PublicMotion.shutterContrast }
         if state == .held { return PublicMotion.shutterDown }
         return state == .raised ? PublicMotion.shutterUp : PublicMotion.shutterResult
     }
@@ -97,51 +96,61 @@ struct ShutterKey: ViewModifier {
         let face = RoundedRectangle(cornerRadius: radius - rim, style: .continuous)
         let rail = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
-            .modifier(ShutterLabel(style: label, ink: ink ?? (silver ? PublicColor.onLit : PublicColor.text),
+            .animation(nil, value: state)
+            .modifier(ShutterLabel(style: label, ink: ink ?? kind.ink,
                                    readoutInk: readoutInk, opacity: state.readout ? 1 : 0))
             .background {
-                ZStack {
-                    face.fill(silver ? ShutterColor.silverWall : ShutterColor.graphiteWall)
-                        .offset(y: travel)
-                        .opacity(state == .raised ? 1 : 0)
-                    // Keep the grain and engraving on one opaque plate for the full gesture.
-                    ShutterPlate(silver: silver, compact: compact)
-                        .equatable()
+                if flat {
+                    PublicSurface.glassKey(shape: .continuous(radius))
+                        .background { rail.fill(PublicColor.white.opacity(silver ? 0.8 : 0)) }
+                        .overlay { rail.fill(PublicColor.black.opacity(state.recessed ? 0.12 : 0)) }
                         .overlay {
-                            LinearGradient(colors: [PublicColor.black.opacity(0.35), PublicColor.black.opacity(silver ? 0.07 : 0.12)],
-                                           startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.23))
-                                .opacity(state.recessed ? 1 : 0)
+                            rail.fill(LinearGradient(stops: state.readoutColors.shutterStops([0, 1]),
+                                                     startPoint: .top, endPoint: .bottom))
+                                .opacity(state.readout ? 0.94 : 0)
                         }
-                        .overlay {
-                            LinearGradient(stops: state.readoutColors.shutterStops([0, 1]), startPoint: .top, endPoint: .bottom)
-                                .opacity(state.readout ? 1 : 0)
-                        }
-                        .overlay {
-                            if !reduced && phase == .ready && enabled {
-                                ShutterReflection(raised: state == .raised, silver: silver, compact: compact)
+                } else {
+                    ZStack {
+                        face.fill(silver ? ShutterColor.silverWall : ShutterColor.graphiteWall)
+                            .offset(y: travel)
+                            .opacity(state == .raised ? 1 : 0)
+                        // Keep the grain and engraving on one opaque plate for the full gesture.
+                        ShutterPlate(silver: silver, compact: compact)
+                            .equatable()
+                            .overlay {
+                                LinearGradient(colors: [PublicColor.black.opacity(0.35), PublicColor.black.opacity(silver ? 0.07 : 0.12)],
+                                               startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.23))
+                                    .opacity(state.recessed ? 1 : 0)
                             }
-                        }
-                        .clipShape(face)
-                        .overlay {
-                            face.strokeBorder(PublicColor.white.opacity(state == .raised ? 0.14 : 0.04))
-                        }
-                }
-                .padding(.horizontal, rim)
-                .padding(.vertical, inset)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
-            .offset(y: reduced ? 0 : state.recessed ? travel / 2 : -travel / 2)
-            .background {
-                let stops = silver ? ShutterColor.silverRail : ShutterColor.graphiteRail
-                rail.fill(LinearGradient(stops: stops.shutterStops([0, 0.44, 0.59, 1]), startPoint: .top, endPoint: .bottom))
-                    .overlay {
-                        rail.fill(PublicColor.black.opacity(state == .confirmed || state == .disabled ? 0.77 : 0))
+                            .overlay {
+                                LinearGradient(stops: state.readoutColors.shutterStops([0, 1]), startPoint: .top, endPoint: .bottom)
+                                    .opacity(state.readout ? 1 : 0)
+                            }
+                            .overlay {
+                                if !reduced && phase == .ready && enabled {
+                                    ShutterReflection(raised: state == .raised, silver: silver, compact: compact)
+                                }
+                            }
+                            .clipShape(face)
+                            .overlay {
+                                face.strokeBorder(PublicColor.white.opacity(state == .raised ? 0.14 : 0.04))
+                            }
                     }
-                    .overlay { rail.inset(by: rim / 2).strokeBorder(PublicColor.black.opacity(0.42), lineWidth: 0.75) }
-                    .overlay { rail.stroke(PublicColor.black, lineWidth: 1) }
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                    .padding(.horizontal, rim)
+                    .padding(.vertical, inset)
+                }
+            }
+            .offset(y: reduced || flat ? 0 : state.recessed ? travel / 2 : -travel / 2)
+            .background {
+                if !flat {
+                    let stops = silver ? ShutterColor.silverRail : ShutterColor.graphiteRail
+                    rail.fill(LinearGradient(stops: stops.shutterStops([0, 0.44, 0.59, 1]), startPoint: .top, endPoint: .bottom))
+                        .overlay {
+                            rail.fill(PublicColor.black.opacity(state == .confirmed || state == .disabled ? 0.77 : 0))
+                        }
+                        .overlay { rail.inset(by: rim / 2).strokeBorder(PublicColor.black.opacity(0.42), lineWidth: 0.75) }
+                        .overlay { rail.stroke(PublicColor.black, lineWidth: 1) }
+                }
             }
             .animation(response, value: state)
     }
@@ -179,10 +188,6 @@ private struct ShutterPlate: View, Equatable {
     var body: some View {
         Canvas { context, size in
             let rect = CGRect(origin: .zero, size: size)
-            let colors = silver ? ShutterColor.silver : ShutterColor.graphite
-            let gradient = Gradient(stops: colors.shutterStops([0, 0.27, 0.64, 0.93]))
-            let end = CGPoint(x: size.width, y: size.height)
-            context.fill(Path(rect), with: .linearGradient(gradient, startPoint: .zero, endPoint: end))
             var grain = Path()
             for y in stride(from: CGFloat.zero, to: size.height, by: 2) {
                 grain.addRect(CGRect(x: 0, y: y, width: size.width, height: 1))
@@ -202,6 +207,11 @@ private struct ShutterPlate: View, Equatable {
                              with: .color(PublicColor.white.opacity(0.17)))
                 context.fill(Path(roundedRect: cut, cornerRadius: 1), with: .color(PublicColor.black.opacity(silver ? 0.35 : 0.55)))
             }
+        }
+        // Keep the opaque metal underneath even while Canvas redraws the engraving.
+        .background {
+            let colors = silver ? ShutterColor.silver : ShutterColor.graphite
+            LinearGradient(stops: colors.shutterStops([0, 0.27, 0.64, 0.93]), startPoint: .topLeading, endPoint: .bottomTrailing)
         }
     }
 }

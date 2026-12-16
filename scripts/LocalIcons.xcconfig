@@ -1,0 +1,3 @@
+// Opt in only on a local Debug build. Pass -xcconfig to include Swift packages.
+RIDU_LOCAL_CONDITIONS_Debug = DEBUG RIDU_LOCAL_ICONS
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(RIDU_LOCAL_CONDITIONS_$(CONFIGURATION))

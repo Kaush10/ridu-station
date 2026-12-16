@@ -59,6 +59,7 @@ struct StationIconPacks: View {
     }
 
     private func status(_ pack: StationIconPack) -> String {
+        if store.devicePreview { return "Local" }
         if store.owns(pack) { return "Owned" }
         if store.pendingOffer == .pack(pack) { return "Pending" }
         return store.displayPrice(for: .pack(pack)) ?? "Preview"

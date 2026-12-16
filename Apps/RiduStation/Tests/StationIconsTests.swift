@@ -45,6 +45,23 @@ struct StationIconsTests {
         }
     }
 
+    @Test func localIconPreviewDoesNotGrantOwnershipOrAffectStoreKitTests() {
+        let app = StationIconStore.shared
+        let isolated = StationIconStore()
+        #if DEBUG && RIDU_LOCAL_ICONS
+        #expect(app.devicePreview)
+        #expect(!app.supporter)
+        #expect(app.unlockedPacks.isEmpty)
+        #else
+        #expect(!app.devicePreview)
+        #endif
+        #expect(!isolated.devicePreview)
+        for icon in StationIcon.collection {
+            #expect(app.canInstall(icon) == (app.devicePreview || app.owns(icon)))
+            #expect(isolated.canInstall(icon) == (icon.alternateName == nil))
+        }
+    }
+
     @Test func everyOfferIsAOneTimePurchaseAtItsPrice() async throws {
         try await withStoreKit { _ in
             let ids = ["studio", "signal", "optics", "arcade", "clubs", "orbit", "print", "fauna", "supporter"]

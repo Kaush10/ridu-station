@@ -52,6 +52,18 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
     }
 
     static let shared = StationIconStore()
+    var devicePreview: Bool {
+        #if DEBUG && RIDU_LOCAL_ICONS
+        self === Self.shared
+        #else
+        false
+        #endif
+    }
+
+    func canInstall(_ icon: StationIcon) -> Bool {
+        owns(icon) || (devicePreview && icon.pack != nil && StationIcon.collection.contains(icon))
+    }
+
     private var products: [StationIconOffer: Product] = [:]
     private var access = Access()
     enum Operation { case load, purchase, restore }
@@ -145,12 +157,12 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
     }
 
     public static func start() {
-        guard !StationIcon.collection.isEmpty else { return }
+        guard !shared.devicePreview, !StationIcon.collection.isEmpty else { return }
         _ = listener
     }
 
     public static func becameActive() async {
-        guard !StationIcon.collection.isEmpty, !shared.busy else { return }
+        guard !shared.devicePreview, !StationIcon.collection.isEmpty, !shared.busy else { return }
         await shared.refresh()
         await shared.resetRefundedIcon()
     }
@@ -173,7 +185,7 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
     }
 
     func load() async {
-        guard !busy else { return }
+        guard !devicePreview, !busy else { return }
         operation = .load
         defer { operation = nil }
         #if DEBUG || TESTFLIGHT
@@ -195,7 +207,7 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
     }
 
     func purchase(_ offer: StationIconOffer) async {
-        guard !busy, !access.covers(offer) else { return }
+        guard !devicePreview, !busy, !access.covers(offer) else { return }
         // A pack and Supporter overlap, so any unsettled request holds every purchase.
         guard pendingOffer == nil else {
             access.status = .pending
@@ -230,7 +242,7 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
     }
 
     func restore() async {
-        guard !busy else { return }
+        guard !devicePreview, !busy else { return }
         #if DEBUG || TESTFLIGHT
         if let ceremonyLab {
             await perform(.restore) {
@@ -248,7 +260,7 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
 
     /// Asks iOS for an icon. Read `installedIcon` for what it did.
     func install(_ icon: StationIcon) async {
-        guard owns(icon) else { return }
+        guard canInstall(icon) else { return }
         #if DEBUG || TESTFLIGHT
         if ceremonyLab != nil {
             try? await Task.sleep(for: .seconds(0.6))
