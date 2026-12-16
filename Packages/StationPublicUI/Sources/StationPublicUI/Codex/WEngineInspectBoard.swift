@@ -30,7 +30,7 @@ public struct WEngineInspectBoard: Hashable, Sendable {
     public let wearers: [Wearer]
     public let isLoading: Bool
 
-    public init(_ inputs: PublicInputs, id: Int?, name: String) {
+    public init(_ inputs: PublicInputs, id: Int?, name: String, wearer: AgentID? = nil) {
         let catalog = inputs.catalog
         let companion = inputs.companion
         let entry = companion.wEngine(id: id, name: name)
@@ -58,12 +58,16 @@ public struct WEngineInspectBoard: Hashable, Sendable {
         self.passives = entry?.passives ?? [:]
 
         let roster = inputs.roster ?? AgentRoster()
-        let wearerIDs: [AgentID] = if let entry {
+        var wearerIDs: [AgentID] = if let entry {
             entry.equippedBy(in: roster)
         } else if let resolvedID {
             roster.builtAgents.filter { roster.build(of: $0)?.value.engine?.id == resolvedID }
         } else {
             []
+        }
+        if let wearer, let index = wearerIDs.firstIndex(of: wearer), index != 0 {
+            wearerIDs.remove(at: index)
+            wearerIDs.insert(wearer, at: 0)
         }
         self.wearers = wearerIDs.map { agentID in
             let known = catalog.agent(agentID)

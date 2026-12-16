@@ -2,11 +2,22 @@ import Foundation
 import StationCore
 import StationDesignKit
 import StationPublicUI
+import SwiftUI
 import Testing
 import WidgetKit
 @testable import StationPublicWidgets
 
 struct WidgetBoardTests {
+    @Test func tintedActivityLevelsRemainDistinctAfterColorIsRemoved() {
+        let values = [ActivityLampState.off, .coreDone, .done].map {
+            WidgetInk.activity($0, fullColor: false).resolve(in: EnvironmentValues()).opacity
+        }
+        #expect(values[0] < values[1])
+        #expect(values[1] < values[2])
+        #expect(values[2] == 1)
+        #expect(WidgetInk.activity(.done, fullColor: true) == PublicColor.lampGreen)
+    }
+
     @Test func thePaperMorningReadsAsPaperDrawsIt() async throws {
         let face = PublicWidgetBoard.face(source(try await fixtureSnapshot(.today)), at: america(12, 4, 9, 41),
                                           kind: .battery, family: .systemLarge)

@@ -85,7 +85,7 @@ struct EndgameArchiveRows {
             + shiyuCycles.flatMap { $0.frontiers.flatMap { $0.nodes.map(\.team) } }
     }
 
-    private static func best(_ scores: [Int?]) -> Int? {
+    fileprivate static func best(_ scores: [Int?]) -> Int? {
         scores.indices.filter { scores[$0] != nil }.max { scores[$0]! < scores[$1]! || (scores[$0]! == scores[$1]! && $0 < $1) }
     }
 }
@@ -374,12 +374,26 @@ public struct EndgameSeason: Hashable, Sendable {
     /// The first cycle HoYoLAB still serves; everything older lives only on this phone.
     public let hoyolabFrom: Date?
 
-    init(_ archive: EndgameArchiveRows) {
-        rows = (archive.shiyu + archive.assault).sorted { ($0.opens, $0.ref.mode.rawValue) > ($1.opens, $1.ref.mode.rawValue) }
+    init(_ archive: EndgameArchiveRows, assault panel: EndgameBoard.AssaultPanel) {
+        var assault = archive.assault
+        if case .live(let live) = panel, !live.afterglow.sealedBossKeys.isEmpty,
+           let current = assault.firstIndex(where: \.isOpen) {
+            // Project the same revealed results into the shelf and the head as the board shows.
+            var scores = assault.map(\.score)
+            scores[current] = live.afterglow.revealedCycleScore
+            let best = EndgameArchiveRows.best(scores)
+            assault = assault.enumerated().map { index, row in
+                EndgameArchiveRow(ref: row.ref, opens: row.opens, closes: row.closes, score: scores[index],
+                                  mark: index == current ? .stars(live.afterglow.revealedCycleStars) : row.mark,
+                                  isOpen: row.isOpen, isBest: index == best, availability: row.availability,
+                                  firstReadAt: row.firstReadAt)
+            }
+        }
+        rows = (archive.shiyu + assault).sorted { ($0.opens, $0.ref.mode.rawValue) > ($1.opens, $1.ref.mode.rawValue) }
         shiyuPoints = archive.shiyu.filter { $0.score != nil }.reversed()
-        assaultPoints = archive.assault.filter { $0.score != nil }.reversed()
+        assaultPoints = assault.filter { $0.score != nil }.reversed()
         shiyuBars = Array(archive.shiyu.prefix(5).reversed())
-        assaultBars = Array(archive.assault.prefix(4).reversed())
+        assaultBars = Array(assault.prefix(4).reversed())
         since = rows.map(\.firstReadAt).min()
         hoyolabFrom = rows.filter { $0.availability == .onThisPhoneAndHoYoLAB }.map(\.opens).min()
     }

@@ -117,7 +117,7 @@ public struct PublicAccessoryView: View {
             case .unlinked:
                 Text("Battery").publicText(Self.lockTitle)
                 Text("—").publicText(Self.lockValue)
-                Text("Link a proxy in the app").publicText(Self.lockDetail)
+                Text(face.proxy == nil ? "Link a proxy in the app" : "Sign in with HoYoLAB").publicText(Self.lockDetail)
             case .live, .estimate:
                 let current = "\(battery.isEstimate ? "≈" : "")\(battery.current ?? 0)"
                 Text("\(Text(current)) \(Text(lockLine(battery)).foregroundStyle(WidgetInk.lockDim))")

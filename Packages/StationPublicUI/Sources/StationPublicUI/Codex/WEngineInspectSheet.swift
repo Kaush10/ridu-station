@@ -6,6 +6,7 @@ struct WEngineInspectSheet: View {
     let engineID: Int?
     let engineName: String
     let root: PublicRoot
+    var wearer: AgentID?
     var onWearer: ((AgentID) -> Void)?
 
     @Namespace private var refinementKey
@@ -17,7 +18,7 @@ struct WEngineInspectSheet: View {
 
     var body: some View {
         let inputs = station.inputs
-        let board = WEngineInspectBoard(inputs, id: engineID, name: engineName)
+        let board = WEngineInspectBoard(inputs, id: engineID, name: engineName, wearer: wearer)
         let owned = board.wearers.first.flatMap { WEngineRefinement(rawValue: $0.refinement) }
         let refinement = selection ?? owned ?? .r1
         let loading = read.loading || board.isLoading

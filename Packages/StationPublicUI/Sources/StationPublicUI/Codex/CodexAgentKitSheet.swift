@@ -250,9 +250,7 @@ private struct AgentKitSections: View {
                 KitMindscapeDeck(entries: entry.mindscapes, owned: build?.mindscape)
             }
         }
-        .onChange(of: large, initial: true) { _, full in
-            if full { requestedFull = false }
-        }
+        .onChange(of: large) { requestedFull = false }
         .task(id: large ? jump : nil) {
             guard large, let jump else { return }
             withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {

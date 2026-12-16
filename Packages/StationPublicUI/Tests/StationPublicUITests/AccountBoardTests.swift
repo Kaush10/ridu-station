@@ -109,6 +109,24 @@ struct AccountBoardTests {
         #expect(board.connections.map(\.id) == [fixtureAccount])
     }
 
+    @Test func anElapsedRetryDeadlineEnablesRefresh() throws {
+        var inputs = PublicInputs(now: america(12, 4, 9, 41), account: .hoyolab(fixtureRole, fixtureAccount))
+        inputs.archive.profiles.upsert(fixtureRole, linkedAccount: fixtureAccount)
+        inputs.gate = .retryLater(.httpError(500), at: inputs.now.addingTimeInterval(60))
+        #expect(AccountBoard(inputs).hoyolab?.isEnabled == false)
+        inputs.now.addTimeInterval(60)
+        let source = try #require(AccountBoard(inputs).hoyolab)
+        #expect(source.isEnabled && source.action == .refreshHoYoLAB)
+        #expect(!source.status.detail.contains("trying again"))
+    }
+
+    @Test func oneUnavailableFeedDoesNotBlockSignIn() {
+        var inputs = PublicInputs(now: america(12, 4, 9, 41))
+        inputs.events = CatalogFeed(content: PublicEventsFeedClient.bundled, origin: .bundled(fallbackFrom: .offline))
+        inputs.banners = CatalogFeed(content: [], origin: .live(fetchedAt: inputs.now))
+        #expect(!AccountBoard(inputs).isOffline)
+    }
+
     @Test func enkaProblemsReadPlainly() {
         var inputs = PublicInputs(now: america(12, 4, 9, 41), account: .uidOnly(fixtureRole))
         inputs.agentReads.showcaseTriedAt = america(12, 4, 9, 40)

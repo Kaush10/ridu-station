@@ -549,7 +549,7 @@ private struct EndgameAssaultHeroSlab: View {
         let plan = live.afterglow
         let shownScore = plan.revealedCycleScore
         let shownStars = plan.revealedCycleStars
-        let shownChange = live.last?.score.map { shownScore - $0 }
+        let shownChange = live.change
         let primaryBosses = Array(live.bosses.filter { !$0.isAdversity }.prefix(3))
         let remaining = max(0, AssaultCycle.maxStars - shownStars)
 
@@ -585,7 +585,7 @@ private struct EndgameAssaultHeroSlab: View {
 
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     if plan.hasPendingCeremony {
-                        Text(plan.beats.count == 1 ? "New result ready" : "\(plan.beats.count) new results ready")
+                        Text(plan.revealTitle)
                             .publicText(EndgameStyle.starsToGo, color: PublicColor.amber)
                         Spacer(minLength: 8)
                         Text("Tap to reveal ›").publicText(EndgameStyle.sectionMeta)

@@ -231,6 +231,16 @@ nonisolated public enum EndgameSquadScanRosterGap: Hashable, Sendable {
     case refreshHoYoLAB
     case refreshShowcase
 
+    static func linked(_ inputs: PublicInputs) -> Self {
+        if inputs.isReading { return .reading }
+        switch inputs.gate {
+        case .paused(.sessionExpired, _): return .signIn
+        case .paused(.captchaRequired, _): return .verify
+        case .paused(.chroniclePrivate, _): return .chroniclePrivate
+        case .open, .paused, .retryLater: return .refreshHoYoLAB
+        }
+    }
+
     public var title: String {
         self == .reading ? "Reading your roster…" : "No agents yet"
     }
@@ -275,13 +285,7 @@ public enum EndgameSquadScanPlanner {
             default: return .refreshShowcase
             }
         }
-        if inputs.isReading { return .reading }
-        switch inputs.gate {
-        case .paused(.sessionExpired, _): return .signIn
-        case .paused(.captchaRequired, _): return .verify
-        case .paused(.chroniclePrivate, _): return .chroniclePrivate
-        case .open, .paused, .retryLater: return .refreshHoYoLAB
-        }
+        return .linked(inputs)
     }
 
     public static func isFolded(board: EndgameBoard) -> Bool {

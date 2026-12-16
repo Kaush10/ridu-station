@@ -111,7 +111,7 @@ struct CeremonyLab: View {
             case .redeem:
                 CeremonyLabRedemption(replay: CeremonyLabRedeemReplay(now: now, alreadyUsed: alreadyUsed))
             case .endgame:
-                EndgameAfterglowSheet(plan: CeremonyLabSamples.endgame(now: now), initialBossName: nil,
+                EndgameAfterglowSheet(plan: CeremonyLabSamples.endgame(now: now),
                                       format: EndgameFormat(region: .america), mode: .ceremonyLabReplay)
             case .checkIn:
                 CeremonyLabCheckIn(inputs: CeremonyLabSamples.inputs(now: now))

@@ -156,6 +156,8 @@ public struct AccountBoard: Hashable, Sendable {
             return source(.amber, "Battle Chronicle private" + read, .retry)
         case .paused:
             return source(.amber, "Verify in HoYoLAB" + read, .verify)
+        case .retryLater(_, let at) where inputs.now >= at:
+            return source(.amber, "Ready to retry" + read, .refreshHoYoLAB)
         case .retryLater(.maintenance, let at):
             return source(.amber, "Maintenance · back about \(format.time(at))", .refreshHoYoLAB, enabled: false)
         case .retryLater(_, let at):
@@ -218,7 +220,9 @@ public struct AccountBoard: Hashable, Sendable {
 extension PublicInputs {
     public var isOffline: Bool {
         if case .retryLater(.offline, _) = gate { return true }
-        return events?.origin == .bundled(fallbackFrom: .offline)
+        // A timeout at the events host alone says nothing about access to HoYoLAB.
+        let offline = CatalogOrigin.bundled(fallbackFrom: .offline)
+        return events?.origin == offline && (banners == nil || banners?.origin == offline)
     }
 }
 

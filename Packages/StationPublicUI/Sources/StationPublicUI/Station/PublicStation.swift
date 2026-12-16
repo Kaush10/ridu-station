@@ -988,7 +988,10 @@ public final class PublicStation {
     func foregroundMinute() async {
         let day = inputs.clock.day(containing: inputs.now)
         tick()
-        if day != inputs.clock.day(containing: inputs.now) {
+        if inputs.account.isLinked, case .retryLater(let reason, _) = inputs.gate,
+           inputs.gate.allowsBackgroundRead(at: inputs.now) {
+            if reason == .offline { await refresh() } else { await refreshHoYoLAB() }
+        } else if day != inputs.clock.day(containing: inputs.now) {
             await refreshHoYoLAB()
         }
     }

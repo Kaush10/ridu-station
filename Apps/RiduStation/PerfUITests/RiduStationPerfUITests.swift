@@ -499,6 +499,16 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         interruptThenDismiss(text("LINK YOUR PROXY"))
     }
 
+    @MainActor func testSharedEngineOpensOnTheAgentBeingInspected() {
+        open("agents", route: "agents?sheet=build&agent=1411&tab=discs")
+        let engine = app.buttons["build.discs.engine"]
+        XCTAssertTrue(engine.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        engine.tap()
+        let owner = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "wEngine.build.")).firstMatch
+        XCTAssertTrue(owner.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertEqual(owner.identifier, "wEngine.build.1411")
+    }
+
     @MainActor func testEngineExpandsCollapsesAndDismisses() {
         open("codex", route: "codex?sheet=wEngine&id=14137&name=Qingming+Birdcage", board: "06.7")
         let title = text("W-ENGINE")

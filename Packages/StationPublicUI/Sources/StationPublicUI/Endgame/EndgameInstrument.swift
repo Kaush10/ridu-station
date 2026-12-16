@@ -129,16 +129,16 @@ private struct EndgameAssaultBay: View {
     var body: some View {
         switch panel {
         case .live(let live):
-            EndgameBay("Deadly Assault", detail: scoreLine(live.cycle, change: live.change), bars: bars) {
+            EndgameBay("Deadly Assault", detail: scoreLine(live.afterglow.revealedCycleScore, change: live.change), bars: bars) {
                 EndgameBayCountdown(lead: "closes in", interval: live.cycle.closes.timeIntervalSince(now),
                                     urgent: live.cycle.closes.timeIntervalSince(now) <= urgentWindow)
             } mark: {
                 EndgameAssaultMark()
             } figure: {
-                stars(live.cycle.stars)
+                stars(live.afterglow.revealedCycleStars)
             }
         case .tallying(let tally):
-            EndgameBay("Deadly Assault", detail: Text("Final · \(scoreLine(tally.cycle, change: tally.change))"), bars: bars) {
+            EndgameBay("Deadly Assault", detail: Text("Final · \(scoreLine(tally.cycle.score, change: tally.change))"), bars: bars) {
                 if let next = tally.next {
                     EndgameBayCountdown(lead: "next in", interval: next.opens.timeIntervalSince(now))
                 } else {
@@ -173,10 +173,10 @@ private struct EndgameAssaultBay: View {
         PublicFigure("\(stars)", unit: " of \(AssaultCycle.maxStars) ★", style: EndgameStyle.figure, unitStyle: EndgameStyle.unit)
     }
 
-    private func scoreLine(_ cycle: AssaultCycle, change: Int?) -> Text {
-        guard let change else { return Text(EndgameFormat.number(cycle.score)) }
+    private func scoreLine(_ score: Int, change: Int?) -> Text {
+        guard let change else { return Text(EndgameFormat.number(score)) }
         let delta = Text(EndgameFormat.signed(change)).foregroundStyle(change < 0 ? PublicColor.down : PublicColor.up).fontWeight(.bold)
-        return Text("\(EndgameFormat.number(cycle.score)) · \(delta)")
+        return Text("\(EndgameFormat.number(score)) · \(delta)")
     }
 }
 

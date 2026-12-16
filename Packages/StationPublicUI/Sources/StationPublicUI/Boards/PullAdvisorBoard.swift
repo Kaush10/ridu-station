@@ -194,9 +194,10 @@ nonisolated public enum PullAdvisorBoard: Hashable, Sendable {
         return ownedCount(roster, in: context.catalog) == 0 ? .noAgents : nil
     }
 
-    /// Counts owned agents the way `RosterPullAdvisor` does: HoYoLAB's agent list once read, else agents with a build.
+    /// A showcase is only a subset, even after linking, until the first roster read succeeds.
     private static func ownedCount(_ roster: AgentRoster, in catalog: PublicCatalog) -> Int {
-        let owned = Set(roster.agents?.value.map(\.id) ?? roster.builtAgents)
+        guard let agents = roster.agents else { return 0 }
+        let owned = Set(agents.value.map(\.id))
         return Set(catalog.agents.map(\.id)).intersection(owned).count
     }
 }

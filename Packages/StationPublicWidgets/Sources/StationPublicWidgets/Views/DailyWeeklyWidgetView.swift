@@ -64,7 +64,7 @@ public struct PublicDailyWeeklyWidgetView: View {
                     }
                 } else {
                     Spacer(minLength: 6)
-                    Text("Link a proxy in the app").publicText(WidgetType.line)
+                    Text(face.proxy == nil ? "Link a proxy in the app" : "Sign in with HoYoLAB").publicText(WidgetType.line)
                     Spacer(minLength: 0)
                 }
             }

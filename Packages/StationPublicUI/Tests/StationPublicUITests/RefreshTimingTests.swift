@@ -79,6 +79,26 @@ struct RefreshTimingTests {
         #expect(probe.notes.withLock { $0 } == 2)
     }
 
+    @Test(arguments: [HoYoLABError.offline, .httpError(500)])
+    func foregroundRetriesOnceWhenTheDeadlinePasses(_ error: HoYoLABError) async throws {
+        let probe = Probe()
+        probe.time.withLock { $0.addTimeInterval(3600) }
+        let station = try await probe.start()
+        station.setGate(.retryLater(error, at: station.inputs.now.addingTimeInterval(120)))
+        probe.time.withLock { $0.addTimeInterval(60) }
+        await station.foregroundMinute()
+        #expect(probe.notes.withLock { $0 } == 1)
+        probe.time.withLock { $0.addTimeInterval(60) }
+        await station.foregroundMinute()
+        #expect(station.inputs.gate == .open)
+        #expect(probe.notes.withLock { $0 } == 2)
+        probe.time.withLock { $0.addTimeInterval(1200) }
+        await station.foregroundMinute()
+        station.setGate(.paused(.chroniclePrivate(retcode: 10102), since: station.inputs.now))
+        await station.foregroundMinute()
+        #expect(probe.notes.withLock { $0 } == 2)
+    }
+
     @Test func freshBackgroundReadIsReusedWhenTheFeedsAreDue() async throws {
         let probe = Probe()
         let station = try await probe.start()

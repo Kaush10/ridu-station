@@ -41,6 +41,11 @@ struct EndgameAfterglowTests {
         #expect(second.previousScore == 4_860)
         #expect(second.newScore == 6_140)
         #expect(second.deltaScore == 1_280)
+        #expect(plan.starting(with: second.boss.name).beats == [second, first])
+        #expect(assault.change == nil)
+        #expect(board.season.assaultBars.last?.score == 14_920)
+        #expect(board.season.assaultBars.last?.mark == .stars(6))
+        #expect(board.season.assaultBars.first { $0.isBest }?.score == 16_380)
 
         #expect(plan.includesCycleComplete)
         #expect(plan.baselineCycleScore == 14_920)
@@ -90,6 +95,10 @@ struct EndgameAfterglowTests {
             deltaScore: secondBeat.deltaScore,
             cycleID: mid.cycle.id
         )
+        guard case .live(let finale) = EndgameBoard(station.inputs).assault else { throw Unexpected.panel }
+        #expect(finale.afterglow.hasPendingCeremony)
+        #expect(finale.afterglow.beats.isEmpty)
+        #expect(finale.afterglow.revealTitle == "9 of 9 ready")
         await station.acknowledgeAssaultCycleComplete(cycleID: mid.cycle.id)
 
         let finalBoard = EndgameBoard(station.inputs)

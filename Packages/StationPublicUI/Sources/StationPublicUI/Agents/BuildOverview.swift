@@ -78,11 +78,19 @@ struct BuildGradeCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("BUILD GRADE · \(report.roleClass.displayName.uppercased())")
-                    .publicText(PublicTextStyle(10, .semibold, tracking: 0.07, color: PublicColor.muted))
-                Spacer(minLength: 6)
-                Text(BuildFormat.precision(report.precision)).publicText(BuildStyle.small)
+            let grade = Text("BUILD GRADE · \(report.roleClass.displayName.uppercased())")
+                .publicText(PublicTextStyle(10, .semibold, tracking: 0.07, color: PublicColor.muted))
+            let precision = Text(BuildFormat.precision(report.precision)).publicText(BuildStyle.small)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    grade.fixedSize()
+                    Spacer(minLength: 6)
+                    precision.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    grade
+                    precision
+                }
             }
             .padding(.horizontal, 2)
             HStack(alignment: .bottom) {

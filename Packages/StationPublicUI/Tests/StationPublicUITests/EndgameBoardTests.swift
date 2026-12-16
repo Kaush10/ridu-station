@@ -81,6 +81,7 @@ struct EndgameBoardTests {
         #expect(assault.last?.score == 14_920)
         #expect(assault.best?.score == 16_380)
         #expect(assault.bossesTried == 0)
+        #expect(assault.change == nil)
         #expect(assault.bosses.map(\.name) == ["Miasmic Fiend - Unfathomable", "Notorious - Marionette", "Sacrifice - Bringer"])
         #expect(assault.bosses.map(\.shortName) == ["Unfathomable", "Marionette", "Bringer"])
         #expect(assault.bosses.map(\.fits) == [4, 7, 2])
@@ -100,7 +101,8 @@ struct EndgameBoardTests {
     }
 
     @Test func aPartialClearCountsTheBossesTried() async throws {
-        let board = EndgameBoard(try await openScene(.endgamePartial).inputs)
+        let inputs = try await openScene(.endgamePartial).inputs
+        let board = EndgameBoard(inputs)
 
         #expect(board.readout == "SHIYU 5/7 · ASSAULT 0/9 · 19H")
         #expect(board.lip == .amber)
@@ -108,12 +110,36 @@ struct EndgameBoardTests {
         #expect(shiyu.cycle.outcome == .reached(frontier: 5))
         #expect(shiyu.sides.isEmpty)
         #expect(assault.bossesTried == 1)
+        #expect(assault.change == nil)
+        let ref = EndgameCycleRef(.assault, assault.cycle.id)
+        guard case .assault(let detail) = try #require(EndgameCycleDetail(inputs, ref: ref)) else { throw Unexpected.panel }
+        #expect(detail.scoreChange == nil)
+        #expect(detail.starsChange == nil)
+        let card = try #require(EndgameShareCard(inputs, ref: ref))
+        #expect(card.primaryScore == 1_840)
+        #expect(card.cycleChange == nil)
+        let shiyuCard = try #require(EndgameShareCard(inputs, ref: EndgameCycleRef(.shiyu, shiyu.cycle.id)))
+        #expect(shiyuCard.primaryScore == nil)
+        #expect(shiyuCard.bosses.isEmpty)
         #expect(assault.bosses.map(\.run?.score) == [1_840, nil, nil])
         #expect(assault.bosses.first?.run?.delta == EndgameDelta(amount: -3_260, since: america(9, 26, 4, 0)))
     }
 
     @Test func theFirstCycleListsInsteadOfCharting() async throws {
-        let season = EndgameBoard(try await openScene(.endgameFirstCycle).inputs).season
+        let station = try await openScene(.endgameFirstCycle)
+        let sealed = EndgameBoard(station.inputs)
+        guard case .live(let live) = sealed.assault else { throw Unexpected.panel }
+        // This fixture first read an empty cycle. The next read brought back three new results.
+        #expect(live.afterglow.beats.count == 3)
+        #expect(live.cycle.score == 14_920)
+        #expect(sealed.season.assaultBars.last?.mark == .stars(0))
+        #expect(sealed.season.assaultBars.last?.score == 0)
+        #expect(sealed.season.assaultBars.first { $0.isBest }?.score == 13_550)
+        for beat in live.afterglow.beats {
+            await station.acknowledgeAssaultBeat(boss: beat.boss.name, stars: beat.newStars, score: beat.newScore,
+                                                isNewBest: beat.isNewBest, deltaScore: beat.deltaScore, cycleID: live.cycle.id)
+        }
+        let season = EndgameBoard(station.inputs).season
 
         #expect(!season.showsChart)
         #expect(season.isAllFromHoYoLAB)

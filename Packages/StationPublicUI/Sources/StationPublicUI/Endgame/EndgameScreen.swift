@@ -14,7 +14,7 @@ struct EndgameScreen: View {
     @State private var scanSessionID = UUID()
     @State private var initialSavedScan: EndgameScanRecord?
     @State private var pullAdvisorPresented = false
-    @State private var linkAfterDismiss = false
+    @State private var linkAfterDismiss: PublicSheetRoute?
 
     var body: some View {
         let inputs = station.inputs
@@ -112,17 +112,17 @@ struct EndgameScreen: View {
             case .companion(let route):
                 CodexPresentedSheet(route: route, root: .endgame)
             case .pullAdvisor:
-                EndgamePullAdvisorSheet {
-                    linkAfterDismiss = true
+                EndgamePullAdvisorSheet { route in
+                    linkAfterDismiss = route
                     pullAdvisorPresented = false
                 }
             case .afterglow(let payload):
                 #if DEBUG
-                EndgameAfterglowSheet(plan: payload.plan, initialBossName: payload.initialBossName,
+                EndgameAfterglowSheet(plan: payload.plan,
                                       format: format, mode: .live(onShare: { present(.share($0)) }),
                                       debugStage: payload.debugStage)
                 #else
-                EndgameAfterglowSheet(plan: payload.plan, initialBossName: payload.initialBossName,
+                EndgameAfterglowSheet(plan: payload.plan,
                                       format: format, mode: .live(onShare: { present(.share($0)) }))
                 #endif
             }
@@ -204,9 +204,9 @@ struct EndgameScreen: View {
     }
 
     private func linkIfRequested() {
-        guard linkAfterDismiss else { return }
-        linkAfterDismiss = false
-        present(.account)
+        guard let route = linkAfterDismiss else { return }
+        linkAfterDismiss = nil
+        present(route)
     }
 
     private func presentCodex(_ route: CodexSheetRoute) {
@@ -214,7 +214,7 @@ struct EndgameScreen: View {
     }
 
     private func openAfterglow(_ plan: EndgameAfterglowPlan, initialBoss: String?) {
-        activeAfterglow = EndgameAfterglowPresentation(plan: plan, initialBossName: initialBoss)
+        activeAfterglow = EndgameAfterglowPresentation(plan: plan.starting(with: initialBoss))
     }
 
     private func openScanSpace(savedRecord: EndgameScanRecord?, board: EndgameBoard) {
@@ -264,7 +264,6 @@ struct EndgameScreen: View {
         else { return }
         activeAfterglow = EndgameAfterglowPresentation(
             plan: live.afterglow,
-            initialBossName: nil,
             debugStage: debugStage
         )
         #endif
@@ -273,13 +272,12 @@ struct EndgameScreen: View {
 
 private struct EndgameAfterglowPresentation: Hashable, Identifiable {
     let plan: EndgameAfterglowPlan
-    let initialBossName: String?
     #if DEBUG
     var debugStage: EndgameAfterglowDebugStage?
     #endif
 
     var id: String {
-        "afterglow:\(plan.cycleID):\(initialBossName ?? "all")"
+        "afterglow:\(plan.cycleID):\(plan.beats.first?.id ?? "all")"
     }
 }
 

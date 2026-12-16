@@ -13,10 +13,12 @@ public enum EndgameCycleDetail: Hashable, Sendable {
         public let suggestion: Suggestion?
         public let cover: [Cover]
 
-        public var scoreChange: Int? { last?.score.map { cycle.score - $0 } }
+        private var canCompare: Bool { !row.isOpen || cycle.hasFullTrial }
+
+        public var scoreChange: Int? { canCompare ? last?.score.map { cycle.score - $0 } : nil }
 
         public var starsChange: Int? {
-            guard case .stars(let stars)? = last?.mark else { return nil }
+            guard canCompare, case .stars(let stars)? = last?.mark else { return nil }
             return cycle.stars - stars
         }
     }
@@ -158,7 +160,11 @@ public struct EndgameShareCard: Hashable, Sendable {
         case .assault:
             assaultCycle = archive.assaultCycle(ref.id)
             shiyuCycle = archive.shiyuCycles.first { $0.opens <= moment && moment < $0.closes }
-            cycleChange = previousRow?.score.flatMap { prev in assaultCycle.map { $0.score - prev } }
+            if let cycle = assaultCycle, !row.isOpen || cycle.hasFullTrial {
+                cycleChange = previousRow?.score.map { cycle.score - $0 }
+            } else {
+                cycleChange = nil
+            }
         case .shiyu:
             shiyuCycle = archive.shiyuCycle(ref.id)
             assaultCycle = archive.assaultCycles.first { $0.opens <= moment && moment < $0.closes }
@@ -166,9 +172,10 @@ public struct EndgameShareCard: Hashable, Sendable {
         }
         assault = assaultCycle
         shiyu = shiyuCycle
-        let runs = assaultCycle?.runs ?? []
-        let bossCards = assaultCycle.map { lineups.bosses(of: $0, archive: archive) } ?? []
-        let afterglowPlan = assaultCycle.map { cycle in
+        let featured = ref.mode == .assault ? assaultCycle : nil
+        let runs = featured?.runs ?? []
+        let bossCards = featured.map { lineups.bosses(of: $0, archive: archive) } ?? []
+        let afterglowPlan = featured.map { cycle in
             EndgameAfterglowPlan.detect(
                 cycle: cycle,
                 bosses: bossCards,

@@ -257,6 +257,10 @@ public struct StationShellNavigationPage<Destination: StationShellDestination>: 
                     .sharedBackgroundVisibility(.hidden)
                 }
         }
+        .onOpenURL { url in
+            // A widget can reopen the current root without changing the selection.
+            if shell.isOpen, PublicLink(url: url) != nil { shell.close(withHaptic: false) }
+        }
         .onChange(of: selection) { _, _ in
             if shell.isOpen { shell.close(withHaptic: false) }
         }

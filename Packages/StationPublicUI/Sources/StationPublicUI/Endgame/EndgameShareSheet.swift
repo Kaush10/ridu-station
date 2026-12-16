@@ -103,10 +103,11 @@ struct EndgameShareSheet: View {
         return VStack(spacing: 14) {
             HStack(spacing: 12) {
                 ZStack(alignment: .bottomLeading) {
-                    EndgameBossStage(url: card.spotlightBoss?.art, name: card.spotlightBoss?.shortLabel ?? "Assault",
+                    EndgameBossStage(url: card.spotlightBoss?.art ?? card.hero,
+                                     name: card.spotlightBoss?.shortLabel ?? card.heroName ?? card.ref.mode.title,
                                      weakness: card.spotlightBoss?.weakness,
                                      mode: .thumbnail(radius: 6),
-                                     image: card.spotlightBoss?.art.flatMap { previewArt[$0] })
+                                     image: (card.spotlightBoss?.art ?? card.hero).flatMap { previewArt[$0] })
                         .frame(width: 40, height: 28)
                         .frame(maxHeight: .infinity, alignment: .top)
                     palette.slabMid
@@ -229,9 +230,10 @@ struct EndgameShareSheet: View {
         let bossPixels = Self.bossMaxPixels(scale: exportScale)
         let stickerPixels = Self.stickerMaxPixels(scale: exportScale)
         let existingArt = art
+        let artURLs = card.artURLs
         return RenderedSharePNG {
             var resolved = existingArt
-            for url in card.bosses.compactMap(\.art) where resolved[url] == nil {
+            for url in artURLs where resolved[url] == nil {
                 if let cgImage = await PublicImageCache.shared.image(for: url, maxPixelSize: bossPixels) {
                     resolved[url] = cgImage
                 }
@@ -267,7 +269,7 @@ struct EndgameShareSheet: View {
     private func load(_ card: EndgameShareCard, stickerURL: URL?) async {
         let scale = max(displayScale, 1)
         let bossPixels = Self.bossMaxPixels(scale: scale)
-        for url in card.bosses.compactMap(\.art) where art[url] == nil {
+        for url in card.artURLs where art[url] == nil {
             guard !Task.isCancelled else { return }
             if let cgImage = await PublicImageCache.shared.image(for: url, maxPixelSize: bossPixels), !Task.isCancelled {
                 art[url] = cgImage
@@ -292,6 +294,12 @@ struct EndgameShareSheet: View {
 
 extension EndgameShareCard {
     var artURLs: [URL] { ([hero] + bosses.map(\.art)).compactMap(\.self) }
+
+    var primaryScore: Int? {
+        if ref.mode == .assault { return assault?.score }
+        if case .cleared(_, _, let score) = shiyu?.outcome { return score }
+        return nil
+    }
 
     var miniMark: String {
         if let assault, ref.mode == .assault {
@@ -337,7 +345,7 @@ struct EndgameShareCardView: View {
             ZStack(alignment: .top) {
                 EndgameBossStage(
                     url: spotlight?.art,
-                    name: spotlight?.shortLabel ?? card.heroName ?? "Endgame",
+                    name: spotlight?.shortLabel ?? card.heroName ?? card.ref.mode.title,
                     weakness: spotlight?.weakness,
                     mode: .trophyHero,
                     image: spotlight?.art.flatMap { art[$0] } ?? card.hero.flatMap { art[$0] }
@@ -381,7 +389,7 @@ struct EndgameShareCardView: View {
                         PublicFigure(card.miniMark, style: EndgameStyle.trophyResult)
                         Spacer(minLength: 8)
                         VStack(alignment: .trailing, spacing: 1) {
-                            if let score = primaryScore {
+                            if let score = card.primaryScore {
                                 PublicFigure(EndgameFormat.number(score), style: EndgameStyle.trophyScore)
                             }
                             if let change = card.cycleChange {
@@ -468,12 +476,6 @@ struct EndgameShareCardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(boss.isHighlight ? EndgameStyle.trophyPillHighlight : EndgameStyle.trophyPillGround,
                     in: .rect(cornerRadius: EndgameStyle.trophyPillRadius))
-    }
-
-    private var primaryScore: Int? {
-        if card.ref.mode == .assault { return card.assault?.score }
-        if case .cleared(_, _, let score) = card.shiyu?.outcome { return score }
-        return card.assault?.score
     }
 
     private var footerLead: String {

@@ -352,6 +352,30 @@ struct CodexDeck: Hashable {
 }
 
 extension CodexBoard {
+    /// Search can offer a result outside the current filters. Resolve it against the catalog, not just the visible cards.
+    func searchTarget(_ id: String) -> CodexDeckTarget? {
+        let parts = id.split(separator: "-", maxSplits: 1)
+        guard parts.count == 2 else { return nil }
+        let key = String(parts[1])
+        switch parts[0] {
+        case "boss": return .route(.bossDossier(bossName: key))
+        case "engine":
+            return wEngines.first { $0.id == Int(key) }.map { .route(.wEngine(id: $0.id, name: $0.name)) }
+        case "disc":
+            return driveDiscs.first { $0.id == Int(key) }.map { .route(.driveDisc(id: $0.id, name: $0.name)) }
+        case "bangboo":
+            return bangboos.first { $0.id == key || $0.name == key }.map { .route(.bangboo(name: $0.name)) }
+        case "agent":
+            guard let raw = Int(key) else { return nil }
+            let agent = AgentID(raw)
+            if let row = agents.first(where: { $0.id == agent }) {
+                return row.owned == nil ? .route(.agentKit(name: row.referenceName)) : .build(agent)
+            }
+            return coming.first { $0.agentID == agent }.map { .route(.agentKit(name: $0.name)) }
+        default: return nil
+        }
+    }
+
     func rowIDs(_ items: [CodexSearchItem]) -> Set<String> {
         var ids = Set<String>()
         for item in items {

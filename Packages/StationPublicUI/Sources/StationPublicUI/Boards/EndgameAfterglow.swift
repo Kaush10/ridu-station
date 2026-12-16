@@ -42,7 +42,7 @@ public struct EndgameAfterglowPlan: Hashable, Sendable {
     public let opens: Date
     public let closes: Date
     public let bosses: [EndgameBossCard]
-    public let beats: [EndgameAfterglowBeat]
+    public private(set) var beats: [EndgameAfterglowBeat]
     public let includesCycleComplete: Bool
     public let baselineCycleScore: Int
     public let finalCycleScore: Int
@@ -57,6 +57,23 @@ public struct EndgameAfterglowPlan: Hashable, Sendable {
     public let newBestDeltasByKey: [String: Int]
     public let sealedBossKeys: Set<String>
     public let baselineRunsByKey: [String: EndgameAfterglowRecord.RunBaseline]
+
+    func starting(with boss: String?) -> Self {
+        guard let boss, let index = beats.firstIndex(where: { $0.id == EndgameAfterglowRecord.bossKey(boss) }),
+              index != beats.startIndex else { return self }
+        var ordered = self
+        let first = ordered.beats.remove(at: index)
+        ordered.beats.insert(first, at: 0)
+        return ordered
+    }
+
+    var revealTitle: String {
+        switch beats.count {
+        case 0: "9 of 9 ready"
+        case 1: "New result ready"
+        default: "\(beats.count) new results ready"
+        }
+    }
 
     public var hasPendingCeremony: Bool {
         !beats.isEmpty || includesCycleComplete

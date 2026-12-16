@@ -110,15 +110,16 @@ struct TodayActions: View {
         Menu {
             switch board.connection {
             case .noAccount, .uidOnly:
-                Button("Sign in with HoYoLAB", systemImage: "person.crop.circle") { account() }
+                Button("Sign in with HoYoLAB", systemImage: "person.crop.circle") { signIn() }
             case .sessionExpired:
-                Button("Sign in again", systemImage: "person.crop.circle") { account() }
+                Button("Sign in again", systemImage: "person.crop.circle") { signIn() }
             case .verify, .chroniclePrivate:
                 Button("Read again", systemImage: "arrow.clockwise") { read(retry: true) }
                 Button("Account", systemImage: "person.crop.circle") { account() }
             case .reading, .fresh, .maintenance, .offline, .unavailable:
                 if board.bulbs.contains(where: { $0.daily == .checkIn && !$0.isDone }) {
                     Button("Check in", systemImage: "calendar.badge.checkmark") { Task { await station.signCheckIn() } }
+                        .disabled(!station.inputs.gate.allowsBackgroundRead(at: station.inputs.now))
                 }
                 Button("Read now", systemImage: "arrow.clockwise") { read(retry: false) }
                 Button("Account", systemImage: "person.crop.circle") { account() }
@@ -144,7 +145,7 @@ struct TodayActions: View {
             defer { refreshing = false }
             let account = station.inputs.uid
             let previous = station.inputs.today?.readAt
-            if retry { await station.retryReads() } else { await station.refresh() }
+            if retry { await station.retryReads() } else { await station.retryConnection() }
             guard !Task.isCancelled, account == station.inputs.uid else { return }
             if station.inputs.gate != .open || station.writeError != nil {
                 interrupted += 1
@@ -152,6 +153,10 @@ struct TodayActions: View {
                 completed += 1
             }
         }
+    }
+
+    private func signIn() {
+        navigation.present(.accountPage(.signIn), on: .today)
     }
 
     private func account() {

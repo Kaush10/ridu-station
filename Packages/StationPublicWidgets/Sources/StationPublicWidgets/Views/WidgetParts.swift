@@ -1,6 +1,7 @@
 import StationPublicUI
 import StationDesignKit
 import SwiftUI
+import WidgetKit
 
 nonisolated public enum PublicWidgetSize: String, CaseIterable, Hashable, Sendable {
     case small, medium, large, circular, rectangular, inline
@@ -30,6 +31,15 @@ nonisolated enum WidgetInk {
     static let lockTrack = PublicColor.white.opacity(0x40 / 255)
     static let lockOff = PublicColor.white.opacity(0x33 / 255)
     static let lockPartial = PublicColor.white.opacity(0x80 / 255)
+
+    // Tinted and Clear remap opaque colors to the same ink. Encode progress in alpha as well.
+    static func activity(_ state: ActivityLampState, fullColor: Bool) -> Color {
+        switch state {
+        case .done: fullColor ? PublicColor.lampGreen : PublicColor.white
+        case .coreDone: fullColor ? PublicColor.lampGreenDim : PublicColor.white.opacity(0.55)
+        case .off: fullColor ? PublicColor.lampOff : lockTrack
+        }
+    }
 
     static func rgb(_ hex: UInt32, _ alpha: Double = 1) -> Color {
         Color(.sRGB, red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255,
@@ -61,6 +71,7 @@ nonisolated enum WidgetType {
 }
 
 struct WidgetLamp: View {
+    @Environment(\.widgetRenderingMode) private var mode
     enum Tone { case green, amber, off }
 
     let tone: Tone
@@ -68,19 +79,28 @@ struct WidgetLamp: View {
 
     var body: some View {
         Group {
-            switch tone {
-            case .green:
-                PublicSurface(shape: .capsule, paints: [.solid(PublicColor.lampGreen)],
-                              shadows: [.inset(0, 1, 0, 0, 0xFFFFFF80), .outer(0, 0, 0, 2, 0x0B0C0EFF),
-                                        .outer(0, 0, 8, 0, 0x39D3538C)])
-            case .amber:
-                PublicSurface(shape: .capsule, paints: [.solid(WidgetInk.amberLamp)],
-                              shadows: [.inset(0, 1, 0, 0, 0xFFFFFF80), .outer(0, 0, 8, 0, 0xFFB02099)])
-            case .off:
-                PublicSurface(shape: .capsule, paints: [.solid(PublicColor.unlit)], shadows: [.outer(0, 0, 0, 2, 0x0B0C0EFF)])
+            if mode != .fullColor {
+                Circle().fill(tone == .off ? WidgetInk.lockTrack : PublicColor.white)
+                    .widgetAccentable(tone != .off)
+            } else {
+                fullColorLamp
             }
         }
         .frame(width: size, height: size)
+    }
+
+    @ViewBuilder private var fullColorLamp: some View {
+        switch tone {
+        case .green:
+            PublicSurface(shape: .capsule, paints: [.solid(PublicColor.lampGreen)],
+                          shadows: [.inset(0, 1, 0, 0, 0xFFFFFF80), .outer(0, 0, 0, 2, 0x0B0C0EFF),
+                                    .outer(0, 0, 8, 0, 0x39D3538C)])
+        case .amber:
+            PublicSurface(shape: .capsule, paints: [.solid(WidgetInk.amberLamp)],
+                          shadows: [.inset(0, 1, 0, 0, 0xFFFFFF80), .outer(0, 0, 8, 0, 0xFFB02099)])
+        case .off:
+            PublicSurface(shape: .capsule, paints: [.solid(PublicColor.unlit)], shadows: [.outer(0, 0, 0, 2, 0x0B0C0EFF)])
+        }
     }
 }
 
@@ -102,10 +122,12 @@ struct WidgetLampStrip: View {
 }
 
 struct WidgetWire: View {
+    @Environment(\.widgetRenderingMode) private var mode
     let lit: Bool
 
     var body: some View {
         PublicSurface(shape: .rounded(1), paints: [.solid(lit ? PublicColor.lampGreenDim : PublicColor.unlit)])
+            .opacity(mode == .fullColor || lit ? 1 : 0.25)
             .frame(height: 2)
     }
 }
@@ -130,6 +152,7 @@ struct WidgetBulbList: View {
 }
 
 struct WidgetCellMeter: View {
+    @Environment(\.widgetRenderingMode) private var mode
     let meter: CellMeterReading
     var cellHeight: CGFloat = 16
 
@@ -141,13 +164,17 @@ struct WidgetCellMeter: View {
             }
         }
         .padding(5)
-        .publicSurface(.well(radius: 10))
+        .widgetWell(radius: 10, fullColor: mode == .fullColor)
         .accessibilityElement()
         .accessibilityLabel(meter.capped ? "Battery full, every cell red" : "\(meter.lit) of \(CellMeterReading.cells) cells lit")
     }
 
     @ViewBuilder private func cell(lit: Bool) -> some View {
-        if meter.capped {
+        if mode != .fullColor {
+            RoundedRectangle(cornerRadius: PublicRadius.placeholder)
+                .fill(lit ? PublicColor.white : WidgetInk.lockTrack)
+                .widgetAccentable(lit)
+        } else if meter.capped {
             PublicSurface(shape: .rounded(3), paints: [.vertical([(0xFF6B5EFF, 0), (0xE8322AFF, 1)])],
                           shadows: [.outer(0, 0, 6, 0, 0xE8322A66)])
         } else if lit {
@@ -160,13 +187,18 @@ struct WidgetCellMeter: View {
 }
 
 struct WidgetSegments: View {
+    @Environment(\.widgetRenderingMode) private var mode
     let lit: Int
     let total: Int
 
     var body: some View {
         HStack(spacing: 3) {
             ForEach(0..<max(1, total), id: \.self) { index in
-                if index < lit {
+                if mode != .fullColor {
+                    RoundedRectangle(cornerRadius: PublicRadius.indicator)
+                        .fill(index < lit ? PublicColor.white : WidgetInk.lockTrack)
+                        .widgetAccentable(index < lit)
+                } else if index < lit {
                     PublicSurface(shape: .rounded(2), paints: [.vertical([(0x5CF27AFF, 0), (0x1FDC4AFF, 1)])],
                                   shadows: [.outer(0, 0, 6, 0, 0x39D35359)])
                 } else {
@@ -179,10 +211,12 @@ struct WidgetSegments: View {
 }
 
 struct WidgetSilverBar: View {
+    @Environment(\.widgetRenderingMode) private var mode
     let fraction: Double
 
     var body: some View {
         PublicSurface(shape: .rounded(2), paints: [.solid(PublicColor.artGround)], shadows: [.inset(0, 1, 2, 0, 0x000000BF)])
+            .opacity(mode == .fullColor ? 1 : 0.1)
             .overlay(alignment: .leading) {
                 GeometryReader { proxy in
                     PublicSurface(shape: .rounded(2), paints: [.horizontal([(0xF5F5F5FF, 0), (0xA1A1A1FF, 1)])])
@@ -194,14 +228,16 @@ struct WidgetSilverBar: View {
 }
 
 struct WidgetStars: View {
+    @Environment(\.widgetRenderingMode) private var mode
     let earned: Int
     let total: Int
     var style = WidgetType.stars
 
     var body: some View {
+        let unearned = mode == .fullColor ? PublicColor.machined : WidgetInk.lockTrack
         let groups = stride(from: 0, to: total, by: 3).map { start in
             (start..<min(total, start + 3)).reduce(Text("")) { line, index in
-                Text("\(line)\(Text("★").foregroundStyle(index < earned ? PublicColor.text : PublicColor.machined))")
+                Text("\(line)\(Text("★").foregroundStyle(index < earned ? PublicColor.text : unearned))")
             }
         }
         let line = groups.enumerated().reduce(Text("")) { line, group in
@@ -238,6 +274,14 @@ struct WidgetSlab: ViewModifier {
 }
 
 extension View {
+    @ViewBuilder func widgetWell(radius: CGFloat, fullColor: Bool) -> some View {
+        if fullColor {
+            publicSurface(.well(radius: radius))
+        } else {
+            background(PublicColor.white.opacity(0.1), in: RoundedRectangle(cornerRadius: radius))
+        }
+    }
+
     func widgetSlab(_ size: PublicWidgetSize) -> some View {
         modifier(WidgetSlab(padding: size == .small ? 14 : 16))
     }

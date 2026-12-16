@@ -53,6 +53,30 @@ struct CodexDeckTests {
                               group: group, equippedOnly: equippedOnly, now: now)
     }
 
+    @Test func searchOpensItemsOutsideTheVisibleFilters() async throws {
+        let inputs = try await inputs()
+        let board = CodexBoard(inputs)
+        let engine = try #require(board.wEngines.first { $0.equippedCount == 0 && $0.rarity == .s })
+        let equipped = try await deck(.wEngines, equippedOnly: true, inputs: inputs)
+        let aRank = try await deck(.wEngines, tokens: [.rank(.a)], inputs: inputs)
+        let target = CodexDeckTarget.route(.wEngine(id: engine.id, name: engine.name))
+        #expect(!equipped.targets.values.contains(target))
+        #expect(!aRank.targets.values.contains(target))
+        #expect(board.searchTarget("engine-\(engine.id)") == target)
+        let owned = try #require(board.agents.first { $0.owned != nil })
+        #expect(board.searchTarget("agent-\(owned.id.rawValue)") == .build(owned.id))
+    }
+
+    @Test func inspectingABuildPrefersThatAgentsCopyOfASharedEngine() async throws {
+        let station = try await openScene(.agents)
+        await station.readAgents()
+        let catalog = WEngineInspectBoard(station.inputs, id: 13115, name: "Kaboom the Cannon")
+        let build = WEngineInspectBoard(station.inputs, id: 13115, name: "Kaboom the Cannon", wearer: AgentID(1411))
+        #expect(catalog.wearers.first?.id == AgentID(1151))
+        #expect(build.wearers.first?.id == AgentID(1411))
+        #expect(Set(catalog.wearers) == Set(build.wearers))
+    }
+
     @Test func engineSpecialtyCoverKeepsTheCatalogTotal() async throws {
         let selected = try await deck(.wEngines, tokens: [.specialty(.rupture)])
         #expect(selected.cover.kicker == "W-ENGINES · RUPTURE")

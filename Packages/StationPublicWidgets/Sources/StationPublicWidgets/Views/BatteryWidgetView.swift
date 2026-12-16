@@ -1,6 +1,7 @@
 import StationPublicUI
 import StationDesignKit
 import SwiftUI
+import WidgetKit
 
 public struct PublicBatteryWidgetView: View {
     let face: PublicWidgetFace
@@ -96,7 +97,7 @@ public struct PublicBatteryWidgetView: View {
                 Text("Full at").publicText(WidgetType.quiet)
                 Text(format.time(fullAt)).publicText(WidgetType.fullAt)
             } else {
-                Text("Link a proxy").publicText(WidgetType.quiet)
+                Text(face.proxy == nil ? "Link a proxy" : "Sign in with HoYoLAB").publicText(WidgetType.quiet)
             }
         }
     }
@@ -134,7 +135,7 @@ public struct PublicBatteryWidgetView: View {
     @ViewBuilder private func line(compact: Bool) -> some View {
         switch battery.reading {
         case .unlinked:
-            Text(compact ? "Link a proxy" : "Sign in with HoYoLAB to start").publicText(WidgetType.line).lineLimit(1)
+            Text(compact ? (face.proxy == nil ? "Link a proxy" : "Sign in with HoYoLAB") : "Sign in with HoYoLAB to start").publicText(WidgetType.line).lineLimit(1)
         case .live, .estimate:
             if let since = battery.cappedSince {
                 Text("Capped since \(format.time(since))").publicText(WidgetType.line, color: PublicColor.down).lineLimit(1)
@@ -149,6 +150,7 @@ public struct PublicBatteryWidgetView: View {
 }
 
 struct WidgetActivityWell: View {
+    @Environment(\.widgetRenderingMode) private var mode
     let activity: PublicWidgetFace.Activity
 
     var body: some View {
@@ -165,22 +167,24 @@ struct WidgetActivityWell: View {
                 }
             }
             .padding(.trailing, 8)
-            WidgetActivityGrid(columns: activity.columns)
+            WidgetActivityGrid(columns: activity.columns, fullColor: mode == .fullColor)
                 .frame(height: 82)
             HStack(spacing: 12) {
-                legend(PublicColor.lampGreen, "All done")
-                legend(PublicColor.lampGreenDim, "Core done")
-                legend(PublicColor.lampOff, "Unobserved")
+                legend(.done, "All done")
+                legend(.coreDone, "Core done")
+                legend(.off, "Unobserved")
             }
         }
         .padding(.vertical, 10)
         .padding(.horizontal, 11)
-        .publicSurface(.well(radius: 12))
+        .widgetWell(radius: 12, fullColor: mode == .fullColor)
     }
 
-    private func legend(_ color: Color, _ title: String) -> some View {
+    private func legend(_ state: ActivityLampState, _ title: String) -> some View {
         HStack(spacing: 5) {
-            PublicSurface(shape: .rounded(2), paints: [.solid(color)]).frame(width: 8, height: 8)
+            RoundedRectangle(cornerRadius: PublicRadius.indicator)
+                .fill(WidgetInk.activity(state, fullColor: mode == .fullColor))
+                .frame(width: 8, height: 8)
             Text(title).publicText(WidgetType.legend)
         }
     }
@@ -188,6 +192,7 @@ struct WidgetActivityWell: View {
 
 struct WidgetActivityGrid: View {
     let columns: [[ActivityLampState?]]
+    let fullColor: Bool
 
     var body: some View {
         Canvas { context, size in
@@ -198,11 +203,7 @@ struct WidgetActivityGrid: View {
                 for (row, day) in days.enumerated() {
                     guard let day else { continue }
                     let rect = CGRect(x: CGFloat(column) * step, y: CGFloat(row) * 12, width: cell, height: 10)
-                    let color: Color = switch day {
-                    case .done: PublicColor.lampGreen
-                    case .coreDone: PublicColor.lampGreenDim
-                    case .off: PublicColor.lampOff
-                    }
+                    let color = WidgetInk.activity(day, fullColor: fullColor)
                     context.fill(Path(roundedRect: rect, cornerRadius: 2.5), with: .color(color))
                 }
             }

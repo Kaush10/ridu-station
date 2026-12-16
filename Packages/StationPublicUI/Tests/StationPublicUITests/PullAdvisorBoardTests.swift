@@ -22,6 +22,17 @@ struct PullAdvisorBoardTests {
         #expect([guest, empty, linked].map(PullAdvisorBoard.prompt) == [.guest, .noAgents, nil])
     }
 
+    @Test func aShowcaseAloneCannotIdentifyUnownedAgents() async throws {
+        let station = try await openScene(.agentsEnkaOnly)
+        await station.refreshShowcase()
+        let inputs = station.inputs
+        let roster = try #require(inputs.roster)
+        #expect(!roster.builtAgents.isEmpty && roster.agents == nil)
+        let context = PullAdvisorContext(catalog: inputs.catalog, roster: roster)
+        #expect(PullAdvisorBoard.prompt(for: context) == .noAgents)
+        #expect(PullAdvisorBoard(context: context) == .noAgents)
+    }
+
     @Test func candidatesGroupByLiftInImpactOrder() throws {
         let advice = try advice(owning: [support, stun])
         let top = advice.sections(.topImpact)

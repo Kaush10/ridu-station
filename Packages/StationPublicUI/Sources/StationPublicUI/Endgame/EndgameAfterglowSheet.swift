@@ -11,7 +11,6 @@ nonisolated enum EndgameAfterglowDebugStage: String, CaseIterable, Sendable {
 
 struct EndgameAfterglowSheet: View {
     let plan: EndgameAfterglowPlan
-    let initialBossName: String?
     let format: EndgameFormat
     let mode: Mode
 
@@ -460,13 +459,6 @@ struct EndgameAfterglowSheet: View {
             return
         }
         #endif
-        if let initialBossName {
-            let key = EndgameAfterglowRecord.bossKey(initialBossName)
-            if let index = plan.beats.firstIndex(where: { $0.id == key }) {
-                runBeat(index: index)
-                return
-            }
-        }
         if !plan.beats.isEmpty {
             runBeat(index: 0)
         } else {

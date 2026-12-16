@@ -87,10 +87,9 @@ struct EndgameSquadScanPreBattleEntry: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Run Squad Scan")
                             .publicText(EndgameStyle.scanEntryTitle)
-                            .lineLimit(1)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text("Three boss squads, no repeated agents")
                             .publicText(EndgameStyle.detail)
-                            .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
@@ -139,7 +138,7 @@ struct EndgameSquadScanFoldedRow: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Run Squad Scan")
                             .publicText(EndgameStyle.scanFoldedTitle)
-                            .lineLimit(1)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(saved.thisCycle.isEmpty ? "Cleared · scan again" : "Cleared · squads saved")
                             .publicText(EndgameStyle.muted)
                             .lineLimit(1)

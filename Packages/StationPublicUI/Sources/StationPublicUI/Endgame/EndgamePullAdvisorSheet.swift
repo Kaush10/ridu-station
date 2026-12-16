@@ -3,7 +3,7 @@ import StationDesignKit
 import SwiftUI
 
 struct EndgamePullAdvisorSheet: View {
-    let onLink: () -> Void
+    let onLink: (PublicSheetRoute) -> Void
 
     @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -42,9 +42,15 @@ struct EndgamePullAdvisorSheet: View {
                            detail: "Scores unowned agents once HoYoLAB returns your roster.",
                            linkTitle: nil, reading: true)
             case .noAgents:
-                promptCard(title: "No agents synced yet",
-                           detail: "Refresh HoYoLAB to load your roster and score unowned agents.",
-                           linkTitle: nil)
+                let gap = EndgameSquadScanRosterGap.linked(station.inputs)
+                promptCard(title: "No agents synced yet", detail: gap.detail ?? "", linkTitle: gap.keyTitle) {
+                    switch gap {
+                    case .signIn: onLink(.accountPage(.signIn))
+                    case .verify, .chroniclePrivate: onLink(.accountPage(.verify))
+                    case .refreshHoYoLAB: Task { await station.retryReads() }
+                    case .reading, .refreshShowcase: break
+                    }
+                }
             case .advice(let advice):
                 adviceContent(advice)
             }
@@ -163,7 +169,8 @@ struct EndgamePullAdvisorSheet: View {
         .accessibilityIdentifier("endgame.pullAdvisor.section.\(section.lift.rawValue)")
     }
 
-    private func promptCard(title: String, detail: String, linkTitle: String?, reading: Bool = false) -> some View {
+    private func promptCard(title: String, detail: String, linkTitle: String?, reading: Bool = false,
+                            action: (() -> Void)? = nil) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
@@ -176,7 +183,7 @@ struct EndgamePullAdvisorSheet: View {
             }
             .accessibilityElement(children: .combine)
             if let linkTitle {
-                MetalKey(linkTitle, fillsWidth: true, action: onLink)
+                MetalKey(linkTitle, fillsWidth: true, action: action ?? { onLink(.account) })
                     .accessibilityIdentifier("endgame.pullAdvisor.link")
             }
         }

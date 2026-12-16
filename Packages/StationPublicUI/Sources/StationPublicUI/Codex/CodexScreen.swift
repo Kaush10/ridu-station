@@ -51,7 +51,7 @@ struct CodexScreen: View {
                         CodexStatusRow(subject: "Codex", loading: read.loading) { read.retry() }
                             .padding(.horizontal, PublicMetric.gutter).padding(.top, 12)
                     }
-                    lead(deck, board: board, surface: surface, searched: searched, loading: loading)
+                    lead(deck, board: board, surface: surface, matches: matches, loading: loading)
                     // A category's sections are its own deck: a switch cross-fades them in place, where a lazy stack
                     // would hold the old sections' space as they fade and slide the new ones up.
                     DeckView(kind: deck.kind, sections: deck.sections, layout: layout.wrappedValue, proxy: proxy,
@@ -91,7 +91,7 @@ struct CodexScreen: View {
             }
         }
         .stationSearch($navigation.codexSearch, in: StationSearchFace(surface), isPresented: $searching,
-                       open: { openSuggestion($0, deck: deck) }) {
+                       open: { open(board.searchTarget($0), from: deck) }) {
             ViewSortMenu(layout: layout) {
                 CodexViewMenu(category: category, preferences: preferences, tokens: tokens,
                               animation: PublicMotion.unlessReduced(PublicMotion.land, reduceMotion))
@@ -141,7 +141,8 @@ struct CodexScreen: View {
     }
 
     @ViewBuilder
-    private func lead(_ deck: CodexDeck, board: CodexBoard, surface: CodexSearchSurface, searched: Bool, loading: String?) -> some View {
+    private func lead(_ deck: CodexDeck, board: CodexBoard, surface: CodexSearchSurface, matches: Set<String>?, loading: String?) -> some View {
+        let searched = matches != nil
         if !searched || deck.isEmpty || deck.cover.specialty != nil {
             CodexCoverDeck(cover: deck.cover, category: deck.category, counts: Self.counts(board), loading: loading, tokens: tokens) {
                 select($0, from: deck)
@@ -173,6 +174,13 @@ struct CodexScreen: View {
                 } else {
                     MetalKey("Show all W-Engines", fillsWidth: true) { preferences.equippedOnly.wrappedValue = false }
                 }
+            }
+            .padding(.horizontal, PublicMetric.gutter)
+            .padding(.top, 14)
+        } else if deck.isEmpty && equippedOnly && (matches?.isEmpty == false || !searched) {
+            StationGlyphCard(systemName: "line.3.horizontal.decrease", title: "No equipped W-Engines",
+                             message: searched ? "None of the matching W-Engines are equipped." : "No agents have a W-Engine equipped.") {
+                MetalKey("Show all W-Engines", fillsWidth: true) { preferences.equippedOnly.wrappedValue = false }
             }
             .padding(.horizontal, PublicMetric.gutter)
             .padding(.top, 14)
@@ -261,23 +269,6 @@ struct CodexScreen: View {
         opens += 1
         navigation.present(CodexSheetRoute.stageBuffs(cycleId: station.inputs.companion.currentAssaultBrief?.cycleId),
                            on: .codex)
-    }
-
-    private func openSuggestion(_ id: String, deck: CodexDeck) {
-        let card: String? = switch id {
-        case let id where id.hasPrefix("boss-"):
-            deck.targets.keys.first { deck.targets[$0] == .route(.bossDossier(bossName: String(id.dropFirst(5)))) }
-        case let id where id.hasPrefix("engine-"): "wengine-" + id.dropFirst(7)
-        case let id where id.hasPrefix("disc-"): id
-        case let id where id.hasPrefix("bangboo-"): "codex-bangboo-" + id.dropFirst(8)
-        case let id where id.hasPrefix("agent-"): "codex-agent-" + id.dropFirst(6)
-        default: nil
-        }
-        if id.hasPrefix("boss-"), card == nil {
-            open(.route(.bossDossier(bossName: String(id.dropFirst(5)))), from: deck)
-        } else {
-            open(card.flatMap { deck.targets[$0] }, from: deck)
-        }
     }
 
     private func apply(_ extras: [String: String]) {

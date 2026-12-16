@@ -100,6 +100,7 @@ struct AgentsScreen: View {
             }
             // Scrolling to the anchor by id snapped the next drag back to it; the edge does not.
             .scrollPosition($position)
+            .scrollDismissesKeyboard(.immediately)
             .modifier(DeckRestore(scope: list.scope, sections: deck.sections, marks: marks, position: $position))
             .onChange(of: list) { _, next in
                 if CodexListPreferences.restoresLists { lastList = next.rawValue }

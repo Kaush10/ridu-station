@@ -128,7 +128,7 @@ private struct BuildDrawerContent: View {
         .sheet(item: $detail) { item in
             switch item {
             case .engine(let engineID, let name):
-                WEngineInspectSheet(engineID: engineID, engineName: name, root: root, onWearer: showWearer)
+                WEngineInspectSheet(engineID: engineID, engineName: name, root: root, wearer: id, onWearer: showWearer)
             case .set(let setID, let name):
                 DriveDiscInspectSheet(discID: setID, discName: name, root: root, onWearer: showWearer)
             case .history: BuildHistorySheet(agent: id)

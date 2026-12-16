@@ -16,6 +16,11 @@ public struct EndgameCycleRef: Hashable, Sendable {
     }
 }
 
+extension AssaultCycle {
+    // Compare a live total only once all three trial bosses have a result. Adversity is separate.
+    var hasFullTrial: Bool { runs.count >= 3 }
+}
+
 public struct EndgameBoard: Hashable, Sendable {
     struct Input: Equatable {
         let now: Date
@@ -86,8 +91,11 @@ public struct EndgameBoard: Hashable, Sendable {
         public let bosses: [EndgameBossCard]
         public let afterglow: EndgameAfterglowPlan
 
-        public var change: Int? { last?.score.map { cycle.score - $0 } }
-        public var bossesTried: Int { bosses.count { $0.run != nil } }
+        public var change: Int? {
+            guard cycle.hasFullTrial, afterglow.sealedBossKeys.isEmpty else { return nil }
+            return last?.score.map { cycle.score - $0 }
+        }
+        public var bossesTried: Int { cycle.runs.count }
     }
 
     public struct AssaultTally: Hashable, Sendable {
@@ -173,7 +181,7 @@ public struct EndgameBoard: Hashable, Sendable {
         readout = Self.readout(shiyu: shiyu, assault: assault, now: now)
         track = EndgameResetTrack(now: now, timeZone: inputs.region.timeZone, shiyu: shiyu, assault: assault,
                                   nextAssault: catalog.nextAssaultLineup(after: now)?.opens ?? inputs.nextAssaultBrief?.startsAt)
-        season = EndgameSeason(archive)
+        season = EndgameSeason(archive, assault: assault)
         shareable = assaultNow?.ref ?? shiyuNow?.ref
         savedSquads = EndgameSquadScanPlanner.savedSquads(inputs: inputs, board: self)
     }
