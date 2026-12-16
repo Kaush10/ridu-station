@@ -192,8 +192,8 @@ struct PullsPlanEditor: View {
                     PullsGoalOrder(goals: draft.goals) { draft.goals = $0 }
                 case .mark(let id):
                     PullsMarkPulledPage(target: nil, goalID: id)
-                        .onChange(of: station.libraryPlanner.activeGoals) { _, goals in
-                            if goals != draft.original?.goals { dismiss() }
+                        .onChange(of: station.libraryPlanner.activePlan) { _, plan in
+                            if plan != draft.original { dismiss() }
                         }
                 }
             }
@@ -297,6 +297,20 @@ struct PullsPlanEditor: View {
             }
             .frame(minHeight: 44)
             .goalListRow()
+            if planner.activePlanID == plan.id, let next = draft.goals.first {
+                VStack(spacing: 12) {
+                    Button("Record S-rank") { path.append(.mark(next.id)) }
+                        .buttonStyle(PullsStyle.sheetKey(.metal))
+                        .disabled(dirty)
+                    if dirty {
+                        Text("Save changes before recording a result.")
+                            .publicText(PullsStyle.detail)
+                            .multilineTextAlignment(.center)
+                    }
+                }
+                .padding(.vertical, 8)
+                .goalListRow()
+            }
             ForEach(draft.goals) { goal in
                 Button { path.append(.goal(goal)) } label: {
                     PullsGoalRow(goal: goal, goals: draft.goals, editing: true)
@@ -313,20 +327,6 @@ struct PullsPlanEditor: View {
                 .buttonStyle(.publicKey(.metal, compact: true))
                 .frame(minHeight: 58)
                 .goalListRow()
-            if planner.activePlanID == plan.id, let next = draft.goals.first {
-                VStack(spacing: 12) {
-                    Button("Mark a pull") { path.append(.mark(next.id)) }
-                        .buttonStyle(PullsStyle.sheetKey(.metal))
-                        .disabled(dirty)
-                    if dirty {
-                        Text("Save changes before marking a pull.")
-                            .publicText(PullsStyle.detail)
-                            .multilineTextAlignment(.center)
-                    }
-                }
-                .padding(.vertical, 22)
-                .goalListRow()
-            }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)

@@ -335,6 +335,37 @@ struct PullsHistoryBoardTests {
 
 @MainActor
 struct PullsMarkPulledTests {
+    @Test func aLostWeaponRollPreservesTheGoalAndCannotBeChargedTwice() async throws {
+        let station = try await openScene(.pulls)
+        let planner = station.libraryPlanner
+        let goal = try #require(planner.activeGoals.first { $0.channel == .wEngine })
+        let mark = try #require(PullsMarkPulled(station.inputs, goalID: goal.id))
+        let entry = PullsMarkPulled.Entry(mark: mark, outcome: .lost, pull: 65)
+        let history = station.inputs.archive.pulls
+        #expect(mark.canLose)
+        #expect(mark.changes(at: entry.pull, outcome: .lost).map(\.after) == ["0", "Guaranteed", "31"])
+        #expect(await station.recordResult(entry))
+        let saved = station.libraryPlanner
+        #expect(saved.activeGoals == planner.activeGoals)
+        #expect(saved.wallet?.limitedPulls == 31)
+        #expect(saved.pity(on: .wEngine) == GachaPity(pulls: 0, guaranteed: true))
+        #expect(PullsMarkPulled(station.inputs, goalID: goal.id)?.canLose == false)
+        #expect(await station.recordResult(entry) == false)
+        #expect(station.libraryPlanner == saved)
+        #expect(station.inputs.archive.pulls == history)
+    }
+
+    @Test func aChangedWalletInvalidatesTheResultBeforeSaving() async throws {
+        let station = try await openScene(.pulls)
+        let goal = try #require(station.libraryPlanner.activeGoals.first)
+        let mark = try #require(PullsMarkPulled(station.inputs, goalID: goal.id))
+        #expect(!mark.canLose)
+        await station.setWallet(try #require(PullWallet(polychromes: 0, encryptedMasterTapes: 90)))
+        let updated = station.libraryPlanner
+        #expect(await station.recordResult(.init(mark: mark, outcome: .got, pull: 76)) == false)
+        #expect(station.libraryPlanner == updated)
+    }
+
     @Test func markingPulledStartsAtTheMedianAndShowsWhatChanges() async throws {
         let station = try await openScene(.pulls)
         let lighter = try #require(PullTarget(agent: AgentID(1161), copy: .mindscape(0)))
