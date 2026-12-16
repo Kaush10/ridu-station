@@ -47,7 +47,7 @@ struct EndgameShareSheet: View {
                     let allArtURLs = card.artURLs + (stickerURL.map { [$0] } ?? [])
 
                     VStack(spacing: 0) {
-                        EndgameShareCardView(
+                        EndgameTrophyCardView(
                             card: card,
                             format: format,
                             showsUID: showsUID,
@@ -122,7 +122,7 @@ struct EndgameShareSheet: View {
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(card.shareHeadline).publicText(EndgameStyle.trophySheetTitle)
-                    Text("PNG Image · \(EndgameShareCardView.exportWidth) × \(EndgameShareCardView.exportHeight)")
+                    Text("PNG Image · \(EndgameTrophyCardView.exportWidth) × \(EndgameTrophyCardView.exportHeight)")
                         .publicText(EndgameStyle.trophySheetSub)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -226,7 +226,7 @@ struct EndgameShareSheet: View {
     private func shareItem(card: EndgameShareCard, region: ServerRegion, stickerURL: URL?) -> RenderedSharePNG {
         let showUID = showsUID
         let showServer = showsServer
-        let exportScale = EndgameShareCardView.exportScale
+        let exportScale = EndgameTrophyCardView.exportScale
         let bossPixels = Self.bossMaxPixels(scale: exportScale)
         let stickerPixels = Self.stickerMaxPixels(scale: exportScale)
         let existingArt = art
@@ -245,7 +245,7 @@ struct EndgameShareSheet: View {
             let finalArt = resolved
             return await MainActor.run {
                 let images = finalArt.mapValues { Image(decorative: $0, scale: exportScale) }
-                let face = EndgameShareCardView(
+                let face = EndgameTrophyCardView(
                     card: card,
                     format: EndgameFormat(region: region),
                     showsUID: showUID,
@@ -284,7 +284,7 @@ struct EndgameShareSheet: View {
     }
 
     private static func bossMaxPixels(scale: CGFloat) -> Int {
-        PublicImageCache.bucketedPixelSize(CGSize(width: EndgameShareCardView.width, height: 230), scale: scale)
+        PublicImageCache.bucketedPixelSize(CGSize(width: EndgameTrophyCardView.width, height: 230), scale: scale)
     }
 
     private static func stickerMaxPixels(scale: CGFloat) -> Int {
@@ -322,7 +322,7 @@ extension EndgameShareCard {
     }
 }
 
-struct EndgameShareCardView: View {
+struct EndgameTrophyCardView: View {
     static let width: CGFloat = 316
     static let height: CGFloat = 395
     static let exportWidth = 1080

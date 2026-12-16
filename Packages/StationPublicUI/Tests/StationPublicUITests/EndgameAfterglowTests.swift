@@ -179,8 +179,8 @@ struct EndgameAfterglowTests {
         #expect(card.spotlightDelta == 5_405)
         #expect(card.spotlightIsNewBest)
         #expect(card.stickerAgentIDs.contains(AgentID(1261)))
-        #expect(EndgameShareCardView.exportWidth == 1080)
-        #expect(EndgameShareCardView.exportHeight == 1350)
+        #expect(EndgameTrophyCardView.exportWidth == 1080)
+        #expect(EndgameTrophyCardView.exportHeight == 1350)
     }
 
     @Test func riduStrollTeamStickerCastingResolvesByAgentAndFallsBackCleanly() async throws {
