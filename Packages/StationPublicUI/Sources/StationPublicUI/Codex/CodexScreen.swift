@@ -15,6 +15,8 @@ struct CodexScreen: View {
     @State private var arriving: CodexCategory?
     @State private var switches = 0
     @State private var opens = 0
+    @State private var browse: CodexBrowse?
+    @State private var builds: AgentsBrowse?
     private let preferences = CodexPreferences()
 
     var body: some View {
@@ -53,7 +55,7 @@ struct CodexScreen: View {
                     // A category's sections are its own deck: a switch cross-fades them in place, where a lazy stack
                     // would hold the old sections' space as they fade and slide the new ones up.
                     DeckView(kind: deck.kind, sections: deck.sections, layout: layout.wrappedValue, proxy: proxy,
-                             chrome: .codex, marks: marks, onOpen: { open(deck.targets[$0.id]) },
+                             chrome: .codex, marks: marks, onOpen: { open(deck.targets[$0.id], from: deck) },
                              onTrailing: { _ in openStageBuffs() }, menu: { _ -> EmptyView? in nil }) {
                         EmptyView()
                     } footer: { _ in
@@ -98,12 +100,7 @@ struct CodexScreen: View {
         .scrollDismissesKeyboard(.immediately)
         .sensoryFeedback(PublicHaptics.segment, trigger: switches)
         .sensoryFeedback(PublicHaptics.selection, trigger: opens)
-        .sheet(item: navigation.codexSheetBinding(of: .codex)) { route in
-            CodexPresentedSheet(route: route, root: .codex)
-        }
-        .sheet(item: navigation.sheet(of: .codex, where: { !$0.isAccount })) { route in
-            AgentsSheet(route: route, root: .codex)
-        }
+        .modifier(CodexSheets(browse: $browse, builds: $builds))
         .onAppear {
             let extras = navigation.extras(of: .codex)
             if CodexListPreferences.restoresLists, extras.isEmpty, let last = CodexCategory(rawValue: lastCategory) {
@@ -243,13 +240,17 @@ struct CodexScreen: View {
         }
     }
 
-    private func open(_ target: CodexDeckTarget?) {
+    /// Opens a card from the deck on screen, so its pager follows the same filters, sort and search.
+    private func open(_ target: CodexDeckTarget?, from deck: CodexDeck) {
+        let inputs = station.inputs
         switch target {
         case .route(let route):
             opens += 1
+            browse = CodexBrowse(opening: route, from: deck, catalog: inputs.catalog, uid: inputs.uid)
             navigation.present(route, on: .codex)
         case .build(let agent):
             opens += 1
+            builds = AgentsBrowse(opening: agent, from: deck, uid: inputs.uid)
             navigation.presentBuild(of: agent, on: .codex)
         case nil:
             break
@@ -273,9 +274,9 @@ struct CodexScreen: View {
         default: nil
         }
         if id.hasPrefix("boss-"), card == nil {
-            open(.route(.bossDossier(bossName: String(id.dropFirst(5)))))
+            open(.route(.bossDossier(bossName: String(id.dropFirst(5)))), from: deck)
         } else {
-            open(card.flatMap { deck.targets[$0] })
+            open(card.flatMap { deck.targets[$0] }, from: deck)
         }
     }
 
@@ -301,6 +302,30 @@ struct CodexScreen: View {
         let sort: String
         let group: String?
         let equippedOnly: Bool
+    }
+}
+
+/// The sheets the Codex presents. One opened from the deck keeps that deck's order; a link, the head or another sheet
+/// opens with none and pages everything.
+private struct CodexSheets: ViewModifier {
+    @Binding var browse: CodexBrowse?
+    @Binding var builds: AgentsBrowse?
+    @Environment(PublicNavigation.self) private var navigation
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: navigation.codexSheetBinding(of: .codex)) { [browse] route in
+                CodexPresentedSheet(route: route, root: .codex, browse: browse?.route == route ? browse : nil)
+            }
+            .sheet(item: navigation.sheet(of: .codex, where: { !$0.isAccount })) { [builds] route in
+                AgentsSheet(route: route, root: .codex, browse: builds?.route == route ? builds : nil)
+            }
+            .onChange(of: navigation.codexSheet(of: .codex)) { _, route in
+                if browse?.route != route { browse = nil }
+            }
+            .onChange(of: navigation.sheet(of: .codex)) { _, route in
+                if builds?.route != route { builds = nil }
+            }
     }
 }
 
@@ -380,6 +405,7 @@ extension CodexCategory {
 struct CodexPresentedSheet: View {
     let route: CodexSheetRoute
     let root: PublicRoot
+    var browse: CodexBrowse? = nil
 
     var body: some View {
         #if DEBUG
@@ -403,9 +429,9 @@ struct CodexPresentedSheet: View {
         case .driveDisc(let id, let name):
             DriveDiscInspectSheet(discID: id, discName: name, root: root)
         case .bangboo(let name):
-            CodexBangbooSheet(name: name)
+            CodexBangbooSheet(name: name, browse: browse)
         case .agentKit(let name):
-            CodexAgentKitSheet(name: name, root: root)
+            CodexAgentKitSheet(name: name, root: root, browse: browse)
         case .shiyuFrontiers(let cycleID):
             ShiyuFrontierSheet(cycleID: cycleID)
         case .stageBuffs(let cycleId, let buffName):

@@ -5,6 +5,7 @@ import SwiftUI
 struct CodexAgentKitSheet: View {
     let name: String
     let root: PublicRoot
+    @State var browse: CodexBrowse?
 
     @State private var activeName: String?
     @State private var selection: SkillKind?
@@ -19,16 +20,15 @@ struct CodexAgentKitSheet: View {
     var body: some View {
         let inputs = station.inputs
         let name = activeName ?? self.name
-        let deck = inputs.catalog.agents
+        let pager = CodexPager(.agentKit(name: name), browse: browse, catalog: inputs.catalog, uid: inputs.uid)
         let agent = inputs.catalog.agent(named: name)
-        let index = agent.flatMap { current in deck.firstIndex { $0.id == current.id } }
         let build = agent.flatMap { inputs.roster?.build(of: $0.id)?.value }
         let entry = detail.value?.entry
 
         ScrollViewReader { scroll in
             StationDrawer(.heroPeek, spacing: 14, prefersFull: expanded || CodexDrawerFixture.opensFull) {
                 VStack(alignment: .leading, spacing: 14) {
-                    hero(agent, name: name, index: index, deck: deck, remoteArt: inputs.remoteArt)
+                    hero(agent, name: name, pager: pager, remoteArt: inputs.remoteArt)
                     ownedRow(agent, build: build, remoteArt: inputs.remoteArt)
                     if let entry { tileGrid(entry, build: build) }
                     if entry == nil { status }
@@ -60,13 +60,13 @@ struct CodexAgentKitSheet: View {
         return actual
     }
 
-    private func hero(_ agent: CatalogAgent?, name: String, index: Int?, deck: [CatalogAgent], remoteArt: Bool) -> some View {
+    private func hero(_ agent: CatalogAgent?, name: String, pager: CodexPager, remoteArt: Bool) -> some View {
         let face = agent.flatMap { station.inputs.catalog.artFace(for: $0.id) }
         return CodexCatalogHero(art: remoteArt ? agent?.portrait : nil, framing: .agent(face),
-                                position: index, count: deck.count) { direction in
-            guard let index, deck.indices.contains(index + direction) else { return }
+                                position: pager.index, count: pager.pages.count) { direction in
+            guard let next = pager.step(direction) else { return }
             withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
-                activeName = deck[index + direction].name
+                activeName = next.name
                 selection = nil
                 jump = nil
             }

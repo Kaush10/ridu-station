@@ -4,6 +4,7 @@ import SwiftUI
 
 struct CodexBangbooSheet: View {
     let name: String
+    @State var browse: CodexBrowse?
     @State private var pagedName: String?
     @State private var detail: CompanionDetail<BangbooDepthBoard> = .loading
     @State private var read = CodexRead()
@@ -13,19 +14,18 @@ struct CodexBangbooSheet: View {
     var body: some View {
         let inputs = station.inputs
         let activeName = pagedName ?? name
-        let deck = inputs.catalog.bangboos.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        let position = deck.firstIndex { CodexKey.normalize($0.name) == CodexKey.normalize(activeName) }
-        let catalog = position.map { deck[$0] }
+        let pager = CodexPager(.bangboo(name: activeName), browse: browse, catalog: inputs.catalog, uid: inputs.uid)
+        let catalog = inputs.catalog.bangboos.first { CodexKey.normalize($0.name) == CodexKey.normalize(activeName) }
         let roster = inputs.roster ?? AgentRoster()
         let owned = roster.bangboos?.value.first { $0.id == catalog?.id || CodexKey.normalize($0.name) == CodexKey.normalize(activeName) }
 
         StationDrawer(.heroPeek, spacing: 14, prefersFull: CodexDrawerFixture.opensFull) {
             VStack(alignment: .leading, spacing: 14) {
                 CodexCatalogHero(art: inputs.remoteArt ? catalog.flatMap(CodexArtwork.bangbooPortrait) ?? catalog?.portrait : nil,
-                                 framing: .bangboo, position: position, count: deck.count) { direction in
-                    guard let position, deck.indices.contains(position + direction) else { return }
+                                 framing: .bangboo, position: pager.index, count: pager.pages.count) { direction in
+                    guard let next = pager.step(direction) else { return }
                     withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
-                        pagedName = deck[position + direction].name
+                        pagedName = next.name
                     }
                 } identity: {
                     identity(name: activeName, entry: catalog, rank: catalog?.rarity ?? owned?.rarity)

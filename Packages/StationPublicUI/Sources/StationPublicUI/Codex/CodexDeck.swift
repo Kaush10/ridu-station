@@ -32,6 +32,9 @@ struct CodexDeck: Hashable {
 
     var isEmpty: Bool { sections.allSatisfy(\.cards.isEmpty) }
 
+    /// What each card opens, in the order the Gallery and the Ledger both draw them.
+    var order: [CodexDeckTarget] { sections.flatMap(\.cards).compactMap { targets[$0.id] } }
+
     static func make(_ board: CodexBoard, query: CodexSearchQuery, matches: Set<String>?, sort: String, group: String?,
                      equippedOnly: Bool, now: Date) -> CodexDeck {
         let category = CodexCategory(query.category)
