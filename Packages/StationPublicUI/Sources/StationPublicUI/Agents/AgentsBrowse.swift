@@ -13,11 +13,16 @@ struct AgentsBrowse: Hashable {
 
     init(opening agent: AgentID, from board: AgentsBoard, query: AgentsQuery, uid: GameUID?,
          fromOnDeck: Bool = false) {
+        self.init(opening: agent, order: AgentsOnDeck.flattened(board.sections(query)).map(\.id),
+                  uid: uid, fromOnDeck: fromOnDeck)
+    }
+
+    init(opening agent: AgentID, order: [AgentID], uid: GameUID?, fromOnDeck: Bool = false) {
         route = .build(agent, .overview)
         self.uid = uid
         opened = agent
         self.fromOnDeck = fromOnDeck
-        agents = AgentsOnDeck.flattened(board.sections(query)).map(\.id)
+        agents = order
     }
 
     /// Empty once another profile is selected: its roster never had this order.

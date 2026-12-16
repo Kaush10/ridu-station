@@ -96,11 +96,10 @@ struct CodexPager: Hashable {
 extension AgentsBrowse {
     /// A build opened from the Codex pages the owned agents drawn there; the rest of that deck opens kits.
     init(opening agent: AgentID, from deck: CodexDeck, uid: GameUID?) {
-        route = .build(agent, .overview)
-        self.uid = uid
-        agents = deck.order.compactMap { target in
+        let order: [AgentID] = deck.order.compactMap { target in
             guard case .build(let id) = target else { return nil }
             return id
         }
+        self.init(opening: agent, order: order, uid: uid)
     }
 }
