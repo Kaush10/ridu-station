@@ -656,7 +656,9 @@ public final class PublicStation {
         if inputs.account != account {
             inputs.redemptions.removeAll()
         } else {
+            let canRedeem = session?.canRedeemCodes == true
             inputs.redemptions = inputs.redemptions.filter { $0.value.phase != .redeeming }
+                .mapValues { canRedeem ? $0.on(.accountLinked) : $0 }
         }
         jar = session
         inputs.account = account

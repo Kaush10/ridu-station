@@ -82,6 +82,22 @@ struct EventsRedeemTests {
         #expect(line.needsAccount == (outcome.name == "signed out"))
     }
 
+    @Test func refreshingTheSameProxyUnlocksTheExpiredCodeWithoutSendingIt() async throws {
+        let sent = SentCodes()
+        let station = try await Self.station { code in
+            sent.append(code)
+            return Self.retcode(-100)
+        }
+        let code = try #require(CodeRedemption.Code(rawValue: "FINALITY34"))
+        let uid = station.inputs.uid
+        await station.redeem(code)
+        #expect(station.inputs.redemption(of: code).phase == .sessionExpired)
+        #expect(station.mergeVerifyCookies("cookie_token_v2=renewed-fixture; account_mid_v2=fixture-mid"))
+        #expect(station.inputs.uid == uid)
+        #expect(station.inputs.redemption(of: code).phase == .ready)
+        #expect(sent.codes == ["FINALITY34"])
+    }
+
     @Test func oneKeySendsEveryNewCodeInTurn() async throws {
         let sent = SentCodes()
         let station = try await Self.station { code in
