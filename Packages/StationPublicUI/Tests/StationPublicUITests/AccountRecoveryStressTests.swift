@@ -94,6 +94,99 @@ struct AccountRecoveryStressTests {
         #expect(showcase.player.uid == uid)
     }
 
+    // MARK: Finishing a HoYoLAB check
+
+    /// The verify fixture with a `note` answer the test changes between retries.
+    private func verifyStation(_ note: FixtureReply) async throws
+        -> (station: PublicStation, answer: @Sendable (FixtureReply) -> Void, reads: @Sendable () -> Int) {
+        let scene = PublicFixtureScene.accountVerify
+        let base = try PublicFixture.services(for: scene)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let state = NoteReplies(note)
+        let session = PublicFixtureProtocol.session { request in
+            request.url?.lastPathComponent == "note" ? state.next() : fixture(request)
+        }
+        let station = PublicStation(services: replacing(base, session: session))
+        await station.start()
+        try #require(station.inputs.gate == .paused(.captchaRequired(retcode: 1034), since: america(12, 4, 8, 53)))
+        return (station, { state.set($0) }, { state.count })
+    }
+
+    private func retcode(_ code: Int) -> FixtureReply { .data(Data(#"{"retcode":\#(code)}"#.utf8)) }
+
+    @Test(arguments: [
+        (1034, AccountVerifyFailure.Action.verify, "HoYoLAB still needs its check. Complete it, then tap Done."),
+        (10102, AccountVerifyFailure.Action.verify,
+         "Battle Chronicle is still private. Turn on public game records, then tap Done."),
+        (-100, AccountVerifyFailure.Action.signIn, "Your HoYoLAB session expired. Sign in again to resume."),
+    ])
+    func aRefusedCheckKeepsItsReasonUntilHoYoLABAnswers(code: Int, action: AccountVerifyFailure.Action,
+                                                         reason: String) async throws {
+        let (station, answer, reads) = try await verifyStation(retcode(code))
+        let revision = station.accountRevision
+
+        for count in 1...2 {
+            let failure = await AccountVerifyFailure.retrying(station, revision: revision)
+            #expect(failure == AccountVerifyFailure(reason: reason, action: action, code: code))
+            #expect(reads() == count)
+        }
+        #expect(station.inputs.today?.readAt == america(12, 4, 8, 53))
+
+        answer(.file("note.json"))
+        #expect(await AccountVerifyFailure.retrying(station, revision: revision) == nil)
+        #expect(station.inputs.gate == .open)
+        #expect(station.inputs.today?.readAt == america(12, 4, 9, 41))
+    }
+
+    @Test func anOfflineCheckCanTryAgainWithoutAnotherPuzzle() async throws {
+        let (station, answer, _) = try await verifyStation(.failure(.notConnectedToInternet))
+        let revision = station.accountRevision
+
+        #expect(await AccountVerifyFailure.retrying(station, revision: revision)
+                == AccountVerifyFailure(reason: "Can't reach HoYoLAB. Check your connection and try again.", action: .retry))
+
+        answer(.file("note.json"))
+        #expect(await AccountVerifyFailure.retrying(station, revision: revision) == nil)
+        #expect(station.inputs.today?.readAt == america(12, 4, 9, 41))
+    }
+
+    @Test func aBusyHoYoLABNamesTheWaitAndOffersNoRetry() async throws {
+        let (station, answer, _) = try await verifyStation(retcode(-110))
+        let revision = station.accountRevision
+        #expect(await AccountVerifyFailure.retrying(station, revision: revision)
+                == AccountVerifyFailure(reason: "HoYoLAB is busy. Try again after 9:56 AM.", action: nil))
+
+        answer(.status(503))
+        #expect(await AccountVerifyFailure.retrying(station, revision: revision)
+                == AccountVerifyFailure(reason: "HoYoLAB is under maintenance. Back about 10:11 AM.", action: nil))
+    }
+
+    @Test func anOpenGateWithoutANewReadingIsNotASuccess() async throws {
+        let (station, _, _) = try await verifyStation(.failure(.cancelled))
+
+        let failure = await AccountVerifyFailure.retrying(station, revision: station.accountRevision)
+        #expect(station.inputs.gate == .open)
+        #expect(failure == AccountVerifyFailure(reason: "Couldn't refresh HoYoLAB. Try again.", action: .retry))
+    }
+
+    @Test func aProxySwitchDuringOrBeforeTheRetryNeverPassesForSuccess() async throws {
+        let (station, _, reads) = try await verifyStation(.hold)
+        let revision = station.accountRevision
+        let asia = try #require(GameUID(rawValue: "1300002186"))
+
+        let retry = Task { await AccountVerifyFailure.retrying(station, revision: revision) }
+        defer { retry.cancel() }
+        try await until { reads() == 1 }
+        await station.selectProfile(asia)
+        let changed = AccountVerifyFailure(reason: "This account changed before HoYoLAB answered.", action: nil)
+        #expect(await retry.value == changed)
+        #expect(station.inputs.uid == asia)
+        #expect(station.inputs.gate == .open)
+
+        #expect(await AccountVerifyFailure.retrying(station, revision: revision) == changed)
+        #expect(reads() == 1)
+    }
+
     // MARK: Coming back
 
     @Test func aSessionTheKeychainWithheldAtLaunchReturnsOnResume() async throws {
@@ -246,6 +339,16 @@ struct AccountRecoveryStressTests {
         }
         try #require(predicate())
     }
+}
+
+nonisolated private final class NoteReplies: Sendable {
+    private let state: Mutex<(reply: FixtureReply, count: Int)>
+
+    init(_ reply: FixtureReply) { state = Mutex((reply: reply, count: 0)) }
+
+    var count: Int { state.withLock { $0.count } }
+    func set(_ reply: FixtureReply) { state.withLock { $0.reply = reply } }
+    func next() -> FixtureReply { state.withLock { $0.count += 1; return $0.reply } }
 }
 
 /// A vault that keeps its secrets but refuses to read them on request, like a Keychain that isn't available yet.

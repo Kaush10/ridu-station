@@ -9,9 +9,15 @@ struct AccountVerifySheet: View {
     @State private var page: PublicWebPage?
     @State private var accountRevision: UUID?
     @State private var retrying = false
+    @State private var failure: AccountVerifyFailure?
+    @State private var signingIn = false
+    /// The check this sheet is about. Reading again opens the gate, and an offline answer replaces the pause.
+    @State private var challenge: HoYoLABError?
 
     var body: some View {
-        let isPrivate = chroniclePrivateCode != nil
+        let challenge = challenge ?? pausedChallenge
+        let isPrivate = if case .chroniclePrivate = challenge { true } else { false }
+        let action: AccountVerifyFailure.Action? = if let failure { failure.action } else { .verify }
         StationDrawer(.fitted, dismissDisabled: retrying) {
             VStack(alignment: .leading, spacing: 18) {
                 StationGlyphDisplay(systemName: isPrivate ? "lock.fill" : "checkmark.shield")
@@ -21,10 +27,10 @@ struct AccountVerifySheet: View {
                         .publicText(PublicTextStyle(22, .bold, tracking: -0.01))
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
-                    Text(isPrivate
+                    Text(failure?.reason ?? (isPrivate
                          ? "Turn on public game records in Battle Chronicle, then tap Done."
-                         : "Complete HoYoLAB's check, then tap Done to resume.")
-                        .publicText(PublicTextStyle(15, color: PublicColor.figureDim))
+                         : "Complete HoYoLAB's check, then tap Done to resume."))
+                        .publicText(PublicTextStyle(15, color: failure == nil ? PublicColor.figureDim : PublicColor.amber))
                         .fixedSize(horizontal: false, vertical: true)
                     if retrying {
                         PublicLoadingIndicator("Refreshing HoYoLAB")
@@ -33,23 +39,36 @@ struct AccountVerifySheet: View {
                 .frame(maxWidth: .infinity)
                 .multilineTextAlignment(.center)
                 VStack(spacing: 10) {
-                    Button(isPrivate ? "Open Battle Chronicle" : "Verify on HoYoLAB") {
-                        accountRevision = station.accountRevision
-                        page = station.verifyPage()
+                    switch action {
+                    case .verify:
+                        Button(isPrivate ? "Open Battle Chronicle" : "Verify on HoYoLAB") {
+                            accountRevision = station.accountRevision
+                            self.challenge = pausedChallenge ?? challenge
+                            page = station.verifyPage()
+                        }
+                            .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(52)))
+                            // After a failure HoYoLAB has just answered, whatever the event feed says.
+                            .disabled((failure == nil && station.inputs.isOffline) || station.verifyPage() == nil)
+                        if isPrivate {
+                            Button("Open in Safari") { openURL(PublicWebPages.battleChronicleURL) }
+                                .buttonStyle(AccountKeyStyle(kind: .metal, size: .slab(52)))
+                        }
+                    case .signIn:
+                        Button("Sign in again") { signingIn = true }
+                            .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(52)))
+                    case .retry:
+                        Button("Try again") { retry() }
+                            .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(52)))
+                    case nil:
+                        EmptyView()
                     }
-                        .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(52)))
-                        .disabled(station.inputs.isOffline || station.verifyPage() == nil)
-                    if isPrivate {
-                        Button("Open in Safari") { openURL(PublicWebPages.battleChronicleURL) }
-                            .buttonStyle(AccountKeyStyle(kind: .metal, size: .slab(52)))
-                    }
-                    Button("Not now") { dismiss() }
+                    Button(action == nil ? "Close" : "Not now") { dismiss() }
                         .buttonStyle(AccountKeyStyle(kind: .metal, size: .slab(52)))
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Battery and timers keep counting on this iPhone.")
                         .publicText(PublicTextStyle(13, color: PublicColor.muted))
-                    if let code = pauseCode {
+                    if let code = failure == nil ? challenge?.pauseCode : failure?.code {
                         Text(verbatim: "HoYoLAB code \(code)").publicText(PublicTextStyle(12, tabular: true, color: PublicColor.verifyCode))
                     }
                 }
@@ -68,25 +87,102 @@ struct AccountVerifySheet: View {
                     accountRevision = station.accountRevision
                     return true
                 },
-                done: {
-                    retrying = true
-                    Task {
-                        if accountRevision == station.accountRevision { await station.retryReads() }
-                        dismiss()
-                    }
-                }
+                done: retry
             )
+        }
+        .sheet(isPresented: $signingIn, onDismiss: {
+            accountRevision = station.accountRevision
+            finish(AccountVerifyFailure(station.inputs.gate))
+        }) {
+            AccountSignInSheet()
+        }
+        .sensoryFeedback(PublicHaptics.failure, trigger: failure) { _, now in now != nil }
+    }
+
+    private var pausedChallenge: HoYoLABError? {
+        switch station.inputs.gate {
+        case .paused(let error, _) where AccountVerifyFailure(station.inputs.gate)?.action == .verify: error
+        default: nil
         }
     }
 
-    private var chroniclePrivateCode: Int? {
-        if case .paused(.chroniclePrivate(let code), _) = station.inputs.gate { code } else { nil }
+    private func retry() {
+        guard !retrying else { return }
+        failure = nil
+        retrying = true
+        Task { finish(await AccountVerifyFailure.retrying(station, revision: accountRevision)) }
     }
 
-    private var pauseCode: Int? {
-        switch station.inputs.gate {
-        case .paused(.captchaRequired(let code), _): code
-        case .paused(.chroniclePrivate(let code), _): code
+    private func finish(_ outcome: AccountVerifyFailure?) {
+        guard let outcome else { return dismiss() }
+        retrying = false
+        if outcome.action == .verify { challenge = pausedChallenge }
+        failure = outcome
+    }
+}
+
+/// Why reading didn't resume after a HoYoLAB check, and the one key that moves it on.
+struct AccountVerifyFailure: Hashable, Sendable {
+    enum Action: Hashable, Sendable {
+        case verify, signIn, retry
+    }
+
+    let reason: String
+    /// Nil when no key on this sheet helps, so it only closes.
+    let action: Action?
+    var code: Int?
+
+    static let accountChanged = Self(reason: "This account changed before HoYoLAB answered.", action: nil)
+    static let unfinished = Self(reason: "Couldn't refresh HoYoLAB. Try again.", action: .retry)
+
+    /// Reads again for the account that opened the check. Nil only when HoYoLAB sent that account a new reading.
+    static func retrying(_ station: PublicStation, revision: UUID?) async -> Self? {
+        guard revision == station.accountRevision else { return .accountChanged }
+        let started = station.now()
+        await station.retryReads()
+        guard revision == station.accountRevision else { return .accountChanged }
+        if let failure = Self(station.inputs.gate) { return failure }
+        // A cancelled read leaves the gate open without an answer.
+        guard let readAt = station.inputs.today?.readAt, readAt >= started else { return .unfinished }
+        return nil
+    }
+}
+
+extension AccountVerifyFailure {
+    init?(_ gate: HoYoLABReadGate) {
+        switch gate {
+        case .open:
+            return nil
+        case .paused(let error, _):
+            switch error {
+            case .captchaRequired:
+                self.init(reason: "HoYoLAB still needs its check. Complete it, then tap Done.", action: .verify,
+                          code: error.pauseCode)
+            case .chroniclePrivate:
+                self.init(reason: "Battle Chronicle is still private. Turn on public game records, then tap Done.",
+                          action: .verify, code: error.pauseCode)
+            case .sessionExpired:
+                self.init(reason: "Your HoYoLAB session expired. Sign in again to resume.", action: .signIn,
+                          code: error.pauseCode)
+            default:
+                self = .unfinished
+            }
+        case .retryLater(.offline, _):
+            self.init(reason: "Can't reach HoYoLAB. Check your connection and try again.", action: .retry)
+        case .retryLater(.maintenance, let at):
+            self.init(reason: "HoYoLAB is under maintenance. Back about \(TodayFormat().time(at)).", action: nil)
+        case .retryLater(.rateLimited, let at):
+            self.init(reason: "HoYoLAB is busy. Try again after \(TodayFormat().time(at)).", action: nil)
+        case .retryLater:
+            self = .unfinished
+        }
+    }
+}
+
+private extension HoYoLABError {
+    var pauseCode: Int? {
+        switch self {
+        case .sessionExpired(let code), .captchaRequired(let code), .chroniclePrivate(let code): code
         default: nil
         }
     }
