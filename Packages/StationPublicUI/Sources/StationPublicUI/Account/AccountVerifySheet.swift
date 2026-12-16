@@ -9,7 +9,10 @@ struct AccountVerifySheet: View {
     @State private var page: PublicWebPage?
     @State private var accountRevision: UUID?
     @State private var retrying = false
+    /// Stays up while a retry runs, so the drawer keeps its copy, keys and height until HoYoLAB answers.
     @State private var failure: AccountVerifyFailure?
+    /// Counts failures, since a retry can fail the same way twice.
+    @State private var failures = 0
     @State private var signingIn = false
     /// The check this sheet is about. Reading again opens the gate, and an offline answer replaces the pause.
     @State private var challenge: HoYoLABError?
@@ -18,6 +21,7 @@ struct AccountVerifySheet: View {
         let challenge = challenge ?? pausedChallenge
         let isPrivate = if case .chroniclePrivate = challenge { true } else { false }
         let action: AccountVerifyFailure.Action? = if let failure { failure.action } else { .verify }
+        let phase: PublicKeyPhase = retrying ? .working : .ready
         StationDrawer(.fitted, dismissDisabled: retrying) {
             VStack(alignment: .leading, spacing: 18) {
                 StationGlyphDisplay(systemName: isPrivate ? "lock.fill" : "checkmark.shield")
@@ -32,9 +36,6 @@ struct AccountVerifySheet: View {
                          : "Complete HoYoLAB's check, then tap Done to resume."))
                         .publicText(PublicTextStyle(15, color: failure == nil ? PublicColor.figureDim : PublicColor.amber))
                         .fixedSize(horizontal: false, vertical: true)
-                    if retrying {
-                        PublicLoadingIndicator("Refreshing HoYoLAB")
-                    }
                 }
                 .frame(maxWidth: .infinity)
                 .multilineTextAlignment(.center)
@@ -46,11 +47,15 @@ struct AccountVerifySheet: View {
                             self.challenge = pausedChallenge ?? challenge
                             page = station.verifyPage()
                         }
-                            .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(52)))
+                            .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(52), phase: phase))
                             // After a failure HoYoLAB has just answered, whatever the event feed says.
-                            .disabled((failure == nil && station.inputs.isOffline) || station.verifyPage() == nil)
+                            .disabled(retrying || (failure == nil && station.inputs.isOffline) || station.verifyPage() == nil)
+                            .accessibilityValue(retrying ? "Refreshing HoYoLAB" : "")
                         if isPrivate {
-                            Button("Open in Safari") { openURL(PublicWebPages.battleChronicleURL) }
+                            Button("Open in Safari") {
+                                guard !retrying else { return }
+                                openURL(PublicWebPages.battleChronicleURL)
+                            }
                                 .buttonStyle(AccountKeyStyle(kind: .metal, size: .slab(52)))
                         }
                     case .signIn:
@@ -58,13 +63,20 @@ struct AccountVerifySheet: View {
                             .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(52)))
                     case .retry:
                         Button("Try again") { retry() }
-                            .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(52)))
+                            .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(52), phase: phase))
+                            .disabled(retrying)
+                            .accessibilityValue(retrying ? "Refreshing HoYoLAB" : "")
                     case nil:
                         EmptyView()
                     }
-                    Button(action == nil ? "Close" : "Not now") { dismiss() }
+                    Button(action == nil ? "Close" : "Not now") {
+                        guard !retrying else { return }
+                        dismiss()
+                    }
                         .buttonStyle(AccountKeyStyle(kind: .metal, size: .slab(52)))
                 }
+                // Disabling the metal keys would darken them for the length of a read.
+                .allowsHitTesting(!retrying)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Battery and timers keep counting on this iPhone.")
                         .publicText(PublicTextStyle(13, color: PublicColor.muted))
@@ -74,7 +86,6 @@ struct AccountVerifySheet: View {
                 }
             }
             .padding(.horizontal, 4)
-            .disabled(retrying)
         }
         .task { await station.openArchiveIfNeeded() }
         .sheet(item: $page) { page in
@@ -96,7 +107,7 @@ struct AccountVerifySheet: View {
         }) {
             AccountSignInSheet()
         }
-        .sensoryFeedback(PublicHaptics.failure, trigger: failure) { _, now in now != nil }
+        .sensoryFeedback(PublicHaptics.failure, trigger: failures)
     }
 
     private var pausedChallenge: HoYoLABError? {
@@ -108,13 +119,14 @@ struct AccountVerifySheet: View {
 
     private func retry() {
         guard !retrying else { return }
-        failure = nil
         retrying = true
         Task { finish(await AccountVerifyFailure.retrying(station, revision: accountRevision)) }
     }
 
     private func finish(_ outcome: AccountVerifyFailure?) {
         guard let outcome else { return dismiss() }
+        // Closing sign-in without signing in leaves the same failure up, which isn't a new one.
+        if retrying || outcome != failure { failures += 1 }
         retrying = false
         if outcome.action == .verify { challenge = pausedChallenge }
         failure = outcome
