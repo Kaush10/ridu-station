@@ -42,19 +42,11 @@ public extension View {
 
 struct ShutterSpinner: View {
     let kind: PublicKeyKind
-    @State private var visible = false
 
     var body: some View {
-        Color.clear
+        ProgressView().controlSize(.small).tint(kind.ink)
             .frame(width: 14, height: 14)
-            .overlay {
-                if visible { ProgressView().controlSize(.small).tint(kind.ink) }
-            }
             .accessibilityHidden(true)
-            .task {
-                do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
-                withAnimation(PublicMotion.shutterContrast) { visible = true }
-            }
     }
 }
 
@@ -92,8 +84,11 @@ struct ShutterKey: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let inset = rim + travel / 2
-        let face = RoundedRectangle(cornerRadius: radius - rim, style: .continuous)
+        // Reduce Motion keeps the plate seated, so a press only changes its light.
+        let seated = state.recessed || reduced
+        // Raised, the plate and the wall under it fill the housing together. Recessed, the wall is hidden, so the plate
+        // sits in the middle with the same gap on all four sides.
+        let face = ShutterFace(radius: radius - rim, travel: travel, recess: seated ? 1 : 0)
         let rail = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
             .animation(nil, value: state)
@@ -102,7 +97,7 @@ struct ShutterKey: ViewModifier {
             .background {
                 if flat {
                     PublicSurface.glassKey(shape: .continuous(radius))
-                        .background { rail.fill(PublicColor.white.opacity(silver ? 0.8 : 0)) }
+                        .background { rail.fill(PublicColor.white.opacity(silver && !state.readout ? 0.8 : 0)) }
                         .overlay { rail.fill(PublicColor.black.opacity(state.recessed ? 0.12 : 0)) }
                         .overlay {
                             rail.fill(LinearGradient(stops: state.readoutColors.shutterStops([0, 1]),
@@ -113,7 +108,12 @@ struct ShutterKey: ViewModifier {
                     ZStack {
                         face.fill(silver ? ShutterColor.silverWall : ShutterColor.graphiteWall)
                             .offset(y: travel)
-                            .opacity(state == .raised ? 1 : 0)
+                            .opacity(seated ? 0 : 1)
+                        // A dark face painted over the bright plate lets the plate show through its antialiased edge, so
+                        // the two trade places instead.
+                        face.fill(LinearGradient(stops: state.readoutColors.shutterStops([0, 1]),
+                                                 startPoint: .top, endPoint: .bottom))
+                            .opacity(state.readout ? 1 : 0)
                         // Keep the grain and engraving on one opaque plate for the full gesture.
                         ShutterPlate(silver: silver, compact: compact)
                             .equatable()
@@ -123,24 +123,21 @@ struct ShutterKey: ViewModifier {
                                     .opacity(state.recessed ? 1 : 0)
                             }
                             .overlay {
-                                LinearGradient(stops: state.readoutColors.shutterStops([0, 1]), startPoint: .top, endPoint: .bottom)
-                                    .opacity(state.readout ? 1 : 0)
-                            }
-                            .overlay {
                                 if !reduced && phase == .ready && enabled {
                                     ShutterReflection(raised: state == .raised, silver: silver, compact: compact)
                                 }
                             }
+                            .padding(.bottom, travel)
+                            .offset(y: travel / 2)
                             .clipShape(face)
-                            .overlay {
-                                face.strokeBorder(PublicColor.white.opacity(state == .raised ? 0.14 : 0.04))
-                            }
+                            .opacity(state.readout ? 0 : 1)
+                        face.strokeBorder(PublicColor.white.opacity(state == .raised ? 0.14 : 0.04))
                     }
-                    .padding(.horizontal, rim)
-                    .padding(.vertical, inset)
+                    .padding(rim)
                 }
             }
-            .offset(y: reduced || flat ? 0 : state.recessed ? travel / 2 : -travel / 2)
+            // The label and plate travel as one piece.
+            .offset(y: flat || seated ? 0 : -travel / 2)
             .background {
                 if !flat {
                     let stops = silver ? ShutterColor.silverRail : ShutterColor.graphiteRail
@@ -153,6 +150,30 @@ struct ShutterKey: ViewModifier {
                 }
             }
             .animation(response, value: state)
+    }
+}
+
+private struct ShutterFace: InsettableShape {
+    let radius: CGFloat
+    let travel: CGFloat
+    var recess: CGFloat
+    var border: CGFloat = 0
+
+    nonisolated var animatableData: CGFloat {
+        get { recess }
+        set { recess = newValue }
+    }
+
+    nonisolated func path(in rect: CGRect) -> Path {
+        let side = recess + border
+        let face = rect.insetBy(dx: side, dy: side + travel / 2 * (1 - recess))
+        return Path(roundedRect: face, cornerRadius: max(0, radius - side), style: .continuous)
+    }
+
+    nonisolated func inset(by amount: CGFloat) -> ShutterFace {
+        var face = self
+        face.border += amount
+        return face
     }
 }
 

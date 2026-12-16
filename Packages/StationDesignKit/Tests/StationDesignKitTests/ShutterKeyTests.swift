@@ -99,4 +99,36 @@ struct ShutterKeyTests {
         #expect(try luma(.metal, surface: .glass) != graphite)
         #expect(try luma(.lit, phase: .confirmed, enabled: false) < graphite)
     }
+
+    @Test(arguments: [32, 44, 48, 52] as [CGFloat])
+    func receiptSitsCenteredWithoutTheBrightPlateShowingAtItsEdge(height: CGFloat) throws {
+        for kind in [PublicKeyKind.lit, .metal] {
+            let key = Color.clear.frame(width: 124, height: height)
+                .modifier(ShutterKey(kind: kind, height: height, label: PublicType.keyLabel, ink: nil, phase: .confirmed))
+                .background(PublicColor.ground)
+            let renderer = ImageRenderer(content: key)
+            renderer.scale = 3
+            let image = try #require(renderer.cgImage)
+            let (width, rows) = (image.width, image.height)
+            let context = try #require(CGContext(data: nil, width: width, height: rows, bitsPerComponent: 8,
+                                                 bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: rows))
+            let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+            func pixel(_ x: Int, _ y: Int) -> (green: Int, blue: Int) {
+                let start = y * context.bytesPerRow + x * 4
+                return (Int(bytes[start + 1]), Int(bytes[start + 2]))
+            }
+            // The receipt is the only green part. Its housing is a blue gray.
+            let column = (0..<rows).filter { pixel(width / 2, $0).green > pixel(width / 2, $0).blue }
+            let row = (0..<width).filter { pixel($0, rows / 2).green > pixel($0, rows / 2).blue }
+            let top = try #require(column.first), bottom = try #require(column.last)
+            let leading = try #require(row.first), trailing = try #require(row.last)
+            #expect(top == rows - 1 - bottom)
+            #expect(leading == width - 1 - trailing)
+            #expect(top == leading)
+            let brightest = (0..<rows).flatMap { y in (0..<width).map { pixel($0, y).green } }.max()
+            #expect(try #require(brightest) < 60)
+        }
+    }
 }
