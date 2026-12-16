@@ -225,23 +225,33 @@ struct EventsCodesSheet: View {
                     }
                 }
                 let canResume = result.interrupted && !isReplaying && !result.remaining(in: codes).new.isEmpty
-                Button(canResume ? "Review remaining codes" : "Done") {
-                    guard !queue.isSavingReward else { return }
-                    saveFailed = false
-                    if canResume {
+                if canResume {
+                    Button("Review remaining codes") {
+                        guard !queue.isSavingReward else { return }
+                        saveFailed = false
                         reviewingRemainder = true
-                    } else {
-                        closingRun = result.model.runID
-                        dismiss()
                     }
+                    .buttonStyle(PublicKeyStyle(height: 52, label: EventsStyle.bigKey))
+                    .allowsHitTesting(!queue.isSavingReward)
+                    Button("Done") { finish(result) }
+                        .buttonStyle(.plain).frame(minHeight: 44)
+                        .disabled(queue.isSavingReward)
+                } else {
+                    Button("Done") { finish(result) }
+                        .buttonStyle(PublicKeyStyle(height: 52, label: EventsStyle.bigKey))
+                        .allowsHitTesting(!queue.isSavingReward)
                 }
-                .buttonStyle(PublicKeyStyle(height: 52, label: EventsStyle.bigKey))
-                .allowsHitTesting(!queue.isSavingReward)
             } else {
                 Text(result.progressLabel).publicKeyReadout(.working, height: 48)
                 Button("Close and keep redeeming") { dismiss() }.buttonStyle(.plain).frame(minHeight: 52)
             }
         }
+    }
+
+    private func finish(_ result: CodeReceipt) {
+        guard !queue.isSavingReward else { return }
+        closingRun = result.model.runID
+        dismiss()
     }
 
     private func start(_ list: [EventsBoard.Code]) {
