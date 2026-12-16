@@ -113,6 +113,16 @@ struct CodexDeckTests {
         #expect(deck.targets["boss-notorious - pompey"] == .route(.bossDossier(bossName: "Corrupted Overlord Pompey")))
     }
 
+    @Test func bossCardsKeepOneNameEachInEveryListAndSortByIt() async throws {
+        let names = try await deck(.bosses, sort: "name").sections.flatMap(\.cards).map(\.name)
+        #expect(Set(names).count == 26)
+        #expect(names.filter { $0.hasPrefix("Integrated") } == ["Integrated Girtablullu", "Integrated Horizon"])
+        #expect(names.contains("Notorious Butcher"))
+
+        let searched = try await deck(.bosses, text: "Notorious - Dead End")
+        #expect(searched.sections.flatMap(\.cards).map(\.name) == ["Notorious Butcher"])
+    }
+
     @Test func theBossCoverCountsDownToTheCycleEndAndSumsItsRuns() async throws {
         let deck = try await deck(.bosses)
 
