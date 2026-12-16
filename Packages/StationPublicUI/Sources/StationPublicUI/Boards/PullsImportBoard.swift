@@ -33,8 +33,7 @@ struct PullsImportBoard {
     }
 
     static let privateLinkNote = "Link read once, never saved."
-    static let linkSteps = ["Open in-game Signal Search history", "Copy the link", "Paste it here"]
-    static let freshLinkSteps = [linkSteps[0], "Copy a fresh link", linkSteps[2]]
+    static let freshLinkSteps = ["Refresh history in your tracker", "Copy a fresh Signal Search link", "Paste it here"]
 
     let header: String
     let key: Key
@@ -45,7 +44,7 @@ struct PullsImportBoard {
     var message: String?
     var rows: [Row] = []
     var steps: [String] = []
-    var checks: [PullImportFlow.Pasted.Check] = []
+    var checks: [PullImportFlow.Source.Check] = []
     var progress: Progress?
     var account: String?
     var otherAccount: String?
@@ -59,10 +58,20 @@ struct PullsImportBoard {
         switch flow {
         case .idle:
             header = "Import history"
-            title = "Get a Signal Search link"
-            message = "Copy your in-game Signal Search history link. Review pulls before saving."
+            title = "Signal Search"
+            message = "Choose a UIGF v4 JSON export from your tracker or paste a private history link. Review pulls before saving."
             key = .paste("Paste Signal Search link")
             footnote = Self.privateLinkNote
+        case .fileError(let reason):
+            header = "Import history"
+            title = "Couldn’t import file"
+            message = reason
+            key = .paste("Paste Signal Search link")
+            footnote = "No pulls were added."
+        case .reading(.file, _, _):
+            header = "Import history"
+            title = "Reading file…"
+            key = .stop
         case .reading(_, let state, let read):
             header = "Import history"
             title = "Reading history…"
@@ -92,7 +101,7 @@ struct PullsImportBoard {
                                 oldest: format.day(since))
             key = .stop
             footnote = "Keep app open while reading."
-        case .preview(_, let summary):
+        case .preview(let source, let summary):
             header = "Review import"
             title = "New pulls"
             figure = summary.addedCount
@@ -100,10 +109,15 @@ struct PullsImportBoard {
             meta = "Across \(channels.count) \(channels.count == 1 ? "channel" : "channels")"
             rows = SignalChannel.importOrder.map { Row(channel: $0, detail: PullsFormat.number(summary.added[$0, default: 0])) }
             account = summary.uid.map(Self.maskedUID)
-            showsLink = true
+            showsLink = source != .file
             handoff = Handoff(symbol: "tray", title: "History only", detail: "Plan stays as is.")
             key = .add("Save \(PullsFormat.number(summary.addedCount)) pulls")
-            footnote = Self.privateLinkNote
+            if showsLink { footnote = Self.privateLinkNote }
+        case .nothingNew(.file, _):
+            header = "Import history"
+            title = "Already imported"
+            message = "All pulls in this file are in History."
+            key = .viewHistory
         case .nothingNew(_, let summary?):
             header = "Import history"
             title = "Up to date"
@@ -121,23 +135,23 @@ struct PullsImportBoard {
             figureLabel = "pulls read"
             message = "Signal Search returns the past \(SignalSearchImporter.keptMonths) months."
             key = .viewHistory
-        case .otherUID(_, let uid):
+        case .otherUID(let source, let uid):
             header = "Check account"
             title = "Different account"
-            meta = "Link belongs to another UID."
+            meta = source == .file ? "File belongs to another UID." : "Link belongs to another UID."
             account = inputs.uid.map(Self.maskedUID)
             otherAccount = Self.maskedUID(uid)
-            message = "Switch accounts or copy a matching link."
-            key = .paste("Paste a different link")
+            message = "Switch accounts or choose a matching export."
+            key = .paste(source == .file ? "Paste Signal Search link" : "Paste a different link")
             footnote = "Nothing was saved."
-        case .added(_, let receipt, let channels):
+        case .added(let source, let receipt, let channels):
             header = "Import complete"
             title = "Saved to History"
             figure = receipt.count
             figureLabel = receipt.count == 1 ? "pull" : "pulls"
             meta = "\(channels) \(channels == 1 ? "channel" : "channels")"
             account = Self.maskedUID(receipt.uid)
-            handoff = Self.handoff(for: receipt.uid, inputs: inputs)
+            if source != .file { handoff = Self.handoff(for: receipt.uid, inputs: inputs) }
             key = .viewHistory
         case .failed(let link, let error):
             header = "Import history"
@@ -151,8 +165,7 @@ struct PullsImportBoard {
                 steps = Self.freshLinkSteps
             case .invalidURL:
                 title = "Not a Signal Search link"
-                message = link.isLink ? "Copy the link from in-game Signal Search history."
-                    : "Copy a link from in-game Signal Search history."
+                message = "Use a private history link. A HoYoLAB stats page can’t import pulls."
                 checks = link.checks
             case .rateLimited:
                 title = "HoYo asked to slow down"

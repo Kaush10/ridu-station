@@ -125,11 +125,49 @@ extension PublicStation {
         await updatePlanner { planner, now in try? planner.markPulled(target, pityAtPull: pityAtPull, at: now) }
     }
 
+    func importPullFile(_ url: URL) {
+        guard !pullImport.isReading, !isSavingPullImport else { return }
+        pullImportTask?.cancel()
+        pullImport = pullImport.on(.begin(.file))
+        pullImportTask = Task { [weak self] in
+            guard let self else { return }
+            await openArchiveIfNeeded()
+            let selected = inputs.uid
+            let history = selected.map { inputs.archive.pulls.history(of: $0) } ?? PullHistory()
+            let result = await Self.readPullFile(url, selected: selected, history: history, now: services.now())
+            guard !Task.isCancelled else { return }
+            guard inputs.uid == selected else {
+                pullImport = .fileError("The selected Proxy changed. Choose the file again.")
+                return
+            }
+            pullImport = result
+        }
+    }
+
+    @concurrent nonisolated private static func readPullFile(_ url: URL, selected: GameUID?,
+                                                            history: PullHistory, now: Date) async -> PullImportFlow {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let file = try FileHandle(forReadingFrom: url)
+            defer { try? file.close() }
+            let limit = UIGFPullImport.maximumBytes
+            guard let data = try file.read(upToCount: limit + 1), !data.isEmpty else {
+                return .fileError("The file is empty.")
+            }
+            guard data.count <= limit else { return .fileError("Choose an export under 16 MB.") }
+            let summary = try UIGFPullImport.read(data, selected: selected, archive: history, now: now)
+            return PullImportFlow.idle.on(.begin(.file)).on(.importer(.completed(summary), selected: selected))
+        } catch {
+            return .fileError((error as? UIGFPullImport.ImportError)?.errorDescription ?? "Couldn’t read the selected file.")
+        }
+    }
+
     func importPulls(_ pastedLink: String) {
         guard !pullImport.isReading, !isSavingPullImport else { return }
         pullImportTask?.cancel()
         let importer = SignalSearchImporter(session: services.session, now: services.now)
-        pullImport = pullImport.on(.youPaste(PullImportFlow.Pasted(pastedLink)))
+        pullImport = pullImport.on(.begin(PullImportFlow.Source(pastedLink)))
         pullImportTask = Task { [weak self] in
             await self?.openArchiveIfNeeded()
             let archive = await self?.store?.archive
@@ -160,10 +198,10 @@ extension PublicStation {
             return
         }
         let next = pullImport.on(.importer(state, selected: inputs.uid))
-        if case .nothingNew(let link, let summary?) = next, let uid = summary.uid, inputs.uid == uid {
-            let saved = await persistPullImport(summary, selected: uid, uid: uid)
+        if case .nothingNew(let source, let summary?) = next, let uid = summary.uid, inputs.uid == uid {
+            let saved = await persistPullImport(summary, selected: uid, uid: uid, source: source)
             guard !Task.isCancelled, inputs.uid == uid, pullImport.isReading else { return }
-            pullImport = saved == nil ? .checkSaveFailed(link: link) : next
+            pullImport = saved == nil ? .checkSaveFailed(source: source) : next
         } else {
             pullImport = next
         }
@@ -182,16 +220,16 @@ extension PublicStation {
     }
 
     func addImportedPulls() async {
-        guard !isSavingPullImport, case .preview(let link, let summary) = pullImport, let uid = summary.uid else { return }
+        guard !isSavingPullImport, case .preview(let source, let summary) = pullImport, let uid = summary.uid else { return }
         let selected = inputs.uid
         guard selected == nil || selected == uid else {
-            pullImport = .otherUID(link: link, uid: uid)
+            pullImport = .otherUID(source: source, uid: uid)
             return
         }
         isSavingPullImport = true
         defer { isSavingPullImport = false }
-        guard let saved = await persistPullImport(summary, selected: selected, uid: uid) else {
-            if let current = inputs.uid, current != uid { pullImport = .otherUID(link: link, uid: uid) }
+        guard let saved = await persistPullImport(summary, selected: selected, uid: uid, source: source) else {
+            if let current = inputs.uid, current != uid { pullImport = .otherUID(source: source, uid: uid) }
             return
         }
         guard inputs.uid == uid else {
@@ -201,9 +239,9 @@ extension PublicStation {
         if saved.count > 0 {
             let receipt = PullSyncReceipt(uid: uid, count: saved.count)
             pullSyncReceipt = receipt
-            pullImport = .added(link: link, receipt: receipt, channels: saved.channels)
+            pullImport = .added(source: source, receipt: receipt, channels: saved.channels)
         } else {
-            pullImport = .nothingNew(link: link, summary: summary)
+            pullImport = .nothingNew(source: source, summary: summary)
         }
         if selected == nil {
             Task { await reloadSelectedProfile() }
@@ -216,7 +254,7 @@ extension PublicStation {
     }
 
     private func persistPullImport(_ summary: SignalSearchImporter.Summary, selected: GameUID?,
-                                   uid: GameUID) async -> SavedImport? {
+                                   uid: GameUID, source: PullImportFlow.Source) async -> SavedImport? {
         await openArchiveIfNeeded()
         guard let store, !Task.isCancelled, let region = uid.region, summary.uid == uid else { return nil }
         do {
@@ -229,7 +267,10 @@ extension PublicStation {
                 let history = archive.pulls.history(of: uid)
                 let fresh = summary.newRecords.filter { !history.contains($0.id) }
                 let count = archive.pulls.merge(fresh, for: uid)
-                archive.pulls.recordImport(for: uid, at: summary.importedAt, pityEvidence: summary.pityEvidence)
+                // A file can fill gaps, but only a server read provides fresh pity evidence.
+                if case .link = source {
+                    archive.pulls.recordImport(for: uid, at: summary.importedAt, pityEvidence: summary.pityEvidence)
+                }
                 return SavedImport(count: count, channels: Set(fresh.map(\.channel)).count)
             }
             await adoptArchive(from: store)

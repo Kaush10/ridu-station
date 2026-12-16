@@ -4,29 +4,29 @@ import Testing
 @testable import StationPublicUI
 
 struct PullImportFlowTests {
-    private let pasted = PullImportFlow.Pasted("https://public-operation-nap-sg.hoyoverse.com/path"
+    private let pasted = PullImportFlow.Source("https://public-operation-nap-sg.hoyoverse.com/path"
         + "?authkey=fixture&game_biz=nap_global")
 
     @Test func aPasteKeepsOnlyValidationFlags() {
-        let differentLink = PullImportFlow.Pasted("https://name:pass@hoyoverse.com/anything"
+        let differentLink = PullImportFlow.Source("https://name:pass@hoyoverse.com/anything"
             + "?authkey=another-fixture&game_biz=nap_global#fragment")
         #expect(pasted == differentLink)
         #expect(pasted.checks.map(\.found) == [true, true, true])
-        #expect(PullImportFlow.Pasted("https://www.hoyolab.com/article/31884207").checks.map(\.found)
+        #expect(PullImportFlow.Source("https://www.hoyolab.com/article/31884207").checks.map(\.found)
             == [false, false, false])
-        #expect(PullImportFlow.Pasted("not a link").isLink == false)
+        #expect(PullImportFlow.Source("not a link").checks.allSatisfy { !$0.found })
     }
 
     @Test func stoppingOrClosingForgetsTheRead() {
-        let reading = PullImportFlow.idle.on(.youPaste(pasted))
+        let reading = PullImportFlow.idle.on(.begin(pasted))
         #expect(reading.isReading)
-        #expect(reading.on(.youPaste(pasted)) == reading)
+        #expect(reading.on(.begin(pasted)) == reading)
         #expect(reading.on(.youStop) == .idle)
         #expect(reading.on(.youClose) == .idle)
         let failed = reading.on(.importer(.failed(.expiredAuthkey), selected: nil))
-        #expect(failed == .failed(link: pasted, error: .expiredAuthkey))
-        #expect(failed.on(.youPaste(pasted)).isReading)
-        #expect(reading.on(.importer(.failed(.emptyHistory), selected: nil)) == .nothingNew(link: pasted, summary: nil))
+        #expect(failed == .failed(source: pasted, error: .expiredAuthkey))
+        #expect(failed.on(.begin(pasted)).isReading)
+        #expect(reading.on(.importer(.failed(.emptyHistory), selected: nil)) == .nothingNew(source: pasted, summary: nil))
     }
 }
 
@@ -44,6 +44,45 @@ struct PullsImportSheetTests {
                       until done: (PullImportFlow) -> Bool = { !$0.isReading }) async throws {
         station.importPulls(try #require(PublicFixture.pullsLink(named: link)))
         try await waitForRead(station, until: done)
+    }
+
+    @Test func fileImportWaitsForReviewAndNeverClaimsAServerSync() async throws {
+        let station = try await openScene(.pullsImport)
+        let before = station.inputs.archive
+        let uid = fixtureRole.uid
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let json = """
+        {"info":{"version":"v4.2"},"nap":[{"uid":"1000000042","timezone":0,"list":[
+        {"id":"1795141725000205100","gacha_type":"3","item_id":"12001",
+        "name":"[Lunar] Pleniluna","rank_type":"2","time":"2026-11-19 21:28:45"}]}]}
+        """
+        try Data(json.utf8).write(to: file)
+        station.importPullFile(file)
+        try await waitForRead(station) { !$0.isReading }
+        let preview = PullsImportBoard(station.pullImport, inputs: station.inputs)
+        #expect(preview.figure == 1)
+        #expect(!preview.showsLink)
+        #expect(preview.account == "•••• 0042")
+        #expect(station.inputs.archive.pulls == before.pulls)
+        await station.addImportedPulls()
+        let saved = station.inputs.archive
+        #expect(saved.pulls.history(of: uid).contains(PullID(rawValue: 1795141725000205100)))
+        #expect(saved.pulls.lastSyncedAt(for: uid) == before.pulls.lastSyncedAt(for: uid))
+        #expect(saved.plans == before.plans)
+        station.importPullFile(file)
+        try await waitForRead(station) { !$0.isReading }
+        #expect(PullsImportBoard(station.pullImport, inputs: station.inputs).title == "Already imported")
+        #expect(station.inputs.archive.pulls == saved.pulls)
+        try Data("{}".utf8).write(to: file)
+        station.importPullFile(file)
+        try await waitForRead(station) { !$0.isReading }
+        #expect(PullsImportBoard(station.pullImport, inputs: station.inputs).title == "Couldn’t import file")
+        #expect(station.inputs.archive.pulls == saved.pulls)
+        station.importPullFile(file)
+        station.closeImport()
+        await Task.yield()
+        #expect(station.pullImport == .idle)
     }
 
     @Test func previewAndSaveReportActualCountsWithoutChangingPlan() async throws {

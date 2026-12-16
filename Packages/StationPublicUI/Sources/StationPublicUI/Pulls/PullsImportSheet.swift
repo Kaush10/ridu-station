@@ -1,9 +1,11 @@
 import StationDesignKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PullsImportSheet: View {
     @Environment(PublicStation.self) private var station
     @Environment(\.dismiss) private var dismiss
+    @State private var choosingFile = false
     @State private var saveFailed = false
     @State private var reviewPity = false
     @State private var confirmsDiscard = false
@@ -73,6 +75,17 @@ struct PullsImportSheet: View {
                 }
             }
         }
+        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.json]) { result in
+            switch result {
+            case .success(let url):
+                saveFailed = false
+                station.importPullFile(url)
+            case .failure(let error as CocoaError) where error.code == .userCancelled:
+                break
+            case .failure:
+                station.pullImport = .fileError("Can’t open this file. Choose another export.")
+            }
+        }
         .sheet(isPresented: $reviewPity) { PullsPityTransferSheet() }
         .onDisappear { station.closeImport() }
         .sensoryFeedback(trigger: board.key) { previous, next in
@@ -88,6 +101,8 @@ struct PullsImportSheet: View {
     @ViewBuilder private func key(for board: PullsImportBoard) -> some View {
         switch board.key {
         case .paste(let title):
+            LitKey("Choose UIGF file", fillsWidth: true) { choosingFile = true }
+                .accessibilityIdentifier("pulls.import.file")
             PullsPasteKey(title: title) { link in
                 saveFailed = false
                 station.importPulls(link)
@@ -121,7 +136,7 @@ struct PullsPasteKey: View {
         let paste = paste
         ZStack {
             Text(title)
-                .publicKeyReadout(.ready, height: 52)
+                .publicKeyReadout(.ready, kind: .metal, height: 52)
                 .accessibilityHidden(true)
                 .allowsHitTesting(false)
 
@@ -174,7 +189,7 @@ private struct PullsImportCard: View {
                         line("Selected account", value: account)
                         PullsHairline()
                     }
-                    line("Link account", value: otherAccount)
+                    line("Import account", value: otherAccount)
                 }
                 .padding(.horizontal, 12)
                 .publicSurface(.well(radius: 12))

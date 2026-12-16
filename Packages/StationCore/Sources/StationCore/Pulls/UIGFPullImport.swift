@@ -44,7 +44,7 @@ public enum UIGFPullImport {
         }
     }
 
-    static let maximumBytes = 16 * 1024 * 1024
+    public static let maximumBytes = 16 * 1024 * 1024
     static let maximumPullsPerAccount = 50_000
 
     /// Every row of the account must be valid, or nothing is imported. The summary carries no pity evidence: a file
