@@ -1,31 +1,31 @@
 import Foundation
 
 public struct CloudKitBackupAdapter: BackupSyncAdapter {
+    /// Whether this build is signed for CloudKit. `CKContainer` traps in a build that isn't, and iOS has no public call
+    /// to ask. `scripts/generate-project.py` writes the Info.plist key only beside the iCloud entitlement, so the key
+    /// answers for it. TestFlight and App Store installs hold no `embedded.mobileprovision` to read instead.
     public enum Capability: Hashable, Sendable {
         case noEntitlement
-        case entitledBuild
+        case entitledBuild(container: String)
+
+        static let containerInfoKey = "StationCloudKitContainer"
 
         public static var current: Capability {
-            let profile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")
-            return Capability(provisioningProfile: profile.flatMap { try? Data(contentsOf: $0) })
+            #if targetEnvironment(simulator)
+            // A Simulator build can run unsigned, where the key proves nothing.
+            .noEntitlement
+            #else
+            Capability(bundle: .main)
+            #endif
         }
 
-        public init(provisioningProfile: Data?) {
-            guard let profile = provisioningProfile,
-                  let start = profile.range(of: Data("<?xml".utf8)),
-                  let end = profile.range(of: Data("</plist>".utf8), in: start.lowerBound..<profile.endIndex),
-                  let plist = try? PropertyListSerialization.propertyList(from: profile[start.lowerBound..<end.upperBound],
-                                                                          format: nil) as? [String: Any],
-                  let entitlements = plist["Entitlements"] as? [String: Any]
-            else {
+        init(bundle: Bundle) {
+            guard let container = bundle.object(forInfoDictionaryKey: Self.containerInfoKey) as? String,
+                  container.hasPrefix("iCloud.") else {
                 self = .noEntitlement
                 return
             }
-            switch entitlements["com.apple.developer.icloud-services"] {
-            case let services as [String] where services.contains("CloudKit"): self = .entitledBuild
-            case let service as String where service == "*": self = .entitledBuild
-            default: self = .noEntitlement
-            }
+            self = .entitledBuild(container: container)
         }
     }
 
@@ -41,9 +41,9 @@ public struct CloudKitBackupAdapter: BackupSyncAdapter {
         switch capability {
         case .noEntitlement:
             backend = .unavailable(.entitlementMissing)
-        case .entitledBuild:
+        case .entitledBuild(let container):
             #if canImport(CloudKit)
-            backend = .records(CloudKitPrivateDatabase())
+            backend = .records(CloudKitPrivateDatabase(containerIdentifier: container))
             #else
             backend = .unavailable(.notBuilt)
             #endif

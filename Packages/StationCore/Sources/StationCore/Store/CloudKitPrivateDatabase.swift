@@ -4,7 +4,8 @@ import Foundation
 
 /// The backup record in the default zone of the user's private database. Only the user's iCloud account can read it.
 struct CloudKitPrivateDatabase: CloudKitPrivateRecordStore {
-    static let containerIdentifier = "iCloud.com.kaush.ridustation"
+    let containerIdentifier: String
+
     static let recordType = "StationBackup"
     static let recordID = CKRecord.ID(recordName: "station-public-archive")
     /// CloudKit caps a record's own fields at 1 MB; larger payloads go in a `CKAsset`.
@@ -20,7 +21,7 @@ struct CloudKitPrivateDatabase: CloudKitPrivateRecordStore {
     }
 
     private var database: CKDatabase {
-        CKContainer(identifier: Self.containerIdentifier).privateCloudDatabase
+        CKContainer(identifier: containerIdentifier).privateCloudDatabase
     }
 
     func header() async throws(BackupSyncError) -> CloudVersioned<CloudBackupHeader>? {

@@ -1,6 +1,7 @@
 import hashlib
 import plistlib
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -67,6 +68,25 @@ class GenerateProjectTests(unittest.TestCase):
             plist = plistlib.loads((root / 'Apps/RiduStation/Info.plist').read_bytes())
             self.assertEqual(plist.get('BGTaskSchedulerPermittedIdentifiers'), ['com.kaush.ridustation.refresh'])
             self.assertIn('fetch', plist.get('UIBackgroundModes', []))
+
+    def test_cloudkit_container_key_follows_the_apps_icloud_entitlement(self):
+        generator = runpy.run_path(str(Path(__file__).with_name('generate-project.py')))
+        group = {'com.apple.security.application-groups': ['group.com.example']}
+        container = {'com.apple.developer.icloud-container-identifiers': ['iCloud.com.example']}
+        services = 'com.apple.developer.icloud-services'
+        info = generator['cloudkit_info']
+        self.assertEqual(info(group), {})
+        self.assertEqual(info({**group, **container, services: ['CloudDocuments']}), {})
+        self.assertEqual(info({**group, **container, services: ['CloudKit']}),
+                         {'StationCloudKitContainer': 'iCloud.com.example'})
+
+        outputs = generator['outputs']()
+        app = {name: plistlib.loads(outputs[f'Apps/RiduStation/{name}']) for name in ('Info.plist', 'RiduStation.entitlements')}
+        self.assertEqual(app['Info.plist'].get('StationCloudKitContainer'),
+                         info(app['RiduStation.entitlements']).get('StationCloudKitContainer'))
+        for path, data in outputs.items():
+            if path.endswith('Info.plist') and path != 'Apps/RiduStation/Info.plist':
+                self.assertNotIn('StationCloudKitContainer', plistlib.loads(data), path)
 
     def test_release_targets_have_the_launch_version(self):
         directory, root, _ = self.generate_in_temp()

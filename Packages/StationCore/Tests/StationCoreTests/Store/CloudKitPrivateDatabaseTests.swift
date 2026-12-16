@@ -77,9 +77,34 @@ struct CloudKitPrivateDatabaseTests {
         #expect(BackupSyncError(cloudKit: URLError(.notConnectedToInternet)) == .cloud(.networkUnavailable))
     }
 
-    @Test func anEntitledBuildIsAvailableAndAnUnsignedOneIsNot() {
-        #expect(CloudKitBackupAdapter(capability: .entitledBuild).availability == .available)
-        #expect(CloudKitBackupAdapter(capability: .noEntitlement).availability == .unavailable(.entitlementMissing))
+    /// An entitled build on an iPhone that is signed out of iCloud, or whose iCloud is restricted by its manager.
+    @Test(arguments: [CKError.Code.notAuthenticated, .managedAccountRestricted, .accountTemporarilyUnavailable])
+    func anUnusableICloudAccountKeepsBothCopiesAndRecovers(code: CKError.Code) async throws {
+        let folder = TemporaryFolder()
+        let store = try StationPublicStore(folder: folder.url)
+        let cloud = MemoryCloudRecords()
+        let adapter = CloudKitBackupAdapter(records: cloud)
+        let sync = CloudKitAutoSyncCoordinator(store: store, cloud: adapter, now: { StoreFixtures.now })
+        let archive = try StoreFixtures.fullArchive()
+        try await store.update { $0 = archive }
+        #expect(try await sync.sync() == .uploaded)
+        let backup = await cloud.stored
+
+        try await store.update { _ = $0.pulls.merge([StoreFixtures.pull(1_700_000_401)], for: StoreFixtures.uid) }
+        let edited = await store.archive
+        let refusal = BackupSyncError(cloudKit: CKError(code))
+        await cloud.failNext(refusal)
+        await #expect(throws: BackupSyncError.cloud(.notAuthenticated)) { try await sync.sync() }
+
+        #expect(await sync.status == CloudSyncStatus(phase: .failed(.cloud(.notAuthenticated)),
+                                                     lastSyncedAt: StoreFixtures.now))
+        #expect(await store.archive == edited)
+        #expect(await cloud.stored == backup)
+        await cloud.failNext(refusal)
+        await #expect(throws: BackupSyncError.cloud(.notAuthenticated)) { try await adapter.fetchLatestBackup() }
+
+        #expect(try await sync.sync() == .uploaded)
+        #expect(try await adapter.fetchLatestBackup()?.archive == edited)
     }
 }
 #endif

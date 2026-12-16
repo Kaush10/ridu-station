@@ -96,29 +96,48 @@ struct BackupSyncAdapterTests {
         await #expect(throws: BackupSyncError.unavailable(.entitlementMissing)) { try await unsigned.fetchLatestBackup() }
     }
 
-    @Test func theCapabilityComesFromTheEmbeddedProvisioningProfile() {
-        func profile(_ entitlements: String) -> Data {
-            Data([0x30, 0x82, 0x2F, 0x00]) + Data("""
-            <?xml version="1.0" encoding="UTF-8"?>
-            <plist version="1.0"><dict><key>Entitlements</key><dict>\(entitlements)</dict></dict></plist>
-            """.utf8) + Data([0xA0, 0x82, 0x0B])
-        }
-        let freeProvisioning = profile("<key>application-identifier</key><string>T.com.example</string>")
-        let cloudKit = profile("""
-        <key>com.apple.developer.icloud-services</key><array><string>CloudDocuments</string><string>CloudKit</string></array>
-        """)
-        let documentsOnly = profile("<key>com.apple.developer.icloud-services</key><array><string>CloudDocuments</string></array>")
-        let wildcard = profile("<key>com.apple.developer.icloud-services</key><string>*</string>")
-
-        #expect(CloudKitBackupAdapter.Capability(provisioningProfile: nil) == .noEntitlement)
-        #expect(CloudKitBackupAdapter.Capability(provisioningProfile: Data("not a profile".utf8)) == .noEntitlement)
-        #expect(CloudKitBackupAdapter.Capability(provisioningProfile: freeProvisioning) == .noEntitlement)
-        #expect(CloudKitBackupAdapter.Capability(provisioningProfile: documentsOnly) == .noEntitlement)
-        #expect(CloudKitBackupAdapter.Capability(provisioningProfile: cloudKit) == .entitledBuild)
-        #expect(CloudKitBackupAdapter.Capability(provisioningProfile: wildcard) == .entitledBuild)
+    /// Xcode installs carry `embedded.mobileprovision`. TestFlight and the App Store strip it.
+    private func installedApp(info: [String: Any], profile: String? = nil, in folder: TemporaryFolder) throws -> Bundle {
+        let app = folder.url.appending(path: "\(UUID().uuidString).app", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        let plist = info.merging(["CFBundleIdentifier": "com.example.\(UUID().uuidString)"]) { $1 }
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+            .write(to: app.appending(path: "Info.plist"))
+        if let profile { try Data(profile.utf8).write(to: app.appending(path: "embedded.mobileprovision")) }
+        return try #require(Bundle(url: app))
     }
 
-    @Test func aTestHostWithoutAProfileHasNoCloudKitEntitlement() {
+    @Test func anEntitledBuildIsRecognizedWithAndWithoutAnEmbeddedProfile() throws {
+        let folder = TemporaryFolder()
+        let info = ["StationCloudKitContainer": "iCloud.com.example.station"]
+        let testFlightOrAppStore = try installedApp(info: info, in: folder)
+        let debug = try installedApp(info: info, profile: "<plist/>", in: folder)
+
+        #expect(testFlightOrAppStore.url(forResource: "embedded", withExtension: "mobileprovision") == nil)
+        #expect(debug.url(forResource: "embedded", withExtension: "mobileprovision") != nil)
+        for app in [testFlightOrAppStore, debug] {
+            let capability = CloudKitBackupAdapter.Capability(bundle: app)
+            #expect(capability == .entitledBuild(container: "iCloud.com.example.station"))
+            #expect(CloudKitBackupAdapter(capability: capability).availability == .available)
+        }
+    }
+
+    @Test(arguments: [nil, "", "com.example.station", "$(CLOUDKIT_CONTAINER)"])
+    func aBuildThatDeclaresNoContainerStaysUnavailable(container: String?) throws {
+        let folder = TemporaryFolder()
+        let info = container.map { ["StationCloudKitContainer": $0] } ?? [:]
+        let grantsCloudKit = """
+        <?xml version="1.0"?><plist version="1.0"><dict><key>Entitlements</key><dict>
+        <key>com.apple.developer.icloud-services</key><array><string>CloudKit</string></array></dict></dict></plist>
+        """
+        for profile in [nil, grantsCloudKit] {
+            let capability = CloudKitBackupAdapter.Capability(bundle: try installedApp(info: info, profile: profile, in: folder))
+            #expect(capability == .noEntitlement)
+            #expect(CloudKitBackupAdapter(capability: capability).availability == .unavailable(.entitlementMissing))
+        }
+    }
+
+    @Test func aTestHostHasNoCloudKitEntitlement() {
         #expect(CloudKitBackupAdapter.Capability.current == .noEntitlement)
     }
 

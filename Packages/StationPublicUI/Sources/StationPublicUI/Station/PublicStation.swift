@@ -292,6 +292,11 @@ public final class PublicStation {
     }
 
     private static func openedArchive(from store: isolated StationPublicStore, vault: PublicKeychainVault) -> OpenedArchive {
+        do {
+            try store.removeUnlinkedSessions(from: vault)
+        } catch {
+            StationLog.record(.auth(.sessionRemovalFailed))
+        }
         let archive = store.archive
         return OpenedArchive(store: store, archive: archive, sessions: linkedSessions(in: archive.profiles, vault: vault))
     }
