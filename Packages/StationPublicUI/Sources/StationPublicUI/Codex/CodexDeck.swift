@@ -141,9 +141,10 @@ struct CodexDeck: Hashable {
         var built = Built(kind: .bosses, cover: cover,
                           readout: cycle == nil ? "\(board.bosses.count) BOSSES"
                               : "\(board.bosses.count) BOSSES · \(inCycle.count) THIS CYCLE")
-        let rows = sortedBosses(board.bosses.filter { options.keeps($0.id) }, by: options.sort)
+        let names = DeckFormat.bossNames(board.bosses)
+        let rows = sortedBosses(board.bosses.filter { options.keeps($0.id) }, by: options.sort, names: names)
         func cards(_ rows: [CodexBoard.BossRow]) -> [(DeckCard, CodexDeckTarget)] {
-            rows.map { (DeckCard(boss: $0), .route(.bossDossier(bossName: $0.name))) }
+            rows.map { (DeckCard(boss: $0, name: names[$0.id, default: $0.name]), .route(.bossDossier(bossName: $0.name))) }
         }
         if options.group == "tier" {
             var tiers: [String] = []
@@ -162,9 +163,10 @@ struct CodexDeck: Hashable {
         return built
     }
 
-    private static func sortedBosses(_ rows: [CodexBoard.BossRow], by sort: String) -> [CodexBoard.BossRow] {
+    private static func sortedBosses(_ rows: [CodexBoard.BossRow], by sort: String,
+                                     names: [CodexBoard.BossRow.ID: String]) -> [CodexBoard.BossRow] {
         switch sort {
-        case "name": rows.sorted { DeckFormat.bossName($0.name).localizedStandardCompare(DeckFormat.bossName($1.name)) == .orderedAscending }
+        case "name": rows.sorted { names[$0.id, default: $0.name].localizedStandardCompare(names[$1.id, default: $1.name]) == .orderedAscending }
         case "hp": rows.enumerated().sorted { ($0.element.hp ?? .min, -$0.offset) > ($1.element.hp ?? .min, -$1.offset) }.map(\.element)
         default: rows
         }

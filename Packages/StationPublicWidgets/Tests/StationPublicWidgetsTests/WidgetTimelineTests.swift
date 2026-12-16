@@ -131,6 +131,21 @@ struct WidgetTimelineTests {
             == ("1", "h"))
     }
 
+    @Test func aWeeklyCountdownInsideADayStaysTrueUntilTheNextEntry() async throws {
+        let source = source(try await fixtureSnapshot(.today))
+        let reset = america(12, 7, 4, 0)
+        let dates = PublicWidgetTimeline.dates(.dailyWeekly, source, from: america(12, 6, 9, 41)).filter { $0 <= reset }
+        func shown(_ date: Date) -> String { PublicWidgetFormat.span(reset.timeIntervalSince(date)) }
+
+        #expect(dates.map(shown).prefix(3) == ["19h", "18h", "17h"])
+        #expect(dates.suffix(3).map(shown) == ["2m", "1m", "0m"])
+        for (entry, next) in zip(dates, dates.dropFirst()) {
+            #expect(shown(entry) == shown(next.addingTimeInterval(-1)))
+        }
+        #expect(PublicWidgetFormat.span(5 * 3600, spaced: true) == "5 h")
+        #expect(PublicWidgetFormat.span(86_400) == "1d 0h")
+    }
+
     @Test func dailyWeeklyTimelinesReachTheResetAndStopAtTheHorizon() async throws {
         let source = source(try await fixtureSnapshot(.today))
         let now = america(12, 4, 9, 41)

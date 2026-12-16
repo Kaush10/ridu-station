@@ -163,8 +163,8 @@ extension StationSearchSurface {
             let named = SearchText.matchedPrefixRange(in: row.name, query: text) != nil
             let matches = named ? "matches the name" : "matches \u{201C}\(text)\u{201D}"
             switch miss.action {
-            case let .replaceToken(_, replacement): lines.append("\(row.name) \(matches), but is \(trait(of: replacement)).")
-            case let .removeToken(token): lines.append("\(row.name) \(matches), but is not \(trait(of: token)).")
+            case let .replaceToken(_, replacement): lines.append("\(row.name) \(matches), but \(row.being) \(trait(of: replacement)).")
+            case let .removeToken(token): lines.append("\(row.name) \(matches), but \(row.being) not \(trait(of: token)).")
             default: break
             }
             fixes.append(.init(row: row, fix: fix(miss.action)))
@@ -183,5 +183,17 @@ extension StationSearchSurface {
         }
         return Card(plural: nouns.plural, kicker: "NO MATCH IN \(total)", title: recovery.title, body: lines.joined(separator: " "),
                     fixes: fixes, actions: recovery.actions.map(fix))
+    }
+}
+
+private extension SearchRowFacts {
+    /// "she is" or "they are", and a plain "is" for a row with no pronoun or one this version can't conjugate.
+    var being: String {
+        switch pronoun {
+        case .she: "she is"
+        case .he: "he is"
+        case .they: "they are"
+        default: "is"
+        }
     }
 }

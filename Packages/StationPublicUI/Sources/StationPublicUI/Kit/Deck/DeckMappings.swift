@@ -65,7 +65,10 @@ extension DeckCard {
     }
 
     init(boss: CodexBoard.BossRow) {
-        let name = DeckFormat.bossName(boss.name)
+        self.init(boss: boss, name: DeckFormat.bossName(boss.name))
+    }
+
+    init(boss: CodexBoard.BossRow, name: String) {
         let weakness = boss.weaknesses.first
         let stage = DeckFormat.stage(boss)
         let stars = boss.stars.map { "★ \($0)" } ?? (stage?.isTrial == true ? "★ \(DeckFormat.ungraded)" : nil)
@@ -233,6 +236,18 @@ enum DeckFormat {
         guard !name.contains("???"), let dash = name.range(of: " - ", options: .backwards) else { return name }
         let short = name[dash.upperBound...].trimmingCharacters(in: .whitespaces)
         return short.isEmpty ? name : short
+    }
+
+    /// Every boss in a list by the name its card shows. When dropping the family leaves two bosses with one name, the
+    /// boss that dropped it takes the catalog's short name, or keeps its family if that name is taken too.
+    static func bossNames(_ rows: [CodexBoard.BossRow]) -> [CodexBoard.BossRow.ID: String] {
+        let bare = rows.map { bossName($0.name) }
+        let shown = zip(rows, bare).map { row, name in
+            guard name != row.name, bare.count(where: { $0 == name }) > 1 else { return (row.id, name) }
+            let isFree = !bare.contains(row.shortName) && rows.count { $0.shortName == row.shortName } == 1
+            return (row.id, isFree ? row.shortName : row.name)
+        }
+        return Dictionary(shown, uniquingKeysWith: { first, _ in first })
     }
 
     static func on(_ count: Int, wearer: String?, detail: String? = nil) -> String? {

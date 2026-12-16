@@ -2,7 +2,7 @@
 
 Edit `overrides.json` once for each game patch. Keep earlier inventory edits until they are in the bundled catalog. The scheduled job applies this file after refreshing redemption codes and Deadly Assault bosses from the Wiki. Use original descriptions and verified game facts. The Enka fixtures do not grant permission to import external table dumps.
 
-An object merges fields recursively. A null removes a field. An array replaces the whole collection. For a small inventory edit, use `upsert` with an ID, boss name, or redemption code. A Bangboo without an ID uses its name. New rows need every required field.
+An object merges fields recursively. A null removes a field. An array replaces the whole collection. For a small inventory edit, use `upsert` with an ID, boss name, or redemption code. A Bangboo without an ID uses its name. New rows need every required field. An agent's optional `pronoun` is `she`, `he`, or `they`. Search leaves the pronoun out of its copy when the field is missing.
 
 ```json
 {

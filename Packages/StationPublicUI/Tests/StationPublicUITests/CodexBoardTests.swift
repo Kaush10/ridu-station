@@ -52,8 +52,9 @@ struct CodexBoardTests {
         #expect(board.bangboos.count == PublicCatalog.bundled.bangboos.count)
 
         let windBosses = search(inputs, .bosses, tokens: [.weakness(.wind)])
-        #expect(names(windBosses) == ["Clockwork Sentinel", "Vesper", "Girtablullu", "Infernal Revenant", "Girtablullu",
-                                       "Phaethon of the Scorched Horizon", "Sanguine Sweeper", "Ye Shiyuan the Thrall"])
+        #expect(names(windBosses) == ["Clockwork Sentinel", "Vesper", "Girtablullu", "Infernal Revenant",
+                                       "Integrated Girtablullu", "Phaethon of the Scorched Horizon",
+                                       "Sanguine Sweeper", "Ye Shiyuan the Thrall"])
         #expect(windBosses.readout == "8 MATCHES · BOSSES")
 
         let zeroResBoss = try #require(board.bosses.first { $0.name == "Unknown Corruption Complex" })

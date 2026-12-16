@@ -9,6 +9,7 @@
    "id": 1011,
    "name": "Anby",
    "portrait": "https://enka.network/ui/zzz/IconRole01.png",
+   "pronoun": "she",
    "rarity": "A",
    "specialty": "Stun"
   },
@@ -21,6 +22,7 @@
    "id": 1021,
    "name": "Nekomata",
    "portrait": "https://enka.network/ui/zzz/IconRole11.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Attack"
   },
@@ -33,6 +35,7 @@
    "id": 1031,
    "name": "Nicole",
    "portrait": "https://enka.network/ui/zzz/IconRole12.png",
+   "pronoun": "she",
    "rarity": "A",
    "specialty": "Support"
   },
@@ -45,6 +48,7 @@
    "id": 1041,
    "name": "Soldier 11",
    "portrait": "https://enka.network/ui/zzz/IconRole05.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Attack"
   },
@@ -57,6 +61,7 @@
    "id": 1051,
    "name": "Yidhari",
    "portrait": "https://enka.network/ui/zzz/IconRole52.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Rupture"
   },
@@ -69,6 +74,7 @@
    "id": 1061,
    "name": "Corin",
    "portrait": "https://enka.network/ui/zzz/IconRole09.png",
+   "pronoun": "she",
    "rarity": "A",
    "specialty": "Attack"
   },
@@ -81,6 +87,7 @@
    "id": 1071,
    "name": "Caesar",
    "portrait": "https://enka.network/ui/zzz/IconRole25.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Defense"
   },
@@ -93,6 +100,7 @@
    "id": 1081,
    "name": "Billy",
    "portrait": "https://enka.network/ui/zzz/IconRole10.png",
+   "pronoun": "he",
    "rarity": "A",
    "specialty": "Attack"
   },
@@ -105,6 +113,7 @@
    "id": 1091,
    "name": "Miyabi",
    "portrait": "https://enka.network/ui/zzz/IconRole13.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Anomaly",
    "subAttribute": "Frost"
@@ -118,6 +127,7 @@
    "id": 1101,
    "name": "Koleda",
    "portrait": "https://enka.network/ui/zzz/IconRole14.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Stun"
   },
@@ -130,6 +140,7 @@
    "id": 1111,
    "name": "Anton",
    "portrait": "https://enka.network/ui/zzz/IconRole15.png",
+   "pronoun": "he",
    "rarity": "A",
    "specialty": "Attack"
   },
@@ -142,6 +153,7 @@
    "id": 1121,
    "name": "Ben",
    "portrait": "https://enka.network/ui/zzz/IconRole16.png",
+   "pronoun": "he",
    "rarity": "A",
    "specialty": "Defense"
   },
@@ -154,6 +166,7 @@
    "id": 1131,
    "name": "Soukaku",
    "portrait": "https://enka.network/ui/zzz/IconRole17.png",
+   "pronoun": "she",
    "rarity": "A",
    "specialty": "Support"
   },
@@ -166,6 +179,7 @@
    "id": 1141,
    "name": "Lycaon",
    "portrait": "https://enka.network/ui/zzz/IconRole18.png",
+   "pronoun": "he",
    "rarity": "S",
    "specialty": "Stun"
   },
@@ -178,6 +192,7 @@
    "id": 1151,
    "name": "Lucy",
    "portrait": "https://enka.network/ui/zzz/IconRole27.png",
+   "pronoun": "she",
    "rarity": "A",
    "specialty": "Support"
   },
@@ -190,6 +205,7 @@
    "id": 1161,
    "name": "Lighter",
    "portrait": "https://enka.network/ui/zzz/IconRole26.png",
+   "pronoun": "he",
    "rarity": "S",
    "specialty": "Stun"
   },
@@ -202,6 +218,7 @@
    "id": 1171,
    "name": "Burnice",
    "portrait": "https://enka.network/ui/zzz/IconRole32.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Anomaly"
   },
@@ -214,6 +231,7 @@
    "id": 1181,
    "name": "Grace",
    "portrait": "https://enka.network/ui/zzz/IconRole20.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Anomaly"
   },
@@ -226,6 +244,7 @@
    "id": 1191,
    "name": "Ellen",
    "portrait": "https://enka.network/ui/zzz/IconRole21.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Attack"
   },
@@ -238,6 +257,7 @@
    "id": 1201,
    "name": "Harumasa",
    "portrait": "https://enka.network/ui/zzz/IconRole35.png",
+   "pronoun": "he",
    "rarity": "S",
    "specialty": "Attack"
   },
@@ -250,6 +270,7 @@
    "id": 1211,
    "name": "Rina",
    "portrait": "https://enka.network/ui/zzz/IconRole22.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Support"
   },
@@ -262,6 +283,7 @@
    "id": 1221,
    "name": "Yanagi",
    "portrait": "https://enka.network/ui/zzz/IconRole31.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Anomaly"
   },
@@ -274,6 +296,7 @@
    "id": 1241,
    "name": "Zhu Yuan",
    "portrait": "https://enka.network/ui/zzz/IconRole23.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Attack"
   },
@@ -286,6 +309,7 @@
    "id": 1251,
    "name": "Qingyi",
    "portrait": "https://enka.network/ui/zzz/IconRole29.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Stun"
   },
@@ -298,6 +322,7 @@
    "id": 1261,
    "name": "\u004aane",
    "portrait": "https://enka.network/ui/zzz/IconRole24.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Anomaly"
   },
@@ -310,6 +335,7 @@
    "id": 1271,
    "name": "Seth",
    "portrait": "https://enka.network/ui/zzz/IconRole30.png",
+   "pronoun": "he",
    "rarity": "A",
    "specialty": "Defense"
   },
@@ -322,6 +348,7 @@
    "id": 1281,
    "name": "Piper",
    "portrait": "https://enka.network/ui/zzz/IconRole28.png",
+   "pronoun": "she",
    "rarity": "A",
    "specialty": "Anomaly"
   },
@@ -334,6 +361,7 @@
    "id": 1291,
    "name": "Hugo",
    "portrait": "https://enka.network/ui/zzz/IconRole42.png",
+   "pronoun": "he",
    "rarity": "S",
    "specialty": "Attack"
   },
@@ -346,6 +374,7 @@
    "id": 1301,
    "name": "Orphie & Magus",
    "portrait": "https://enka.network/ui/zzz/IconRole49.png",
+   "pronoun": "they",
    "rarity": "S",
    "specialty": "Attack"
   },
@@ -358,6 +387,7 @@
    "id": 1311,
    "name": "Astra Yao",
    "portrait": "https://enka.network/ui/zzz/IconRole36.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Support"
   },
@@ -370,6 +400,7 @@
    "id": 1321,
    "name": "Evelyn",
    "portrait": "https://enka.network/ui/zzz/IconRole37.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Attack"
   },
@@ -382,6 +413,7 @@
    "id": 1331,
    "name": "Vivian",
    "portrait": "https://enka.network/ui/zzz/IconRole41.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Anomaly"
   },
@@ -394,6 +426,7 @@
    "id": 1341,
    "name": "Zhao",
    "portrait": "https://enka.network/ui/zzz/IconRole56.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Defense"
   },
@@ -406,6 +439,7 @@
    "id": 1351,
    "name": "Pulchra",
    "portrait": "https://enka.network/ui/zzz/IconRole38.png",
+   "pronoun": "she",
    "rarity": "A",
    "specialty": "Stun"
   },
@@ -418,6 +452,7 @@
    "id": 1361,
    "name": "Trigger",
    "portrait": "https://enka.network/ui/zzz/IconRole39.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Stun"
   },
@@ -430,6 +465,7 @@
    "id": 1371,
    "name": "Yixuan",
    "portrait": "https://enka.network/ui/zzz/IconRole44.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Rupture",
    "subAttribute": "Auric Ink"
@@ -443,6 +479,7 @@
    "id": 1381,
    "name": "Soldier 0 - Anby",
    "portrait": "https://enka.network/ui/zzz/IconRole40.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Attack"
   },
@@ -455,6 +492,7 @@
    "id": 1391,
    "name": "Ju Fufu",
    "portrait": "https://enka.network/ui/zzz/IconRole43.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Stun"
   },
@@ -467,6 +505,7 @@
    "id": 1401,
    "name": "Alice",
    "portrait": "https://enka.network/ui/zzz/IconRole46.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Anomaly"
   },
@@ -479,6 +518,7 @@
    "id": 1411,
    "name": "Yuzuha",
    "portrait": "https://enka.network/ui/zzz/IconRole47.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Support"
   },
@@ -491,6 +531,7 @@
    "id": 1421,
    "name": "Pan Yinhu",
    "portrait": "https://enka.network/ui/zzz/IconRole45.png",
+   "pronoun": "he",
    "rarity": "A",
    "specialty": "Defense"
   },
@@ -503,6 +544,7 @@
    "id": 1431,
    "name": "Ye Shunguang",
    "portrait": "https://enka.network/ui/zzz/IconRole55.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Attack",
    "subAttribute": "Honed Edge"
@@ -516,6 +558,7 @@
    "id": 1441,
    "name": "Manato",
    "portrait": "https://enka.network/ui/zzz/IconRole51.png",
+   "pronoun": "he",
    "rarity": "A",
    "specialty": "Rupture"
   },
@@ -528,6 +571,7 @@
    "id": 1451,
    "name": "Lucia",
    "portrait": "https://enka.network/ui/zzz/IconRole50.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Support"
   },
@@ -540,6 +584,7 @@
    "id": 1461,
    "name": "Seed",
    "portrait": "https://enka.network/ui/zzz/IconRole48.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Attack"
   },
@@ -552,6 +597,7 @@
    "id": 1471,
    "name": "Banyue",
    "portrait": "https://enka.network/ui/zzz/IconRole53.png",
+   "pronoun": "he",
    "rarity": "S",
    "specialty": "Rupture"
   },
@@ -564,6 +610,7 @@
    "id": 1481,
    "name": "Dialyn",
    "portrait": "https://enka.network/ui/zzz/IconRole54.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Stun"
   },
@@ -576,6 +623,7 @@
    "id": 1491,
    "name": "Sunna",
    "portrait": "https://enka.network/ui/zzz/IconRole58.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Support"
   },
@@ -588,6 +636,7 @@
    "id": 1501,
    "name": "Aria",
    "portrait": "https://enka.network/ui/zzz/IconRole57.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Anomaly"
   },
@@ -600,6 +649,7 @@
    "id": 1511,
    "name": "Nangong Yu",
    "portrait": "https://enka.network/ui/zzz/IconRole59.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Stun"
   },
@@ -612,6 +662,7 @@
    "id": 1521,
    "name": "Cissia",
    "portrait": "https://enka.network/ui/zzz/IconRole60.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Attack"
   },
@@ -624,6 +675,7 @@
    "id": 1531,
    "name": "Starlight - Billy",
    "portrait": "https://enka.network/ui/zzz/IconRole62.png",
+   "pronoun": "he",
    "rarity": "S",
    "specialty": "Rupture"
   },
@@ -636,6 +688,7 @@
    "id": 1541,
    "name": "Promeia",
    "portrait": "https://enka.network/ui/zzz/IconRole61.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Anomaly"
   },
@@ -648,6 +701,7 @@
    "id": 1551,
    "name": "Pyrois",
    "portrait": "https://enka.network/ui/zzz/IconRole63.png",
+   "pronoun": "they",
    "rarity": "S",
    "specialty": "Attack"
   },
@@ -660,6 +714,7 @@
    "id": 1561,
    "name": "Velina",
    "portrait": "https://enka.network/ui/zzz/IconRole64.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Anomaly"
   },
@@ -672,6 +727,7 @@
    "id": 1571,
    "name": "Norma",
    "portrait": "https://enka.network/ui/zzz/IconRole65.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Stun"
   },
@@ -684,6 +740,7 @@
    "id": 1581,
    "name": "Remielle",
    "portrait": "https://enka.network/ui/zzz/IconRole67.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Anomaly"
   },
@@ -696,6 +753,7 @@
    "id": 1591,
    "name": "Sigrid",
    "portrait": "https://enka.network/ui/zzz/IconRole66.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Attack"
   },
@@ -708,6 +766,7 @@
    "id": 1601,
    "name": "Sunbringer",
    "portrait": "https://enka.network/ui/zzz/IconRole1601.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Armorer",
    "subAttribute": "Genesis Flare"
@@ -721,6 +780,7 @@
    "id": 1611,
    "name": "Claret",
    "portrait": "https://enka.network/ui/zzz/IconRole1611.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Armorer"
   },
@@ -733,6 +793,7 @@
    "id": 1621,
    "name": "Roxy",
    "portrait": "https://enka.network/ui/zzz/IconRole68.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Stun"
   },
@@ -745,6 +806,7 @@
    "id": 1631,
    "name": "Severian",
    "portrait": "https://enka.network/ui/zzz/IconRole1631.png",
+   "pronoun": "he",
    "rarity": "S",
    "specialty": "Attack"
   },
@@ -757,6 +819,7 @@
    "id": 1641,
    "name": "Phoenix",
    "portrait": "https://enka.network/ui/zzz/IconRole1641.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Anomaly"
   },
@@ -769,6 +832,7 @@
    "id": 1651,
    "name": "Kafka",
    "portrait": "https://enka.network/ui/zzz/IconRole1651.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Anomaly"
   },
@@ -781,6 +845,7 @@
    "id": 1661,
    "name": "Robin",
    "portrait": "https://enka.network/ui/zzz/IconRole1661.png",
+   "pronoun": "she",
    "rarity": "S",
    "specialty": "Defense"
   }

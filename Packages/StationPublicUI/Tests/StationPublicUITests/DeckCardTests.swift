@@ -17,10 +17,10 @@ struct DeckCardTests {
                           preferredFourPiece: [])
     }
 
-    private func boss(_ name: String, weaknesses: [Attribute] = [.fire, .ether], art: URL? = nil,
+    private func boss(_ name: String, shortName: String? = nil, weaknesses: [Attribute] = [.fire, .ether], art: URL? = nil,
                       cycle: Bool = false, adversity: Bool = false, stage: Int? = nil, level: Int? = nil,
                       stars: Int? = nil) -> CodexBoard.BossRow {
-        CodexBoard.BossRow(id: name, name: name, shortName: name, art: art, faction: "Thren", tier: "Notorious",
+        CodexBoard.BossRow(id: name, name: name, shortName: shortName ?? name, art: art, faction: "Thren", tier: "Notorious",
                            weaknesses: weaknesses, resistances: [.ice],
                            resChips: [.init(attribute: .fire, percent: -20), .init(attribute: .ice, percent: 20)],
                            suggestedSpecialty: nil, stunDuration: nil, stunMultiplier: nil, isInCurrentCycle: cycle,
@@ -147,6 +147,35 @@ struct DeckCardTests {
         #expect(DeckFormat.bossName("Clockwork Sentinel") == "Clockwork Sentinel")
         #expect(DeckCard(boss: boss("Notorious - Pompey")).name == "Pompey")
         #expect(DeckCard(boss: boss("Newborn Chain - ???")).name == "Newborn Chain - ???")
+    }
+
+    @Test func noTwoBundledBossesShareADisplayName() throws {
+        let bosses = CodexBoard(PublicInputs(now: america(12, 4, 9, 41))).bosses
+        let names = DeckFormat.bossNames(bosses)
+        func shown(_ name: String) throws -> String? { names[try #require(bosses.first { $0.name == name }).id] }
+
+        #expect(try shown("Girtablullu") == "Girtablullu")
+        #expect(try shown("Integrated - Girtablullu") == "Integrated Girtablullu")
+        #expect(try shown("Dead End Butcher") == "Dead End Butcher")
+        #expect(try shown("Notorious - Dead End Butcher") == "Notorious Butcher")
+        #expect(try shown("Phaethon of the Scorched Horizon") == "Phaethon of the Scorched Horizon")
+        #expect(try shown("Integrated - Phaethon of the Scorched Horizon") == "Integrated Horizon")
+        #expect(try shown("Notorious - Pompey") == "Pompey")
+        #expect(bosses.count == 25)
+        #expect(Set(names.values).count == 25)
+    }
+
+    @Test func aSharedBossNameKeepsItsFamilyWhenTheShortNameIsTaken() {
+        func shown(_ rows: [CodexBoard.BossRow]) -> [String?] {
+            let names = DeckFormat.bossNames(rows)
+            return rows.map { names[$0.id] }
+        }
+        #expect(shown([boss("Marionette"), boss("Notorious - Marionette", shortName: "Marionette")])
+            == ["Marionette", "Notorious - Marionette"])
+        #expect(shown([boss("Notorious - Hunter", shortName: "Hunter"), boss("Rewritten - Hunter", shortName: "Hunter")])
+            == ["Notorious - Hunter", "Rewritten - Hunter"])
+        #expect(shown([boss("Newborn Chain - ???", shortName: "Newborn Chain"), boss("Sacrifice - ???", shortName: "Sacrifice")])
+            == ["Newborn Chain - ???", "Sacrifice - ???"])
     }
 
     @Test func aMissingLevelOrGradeReadsAsTheEnDash() {

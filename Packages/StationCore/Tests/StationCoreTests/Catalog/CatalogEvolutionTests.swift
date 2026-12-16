@@ -36,6 +36,23 @@ struct CatalogEvolutionTests {
         #expect(throws: CatalogError.invalid(.invalidBuildOverride(future.id))) { try decode(wire) }
     }
 
+    @Test func everyBundledAgentHasAPronounAndOtherCatalogsMayOmitOrExtendIt() throws {
+        let bundled = PublicCatalog.bundled
+        #expect(bundled.agents.filter { ![.she, .he, .they].contains($0.pronoun) }.map(\.name) == [])
+        #expect(bundled.agent(AgentID(1091))?.pronoun == .she)
+        #expect(bundled.agent(AgentID(1141))?.pronoun == .he)
+        #expect(bundled.agent(AgentID(1301))?.pronoun == .they)
+
+        var wire = try document()
+        var later = CatalogSample.agent(99002, "Later Agent")
+        later["pronoun"] = "xe"
+        let agents = try #require(wire["agents"] as? [[String: Any]])
+        wire["agents"] = agents + [CatalogSample.agent(99001, "Older Agent"), later]
+        let catalog = try decode(wire)
+        #expect(try #require(catalog.agent(AgentID(99001))).pronoun == nil)
+        #expect(catalog.agent(AgentID(99002))?.pronoun?.rawValue == "xe")
+    }
+
     @Test func unknownCombatRulesAndOptionalStatsLeaveKnownDataUsable() throws {
         var wire = try document()
         wire["codes"] = [CatalogSample.code("NEW123", regions: ["prod_future", "prod_gf_us"])]
