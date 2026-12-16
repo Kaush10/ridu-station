@@ -279,6 +279,20 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["pulls.budget"].label.hasPrefix("84,"))
     }
 
+    @MainActor func testReviewRemainingCodesKeepsTheEarnedRewardAvailable() {
+        open("events-codes-sealed", route: "events?sheet=codes&ceremony=interrupted")
+        let review = app.buttons["Review remaining codes"]
+        XCTAssertTrue(review.wait(for: \.isHittable, toEqual: true, timeout: 12))
+        review.tap()
+        XCTAssertTrue(app.buttons["Redeem 2 codes"].waitForExistence(timeout: 5))
+        app.buttons["Results"].tap()
+        let save = app.buttons["Add 100 to Plan"]
+        XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        save.tap()
+        XCTAssertTrue(app.staticTexts["Added to Plan"].waitForExistence(timeout: 5))
+        XCTAssertFalse(save.exists)
+    }
+
     @MainActor func testPullsImportOffersSeparatePityReview() {
         open("pulls-import")
         let save = app.buttons["Save 64 pulls"]

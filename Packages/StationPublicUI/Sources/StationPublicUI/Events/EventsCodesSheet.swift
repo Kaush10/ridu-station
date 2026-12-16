@@ -104,8 +104,9 @@ struct EventsCodesSheet: View {
                 }
                 completion(result)
             } else {
-                review(codes)
-                actions(codes)
+                let pending = result?.remaining(in: codes) ?? codes
+                review(pending)
+                actions(pending)
             }
         }
         .sheet(isPresented: $adding) {
@@ -223,7 +224,7 @@ struct EventsCodesSheet: View {
                         .disabled(queue.isSavingReward)
                     }
                 }
-                let canResume = result.interrupted && !isReplaying && !codes.waiting.isEmpty
+                let canResume = result.interrupted && !isReplaying && !result.remaining(in: codes).new.isEmpty
                 Button(canResume ? "Review remaining codes" : "Done") {
                     guard !queue.isSavingReward else { return }
                     saveFailed = false

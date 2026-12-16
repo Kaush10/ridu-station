@@ -47,6 +47,19 @@ struct CodeReceiptTests {
         #expect(run.tickets.map(stopped.status) == ["Not sent", "Not sent", "Not sent"])
     }
 
+    @Test func reviewIncludesOnlyTheOriginalUnfinishedSelection() async throws {
+        let station = try await openScene(.eventsCodesSealed)
+        let codes = station.eventsBoard.codes
+        let selection = Array(codes.waiting.prefix(2))
+        var run = EventsCeremony.begin(codes: selection, version: nil)
+        run.recordAnswer(index: 0, phase: .redeemed, at: station.inputs.now)
+        run.recordAnswer(index: 1, phase: .failed(.offline), at: station.inputs.now)
+        run.finish(at: station.inputs.now)
+        let remaining = CodeReceipt(run).remaining(in: codes)
+        #expect(remaining.sendableEntries == [selection[1]])
+        #expect(remaining.newPolychromes == 100)
+    }
+
     @Test func aManualCodeHasNoAssumedValueAndHistoryRemembersAlreadyUsed() async throws {
         let station = try await EventsRedeemTests.station { _ in EventsRedeemTests.retcode(-2017) }
         let codes = EventsBoard(station.inputs).codes

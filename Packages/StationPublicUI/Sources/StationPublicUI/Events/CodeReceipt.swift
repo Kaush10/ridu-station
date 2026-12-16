@@ -64,6 +64,15 @@ struct CodeReceipt {
         finished && model.tickets.contains { $0.outcome.isStopped || $0.outcome == .pending }
     }
 
+    /// A retry must never pick up unrelated codes that arrived in the feed or were outside the original request.
+    func remaining(in codes: EventsBoard.Codes) -> EventsBoard.Codes {
+        let retry = Set(model.tickets.filter { $0.outcome.isStopped || $0.outcome == .pending }.map(\.code))
+        let rows = codes.waiting.filter { retry.contains($0.code) }
+        return EventsBoard.Codes(new: rows, redeemed: [], expired: [],
+                                 newPolychromes: rows.flatMap(\.rewards).map(\.polychromes).reduce(0, +),
+                                 uid: codes.uid, region: codes.region, canRedeem: codes.canRedeem)
+    }
+
     func status(_ ticket: EventsCeremony.Ticket) -> String {
         switch ticket.outcome {
         case .pending:
