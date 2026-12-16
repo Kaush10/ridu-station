@@ -88,8 +88,9 @@ struct AccountBoardTests {
         inputs.agentReads.showcaseError = .offline
 
         let board = AccountBoard(inputs)
-        #expect(board.hoyolab?.status == .init(lamp: .green, detail: "Signed in"))
-        #expect(board.hoyolab?.isEnabled == false)
+        #expect(board.hoyolab?.status == before.hoyolab?.status)
+        #expect(board.hoyolab?.action == .reconnect)
+        #expect(board.hoyolab?.isEnabled == true)
         #expect(board.enka?.status == before.enka?.status)
         #expect(board.enka?.isEnabled == false)
         #expect(board.wells == before.wells)
@@ -103,7 +104,7 @@ struct AccountBoardTests {
         let board = AccountBoard(inputs)
         #expect(board.isOffline)
         #expect(board.hoyolab == AccountBoard.Source(title: "HoYoLAB", status: .init(lamp: .green, detail: "Signed in"),
-                                                     action: .refreshHoYoLAB, isEnabled: false))
+                                                     action: .reconnect, isEnabled: true))
         #expect(board.enka?.isEnabled == false)
         #expect(board.connections.map(\.id) == [fixtureAccount])
     }

@@ -236,6 +236,7 @@ extension PublicStation {
     }
 
     func reloadSelectedProfile() async {
+        restoreCachedCheckIn()
         watchBridge.syncSelection()
         await publishWidgetFacts()
         await refresh()

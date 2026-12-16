@@ -109,7 +109,7 @@ struct FirstSignalView: View {
             Button {
                 if replay { dismiss() } else { station.continueAsGuest() }
             } label: {
-                Text("Continue as guest")
+                Text(replay || station.inputs.uid == nil ? "Continue as guest" : "Open saved Proxy")
                     .publicText(PublicTextStyle(15, color: PublicColor.detail, maxScale: 1.35))
                     .frame(minHeight: PublicMetric.tap)
                     .contentShape(Rectangle())

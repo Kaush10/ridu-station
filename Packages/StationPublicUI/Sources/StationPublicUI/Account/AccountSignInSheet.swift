@@ -40,6 +40,8 @@ struct AccountSignInSheet: View {
                                       })
                         .id(attempt)
                         .allowsHitTesting(flow.canCheck || flow == .loading(attempt))
+                    } else {
+                        Color.clear
                     }
                     if let status = AccountSignInStatus(flow) {
                         AccountSignInCard(
@@ -113,7 +115,10 @@ struct AccountSignInSheet: View {
         .onChange(of: flow) { _, now in
             if case .signedIn = now { dismiss() }
         }
-        .task { if loginAttempt == nil { reload() } }
+        .task {
+            await Task.yield()
+            if !Task.isCancelled, loginAttempt == nil { reload() }
+        }
         .onDisappear { if verification == nil { station.advanceSignIn(.youClose) } }
     }
 
@@ -122,9 +127,9 @@ struct AccountSignInSheet: View {
             let guidance = if case .notSignedIn = station.signIn {
                 "Use your HoYoverse email. On PlayStation, link an email in-game first."
             } else {
-                "HoYoLAB checks your password. Your session stays in this iPhone’s Keychain."
+                "We save your session in this iPhone’s Keychain, never your password."
             }
-            Text(guidance)
+            Text("Ridu Station is an unofficial fan app. \(guidance)")
                 .publicText(PublicTextStyle(12, color: PublicColor.detail))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -137,11 +142,9 @@ struct AccountSignInSheet: View {
 
     private var title: some View {
         VStack(spacing: 1) {
-            HStack(spacing: 4) {
-                Image(systemName: "lock.fill").fixedPublicFont(.symbol(11, .semibold)).foregroundStyle(PublicColor.muted)
-                Text("Sign in").publicText(PublicType.sheetTitle)
-            }
-            Text(station.signInPage.host).publicText(PublicTextStyle(11.5, color: PublicColor.muted, maxScale: 1.2))
+            Text("Sign in").publicText(PublicType.sheetTitle)
+            Text("Via \(station.signInPage.host)")
+                .publicText(PublicTextStyle(11.5, color: PublicColor.detail, maxScale: 1.2))
         }
         .accessibilityElement(children: .combine)
     }

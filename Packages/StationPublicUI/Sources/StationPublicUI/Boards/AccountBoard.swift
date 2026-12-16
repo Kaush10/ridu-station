@@ -7,14 +7,14 @@ public struct AccountBoard: Hashable, Sendable {
     }
 
     public enum Action: Hashable, Sendable {
-        case refreshHoYoLAB, signIn, verify, retry, refreshShowcase
+        case refreshHoYoLAB, signIn, verify, retry, reconnect, refreshShowcase
 
         public var label: String {
             switch self {
             case .refreshHoYoLAB, .refreshShowcase: "Refresh"
             case .signIn: "Sign in"
             case .verify: "Verify"
-            case .retry: "Try again"
+            case .retry, .reconnect: "Try again"
             }
         }
 
@@ -138,25 +138,24 @@ public struct AccountBoard: Hashable, Sendable {
     static func hoyolab(_ inputs: PublicInputs, format: AccountFormat) -> Source {
         let read = inputs.today.map { " · read \(format.readTime($0.readAt))" } ?? ""
         func source(_ lamp: Lamp, _ detail: String, _ action: Action?, enabled: Bool = true) -> Source {
-            Source(title: "HoYoLAB", status: Status(lamp: lamp, detail: detail), action: action,
-                   isEnabled: enabled && !(inputs.isOffline && action == .refreshHoYoLAB))
+            let reconnect = inputs.isOffline && !inputs.isReading
+            return Source(title: "HoYoLAB", status: Status(lamp: lamp, detail: detail),
+                          action: reconnect ? .reconnect : action, isEnabled: reconnect || enabled)
         }
         guard case .hoyolab = inputs.account else {
             let linked = inputs.archive.profiles.selected?.linkedAccount != nil || inputs.today != nil
-            return source(.off, linked ? "Signed out" + read : "Not signed in", .signIn, enabled: !inputs.isOffline)
+            return source(.off, linked ? "Signed out" + read : "Not signed in", .signIn)
         }
         if inputs.isReading { return source(.green, "Reading…", .refreshHoYoLAB, enabled: false) }
         switch inputs.gate {
-        case .open:
+        case .open, .retryLater(.offline, _):
             return source(.green, "Signed in" + read, .refreshHoYoLAB)
         case .paused(.sessionExpired, _):
-            return source(.amber, "Session expired" + read, .signIn, enabled: !inputs.isOffline)
+            return source(.amber, "Session expired" + read, .signIn)
         case .paused(.chroniclePrivate, _):
             return source(.amber, "Battle Chronicle private" + read, .retry)
         case .paused:
-            return source(.amber, "Verify in HoYoLAB" + read, .verify, enabled: !inputs.isOffline)
-        case .retryLater(.offline, _):
-            return source(.green, "Signed in", .refreshHoYoLAB, enabled: false)
+            return source(.amber, "Verify in HoYoLAB" + read, .verify)
         case .retryLater(.maintenance, let at):
             return source(.amber, "Maintenance · back about \(format.time(at))", .refreshHoYoLAB, enabled: false)
         case .retryLater(_, let at):

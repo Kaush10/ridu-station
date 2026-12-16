@@ -90,6 +90,23 @@ struct AccountStationTests {
         #expect(board.wells.map(\.value) == ["345", "36", "14", "355"])
     }
 
+    @Test func switchingBackOfflineRestoresOnlyTheMatchingCheckIn() async throws {
+        let services = try PublicFixture.services(for: .accountMulti, offline: true, warmCache: true)
+        let station = PublicStation(services: services)
+        await station.start()
+        let original = try #require(station.inputs.uid)
+        let checkIn = try #require(station.inputs.checkIn)
+
+        let other = PublicFixture.AccountSetup.multiSecondRole.uid
+        await station.selectProfile(other)
+        #expect(station.inputs.uid == other)
+        #expect(station.inputs.checkIn == nil)
+
+        await station.selectProfile(original)
+        #expect(station.inputs.uid == original)
+        #expect(station.inputs.checkIn == checkIn)
+    }
+
     @Test func switchingProxiesMovesTheWholeStation() async throws {
         let station = try await openScene(.account)
 

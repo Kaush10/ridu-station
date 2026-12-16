@@ -7,14 +7,21 @@ struct AccountColdStart: View {
     @Environment(PublicStation.self) private var station
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var retrying = false
+    private enum Retry { case idle, checking, failed }
+    @State private var retry = Retry.idle
+
+    private var message: String {
+        guard board.isOffline else {
+            return "Sign in for Battery, daily tasks and your roster, or use a public showcase UID."
+        }
+        return retry == .failed ? "Still offline. Check your connection and try again."
+            : "Go online to sign in, or browse as a guest."
+    }
 
     var body: some View {
         VStack(spacing: 16) {
             StationGlyphCard(systemName: "person.text.rectangle", minimumDisplay: 130, title: "Welcome, Proxy",
-                             message: board.isOffline
-                                 ? "Go online to sign in, or browse as a guest."
-                                 : "Sign in for Battery, daily tasks and your roster, or use a public showcase UID.") {
+                             message: message) {
                 keys
             }
             .animation(PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion), value: board.isOffline)
@@ -30,12 +37,13 @@ struct AccountColdStart: View {
 
     @ViewBuilder private var keys: some View {
         if board.isOffline {
+            let retrying = retry == .checking
             Button(retrying ? "Checking…" : "Try again") {
                 guard !retrying else { return }
-                retrying = true
+                retry = .checking
                 Task {
-                    await station.refresh()
-                    retrying = false
+                    await station.retryConnection()
+                    retry = station.inputs.isOffline ? .failed : .idle
                 }
             }
             .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(50), phase: retrying ? .working : .ready))

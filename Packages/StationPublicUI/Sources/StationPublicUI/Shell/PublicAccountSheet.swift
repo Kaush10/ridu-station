@@ -41,7 +41,7 @@ struct PublicAccountSheet: View {
                 }
             } else {
                 StationDrawer(.heroPeek) {
-                    AccountContent(board: board, open: $open)
+                    AccountContent(liveBoard: board, open: $open)
                 }
             }
         }

@@ -3,7 +3,9 @@ import StationDesignKit
 import SwiftUI
 
 struct AccountContent: View {
-    let board: AccountBoard
+    let liveBoard: AccountBoard
+    @State private var departingBoard: AccountBoard?
+    private var board: AccountBoard { departingBoard ?? liveBoard }
     @Binding var open: PublicAccountPage?
     @Environment(PublicStation.self) private var station
     @Environment(\.stationSheetSurface) private var sheetSurface
@@ -29,18 +31,21 @@ struct AccountContent: View {
             privacy
         }
         .padding(.bottom, 14)
-        .disabled(station.isChangingAccount)
+        .disabled(station.isChangingAccount || departingBoard != nil)
         .animation(PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion), value: board)
         .sensoryFeedback(PublicHaptics.selection, trigger: picks)
         .confirmationDialog("Sign out of HoYoLAB?", isPresented: confirmsSignOut, titleVisibility: .visible,
                             presenting: disconnecting) { connection in
             Button("Sign out", role: .destructive) {
+                if board.connections.count == 1 { departingBoard = board }
                 Task {
-                    if !(await station.signOut(connection.id)) { signOutFailures += 1 }
+                    let saved = await station.signOut(connection.id)
+                    if station.welcomeState != .welcome { departingBoard = nil }
+                    if !saved { signOutFailures += 1 }
                 }
             }
         } message: { connection in
-            Text("Removes the session for \(connection.title) (\(connection.detail)). Saved records stay on this iPhone.")
+            Text("Signs \(connection.title) (\(connection.detail)) out on this iPhone. Your saved records stay here.")
         }
         .sensoryFeedback(PublicHaptics.failure, trigger: signOutFailures)
         .alert("Couldn't sign out", isPresented: signOutFailed) {
@@ -59,7 +64,7 @@ struct AccountContent: View {
     }
 
     @ViewBuilder private var sources: some View {
-        AccountSection(title: "Sources")
+        AccountSection(title: "Sources", trailing: board.isOffline ? "Offline" : nil)
         AccountList {
             if let source = board.hoyolab {
                 AccountSourceRow(source: source, reading: station.inputs.isReading && station.inputs.account.isLinked, open: $open)
@@ -99,7 +104,7 @@ struct AccountContent: View {
         AccountSection(title: "Privacy")
         AccountList(horizontalPadding: 14, verticalPadding: 4) {
             AccountPrivacyRow(symbol: "lock.fill", title: "Kept in Keychain",
-                              detail: "HoYoLAB sessions stay only on this iPhone. Signing out keeps saved records.")
+                              detail: "HoYoLAB sessions are saved only on this iPhone. Signing out keeps saved records.")
             AccountPrivacyRow(symbol: "arrow.right", title: "Sent directly",
                               detail: "Sessions go only to HoYoLAB and HoYoverse. Enka receives only your public UID.")
             AccountPrivacyNotice()
@@ -239,12 +244,13 @@ private struct AccountWells: View {
 private struct AccountSourceRow: View {
     let source: AccountBoard.Source
     let reading: Bool
+    @State private var reconnecting = false
     @Binding var open: PublicAccountPage?
     @Environment(PublicStation.self) private var station
 
     var body: some View {
         AccountRow(title: source.title, detail: source.status.detail, lamp: source.status.lamp) {
-            if reading {
+            if reading || reconnecting {
                 PublicLoadingIndicator("Refreshing \(source.title)")
             } else if let action = source.action {
                 Button(action.label) { run(action) }
@@ -256,6 +262,12 @@ private struct AccountSourceRow: View {
 
     private func run(_ action: AccountBoard.Action) {
         switch action {
+        case .reconnect:
+            reconnecting = true
+            Task {
+                await station.retryConnection()
+                reconnecting = false
+            }
         case .refreshHoYoLAB: Task { await station.refresh() }
         case .refreshShowcase: Task { await station.refreshShowcase() }
         case .retry: Task { await station.retryReads() }

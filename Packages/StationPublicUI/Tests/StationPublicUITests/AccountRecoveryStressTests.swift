@@ -210,6 +210,32 @@ struct AccountRecoveryStressTests {
         #expect(!station.inputs.isReading)
     }
 
+    @Test func reconnectingRefreshesFeedsAndOnlyReopensAnOfflineGate() async throws {
+        let scene = PublicFixtureScene.account
+        let base = try PublicFixture.services(for: scene)
+        let fixture = PublicFixture.accountRouter(scene.setup)
+        let offline = Mutex(true)
+        let session = PublicFixtureProtocol.session { request in
+            offline.withLock { $0 } ? .failure(.notConnectedToInternet) : fixture(request)
+        }
+        defer { session.invalidateAndCancel() }
+        let station = PublicStation(services: replacing(base, session: session))
+        await station.start()
+        #expect(station.inputs.isOffline)
+        #expect(AccountBoard(station.inputs).hoyolab?.action == .reconnect)
+
+        offline.withLock { $0 = false }
+        await station.retryConnection()
+        #expect(!station.inputs.isOffline)
+        #expect(station.inputs.gate == .open)
+        #expect(AccountBoard(station.inputs).hoyolab?.action == .refreshHoYoLAB)
+
+        let paused = HoYoLABReadGate.paused(.sessionExpired(retcode: -100), since: base.now())
+        station.setGate(paused)
+        await station.retryConnection()
+        #expect(station.inputs.gate == paused)
+    }
+
     @Test func aGuestWhoLaunchedOfflineGetsTheFeedsOnTheNextResume() async throws {
         let scene = PublicFixtureScene.todayColdStart
         let base = try PublicFixture.services(for: scene)

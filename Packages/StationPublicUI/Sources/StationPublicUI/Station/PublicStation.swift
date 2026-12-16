@@ -247,9 +247,12 @@ public final class PublicStation {
         if inputs.banners == nil {
             inputs.banners = PublicBannersFeedClient.cached(at: cache.banners, now: inputs.now, on: inputs.region)
         }
-        if inputs.checkIn == nil, case .hoyolab(_, let account) = inputs.account {
-            inputs.checkIn = cache.checkIn(for: account, on: inputs.clock.day(containing: inputs.now))
-        }
+        restoreCachedCheckIn()
+    }
+
+    func restoreCachedCheckIn() {
+        guard inputs.checkIn == nil, case .hoyolab(_, let account) = inputs.account else { return }
+        inputs.checkIn = launchCache.checkIn(for: account, on: inputs.clock.day(containing: inputs.now))
     }
 
     /// An earlier session's archive and launch cache draw every card Today's first screen shows.
@@ -382,6 +385,14 @@ public final class PublicStation {
         StationLog.record(.refresh(.accountRefreshStarted))
         await refreshHoYoLAB(inBackground: true)
         if !Task.isCancelled { await publishWidgetFacts() }
+    }
+
+    func retryConnection() async {
+        if case .retryLater(.offline, _) = inputs.gate {
+            dropHoYoLABRefresh()
+            setGate(.open)
+        }
+        await refresh()
     }
 
     public func refresh() async {

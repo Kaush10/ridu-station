@@ -15,7 +15,7 @@ struct HostAccessibilityTests {
             if board.coldStart {
                 AccountColdStart(board: board, open: .constant(nil))
             } else {
-                AccountContent(board: board, open: .constant(nil))
+                AccountContent(liveBoard: board, open: .constant(nil))
             }
         }
         try withAccessibilityElements(of: content.environment(station)) { elements in
