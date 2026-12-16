@@ -52,13 +52,16 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
     }
 
     static let shared = StationIconStore()
-    var devicePreview: Bool {
-        #if DEBUG && RIDU_LOCAL_ICONS
-        self === Self.shared
-        #else
-        false
-        #endif
+    #if DEBUG
+    private(set) var devicePreview = false
+
+    /// The development app opts in at launch. Separate StoreKit and Lab stores keep their own access rules.
+    public static func enableLocalIconPreview() {
+        shared.devicePreview = true
     }
+    #else
+    var devicePreview: Bool { false }
+    #endif
 
     func canInstall(_ icon: StationIcon) -> Bool {
         owns(icon) || (devicePreview && icon.pack != nil && StationIcon.collection.contains(icon))

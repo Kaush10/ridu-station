@@ -52,6 +52,9 @@ struct RiduStationApp: App {
         _ = StationMetricKitCollector.shared
         station = Self.launchStation
         Self.backgroundRefresh.register()
+        #if DEBUG && RIDU_LOCAL_ICONS
+        StationIconStore.enableLocalIconPreview()
+        #endif
         StationIconStore.start()
         #if DEBUG
         if let scene = Self.fixtureScene {
