@@ -22,6 +22,7 @@ struct SignalImportRun: Sendable {
 
     let archive: PullHistory
     private let archiveSyncedAt: Date?
+    private let archivedByID: [PullID: PullRecord]
     private(set) var state: SignalSearchImporter.State = .idle
     private(set) var link: SignalSearchLink?
     private(set) var cursor: PullID?
@@ -38,6 +39,7 @@ struct SignalImportRun: Sendable {
     init(archive: PullHistory, archiveSyncedAt: Date? = nil) {
         self.archive = archive
         self.archiveSyncedAt = archiveSyncedAt
+        archivedByID = Dictionary(archive.records.map { ($0.id, $0) }, uniquingKeysWith: { saved, _ in saved })
     }
 
     func applying(_ event: Event) -> SignalImportRun {
@@ -107,11 +109,19 @@ struct SignalImportRun: Sendable {
         return record.time <= archiveSyncedAt.addingTimeInterval(-Self.syncMargin)
     }
 
+    /// The archive keeps its own row when HoYo sends the same pull with other details, so pity counted from HoYo's rows
+    /// wouldn't describe the saved ones. A different time alone can't change pity or the guarantee.
+    private func conflictsWithArchive(_ record: PullRecord) -> Bool {
+        guard let saved = archivedByID[record.id] else { return false }
+        return saved.channel != record.channel || saved.itemID != record.itemID || saved.rarity != record.rarity
+    }
+
     private mutating func collectPityEvidence(from records: [PullRecord], on channel: SignalChannel) -> Bool {
         guard canVerifyPity, pityEvidence[channel] == nil else { return false }
         let hardPity = GachaProbabilityEngine().model(for: channel).hardPity
         for record in records {
-            guard pullsSinceSRank.last.map({ record.id < $0 }) != false, pullsSinceSRank.count < hardPity else {
+            guard pullsSinceSRank.last.map({ record.id < $0 }) != false, pullsSinceSRank.count < hardPity,
+                  !conflictsWithArchive(record) else {
                 canVerifyPity = false
                 return false
             }

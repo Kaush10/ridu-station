@@ -28,6 +28,7 @@ public struct SignalSearchImporter: Sendable {
         /// The pulls this read found that the archive did not have, oldest first.
         public let newRecords: [PullRecord]
         public let progress: Progress
+        /// Leaves out a channel whose latest streak has a pull the archive saved with different details.
         public let pityEvidence: [SignalChannel: PityEvidence]
 
         /// Independent rerun channels present in a file but absent from the four-channel archive.

@@ -32,11 +32,12 @@ enum SignalFixtures {
 enum PagedPulls {
     static func id(_ pull: Int) -> PullID { PullID(rawValue: 1_732_150_000_000_000_000 + UInt64(pull)) }
 
-    private static func rows(_ pulls: [Int]) -> String {
+    private static func rows(_ pulls: [Int], asLycaon: Set<Int> = []) -> String {
         let rows = pulls.map { pull in
             let isS = pull == 5 || pull == 45
+            let sRank = asLycaon.contains(pull) ? (id: "1141", name: "Lycaon") : (id: "1091", name: "Miyabi")
             return ["uid": "1000000042", "gacha_type": "2", "id": id(pull).description,
-                    "item_id": isS ? "1091" : "12001", "name": isS ? "Miyabi" : "[Lunar] Pleniluna",
+                    "item_id": isS ? sRank.id : "12001", "name": isS ? sRank.name : "[Lunar] Pleniluna",
                     "rank_type": isS ? "4" : "2", "time": String(format: "2026-11-20 %02d:%d0:00", pull / 6, pull % 6)]
         }
         return String(decoding: try! JSONEncoder().encode(rows), as: UTF8.self)
@@ -49,9 +50,12 @@ enum PagedPulls {
         return .json(#"{"retcode":0,"data":{"list":\#(rows(Array(older.prefix(size))))}}"#)
     }
 
-    /// The archive after importing a UIGF file that holds only these pulls.
-    static func history(fromFileWith pulls: [Int], archive: PullHistory = PullHistory()) throws -> PullHistory {
-        let file = #"{"info":{"version":"v4.2"},"nap":[{"uid":"1000000042","timezone":-5,"list":\#(rows(pulls))}]}"#
+    /// The archive after importing a UIGF file that holds only these pulls. `asLycaon` names the S-ranks the file gives
+    /// a different agent than HoYo does.
+    static func history(fromFileWith pulls: [Int], asLycaon: Set<Int> = [],
+                        archive: PullHistory = PullHistory()) throws -> PullHistory {
+        let list = rows(pulls, asLycaon: asLycaon)
+        let file = #"{"info":{"version":"v4.2"},"nap":[{"uid":"1000000042","timezone":-5,"list":\#(list)}]}"#
         return try UIGFPullImport.read(Data(file.utf8), selected: nil, archive: archive, now: SignalFixtures.now).history
     }
 }
@@ -210,6 +214,29 @@ struct SignalSearchImporterTests {
         }
         #expect(second.addedCount == 0)
         #expect(again.agentCursors == ["0"])
+    }
+
+    @Test(arguments: [(45, false), (5, true)])
+    func anSRankSavedAsAnotherAgentIsKeptButNeverVerifiesTheGuarantee(pull: Int, isVerified: Bool) async throws {
+        let file = try PagedPulls.history(fromFileWith: Array(1...5) + Array(36...55), asLycaon: [pull])
+        let probe = ImportProbe(PagedPulls.reply)
+        guard case .completed(let summary) = await probe.run(archive: file) else {
+            Issue.record("Expected completed, got \(probe.seen)")
+            return
+        }
+        let uid = try #require(summary.uid)
+        var store = PullHistoryStore()
+        store.merge(file.records, for: uid)
+        store.merge(summary.newRecords, for: uid)
+        store.recordImport(for: uid, at: summary.importedAt, pityEvidence: summary.pityEvidence)
+
+        let saved = store.history(of: uid).records
+        #expect(saved.map(\.id) == (1...55).map(PagedPulls.id))
+        #expect(saved.first { $0.id == PagedPulls.id(pull) }?.itemID == 1141)
+        #expect(store.lastSyncedAt(for: uid) == SignalFixtures.now)
+        let pool = StandardPool(agents: [AgentID(1141)], wEngines: [])
+        #expect(store.verifiedPity(on: .exclusive, for: uid, standardPool: pool)
+            == (isVerified ? GachaPity(pulls: 10, guaranteed: false) : nil))
     }
 
     @Test func anIncompleteFileAddedAfterASyncIsReadBackToTheSyncedPulls() async throws {
@@ -492,6 +519,36 @@ struct SignalImportRunTests {
         #expect(store.verifiedPity(on: .stable, for: uid, standardPool: pool) == nil)
         store.merge(Self.page(1, startingAt: 901).records, for: uid)
         #expect(store.verifiedPity(on: .exclusive, for: uid, standardPool: pool) == nil)
+    }
+
+    @Test(arguments: [(12001, 3600.0, true), (12002, 0.0, false)])
+    func aPullSavedDifferentlyLeavesOnlyItsOwnChannelUnverified(savedItem: Int, timeShift: TimeInterval,
+                                                                isVerified: Bool) throws {
+        let saved = PullRecord(id: PullID(rawValue: 890), channel: .exclusive, itemID: savedItem, name: "W",
+                               kind: .wEngine, rarity: .b, time: SignalFixtures.now.addingTimeInterval(timeShift))
+        func sRank(_ id: UInt64, _ item: Int, _ kind: PullItemKind, on channel: SignalChannel) -> SignalLogPage {
+            let record = PullRecord(id: PullID(rawValue: id), channel: channel, itemID: item, name: "S", kind: kind,
+                                    rarity: .s, time: SignalFixtures.now)
+            return SignalLogPage(uid: GameUID(rawValue: "1000000042"), records: [record], receivedAt: SignalFixtures.now)
+        }
+        let run = fetching(.exclusive, archive: PullHistory(records: [saved]))
+            .applying(.pageArrived(Self.page(20, startingAt: 900)))
+            .applying(.pageArrived(sRank(880, 1141, .agent, on: .exclusive)))
+            .applying(.pageArrived(sRank(700, 14102, .wEngine, on: .wEngine)))
+            .applying(.pageArrived(Self.page(0, startingAt: 1, on: .stable)))
+            .applying(.pageArrived(Self.page(0, startingAt: 1, on: .bangboo)))
+        guard case .completed(let summary) = run.state else {
+            Issue.record("Expected a completed import, got \(run.state)")
+            return
+        }
+        let uid = try #require(summary.uid)
+        var store = PullHistoryStore()
+        store.merge(summary.history.records, for: uid)
+        store.recordImport(for: uid, at: summary.importedAt, pityEvidence: summary.pityEvidence)
+        let pool = StandardPool(agents: [AgentID(1141)], wEngines: [14102])
+        #expect(store.verifiedPity(on: .exclusive, for: uid, standardPool: pool)
+            == (isVerified ? GachaPity(pulls: 20, guaranteed: true) : nil))
+        #expect(store.verifiedPity(on: .wEngine, for: uid, standardPool: pool) == GachaPity(pulls: 0, guaranteed: true))
     }
 
     @Test func lastChannelEndingCompletesOrReportsEmpty() {
