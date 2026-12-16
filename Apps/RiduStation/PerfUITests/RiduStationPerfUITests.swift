@@ -107,6 +107,12 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
                    withVelocity: .default, thenHoldForDuration: 0)
         waitForPassMode(true, "Tugging the pass tab did not open pass mode")
 
+        let total = scroll.buttons["Total Collected"]
+        XCTAssertTrue(total.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        total.tap()
+        let since = scroll.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Since '")).firstMatch
+        XCTAssertTrue(since.waitForExistence(timeout: 5))
+
         let calendar = scroll.buttons["Calendar"]
         // A regular XCUI tap can auto-scroll the already visible well on a scaled deck.
         // Tap the actual center and require the selection to change without moving Today.
@@ -123,6 +129,8 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
 
         pass.tap()
         waitForPassMode(true, "Tapping the pass tab did not open pass mode")
+        XCTAssertTrue(stats.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertTrue(total.wait(for: \.isHittable, toEqual: true, timeout: 5))
     }
 
     @MainActor func testCalendarIsAvailableAfterTheClaimLands() {

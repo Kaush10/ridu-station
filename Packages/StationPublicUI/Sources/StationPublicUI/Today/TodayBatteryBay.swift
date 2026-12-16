@@ -46,7 +46,7 @@ struct TodayBatteryBay: View {
                 TodayBatteryChambers(level: charged ? Double(reading.value) : 0, tone: tone)
                     // Draining waits until the bay has dimmed out, so a chamber never empties in view.
                     .animation(charged ? TodayDeckCues.chamberSweep.paced
-                                       : TodayMotion.pace(.linear(duration: 0).delay(0.2)),
+                                       : TodayMotion.pace(.linear(duration: 0.01).delay(0.2)),
                                value: charged)
                 HStack(spacing: 6) {
                     ForEach(BatteryChamberReading.ceilings, id: \.self) { ceiling in

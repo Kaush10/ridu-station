@@ -112,37 +112,44 @@ struct PublicHeadTodayReadout: View {
     private var capped: Bool { status.reading.state.isCapped }
 
     var body: some View {
-        HStack(spacing: 0) {
-            leading
-            Spacer(minLength: 6)
-            trailing
+        // Keep the two LCD layouts fixed. Dim one before lighting the other so the new meter
+        // never draws through the outgoing time.
+        ZStack {
+            face(.battery)
+            face(.pass)
         }
-        .padding(.leading, status.mode == .battery ? 11 : 12)
-        .padding(.trailing, status.mode == .battery ? 9 : 12)
-        .animation(PublicMotion.headFade, value: status.mode)
     }
 
-    private var leading: some View {
+    private func face(_ mode: PublicHeadTodayStatus.Mode) -> some View {
+        HStack(spacing: 0) {
+            leading(mode)
+            Spacer(minLength: 6)
+            trailing(mode)
+        }
+        .padding(.leading, mode == .battery ? 11 : 12)
+        .padding(.trailing, mode == .battery ? 9 : 12)
+        .opacity(status.mode == mode ? 1 : 0)
+        .animation(status.mode == mode ? PublicMotion.light.delay(0.05) : PublicMotion.light, value: status.mode)
+    }
+
+    private func leading(_ mode: PublicHeadTodayStatus.Mode) -> some View {
         HStack(spacing: 8) {
-            HStack(spacing: status.mode == .battery ? 6 : 5) {
-                PublicHeadTodayGlyph(capped: capped, cells: status.mode == .battery, ink: ink)
-                    .id(status.mode)
-                    .transition(.opacity)
-                Text(status.mode == .battery ? status.fact : "\(status.reading.value)")
-                    .fixedPublicFont(.lcd(12, status.mode == .battery ? .medium : .bold))
-                    .tracking(status.mode == .battery ? 1.2 : 0.48)
+            HStack(spacing: mode == .battery ? 6 : 5) {
+                PublicHeadTodayGlyph(capped: capped, cells: mode == .battery, ink: ink)
+                Text(mode == .battery ? status.fact : "\(status.reading.value)")
+                    .fixedPublicFont(.lcd(12, mode == .battery ? .medium : .bold))
+                    .tracking(mode == .battery ? 1.2 : 0.48)
                     .foregroundStyle(ink)
                     .publicGlow(ink.opacity(PublicInkLevel.glow), radius: 3)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                    .publicRoll(status.mode == .battery ? status.fact : "\(status.reading.value)")
+                    .publicRoll(mode == .battery ? status.fact : "\(status.reading.value)")
             }
             .layoutPriority(1)
-            if status.mode == .pass {
+            if mode == .pass {
                 PublicHeadMeterCanvas(meter: PublicHeadMeter(value: status.reading.value, capped: capped), ink: ink)
                     .equatable()
                     .frame(width: PublicHeadMeter.width, height: PublicHeadMeter.barHeight)
-                    .transition(.opacity)
                 if let gain = status.backupGain {
                     Text("+\(gain)")
                         .fixedPublicFont(.lcd(12, .medium))
@@ -152,26 +159,23 @@ struct PublicHeadTodayReadout: View {
                         .lineLimit(1)
                         .fixedSize()
                         .publicRoll(gain)
-                        .transition(.opacity)
                 }
             }
         }
     }
 
-    @ViewBuilder private var trailing: some View {
-        switch status.mode {
+    @ViewBuilder private func trailing(_ mode: PublicHeadTodayStatus.Mode) -> some View {
+        switch mode {
         case .battery:
             PublicHeadHistoryCanvas(days: status.history)
                 .equatable()
                 .frame(width: PublicHeadTodayPills.width(PublicHeadTodayStatus.historyLength),
                        height: PublicHeadTodayPills.height)
-                .transition(.opacity)
         case .pass:
             HStack(spacing: 5) {
                 PublicHeadFlameGlyph(ink: ink)
                 PublicHeadDailies(done: status.dailiesDone)
             }
-            .transition(.opacity)
         }
     }
 }

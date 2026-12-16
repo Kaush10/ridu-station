@@ -18,9 +18,10 @@ struct TodayPassWell: View {
     private let opening: Page
     @State private var page: Page
     @State private var showsSince = false
-    @State private var sinceTaps = 0
     /// wellWave: false while the page's parts wait pressed into the floor; true once they rise.
     @State private var risen = false
+    // Hide with the deck's transaction, even when a link or an interrupted flight settles it instantly.
+    private var visible: Bool { shown && risen }
     /// When the page's first part arrives after `risen` turns true: later while the deck's card is still rising.
     @State private var base = TodayWellCues.deckBase
     /// The hero waits flat on its wall until its header has arrived.
@@ -65,9 +66,8 @@ struct TodayPassWell: View {
                 .padding(Self.inset)
                 .todayStage(shown, away: TodayWellCues.away, enter: TodayWellCues.toggleIn, exit: TodayWellCues.out(4))
         }
-        .sensoryFeedback(PublicHaptics.selection, trigger: sinceTaps)
         .sensoryFeedback(PublicHaptics.segment, trigger: landings)
-        .environment(\.todayWellWave, TodayWellWave.Phase(risen: risen, reduced: reduceMotion, base: base))
+        .environment(\.todayWellWave, TodayWellWave.Phase(risen: visible, reduced: reduceMotion, base: base))
         .task(id: Visit(shown: shown, page: page)) { await visit() }
     }
 
@@ -106,7 +106,7 @@ struct TodayPassWell: View {
 
     /// One part of the page, arriving `after` its base and leaving `order` steps after the top.
     private func part(_ order: Int, after offset: Double) -> TodayStage {
-        TodayStage(shown: risen, away: TodayWellCues.away, enter: .at(base + offset, PublicMotion.wellRise),
+        TodayStage(shown: visible, away: TodayWellCues.away, enter: .at(base + offset, PublicMotion.wellRise),
                    exit: TodayWellCues.out(order))
     }
 
@@ -130,7 +130,7 @@ struct TodayPassWell: View {
                             }
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PublicChromePressStyle(haptic: PublicHaptics.selection))
                     .accessibilityHidden(true)
                     Spacer(minLength: 0)
                     storeLink
@@ -174,7 +174,7 @@ struct TodayPassWell: View {
                 Spacer(minLength: 0)
                 // The bars rise on their own wave; the group only carries them out.
                 strip
-                    .todayStage(risen, away: TodayAway(), enter: .at(0, .linear(duration: 0)), exit: TodayWellCues.out(2))
+                    .todayStage(visible, away: TodayAway(), enter: .at(0, .linear(duration: 0)), exit: TodayWellCues.out(2))
                 Spacer(minLength: 0)
             }
             .padding(.top, 16)
@@ -210,7 +210,6 @@ struct TodayPassWell: View {
 
     private func toggleSince() {
         showsSince.toggle()
-        sinceTaps += 1
     }
 
     private var storeLink: some View {
@@ -296,7 +295,7 @@ struct TodayPassWell: View {
                         }
                     }
                     .frame(height: 141, alignment: .top)
-                    .todayStage(risen, away: TodayAway(), enter: .at(0, .linear(duration: 0)), exit: TodayWellCues.out(2))
+                    .todayStage(visible, away: TodayAway(), enter: .at(0, .linear(duration: 0)), exit: TodayWellCues.out(2))
                 }
             }
             Spacer(minLength: 0)
@@ -358,10 +357,20 @@ struct TodayPassWell: View {
             }
             .frame(width: 28, height: 20)
             .offset(x: page == .stats ? 3 : 33, y: 3)
-            .animation(TodayMotion.pace(PublicMotion.unlessReduced(PublicMotion.channelSwitch, reduceMotion) ?? .default),
-                       value: page)
+            .animation(PublicMotion.unlessReduced(TodayMotion.pace(PublicMotion.channelSwitch), reduceMotion), value: page)
         }
         .publicSurface(.toggleTrack)
+        // A reversal or a tuck cancels the old slide before it can lift the chip or play its tick.
+        .task(id: shown ? page : nil) {
+            guard sliding else { return }
+            guard shown else { sliding = false; return }
+            if !reduceMotion {
+                guard (try? await TodayMotion.sleep(TodayWellCues.chipLands)) != nil else { return }
+            }
+            guard !Task.isCancelled else { return }
+            sliding = false
+            landings += 1
+        }
     }
 
     private func segment(_ target: Page, label: String) -> some View {
@@ -390,11 +399,6 @@ struct TodayPassWell: View {
         withAnimation(TodayMotion.pace(TodayWellCues.pageOut)) {
             page = target
             risen = false
-        }
-        Task { @MainActor in
-            try? await TodayMotion.sleep(TodayWellCues.chipLands)
-            sliding = false
-            landings += 1
         }
     }
 

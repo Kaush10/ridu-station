@@ -176,7 +176,15 @@ struct TodayBroadcastDeck: View {
             // Initial too: the deck can come on screen after its state was made, with a remembered pass mode to show.
             .onChange(of: shown, initial: true) { _, shown in
                 guard !deck.inFlight(at: .now), deck.boxes != shown || deck.content != shown else { return }
-                rest(at: shown)
+                // A widget visit can arrive over a live Pass. Tuck without changing the saved face or
+                // playing a tap haptic. A cold launch still starts directly on the requested face.
+                if lit, !launchCovered, pass != nil, choice.visiting == .battery, shown == .battery,
+                   let flight = deck.begin(at: .now) {
+                    armed = false
+                    tuck(flight: flight)
+                } else {
+                    rest(at: shown)
+                }
             }
             // A link to the battery puts a ticket mid-ceremony straight into its slot, as leaving Today does.
             .onChange(of: choice.visiting) { _, visiting in
@@ -430,11 +438,19 @@ struct TodayBroadcastDeck: View {
     private func toggle(tug: CGFloat) {
         guard let pass, let flight = deck.begin(at: .now) else { return }
         armed = false
-        guard shown == .battery else { return tuck(flight: flight) }
+        if shown == .pass {
+            choice.choose(.battery)
+            tuckCount += 1
+            #if DEBUG || TESTFLIGHT
+            claim?.rearm()
+            #endif
+            return tuck(flight: flight)
+        }
         // Today's first open after the claim: the ceremony draws the ticket out while the deck switches behind it.
         let claiming = claim?.isDue(pass) == true && stage != nil
         if claiming { beginClaim(.drawn) }
-        open(from: tug, flight: flight, quietly: claiming)
+        // Only an animated draw supplies its own opening beat.
+        open(from: tug, flight: flight, quietly: claiming && !reduceMotion)
     }
 
     /// Battery to pass: the ticket shoots up out of the stub into the screen, the boxes follow, the battery tab latches.
@@ -457,11 +473,6 @@ struct TodayBroadcastDeck: View {
 
     /// Pass to battery: the battery tab tucks, the ticket lifts and drops out of the screen, the stub latches back.
     private func tuck(flight: Int) {
-        choice.choose(.battery)
-        tuckCount += 1
-        #if DEBUG || TESTFLIGHT
-        claim?.rearm()
-        #endif
         if reduceMotion { return crossfade(to: .battery, flight: flight) }
         deck.clipTicket()
         withAnimation(TodayMotion.pace(PublicMotion.tabSnap)) { deck.tuckBatteryTab() }
