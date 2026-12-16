@@ -200,12 +200,18 @@ struct PullsImportSheetTests {
         #expect(archive.plans == plans)
         #expect(archive.pulls.lastSyncedAt(for: uid) == station.inputs.now)
         #expect(archive.pulls.history(of: uid).records(on: .exclusive).count == 548)
+        var reopened = station.inputs
+        reopened.archive = archive
+        let history = PullsHistoryBoard(reopened, channel: .exclusive)
+        #expect(history.pity == 62)
+        #expect(history.next == .guaranteed("Agent"))
     }
 
     @Test func repeatingAnImportRecordsTheCheckWithoutWritingPlan() async throws {
         let station = try await openScene(.pulls)
         let uid = fixtureRole.uid
         let archive = station.inputs.archive
+        #expect(PullsHistoryBoard(station.inputs, channel: .exclusive).next == .unverified)
 
         try await read(station)
 
@@ -218,6 +224,7 @@ struct PullsImportSheetTests {
         #expect(board.handoff?.offersReview == false)
         #expect(station.inputs.archive.pulls.lastSyncedAt(for: uid) == station.inputs.now)
         #expect(station.inputs.archive.pulls.history(of: uid) == archive.pulls.history(of: uid))
+        #expect(PullsHistoryBoard(station.inputs, channel: .exclusive).next == .guaranteed("Agent"))
         #expect(station.inputs.archive.plans == archive.plans)
         #expect(station.pullSyncReceipt == nil)
     }
