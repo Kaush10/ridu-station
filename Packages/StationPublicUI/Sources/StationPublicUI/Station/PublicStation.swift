@@ -104,6 +104,11 @@ public final class PublicStation {
     @ObservationIgnored var accountRevision = UUID() { didSet { redeemQueue.reset() } }
     /// When a code last went to HoYoLAB or came back. It outlives account changes: the cooldown is HoYoLAB's, not ours.
     @ObservationIgnored private(set) var lastRedemptionRequest: ContinuousClock.Instant?
+    private struct RedemptionAttempt: Hashable {
+        let uid: GameUID
+        let code: CodeRedemption.Code
+    }
+    @ObservationIgnored private var pendingRedemptions: Set<RedemptionAttempt> = []
     @ObservationIgnored private var gateRevision: UInt64 = 0
     @ObservationIgnored private var hoYoLABRefresh: (id: UUID, task: Task<Void, Never>, inBackground: Bool)?
     @ObservationIgnored var cancelPendingBackgroundRefresh: (() -> Void)?
@@ -545,7 +550,11 @@ public final class PublicStation {
               case .hoyolab(let role, let account) = inputs.account else { return nil }
         let revision = accountRevision
         let state = inputs.redemption(of: code)
-        guard state.canSend else { return nil }
+        // Renewing a session clears the transient row while its original request may still be in flight.
+        let attempt = RedemptionAttempt(uid: role.uid, code: code)
+        guard state.canSend, !inputs.archive.claims.settledCodes(of: role.uid).contains(code),
+              pendingRedemptions.insert(attempt).inserted else { return nil }
+        defer { pendingRedemptions.remove(attempt) }
         let pending = state.on(.youTapRedeem)
         inputs.redemptions[code] = pending
         lastRedemptionRequest = .now

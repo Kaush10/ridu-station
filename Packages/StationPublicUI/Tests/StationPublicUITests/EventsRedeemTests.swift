@@ -355,6 +355,26 @@ struct EventsRedeemTests {
         #expect(!queue.isRunning && queue.ceremony == nil)
     }
 
+    @Test func renewingTheSessionCannotResendAnInFlightOrSettledCode() async throws {
+        let sent = SentCodes()
+        let station = try await Self.station { code in
+            sent.append(code)
+            return .late(0.6, Self.retcode(0))
+        }
+        let code = try #require(CodeRedemption.Code(rawValue: "FINALITY34"))
+        let first = Task { await station.redeem(code) }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while sent.codes.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+        try #require(sent.codes == ["FINALITY34"])
+        try #require(station.mergeVerifyCookies("cookie_token_v2=renewed-fixture; account_mid_v2=fixture-mid"))
+        await station.redeem(code)
+        await first.value
+        let uid = try #require(station.inputs.uid)
+        #expect(station.inputs.archive.claims.settledCodes(of: uid).contains(code))
+        await station.redeem(code)
+        #expect(sent.codes == ["FINALITY34"])
+    }
+
     @Test func aRunWaitsOutAnAnswerTheLastAccountLeftInFlight() async throws {
         let sent = SentCodes()
         let station = try await Self.station { code in
