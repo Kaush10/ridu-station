@@ -348,4 +348,84 @@ struct TodayCodesCardTests {
         #expect(used.polychromes == 0)
         #expect(used.detail == "Nothing new to claim")
     }
+    @Test func aClosedRunLeavesItsReceiptOnTheCardUntilItIsCleared() async throws {
+        let station = try await EventsRedeemTests.station { _ in EventsRedeemTests.retcode(0) }
+        #expect(TodayCodesCard(runOn: station) == nil)
+        let queue = station.redeemQueue
+        queue.spacing = .zero
+        await queue.runCeremony(codes: EventsBoard.codes(station.inputs).sendableEntries, version: nil, with: station)
+
+        let card = try #require(TodayCodesCard(runOn: station))
+        #expect(card.hasReceipt)
+        #expect(card.status == .done(redeemed: 2))
+        #expect(card.polychromes == 300)
+        #expect("\(card.titleCount) \(card.title)" == "2 codes redeemed")
+
+        queue.clearCeremony()
+        #expect(TodayCodesCard(runOn: station) == nil)
+        let cleared = try #require(TodayCodesCard.resolve(board: TodayBoard(station.inputs), inputs: station.inputs))
+        #expect(!cleared.hasReceipt)
+    }
+
+    @Test func aManualCodeKeepsItsRunAndReceiptOnTodayWithNothingElseAvailable() async throws {
+        let station = try await openScene(.todayCalm)
+        #expect(TodayCodesCard.resolve(board: TodayBoard(station.inputs), inputs: station.inputs) == nil)
+        let manual = EventsBoard.Code(code: "MYCODE", rewards: [], expires: nil,
+                                      status: .new(CodeRedemption(accountLinked: true)))
+        var during: TodayCodesCard?
+        await station.redeemQueue.runCeremony(codes: [manual], version: nil, now: station.now) { _ in
+            during = TodayCodesCard(runOn: station)
+            return .redeemed
+        }
+
+        let running = try #require(during)
+        #expect(running.status == .redeeming)
+        #expect(running.count == 1)
+        #expect(!running.hasReceipt)
+        let card = try #require(TodayCodesCard(runOn: station))
+        #expect(card.hasReceipt)
+        #expect(card.polychromes == 0)
+        #expect("\(card.titleCount) \(card.title)" == "1 code redeemed")
+        #expect(card.detail == "Check in-game Mail")
+    }
+
+    @Test func aStoppedRunShowsWhatItEarnedAndWhatIsLeft() async throws {
+        let station = try await EventsRedeemTests.station { code in
+            EventsRedeemTests.retcode(code == "FINALITY34" ? 0 : 10035)
+        }
+        let queue = station.redeemQueue
+        queue.spacing = .zero
+        await queue.runCeremony(codes: EventsBoard.codes(station.inputs).sendableEntries, version: nil, with: station)
+
+        let card = try #require(TodayCodesCard(runOn: station))
+        #expect(card.hasReceipt)
+        #expect(card.status == .partial(redeemed: 1, left: 1))
+        #expect(card.polychromes == 200)
+        #expect("\(card.titleCount) \(card.title)" == "1 code redeemed")
+        #expect(card.detail == "1 code left")
+    }
+
+    @Test func aStoppedManualCodeStaysOnTodayAfterItsReceiptIsCleared() async throws {
+        let station = try await EventsRedeemTests.station { code in
+            EventsRedeemTests.retcode(code == "MYCODE" ? 10035 : 0)
+        }
+        let queue = station.redeemQueue
+        queue.spacing = .zero
+        await queue.runCeremony(codes: EventsBoard.codes(station.inputs).sendableEntries, version: nil, with: station)
+        queue.clearCeremony()
+        let manual = EventsBoard.Code(code: "MYCODE", rewards: [], expires: nil,
+                                      status: .new(CodeRedemption(accountLinked: true)))
+        await queue.runCeremony(codes: [manual], version: nil, with: station)
+
+        let stopped = try #require(TodayCodesCard(runOn: station))
+        #expect(stopped.hasReceipt)
+        #expect(stopped.status == .retry)
+        #expect("\(stopped.titleCount) \(stopped.title)" == "1 new code")
+
+        queue.clearCeremony()
+        let cleared = try #require(TodayCodesCard.resolve(board: TodayBoard(station.inputs), inputs: station.inputs))
+        #expect(cleared.status == .retry)
+        #expect(cleared.count == 1)
+        #expect(!cleared.hasReceipt)
+    }
 }

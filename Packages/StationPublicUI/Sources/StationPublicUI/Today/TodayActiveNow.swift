@@ -230,7 +230,9 @@ private struct TodayCodesSlab: View, @MainActor Equatable {
                 }
                 Spacer(minLength: 12)
                 HStack {
-                    Text("Open codes").publicText(PublicTextStyle(13, .medium, color: PublicColor.figureDim)).lineLimit(1)
+                    Text(card.hasReceipt ? "Review results" : "Open codes")
+                        .publicText(PublicTextStyle(13, .medium, color: PublicColor.figureDim))
+                        .lineLimit(1)
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.right")
                         .fixedPublicFont(.symbol(11, .semibold))
@@ -250,7 +252,7 @@ private struct TodayCodesSlab: View, @MainActor Equatable {
         .accessibilityLabel("\(card.titleCount) \(card.title)")
         .accessibilityValue(card.polychromes > 0
                             ? "\(TodayFormat.number(card.polychromes)) Polychromes, \(card.detail)" : card.detail)
-        .accessibilityHint("Opens redemption codes")
+        .accessibilityHint(card.hasReceipt ? "Opens redemption results" : "Opens redemption codes")
     }
 
     private var status: some View {
@@ -275,6 +277,9 @@ private struct TodayCodesSlab: View, @MainActor Equatable {
     }
 
     private var needsYou: Bool {
-        card.status == .retry || card.status == .signIn
+        switch card.status {
+        case .retry, .signIn, .partial: true
+        default: false
+        }
     }
 }

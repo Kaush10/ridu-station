@@ -11,16 +11,52 @@ nonisolated struct TodayCodesCard: Hashable {
         case retry
         case signIn
         case done(redeemed: Int)
+        case partial(redeemed: Int, left: Int)
     }
 
     let count: Int
     let polychromes: Int
     let status: Status
+    /// The drawer opens on a finished run's receipt, where its reward can still be saved.
+    private(set) var hasReceipt = false
 
     /// Avoids scanning the code catalog when no new codes are active and no in-session redemptions are tracked.
     @MainActor static func resolve(board: TodayBoard, inputs: PublicInputs, running: Bool = false) -> Self? {
         guard board.activeNow.codes != nil || !inputs.redemptions.isEmpty else { return nil }
-        return Self(EventsBoard.codes(inputs), running: running)
+        return Self(EventsBoard.codes(inputs).includingManualRetries(in: inputs), running: running)
+    }
+
+    /// The station's run, then its receipt until the player clears it. The drawer shows both ahead of the catalog, and
+    /// they can cover a code the catalog never listed. A run updates its ceremony ten times a second, so this reads the
+    /// ceremony only once the run ends.
+    @MainActor init?(runOn station: PublicStation) {
+        let queue = station.redeemQueue
+        guard !queue.isRunning else {
+            let sending = Set(queue.waiting.map(\.rawValue))
+            guard !sending.isEmpty else { return nil }
+            count = sending.count
+            polychromes = EventsBoard.codes(station.inputs).new.filter { sending.contains($0.code) }
+                .flatMap(\.rewards).map(\.polychromes).reduce(0, +)
+            status = .redeeming
+            return
+        }
+        guard let receipt = queue.ceremony.map({ CodeReceipt($0) }), receipt.finished else { return nil }
+        let left = receipt.model.tickets.filter { !$0.outcome.isAccepted && !$0.outcome.isSkipped }
+        hasReceipt = true
+        if receipt.accepted > 0 || left.isEmpty {
+            count = receipt.model.tickets.count
+            polychromes = receipt.amount
+            status = left.isEmpty ? .done(redeemed: receipt.accepted)
+                                  : .partial(redeemed: receipt.accepted, left: left.count)
+        } else {
+            count = left.count
+            polychromes = left.map(\.polychromes).reduce(0, +)
+            status = switch left.first(where: { $0.outcome.isStopped })?.outcome {
+            case .sessionExpired: .signIn
+            case .rateLimited: .paused
+            default: .retry
+            }
+        }
     }
 
     /// `running` covers the cooldown between two codes, when no single code says it is being sent.
@@ -59,14 +95,18 @@ nonisolated struct TodayCodesCard: Hashable {
     var title: String {
         switch status {
         case .done(redeemed: 0): count == 1 ? "code checked" : "codes checked"
-        case .done(let redeemed): redeemed == 1 ? "code redeemed" : "codes redeemed"
+        case .done(let redeemed), .partial(let redeemed, _): redeemed == 1 ? "code redeemed" : "codes redeemed"
         default: count == 1 ? "new code" : "new codes"
         }
     }
 
     /// The codes the title counts. A finished run counts only the ones that paid, if any did.
     var titleCount: Int {
-        if case .done(let redeemed) = status, redeemed > 0 { redeemed } else { count }
+        switch status {
+        case .done(let redeemed) where redeemed > 0: redeemed
+        case .partial(let redeemed, _): redeemed
+        default: count
+        }
     }
 
     var detail: String {
@@ -79,6 +119,7 @@ nonisolated struct TodayCodesCard: Hashable {
         case .signIn: "Sign in to redeem"
         case .done(redeemed: 0): "Nothing new to claim"
         case .done: "Check in-game Mail"
+        case .partial(_, let left): left == 1 ? "1 code left" : "\(left) codes left"
         }
     }
 }

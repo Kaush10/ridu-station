@@ -26,6 +26,7 @@ struct TodayBody: View {
     let uid: GameUID?
     let isReading: Bool
     let deckChoice: TodayDeckChoice
+    @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
 
     var body: some View {
@@ -64,7 +65,7 @@ struct TodayBody: View {
             if let week = board.thisWeek {
                 TodayThisWeek(week: week, now: now).equatable()
             }
-            TodayActiveNow(active: board.activeNow, codes: codes, now: now).equatable()
+            TodayActiveNow(active: board.activeNow, codes: TodayCodesCard(runOn: station) ?? codes, now: now).equatable()
                 .transformPreference(PublicRemoteImagePending.self) { $0 = 0 }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
