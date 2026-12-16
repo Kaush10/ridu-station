@@ -256,7 +256,9 @@ struct TodayBoardTests {
         #expect(offlineBoard.slabs.isEmpty)
         #expect(offlineBoard.battery?.isEstimate == true)
         #expect(offlineBoard.thisWeek == station.todayBoard.thisWeek)
-        #expect(AccountBoard(offlineInputs).hoyolab?.status.detail == "Signed in")
+        let account = AccountBoard(offlineInputs)
+        #expect(account.hoyolab?.status.detail == "Signed in · read 9:41 AM")
+        #expect(account.hoyolab?.action == .reconnect)
 
         var unavailableInputs = station.inputs
         unavailableInputs.gate = .retryLater(.httpError(500), at: retryAt)
