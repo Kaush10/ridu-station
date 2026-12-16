@@ -7,6 +7,7 @@ struct BuildSheet: View {
     @State var browse: AgentsBrowse?
     let root: PublicRoot
     @State var tab: BuildTab
+    let onPage: (AgentID) -> Void
     @State private var expandRequested = false
     @State private var scroll = ScrollPosition(edge: .top)
 
@@ -45,6 +46,7 @@ struct BuildSheet: View {
     private func show(_ next: AgentID) {
         browse = browse?.following(next)
         agent = next
+        onPage(next)
     }
 }
 

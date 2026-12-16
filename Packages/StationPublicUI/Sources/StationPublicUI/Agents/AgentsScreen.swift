@@ -24,6 +24,7 @@ struct AgentsScreen: View {
     @State private var stripTaps = 0
     @State private var opens = 0
     @State private var browse: AgentsBrowse?
+    @State private var paged = AgentsPagedMark()
     @AppStorage(CodexListScope.agents.layoutKey) private var agentsLayout = CodexListLayout.gallery
     @AppStorage(CodexListScope.agents.sortKey) private var agentsSort = "level"
     @AppStorage(CodexListScope.bangboos.layoutKey) private var bangboosLayout = CodexListLayout.gallery
@@ -120,10 +121,11 @@ struct AgentsScreen: View {
             await OfficialIcon.warm(AgentsStyle.attributes.map { CodexArtwork.icon(for: $0) }
                 + AgentsStyle.specialties.map { CodexArtwork.icon(for: $0) })
         }
-        .sheet(item: navigation.sheet(of: .agents, where: { !$0.isAccount })) { [browse] route in
-            AgentsSheet(route: route, root: .agents, browse: browse?.route == route ? browse : nil)
+        .sheet(item: navigation.sheet(of: .agents, where: { !$0.isAccount })) { [browse, paged] route in
+            AgentsSheet(route: route, root: .agents, browse: browse?.route == route ? browse : nil) { paged.agent = $0 }
         }
         .onChange(of: navigation.sheet(of: .agents)) { _, route in
+            if !navigation.hasSheet(on: .agents) { returnToPaged(in: deck) }
             if browse?.route != route { browse = nil }
         }
         .sheet(item: navigation.codexSheetBinding(of: .agents)) { route in
@@ -243,7 +245,7 @@ struct AgentsScreen: View {
     private func openOnDeck(_ deck: AgentsOnDeck) {
         opens += 1
         switch deck.subject {
-        case .agent(let id): openListed(id)
+        case .agent(let id): openListed(id, fromOnDeck: true)
         case .bangboo(let id): present(.bangboo(id))
         }
     }
@@ -407,11 +409,24 @@ struct AgentsScreen: View {
     }
 
     /// Opens a build from the list on screen, so its pager follows the same filters, sort and search.
-    private func openListed(_ agent: AgentID) {
+    private func openListed(_ agent: AgentID, fromOnDeck: Bool = false) {
         let query = AgentsDeck.query(agentSearch, sort: agentsSort, starredFirst: starredFirst)
-        let browse = AgentsBrowse(opening: agent, from: station.agentsBoard, query: query, uid: station.inputs.uid)
+        let browse = AgentsBrowse(opening: agent, from: station.agentsBoard, query: query, uid: station.inputs.uid,
+                                  fromOnDeck: fromOnDeck)
         self.browse = browse
+        paged.agent = nil
         present(browse.route)
+    }
+
+    /// Brings the agent the closing build was paged to back into view. A link that closes the sheet with its own list
+    /// options decides the list itself.
+    private func returnToPaged(in deck: AgentsDeck) {
+        guard navigation.extras(of: .agents) == opened,
+              let band = browse?.band(returningTo: paged.agent, on: station.inputs.uid, in: deck,
+                                      ledger: layout.wrappedValue == .ledger, marks: marks) else { return }
+        withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
+            position.scrollTo(id: band, anchor: .center)
+        }
     }
 
     private func menu(_ target: AgentsDeckTarget?, board: AgentsBoard) -> AgentsCardMenu? {

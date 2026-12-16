@@ -5,10 +5,12 @@ struct AgentsSheet: View {
     let route: PublicSheetRoute
     let root: PublicRoot
     var browse: AgentsBrowse? = nil
+    var onPage: (AgentID) -> Void = { _ in }
 
     var body: some View {
         switch route {
-        case .build(let agent, let tab): BuildSheet(agent: agent, browse: browse, root: root, tab: tab)
+        case .build(let agent, let tab):
+            BuildSheet(agent: agent, browse: browse, root: root, tab: tab, onPage: onPage)
         case .buildHistory(let agent): BuildHistorySheet(agent: agent)
         case .compare(let agents): CompareSheet(agents: agents, root: root)
         case .bangboo(let id): BangbooSheet(bangboo: id)

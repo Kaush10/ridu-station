@@ -115,4 +115,79 @@ struct AgentsBrowseTests {
         #expect(none.agents == [])
         #expect(try build(station, "Evelyn", in: none).roster.count == 36)
     }
+
+    private func deck(_ station: PublicStation, search: AgentSearchQuery = AgentSearchQuery()) -> AgentsDeck {
+        AgentsDeck.agents(AgentsBoard(station.inputs),
+                          query: AgentsDeck.query(search, sort: "level", starredFirst: true))
+    }
+
+    /// The names in the band the list scrolls to when a build opened on Yixuan closes on `shown`.
+    private func returned(_ opened: AgentsBrowse, to shown: AgentID?, on uid: GameUID?, in deck: AgentsDeck,
+                          ledger: Bool = false, marks: UnobservedScrollMarks = UnobservedScrollMarks()) -> [String]? {
+        opened.band(returningTo: shown, on: uid, in: deck, ledger: ledger, marks: marks).flatMap { id in
+            deck.sections.flatMap { DeckBandCards.bands(in: $0) }.first { $0.id == id }?.cards.map(\.name)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func closingFarFromTheOpenedAgentReturnsToTheLastOneShown(ledger: Bool) async throws {
+        let station = try await openStation()
+        let opened = try browse(station, opening: "Yixuan")
+        let last = try #require(opened.agents.last)
+        let shown = try #require(name(last, in: station))
+
+        #expect(returned(opened, to: last, on: station.inputs.uid, in: deck(station), ledger: ledger)?
+            .contains(shown) == true)
+        #expect(returned(opened, to: try id("Claret", in: station), on: station.inputs.uid, in: deck(station),
+                         ledger: ledger) == ["Ye Shunguang", "Claret", "Remielle"])
+    }
+
+    @Test func closingWithoutLeavingTheOpenedAgentKeepsTheListInPlace() async throws {
+        let station = try await openStation()
+        let opened = try browse(station, opening: "Yixuan")
+
+        #expect(returned(opened, to: nil, on: station.inputs.uid, in: deck(station)) == nil)
+        #expect(returned(opened, to: try id("Yixuan", in: station), on: station.inputs.uid, in: deck(station)) == nil)
+    }
+
+    @Test func aBandAlreadyInFullViewStaysPut() async throws {
+        let station = try await openStation()
+        let opened = try browse(station, opening: "Yixuan")
+        let claret = try id("Claret", in: station)
+        let deck = deck(station)
+        let band = try #require(opened.band(returningTo: claret, on: station.inputs.uid, in: deck, ledger: false,
+                                            marks: UnobservedScrollMarks()))
+        func moves(top: CGFloat) -> Bool {
+            let marks = UnobservedScrollMarks()
+            marks.viewport = 600
+            marks.bands[band] = CGRect(x: 0, y: top, width: 390, height: 160)
+            return returned(opened, to: claret, on: station.inputs.uid, in: deck, marks: marks) != nil
+        }
+
+        #expect(!moves(top: 200))
+        #expect(moves(top: 4), "behind the pinned header")
+        #expect(moves(top: 500), "cut off at the bottom")
+    }
+
+    @Test func anotherProfileOrAnAgentTheListNoLongerHoldsKeepsTheListInPlace() async throws {
+        let station = try await openStation()
+        let opened = try browse(station, opening: "Yixuan")
+        let miyabi = try id("Miyabi", in: station)
+        let fire = deck(station, search: AgentSearchQuery(tokens: [.attribute(.fire)]))
+
+        #expect(returned(opened, to: miyabi, on: station.inputs.uid, in: deck(station)) != nil)
+        #expect(returned(opened, to: miyabi, on: GameUID(rawValue: "1000000043"), in: deck(station)) == nil)
+        #expect(returned(opened, to: miyabi, on: nil, in: deck(station)) == nil)
+        #expect(returned(opened, to: miyabi, on: station.inputs.uid, in: fire) == nil)
+        #expect(returned(opened, to: AgentID(9_999), on: station.inputs.uid, in: deck(station)) == nil)
+    }
+
+    @Test func pagingFromOnDeckKeepsTheListInPlace() async throws {
+        let station = try await openStation()
+        let slab = AgentsBrowse(opening: try id("Yixuan", in: station), from: AgentsBoard(station.inputs),
+                                query: AgentsDeck.query(AgentSearchQuery(), sort: "level", starredFirst: true),
+                                uid: station.inputs.uid, fromOnDeck: true)
+
+        #expect(returned(slab, to: try id("Claret", in: station), on: station.inputs.uid, in: deck(station)) == nil)
+    }
 }
