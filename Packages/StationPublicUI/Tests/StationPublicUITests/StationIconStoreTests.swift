@@ -68,6 +68,33 @@ struct StationIconStoreTests {
         #expect(other.installedIcon == nil)
     }
 
+    @Test func aSecondTapCannotReplaceAnIconChangeInProgress() async {
+        let store = StationIconStore(ceremonyLab: CeremonyLabIconState.change.script)
+        let change = Task { await store.install(alleyCat) }
+        while !store.installing { await Task.yield() }
+        await store.install(wake)
+        #expect(store.installing)
+        #expect(store.installedIcon == nil)
+        await change.value
+        #expect(!store.installing)
+        #expect(store.installedIcon == "Station04")
+        await store.install(wake)
+        #expect(store.installedIcon == nil)
+    }
+
+    @Test func aRefusedOrCancelledChangeLeavesTheNextOneFree() async {
+        let store = StationIconStore(ceremonyLab: CeremonyLabIconScript(), packs: [.studio])
+        await store.install(StationIcon(id: "Station61", name: "Orbit", light: 0, dark: 0))
+        #expect(!store.installing)
+        let change = Task { await store.install(alleyCat) }
+        change.cancel()
+        await change.value
+        #expect(!store.installing)
+        #expect(store.installedIcon == nil)
+        await store.install(alleyCat)
+        #expect(store.installedIcon == "Station04")
+    }
+
     @Test func scriptedPacksAddUpAndRestoreOnlyWhatTheAccountBought() async {
         let store = StationIconStore(ceremonyLab: CeremonyLabIconScript(), packs: [.orbit])
         #expect(store.unlockedPacks == [.orbit])

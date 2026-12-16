@@ -72,6 +72,8 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
     enum Operation { case load, purchase, restore }
     private(set) var operation: Operation?
     var busy: Bool { operation != nil }
+    /// Outlives the sheet that asked. A deep link can close it before iOS answers.
+    private(set) var installing = false
     private(set) var resetCount = 0
     private var resetting = false
     var status: Status { access.status }
@@ -269,9 +271,11 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
         }
     }
 
-    /// Asks iOS for an icon. Read `installedIcon` for what it did.
+    /// Asks iOS for an icon, one change at a time. Read `installedIcon` for what it did.
     func install(_ icon: StationIcon) async {
-        guard canInstall(icon) else { return }
+        guard canInstall(icon), !installing else { return }
+        installing = true
+        defer { installing = false }
         #if DEBUG || TESTFLIGHT
         if ceremonyLab != nil {
             try? await Task.sleep(for: .seconds(0.6))

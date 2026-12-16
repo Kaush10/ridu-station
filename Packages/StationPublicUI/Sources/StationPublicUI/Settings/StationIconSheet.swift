@@ -19,7 +19,9 @@ struct StationIconSheet: View {
     @State private var visibleOperation: StationIconStore.Operation?
     private var operation: StationIconStore.Operation? { requestType ?? store.operation }
     private var asking: Bool { requestType != nil }
-    @State private var applying = false
+    @State private var installAsked = false
+    /// A sheet reopened during a change waits for it too.
+    private var applying: Bool { installAsked || store.installing }
     @State private var inspecting = false
     @State private var retry: StationIconOffer?
     @State private var returnStage = Stage.packs
@@ -45,7 +47,7 @@ struct StationIconSheet: View {
     private var packIcons: [StationIcon] { preview.pack?.icons ?? [wake] }
 
     var body: some View {
-        StationDrawer(.workspace, layout: .plain, dismissDisabled: applying || asking) {
+        StationDrawer(.workspace, layout: .plain, dismissDisabled: installAsked || asking) {
             page
         } footer: {
             controls
@@ -54,7 +56,7 @@ struct StationIconSheet: View {
         }
         .accessibilityHidden(inspecting)
         .fullScreenCover(isPresented: $inspecting) {
-            StationIconInspector(preview: $preview, dark: $dark)
+            StationIconInspector(preview: Binding(get: { preview }, set: { pick($0) }), dark: $dark)
         }
         .task {
             guard !store.devicePreview else { return }
@@ -72,6 +74,7 @@ struct StationIconSheet: View {
         .onChange(of: store.status) { _, status in
             if status == .revoked || status == .unlocked { followAccess() }
         }
+        .onChange(of: store.installing) { active = store.installedIcon }
         .onChange(of: store.resetCount) { active = store.installedIcon }
         .onChange(of: stage) { UIAccessibility.post(notification: .screenChanged, argument: nil) }
         .sensoryFeedback(trigger: stage) { _, stage in
@@ -197,10 +200,7 @@ struct StationIconSheet: View {
                 HStack(spacing: 14) {
                     ForEach(packIcons) { icon in
                         StationIconTile(icon: icon, side: 56, dark: dark, picked: preview == icon,
-                                        current: current == icon) {
-                            notice = nil
-                            preview = icon
-                        }
+                                        current: current == icon) { pick(icon) }
                     }
                 }
                 .padding(.horizontal, 14).padding(.vertical, 18)
@@ -368,9 +368,14 @@ struct StationIconSheet: View {
         withAnimation(reduced ? PublicMotion.light : PublicMotion.headFade) { stage = next }
     }
 
-    private func open(_ icon: StationIcon) {
+    /// A notice describes the icon it was shown with, so choosing another one clears it.
+    private func pick(_ icon: StationIcon) {
         preview = icon
         notice = nil
+    }
+
+    private func open(_ icon: StationIcon) {
+        pick(icon)
         go(.browse)
     }
 
@@ -438,7 +443,7 @@ struct StationIconSheet: View {
     }
 
     private func followAccess() {
-        guard !store.devicePreview, !asking else { return }
+        guard !store.devicePreview, !asking, !installAsked else { return }
         if let packs = awaiting?.approvedPacks(in: store) {
             guard packs.isEmpty else {
                 celebrate(packs)
@@ -461,14 +466,16 @@ struct StationIconSheet: View {
     private func apply() {
         let icon = preview
         guard !applying, store.canInstall(icon) else { return }
-        applying = true
+        installAsked = true
         Task {
             await store.install(icon)
             active = store.installedIcon
-            applying = false
+            installAsked = false
             go(.browse)
             let revoked = icon.pack.map { store.refundedPacks.contains($0) } ?? false
             notice = active == icon.alternateName ? nil : (revoked ? .refunded : .changeFailed)
+            // An approval or refund that arrived during the change waited, so this result kept its own icon.
+            followAccess()
         }
     }
 }

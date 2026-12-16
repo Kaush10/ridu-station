@@ -83,6 +83,7 @@ struct StationIconRow: View {
                 StationIconSheet(preview: icon, active: $active)
             }
             .onAppear { active = UIApplication.shared.alternateIconName }
+            .onChange(of: StationIconStore.shared.installing) { active = UIApplication.shared.alternateIconName }
             .onChange(of: StationIconStore.shared.resetCount) { active = UIApplication.shared.alternateIconName }
         }
     }
