@@ -77,6 +77,21 @@ struct CloudKitPrivateDatabaseTests {
         #expect(BackupSyncError(cloudKit: URLError(.notConnectedToInternet)) == .cloud(.networkUnavailable))
     }
 
+    @Test(arguments: [(CKAccountStatus.available, nil), (.noAccount, .cloud(.notAuthenticated)),
+                      (.restricted, .cloud(.notAuthenticated)), (.temporarilyUnavailable, .cloud(.notAuthenticated)),
+                      (.couldNotDetermine, .cloud(.serviceUnavailable))] as [(CKAccountStatus, BackupSyncError?)])
+    func onlyAnAvailableAccountCanSync(status: CKAccountStatus, failure: BackupSyncError?) {
+        #expect(BackupSyncError(accountStatus: status) == failure)
+    }
+
+    @Test func accountNotificationsReachTheStreamFromTheMomentItExists() async {
+        let center = NotificationCenter()
+        var changes = CloudKitPrivateDatabase.accountChanges(in: center, holding: nil).makeAsyncIterator()
+        center.post(name: .CKAccountChanged, object: nil)
+        center.post(name: .CKAccountChanged, object: nil)
+        #expect(await changes.next() != nil)
+    }
+
     /// An entitled build on an iPhone that is signed out of iCloud, or whose iCloud is restricted by its manager.
     @Test(arguments: [CKError.Code.notAuthenticated, .managedAccountRestricted, .accountTemporarilyUnavailable])
     func anUnusableICloudAccountKeepsBothCopiesAndRecovers(code: CKError.Code) async throws {

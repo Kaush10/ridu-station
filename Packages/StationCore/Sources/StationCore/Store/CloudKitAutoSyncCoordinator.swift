@@ -7,6 +7,8 @@ public struct CloudSyncStatus: Hashable, Sendable {
         case syncing
         case synced
         case failed(BackupSyncError)
+        /// Someone switched Apple IDs. Sync waits for `confirmAccount(_:_:)`, or for the old account to come back.
+        case accountChanged(to: CloudAccountID)
     }
 
     public var phase: Phase
@@ -26,10 +28,35 @@ public enum CloudSyncOutcome: Hashable, Sendable {
     case merged
 }
 
-/// What the phone held when it last matched iCloud, and the digest of that iCloud version.
+/// What happens to this iPhone's records when someone confirms a new Apple ID.
+public enum CloudAccountChoice: Hashable, Sendable {
+    /// Keep them, add the new account's backup, and upload the result to the new account.
+    case merge
+    /// Replace them with the new account's backup. None of them are uploaded.
+    case replaceWithBackup
+}
+
+/// What the phone held when it last matched iCloud, the digest of that iCloud version, and the account that held it.
 struct CloudSyncBaseline: Hashable, Codable, Sendable {
-    let remoteDigest: CloudBackupDigest
+    /// Nil when the file predates account tracking or could not be read.
+    let accountID: CloudAccountID?
+    /// Nil until the phone first matches this account's backup, so the next sync merges instead of overwriting.
+    let remoteDigest: CloudBackupDigest?
     let archive: PublicArchive
+
+    static func unsynced(with account: CloudAccountID?) -> CloudSyncBaseline {
+        CloudSyncBaseline(accountID: account, remoteDigest: nil, archive: PublicArchive())
+    }
+
+    /// Without a recorded account, only holding the exact backup the baseline names proves the account is the same.
+    func belongs(to account: CloudAccountID, holding remote: CloudBackupDigest?) -> Bool {
+        guard let accountID else { return remoteDigest != nil && remoteDigest == remote }
+        return accountID == account
+    }
+}
+
+private struct CloudSyncBaselineOwner: Decodable {
+    let accountID: CloudAccountID?
 }
 
 /// Compares the archive with the last synced copy rather than by digest: the archive encodes sets, so equal archives
@@ -39,11 +66,19 @@ enum CloudSyncStep: Hashable, Sendable {
     case upload
     case adoptRemote
     case mergeWithRemote
+    /// Another account is signed in. Any other step would mix two people's records.
+    case awaitConfirmation
+    /// Someone confirmed that the new account's backup takes over.
+    case replaceLocal
 
-    init(local: PublicArchive, baseline: CloudSyncBaseline?, remote: CloudBackupDigest?) {
+    init(local: PublicArchive, baseline: CloudSyncBaseline?, remote: CloudBackupDigest?, account: CloudAccountID) {
+        if let baseline, !baseline.belongs(to: account, holding: remote) {
+            self = .awaitConfirmation
+            return
+        }
         let localChanged = local != (baseline?.archive ?? PublicArchive())
         guard let remote else {
-            self = localChanged || baseline != nil ? .upload : .inSync
+            self = localChanged || baseline?.remoteDigest != nil ? .upload : .inSync
             return
         }
         switch (localChanged, remote != baseline?.remoteDigest) {
@@ -56,8 +91,11 @@ enum CloudSyncStep: Hashable, Sendable {
 }
 
 /// Keeps the store's archive and the iCloud private-database backup in step. Call `start()` at launch and `sync()` when
-/// the app returns to the foreground; store commits sync after `debounce`.
+/// the app returns to the foreground; store commits sync after `debounce`. After an Apple ID switch it stops at
+/// `.accountChanged(to:)` until `confirmAccount(_:_:)`, or resumes by itself once the old account is back.
 public actor CloudKitAutoSyncCoordinator {
+    private typealias Answer = (account: CloudAccountID, choice: CloudAccountChoice)
+
     public static let baselineFileName = "cloudkit-sync.json"
     static let conflictAttempts = 3
 
@@ -71,7 +109,7 @@ public actor CloudKitAutoSyncCoordinator {
     public private(set) var status: CloudSyncStatus
     private var running: Task<Result<CloudSyncOutcome, BackupSyncError>, Never>?
     private var pending: Task<Void, Never>?
-    private var observer: Task<Void, Never>?
+    private var observers: [Task<Void, Never>] = []
 
     public init(store: StationPublicStore, cloud: CloudKitBackupAdapter, debounce: Duration = .seconds(3),
                 now: @escaping @Sendable () -> Date = { Date() },
@@ -91,24 +129,33 @@ public actor CloudKitAutoSyncCoordinator {
     }
 
     deinit {
-        observer?.cancel()
+        observers.forEach { $0.cancel() }
         pending?.cancel()
     }
 
-    /// Syncs now and after every later store commit. Does nothing without the iCloud entitlement.
+    /// Syncs now, after every later store commit, and whenever the iCloud account changes. Does nothing without the
+    /// iCloud entitlement.
     public func start() {
-        guard observer == nil, cloud.availability == .available else { return }
-        observer = Task { [weak self, store] in
-            for await _ in await store.changes() {
-                await self?.localArchiveChanged()
-            }
-        }
+        guard observers.isEmpty, let records = try? cloud.records() else { return }
+        let accountChanges = records.accountChanges()
+        observers = [
+            Task { [weak self, store] in
+                for await _ in await store.changes() {
+                    await self?.localArchiveChanged()
+                }
+            },
+            Task { [weak self] in
+                for await _ in accountChanges {
+                    _ = try? await self?.sync()
+                }
+            },
+        ]
         pending = Task { _ = try? await self.sync() }
     }
 
     public func stop() {
-        observer?.cancel()
-        observer = nil
+        observers.forEach { $0.cancel() }
+        observers = []
         pending?.cancel()
         pending = nil
     }
@@ -136,75 +183,120 @@ public actor CloudKitAutoSyncCoordinator {
     /// Runs after any sync already in flight. Cancelling the caller does not abandon a half-finished upload.
     @discardableResult
     public func sync() async throws(BackupSyncError) -> CloudSyncOutcome {
+        try await enqueue(nil)
+    }
+
+    /// Answers `.accountChanged(to:)` and syncs. The answer covers only `account`: if another one has signed in since,
+    /// or `.replaceWithBackup` finds no backup there, nothing changes and sync keeps waiting.
+    @discardableResult
+    public func confirmAccount(_ account: CloudAccountID,
+                               _ choice: CloudAccountChoice) async throws(BackupSyncError) -> CloudSyncOutcome {
+        try await enqueue((account, choice))
+    }
+
+    private func enqueue(_ answer: Answer?) async throws(BackupSyncError) -> CloudSyncOutcome {
         let previous = running
         let task = Task {
             _ = await previous?.value
-            return await self.runCycle()
+            return await self.runCycle(answer)
         }
         running = task
         return try await task.value.get()
     }
 
-    private func runCycle() async -> Result<CloudSyncOutcome, BackupSyncError> {
+    private func runCycle(_ answer: Answer?) async -> Result<CloudSyncOutcome, BackupSyncError> {
         status.phase = .syncing
         do throws(BackupSyncError) {
-            let outcome = try await cycle()
+            let outcome = try await cycle(answer)
             status = CloudSyncStatus(phase: .synced, lastSyncedAt: now())
             return .success(outcome)
         } catch {
-            if case .unavailable(let reason) = error {
-                status.phase = .unavailable(reason)
-            } else {
-                status.phase = .failed(error)
+            status.phase = switch error {
+            case .unavailable(let reason): .unavailable(reason)
+            case .accountChanged(let account): .accountChanged(to: account)
+            default: .failed(error)
             }
             return .failure(error)
         }
     }
 
-    private func cycle() async throws(BackupSyncError) -> CloudSyncOutcome {
+    private func cycle(_ answer: Answer?) async throws(BackupSyncError) -> CloudSyncOutcome {
         let records = try cloud.records()
         for _ in 1..<Self.conflictAttempts {
             do throws(BackupSyncError) {
-                return try await attempt(with: records)
+                return try await attempt(with: records, answer)
             } catch .cloud(.serverConflict) {
                 continue
             }
         }
-        return try await attempt(with: records)
+        return try await attempt(with: records, answer)
     }
 
-    private func attempt(with records: any CloudKitPrivateRecordStore) async throws(BackupSyncError) -> CloudSyncOutcome {
+    private func attempt(with records: any CloudKitPrivateRecordStore,
+                         _ answer: Answer?) async throws(BackupSyncError) -> CloudSyncOutcome {
         let local = await store.archive
+        // Read first: an orphaned baseline must be set aside even when iCloud can't be reached.
         let baseline = try readBaseline()
+        let account = try await records.accountID()
         let remote = try await records.header()
-        let step = CloudSyncStep(local: local, baseline: baseline, remote: remote?.value.digest)
+        try await requireSameAccount(account, in: records)
+        let digest = remote?.value.digest
+        var step = CloudSyncStep(local: local, baseline: baseline, remote: digest, account: account)
+        if step == .awaitConfirmation, let answer, answer.account == account {
+            switch answer.choice {
+            case .merge:
+                let confirmed = CloudSyncBaseline.unsynced(with: account)
+                try writeBaseline(confirmed)
+                step = CloudSyncStep(local: local, baseline: confirmed, remote: digest, account: account)
+            case .replaceWithBackup:
+                if remote != nil { step = .replaceLocal }
+            }
+        }
         switch step {
+        case .awaitConfirmation:
+            throw .accountChanged(to: account)
         case .inSync:
+            if let baseline, baseline.accountID == nil {
+                try writeBaseline(CloudSyncBaseline(accountID: account, remoteDigest: digest, archive: local))
+            }
             return .unchanged
         case .upload:
-            try await upload(local, replacing: remote?.version, to: records)
+            try await upload(local, replacing: remote?.version, to: records, as: account)
             return .uploaded
-        case .adoptRemote, .mergeWithRemote:
+        case .adoptRemote, .mergeWithRemote, .replaceLocal:
             guard let fetched = try await records.record() else { throw .cloud(.serverConflict) }
+            try await requireSameAccount(account, in: records)
             let incoming = try fetched.value.backup().archive
-            let adopt = step == .adoptRemote
+            if step == .replaceLocal {
+                // If the app quits between these writes, neither account may claim the records without asking.
+                try writeBaseline(.unsynced(with: nil))
+            }
             do throws(StationPublicStoreError) {
-                try await store.update { archive in
-                    archive = adopt && archive == local ? incoming : archive.merging(incoming)
+                try await store.update { [step] archive in
+                    let replaces = step == .replaceLocal || (step == .adoptRemote && archive == local)
+                    archive = replaces ? incoming : archive.merging(incoming)
                 }
             } catch {
                 throw .localStore(error)
             }
-            try writeBaseline(CloudSyncBaseline(remoteDigest: fetched.value.header.digest, archive: incoming))
+            try writeBaseline(CloudSyncBaseline(accountID: account, remoteDigest: fetched.value.header.digest,
+                                                archive: incoming))
             let applied = await store.archive
             guard applied != incoming else { return .downloaded }
-            try await upload(applied, replacing: fetched.version, to: records)
+            try await upload(applied, replacing: fetched.version, to: records, as: account)
             return .merged
         }
     }
 
+    /// CloudKit answers for whoever is signed in at that moment. If that changed mid-attempt, start over.
+    private func requireSameAccount(_ account: CloudAccountID,
+                                    in records: any CloudKitPrivateRecordStore) async throws(BackupSyncError) {
+        guard try await records.accountID() == account else { throw .cloud(.serverConflict) }
+    }
+
     private func upload(_ archive: PublicArchive, replacing version: CloudRecordVersion?,
-                        to records: any CloudKitPrivateRecordStore) async throws(BackupSyncError) {
+                        to records: any CloudKitPrivateRecordStore,
+                        as account: CloudAccountID) async throws(BackupSyncError) {
         let file: PublicBackupFile
         do {
             file = try PublicBackupCodec.export(archive, exportedAt: now(), timeZone: .gmt)
@@ -212,19 +304,27 @@ public actor CloudKitAutoSyncCoordinator {
             throw .unencodable
         }
         let saved = try await records.save(CloudBackupRecord(file: file), replacing: version)
-        try writeBaseline(CloudSyncBaseline(remoteDigest: saved.value.digest, archive: archive))
+        try await requireSameAccount(account, in: records)
+        try writeBaseline(CloudSyncBaseline(accountID: account, remoteDigest: saved.value.digest, archive: archive))
     }
 
-    /// A missing or unreadable baseline counts as never synced, which merges instead of overwriting.
+    /// No file means never synced. When only its records can't be read, the account it names still counts. A file that
+    /// names no account makes sync ask.
     private func readBaseline() throws(BackupSyncError) -> CloudSyncBaseline? {
-        guard let data = try BackupSyncError.fileStep({ () throws(StoreFileError) in try StoreFiles.read(baselineURL) }),
-              let baseline = try? StoreFiles.decoder().decode(CloudSyncBaseline.self, from: data) else { return nil }
+        guard let data = try BackupSyncError.fileStep({ () throws(StoreFileError) in try StoreFiles.read(baselineURL) })
+        else { return nil }
+        guard let baseline = try? StoreFiles.decoder().decode(CloudSyncBaseline.self, from: data) else {
+            let owner = try? StoreFiles.decoder().decode(CloudSyncBaselineOwner.self, from: data)
+            return .unsynced(with: owner?.accountID)
+        }
         if canUseBaseline || baseline.archive == PublicArchive() { return baseline }
 
         // Keep the old copy, but don't let a relaunch after offline edits mistake it for this archive's baseline.
         let aside = store.folder.appending(path: "cloudkit-sync.orphaned-\(UUID().uuidString).json")
-        try BackupSyncError.fileStep { () throws(StoreFileError) in try StoreFiles.move(baselineURL, to: aside) }
-        return nil
+        try BackupSyncError.fileStep { () throws(StoreFileError) in try StoreFiles.write(data, to: aside) }
+        let unsynced = CloudSyncBaseline.unsynced(with: baseline.accountID)
+        try writeBaseline(unsynced)
+        return unsynced
     }
 
     private func writeBaseline(_ baseline: CloudSyncBaseline) throws(BackupSyncError) {
