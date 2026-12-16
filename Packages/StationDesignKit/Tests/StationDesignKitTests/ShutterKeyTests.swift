@@ -66,9 +66,15 @@ struct ShutterKeyTests {
                                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
             context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
             let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
-            let sample = image.height / 2 * context.bytesPerRow + 110 * 4
-            #expect(bytes[sample + 3] == 255)
-            return Int(bytes[sample + 1])
+            // Average a complete grain cycle. A one-point press otherwise swaps a groove for a highlight.
+            let center = image.height / 2
+            var total = 0
+            for y in (center - 2)..<(center + 2) {
+                let sample = y * context.bytesPerRow + 110 * 4
+                #expect(bytes[sample + 3] == 255)
+                total += Int(bytes[sample + 1])
+            }
+            return total / 4
         }
         let silver = try luma(.lit)
         let graphite = try luma(.metal)
