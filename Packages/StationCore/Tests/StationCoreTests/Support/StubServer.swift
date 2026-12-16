@@ -19,6 +19,7 @@ struct RecordedRequest: Sendable {
 enum StubReply: Sendable {
     case json(Int, Data, headers: [String: String] = [:])
     case failure(URLError.Code)
+    case redirect(to: String)
 
     static func json(_ text: String, status: Int = 200) -> StubReply { .json(status, Data(text.utf8)) }
 }
@@ -72,6 +73,15 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocolDidFinishLoading(self)
         case .failure(let code):
             client?.urlProtocol(self, didFailWithError: URLError(code))
+        case .redirect(let target):
+            // CFNetwork copies every header, `Cookie` included, onto the request it builds for the new host.
+            var next = request
+            next.url = URL(string: target)!
+            let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: "HTTP/1.1",
+                                           headerFields: ["Location": target])!
+            client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
         }
     }
 

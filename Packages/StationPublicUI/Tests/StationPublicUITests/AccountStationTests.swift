@@ -255,6 +255,20 @@ struct AccountStationTests {
         #expect(station.inputs.archive.profiles.selected?.role == fixtureRole)
         #expect(station.quarantinedArchive == nil)
         #expect(try Data(contentsOf: quarantined) == corrupt)
+        #expect(station.inputs.account == .hoyolab(fixtureRole, fixtureAccount))
+    }
+
+    /// iOS deletes the archive with the app and keeps its Keychain items.
+    @Test func aReinstalledAppForgetsTheOldSession() async throws {
+        let services = try PublicFixture.services(for: .account)
+        #expect(try services.vault.accounts() == [fixtureAccount])
+        try FileManager.default.removeItem(at: services.storeFolder.appending(path: StationPublicStore.archiveFileName))
+
+        let station = PublicStation(services: services)
+        await station.loadSettings()
+
+        #expect(station.inputs.account == .none)
+        #expect(try services.vault.accounts().isEmpty)
     }
 
     @Test func anArchiveWriteFailureDoesNotReportSignInSaved() async throws {

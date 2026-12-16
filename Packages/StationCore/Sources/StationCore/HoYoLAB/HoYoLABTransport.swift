@@ -42,6 +42,8 @@ struct HoYoLABTransport: Sendable {
         request.setValue(dynamicSecret.header(), forHTTPHeaderField: "DS")
         request.setValue(jar.headerValue, forHTTPHeaderField: "Cookie")
         request.httpShouldHandleCookies = false
+        // `reloadIgnoringLocalCacheData` only skips reading. Without this, URLCache writes the Cookie header to disk.
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         return request
     }
 
@@ -65,7 +67,7 @@ struct HoYoLABTransport: Sendable {
         let response: HTTPURLResponse
         do {
             try Task.checkCancellation()
-            (data, response) = try await session.httpData(for: request)
+            (data, response) = try await session.httpData(for: request, delegate: SessionRedirectGuard())
         } catch is CancellationError {
             throw .cancelled
         } catch let error as URLError {
@@ -76,6 +78,19 @@ struct HoYoLABTransport: Sendable {
         guard (200..<300).contains(response.statusCode) else { throw HoYoLABError(httpStatus: response.statusCode) }
         guard let status = try? JSONDecoder().decode(WireStatus.self, from: data) else { throw .decodeError }
         return HoYoLABEnvelope(retcode: status.retcode, body: data, operation: operation)
+    }
+}
+
+/// URLSession copies the Cookie header onto a redirected request whatever its host. This stops any redirect that would
+/// carry the session outside HoYoverse; the caller then sees the 3xx status.
+private final class SessionRedirectGuard: NSObject, URLSessionTaskDelegate {
+    private static let domains = ["hoyolab.com", "hoyoverse.com"]
+
+    func urlSession(_: URLSession, task _: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? {
+        guard let url = request.url, url.scheme == "https", let host = url.host()?.lowercased(),
+              Self.domains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return nil }
+        return request
     }
 }
 

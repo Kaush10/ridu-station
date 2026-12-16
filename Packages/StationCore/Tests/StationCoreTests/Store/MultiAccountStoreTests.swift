@@ -64,6 +64,37 @@ struct MultiAccountStoreTests {
         #expect(signedOut.profile(thirdRole.uid)?.linked == true)
     }
 
+    @Test func onlySessionsWithoutAProfileAreRemoved() async throws {
+        let folder = TemporaryFolder()
+        let first = try jar("200000042")
+        let second = try jar("200000077")
+        let vault = PublicKeychainVault(storage: MemorySecretStorage())
+        let store = try StationPublicStore(folder: folder.url)
+        try await store.linkHoYoLAB(first, roles: [StoreFixtures.role], selecting: StoreFixtures.uid, in: vault)
+        try await store.linkHoYoLAB(second, roles: [StoreFixtures.otherRole], selecting: StoreFixtures.otherUID, in: vault)
+        try await store.removeUnlinkedSessions(from: vault)
+        #expect(try vault.accounts() == [first.accountID, second.accountID])
+
+        var other = PublicArchive()
+        other.profiles.upsert(StoreFixtures.otherRole, linkedAccount: second.accountID)
+        let backup = PublicBackup(exportedAt: StoreFixtures.now, archive: other)
+        try await store.update { $0 = PublicBackupCodec.applying(backup, to: $0, mode: .replace) }
+        try await StationPublicStore(folder: folder.url).removeUnlinkedSessions(from: vault)
+        #expect(try vault.accounts() == [second.accountID])
+    }
+
+    @Test func anArchiveSetAsideAsCorruptKeepsItsSessions() async throws {
+        let folder = TemporaryFolder()
+        let vault = PublicKeychainVault(storage: MemorySecretStorage())
+        let session = try jar("200000042")
+        try await StationPublicStore(folder: folder.url)
+            .linkHoYoLAB(session, roles: [StoreFixtures.role], selecting: StoreFixtures.uid, in: vault)
+        try Data("corrupt archive".utf8).write(to: folder.file(StationPublicStore.archiveFileName))
+
+        try await StationPublicStore(folder: folder.url).removeUnlinkedSessions(from: vault)
+        #expect(try vault.accounts() == [session.accountID])
+    }
+
     @Test func rejectsAConflictingLinkWithoutReplacingTheOriginalSession() async throws {
         let folder = TemporaryFolder()
         let store = try StationPublicStore(folder: folder.url)

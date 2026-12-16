@@ -158,6 +158,21 @@ public actor StationPublicStore {
         }
     }
 
+    /// Deletes the sessions no saved profile links. The Keychain outlives an uninstall, and a Replace import can drop the
+    /// profile a session belonged to; either way no screen is left to sign that account out. An archive set aside as
+    /// corrupt can still be restored, so it keeps its sessions.
+    public func removeUnlinkedSessions(from vault: PublicKeychainVault) throws(StationPublicStoreError) {
+        if case .setAsideCorruptFile = opening { return }
+        try Self.withArchiveLock(in: folder) { () throws(StationPublicStoreError) in
+            let linked = Set(try loadForUpdate().profiles.all.compactMap(\.linkedAccount))
+            do throws(HoYoLABVaultError) {
+                for account in try vault.accounts() where !linked.contains(account) { try vault.remove(account) }
+            } catch {
+                throw .keychain(error)
+            }
+        }
+    }
+
     private func commitSession(_ jar: HoYoLABCookieJar?, for account: HoYoLABAccountID,
                                in vault: PublicKeychainVault, with next: PublicArchive)
         throws(StationPublicStoreError) {

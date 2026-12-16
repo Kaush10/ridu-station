@@ -302,6 +302,14 @@ def workspace():
     return f'<?xml version="1.0" encoding="UTF-8"?>\n<Workspace version="1.0">\n{refs}\n</Workspace>\n'.encode()
 
 
+def cloudkit_info(entitlements):
+    """Tell the app its CloudKit container, and only when its signature allows one. `CKContainer` traps otherwise, and
+    a TestFlight or App Store install has no provisioning profile the app could check for itself."""
+    if "CloudKit" not in entitlements.get("com.apple.developer.icloud-services", []):
+        return {}
+    return {"StationCloudKitContainer": entitlements["com.apple.developer.icloud-container-identifiers"][0]}
+
+
 def outputs():
     common = {
         "CFBundleDevelopmentRegion": "$(DEVELOPMENT_LANGUAGE)", "CFBundleExecutable": "$(EXECUTABLE_NAME)",
@@ -310,8 +318,10 @@ def outputs():
         "CFBundleShortVersionString": "$(MARKETING_VERSION)", "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
         "ITSAppUsesNonExemptEncryption": False, "StationPublicAppGroup": GROUP,
     }
+    entitlements = {"com.apple.security.application-groups": [GROUP]}
+    app_entitlements = {**entitlements}
     app = {
-        **common, "CFBundleDisplayName": "Ridu Station",
+        **common, **cloudkit_info(app_entitlements), "CFBundleDisplayName": "Ridu Station",
         "CADisableMinimumFrameDurationOnPhone": True,
         "BGTaskSchedulerPermittedIdentifiers": [f"{BUNDLE}.refresh"],
         "UIBackgroundModes": ["fetch"],
@@ -341,7 +351,7 @@ def outputs():
             },
         ],
     })
-    entitlements = plistlib.dumps({"com.apple.security.application-groups": [GROUP]})
+    entitlements = plistlib.dumps(entitlements)
     watch = {**common, "CFBundleDisplayName": "Ridu Station", "WKApplication": True,
              "WKCompanionAppBundleIdentifier": BUNDLE}
     return {
@@ -357,7 +367,7 @@ def outputs():
         f"{WORKSPACE}/contents.xcworkspacedata": workspace(),
         f"{APP}/Info.plist": plistlib.dumps(app),
         f"{APP}/PrivacyInfo.xcprivacy": privacy,
-        f"{APP}/{NAME}.entitlements": entitlements,
+        f"{APP}/{NAME}.entitlements": plistlib.dumps(app_entitlements),
         f"{EXTENSION}/Info.plist": plistlib.dumps(widget),
         f"{EXTENSION}/PrivacyInfo.xcprivacy": privacy,
         f"{EXTENSION}/{WIDGET}.entitlements": entitlements,
