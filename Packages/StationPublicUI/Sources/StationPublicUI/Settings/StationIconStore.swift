@@ -156,13 +156,21 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
         }
     }
 
+    // Hosted StoreKit tests create their own stores. Their simulated refunds must never reset the Home Screen.
+    private static var observesPurchases: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return false }
+        #endif
+        return !shared.devicePreview && !StationIcon.collection.isEmpty
+    }
+
     public static func start() {
-        guard !shared.devicePreview, !StationIcon.collection.isEmpty else { return }
+        guard observesPurchases else { return }
         _ = listener
     }
 
     public static func becameActive() async {
-        guard !shared.devicePreview, !StationIcon.collection.isEmpty, !shared.busy else { return }
+        guard observesPurchases, !shared.busy else { return }
         await shared.refresh()
         await shared.resetRefundedIcon()
     }
