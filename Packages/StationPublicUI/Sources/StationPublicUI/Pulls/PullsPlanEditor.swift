@@ -111,11 +111,26 @@ struct PullsPlanEditor: View {
         func initialGoals() -> [PullGoal] {
             planID == nil ? resolvedFirstGoal.makeGoals() : []
         }
+
+        /// New goals get fresh IDs each time, so a new plan compares what they are instead.
+        var isDirty: Bool {
+            let start = Draft(entry: entry, plan: original)
+            return name != start.name || avatar != start.avatar || goals != start.goals
+                || initialGoals().map(\.kind) != start.initialGoals().map(\.kind)
+        }
     }
 
     private enum Page: Hashable {
         case choose, copies, avatar, reorder, mark(UUID)
         case goal(PullGoal?)
+
+        /// These steps hold their edits until they're applied, out of the draft's sight.
+        var holdsEdits: Bool {
+            switch self {
+            case .copies, .goal, .reorder: true
+            case .choose, .avatar, .mark: false
+            }
+        }
     }
 
     @Environment(PublicStation.self) private var station
@@ -184,6 +199,7 @@ struct PullsPlanEditor: View {
             }
         }
         .pullsSaveFeedback(submission)
+        .interactiveDismissDisabled(submission.running || draft.isDirty || path.contains(where: \.holdsEdits))
         .stationEditorPresentation(path.isEmpty ? [.height(creating ? 540 : 620), .large] : [.large])
         .onChange(of: station.inputs.uid) { dismiss() }
     }
@@ -268,7 +284,7 @@ struct PullsPlanEditor: View {
 
     private func queue(_ plan: SavedPullPlan) -> some View {
         let planner = station.libraryPlanner
-        let dirty = plan.name != draft.name || plan.avatar != draft.avatar || plan.goals != draft.goals
+        let dirty = draft.isDirty
         return List {
             nameField.padding(.top, 12).padding(.bottom, 20).goalListRow()
             HStack {
@@ -302,9 +318,11 @@ struct PullsPlanEditor: View {
                     Button("Mark a pull") { path.append(.mark(next.id)) }
                         .buttonStyle(PullsStyle.sheetKey(.metal))
                         .disabled(dirty)
-                    Text(dirty ? "Save changes before marking a pull." : "Log a pull and update budget.")
-                        .publicText(PullsStyle.detail)
-                        .multilineTextAlignment(.center)
+                    if dirty {
+                        Text("Save changes before marking a pull.")
+                            .publicText(PullsStyle.detail)
+                            .multilineTextAlignment(.center)
+                    }
                 }
                 .padding(.vertical, 22)
                 .goalListRow()

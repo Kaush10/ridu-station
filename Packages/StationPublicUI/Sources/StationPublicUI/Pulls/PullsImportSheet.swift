@@ -6,13 +6,26 @@ struct PullsImportSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var saveFailed = false
     @State private var reviewPity = false
+    @State private var confirmsDiscard = false
+
+    /// A finished read that exists only in this sheet. Its link is never kept, so losing it means reading again.
+    private var unsaved: Bool { if case .preview = station.pullImport { true } else { false } }
 
     var body: some View {
         let board = PullsImportBoard(station.pullImport, inputs: station.inputs)
         StationDrawer(.heroPeek, spacing: 14, prefersFull: board.prefersFull,
-                      dismissDisabled: station.isSavingPullImport) {
+                      dismissDisabled: unsaved || station.isSavingPullImport) {
             StationDrawerHeader(board.header) {
-                if board.header == "Check account" {
+                if unsaved {
+                    MetalKey("Cancel", compact: true) { confirmsDiscard = true }
+                        .disabled(station.isSavingPullImport)
+                        .confirmationDialog("Discard import?", isPresented: $confirmsDiscard, titleVisibility: .visible) {
+                            Button("Discard pulls", role: .destructive) { dismiss() }
+                            Button("Keep reviewing", role: .cancel) {}
+                        } message: {
+                            Text("New pulls won’t be saved to History.")
+                        }
+                } else if board.header == "Check account" {
                     MetalKey("Cancel", compact: true) { dismiss() }
                 } else if board.key == .viewHistory {
                     MetalKey("Done", compact: true) { dismiss() }
@@ -87,7 +100,7 @@ struct PullsImportSheet: View {
                 saveFailed = false
                 Task {
                     await station.addImportedPulls()
-                    if case .preview = station.pullImport { saveFailed = true }
+                    saveFailed = unsaved
                 }
             }
             .buttonStyle(PullsStyle.sheetKey(.lit, working: station.isSavingPullImport))
