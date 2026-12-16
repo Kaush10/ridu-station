@@ -148,6 +148,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     private let prefersFull: Bool
     private let dismissDisabled: Bool
     private let fittedHeightCap: CGFloat?
+    private let animatesFit: Bool
     private let overhang: Binding<StationOverhang>?
     private let content: Content
     private let footerStyle: StationDrawerFooterStyle
@@ -155,6 +156,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
 
     @State private var detent: PresentationDetent
     @State private var measuredHeight: CGFloat?
+    @State private var previousFit: PresentationDetent?
     @State private var viewport: CGFloat = 0
     @State private var footerHeight: CGFloat = 0
     @State private var bottomSafeArea: CGFloat = 0
@@ -162,6 +164,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     @State private var track: StationOverhang
     @State private var screenHeight: CGFloat?
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dismiss) private var dismiss
 
@@ -169,7 +172,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     /// `overhang` receives where a hero peek or overhang drawer sits, for art the presenting page draws over it.
     public init(_ kind: StationDrawerKind, layout: StationDrawerLayout = .scroll, spacing: CGFloat = 16,
                 prefersFull: Bool = false, dismissDisabled: Bool = false, fittedHeightCap: CGFloat? = nil,
-                heroHeight: CGFloat? = nil, overhang: Binding<StationOverhang>? = nil,
+                animatesFit: Bool = false, heroHeight: CGFloat? = nil, overhang: Binding<StationOverhang>? = nil,
                 footerStyle: StationDrawerFooterStyle = .bar,
                 @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
         self.kind = kind
@@ -178,6 +181,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
         self.prefersFull = prefersFull
         self.dismissDisabled = dismissDisabled
         self.fittedHeightCap = fittedHeightCap
+        self.animatesFit = animatesFit
         self.overhang = overhang
         self.content = content()
         self.footerStyle = footerStyle
@@ -210,8 +214,10 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     }
 
     private var regularDetents: Set<PresentationDetent> {
-        kind.detents(accessibility: accessibility, measured: effectiveMeasured, bottomSafeArea: bottomSafeArea,
-                     screenHeight: screenHeight)
+        var stops = kind.detents(accessibility: accessibility, measured: effectiveMeasured, bottomSafeArea: bottomSafeArea,
+                                 screenHeight: screenHeight)
+        if let previousFit, !accessibility { stops.insert(previousFit) }
+        return stops
     }
 
     private var tracksFrame: Bool { kind == .heroPeek || kind == .overhang }
@@ -394,8 +400,20 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     private func applyMeasurement(_ raw: CGFloat) {
         guard kind.acceptsMeasurement(at: detent, accessibility: accessibility) else { return }
         guard abs((measuredHeight ?? 0) - raw) >= 1 else { return }
-        measuredHeight = raw
-        syncDetentAfterMeasurement()
+        // The system can animate between two heights only while both are valid stops.
+        if animatesFit, kind == .fitted, measuredHeight != nil, !reduceMotion, !prefersFull {
+            let from = detent
+            previousFit = from
+            withAnimation(PublicMotion.reveal, completionCriteria: .removed) {
+                measuredHeight = raw
+                syncDetentAfterMeasurement()
+            } completion: {
+                if previousFit == from { previousFit = nil }
+            }
+        } else {
+            measuredHeight = raw
+            syncDetentAfterMeasurement()
+        }
     }
 
     private func applyBottomSafeArea(_ inset: CGFloat) {
@@ -436,10 +454,11 @@ private struct StationWindowMetrics {
 public extension StationDrawer where Footer == EmptyView {
     init(_ kind: StationDrawerKind, layout: StationDrawerLayout = .scroll, spacing: CGFloat = 16,
          prefersFull: Bool = false, dismissDisabled: Bool = false, fittedHeightCap: CGFloat? = nil,
-         heroHeight: CGFloat? = nil, overhang: Binding<StationOverhang>? = nil,
+         animatesFit: Bool = false, heroHeight: CGFloat? = nil, overhang: Binding<StationOverhang>? = nil,
          @ViewBuilder content: () -> Content) {
         self.init(kind, layout: layout, spacing: spacing, prefersFull: prefersFull, dismissDisabled: dismissDisabled,
-                  fittedHeightCap: fittedHeightCap, heroHeight: heroHeight, overhang: overhang, content: content, footer: { EmptyView() })
+                  fittedHeightCap: fittedHeightCap, animatesFit: animatesFit, heroHeight: heroHeight, overhang: overhang,
+                  content: content, footer: { EmptyView() })
     }
 }
 

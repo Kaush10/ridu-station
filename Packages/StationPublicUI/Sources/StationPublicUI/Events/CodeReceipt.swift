@@ -168,7 +168,6 @@ struct CodeResultRow: View {
         }
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-        .animation(PublicMotion.unlessReduced(PublicMotion.light, reduceMotion), value: state)
         .accessibilityElement(children: .combine)
     }
 
@@ -182,8 +181,9 @@ struct CodeResultRow: View {
     private var status: some View {
         Text(receipt.status(ticket))
             .publicText(PublicTextStyle(13, .semibold, tabular: true), color: statusColor)
-            .contentTransition(state == .next ? .numericText(countsDown: true) : .opacity)
-            .animation(PublicMotion.unlessReduced(PublicMotion.number, reduceMotion), value: receipt.seconds)
+            // Only roll the countdown. Each answer and its explanation must land together with the receipt.
+            .contentTransition(state == .next ? .numericText(countsDown: true) : .identity)
+            .animation(state == .next && !reduceMotion ? PublicMotion.number : nil, value: receipt.seconds)
             .fixedSize()
             .accessibilityLabel(receipt.spokenStatus(ticket))
     }
@@ -199,7 +199,6 @@ struct CodeResultRow: View {
             }
             Text(receipt.detail(ticket))
                 .publicText(PublicType.detail, color: state == .accepted ? PublicColor.figureDim : PublicColor.detail)
-                .contentTransition(.opacity)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

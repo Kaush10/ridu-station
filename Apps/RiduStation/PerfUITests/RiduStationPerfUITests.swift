@@ -298,6 +298,11 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         let redeem = app.buttons["Redeem 2 codes"]
         redeem.tap()
         XCTAssertTrue(redeem.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Add 100 to Plan"].waitForExistence(timeout: 12))
+        for outcome in ["FINALITY34, Redeemed, 100 Polychromes", "NEWERIDU34, Already used", "PROXYNET34, Invalid code"] {
+            let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", outcome)).firstMatch
+            XCTAssertTrue(row.exists, outcome)
+        }
         saveEarnedReward()
     }
 

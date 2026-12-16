@@ -6,7 +6,9 @@ struct CodeRewardDisplay: View {
     let caption: String
     var compact = false
     var countOnly = false
-    var showsMail = false
+    /// Receipts reserve a line for Mail until the last answer arrives.
+    enum Mail { case omitted, reserved, visible }
+    var mail: Mail = .omitted
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -24,9 +26,11 @@ struct CodeRewardDisplay: View {
                         .publicText(EventsStyle.bundleUnit)
                         .lineLimit(1).minimumScaleFactor(0.8)
                 }
-                if showsMail {
+                if !countOnly, mail != .omitted {
                     Text("Check in-game Mail")
                         .publicText(PublicType.detail, color: PublicColor.figureDim)
+                        .opacity(mail == .visible ? 1 : 0)
+                        .accessibilityHidden(mail != .visible)
                 }
             }
             .layoutPriority(1)

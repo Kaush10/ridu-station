@@ -69,7 +69,7 @@ struct EventsCodesSheet: View {
     var body: some View {
         let codes = codes
         let result = receipt
-        StationDrawer(.fitted, spacing: 14, dismissDisabled: queue.isSavingReward) {
+        StationDrawer(.fitted, spacing: 14, dismissDisabled: queue.isSavingReward, animatesFit: true) {
             StationDrawerHeader("Codes", subtitle: destination) {
                 if !isReplaying {
                     if reviewingRemainder, result != nil {
@@ -92,7 +92,7 @@ struct EventsCodesSheet: View {
             if let result, !reviewingRemainder {
                 CodeRewardDisplay(amount: result.countsCodes ? result.accepted : result.amount,
                                   caption: result.caption, countOnly: result.countsCodes,
-                                  showsMail: result.finished && result.amount > 0)
+                                  mail: result.finished ? .visible : .reserved)
                 VStack(spacing: 0) {
                     ForEach(result.model.tickets) { ticket in
                         if ticket.id != result.model.tickets.first?.id { EventsHairline(color: EventsStyle.separator) }
@@ -150,7 +150,7 @@ struct EventsCodesSheet: View {
         if !list.isEmpty {
             CodeRewardDisplay(amount: amount > 0 ? amount : list.count,
                               caption: amount == 0 ? "Available" : (list.count == 1 ? "1 available code" : "\(list.count) available codes"),
-                              countOnly: amount == 0)
+                              countOnly: amount == 0, mail: .reserved)
             VStack(spacing: 0) {
                 ForEach(list) { code in
                     if code.id != list.first?.id { EventsHairline(color: EventsStyle.separator) }
