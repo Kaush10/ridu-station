@@ -1,0 +1,116 @@
+{
+ "info": {
+  "export_timestamp": 1796400000,
+  "export_app": "Starward",
+  "export_app_version": "0.17.0",
+  "version": "v4.2"
+ },
+ "hk4e": [],
+ "hkrpg": [],
+ "nap": [
+  {
+   "uid": "1000000042",
+   "timezone": 0,
+   "lang": "en-us",
+   "list": [
+    {
+     "uid": "1000000042",
+     "id": "1795141725000205100",
+     "gacha_type": "3",
+     "name": "[Lunar] Pleniluna",
+     "item_type": "W-Engines",
+     "rank_type": "2",
+     "time": "2026-11-19 21:28:45",
+     "item_id": "12001",
+     "count": "1",
+     "lang": "en-us"
+    },
+    {
+     "uid": "1000000042",
+     "id": "1795141785000206100",
+     "gacha_type": "3",
+     "name": "Hailstorm Shrine",
+     "item_type": "W-Engines",
+     "rank_type": "4",
+     "time": "2026-11-19 21:29:45",
+     "item_id": "14109",
+     "count": "1",
+     "lang": "en-us"
+    },
+    {
+     "uid": "1000000042",
+     "id": "1795141845000207100",
+     "gacha_type": "3",
+     "name": "Street Superstar",
+     "item_type": "W-Engines",
+     "rank_type": "3",
+     "time": "2026-11-19 21:30:45",
+     "item_id": "13001",
+     "count": "1",
+     "lang": "en-us"
+    },
+    {
+     "uid": "1000000042",
+     "id": "1795218422000096742",
+     "gacha_type": "2",
+     "name": "[Lunar] Pleniluna",
+     "item_type": "W-Engines",
+     "rank_type": "2",
+     "time": "2026-11-20 18:47:02",
+     "item_id": "12001",
+     "count": "1",
+     "lang": "en-us"
+    },
+    {
+     "uid": "1000000042",
+     "id": "1795218491000097742",
+     "gacha_type": "2",
+     "name": "Miyabi",
+     "item_type": "Agents",
+     "rank_type": "4",
+     "time": "2026-11-20 18:48:11",
+     "item_id": "1091",
+     "count": "1",
+     "lang": "en-us"
+    },
+    {
+     "uid": "1000000042",
+     "id": "1795218491000098742",
+     "gacha_type": "2",
+     "name": "Street Superstar",
+     "item_type": "W-Engines",
+     "rank_type": "3",
+     "time": "2026-11-20 18:48:11",
+     "item_id": "13001",
+     "count": "1",
+     "lang": "en-us"
+    },
+    {
+     "uid": "1000000042",
+     "id": "1795353330000011300",
+     "gacha_type": "1",
+     "name": "[Lunar] Pleniluna",
+     "item_type": "W-Engines",
+     "rank_type": "2",
+     "time": "2026-11-22 08:15:30",
+     "item_id": "12001",
+     "count": "1",
+     "lang": "en-us"
+    },
+    {
+     "uid": "1000000042",
+     "id": "1795353364000012300",
+     "gacha_type": "5",
+     "name": "Penguinboo",
+     "item_type": "Bangboo",
+     "rank_type": "3",
+     "time": "2026-11-22 08:16:04",
+     "item_id": "53001",
+     "count": "1",
+     "lang": "en-us"
+    }
+   ]
+  }
+ ],
+ "hk4e_ugc": []
+}

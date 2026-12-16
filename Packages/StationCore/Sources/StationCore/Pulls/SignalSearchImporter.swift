@@ -215,23 +215,25 @@ private struct WireLogRow: Decodable {
 
     func record(on channel: SignalChannel, region: ServerRegion) throws(Malformed) -> PullRecord {
         guard let pullID = PullID(id), let item = Int(itemID), let kind = PullItemKind(itemID: item),
-              let rarity = Self.rarity(rankType), let instant = Self.instant(time, in: region)
+              let rarity = Rarity(signalRankType: rankType), let instant = Self.instant(time, in: region)
         else { throw Malformed() }
         return PullRecord(id: pullID, channel: channel, itemID: item, name: name, kind: kind, rarity: rarity,
                           time: instant)
     }
 
-    // ZZZ rank_type: 4 is S, 3 is A, 2 is B (seriaati/genshin.py SignalSearch).
-    private static func rarity(_ rankType: String) -> Rarity? {
-        switch rankType {
-        case "4": .s
-        case "3": .a
-        case "2": .b
-        default: nil
-        }
-    }
-
     private static func instant(_ text: String, in region: ServerRegion) -> Date? {
         EventTime.WallClock(text)?.instant(atUTCOffset: region.utcOffsetSeconds)
+    }
+}
+
+extension Rarity {
+    /// ZZZ rank_type: 4 is S, 3 is A, 2 is B (seriaati/genshin.py SignalSearch).
+    init?(signalRankType: String) {
+        switch signalRankType {
+        case "4": self = .s
+        case "3": self = .a
+        case "2": self = .b
+        default: return nil
+        }
     }
 }
