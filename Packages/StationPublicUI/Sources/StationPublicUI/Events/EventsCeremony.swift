@@ -173,16 +173,26 @@ nonisolated struct EventsCeremony: Equatable, Sendable {
 
     static let defaultCooldown: TimeInterval = HoYoLABPublicClient.redemptionCooldown + 0.5
 
-    static func begin(codes: [EventsBoard.Code], version: String?, runID: UUID = UUID()) -> EventsCeremony {
+    /// A retry replaces the receipt it came from. Rewards that receipt earned but never added to Plan move onto the new
+    /// one, already accepted, so they are credited once and never sent again.
+    static func begin(codes: [EventsBoard.Code], version: String?, continuing previous: EventsCeremony? = nil,
+                      runID: UUID = UUID()) -> EventsCeremony {
+        let unsaved = previous?.unsavedTickets ?? []
+        let earned = Set(unsaved.map(\.code))
         let source = version.map { "v\($0) SPECIAL PROGRAM" } ?? "REDEMPTION CODE"
-        let tickets = codes.enumerated().map { offset, entry in
-            let number = offset + 1
+        let tickets = codes.filter { !earned.contains($0.code) }.enumerated().map { offset, entry in
+            let number = (unsaved.last?.index ?? 0) + offset + 1
             let kicker = "\(String(format: "%02d", number)) · \(source)"
             let polychromes = entry.rewards.map(\.polychromes).reduce(0, +)
             return Ticket(index: number, kicker: kicker, code: entry.code, rewards: entry.rewards,
                           polychromes: polychromes, outcome: .pending)
         }
-        return EventsCeremony(runID: runID, stage: .sealed, tickets: tickets)
+        return EventsCeremony(runID: runID, stage: .sealed, tickets: unsaved + tickets)
+    }
+
+    private var unsavedTickets: [Ticket] {
+        guard case .afterglow(let afterglow) = stage, !afterglow.addedToPlanner else { return [] }
+        return afterglow.tickets
     }
 
     static func estimatedSeconds(for count: Int) -> Int {

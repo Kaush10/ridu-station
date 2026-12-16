@@ -143,6 +143,59 @@ struct EventsCeremonyTests {
         }
     }
 
+    private static func interrupted() -> EventsCeremony {
+        var run = EventsCeremony.begin(codes: sampleCodes, version: nil)
+        run.recordAnswer(index: 0, phase: .redeemed, at: now)
+        run.recordAnswer(index: 1, phase: .failed(.offline), at: now)
+        run.finish(at: now)
+        return run
+    }
+
+    @Test func aRetryCarriesTheUnsavedRewardAndCreditsEverythingOnce() {
+        var retry = EventsCeremony.begin(codes: Array(Self.sampleCodes.dropFirst()), version: nil,
+                                         continuing: Self.interrupted())
+        #expect(retry.tickets.map(\.code) == ["FINALITY34", "NEWERIDU34", "PROXYNET34"])
+        #expect(retry.tickets.map(\.outcome) == [.accepted(at: Self.now), .pending, .pending])
+
+        retry.startSending(index: 1)
+        let during = CodeReceipt(retry)
+        #expect(during.amount == 100)
+        #expect(during.progressLabel == "Redeeming 2 of 3")
+
+        retry.recordAnswer(index: 1, phase: .redeemed, at: Self.now)
+        retry.recordAnswer(index: 2, phase: .redeemed, at: Self.now)
+        retry.finish(at: Self.now)
+        #expect(CodeReceipt(retry).caption == "3 of 3 redeemed")
+        #expect(retry.markAddedToPlanner() == 300)
+        #expect(retry.markAddedToPlanner() == nil)
+    }
+
+    @Test func aRetryAfterSavingCreditsOnlyWhatItEarns() {
+        var first = Self.interrupted()
+        #expect(first.markAddedToPlanner() == 100)
+        var retry = EventsCeremony.begin(codes: Array(Self.sampleCodes.dropFirst()), version: nil, continuing: first)
+        #expect(retry.tickets.map(\.code) == ["NEWERIDU34", "PROXYNET34"])
+        retry.recordAnswer(index: 0, phase: .redeemed, at: Self.now)
+        retry.recordAnswer(index: 1, phase: .redeemed, at: Self.now)
+        retry.finish(at: Self.now)
+        #expect(retry.markAddedToPlanner() == 200)
+    }
+
+    @Test func repeatedFailedRetriesKeepTheUnsavedRewardWithoutAskingForItsCodeAgain() {
+        var run = Self.interrupted()
+        for _ in 0..<2 {
+            run = EventsCeremony.begin(codes: Self.sampleCodes, version: nil, continuing: run)
+            #expect(run.tickets.map(\.outcome) == [.accepted(at: Self.now), .pending, .pending])
+            run.recordAnswer(index: 1, phase: .failed(.offline), at: Self.now)
+            run.finish(at: Self.now)
+            let receipt = CodeReceipt(run)
+            #expect(receipt.interrupted)
+            #expect(receipt.caption == "1 of 3 redeemed")
+            #expect(receipt.credit?.totalPolychromes == 100)
+        }
+        #expect(run.markAddedToPlanner() == 100)
+    }
+
     @Test func queueRunCeremonyDrivesRealStationAndUpdatesPullPlannerWalletOnce() async throws {
         let base = try PublicFixture.services(for: .eventsCodesSealed)
         let sceneRouter = PublicFixture.router(PublicFixtureScene.eventsCodesSealed.setup.files)
