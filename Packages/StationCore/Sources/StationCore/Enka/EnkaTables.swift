@@ -34,6 +34,10 @@ public struct EnkaTables: Sendable {
         let secondaryRate: Int
     }
 
+    /// About ten times the largest numbers in the game's tables. No stat made from them overflows.
+    static let largestNumber = 1_000_000
+    static let largestGrowth = 10_000_000
+
     let agents: [AgentID: Agent]
     let engines: [Int: Engine]
     let discs: [Int: Disc]

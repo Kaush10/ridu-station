@@ -24,6 +24,14 @@ struct EnkaTablesTests {
         }
     }
 
+    static func updateServer(replacing text: String, with replacement: String, in damagedFile: String) -> StubServer {
+        StubServer { request in
+            let file = request.url.lastPathComponent
+            guard let table = try? Fixture.text("Enka/tables-update/\(file)") else { return .json("{}", status: 404) }
+            return .json(file == damagedFile ? table.replacingOccurrences(of: text, with: replacement) : table)
+        }
+    }
+
     @MainActor @Test func concurrentReadersShareOneOffMainTableLoad() async {
         let reads = Mutex<[Bool]>([])
         let loader = EnkaTableLoader {
@@ -88,6 +96,42 @@ struct EnkaTablesTests {
 
         #expect(tables.agentName(AgentID(1091)) == "Miyabi")
     }
+
+    /// Stat math multiplies these numbers. One wild value would overflow and crash the app, and crash it again on every
+    /// launch that reads the saved copy.
+    @Test(arguments: [
+        ("avatars.json", #""BaseProps":{"11101":"#, "1000"),
+        ("avatars.json", #""GrowthProps":{"11101":"#, "0"),
+        ("weapons.json", #""PropertyValue":"#, "50"),
+        ("weapon_level.json", #""EnhanceRate":"#, "94090"),
+        ("weapon_star.json", #""RandRate":"#, "15000"),
+        ("equipments.json", #""SetBonusProps":{"12102":"#, "1000"),
+        ("equipment_level.json", #""EnhanceRate":"#, "30000"),
+    ])
+    func aDownloadWithANumberTheStatMathCannotHoldIsRefused(file: String, field: String, number: String) async {
+        let server = Self.updateServer(replacing: field + number, with: field + "9000000000000000000", in: file)
+        let cache = EnkaFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: cache) }
+
+        let tables = await EnkaTables.refreshed(session: server.session, cacheDirectory: cache)
+
+        #expect(tables.agentName(AgentID(1091)) == "Miyabi")
+        #expect(EnkaTables.cached(in: cache).agentName(AgentID(9991)) == nil)
+    }
+
+    #if os(macOS)
+    @Test func aWildEngineNumberInADownloadCannotCrashTheCodex() async {
+        await #expect(processExitsWith: .success) {
+            let server = EnkaTablesTests.updateServer(replacing: #""PropertyValue":50"#,
+                                                      with: #""PropertyValue":9000000000000000000"#, in: "weapons.json")
+            let cache = EnkaFixtures.temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: cache) }
+            let tables = await EnkaTables.refreshed(session: server.session, cacheDirectory: cache)
+            _ = tables.engineMaxLevelStats(id: 19991)
+            if tables.engineMaxLevelStats(id: 14109)?.baseATK != 743 { exit(1) }
+        }
+    }
+    #endif
 
     @Test func anOfflineRefreshKeepsTheLastDownloadedTables() async {
         let cache = EnkaFixtures.temporaryDirectory()

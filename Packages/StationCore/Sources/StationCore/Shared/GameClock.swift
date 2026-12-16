@@ -4,11 +4,10 @@ public struct GameClock: Hashable, Sendable {
     public static let resetHour = 4
 
     /// The four-digit civil years supported by GameDay and the archive format.
+    static let supportedDays = GameDay(year: 1, month: 1, day: 1)!...GameDay(year: 9999, month: 12, day: 31)!
     static let supportedInstants: Range<Date> = {
-        let first = GameDay(year: 1, month: 1, day: 1)!
-        let last = GameDay(year: 9999, month: 12, day: 31)!
-        let start = Date(timeIntervalSince1970: Double(first.index * 86_400))
-        return start..<Date(timeIntervalSince1970: Double((last.index + 1) * 86_400))
+        let start = Date(timeIntervalSince1970: Double(supportedDays.lowerBound.index * 86_400))
+        return start..<Date(timeIntervalSince1970: Double((supportedDays.upperBound.index + 1) * 86_400))
     }()
 
     public let utcOffsetSeconds: Int

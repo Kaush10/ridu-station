@@ -128,7 +128,7 @@ extension WireFuzzTests {
 extension WireFuzzTests {
     @Test func buildStatsAndWeaponLevelsAreSafeToDisplay() async throws {
         let fixture = try Fixture.text("HoYoLAB/avatar-info-1261.json")
-        for token in ["NaN", "Infinity", "-Inf", "1e999"] {
+        for token in ["NaN", "Infinity", "-Inf", "1e999", "1e300", "-1e300"] {
             let body = fixture.replacingOccurrences(of: #""final": "10324""#, with: #""final": "\#(token)""#)
             let client = HoYoLABFixtures.client(StubServer { _ in .json(body) })
             let build = try await client.agentBuild(AgentID(1261), for: role)
@@ -228,4 +228,73 @@ extension WireFuzzTests {
         let bytes = try JSONEncoder().encode(value)
         #expect(try JSONDecoder().decode(T.self, from: bytes) == value)
     }
+}
+
+extension WireFuzzTests {
+    /// The archive holds years 1 to 9999 in UTC. A server time at either end can fall outside them, and one such date
+    /// would fail the save of everything read with it.
+    @Test(arguments: [
+        (ServerRegion.america, #"{"year":9999,"month":12,"day":31,"hour":23,"minute":59,"second":59}"#),
+        (.asia, #"{"year":1,"month":1,"day":1,"hour":0,"minute":0,"second":0}"#),
+    ])
+    func endgameTimesTheArchiveCannotHoldAreLeftOut(region: ServerRegion, time: String) async throws {
+        let fixture = try Fixture.text("HoYoLAB/hadal-info-v2.json")
+        let role = GameRole(uid: StoreFixtures.uid, region: region, nickname: "Proxy", level: 60)
+        func cycle(replacing field: String) async throws -> ShiyuCycle? {
+            let body = fixture.replacingOccurrences(of: #""\#(field)"\s*:\s*\{[^}]*\}"#, with: #""\#(field)":\#(time)"#,
+                                                    options: .regularExpression)
+            return try await HoYoLABFixtures.client(StubServer { _ in .json(body) }).shiyuCycle(for: role)
+        }
+        #expect(try await cycle(replacing: "hadal_begin_time") == nil)
+
+        let cleared = try #require(try await cycle(replacing: "challenge_time"))
+        let saved = try await reopened { archive in
+            archive.profiles.upsert(role, linkedAccount: nil)
+            archive.endgame.recordShiyuRead([cleared], for: role.uid, readAt: StoreFixtures.now)
+        }
+        #expect(saved.endgame.shiyuCycles(of: role.uid).map(\.cycle.id) == [62031])
+        #expect(cleared.frontiers.map(\.clearedAt) == [nil, nil])
+    }
+
+    /// The time a showcase may be read again is saved with it, and it holds back even a refresh you ask for.
+    @Test(arguments: [86_400 * 365, 1_000_000_000_000, Int.max])
+    func aShowcaseWithAHugeTTLStillSavesAndCanBeReadAgainWithinADay(ttl: Int) async throws {
+        let body = try Fixture.text("Enka/showcase-constructed.json")
+            .replacingOccurrences(of: #""ttl": 120"#, with: #""ttl": \#(ttl)"#)
+        let client = EnkaZZZClient(session: StubServer { _ in .json(body) }.session, tables: .bundled,
+                                   now: { StoreFixtures.now })
+        let showcase = try await client.showcase(uid: role.uid)
+        #expect(showcase.refreshesAt <= StoreFixtures.now.addingTimeInterval(86_400))
+
+        let saved = try await reopened { archive in
+            archive.profiles.upsert(HoYoLABFixtures.america, linkedAccount: nil)
+            archive.recordShowcase(showcase, for: StoreFixtures.uid, readAt: StoreFixtures.now)
+        }
+        #expect(saved.roster[role.uid].showcase?.player == showcase.player)
+        #expect(saved.roster[role.uid].showcase?.refreshesAt == showcase.refreshesAt)
+    }
+
+    private func reopened(after change: @escaping @Sendable (inout PublicArchive) -> Void) async throws
+        -> PublicArchive {
+        let folder = TemporaryFolder()
+        try await StationPublicStore(folder: folder.url).update { change(&$0) }
+        return try await StationPublicStore(folder: folder.url).archive
+    }
+
+    #if os(macOS)
+    /// Saving a build writes its disc values as whole numbers. One too large crashed inside the save, and again
+    /// on every later read of the same agent.
+    @Test func aDiscValueNoWholeNumberHoldsCannotCrashTheSave() async {
+        await #expect(processExitsWith: .success) {
+            let body = try Fixture.text("HoYoLAB/avatar-info-1261.json")
+                .replacingOccurrences(of: #""base": "2200""#, with: #""base": "1e300""#)
+            let client = HoYoLABFixtures.client(StubServer { _ in .json(body) })
+            let build = try await client.agentBuild(AgentID(1261), for: HoYoLABFixtures.america)
+            var archive = StoreFixtures.archiveWithProfile()
+            archive.recordBuilds([build], for: StoreFixtures.uid, readAt: StoreFixtures.now)
+            let slots = archive.roster[StoreFixtures.uid].build(of: AgentID(1261))?.value.discs.map(\.slot)
+            if slots != [.two, .three, .four, .five, .six] { exit(1) }
+        }
+    }
+    #endif
 }
