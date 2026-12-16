@@ -38,12 +38,15 @@ nonisolated struct PublicWidgetFormat {
         Date(timeIntervalSinceReferenceDate: (end.timeIntervalSinceReferenceDate / 60).rounded(.up) * 60)
     }
 
+    /// Inside a day this counts whole hours, then minutes in the last one: a timeline steps no more often than that.
     static func span(_ interval: TimeInterval, spaced: Bool = false) -> String {
-        let minutes = max(0, Int(interval) / 60)
-        let days = minutes / 1440, hours = minutes / 60 % 24
         let gap = spaced ? " " : ""
-        if days > 0 { return "\(days)\(gap)d \(hours)\(gap)h" }
-        return hours > 0 ? "\(hours)\(gap)h \(minutes % 60)\(gap)m" : "\(minutes)\(gap)m"
+        guard interval >= 86_400 else {
+            let left = closesIn(interval)
+            return "\(left.value)\(gap)\(left.unit)"
+        }
+        let hours = Int(interval) / 3600
+        return "\(hours / 24)\(gap)d \(hours % 24)\(gap)h"
     }
 
     static func closesIn(_ interval: TimeInterval) -> (value: String, unit: String) {

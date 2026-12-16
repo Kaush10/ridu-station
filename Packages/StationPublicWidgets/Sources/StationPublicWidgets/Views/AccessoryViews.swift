@@ -52,6 +52,7 @@ public struct PublicAccessoryView: View {
                     }
                 }
                 .padding(4)
+                .accessibilityElement()
                 .accessibilityLabel("Battery full, \(current)")
         } else {
             let fraction = battery.current.map { Double($0) / Double(max(1, battery.max)) } ?? 0
@@ -63,7 +64,9 @@ public struct PublicAccessoryView: View {
                         Image(systemName: "battery.75percent").publicText(Self.lockCaption)
                     }
                 }
-                .accessibilityLabel(battery.current.map { "Battery \($0) of \(battery.max)" } ?? "Battery, no Proxy linked")
+                .accessibilityElement()
+                .accessibilityLabel(battery.current.map { "Battery \($0) of \(battery.max)" }
+                    ?? (face.proxy == nil ? "Battery, no Proxy linked" : "Battery, sign in with HoYoLAB"))
         }
     }
 
@@ -77,7 +80,8 @@ public struct PublicAccessoryView: View {
                     Text("RESET").publicText(Self.lockCaption)
                 }
             }
-            .accessibilityLabel("Dailies reset in \(reset.value) \(reset.unit == "h" ? "hours" : "minutes")")
+            .accessibilityElement()
+            .accessibilityLabel("Dailies reset in \(Self.spoken(reset.value, reset.unit == "h" ? "hour" : "minute"))")
     }
 
     @ViewBuilder private var doubleDropRing: some View {
@@ -90,13 +94,17 @@ public struct PublicAccessoryView: View {
                         Text(days == 1 ? "1 DAY" : "\(days) DAYS").publicText(Self.lockCaption)
                     }
                 }
-                .accessibilityLabel("\(drop.name) double drop, \(days) days left")
+                .accessibilityElement()
+                .accessibilityLabel("\(drop.name) double drop, \(Self.spoken("\(days)", "day")) left")
         } else {
             ring(fraction: 0, sweep: 1, width: 4)
                 .overlay { Text("2×").publicText(Self.lockFigure, color: WidgetInk.lockOff) }
+                .accessibilityElement()
                 .accessibilityLabel("No double drop running")
         }
     }
+
+    private static func spoken(_ count: String, _ unit: String) -> String { "\(count) \(unit)\(count == "1" ? "" : "s")" }
 
     private func ring(fraction: Double, sweep: Double, width: CGFloat) -> some View {
         let start = sweep < 1 ? 0.5 - sweep / 2 : 0

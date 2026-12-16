@@ -104,6 +104,7 @@ struct LiveIcon: View {
         }
         .frame(width: 44, height: 44)
         .publicSurface(.well(radius: 22))
+        .accessibilityHidden(true)
     }
 }
 
@@ -166,6 +167,7 @@ struct LiveFigure: View {
     }
 }
 
+/// The headline and figure say in words what this draws, so VoiceOver skips it.
 struct LiveBar: View {
     let parts: PublicLiveActivityParts
     nonisolated static let segments = 24
@@ -173,6 +175,10 @@ struct LiveBar: View {
     @Environment(\.publicFrozenClock) private var frozen
 
     var body: some View {
+        bar.accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var bar: some View {
         switch parts.state.content {
         case .battery(let battery):
             if parts.isCapped {
@@ -212,7 +218,6 @@ struct LiveBar: View {
                     Spacer(minLength: 0)
                 }
             }
-            .accessibilityLabel("\(endgame.stars ?? 0) of \(endgame.maxStars) stars")
         case .doubleDrop(let drop):
             HStack(spacing: 3) {
                 ForEach(0..<max(1, drop.days), id: \.self) { day in
@@ -324,22 +329,29 @@ public struct PublicLiveActivityCompact: View {
     public var body: some View {
         switch side {
         case .leading:
-            if let symbol = parts.symbol {
-                Image(systemName: symbol).publicText(LiveType.compact, color: parts.tone)
-            } else {
-                Text("2×").publicText(LiveType.compact, color: parts.tone)
+            Group {
+                if let symbol = parts.symbol {
+                    Image(systemName: symbol).publicText(LiveType.compact, color: parts.tone)
+                } else {
+                    Text("2×").publicText(LiveType.compact, color: parts.tone)
+                }
             }
+            .accessibilityLabel(parts.status)
         case .trailing:
             trailing.frame(maxWidth: 76)
         case .minimal:
-            if case .doubleDrop = parts.state.content {
-                Text("2×").publicText(PublicTextStyle(13, .bold, maxScale: 1), color: parts.tone)
-            } else {
-                Circle().trim(from: 0, to: parts.isCapped ? 1 : 0.75)
-                    .stroke(parts.tone, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .padding(4)
+            Group {
+                if case .doubleDrop = parts.state.content {
+                    Text("2×").publicText(PublicTextStyle(13, .bold, maxScale: 1), color: parts.tone)
+                } else {
+                    Circle().trim(from: 0, to: parts.isCapped ? 1 : 0.75)
+                        .stroke(parts.tone, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .padding(4)
+                }
             }
+            .accessibilityElement()
+            .accessibilityLabel(parts.status)
         }
     }
 
@@ -356,7 +368,13 @@ public struct PublicLiveActivityCompact: View {
             WidgetClock.text(from: frozen ?? Date(), to: endgame.closes, frozen: frozen)
                 .publicText(LiveType.compact, color: parts.tone).multilineTextAlignment(.trailing)
         case .doubleDrop(let drop):
-            Text(PublicWidgetFormat.span(drop.ends.timeIntervalSince(frozen ?? Date()))).publicText(LiveType.compact)
+            let now = frozen ?? Date()
+            if drop.ends.timeIntervalSince(now) <= 24 * 3600 {
+                WidgetClock.text(from: now, to: drop.ends, frozen: frozen)
+                    .publicText(LiveType.compact).multilineTextAlignment(.trailing)
+            } else {
+                Text(PublicWidgetFormat.span(drop.ends.timeIntervalSince(now))).publicText(LiveType.compact)
+            }
         }
     }
 }
@@ -373,7 +391,7 @@ public struct PublicLiveActivitySmall: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 5) {
-                PublicLiveActivityCompact(parts: parts, side: .leading)
+                PublicLiveActivityCompact(parts: parts, side: .leading).accessibilityHidden(true)
                 Text(parts.status).publicText(LiveType.status)
             }
             figure
