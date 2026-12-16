@@ -240,6 +240,83 @@ struct EventsCeremonyTests {
         #expect(station.inputs.archive.plans.planner(of: uid).wallet?.polychromes == 12_680)
     }
 
+    @Test(arguments: [false, true])
+    func retryingAnInterruptedRunCreditsEachRewardOnce(savingFirst: Bool) async throws {
+        let station = try await openScene(.eventsCodesSealed)
+        let queue = station.redeemQueue
+        queue.spacing = .zero
+        let uid = station.inputs.uid
+        let before = try #require(station.inputs.archive.plans.planner(of: uid).wallet).polychromes
+        var sent: [String] = []
+        await queue.runCeremony(codes: Self.sampleCodes, version: nil, now: station.now) { code in
+            sent.append(code.rawValue)
+            return sent.count == 1 ? .redeemed : .failed(.offline)
+        }
+        if savingFirst { await queue.addAfterglowToPlanner(with: station) }
+
+        let remaining = try CodeReceipt(#require(queue.ceremony)).remaining(in: station.eventsBoard.codes)
+        await queue.runCeremony(codes: remaining.sendableEntries, version: nil, now: station.now) { code in
+            sent.append(code.rawValue)
+            return .redeemed
+        }
+        #expect(sent == ["FINALITY34", "NEWERIDU34", "NEWERIDU34", "PROXYNET34"])
+        #expect(try CodeReceipt(#require(queue.ceremony)).amount == (savingFirst ? 200 : 300))
+
+        await queue.addAfterglowToPlanner(with: station)
+        await queue.addAfterglowToPlanner(with: station)
+        #expect(station.inputs.archive.plans.planner(of: uid).wallet?.polychromes == before + 300)
+    }
+
+    @Test func aFailedRetryKeepsTheUnsavedRewardButDoesNotCelebrateIt() async throws {
+        let station = try await openScene(.eventsCodesSealed)
+        let queue = station.redeemQueue
+        queue.spacing = .zero
+        var sent = 0
+        await queue.runCeremony(codes: Self.sampleCodes, version: nil, now: station.now) { _ in
+            sent += 1
+            return sent == 1 ? .redeemed : .failed(.offline)
+        }
+        await queue.runCeremony(codes: Array(Self.sampleCodes.dropFirst()), version: nil, now: station.now) { _ in
+            .failed(.offline)
+        }
+        #expect(try CodeReceipt(#require(queue.ceremony)).credit?.totalPolychromes == 100)
+        #expect(queue.payoffSuccessPulse == 1)
+        #expect(queue.payoffWarningPulse == 1)
+    }
+
+    @Test func aRetryCannotStartWhileItsRewardIsSaving() async throws {
+        let station = try await openScene(.eventsCodesSealed)
+        let queue = station.redeemQueue
+        queue.spacing = .zero
+        let uid = station.inputs.uid
+        let before = try #require(station.inputs.archive.plans.planner(of: uid).wallet).polychromes
+        await queue.runCeremony(codes: Array(Self.sampleCodes.prefix(1)), version: nil, now: station.now) { _ in .redeemed }
+        let save = Task { await queue.addAfterglowToPlanner(with: station) }
+        await Task.yield()
+        try #require(queue.isSavingReward)
+
+        var sent = 0
+        await queue.runCeremony(codes: Array(Self.sampleCodes.dropFirst()), version: nil, now: station.now) { _ in
+            sent += 1
+            return .redeemed
+        }
+        await save.value
+        #expect(sent == 0)
+        await queue.addAfterglowToPlanner(with: station)
+        #expect(station.inputs.archive.plans.planner(of: uid).wallet?.polychromes == before + 100)
+    }
+
+    @Test func anAccountChangeNeverCarriesAnUnsavedRewardIntoTheNextRun() async throws {
+        let station = try await openScene(.eventsCodesSealed)
+        let queue = station.redeemQueue
+        queue.spacing = .zero
+        await queue.runCeremony(codes: Array(Self.sampleCodes.prefix(1)), version: nil, now: station.now) { _ in .redeemed }
+        station.accountRevision = UUID()
+        await queue.runCeremony(codes: Array(Self.sampleCodes.suffix(1)), version: nil, now: station.now) { _ in .redeemed }
+        #expect(queue.ceremony?.tickets.map(\.code) == ["PROXYNET34"])
+        #expect(try CodeReceipt(#require(queue.ceremony)).credit?.totalPolychromes == 100)
+    }
+
     @Test func failedRewardWriteKeepsCreditAvailableForOneRetry() async throws {
         let station = try await openScene(.eventsCodesSealed)
         let queue = station.redeemQueue

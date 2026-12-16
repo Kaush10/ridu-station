@@ -219,14 +219,15 @@ final class EventsRedeemQueue {
 
     /// True once the run reached its receipt. A cancelled run or one `reset()` dropped touches nothing after that.
     /// `otherRequest` is read on every tick: a request the last account left in flight can land during the cooldown.
+    /// A receipt still saving to Plan can't be retried: its reward would carry into the retry and be credited twice.
     private func run(codes: [EventsBoard.Code], version: String?, after otherRequest: () -> ContinuousClock.Instant?,
                      hold: ContinuousClock.Instant?, now: () -> Date, isCurrent: () -> Bool,
                      redeem: (CodeRedemption.Code) async -> CodeRedemption.Phase) async -> Bool {
-        guard !isRunning, !codes.isEmpty, !Task.isCancelled else { return false }
-        var model = EventsCeremony.begin(codes: codes, version: version)
+        guard !isRunning, !isSavingReward, !codes.isEmpty, !Task.isCancelled else { return false }
+        var model = EventsCeremony.begin(codes: codes, version: version, continuing: ceremony)
         let run = model.runID
         activeRun = run
-        waiting = codes.compactMap { CodeRedemption.Code(rawValue: $0.code) }
+        waiting = model.tickets.filter { $0.outcome == .pending }.compactMap { CodeRedemption.Code(rawValue: $0.code) }
         ceremony = model
         defer {
             if activeRun == run {
@@ -237,7 +238,8 @@ final class EventsRedeemQueue {
         }
 
         var ownRequest: ContinuousClock.Instant?
-        for index in model.tickets.indices {
+        var earned = false
+        for index in model.tickets.indices where model.tickets[index].outcome == .pending {
             guard let code = CodeRedemption.Code(rawValue: model.tickets[index].code) else { continue }
             var isCooling = false
             while isLive(run), isCurrent() {
@@ -264,10 +266,12 @@ final class EventsRedeemQueue {
             model.recordAnswer(index: index, phase: phase, at: now())
             ceremony = model
             let outcome = model.tickets[index].outcome
+            if outcome.isAccepted { earned = true }
             if outcome.isStopped || outcome == .pending { break }
         }
 
-        if model.finish(at: now()) { payoffSuccessPulse += 1 } else { payoffWarningPulse += 1 }
+        model.finish(at: now())
+        if earned { payoffSuccessPulse += 1 } else { payoffWarningPulse += 1 }
         ceremony = model
         return true
     }
