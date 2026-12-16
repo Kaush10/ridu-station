@@ -3,12 +3,12 @@ import StationDesignKit
 import SwiftUI
 
 enum StationIconRecovery: Hashable {
-    case nothingToRestore, pending, unverified, purchaseFailed, restoreFailed, unavailable, purchasesOff
+    case nothingToRestore, noNewPacks, pending, unverified, purchaseFailed, restoreFailed, unavailable, purchasesOff
 
     /// Every expression shares the unlit visor's framing, so it can fade in over `IconStateOff`.
     var expression: String? {
         switch self {
-        case .nothingToRestore: "IconStateHuh"
+        case .nothingToRestore, .noNewPacks: "IconStateHuh"
         case .pending: "IconStateAsleep"
         case .unverified, .purchaseFailed, .restoreFailed: "IconStateDoubt"
         case .unavailable, .purchasesOff: nil
@@ -18,6 +18,7 @@ enum StationIconRecovery: Hashable {
     var title: String {
         switch self {
         case .nothingToRestore: "Nothing to restore"
+        case .noNewPacks: "No new packs"
         case .pending: "Waiting for approval"
         case .unverified: "Couldn’t verify"
         case .purchaseFailed: "Purchase didn’t finish"
@@ -30,6 +31,7 @@ enum StationIconRecovery: Hashable {
     var detail: String {
         switch self {
         case .nothingToRestore: "Not on this Apple Account. Sign in to the account that bought the icons."
+        case .noNewPacks: "The packs you own are already unlocked."
         case .pending: "Icons unlock once approved. You can leave this screen."
         case .unverified: "The App Store hasn’t confirmed this purchase. Check again before buying twice."
         case .purchaseFailed, .restoreFailed: "App Store error. Check your connection and try again."
@@ -39,8 +41,38 @@ enum StationIconRecovery: Hashable {
     }
 }
 
+/// What the sheet shows once a request ends.
+enum StationIconOutcome: Equatable {
+    case unlocked(Set<StationIconPack>), recovery(StationIconRecovery), unchanged
+
+    /// `owned` is what was unlocked before the request. Only packs beyond it are news.
+    init(of operation: StationIconStore.Operation, in store: StationIconStore, owned: Set<StationIconPack>) {
+        let new = store.unlockedPacks.subtracting(owned)
+        guard new.isEmpty else {
+            self = .unlocked(new)
+            return
+        }
+        self = switch store.status {
+        case .pending: .recovery(.pending)
+        case .unverified: .recovery(.unverified)
+        case .failed:
+            switch operation {
+            case .purchase: .recovery(.purchaseFailed)
+            case .restore: .recovery(.restoreFailed)
+            case .load: .recovery(.unavailable)
+            }
+        case .unavailable: .recovery(store.canMakePayments ? .unavailable : .purchasesOff)
+        case .restored where operation == .restore: .recovery(.noNewPacks)
+        case .nothingToRestore where operation == .restore: .recovery(.nothingToRestore)
+        case .revoked where operation == .restore: .recovery(.nothingToRestore)
+        case .idle, .unlocked, .restored, .nothingToRestore, .revoked: .unchanged
+        }
+    }
+}
+
 struct StationIconRecoveryView: View {
     let state: StationIconRecovery
+    let detail: String
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var lit = false
 
@@ -71,7 +103,7 @@ struct StationIconRecoveryView: View {
                 .padding(.horizontal, -PublicMetric.gutter)
                 .padding(.top, -StationIconHeading.drawerTop)
                 .accessibilityHidden(true)
-            StationIconHeading(title: state.title, detail: state.detail)
+            StationIconHeading(title: state.title, detail: detail)
         }
         .onAppear {
             withAnimation(reduced ? PublicMotion.headFade : PublicMotion.fill) { lit = true }

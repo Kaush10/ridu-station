@@ -92,6 +92,59 @@ struct StationIconStoreTests {
         #expect(store.unlockedPacks == [.orbit])
     }
 
+    @Test func checkingApprovalKeepsTheRequestAndOnlyRestoreSettlesADecline() async {
+        let store = StationIconStore(ceremonyLab: CeremonyLabIconScript(check: .unlocked, purchase: .pending), packs: [.orbit])
+        await store.purchase(.pack(.fauna))
+        #expect(StationIconOutcome(of: .purchase, in: store, owned: [.orbit]) == .recovery(.pending))
+        for _ in 1...2 {
+            await store.load()
+            #expect(store.pendingOffer == .pack(.fauna))
+            #expect(store.unlockedPacks == [.orbit])
+            #expect(StationIconOutcome(of: .load, in: store, owned: [.orbit]) == .recovery(.pending))
+        }
+        await store.restore()
+        #expect(store.pendingOffer == nil)
+        #expect(store.unlockedPacks == [.orbit])
+        #expect(StationIconOutcome(of: .restore, in: store, owned: [.orbit]) == .recovery(.noNewPacks))
+    }
+
+    @Test func onlyPacksThatWereNotOwnedCountAsUnlocked() async {
+        let restored = StationIconStore(ceremonyLab: CeremonyLabIconScript())
+        await restored.restore()
+        #expect(StationIconOutcome(of: .restore, in: restored, owned: []) == .unlocked(everyPack))
+        #expect(StationIconOutcome(of: .restore, in: restored, owned: everyPack) == .recovery(.noNewPacks))
+
+        let store = StationIconStore(ceremonyLab: CeremonyLabIconScript(), packs: [.orbit])
+        await store.purchase(.supporter)
+        #expect(StationIconOutcome(of: .purchase, in: store, owned: [.orbit]) == .unlocked(everyPack.subtracting([.orbit])))
+    }
+
+    @Test func cancellingARestoreDoesNotRepeatTheLastResult() async {
+        let store = StationIconStore(ceremonyLab: CeremonyLabIconScript(), packs: [.orbit])
+        await store.restore()
+        #expect(store.status == .restored)
+        let cancelled = Task { await store.restore() }
+        cancelled.cancel()
+        await cancelled.value
+        #expect(store.status == .idle)
+        #expect(StationIconOutcome(of: .restore, in: store, owned: [.orbit]) == .unchanged)
+    }
+
+    @Test func reopeningCelebratesOnlyTheApprovedRequest() async throws {
+        let saved = StationIconRequest(offer: .pack(.fauna), owned: [.orbit]).rawValue
+        let reopened = try #require(StationIconRequest(rawValue: saved))
+        let waiting = StationIconStore(ceremonyLab: CeremonyLabIconScript(), packs: [.orbit])
+        #expect(reopened.approvedPacks(in: waiting) == nil)
+        let approved = StationIconStore(ceremonyLab: CeremonyLabIconScript(), packs: [.orbit, .fauna])
+        #expect(reopened.approvedPacks(in: approved) == [.fauna])
+
+        let all = try #require(StationIconRequest(rawValue: StationIconRequest(offer: .supporter, owned: [.orbit, .ink]).rawValue))
+        #expect(all.approvedPacks(in: approved) == nil)
+        await approved.purchase(.supporter)
+        #expect(all.approvedPacks(in: approved) == everyPack.subtracting([.orbit, .ink]))
+        #expect(StationIconRequest(rawValue: "") == nil)
+    }
+
     @Test func scriptedOwnershipAndRefundMatchStoreKit() {
         let unlocked = StationIconStore(ceremonyLab: CeremonyLabIconState.unlocked.script)
         #expect(unlocked.supporter)
@@ -245,6 +298,16 @@ struct StationIconStoreTests {
         access.update(.active(refund), for: fauna)
         access.refresh([orbit: .active(purchase), fauna: .missing], revision: restoring, restoring: true)
         #expect(access.unlockedPacks == [.orbit, .fauna])
+        #expect(access.status == .restored)
+    }
+
+    @Test func aRestoreWithNothingNewStillReportsAnUnverifiedPurchase() {
+        var access = StationIconStore.Access()
+        access.refresh([orbit: .active(purchase)], revision: access.begin())
+        access.refresh([orbit: .active(purchase), fauna: .unverified], revision: access.begin(), restoring: true)
+        #expect(access.unlockedPacks == [.orbit])
+        #expect(access.status == .unverified)
+        access.refresh([orbit: .active(purchase), fauna: .missing], revision: access.begin(), restoring: true)
         #expect(access.status == .restored)
     }
 

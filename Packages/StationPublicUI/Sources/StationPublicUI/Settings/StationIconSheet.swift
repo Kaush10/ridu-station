@@ -12,7 +12,7 @@ struct StationIconSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
-    @AppStorage("station.icons.awaitingProduct") private var awaiting = ""
+    @AppStorage("station.icons.awaitingProduct") private var awaiting: StationIconRequest?
     @AppStorage("station.icons.refundsShown") private var refundsShown = ""
     @State private var dark = false
     @State private var requestType: StationIconStore.Operation?
@@ -21,21 +21,25 @@ struct StationIconSheet: View {
     @State private var inspecting = false
     @State private var retry: StationIconOffer?
     @State private var returnStage = Stage.packs
-    @State private var won: StationIconPack?
+    @State private var won: Set<StationIconPack>?
     private let icons = StationIcon.collection
 
     enum Stage: Hashable {
         case packs, browse, supporter, recovery(StationIconRecovery), unlocked(String)
     }
 
-    enum Notice { case changeFailed, refunded }
+    enum Notice { case changeFailed, refunded, notApproved }
 
     private var wake: StationIcon { icons.first ?? preview }
     private var current: StationIcon { icons.first { $0.alternateName == active } ?? wake }
     private var locked: Bool { !store.owns(preview) }
     private var buying: Bool { (requestType ?? store.operation) == .purchase }
     private var allOwned: Bool { store.unlockedPacks.count == StationIconPack.allCases.count }
-    private var winnings: [StationIcon] { won?.icons ?? icons.filter { store.owns($0) && $0 != wake } }
+    private var winnings: [StationIcon] {
+        let packs = won ?? store.unlockedPacks
+        if packs.count == 1, let pack = packs.first { return pack.icons }
+        return icons.filter { $0.pack.map(packs.contains) ?? false }
+    }
     private var packIcons: [StationIcon] { preview.pack?.icons ?? [wake] }
 
     var body: some View {
@@ -64,7 +68,7 @@ struct StationIconSheet: View {
         .sensoryFeedback(trigger: stage) { _, stage in
             switch stage {
             case .unlocked: PublicHaptics.success
-            case .recovery(.pending): nil
+            case .recovery(.pending), .recovery(.noNewPacks): nil
             case .recovery: PublicHaptics.warning
             default: nil
             }
@@ -89,7 +93,10 @@ struct StationIconSheet: View {
                     back(returnStage == .browse ? preview.pack?.title ?? "Icon packs" : "Icon packs", to: returnStage)
                     StationSupporter(dark: dark, owned: store.unlockedPacks.count)
                 case .recovery(let state):
-                    StationIconRecoveryView(state: state)
+                    StationIconRecoveryView(state: state, detail: notice == .notApproved ? notApproved : state.detail)
+                        .overlay(alignment: .topLeading) {
+                            if [.pending, .purchaseFailed, .unverified].contains(state) { back("Icon packs", to: .packs) }
+                        }
                 case .unlocked(let title):
                     StationIconUnlocked(icons: winnings, title: title, current: current, dark: dark, preview: $preview)
                 }
@@ -204,9 +211,11 @@ struct StationIconSheet: View {
         switch notice {
         case .changeFailed: "Icon didn’t change"
         case .refunded: "Purchase refunded"
-        case nil: preview.name
+        case .notApproved, nil: preview.name
         }
     }
+
+    private let notApproved = "No approval yet. If it was declined, restore purchases to ask again."
 
     private var detail: String {
         if notice == .changeFailed { return "\(current.name) is still on your Home Screen." }
@@ -266,13 +275,13 @@ struct StationIconSheet: View {
             if locked, let pack = preview.pack { return offerKey(.pack(pack)) }
             return applyKey
         case .unlocked: return preview == current || locked ? browseKey : applyKey
-        case .recovery(.pending): return Key("Check Approval", "check", action: restore)
+        case .recovery(.pending): return Key("Check Approval", "check", action: check)
         case .recovery(.unverified), .recovery(.unavailable): return Key("Check Again", "check", action: check)
         case .recovery(.purchaseFailed):
             guard let retry = retry ?? preview.pack.map(StationIconOffer.pack) else { return browseKey }
             return offerKey(retry)
         case .recovery(.restoreFailed): return Key("Try Again", "retry", action: restore)
-        case .recovery(.nothingToRestore), .recovery(.purchasesOff): return browseKey
+        case .recovery(.nothingToRestore), .recovery(.noNewPacks), .recovery(.purchasesOff): return browseKey
         }
     }
 
@@ -295,9 +304,9 @@ struct StationIconSheet: View {
 
     @ViewBuilder private var secondary: some View {
         switch stage {
-        case .recovery(.unverified), .recovery(.purchaseFailed):
+        case .recovery(.unverified), .recovery(.purchaseFailed), .recovery(.noNewPacks):
             link("Get Support", id: "support") { openURL(SettingsBoard.supportURL) }
-        case .recovery(.purchasesOff), .packs, .supporter:
+        case .recovery(.pending), .recovery(.purchasesOff), .packs, .supporter:
             link("Restore Purchases", id: "restore", action: restore)
         case .recovery:
             link("Browse Packs", id: "browse") { go(.packs) }
@@ -347,59 +356,55 @@ struct StationIconSheet: View {
 
     private func buy(_ offer: StationIconOffer) {
         retry = offer
-        ask(.purchaseFailed, offer: offer) { await store.purchase(offer) }
+        ask(.purchase) { await store.purchase(offer) }
     }
 
     private func restore() {
-        ask(.restoreFailed) { await store.restore() }
+        ask(.restore) { await store.restore() }
     }
 
     private func check() {
-        ask(.unavailable) { await store.load() }
+        ask(.load) { await store.load() }
     }
 
-    private func ask(_ failure: StationIconRecovery, offer: StationIconOffer? = nil,
-                     _ request: @escaping () async -> Void) {
+    private func ask(_ operation: StationIconStore.Operation, _ request: @escaping () async -> Void) {
         guard !asking, !store.busy else { return }
-        requestType = offer != nil ? .purchase : failure == .restoreFailed ? .restore : .load
-        let before = store.unlockedPacks
+        requestType = operation
+        let owned = store.unlockedPacks
         Task {
             await request()
             requestType = nil
-            if !store.unlockedPacks.isSubset(of: before) {
-                celebrate(offer)
-                return
-            }
-            switch store.status {
-            case .pending:
-                if let offer { awaiting = offer.productID }
-                go(.recovery(.pending))
-            case .unverified: go(.recovery(.unverified))
-            case .failed: go(.recovery(failure))
-            case .nothingToRestore: go(.recovery(.nothingToRestore))
-            case .unavailable: go(.recovery(store.canMakePayments ? .unavailable : .purchasesOff))
-            case .restored where !store.unlockedPacks.isEmpty: celebrate(nil)
-            case .revoked where failure == .restoreFailed: go(.recovery(.nothingToRestore))
-            default:
-                if failure == .unavailable {
-                    let product = retry ?? (stage == .supporter ? .supporter : preview.pack.map(StationIconOffer.pack))
-                    if let product, store.displayPrice(for: product) == nil { go(.recovery(.unavailable)) }
-                    else if case .recovery = stage { go(.packs) }
+            switch StationIconOutcome(of: operation, in: store, owned: owned) {
+            case .unlocked(let packs): celebrate(packs)
+            case .recovery(.pending):
+                if operation == .purchase, let offer = store.pendingOffer {
+                    awaiting = StationIconRequest(offer: offer, owned: owned)
                 }
+                let checked = operation == .load && stage == .recovery(.pending)
+                go(.recovery(.pending))
+                if checked { reportNoApproval() }
+            case .recovery(let state): go(.recovery(state))
+            case .unchanged:
+                guard operation == .load else { return }
+                let product = retry ?? (stage == .supporter ? .supporter : preview.pack.map(StationIconOffer.pack))
+                if let product, store.displayPrice(for: product) == nil { go(.recovery(.unavailable)) }
+                else if case .recovery = stage { go(.packs) }
             }
         }
     }
 
-    private func celebrate(_ offer: StationIconOffer?) {
-        awaiting = ""
+    private func reportNoApproval() {
+        withAnimation(PublicMotion.light) { notice = .notApproved }
+        UIAccessibility.post(notification: .announcement, argument: notApproved)
+    }
+
+    private func celebrate(_ packs: Set<StationIconPack>) {
+        // Another pack can arrive while a request is still open. That request gets its own moment later.
+        awaiting = store.pendingOffer.map { StationIconRequest(offer: $0, owned: store.unlockedPacks) }
         refundsShown = currentRefunds
-        if case .pack(let pack) = offer, store.owns(pack) {
-            won = pack
-        } else {
-            won = store.unlockedPacks.count == 1 ? store.unlockedPacks.first : nil
-        }
+        won = packs
         if !winnings.contains(preview), let first = winnings.first { preview = first }
-        if let won { go(.unlocked("\(won.title) unlocked")) }
+        if packs.count == 1, let pack = packs.first { go(.unlocked("\(pack.title) unlocked")) }
         else { go(.unlocked("\(winnings.count) icons unlocked")) }
     }
 
@@ -409,15 +414,13 @@ struct StationIconSheet: View {
 
     private func followAccess() {
         guard !asking else { return }
-        if !awaiting.isEmpty {
-            if let pack = store.unlockedPacks.first(where: { $0.productID == awaiting }) {
-                celebrate(.pack(pack))
+        if let packs = awaiting?.approvedPacks(in: store) {
+            guard packs.isEmpty else {
+                celebrate(packs)
                 return
             }
-            if store.supporter {
-                celebrate(.supporter)
-                return
-            }
+            awaiting = nil
+            if stage == .recovery(.pending) { go(.packs) }
         }
         let seen = Set(refundsShown.split(separator: ",").map(String.init))
         let newRefund = store.refundedPacks.contains { !seen.contains($0.rawValue) }

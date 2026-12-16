@@ -17,6 +17,34 @@ nonisolated enum StationIconOffer: Hashable, Sendable, CaseIterable {
     }
 }
 
+/// An Ask to Buy request, saved so its approval can be celebrated after the sheet or the app reopens.
+nonisolated struct StationIconRequest: RawRepresentable, Sendable {
+    let offer: StationIconOffer
+    /// What was unlocked when the request went out.
+    let owned: Set<StationIconPack>
+
+    init(offer: StationIconOffer, owned: Set<StationIconPack>) {
+        self.offer = offer
+        self.owned = owned
+    }
+
+    init?(rawValue: String) {
+        let parts = rawValue.split(separator: ",").map(String.init)
+        guard let offer = StationIconOffer.allCases.first(where: { $0.productID == parts.first }) else { return nil }
+        self.init(offer: offer, owned: Set(parts.dropFirst().compactMap(StationIconPack.init(rawValue:))))
+    }
+
+    var rawValue: String { ([offer.productID] + owned.map(\.rawValue).sorted()).joined(separator: ",") }
+
+    /// The packs an approval added, or nil while the request is still open.
+    @MainActor func approvedPacks(in store: StationIconStore) -> Set<StationIconPack>? {
+        switch offer {
+        case .pack(let pack): store.owns(pack) ? [pack] : nil
+        case .supporter: store.supporter ? store.unlockedPacks.subtracting(owned) : nil
+        }
+    }
+}
+
 @MainActor @Observable public final class StationIconStore {
     /// How the last request ended. Read ownership from `supporter`, `unlockedPacks` or `owns`.
     enum Status: Equatable {
@@ -238,14 +266,14 @@ nonisolated enum StationIconOffer: Hashable, Sendable, CaseIterable {
                          _ action: () async throws -> Status?) async {
         operation = kind
         defer { operation = nil }
-        let previous = status
         access.status = .idle
         let revision = access.begin()
         let outcome: Status?
         do {
             outcome = try await action()
         } catch is CancellationError, StoreKitError.userCancelled {
-            outcome = previous
+            // Nothing was answered, so an earlier result can't stand in for this one.
+            outcome = pendingOffer != nil ? .pending : access.unverified ? .unverified : .idle
         } catch {
             outcome = .failed
         }
@@ -377,8 +405,9 @@ nonisolated enum StationIconOffer: Hashable, Sendable, CaseIterable {
             if restoring { pendingOffer = nil }
             settlePending()
             if restoring {
-                status = if !unlockedPacks.isEmpty { .restored }
+                status = if !unlockedPacks.isSubset(of: before) { .restored }
                     else if unverified { .unverified }
+                    else if !unlockedPacks.isEmpty { .restored }
                     else if !refundedPacks.isEmpty { .revoked }
                     else { .nothingToRestore }
             } else if !overtaken {

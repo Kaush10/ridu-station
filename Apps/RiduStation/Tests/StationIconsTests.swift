@@ -282,6 +282,33 @@ struct StationIconsTests {
         }
     }
 
+    @Test func checkingApprovalKeepsARequestMadeWhileOwningAnotherPack() async throws {
+        try await withStoreKit { session in
+            let store = StationIconStore()
+            await store.load()
+            await store.purchase(.pack(.orbit))
+            try #require(store.unlockedPacks == [.orbit])
+            session.askToBuyEnabled = true
+            await store.purchase(.pack(.fauna))
+            try #require(store.pendingOffer == .pack(.fauna))
+            let request = StationIconRequest(offer: .pack(.fauna), owned: [.orbit])
+
+            await store.load()
+            #expect(store.pendingOffer == .pack(.fauna))
+            #expect(StationIconOutcome(of: .load, in: store, owned: [.orbit]) == .recovery(.pending))
+            #expect(request.approvedPacks(in: store) == nil)
+
+            let pending = try #require(session.allTransactions().first {
+                $0.productIdentifier == StationIconOffer.pack(.fauna).productID
+            })
+            try session.approveAskToBuyTransaction(identifier: pending.identifier)
+            let reopened = StationIconStore()
+            try await reload(reopened) { reopened.owns(.fauna) }
+            #expect(reopened.unlockedPacks == [.orbit, .fauna])
+            #expect(request.approvedPacks(in: reopened) == [.fauna])
+        }
+    }
+
     // MARK: Local StoreKit
 
     private let original = "com.kaush.ridustation.icons"
