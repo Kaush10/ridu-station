@@ -3,7 +3,7 @@ import StationPublicUI
 
 /// Where a tap lands in the app. Links name a place only: never a UID, so a tap keeps the app's selected account.
 enum PublicWidgetLinks {
-    static let battery = PublicLink(root: .today, detent: .medium).url()
+    static let battery = PublicLink(root: .today, detent: .medium, extras: ["deck": "battery"]).url()
     static let dailies = PublicLink.url(to: .today)
     static let endgame = PublicLink.url(to: .endgame)
     static let events = PublicLink.url(to: .events)

@@ -22,13 +22,24 @@ public final class PublicNavigation {
     var codexSearch = CodexSearchQuery(category: .bosses)
     @ObservationIgnored var codexPlaces: [CodexCategory: DeckPlace] = [:]
 
-    public init() {}
+    let todayDeck: TodayDeckChoice
+
+    public init() { todayDeck = TodayDeckChoice() }
+
+    init(todayDeck: TodayDeckChoice) { self.todayDeck = todayDeck }
 
     func hasEntered(_ root: PublicRoot) -> Bool { entered.contains(root) }
 
     func markEntered(_ root: PublicRoot) { entered.insert(root) }
 
     public func open(_ link: PublicLink) {
+        if link.root == .today {
+            todayDeck.endVisit()
+            if link.extras["deck"] == "battery" { todayDeck.show(.battery) }
+            #if DEBUG
+            if link.extras["deck"] == "pass" { todayDeck.show(.pass) }
+            #endif
+        }
         if let detent = link.detent { detents[link.root] = detent }
         if link.showsSettings {
             slots[link.root] = .settings

@@ -11,11 +11,11 @@ struct WidgetLinkTests {
         #expect(face.doubleDrop != nil)
 
         for (kind, size, url) in [
-            (PublicWidgetKind.battery, PublicWidgetSize.small, "ridustation://public/today?detent=medium"),
-            (.battery, .medium, "ridustation://public/today?detent=medium"),
-            (.battery, .large, "ridustation://public/today?detent=medium"),
-            (.battery, .circular, "ridustation://public/today?detent=medium"),
-            (.battery, .rectangular, "ridustation://public/today?detent=medium"),
+            (PublicWidgetKind.battery, PublicWidgetSize.small, "ridustation://public/today?detent=medium&deck=battery"),
+            (.battery, .medium, "ridustation://public/today?detent=medium&deck=battery"),
+            (.battery, .large, "ridustation://public/today?detent=medium&deck=battery"),
+            (.battery, .circular, "ridustation://public/today?detent=medium&deck=battery"),
+            (.battery, .rectangular, "ridustation://public/today?detent=medium&deck=battery"),
             (.dailyWeekly, .small, "ridustation://public/today"),
             (.dailyWeekly, .medium, "ridustation://public/today"),
             (.dailyWeekly, .circular, "ridustation://public/today"),
@@ -40,7 +40,7 @@ struct WidgetLinkTests {
         #expect(PublicWidgetLinks.url(for: .battery, size: .inline, face: during).absoluteString
                 == "ridustation://public/events")
         #expect(PublicWidgetLinks.url(for: .battery, size: .inline, face: after).absoluteString
-                == "ridustation://public/today?detent=medium")
+                == "ridustation://public/today?detent=medium&deck=battery")
     }
 
     @Test func liveActivitiesOpenWhatTheyCount() async throws {
@@ -48,7 +48,7 @@ struct WidgetLinkTests {
 
         #expect(due.map(\.content.kind) == [.battery, .endgame, .doubleDrop])
         #expect(due.map { PublicWidgetLinks.url(for: $0.content).absoluteString } == [
-            "ridustation://public/today?detent=medium", "ridustation://public/endgame", "ridustation://public/events",
+            "ridustation://public/today?detent=medium&deck=battery", "ridustation://public/endgame", "ridustation://public/events",
         ])
     }
 

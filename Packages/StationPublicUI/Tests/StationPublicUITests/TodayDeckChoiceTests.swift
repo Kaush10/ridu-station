@@ -55,6 +55,20 @@ struct TodayDeckChoiceTests {
         #expect(choice.mode == .battery)
     }
 
+    @Test func repeatedBatteryLinksTemporarilyOverrideTheChosenPass() throws {
+        let choice = TodayDeckChoice(defaults: nil)
+        let navigation = PublicNavigation(todayDeck: choice)
+        let battery = try #require(PublicLink(url: URL(string: "ridustation://public/today?detent=medium&deck=battery")!))
+        for _ in 0..<2 {
+            choice.choose(.pass)
+            navigation.open(battery)
+            #expect(choice.mode == .battery)
+            #expect(choice.chosen == .pass)
+        }
+        navigation.open(PublicLink(root: .today))
+        #expect(choice.mode == .pass)
+    }
+
     @Test func anUnknownSavedFaceOpensOnBattery() throws {
         let defaults = try freshDefaults()
         defaults.set("calendar", forKey: TodayDeckChoice.key)

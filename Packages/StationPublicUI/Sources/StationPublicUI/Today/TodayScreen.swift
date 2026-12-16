@@ -5,7 +5,7 @@ import SwiftUI
 struct TodayScreen: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
-    private let deckChoice = TodayDeckChoice.shared
+    private var deckChoice: TodayDeckChoice { navigation.todayDeck }
     @State private var claim = TodayClaimStage()
 
     var body: some View {
@@ -13,7 +13,7 @@ struct TodayScreen: View {
         let board = station.todayBoard
         let cards = TodayAccountCards(in: inputs)
         let channels = TodayBroadcastChannel.channels(in: inputs, activeNow: board.activeNow)
-        let codes = TodayCodesCard.resolve(board: board, inputs: inputs, running: station.redeemQueue.isRunning)
+        let codes = TodayCodesCard.resolve(board: board, inputs: inputs)
         let instrument = TodayBatteryInstrument(board, in: inputs)
         let broadcastBattery = instrument.map {
             TodayBroadcastBattery(instrument: $0, dailies: board.bulbs,
@@ -53,9 +53,6 @@ struct TodayScreen: View {
                 }
         }
         #endif
-        #if DEBUG
-        .modifier(TodayDebugDeckRoute(choice: deckChoice))
-        #endif
         .toolbar {
             ToolbarItem(placement: .primaryAction) { TodayActions(board: board).stationToolbarGlass() }
                 .sharedBackgroundVisibility(.hidden)
@@ -81,19 +78,6 @@ struct TodayScreen: View {
         }
     }
 }
-
-#if DEBUG
-private struct TodayDebugDeckRoute: ViewModifier {
-    let choice: TodayDeckChoice
-    @Environment(PublicNavigation.self) private var navigation
-
-    func body(content: Content) -> some View {
-        content.onChange(of: navigation.extras(of: .today), initial: true) { _, extras in
-            if extras["deck"] == "pass" { choice.show(.pass) }
-        }
-    }
-}
-#endif
 
 /// Read the choice here so a mode switch reuses the formatted battery readout without rebuilding the instrument or
 /// activity history.

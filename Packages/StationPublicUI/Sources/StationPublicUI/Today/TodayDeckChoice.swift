@@ -13,7 +13,9 @@ import StationDesignKit
     static let key = "today.deck"
 
     /// Today is rebuilt on every visit, so the choice lives outside it.
-    static let shared = TodayDeckChoice(defaults: savesChoice(arguments: ProcessInfo.processInfo.arguments) ? .standard : nil)
+    convenience init() {
+        self.init(defaults: Self.savesChoice(arguments: ProcessInfo.processInfo.arguments) ? .standard : nil)
+    }
 
     private(set) var chosen: Mode
     /// The face a link asked for, until the proxy picks one or leaves Today.
