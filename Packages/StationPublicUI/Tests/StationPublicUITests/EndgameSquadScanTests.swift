@@ -398,4 +398,106 @@ struct EndgameSquadScanTests {
         #expect(station.inputs.archive.scanHistory?.records(for: uid).count == 1)
         #expect(EndgameSquadScanPlanner.savedGroups(inputs: station.inputs, board: board).isEmpty)
     }
+
+    @Test func savedScanFillsOnlyTheBossesStillWaitingForARun() async throws {
+        let station = try await openScene(.endgamePartial)
+        let inputs = station.inputs
+        #expect(station.endgameBoard.savedSquads.isEmpty)
+
+        let record = try await scan(inputs)
+        await station.recordEndgameScan(record, revision: station.accountRevision)
+        let saved = station.endgameBoard.savedSquads
+
+        // Pompey already has a run this cycle, so its card keeps the real team.
+        #expect(Set(saved.keys) == ["Dead End Butcher", "Typhon Destroyer"])
+        let butcher = try #require(saved["Dead End Butcher"])
+        let typhon = try #require(saved["Typhon Destroyer"])
+        #expect(butcher.squad.agentIDs == record.options[0].teams[1].agents)
+        #expect(typhon.squad.agentIDs == record.options[0].teams[2].agents)
+        #expect(butcher.lineup.agents.count == 3)
+        #expect(butcher.record == record)
+
+        // The grade on the card is the one the reopened scan shows.
+        let reopened = EndgameSquadScanPlanner.restore(
+            record: butcher.record, context: EndgameSquadScanSolveContext(inputs: station.inputs, board: station.endgameBoard))
+        #expect(reopened.options.first?.squads[1] == butcher.squad)
+    }
+
+    @Test func savedSquadNeverCoversAnActualRun() async throws {
+        var inputs = try await openScene(.endgame).inputs
+        let uid = try #require(inputs.uid)
+        inputs.archive.recordScan(try await scan(inputs), for: uid)
+        let board = EndgameBoard(inputs)
+        #expect(EndgameSquadScanPlanner.savedGroups(inputs: inputs, board: board).thisCycle.count == 1)
+        #expect(board.savedSquads.isEmpty)
+    }
+
+    @Test func savedSquadIgnoresOtherAccountsAndOtherCycles() async throws {
+        let inputs = try await openScene(.endgamePartial).inputs
+        let uid = try #require(inputs.uid)
+        let otherUID = try #require(GameUID(rawValue: "1300002186"))
+
+        var otherAccount = inputs
+        otherAccount.archive.recordScan(try await scan(inputs), for: otherUID)
+        #expect(EndgameBoard(otherAccount).savedSquads.isEmpty)
+
+        var lastCycle = inputs
+        lastCycle.archive.recordScan(try await scan(inputs, cycleID: "1022"), for: uid)
+        #expect(EndgameBoard(lastCycle).savedSquads.isEmpty)
+
+        // A cycle id can repeat as "current", so the scan's own date has to fall inside the cycle too.
+        var beforeOpening = inputs
+        beforeOpening.archive.recordScan(try await scan(inputs, at: america(11, 21, 3, 59)), for: uid)
+        #expect(EndgameBoard(beforeOpening).savedSquads.isEmpty)
+    }
+
+    @Test func customScanOfAnotherBossNeverReplacesTheCycleScan() async throws {
+        var inputs = try await openScene(.endgamePartial).inputs
+        let uid = try #require(inputs.uid)
+        let board = EndgameBoard(inputs)
+        var bosses = EndgameSquadScanPlanner.defaultBosses(inputs: inputs, board: board)
+        let other = try #require(EndgameSquadScanPlanner.availableBosses(inputs: inputs, board: board).last)
+        #expect(!bosses.map(\.name).contains(other.name))
+        // The custom sheet swaps the boss and keeps the room id.
+        bosses[2] = EndgameSquadScanBoss(
+            id: bosses[2].id, name: other.name, shortName: other.shortName, weaknesses: other.weaknesses,
+            resistances: other.resistances, art: other.art, suggestedSpecialty: other.suggestedSpecialty,
+            profile: other.profile)
+        inputs.archive.recordScan(try await scan(inputs, bosses: bosses, at: inputs.now.addingTimeInterval(60)), for: uid)
+        #expect(EndgameBoard(inputs).savedSquads.isEmpty)
+
+        let cycleScan = try await scan(inputs)
+        inputs.archive.recordScan(cycleScan, for: uid)
+        let saved = EndgameBoard(inputs).savedSquads
+        #expect(saved.count == 2)
+        #expect(saved.values.allSatisfy { $0.record == cycleScan })
+    }
+
+    @Test func savedSquadSkipsARoomTheRosterCouldNotFill() async throws {
+        var inputs = try await openScene(.endgamePartial).inputs
+        let uid = try #require(inputs.uid)
+        let juFufu = try #require(inputs.roster?.agents?.value.first { $0.id == AgentID(1391) })
+        inputs.archive.roster = RosterArchive()
+        inputs.archive.roster.recordAgents([juFufu], for: uid, readAt: inputs.now)
+        let bosses = EndgameSquadScanPlanner.defaultBosses(inputs: inputs, board: EndgameBoard(inputs))
+        inputs.archive.recordScan(try await scan(inputs, pins: [bosses[1].id: [juFufu.id]]), for: uid)
+
+        let saved = EndgameBoard(inputs).savedSquads
+        #expect(Set(saved.keys) == ["Dead End Butcher"])
+        #expect(saved["Dead End Butcher"]?.squad.agentIDs == [AgentID(1391)])
+    }
+
+    private func scan(_ inputs: PublicInputs, bosses: [EndgameSquadScanBoss]? = nil,
+                      pins: [String: Set<AgentID>] = [:], cycleID: String? = nil,
+                      at date: Date? = nil) async throws -> EndgameScanRecord {
+        let board = EndgameBoard(inputs)
+        let live = EndgameSquadScanSolveContext(inputs: inputs, board: board)
+        let context = EndgameSquadScanSolveContext(
+            cycleID: cycleID ?? live.cycleID, catalog: live.catalog, roster: live.roster, bossesByKey: live.bossesByKey,
+            remoteArt: live.remoteArt, now: date ?? live.now)
+        let solved = await EndgameSquadScanPlanner.solve(
+            bosses: bosses ?? EndgameSquadScanPlanner.defaultBosses(inputs: inputs, board: board),
+            pinsByEncounter: pins, mode: .ranked, context: context, limit: 3)
+        return try #require(solved.record)
+    }
 }

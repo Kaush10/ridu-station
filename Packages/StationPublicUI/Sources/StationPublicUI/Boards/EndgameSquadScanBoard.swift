@@ -163,6 +163,21 @@ nonisolated public struct EndgameSquadScanSavedGroups: Hashable, Sendable {
     public var totalCount: Int { thisCycle.count + earlierCycles.count }
 }
 
+/// A squad a boss card shows, and the scan it came from.
+public struct EndgameSavedSquad: Hashable, Sendable {
+    public let record: EndgameScanRecord
+    public let squad: EndgameSquadScanSquad
+
+    public var lineup: EndgameLineup {
+        EndgameLineup(agents: squad.agents, bangboo: nil, agentIDs: Set(squad.agentIDs))
+    }
+}
+
+extension PublicInputs {
+    /// The selected account's scans, newest first.
+    var savedScans: [EndgameScanRecord] { uid.flatMap { archive.scanHistory?.records(for: $0) } ?? [] }
+}
+
 nonisolated public struct EndgameSquadScanSolveContext: Equatable, Sendable {
     public let cycleID: String
     public let catalog: PublicCatalog
@@ -309,15 +324,46 @@ public enum EndgameSquadScanPlanner {
 
     public static func savedGroups(inputs: PublicInputs, board: EndgameBoard) -> EndgameSquadScanSavedGroups {
         let currentID = currentCycleID(board: board, inputs: inputs)
-        let records = inputs.uid.flatMap { inputs.archive.scanHistory?.records(for: $0) } ?? []
         // Earlier versions saved scans of an empty roster, whose squads hold no agents.
-        let assaultRecords = records.filter { record in
+        let assaultRecords = inputs.savedScans.filter { record in
             record.cycle.kind == .deadlyAssault
                 && record.options.contains { $0.teams.contains { !$0.agents.isEmpty } }
         }
         let current = assaultRecords.filter { $0.cycle.id == currentID }
         let earlier = assaultRecords.filter { $0.cycle.id != currentID }
         return EndgameSquadScanSavedGroups(thisCycle: current, earlierCycles: earlier)
+    }
+
+    /// One scan fills every card, so no agent repeats between them. It must have been made while this cycle was open,
+    /// against this cycle's bosses only: a custom scan keeps its room ids when its bosses are swapped.
+    static func savedSquads(inputs: PublicInputs, board: EndgameBoard) -> [EndgameBossCard.ID: EndgameSavedSquad] {
+        let window: Range<Date>
+        switch board.assault {
+        case .live(let live): window = live.cycle.opens..<live.cycle.closes
+        case .unlinked(let opens, let closes, _): window = opens..<closes
+        case .tallying, .unknown: return [:]
+        }
+        let cards = primaryBossCards(from: board)
+        let waiting = cards.filter { $0.run == nil }
+        func key(_ name: String) -> String { bossKey(name, catalog: inputs.catalog) }
+        func cardKey(_ card: EndgameBossCard) -> String { key(card.stage?.bossName ?? card.name) }
+        let cycleKeys = Set(cards.map(cardKey))
+        guard !waiting.isEmpty,
+              let record = savedGroups(inputs: inputs, board: board).thisCycle.first(where: { record in
+                  window.contains(record.scannedAt) && record.rooms.allSatisfy { cycleKeys.contains(key($0.bossName)) }
+              }),
+              let option = restore(record: record, context: EndgameSquadScanSolveContext(inputs: inputs, board: board))
+                  .options.first
+        else { return [:] }
+        return waiting.reduce(into: [:]) { squads, card in
+            guard let squad = option.squads.first(where: { key($0.boss.name) == cardKey(card) }), !squad.agents.isEmpty
+            else { return }
+            squads[card.id] = EndgameSavedSquad(record: record, squad: squad)
+        }
+    }
+
+    private static func bossKey(_ name: String, catalog: PublicCatalog) -> String {
+        CodexKey.normalize(catalog.endgame.boss(named: name)?.name ?? name)
     }
 
     public static func defaultBosses(inputs: PublicInputs, board: EndgameBoard) -> [EndgameSquadScanBoss] {
@@ -335,7 +381,7 @@ public enum EndgameSquadScanPlanner {
 
         for card in primaryBossCards(from: board) {
             let name = card.stage?.bossName ?? card.name
-            let key = CodexKey.normalize(inputs.catalog.endgame.boss(named: name)?.name ?? name)
+            let key = bossKey(name, catalog: inputs.catalog)
             guard seen.insert(key).inserted else { continue }
             list.append(makeBoss(id: key, card: card, engine: engine))
         }

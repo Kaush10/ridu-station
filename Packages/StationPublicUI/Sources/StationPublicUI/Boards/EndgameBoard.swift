@@ -29,6 +29,7 @@ public struct EndgameBoard: Hashable, Sendable {
         let recentAssault: [DeadlyAssaultCycleBrief]
         let bosses: [String: BossIntel]
         let remoteArt: Bool
+        let scans: [EndgameScanRecord]
 
         init(_ inputs: PublicInputs) {
             now = inputs.now
@@ -42,6 +43,7 @@ public struct EndgameBoard: Hashable, Sendable {
             recentAssault = inputs.companion.recentAssaultBriefs
             bosses = inputs.companion.bossesByKey
             remoteArt = inputs.remoteArt
+            scans = inputs.savedScans
         }
     }
 
@@ -112,6 +114,8 @@ public struct EndgameBoard: Hashable, Sendable {
     public let season: EndgameSeason
     /// The cycle the head's share key opens: the open Deadly Assault, else the open Shiyu Defense.
     public let shareable: EndgameCycleRef?
+    /// Each unattempted boss's first choice from this cycle's newest Squad Scan.
+    public private(set) var savedSquads: [EndgameBossCard.ID: EndgameSavedSquad] = [:]
 
     public init(_ inputs: PublicInputs) {
         let now = inputs.now
@@ -171,6 +175,7 @@ public struct EndgameBoard: Hashable, Sendable {
                                   nextAssault: catalog.nextAssaultLineup(after: now)?.opens ?? inputs.nextAssaultBrief?.startsAt)
         season = EndgameSeason(archive)
         shareable = assaultNow?.ref ?? shiyuNow?.ref
+        savedSquads = EndgameSquadScanPlanner.savedSquads(inputs: inputs, board: self)
     }
 
     /// The soonest closing on the head, which names the server's daily reset time.

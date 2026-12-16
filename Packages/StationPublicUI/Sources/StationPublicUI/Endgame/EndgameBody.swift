@@ -40,7 +40,7 @@ struct EndgameBody: View {
                     EndgameAssaultSection(panel: board.assault, now: board.now, format: format, isLinked: board.isLinked,
                                           read: read, hasSelectableBuffs: hasSelectableBuffs,
                                           foldedScanBosses: canShowScan && isFolded ? scanBosses : nil,
-                                          savedScans: savedScans,
+                                          savedScans: savedScans, savedSquads: board.savedSquads,
                                           present: present, presentCodex: presentCodex,
                                           openAfterglow: openAfterglow,
                                           openSquadScan: openSquadScan, openSavedScan: openSavedScan)
@@ -50,7 +50,7 @@ struct EndgameBody: View {
                     EndgameAssaultSection(panel: board.assault, now: board.now, format: format, isLinked: board.isLinked,
                                           read: read, hasSelectableBuffs: hasSelectableBuffs,
                                           foldedScanBosses: canShowScan && isFolded ? scanBosses : nil,
-                                          savedScans: savedScans,
+                                          savedScans: savedScans, savedSquads: board.savedSquads,
                                           present: present, presentCodex: presentCodex,
                                           openAfterglow: openAfterglow,
                                           openSquadScan: openSquadScan, openSavedScan: openSavedScan)
@@ -425,6 +425,7 @@ private struct EndgameAssaultSection: View {
     let hasSelectableBuffs: Bool
     var foldedScanBosses: [EndgameBossCard]?
     var savedScans = EndgameSquadScanSavedGroups(thisCycle: [], earlierCycles: [])
+    var savedSquads: [EndgameBossCard.ID: EndgameSavedSquad] = [:]
     let present: (PublicSheetRoute) -> Void
     let presentCodex: (CodexSheetRoute) -> Void
     let openAfterglow: (EndgameAfterglowPlan, String?) -> Void
@@ -483,6 +484,7 @@ private struct EndgameAssaultSection: View {
                         isSealed: isSealed,
                         sealedBaseline: sealedBaseline,
                         isNewBest: isNewBest,
+                        savedSquad: savedSquads[boss.id],
                         openFits: { present(.cycle(EndgameCycleRef(.assault, live.cycle.id))) },
                         openDossier: {
                             if isSealed {
@@ -491,7 +493,8 @@ private struct EndgameAssaultSection: View {
                                 presentCodex(.bossDossier(bossName: boss.name, tab: .thisCycle))
                             }
                         },
-                        openBuffs: { presentCodex(.stageBuffs(cycleId: nil)) }
+                        openBuffs: { presentCodex(.stageBuffs(cycleId: nil)) },
+                        openSavedScan: openSavedScan
                     )
                 }
             case .tallying(let tally):
@@ -503,9 +506,11 @@ private struct EndgameAssaultSection: View {
                         boss: boss,
                         format: format,
                         isLinked: false,
+                        savedSquad: savedSquads[boss.id],
                         openFits: {},
                         openDossier: { presentCodex(.bossDossier(bossName: boss.name, tab: .thisCycle)) },
-                        openBuffs: { presentCodex(.stageBuffs(cycleId: nil)) }
+                        openBuffs: { presentCodex(.stageBuffs(cycleId: nil)) },
+                        openSavedScan: openSavedScan
                     )
                 }
             case .unknown:
@@ -723,9 +728,11 @@ struct EndgameBossCardView: View {
     var isSealed = false
     var sealedBaseline: EndgameAfterglowRecord.RunBaseline?
     var isNewBest = false
+    var savedSquad: EndgameSavedSquad?
     let openFits: () -> Void
     var openDossier: () -> Void = {}
     var openBuffs: () -> Void = {}
+    var openSavedScan: (EndgameScanRecord) -> Void = { _ in }
     @State private var sealedTapPulse = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -804,6 +811,9 @@ struct EndgameBossCardView: View {
                         .padding(.bottom, 3)
                 }
             }
+        } else if let savedSquad {
+            EndgameSavedSquadRow(saved: savedSquad) { openSavedScan(savedSquad.record) }
+                .accessibilityIdentifier("endgame.savedSquad.\(boss.shortName)")
         } else {
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -825,6 +835,30 @@ struct EndgameBossCardView: View {
                     .accessibilityIdentifier("endgame.scout.\(boss.shortName)")
             }
         }
+    }
+}
+
+private struct EndgameSavedSquadRow: View {
+    let saved: EndgameSavedSquad
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text("Your saved squad").publicText(EndgameStyle.starsToGo)
+                    Spacer(minLength: 8)
+                    EndgameSquadGradeLamp(grade: saved.squad.grade)
+                    Text(saved.squad.grade.word).publicText(EndgameStyle.scanGradeWord).lineLimit(1).fixedSize()
+                    Image(systemName: "chevron.right").publicText(EndgameStyle.chevron)
+                }
+                EndgameTeamRow(lineup: saved.lineup)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(EndgamePressStyle())
+        .accessibilityLabel("Your saved squad, \(saved.squad.grade.accessibilityLabel). \(saved.lineup.names)")
+        .accessibilityHint("Opens the saved scan")
     }
 }
 
