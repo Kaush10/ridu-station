@@ -49,11 +49,14 @@ public struct PublicBatteryWidgetView: View {
                     line(compact: false).padding(.top, 2)
                 }
                 Spacer(minLength: 0)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("DAILIES").publicText(WidgetType.kicker)
-                    WidgetBulbList(bulbs: face.dailies.bulbs).padding(.top, 8)
+                Link(destination: PublicWidgetLinks.dailies) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("DAILIES").publicText(WidgetType.kicker)
+                        WidgetBulbList(bulbs: face.dailies.bulbs).padding(.top, 8)
+                    }
+                    .frame(width: 120, alignment: .leading)
+                    .contentShape(.rect)
                 }
-                .frame(width: 120, alignment: .leading)
             }
             Spacer(minLength: 10)
             WidgetCellMeter(meter: battery.meter)

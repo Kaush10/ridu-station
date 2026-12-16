@@ -42,6 +42,7 @@ struct PublicWidgetEntryView: View {
 
     var body: some View {
         PublicWidgetFaceView(kind: kind, face: entry.face, size: size)
+            .widgetURL(PublicWidgetLinks.url(for: kind, size: size, face: entry.face))
     }
 
     private var size: PublicWidgetSize {
@@ -122,6 +123,7 @@ public struct PublicLiveActivityWidget: Widget {
     public var body: some WidgetConfiguration {
         ActivityConfiguration(for: PublicLiveActivity.self) { context in
             PublicLiveActivityContent(parts: PublicLiveActivityParts(state: context.state, isStale: context.isStale))
+                .widgetURL(PublicWidgetLinks.url(for: context.state.content))
         } dynamicIsland: { context in
             let parts = PublicLiveActivityParts(state: context.state, isStale: context.isStale)
             return DynamicIsland {
@@ -141,6 +143,7 @@ public struct PublicLiveActivityWidget: Widget {
             } minimal: {
                 PublicLiveActivityCompact(parts: parts, side: .minimal)
             }
+            .widgetURL(PublicWidgetLinks.url(for: context.state.content))
         }
         .supplementalActivityFamilies([.small])
     }

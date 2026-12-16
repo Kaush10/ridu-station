@@ -52,10 +52,16 @@ public struct PublicEndgameEventsWidgetView: View {
             VStack(alignment: .leading, spacing: 0) {
                 shiyu
                 WidgetHairline(vertical: false).padding(.vertical, 10)
-                Text("EVENTS").publicText(WidgetType.kicker)
-                Text(eventsLine).publicText(WidgetType.headline).padding(.top, 4)
-                if let next = face.events.nextEnds {
-                    Text("Next ends \(format.weekdayMonthDay(PublicWidgetFormat.closing(next)))").publicText(WidgetType.quiet).padding(.top, 2)
+                Link(destination: PublicWidgetLinks.events) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("EVENTS").publicText(WidgetType.kicker)
+                        Text(eventsLine).publicText(WidgetType.headline).padding(.top, 4)
+                        if let next = face.events.nextEnds {
+                            Text("Next ends \(format.weekdayMonthDay(PublicWidgetFormat.closing(next)))").publicText(WidgetType.quiet).padding(.top, 2)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
