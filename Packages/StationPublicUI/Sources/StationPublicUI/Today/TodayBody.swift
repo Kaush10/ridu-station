@@ -25,7 +25,7 @@ struct TodayBody: View {
     let now: Date
     let uid: GameUID?
     let isReading: Bool
-    @Binding var deckMode: PublicHeadTodayStatus.Mode
+    let deckChoice: TodayDeckChoice
     @Environment(PublicNavigation.self) private var navigation
 
     var body: some View {
@@ -45,7 +45,7 @@ struct TodayBody: View {
             if hasBroadcast || accountCards.pass != nil || accountCards.checkIn != nil {
                 VStack(spacing: 0) {
                     TodayBroadcastDeck(channels: channels, battery: broadcastBattery, pass: accountCards.pass,
-                                       now: now, mode: $deckMode, wellPage: wellDebugPage) {
+                                       now: now, choice: deckChoice, wellPage: wellDebugPage) {
                         navigation.setDetent(.medium, of: .today)
                     }
                     .zIndex(1)

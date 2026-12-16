@@ -5,7 +5,7 @@ import SwiftUI
 struct TodayScreen: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
-    @State private var deckMode: PublicHeadTodayStatus.Mode = .battery
+    private let deckChoice = TodayDeckChoice.shared
     @State private var claim = TodayClaimStage()
 
     var body: some View {
@@ -32,14 +32,14 @@ struct TodayScreen: View {
             BrushWordmark(wordmark)
         } medium: {
             TodayInstrument(board: board, instrument: instrument, history: false).equatable()
-                .modifier(TodayHeadReadout(base: headReadout, hasPass: cards.pass != nil, mode: $deckMode))
+                .modifier(TodayHeadReadout(base: headReadout, hasPass: cards.pass != nil, choice: deckChoice))
         } expanded: {
             if board.activity != nil {
                 TodayInstrument(board: board, instrument: instrument, history: true).equatable()
             }
         } content: {
             TodayBody(board: board, accountCards: cards, channels: channels, broadcastBattery: broadcastBattery,
-                      codes: codes, now: inputs.now, uid: inputs.uid, isReading: inputs.isReading, deckMode: $deckMode)
+                      codes: codes, now: inputs.now, uid: inputs.uid, isReading: inputs.isReading, deckChoice: deckChoice)
         }
         #if DEBUG || TESTFLIGHT
         // Each pass reports what it laid out, with the art still loading in it, so the launch hatch opens onto a
@@ -53,11 +53,8 @@ struct TodayScreen: View {
                 }
         }
         #endif
-        .onChange(of: cards.pass == nil) { _, gone in
-            if gone { deckMode = .battery }
-        }
         #if DEBUG
-        .modifier(TodayDebugDeckRoute(mode: $deckMode))
+        .modifier(TodayDebugDeckRoute(choice: deckChoice))
         #endif
         .toolbar {
             ToolbarItem(placement: .primaryAction) { TodayActions(board: board).stationToolbarGlass() }
@@ -77,6 +74,7 @@ struct TodayScreen: View {
         // Leaving Today mid-ceremony puts the ticket straight into its slot, so the stage never outlives the page.
         .onDisappear {
             claim.land()
+            deckChoice.endVisit()
             #if DEBUG || TESTFLIGHT
             claim.rearm()
             #endif
@@ -86,26 +84,26 @@ struct TodayScreen: View {
 
 #if DEBUG
 private struct TodayDebugDeckRoute: ViewModifier {
-    @Binding var mode: PublicHeadTodayStatus.Mode
+    let choice: TodayDeckChoice
     @Environment(PublicNavigation.self) private var navigation
 
     func body(content: Content) -> some View {
         content.onChange(of: navigation.extras(of: .today), initial: true) { _, extras in
-            if extras["deck"] == "pass" { mode = .pass }
+            if extras["deck"] == "pass" { choice.show(.pass) }
         }
     }
 }
 #endif
 
-/// Read the binding here so a mode switch reuses the formatted battery readout without rebuilding the instrument or
+/// Read the choice here so a mode switch reuses the formatted battery readout without rebuilding the instrument or
 /// activity history.
 struct TodayHeadReadout: ViewModifier {
     let base: PublicHeadReadout
     let hasPass: Bool
-    @Binding var mode: PublicHeadTodayStatus.Mode
+    let choice: TodayDeckChoice
 
     func body(content: Content) -> some View {
-        content.publicHeadReadout(Self.resolved(base: base, hasPass: hasPass, mode: mode))
+        content.publicHeadReadout(Self.resolved(base: base, hasPass: hasPass, mode: choice.mode))
     }
 
     static func resolved(base: PublicHeadReadout, hasPass: Bool, mode: PublicHeadTodayStatus.Mode) -> PublicHeadReadout {

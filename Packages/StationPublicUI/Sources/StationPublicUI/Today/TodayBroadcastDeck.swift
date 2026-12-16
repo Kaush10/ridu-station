@@ -92,7 +92,7 @@ struct TodayBroadcastDeck: View {
     let battery: TodayBroadcastBattery?
     let pass: TodayPass?
     let now: Date
-    @Binding var mode: Mode
+    let choice: TodayDeckChoice
     let wellPage: TodayPassWell.Page
     let onOpenDrawer: () -> Void
     @State private var selected: TodayBroadcastChannel.ID?
@@ -120,15 +120,15 @@ struct TodayBroadcastDeck: View {
     @Environment(\.stationShell) private var shell
 
     init(channels: [TodayBroadcastChannel], battery: TodayBroadcastBattery?, pass: TodayPass?, now: Date,
-         mode: Binding<Mode>, wellPage: TodayPassWell.Page = .stats, onOpenDrawer: @escaping () -> Void) {
+         choice: TodayDeckChoice, wellPage: TodayPassWell.Page = .stats, onOpenDrawer: @escaping () -> Void) {
         self.channels = channels
         self.battery = battery
         self.pass = pass
         self.now = now
-        _mode = mode
+        self.choice = choice
         self.wellPage = wellPage
         self.onOpenDrawer = onOpenDrawer
-        _deck = State(initialValue: TodayDeckSwitch(at: pass == nil ? .battery : mode.wrappedValue))
+        _deck = State(initialValue: TodayDeckSwitch(at: pass == nil ? .battery : choice.mode))
     }
 
     var body: some View {
@@ -173,9 +173,14 @@ struct TodayBroadcastDeck: View {
                 guard !Task.isCancelled else { return }
                 art = loaded
             }
-            .onChange(of: shown) { _, shown in
+            // Initial too: the deck can come on screen after its state was made, with a remembered pass mode to show.
+            .onChange(of: shown, initial: true) { _, shown in
                 guard !deck.inFlight(at: .now), deck.boxes != shown || deck.content != shown else { return }
                 rest(at: shown)
+            }
+            // A link to the battery puts a ticket mid-ceremony straight into its slot, as leaving Today does.
+            .onChange(of: choice.visiting) { _, visiting in
+                if visiting == .battery { claim?.land() }
             }
             .task(id: deck.flight?.id) {
                 // A switch whose completion never arrives settles at its deadline, so no tab stays tucked away.
@@ -205,8 +210,8 @@ struct TodayBroadcastDeck: View {
 
     static let slabBacking = PublicSlabBacking(cornerRadius: 28)
 
-    /// Battery whenever no pass is active, whatever the binding holds.
-    private var shown: Mode { pass == nil ? .battery : mode }
+    /// Battery whenever no pass is active, whatever was chosen.
+    private var shown: Mode { pass == nil ? .battery : choice.mode }
 
     /// The ceremony has the ticket, or is about to take it: the slot stays empty.
     private var ticketAway: Bool { claim?.holdsTicket == true || awaitsClaim }
@@ -434,7 +439,7 @@ struct TodayBroadcastDeck: View {
 
     /// Battery to pass: the ticket shoots up out of the stub into the screen, the boxes follow, the battery tab latches.
     private func open(from tug: CGFloat, flight: Int, quietly: Bool = false) {
-        mode = .pass
+        choice.choose(.pass)
         if !quietly { openCount += 1 }
         if reduceMotion { return crossfade(to: .pass, flight: flight) }
         withAnimation(TodayMotion.pace(PublicMotion.passShoot)) { deck.shootTicket(fromTug: tug) }
@@ -452,7 +457,7 @@ struct TodayBroadcastDeck: View {
 
     /// Pass to battery: the battery tab tucks, the ticket lifts and drops out of the screen, the stub latches back.
     private func tuck(flight: Int) {
-        mode = .battery
+        choice.choose(.battery)
         tuckCount += 1
         #if DEBUG || TESTFLIGHT
         claim?.rearm()
