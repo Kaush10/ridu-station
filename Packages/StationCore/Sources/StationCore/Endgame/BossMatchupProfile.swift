@@ -74,13 +74,17 @@ public struct BossMatchupProfile: Hashable, Codable, Sendable {
                   buffedAttributes: try c.decodeIfPresent(Set<Attribute>.self, forKey: .buffedAttributes) ?? [])
     }
 
+    /// A rotation with no affinities at all has not been recorded yet, so the boss keeps its own.
+    /// The suggested specialty lifts a lower stored rating and leaves a stronger one alone.
     public func forRotation(weaknesses: Set<Attribute>, resistances: Set<Attribute>, suggestedSpecialty: Specialty? = nil) -> Self {
         var ratings = shill
         if let suggestedSpecialty, let archetype = AgentCombatProfile.Archetype(specialty: suggestedSpecialty),
-           ratings[archetype] == nil {
+           (ratings[archetype] ?? .neutral).rawValue < Shill.favors.rawValue {
             ratings[archetype] = .favors
         }
-        return Self(weaknesses: weaknesses, resistances: resistances, shill: ratings,
+        let unrecorded = weaknesses.isEmpty && resistances.isEmpty
+        return Self(weaknesses: unrecorded ? self.weaknesses : weaknesses,
+                    resistances: unrecorded ? self.resistances : resistances, shill: ratings,
                     minimumDefensiveAssists: minimumDefensiveAssists, openings: openings, debuffs: debuffs,
                     freezable: freezable, elementalStates: elementalStates, buffedAttributes: buffedAttributes)
     }

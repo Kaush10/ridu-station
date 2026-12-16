@@ -127,11 +127,6 @@ struct TeamSlots: Comparable {
 
     var members: [Int] { [first, second, third].filter { $0 != 0 } }
 
-    func replacing(_ member: Int, with replacement: Int) -> Self {
-        Self(first == member ? replacement : first, second == member ? replacement : second,
-             third == member ? replacement : third)
-    }
-
     func overlaps(_ other: Self) -> Bool {
         contains(other.first) || contains(other.second) || contains(other.third)
     }
@@ -151,6 +146,8 @@ struct ScoringAgent {
     let hasProfile: Bool
     let archetype: AgentCombatProfile.Archetype?
     let strength: (rank: Int, carry: Int, partner: Int)
+    /// What this agent triggers with a second Anomaly agent. Nil when the kit lists no reaction.
+    let reaction: CombatEffect?
     fileprivate let requires: EffectMask
     /// The agent's level and how far it trails the roster's highest level, when the roster reports levels.
     let level: (level: Int, gap: Int)?
@@ -176,6 +173,7 @@ struct ScoringAgent {
         archetype = resolved.archetype ?? (resolved.role.dealsDamage ? inferred : nil)
         let bundledTier = agent.flatMap { TeamCombatCatalog.bundled.agents[$0.id]?.metaTier }
         strength = (resolved.metaTier ?? resolved.scoringTier ?? bundledTier ?? .standard).strength
+        reaction = [.disorder, .vortex, .refringe].first(where: resolved.supplies.contains)
         requires = EffectMask(resolved.requires)
         self.level = level
     }
@@ -248,17 +246,19 @@ private struct EffectMask: OptionSet {
 struct ScoringRoster {
     private struct Pair {
         let joins: Bool
+        /// Two Anomaly agents react with each other unless both apply the same element.
+        let reacts: Bool
         let supplies: EffectMask
         let joinedSupplies: EffectMask
 
         init(_ supplier: ScoringAgent, _ consumer: ScoringAgent) {
             joins = supplier.joins(with: consumer)
-            var needs = consumer.profile.needs
-            if supplier.agent?.attribute == consumer.agent?.attribute
+            let sameAnomaly = supplier.agent?.attribute == consumer.agent?.attribute
                 && supplier.agent?.subAttribute == consumer.agent?.subAttribute
-                && !supplier.profile.canDisorderSameAttribute && !consumer.profile.canDisorderSameAttribute {
-                needs.remove(.disorder)
-            }
+                && !supplier.profile.canDisorderSameAttribute && !consumer.profile.canDisorderSameAttribute
+            reacts = !sameAnomaly && supplier.archetype?.family == .anomaly && consumer.archetype?.family == .anomaly
+            var needs = consumer.profile.needs
+            if sameAnomaly { needs.remove(.disorder) }
             if (consumer.agent?.attribute == .fire || consumer.agent?.attribute == .ice), consumer.profile.role.dealsDamage {
                 needs.insert(.fireIceResistanceReduction)
             }
@@ -389,8 +389,9 @@ struct ScoringRoster {
                                   archetype: archetype(at: result.primary), reasons: result.reasons ?? [])
     }
 
+    /// Pass a lead to score the team around that carry. Otherwise the carry the team supports best leads.
     func evaluate(_ team: TeamSlots, against stage: Stage, explain: Bool = false,
-                  strictOnly: Bool = false, deployment: [Int]? = nil) -> Evaluation {
+                  strictOnly: Bool = false, deployment: [Int]? = nil, lead: Int? = nil) -> Evaluation {
         let a = team.first
         let b = team.second
         let c = team.third
@@ -450,7 +451,7 @@ struct ScoringRoster {
             }
             let quality = (eligible: matchup.affinity == .resistance ? 0 : 1,
                            points: unit.strength.carry + matchup.points + matchup.buff + Self.shillPoints(matchup.shill))
-            if quality > primaryQuality {
+            if lead.map({ $0 == index }) ?? (quality > primaryQuality) {
                 primaryQuality = quality
                 result.primary = index
             }
@@ -514,11 +515,10 @@ struct ScoringRoster {
         var usefulStunners = 0
         var usefulSupport = false
         var pairedDamage = false
-        let anomalies = team.members.filter { units[$0].archetype?.family == .anomaly }.count
-        for (index, incoming, outgoing) in [
-            (a, secondToFirst.union(thirdToFirst), firstToSecond.union(firstToThird)),
-            (b, firstToSecond.union(thirdToSecond), secondToFirst.union(secondToThird)),
-            (c, firstToThird.union(secondToThird), thirdToFirst.union(thirdToSecond)),
+        for (index, incoming, outgoing, reacts) in [
+            (a, secondToFirst.union(thirdToFirst), firstToSecond.union(firstToThird), ab.reacts || ac.reacts),
+            (b, firstToSecond.union(thirdToSecond), secondToFirst.union(secondToThird), ab.reacts || bc.reacts),
+            (c, firstToThird.union(secondToThird), thirdToFirst.union(thirdToSecond), ac.reacts || bc.reacts),
         ] where index != 0 {
             let unit = units[index]
             if unit.profile.role == .stunner && outgoing.contains(.stunWindow) { usefulStunners += 1 }
@@ -537,12 +537,12 @@ struct ScoringRoster {
                     || (unit.profile.fieldTime != .onField && !toPrimary.isEmpty)
                 pairedDamage = pairedDamage || usefulPair
                 let fieldTimePoints = unit.profile.fieldTime == .onField && onField > 1 ? 2 : 6
-                let stranded = unit.profile.supplies.contains(.disorder) && anomalies < 2
-                if stranded { result.ceiling = TeamScoreBreakdown.Grade.excellentMinimum - 1 }
-                let points = fieldTimePoints + (stranded ? 0 : unit.strength.partner)
-                result.add(points, .secondaryCarry, stranded
-                           ? "\(unit.name) has no Anomaly teammate to trigger Disorder with, so the team tops out at Great."
-                           : "\(unit.name) adds secondary damage.", consumer: unit.id)
+                let missed = reacts ? nil : unit.reaction
+                if missed != nil { result.ceiling = TeamScoreBreakdown.Grade.excellentMinimum - 1 }
+                let points = fieldTimePoints + (missed == nil ? unit.strength.partner : 0)
+                result.add(points, .secondaryCarry, missed.map {
+                    "\(unit.name) has no Anomaly teammate to trigger \($0.rawValue) with, so the team tops out at Great."
+                } ?? "\(unit.name) adds secondary damage.", consumer: unit.id)
                 if matchup(for: index).affinity == .resistance {
                     result.add(-points, .resistedCarry, "The boss resists \(unit.name)'s secondary damage.", consumer: unit.id)
                 }
@@ -612,6 +612,13 @@ struct ScoringRoster {
         if resistedPrimary {
             let deduction = min(primaryMatchup.points, TeamScoreBreakdown.Grade.excellentMinimum - 1 - result.score)
             result.add(deduction, .resistedCarry, "The boss resists \(primary.name)'s attribute.", consumer: primary.id)
+        }
+        guard lead == nil, carries > 1 else { return result }
+        // The strongest carry leads by default. Another one takes over when the team scores higher around them.
+        for rival in [a, b, c] where rival != result.primary && units[rival].profile.role == .carry
+            && (matchup(for: rival).affinity == .resistance) == resistedPrimary {
+            let alternative = evaluate(team, against: stage, explain: explain, deployment: deployment, lead: rival)
+            if alternative.score > result.score && alternative.graded >= result.graded { result = alternative }
         }
         return result
     }

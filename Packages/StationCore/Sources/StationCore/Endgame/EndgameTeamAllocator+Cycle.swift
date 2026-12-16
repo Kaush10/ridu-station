@@ -88,7 +88,8 @@ extension EndgameTeamAllocator.Result {
     fileprivate func record(cycle: EndgameScanRecord.Cycle, rooms: [EndgameScanRecord.Room],
                             mode: EndgameTeamAllocator.Mode, scannedAt: Date) -> EndgameScanRecord {
         let savedOptions = options.prefix(EndgameScanRecord.optionLimit).map { option in
-            let weakest = option.teams.map(\.breakdown).min { $0.score < $1.score }
+            // A capped team can outscore a better graded one, so the grade decides before the score.
+            let weakest = option.teams.map(\.breakdown).min { ($0.grade.rank, $0.score) < ($1.grade.rank, $1.score) }
             let reasons = weakest?.reasons.filter { $0.kind != .primaryCarry } ?? []
             let reason = if weakest?.legality == .legal {
                 reasons.max { $0.points < $1.points }
