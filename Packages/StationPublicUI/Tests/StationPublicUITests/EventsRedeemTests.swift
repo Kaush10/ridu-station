@@ -98,6 +98,48 @@ struct EventsRedeemTests {
         #expect(sent.codes == ["FINALITY34"])
     }
 
+    @Test func signingInAgainKeepsTheAcceptedRewardAndRetriesOnlyTheExpiredCode() async throws {
+        let sent = SentCodes()
+        let station = try await Self.station { code in
+            sent.append(code)
+            return Self.retcode(sent.codes.count == 2 ? -100 : 0)
+        }
+        let queue = station.redeemQueue
+        queue.spacing = .zero
+        let codes = station.eventsBoard.codes.waiting
+        let total = codes.flatMap(\.rewards).map(\.polychromes).reduce(0, +)
+        let uid = station.inputs.uid
+        let before = station.inputs.archive.plans.planner(of: uid).wallet?.polychromes ?? 0
+        await queue.runCeremony(codes: codes, version: nil, with: station)
+        let receipt = try #require(queue.ceremony)
+        #expect(receipt.tickets.last?.outcome == .sessionExpired)
+        try #require(station.mergeVerifyCookies("cookie_token_v2=renewed-fixture; account_mid_v2=fixture-mid"))
+        #expect(queue.ceremony == receipt)
+        let retry = CodeReceipt(receipt).remaining(in: station.eventsBoard.codes)
+        await queue.runCeremony(codes: retry.sendableEntries, version: nil, with: station)
+        #expect(sent.codes == ["FINALITY34", "NEWERIDU34", "NEWERIDU34"])
+        await queue.addAfterglowToPlanner(with: station)
+        await queue.addAfterglowToPlanner(with: station)
+        #expect(station.inputs.archive.plans.planner(of: uid).wallet?.polychromes == before + total)
+    }
+
+    @Test func renewingDuringASendPreservesOnlyConfirmedRewards() async throws {
+        let station = try await openScene(.events)
+        let queue = station.redeemQueue
+        queue.spacing = .zero
+        let codes = station.eventsBoard.codes.waiting
+        await queue.runCeremony(codes: codes, version: nil, now: station.now) { code in
+            if code.rawValue == "FINALITY34" { return .redeemed }
+            #expect(station.mergeVerifyCookies("cookie_token_v2=renewed-fixture; account_mid_v2=fixture-mid"))
+            return .redeemed
+        }
+        let receipt = try CodeReceipt(#require(queue.ceremony))
+        #expect(receipt.finished && receipt.interrupted)
+        #expect(receipt.accepted == 1)
+        #expect(receipt.model.tickets.last?.outcome == .failed(.cancelled))
+        #expect(!queue.isRunning && queue.waiting.isEmpty)
+    }
+
     @Test func oneKeySendsEveryNewCodeInTurn() async throws {
         let sent = SentCodes()
         let station = try await Self.station { code in
@@ -178,7 +220,7 @@ struct EventsRedeemTests {
         await Task.yield()
         try #require(queue.isRunning)
 
-        station.accountRevision = UUID()
+        station.invalidateAccountWork(for: .none)
         #expect(!queue.isRunning && queue.ceremony == nil)
         let new = Task {
             await queue.runCeremony(codes: second, version: nil, now: station.now) { _ in
@@ -211,7 +253,7 @@ struct EventsRedeemTests {
         await Task.yield()
         try #require(queue.isSavingReward)
 
-        station.accountRevision = UUID()
+        station.invalidateAccountWork(for: .none)
         #expect(!queue.isSavingReward && queue.ceremony == nil)
         await queue.runCeremony(codes: codes, version: nil, now: station.now) { _ in .redeemed }
         let receipt = try #require(queue.ceremony)
@@ -382,7 +424,7 @@ struct EventsRedeemTests {
         while sent.codes.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
         try #require(sent.codes == ["FINALITY34"])
 
-        station.accountRevision = UUID()
+        station.invalidateAccountWork(for: .none)
         await queue.runCeremony(codes: Array(codes.suffix(1)), version: nil, with: station)
         await old.value
 

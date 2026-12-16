@@ -311,7 +311,7 @@ struct EventsCeremonyTests {
         let queue = station.redeemQueue
         queue.spacing = .zero
         await queue.runCeremony(codes: Array(Self.sampleCodes.prefix(1)), version: nil, now: station.now) { _ in .redeemed }
-        station.accountRevision = UUID()
+        station.invalidateAccountWork(for: .none)
         await queue.runCeremony(codes: Array(Self.sampleCodes.suffix(1)), version: nil, now: station.now) { _ in .redeemed }
         #expect(queue.ceremony?.tickets.map(\.code) == ["PROXYNET34"])
         #expect(try CodeReceipt(#require(queue.ceremony)).credit?.totalPolychromes == 100)

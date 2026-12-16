@@ -295,6 +295,18 @@ final class EventsRedeemQueue {
         ceremony = nil
     }
 
+    /// Keep a completed receipt and any save in progress. Stop an old batch at the last confirmed answer.
+    func sessionRenewed(at date: Date) {
+        guard isRunning, var model = ceremony else { return }
+        activeRun = nil
+        waiting = []
+        if let index = model.tickets.firstIndex(where: { $0.outcome == .sending }) {
+            model.recordAnswer(index: index, phase: .failed(.cancelled), at: date)
+        }
+        model.finish(at: date)
+        ceremony = model
+    }
+
     /// Drops the run, the receipt and any planner save the last account left. The station calls it as the account
     /// changes; work still in flight finds its run gone. Pulses only count up, since rewinding one would fire its haptic.
     func reset() {

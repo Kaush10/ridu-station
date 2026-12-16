@@ -101,7 +101,7 @@ public final class PublicStation {
     @ObservationIgnored private var refreshedAt: Date?
     @ObservationIgnored private var lastHoYoLABReadAt: Date?
     @ObservationIgnored let redeemQueue = EventsRedeemQueue()
-    @ObservationIgnored var accountRevision = UUID() { didSet { redeemQueue.reset() } }
+    @ObservationIgnored private(set) var accountRevision = UUID()
     /// When a code last went to HoYoLAB or came back. It outlives account changes: the cooldown is HoYoLAB's, not ours.
     @ObservationIgnored private(set) var lastRedemptionRequest: ContinuousClock.Instant?
     private struct RedemptionAttempt: Hashable {
@@ -641,6 +641,16 @@ public final class PublicStation {
         }
     }
 
+    /// A renewed session invalidates the old requests, but rewards belong to the linked Proxy.
+    func invalidateAccountWork(for next: PublicAccount) {
+        accountRevision = UUID()
+        if next.isLinked, next.hoYoLABID == inputs.account.hoYoLABID, next.role?.uid == inputs.uid {
+            redeemQueue.sessionRenewed(at: now())
+        } else {
+            redeemQueue.reset()
+        }
+    }
+
     private func resolveAccount(sessions: [HoYoLABAccountID: HoYoLABCookieJar], force: Bool) {
         let profile = inputs.archive.profiles.selected
         let session = profile?.linkedAccount.flatMap { sessions[$0] }
@@ -652,7 +662,7 @@ public final class PublicStation {
         let previousRegion = inputs.region
         let wasLinked = inputs.account.isLinked
         let uidChanged = account.role?.uid != inputs.uid
-        accountRevision = UUID()
+        invalidateAccountWork(for: account)
         gateRevision &+= 1
         dropHoYoLABRefresh()
         lastHoYoLABReadAt = nil
