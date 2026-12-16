@@ -23,6 +23,7 @@ struct AgentsScreen: View {
     @State private var featuredBangboo: Int?
     @State private var stripTaps = 0
     @State private var opens = 0
+    @State private var browse: AgentsBrowse?
     @AppStorage(CodexListScope.agents.layoutKey) private var agentsLayout = CodexListLayout.gallery
     @AppStorage(CodexListScope.agents.sortKey) private var agentsSort = "level"
     @AppStorage(CodexListScope.bangboos.layoutKey) private var bangboosLayout = CodexListLayout.gallery
@@ -119,8 +120,11 @@ struct AgentsScreen: View {
             await OfficialIcon.warm(AgentsStyle.attributes.map { CodexArtwork.icon(for: $0) }
                 + AgentsStyle.specialties.map { CodexArtwork.icon(for: $0) })
         }
-        .sheet(item: navigation.sheet(of: .agents, where: { !$0.isAccount })) { route in
-            AgentsSheet(route: route, root: .agents)
+        .sheet(item: navigation.sheet(of: .agents, where: { !$0.isAccount })) { [browse] route in
+            AgentsSheet(route: route, root: .agents, browse: browse?.route == route ? browse : nil)
+        }
+        .onChange(of: navigation.sheet(of: .agents)) { _, route in
+            if browse?.route != route { browse = nil }
         }
         .sheet(item: navigation.codexSheetBinding(of: .agents)) { route in
             CodexPresentedSheet(route: route, root: .agents)
@@ -239,7 +243,7 @@ struct AgentsScreen: View {
     private func openOnDeck(_ deck: AgentsOnDeck) {
         opens += 1
         switch deck.subject {
-        case .agent(let id): navigation.presentBuild(of: id, on: .agents)
+        case .agent(let id): openListed(id)
         case .bangboo(let id): present(.bangboo(id))
         }
     }
@@ -390,7 +394,7 @@ struct AgentsScreen: View {
         switch target {
         case .agent(let id), .kit(let id):
             opens += 1
-            navigation.presentBuild(of: id, on: .agents)
+            openListed(id)
         case .bangboo(let id):
             opens += 1
             present(.bangboo(id))
@@ -400,6 +404,14 @@ struct AgentsScreen: View {
         case .coming, nil:
             break
         }
+    }
+
+    /// Opens a build from the list on screen, so its pager follows the same filters, sort and search.
+    private func openListed(_ agent: AgentID) {
+        let query = AgentsDeck.query(agentSearch, sort: agentsSort, starredFirst: starredFirst)
+        let browse = AgentsBrowse(opening: agent, from: station.agentsBoard, query: query, uid: station.inputs.uid)
+        self.browse = browse
+        present(browse.route)
     }
 
     private func menu(_ target: AgentsDeckTarget?, board: AgentsBoard) -> AgentsCardMenu? {

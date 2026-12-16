@@ -78,7 +78,7 @@ public struct BuildBoard: Hashable, Sendable {
     }
 
     public let agent: AgentsBoard.Agent
-    /// The roster the pager steps through, in the Agents page's order.
+    /// The agents the pager steps through: the list the build was opened from, else the Agents page's default order.
     public let roster: [AgentID]
     public let faction: String?
     /// The attribute as the game names it on the agent: "Auric Ink" rather than Ether.
@@ -98,7 +98,7 @@ public struct BuildBoard: Hashable, Sendable {
     public let sinceBaseline: (delta: Double, since: Date)?
 
     public static func == (a: BuildBoard, b: BuildBoard) -> Bool {
-        a.agent == b.agent && a.state == b.state && a.build == b.build && a.slots == b.slots
+        a.agent == b.agent && a.roster == b.roster && a.state == b.state && a.build == b.build && a.slots == b.slots
             && a.sinceBaseline?.delta == b.sinceBaseline?.delta && a.sinceBaseline?.since == b.sinceBaseline?.since
     }
 
@@ -107,7 +107,9 @@ public struct BuildBoard: Hashable, Sendable {
         hasher.combine(build)
     }
 
-    public init?(_ inputs: PublicInputs, agent id: AgentID, profiles: AgentBuildProfiles? = nil) {
+    /// `order` is the list the build was opened from. Agents no longer in the roster drop out of it, and one that
+    /// leaves `id` out is ignored.
+    public init?(_ inputs: PublicInputs, agent id: AgentID, order: [AgentID] = [], profiles: AgentBuildProfiles? = nil) {
         let profiles = profiles ?? inputs.catalog.buildProfiles
         let roster = AgentsBoard(inputs, profiles: profiles)
         guard let agent = roster.agent(id) ?? roster.kits.first(where: { $0.id == id }) else { return nil }
@@ -116,7 +118,9 @@ public struct BuildBoard: Hashable, Sendable {
         let build = agent.build?.value
         let sets = Dictionary(catalog.discSets.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         self.agent = agent
-        self.roster = AgentsOnDeck.flattened(roster.sections(AgentsQuery())).map(\.id)
+        let everyone = AgentsOnDeck.flattened(roster.sections(AgentsQuery())).map(\.id)
+        let listed = order.filter(everyone.contains)
+        self.roster = listed.contains(id) ? listed : everyone
         faction = catalog.agent(id)?.faction
         attributeName = catalog.agent(id)?.subAttribute?.rawValue ?? agent.attribute?.rawValue
         self.build = build

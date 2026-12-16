@@ -4,6 +4,7 @@ import SwiftUI
 
 struct BuildSheet: View {
     @State var agent: AgentID
+    @State var browse: AgentsBrowse?
     let root: PublicRoot
     @State var tab: BuildTab
     @State private var expandRequested = false
@@ -14,11 +15,11 @@ struct BuildSheet: View {
     @Environment(PublicStation.self) private var station
 
     var body: some View {
-        if let board = BuildBoard(station.inputs, agent: agent) {
+        if let board = BuildBoard(station.inputs, agent: agent, order: browse?.order(on: station.inputs.uid) ?? []) {
             let prefersFull = tab != .overview || expandRequested || AgentDrawerFixture.fullBuild
             StationDrawer(.heroPeek, prefersFull: prefersFull, heroHeight: Self.heroHeight, footerStyle: .inset) {
                 BuildDrawerContent(board: board, root: root, tab: $tab, expandRequested: $expandRequested,
-                                   onStep: { agent = $0 })
+                                   onStep: show)
             } footer: {
                 DrawerTabs(items: BuildTab.allCases, selection: tab, title: { $0.rawValue.capitalized },
                            symbol: { $0.symbol }, detail: board.readout, identifier: "build") { tab = $0 }
@@ -39,6 +40,11 @@ struct BuildSheet: View {
                 }
             }
         }
+    }
+
+    private func show(_ next: AgentID) {
+        browse = browse?.following(next)
+        agent = next
     }
 }
 
