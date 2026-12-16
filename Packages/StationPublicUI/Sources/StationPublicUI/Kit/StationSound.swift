@@ -15,15 +15,17 @@ nonisolated enum StationSound: String, CaseIterable, Sendable {
         defaults.object(forKey: enabledKey) as? Bool ?? enabledByDefault
     }
 
-    var url: URL? {
-        Bundle.module.url(forResource: rawValue, withExtension: "wav", subdirectory: "Bundled/Sounds")
+    func url(in bundle: Bundle) -> URL? {
+        bundle.url(forResource: rawValue, withExtension: "wav", subdirectory: "Bundled/Sounds")
     }
 
     @MainActor static func play(_ cue: Self?) {
         #if os(iOS)
         guard let cue, !Task.isCancelled, UIApplication.shared.applicationState == .active,
               isEnabled() else { return }
-        Task { await Player.shared.play(cue) }
+        // Xcode 26 generates `Bundle.module` under the package's main-actor default, so read it here for the player.
+        let bundle = Bundle.module
+        Task { await Player.shared.play(cue, in: bundle) }
         #endif
     }
 
@@ -33,9 +35,9 @@ nonisolated enum StationSound: String, CaseIterable, Sendable {
         static let shared = Player()
         private var current: AVAudioPlayer?
 
-        func play(_ cue: StationSound) {
+        func play(_ cue: StationSound, in bundle: Bundle) {
             guard current?.isPlaying != true,
-                  let url = cue.url else { return }
+                  let url = cue.url(in: bundle) else { return }
             let session = AVAudioSession.sharedInstance()
             guard !session.isOtherAudioPlaying, !session.secondaryAudioShouldBeSilencedHint else { return }
             do {

@@ -7,7 +7,7 @@ import Testing
 struct StationSoundTests {
     @Test(arguments: StationSound.allCases)
     func bundledCueDecodes(_ cue: StationSound) throws {
-        let url = try #require(cue.url)
+        let url = try #require(cue.url(in: .module))
         let player = try AVAudioPlayer(contentsOf: url)
         #expect(player.numberOfChannels == 1)
         #expect((0.05...1.0).contains(player.duration))
