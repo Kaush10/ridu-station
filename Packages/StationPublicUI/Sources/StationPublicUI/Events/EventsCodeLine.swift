@@ -231,7 +231,7 @@ final class EventsRedeemQueue {
         ceremony = model
         defer {
             if activeRun == run {
-                if Task.isCancelled || !isCurrent() { ceremony = nil }
+                if Task.isCancelled { ceremony = nil }
                 waiting = []
                 activeRun = nil
             }
@@ -256,12 +256,14 @@ final class EventsRedeemQueue {
                 ceremony = model
                 try? await Task.sleep(for: min(tickInterval, remaining))
             }
-            guard isLive(run), isCurrent() else { return false }
+            guard isLive(run) else { return false }
+            // A session renewal can stop the next send. A Proxy change cancels the run entirely.
+            guard isCurrent() else { break }
             model.startSending(index: index)
             ceremony = model
             let phase = await redeem(code)
             ownRequest = .now
-            guard isLive(run), isCurrent() else { return false }
+            guard isLive(run) else { return false }
             if !waiting.isEmpty { waiting.removeFirst() }
             model.recordAnswer(index: index, phase: phase, at: now())
             ceremony = model
@@ -271,8 +273,12 @@ final class EventsRedeemQueue {
         }
 
         model.finish(at: now())
-        if earned { payoffSuccessPulse += 1 } else { payoffWarningPulse += 1 }
         ceremony = model
+        if !isCurrent() {
+            sessionRenewed()
+            if ceremony == nil { return false }
+        }
+        if earned { payoffSuccessPulse += 1 } else { payoffWarningPulse += 1 }
         return true
     }
 
@@ -295,16 +301,11 @@ final class EventsRedeemQueue {
         ceremony = nil
     }
 
-    /// Keep a completed receipt and any save in progress. Stop an old batch at the last confirmed answer.
-    func sessionRenewed(at date: Date) {
-        guard isRunning, var model = ceremony else { return }
-        activeRun = nil
-        waiting = []
-        if let index = model.tickets.firstIndex(where: { $0.outcome == .sending }) {
-            model.recordAnswer(index: index, phase: .failed(.cancelled), at: date)
-        }
-        model.finish(at: date)
-        ceremony = model
+    /// A renewed session clears an expired sign-in prompt. The run owns any answer still on its way.
+    func sessionRenewed() {
+        guard let ceremony, case .halted = ceremony.stage,
+              ceremony.tickets.contains(where: { $0.outcome == .sessionExpired }) else { return }
+        self.ceremony = nil
     }
 
     /// Drops the run, the receipt and any planner save the last account left. The station calls it as the account

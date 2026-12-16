@@ -389,6 +389,19 @@ struct TodayCodesCardTests {
         #expect(card.detail == "Check in-game Mail")
     }
 
+    @Test func aFinishedWaitDoesNotLeaveTodayPaused() async throws {
+        let station = try await openScene(.events)
+        let queue = station.redeemQueue
+        let until = station.inputs.now.addingTimeInterval(60)
+        await queue.runCeremony(codes: station.eventsBoard.codes.waiting, version: nil, now: station.now) { _ in
+            .rateLimited(until: until)
+        }
+        #expect(TodayCodesCard(runOn: station)?.status == .paused)
+        station.inputs.now = until
+        #expect(TodayCodesCard(runOn: station)?.status == .ready)
+        #expect(TodayCodesCard(runOn: station)?.hasReceipt == true)
+    }
+
     @Test func aStoppedRunShowsWhatItEarnedAndWhatIsLeft() async throws {
         let station = try await EventsRedeemTests.station { code in
             EventsRedeemTests.retcode(code == "FINALITY34" ? 0 : 10035)

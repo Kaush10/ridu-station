@@ -53,7 +53,7 @@ nonisolated struct TodayCodesCard: Hashable {
             polychromes = left.map(\.polychromes).reduce(0, +)
             status = switch left.first(where: { $0.outcome.isStopped })?.outcome {
             case .sessionExpired: .signIn
-            case .rateLimited: .paused
+            case .rateLimited(let until): until > station.inputs.now ? .paused : .ready
             default: .retry
             }
         }

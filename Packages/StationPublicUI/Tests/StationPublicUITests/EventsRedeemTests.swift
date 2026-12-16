@@ -123,21 +123,40 @@ struct EventsRedeemTests {
         #expect(station.inputs.archive.plans.planner(of: uid).wallet?.polychromes == before + total)
     }
 
-    @Test func renewingDuringASendPreservesOnlyConfirmedRewards() async throws {
-        let station = try await openScene(.events)
+    @Test(arguments: [1, 2])
+    func renewalFinishesTheCurrentSendBeforeStoppingTheBatch(renewOn: Int) async throws {
+        let sent = SentCodes()
+        let station = try await Self.station { code in
+            sent.append(code)
+            return sent.codes.count == renewOn ? .late(0.5, Self.retcode(0)) : Self.retcode(0)
+        }
         let queue = station.redeemQueue
         queue.spacing = .zero
         let codes = station.eventsBoard.codes.waiting
-        await queue.runCeremony(codes: codes, version: nil, now: station.now) { code in
-            if code.rawValue == "FINALITY34" { return .redeemed }
-            #expect(station.mergeVerifyCookies("cookie_token_v2=renewed-fixture; account_mid_v2=fixture-mid"))
-            return .redeemed
-        }
+        let batch = Task { await queue.runCeremony(codes: codes, version: nil, with: station) }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while sent.codes.count < renewOn, ContinuousClock.now < deadline { await Task.yield() }
+        try #require(sent.codes.count == renewOn)
+        try #require(station.mergeVerifyCookies("cookie_token_v2=renewed-fixture; account_mid_v2=fixture-mid"))
+        #expect(queue.isRunning)
+        await batch.value
         let receipt = try CodeReceipt(#require(queue.ceremony))
-        #expect(receipt.finished && receipt.interrupted)
-        #expect(receipt.accepted == 1)
-        #expect(receipt.model.tickets.last?.outcome == .failed(.cancelled))
+        #expect(receipt.finished)
+        #expect(receipt.accepted == renewOn)
+        #expect(receipt.interrupted == (renewOn < codes.count))
+        #expect(receipt.credit?.totalPolychromes == codes.prefix(renewOn).flatMap(\.rewards).map(\.polychromes).reduce(0, +))
+        #expect(sent.codes.count == renewOn)
         #expect(!queue.isRunning && queue.waiting.isEmpty)
+    }
+
+    @Test func renewingWithoutCreditDismissesTheExpiredSignInPrompt() async throws {
+        let station = try await Self.station { _ in Self.retcode(-100) }
+        let queue = station.redeemQueue
+        await queue.runCeremony(codes: station.eventsBoard.codes.waiting, version: nil, with: station)
+        #expect(TodayCodesCard(runOn: station)?.status == .signIn)
+        try #require(station.mergeVerifyCookies("cookie_token_v2=renewed-fixture; account_mid_v2=fixture-mid"))
+        #expect(TodayCodesCard(runOn: station) == nil)
+        #expect(station.eventsBoard.codes.sendableEntries.count == 2)
     }
 
     @Test func oneKeySendsEveryNewCodeInTurn() async throws {

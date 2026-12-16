@@ -569,7 +569,9 @@ public final class PublicStation {
             guard archive.profiles[role.uid]?.linkedAccount == account else { return }
             archive.claims.logRedemption(of: code, answer: answer, at: at, for: role.uid)
         }
-        return !Task.isCancelled && accountRevision == revision ? answer : nil
+        // A new session can still receive the same Proxy’s answer. Only the original session updates its request state.
+        guard !Task.isCancelled, inputs.uid == role.uid, inputs.account.hoYoLABID == account else { return nil }
+        return answer
     }
 
     public func setClaimed(_ claimed: Bool, eventID: String) async {
@@ -645,7 +647,7 @@ public final class PublicStation {
     func invalidateAccountWork(for next: PublicAccount) {
         accountRevision = UUID()
         if next.isLinked, next.hoYoLABID == inputs.account.hoYoLABID, next.role?.uid == inputs.uid {
-            redeemQueue.sessionRenewed(at: now())
+            redeemQueue.sessionRenewed()
         } else {
             redeemQueue.reset()
         }
