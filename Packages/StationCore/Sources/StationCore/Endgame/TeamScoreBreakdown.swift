@@ -9,6 +9,17 @@ public struct TeamScoreBreakdown: Hashable, Sendable {
         static let excellentMinimum = 116
         static let okMinimum = 53
 
+        /// Zero for the lowest grade.
+        var rank: Int {
+            switch self {
+            case .weak: 0
+            case .ok: 1
+            case .good: 2
+            case .great: 3
+            case .excellent: 4
+            }
+        }
+
         init(score: Int) {
             switch score {
             case Self.excellentMinimum...: self = .excellent

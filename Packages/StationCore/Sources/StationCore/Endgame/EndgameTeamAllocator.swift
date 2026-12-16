@@ -100,9 +100,7 @@ public struct EndgameTeamAllocator: Sendable {
             return candidates.sorted(by: Candidate.precedes)
         }
 
-        let searchOrder = stages.indices.sorted {
-            (strictLists[$0].count, -pins[$0].count, $0) < (strictLists[$1].count, -pins[$1].count, $1)
-        }
+        let searchOrder = Self.searchOrder(strictLists, encounters: encounters)
         let lists = searchOrder.map { strictLists[$0] }
         let strict: [Combination]
         let strictExists: Bool
@@ -133,10 +131,7 @@ public struct EndgameTeamAllocator: Sendable {
             return Result(source: .strict, options: options, unknownRosterAgents: unknown)
         }
 
-        let order = stages.indices.sorted {
-            (-pins[$0].count, strictLists[$0].count, $0) < (-pins[$1].count, strictLists[$1].count, $1)
-        }
-        let fallback = Self.greedy(pins: pins, available: unpinned, order: order, scoring: scoring, stages: stages)
+        let fallback = Self.sharedPlan(encounters, pins: pins, available: unpinned, scoring: scoring, stages: stages)
         guard !Task.isCancelled else { throw .cancelled }
         let teams = fallback.enumerated().map { room, slots in
             Self.team(slots, room: room, encounters: encounters, scoring: scoring, stages: stages, mode: .lenient)
@@ -228,69 +223,52 @@ public struct EndgameTeamAllocator: Sendable {
         return best
     }
 
-    private static func greedy(pins: [[Int]], available: [Int], order: [Int], scoring: ScoringRoster,
-                               stages: [ScoringRoster.Stage]) -> [TeamSlots] {
-        var slotsByRoom = pins.map(\.count)
+    /// Rooms with the fewest candidates come first. The candidates and then the IDs break ties, so the order the
+    /// encounters arrive in never decides which boss gets which squad.
+    private static func searchOrder(_ lists: [[Candidate]], encounters: [Encounter]) -> [Int] {
+        lists.indices.sorted { left, right in
+            let sizes = [left, right].map { (lists[$0].count, -encounters[$0].pins.count) }
+            if sizes[0] != sizes[1] { return sizes[0] < sizes[1] }
+            if lists[left].lexicographicallyPrecedes(lists[right], by: Candidate.precedes) { return true }
+            if lists[right].lexicographicallyPrecedes(lists[left], by: Candidate.precedes) { return false }
+            return encounters[left].id < encounters[right].id
+        }
+    }
+
+    /// The best plan that keeps every pin and fills the rooms evenly until the roster runs out.
+    /// When the last round has fewer agents than open rooms, the split with the best total takes them.
+    private static func sharedPlan(_ encounters: [Encounter], pins: [[Int]], available: [Int], scoring: ScoringRoster,
+                                   stages: [ScoringRoster.Stage]) -> [TeamSlots] {
+        var sizes = pins.map(\.count)
         var unclaimed = available.count
-        for fill in 1...3 {
-            for room in order where slotsByRoom[room] < fill && unclaimed > 0 {
-                slotsByRoom[room] += 1
-                unclaimed -= 1
-            }
+        var open: [Int] = []
+        for size in 1...3 {
+            open = sizes.indices.filter { sizes[$0] < size }
+            guard open.count <= unclaimed else { break }
+            for room in open { sizes[room] += 1 }
+            unclaimed -= open.count
+            open = []
         }
-        var remaining = available
-        var teams = Array(repeating: TeamSlots(0, 0, 0), count: order.count)
-        for room in order {
-            if Task.isCancelled { break }
-            var bestScore = Int.min
-            TeamSlots.forEach(pins: pins[room], available: remaining, size: slotsByRoom[room]) { slots in
-                let score = scoring.evaluate(slots, against: stages[room]).score
-                if score > bestScore || (score == bestScore && slots < teams[room]) {
-                    bestScore = score
-                    teams[room] = slots
-                }
+        func candidates(_ room: Int, size: Int) -> [Candidate] {
+            var list: [Candidate] = []
+            TeamSlots.forEach(pins: pins[room], available: available, size: size) { slots in
+                list.append(Candidate(slots: slots, score: scoring.evaluate(slots, against: stages[room]).score, archetype: nil))
             }
-            let used = teams[room].members
-            remaining.removeAll(where: used.contains)
+            return list.sorted(by: Candidate.precedes)
         }
-        // Reassign unpinned agents or whole squads while the total improves.
-        func total(_ plan: [TeamSlots]) -> Int {
-            plan.indices.reduce(0) { $0 + scoring.evaluate(plan[$1], against: stages[$1]).score }
+        let even = sizes.indices.map { candidates($0, size: sizes[$0]) }
+        let larger = sizes.indices.map { open.contains($0) ? candidates($0, size: sizes[$0] + 1) : [] }
+        let order = searchOrder(zip(even, larger).map(+), encounters: encounters)
+        let contenders = order.filter(open.contains)
+        var best: Combination?
+        for split in 0..<(1 << contenders.count) where split.nonzeroBitCount == (open.isEmpty ? 0 : unclaimed) {
+            let lists = order.map { room in
+                contenders.firstIndex(of: room).map { split & (1 << $0) != 0 } == true ? larger[room] : even[room]
+            }
+            best = bestCombinations(lists, limit: 1, floor: best.map { $0.score + 1 } ?? .min).first ?? best
         }
-        var score = total(teams)
-        while !Task.isCancelled {
-            let movable = teams.indices.flatMap { room in
-                teams[room].members.filter { !pins[room].contains($0) }.map { (room: room, member: $0) }
-            }
-            var best = teams
-            let previous = score
-            for left in teams.indices where pins[left].isEmpty {
-                for right in teams.indices.dropFirst(left + 1)
-                    where pins[right].isEmpty && slotsByRoom[left] == slotsByRoom[right] {
-                    var trial = teams
-                    trial.swapAt(left, right)
-                    let value = total(trial)
-                    if value > score {
-                        best = trial
-                        score = value
-                    }
-                }
-            }
-            for (offset, left) in movable.enumerated() {
-                for right in movable.dropFirst(offset + 1) where left.room != right.room {
-                    var trial = teams
-                    trial[left.room] = teams[left.room].replacing(left.member, with: right.member)
-                    trial[right.room] = teams[right.room].replacing(right.member, with: left.member)
-                    let value = total(trial)
-                    if value > score {
-                        best = trial
-                        score = value
-                    }
-                }
-            }
-            guard score > previous else { break }
-            teams = best
-        }
+        var teams = Array(repeating: TeamSlots(0, 0, 0), count: pins.count)
+        for (room, candidate) in zip(order, best?.teams ?? []) { teams[room] = candidate.slots }
         return teams
     }
 
