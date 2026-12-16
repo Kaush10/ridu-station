@@ -423,33 +423,28 @@ public struct PullPlanner: Hashable, Sendable {
     }
 
     public mutating func markPulled(goalID: UUID, pityAtPull: Int, at now: Date) throws(PullPlanError) {
-        guard let planIndex = activePlanIndex,
-              let goalIndex = plans[planIndex].goals.firstIndex(where: { $0.id == goalID })
-        else { throw .goalNotQueued(goalID) }
+        let (planIndex, goalIndex) = try activeIndices(of: goalID)
         try markPulled(in: planIndex, goalIndex: goalIndex, pityAtPull: pityAtPull, at: now)
+    }
+
+    /// The S-rank at `pityAtPull` was off-banner: the pulls since the last one are spent as in `markPulled`, and the
+    /// channel starts fresh with the next S-rank guaranteed. The goal stays. To preview, mark a copy of the planner.
+    public mutating func markLost(goalID: UUID, pityAtPull: Int, at now: Date) throws(PullPlanError) {
+        let (planIndex, goalIndex) = try activeIndices(of: goalID)
+        let channel = plans[planIndex].goals[goalIndex].channel
+        guard Self.canLose(from: pity(on: channel), on: channel) else { throw .lossNotPossible(channel) }
+        let pullsSpent = try pullsToLand(at: pityAtPull, on: channel)
+        land(pullsSpent, on: channel, leaving: GachaPity(pulls: 0, guaranteed: true), in: planIndex, at: now)
     }
 
     private mutating func markPulled(in planIndex: Int, goalIndex: Int, pityAtPull: Int, at now: Date)
         throws(PullPlanError) {
         let goal = plans[planIndex].goals[goalIndex]
-        let channel = goal.channel
-        let current = pity(on: channel)
-        let range = Self.markablePity(from: current, on: channel)
-        guard range.contains(pityAtPull), (0..<range.upperBound).contains(current.pulls) else {
-            throw .pityOutOfRange(channel)
-        }
+        let pullsSpent = try pullsToLand(at: pityAtPull, on: goal.channel)
         let finalCashbackProbability = plans[planIndex].goals.count == 1
             ? try simulate().summary.cashbackProbability : nil
-        let pullsSpent = pityAtPull - current.pulls
-        if let wallet {
-            let spent = min(pullsSpent, wallet.limitedPulls)
-            self.wallet = wallet.spending(limitedPulls: spent) ?? wallet
-            walletSetAt = now
-        }
-        pity[channel] = ChannelPity(pity: .fresh, source: .manual, setAt: now)
-        var progress = plans[planIndex].progress ?? SavedPullPlan.Progress()
+        var progress = land(pullsSpent, on: goal.channel, leaving: .fresh, in: planIndex, at: now)
         progress.completedGoals.append(goal)
-        progress.pullsSpent += pullsSpent
         progress.landedPity = pityAtPull
         plans[planIndex].progress = progress
         plans[planIndex].goals.remove(at: goalIndex)
@@ -461,9 +456,39 @@ public struct PullPlanner: Hashable, Sendable {
                         receipt: ArchivedPlanReceipt(completedAt: now, pullsSpent: progress.pullsSpent,
                                                      landedPity: pityAtPull, completedGoalsSummary: summary,
                                                      finalCashbackProbability: finalCashbackProbability))
-        } else {
-            plans[planIndex].updatedAt = now
         }
+    }
+
+    private func pullsToLand(at pityAtPull: Int, on channel: SignalChannel) throws(PullPlanError) -> Int {
+        let current = pity(on: channel)
+        let range = Self.markablePity(from: current, on: channel)
+        guard range.contains(pityAtPull), (0..<range.upperBound).contains(current.pulls) else {
+            throw .pityOutOfRange(channel)
+        }
+        return pityAtPull - current.pulls
+    }
+
+    /// What every S-rank does, won or lost: spends the pulls, resets the channel and counts the pulls to the plan.
+    @discardableResult
+    private mutating func land(_ pullsSpent: Int, on channel: SignalChannel, leaving next: GachaPity,
+                               in planIndex: Int, at now: Date) -> SavedPullPlan.Progress {
+        if let wallet {
+            let spent = min(pullsSpent, wallet.limitedPulls)
+            self.wallet = wallet.spending(limitedPulls: spent) ?? wallet
+            walletSetAt = now
+        }
+        setPity(next, on: channel, at: now)
+        var progress = plans[planIndex].progress ?? SavedPullPlan.Progress()
+        progress.pullsSpent += pullsSpent
+        plans[planIndex].progress = progress
+        plans[planIndex].updatedAt = now
+        return progress
+    }
+
+    /// Whether the next S-rank on `channel` can be off-banner: the channel has a featured roll and no guarantee.
+    public static func canLose(from current: GachaPity, on channel: SignalChannel,
+                               engine: GachaProbabilityEngine = GachaProbabilityEngine()) -> Bool {
+        !current.guaranteed && engine.model(for: channel).featuredRate < 1
     }
 
     /// The pity values a pull for `channel` can land on from `current`: one past it, up to hard pity.
@@ -476,6 +501,13 @@ public struct PullPlanner: Hashable, Sendable {
     private var activePlanIndex: Int? {
         guard let activePlanID else { return nil }
         return activePlanIndex(for: activePlanID)
+    }
+
+    private func activeIndices(of goalID: UUID) throws(PullPlanError) -> (plan: Int, goal: Int) {
+        guard let planIndex = activePlanIndex,
+              let goalIndex = plans[planIndex].goals.firstIndex(where: { $0.id == goalID })
+        else { throw .goalNotQueued(goalID) }
+        return (planIndex, goalIndex)
     }
 
     private func activePlanIndex(for id: UUID) -> Int? {

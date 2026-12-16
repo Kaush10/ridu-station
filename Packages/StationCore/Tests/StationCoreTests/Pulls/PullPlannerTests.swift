@@ -213,6 +213,117 @@ struct PullPlannerTests {
         #expect(PullPlanner.markablePity(from: GachaPity(pulls: 12, guaranteed: false), on: .wEngine) == 13...80)
     }
 
+    @Test func aLossSpendsThePullsAndKeepsTheGoalWithAGuarantee() throws {
+        var planner = paper
+        planner.setPity(GachaPity(pulls: 62, guaranteed: false), on: .exclusive, at: Self.setAt)
+        planner.income = .passAndCityFund
+        planner.horizon = GameDay("2026-12-31")
+        planner.setCashback(enabled: false, profile: .veteran)
+        let other = planner.createPlan(name: "Other", goals: [.generic(channel: .exclusive)], select: false, at: Self.setAt)
+        let before = planner
+        let goal = try #require(planner.activeGoals.first)
+        try planner.markLost(goalID: goal.id, pityAtPull: 76, at: Self.now)
+
+        #expect(planner.wallet == PullWallet(polychromes: 11_200, encryptedMasterTapes: 0, masterTapes: 14, boopons: 28))
+        #expect(planner.walletSetAt == Self.now)
+        #expect(planner.pity[.exclusive] == .init(pity: GachaPity(pulls: 0, guaranteed: true), source: .manual,
+                                                  setAt: Self.now))
+        #expect(planner.pity[.wEngine] == before.pity[.wEngine])
+        #expect(planner.activePlanID == before.activePlanID)
+        #expect(planner.activeGoals == before.activeGoals)
+        #expect(planner.activePlan?.completedGoals == [])
+        #expect(planner.activePlan?.name == before.activePlan?.name)
+        #expect(planner.activePlan?.updatedAt == Self.now)
+        #expect(planner.archivedPlans.isEmpty)
+        #expect(planner.plans.last == other)
+        #expect(planner.income == .passAndCityFund)
+        #expect(planner.horizon == GameDay("2026-12-31"))
+        #expect(!planner.cashbackEnabled)
+        #expect(planner.cashbackProfile == .veteran)
+        #expect(try JSONDecoder().decode(PullPlanner.self, from: JSONEncoder().encode(planner)) == planner)
+    }
+
+    @Test func losingTheOnlyGoalThenWinningItCountsBothSRanksInTheReceipt() throws {
+        let goal = PullGoal.named(blazingLaurel)
+        var planner = PullPlanner(wallet: PullWallet(polychromes: 16_000, encryptedMasterTapes: 0))
+        let plan = planner.createPlan(name: "Signature", goals: [goal], at: Self.setAt)
+        planner.setPity(GachaPity(pulls: 79, guaranteed: false), on: .wEngine, at: Self.setAt)
+        try planner.markLost(goalID: goal.id, pityAtPull: 80, at: Self.setAt)
+        #expect(planner.activePlanID == plan.id)
+        #expect(planner.activeGoals == [goal])
+        #expect(planner.wallet?.limitedPulls == 99)
+
+        planner = try JSONDecoder().decode(PullPlanner.self, from: JSONEncoder().encode(planner))
+        try planner.markPulled(goalID: goal.id, pityAtPull: 30, at: Self.now)
+        #expect(planner.wallet?.limitedPulls == 69)
+        #expect(planner.pity(on: .wEngine) == .fresh)
+        let archived = try #require(planner.archivedPlans.first)
+        #expect(archived.completedGoals == [goal])
+        #expect(archived.archiveReceipt?.pullsSpent == 31)
+        #expect(archived.archiveReceipt?.landedPity == 30)
+        #expect(archived.archiveReceipt?.completedGoalsSummary == "Lighter W1")
+    }
+
+    @Test func archivingAfterOnlyALossIsNotACompletion() throws {
+        var planner = PullPlanner(queue: [lighterM0])
+        let plan = try #require(planner.activePlan)
+        try planner.markLost(goalID: plan.goals[0].id, pityAtPull: 40, at: Self.setAt)
+        planner.archivePlan(id: plan.id, at: Self.now)
+
+        let archived = try #require(planner.archivedPlans.first)
+        #expect(!archived.isCompleted)
+        #expect(archived.goals == plan.goals)
+        #expect(archived.archiveReceipt?.pullsSpent == 40)
+        #expect(archived.archiveReceipt?.landedPity == 0)
+        #expect(archived.archiveReceipt?.completedGoalsSummary == "")
+    }
+
+    @Test func aLossNeverSpendsBelowAnEmptyWalletOrInventsOne() throws {
+        var short = PullPlanner(wallet: PullWallet(polychromes: 400, encryptedMasterTapes: 1), queue: [lighterM0])
+        try short.markLost(goalID: short.activeGoals[0].id, pityAtPull: 90, at: Self.now)
+        #expect(short.wallet == PullWallet(polychromes: 80, encryptedMasterTapes: 0))
+        #expect(short.pity(on: .exclusive) == GachaPity(pulls: 0, guaranteed: true))
+
+        var unset = PullPlanner(queue: [lighterM0])
+        try unset.markLost(goalID: unset.activeGoals[0].id, pityAtPull: 1, at: Self.now)
+        #expect(unset.wallet == nil)
+        #expect(unset.walletSetAt == nil)
+        #expect(unset.queue == [lighterM0])
+        #expect(unset.pity(on: .exclusive) == GachaPity(pulls: 0, guaranteed: true))
+    }
+
+    @Test func markLostRefusesWhatCannotHaveHappened() throws {
+        var planner = paper
+        let agent = planner.activeGoals[0].id
+        let engine = planner.activeGoals[1].id
+        let unselected = PullGoal.generic(channel: .wEngine)
+        planner.createPlan(name: "Other", goals: [unselected], select: false, at: Self.setAt)
+        func refuses(_ goalID: UUID, at pity: Int, _ error: PullPlanError) {
+            let before = planner
+            #expect(throws: error) { try planner.markLost(goalID: goalID, pityAtPull: pity, at: Self.now) }
+            #expect(planner == before)
+        }
+
+        refuses(agent, at: 76, .lossNotPossible(.exclusive))
+        refuses(unselected.id, at: 20, .goalNotQueued(unselected.id))
+        for pity in [-1, 0, 12, 81] { refuses(engine, at: pity, .pityOutOfRange(.wEngine)) }
+        for spent in [-1, 80] {
+            planner.setPity(GachaPity(pulls: spent, guaranteed: false), on: .wEngine, at: Self.setAt)
+            refuses(engine, at: 80, .pityOutOfRange(.wEngine))
+        }
+
+        planner.setPity(.fresh, on: .wEngine, at: Self.setAt)
+        try planner.markLost(goalID: engine, pityAtPull: 80, at: Self.now)
+        refuses(engine, at: 20, .lossNotPossible(.wEngine))
+    }
+
+    @Test func onlyAnUnguaranteedLimitedChannelCanLose() {
+        #expect(SignalChannel.allCases.filter { PullPlanner.canLose(from: .fresh, on: $0) } == [.exclusive, .wEngine])
+        for channel in SignalChannel.allCases {
+            #expect(!PullPlanner.canLose(from: GachaPity(pulls: 10, guaranteed: true), on: channel))
+        }
+    }
+
     @Test func theQueueHoldsEachCopyOnceAndReorders() {
         var planner = paper
         planner.add(lighterM0)
