@@ -34,7 +34,6 @@ struct CodeEntrySheet: View {
             } else if let candidate, !candidate.rewards.isEmpty {
                 Text(EventsFormat.rewards(candidate.rewards)).publicText(PublicType.detail)
             }
-        } footer: {
             LitKey("Redeem code", fillsWidth: true) {
                 if let candidate { send(candidate) }
             }.disabled(candidate == nil)
@@ -51,5 +50,24 @@ struct CodeEntrySheet: View {
         }
         return codes.waiting.first { $0.code == code.rawValue }
             ?? EventsBoard.Code(code: code.rawValue, rewards: [], expires: nil, status: .new(inputs.redemption(of: code)))
+    }
+}
+
+extension EventsBoard.Codes {
+    func includingManualRetries(in inputs: PublicInputs) -> Self {
+        guard canRedeem, !inputs.redemptions.isEmpty else { return self }
+        let known = Set((new + redeemed + expired).map(\.code))
+        let retries = inputs.redemptions.compactMap { code, redemption -> EventsBoard.Code? in
+            guard !known.contains(code.rawValue) else { return nil }
+            switch redemption.phase {
+            case .failed, .rateLimited, .captchaRequired, .sessionExpired, .ready:
+                return EventsBoard.Code(code: code.rawValue, rewards: [], expires: nil, status: .new(redemption))
+            default:
+                return nil
+            }
+        }.sorted { $0.code < $1.code }
+        guard !retries.isEmpty else { return self }
+        return Self(new: retries + new, redeemed: redeemed, expired: expired, newPolychromes: newPolychromes,
+                    uid: uid, region: region, canRedeem: canRedeem)
     }
 }

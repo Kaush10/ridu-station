@@ -67,7 +67,6 @@ enum EventsStyle {
     static let rewardName = PublicTextStyle(14, .semibold)
     static let summary = PublicTextStyle(15, color: PublicColor.detail)
     static let bigKey = PublicTextStyle(17, .bold)
-    static let sheetKey = PublicTextStyle(16, .bold)
 
     static let faint = Color(hex: 0x6A6E75)
     static let claimSeam = Color(hex: 0x0D0E10)
@@ -80,11 +79,7 @@ enum EventsStyle {
     static let chargeCellLitBottom = Color(hex: 0xA1A4A9)
     static let chargeCellMidTop = Color(hex: 0x8A8D92)
     static let chargeCellMidBottom = Color(hex: 0x4A4D53)
-    static let fold = PublicSurface(shape: .rounded(0), paints: [.solid(PublicColor.recess)],
-                                    shadows: [.inset(0, 1, 0, 0, 0x0000008C), .inset(0, 2, 4, 0, 0x00000059)])
-
     static let dropSocket = PublicSurface.metalKey(shape: .rounded(12))
-    static let linkRow = PublicSurface.metalKey(shape: .rounded(14))
 
     static let leadPosterSlab = PublicSurface.slab(shape: .continuous(26))
 

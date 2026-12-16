@@ -291,7 +291,7 @@ struct TodayCodesCardTests {
         #expect("\(card.titleCount) \(card.title)" == "2 new codes")
         #expect(card.detail == "Ready to redeem")
 
-        for code in codes.sendable { await station.redeem(code) }
+        for code in codes.sendableEntries { await station.redeem(try #require(CodeRedemption.Code(rawValue: code.code))) }
 
         let settled = try #require(TodayCodesCard(EventsBoard.codes(station.inputs)))
         #expect(settled.status == .done(redeemed: 2))

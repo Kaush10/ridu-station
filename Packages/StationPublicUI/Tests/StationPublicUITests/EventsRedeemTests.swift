@@ -89,7 +89,7 @@ struct EventsRedeemTests {
             return code == "FINALITY34" ? Self.retcode(0) : Self.retcode(-2017)
         }
         let codes = EventsBoard(station.inputs).codes
-        #expect(codes.sendable.map(\.rawValue) == ["FINALITY34", "NEWERIDU34"])
+        #expect(codes.sendableEntries.map(\.code) == ["FINALITY34", "NEWERIDU34"])
         let queue = station.redeemQueue
         queue.spacing = .zero
 
@@ -101,7 +101,7 @@ struct EventsRedeemTests {
         #expect(try Self.line("NEWERIDU34", in: station).mark == .used)
         let after = EventsBoard(station.inputs).codes
         #expect(after.waiting.isEmpty)
-        #expect(after.sendable.isEmpty)
+        #expect(after.sendableEntries.isEmpty)
     }
 
     @Test func switchingProfileStopsTheRunAndLeavesNothingBehind() async throws {
@@ -254,14 +254,14 @@ struct EventsRedeemTests {
 
         #expect(sent.codes == ["FINALITY34"])
         #expect(try Self.line("NEWERIDU34", in: station).mark == .new)
-        #expect(EventsBoard(station.inputs).codes.sendable.map(\.rawValue) == ["NEWERIDU34"])
+        #expect(EventsBoard(station.inputs).codes.sendableEntries.map(\.code) == ["NEWERIDU34"])
     }
 
     @Test func anUnlinkedAccountOnlyCopies() async throws {
         let station = try await openScene(.todayColdStart)
         let codes = EventsBoard(station.inputs).codes
         #expect(codes.canRedeem == false)
-        #expect(codes.sendable.isEmpty)
+        #expect(codes.sendableEntries.isEmpty)
 
         await station.redeem(CodeRedemption.Code(rawValue: "FINALITY34")!)
 

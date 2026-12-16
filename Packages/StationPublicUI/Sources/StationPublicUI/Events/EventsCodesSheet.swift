@@ -18,6 +18,8 @@ struct EventsCodesSheet: View {
     @Environment(\.displayScale) private var displayScale
     @State private var adding = false
     @State private var showsAccount = false
+    @State private var copied = false
+    @State private var saveFailed = false
 
     private var isReplaying: Bool {
         #if DEBUG || TESTFLIGHT
@@ -41,14 +43,11 @@ struct EventsCodesSheet: View {
         return station.eventsBoard
     }
 
-    @State private var copied = false
-    @State private var saveFailed = false
-
     private var codes: EventsBoard.Codes {
         #if DEBUG || TESTFLIGHT
         if let replay { return replay.codes }
         #endif
-        return board.codes
+        return board.codes.includingManualRetries(in: inputs)
     }
 
     private var destination: String? {
@@ -68,7 +67,7 @@ struct EventsCodesSheet: View {
     var body: some View {
         let codes = codes
         let result = receipt
-        StationDrawer(.fitted, spacing: 14, dismissDisabled: queue.isSavingReward, footerStyle: .inset) {
+        StationDrawer(.fitted, spacing: 14, dismissDisabled: queue.isSavingReward) {
             StationDrawerHeader("Codes", subtitle: destination) {
                 if !isReplaying {
                     if let credit = result?.credit {
@@ -97,13 +96,9 @@ struct EventsCodesSheet: View {
                 if saveFailed {
                     Text("Couldn’t update Plan. Try again.").publicText(PublicType.detail, color: PublicColor.amber)
                 }
-            } else {
-                review(codes)
-            }
-        } footer: {
-            if let result {
                 completion(result)
             } else {
+                review(codes)
                 actions(codes)
             }
         }
@@ -147,7 +142,8 @@ struct EventsCodesSheet: View {
             VStack(spacing: 0) {
                 ForEach(list) { code in
                     if code.id != list.first?.id { EventsHairline(color: EventsStyle.separator) }
-                    EventsCodeRow(code: code, line: EventsCodeLine(code, now: inputs.now, format: format)) {
+                    EventsCodeRow(code: code, line: EventsCodeLine(code, now: inputs.now, format: format),
+                                  expiration: code.expires.map(format.day)) {
                         showsAccount = true
                     }
                 }
@@ -191,12 +187,10 @@ struct EventsCodesSheet: View {
                     .publicKeyReadout(.working)
             }
         } else {
-            let sendable = codes.waiting.filter { code in
-                if case .new(let state) = code.status { return state.canSend }
-                return false
-            }
+            let sendable = codes.sendableEntries
             let label = sendable.count == 1 ? "Redeem code" : "Redeem \(sendable.count) codes"
-            LitKey(isReplaying ? "Replay" : label, fillsWidth: true) { start(sendable) }
+            Button(isReplaying ? "Replay" : label) { start(sendable) }
+                .buttonStyle(PublicKeyStyle(height: 52, label: EventsStyle.bigKey))
                 .disabled(sendable.isEmpty || queue.isRunning)
                 .accessibilityIdentifier("events.codes.redeem")
         }
@@ -220,7 +214,7 @@ struct EventsCodesSheet: View {
                 LitKey(result.interrupted ? "Review remaining codes" : "Done", fillsWidth: true) {
                     queue.clearCeremony()
                     saveFailed = false
-                    if isReplaying || (!result.interrupted && codes.waiting.isEmpty) { dismiss() }
+                    if isReplaying || !result.interrupted { dismiss() }
                 }
                 .disabled(queue.isSavingReward)
             } else {
@@ -234,7 +228,10 @@ struct EventsCodesSheet: View {
 
     private func start(_ list: [EventsBoard.Code]) {
         #if DEBUG || TESTFLIGHT
-        if isReplaying { replayRequested = true; return }
+        if isReplaying {
+            replayRequested = true
+            return
+        }
         #endif
         let revision = station.accountRevision
         let version = board.version?.number

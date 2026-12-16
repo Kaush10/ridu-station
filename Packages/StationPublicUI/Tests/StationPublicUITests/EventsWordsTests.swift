@@ -75,7 +75,7 @@ struct EventsWordsTests {
         let next = try #require(board.nextOpening)
         #expect(format.nextOpens(next) == "Next opens Wed Dec 9 · Tea Party!")
         #expect(board.codes.waiting.isEmpty)
-        #expect(board.codes.historyLine == "3 redeemed · 3 expired")
+        #expect(board.codes.redeemed.count == 3 && board.codes.expired.count == 3)
     }
 
     @Test func codesReadTheirRewardsEndsAndHistory() async throws {
@@ -85,7 +85,7 @@ struct EventsWordsTests {
             "200 Polychromes · ends Mon Dec 7", "100 Polychromes · ends Fri Dec 11",
         ])
         #expect(EventsFormat.polychromes(codes.newPolychromes) == "300 Polychromes")
-        #expect(codes.historyLine == "1 redeemed · 3 expired")
+        #expect(codes.redeemed.count == 1 && codes.expired.count == 3)
         #expect(EventsFormat.uidLine(codes.uid, region: codes.region) == "UID 1000····42 · America")
         let redeemed = try #require(codes.redeemed.first)
         #expect(EventsCodeLine(redeemed, now: now, format: format).detail == "60 Polychromes · 2 Bangboo modules")

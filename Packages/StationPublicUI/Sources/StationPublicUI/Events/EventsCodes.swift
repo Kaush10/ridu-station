@@ -5,20 +5,24 @@ import SwiftUI
 struct EventsCodeRow: View {
     let code: EventsBoard.Code
     let line: EventsCodeLine
+    var expiration: String?
     var signIn: () -> Void = {}
 
     var body: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(line.code)
-                    .publicText(EventsStyle.code, color: codeColor)
-                    .strikethrough(line.codeTone == .struck, color: EventsStyle.faint)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                if !line.detail.isEmpty {
-                    HStack(spacing: 6) {
-                        Text(line.detail).publicText(PublicType.detail).publicLineLimit()
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(line.code)
+                        .publicText(EventsStyle.code, color: codeColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if line.isIdle, let expiration {
+                        Text("Ends \(expiration)").publicText(EventsStyle.note)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                }
+                let detail = line.isIdle && !code.rewards.isEmpty ? EventsFormat.rewards(code.rewards) : line.detail
+                if !detail.isEmpty {
+                    Text(detail).publicText(PublicType.detail).fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 8)
@@ -37,7 +41,7 @@ struct EventsCodeRow: View {
             }
         }
         .padding(.vertical, 8)
-        .frame(minHeight: 62)
+        .frame(minHeight: 64)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .sensoryFeedback(trigger: EventsCodeLine.phase(of: code)) { old, _ in

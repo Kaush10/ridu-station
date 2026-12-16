@@ -36,35 +36,12 @@ nonisolated struct EventsGlyph: Shape {
         path.addLine(to: CGPoint(x: 15.5, y: 6.5))
     }
 
-    static let key = EventsGlyph(box: CGSize(width: 18, height: 18)) { path in
-        path.addEllipse(in: CGRect(x: 5.5 - 3.6, y: 9 - 3.6, width: 7.2, height: 7.2))
-        path.move(to: CGPoint(x: 9.1, y: 9))
-        path.addLine(to: CGPoint(x: 16.5, y: 9))
-        path.move(to: CGPoint(x: 14, y: 9))
-        path.addLine(to: CGPoint(x: 14, y: 11.8))
-        path.move(to: CGPoint(x: 16.5, y: 9))
-        path.addLine(to: CGPoint(x: 16.5, y: 11.2))
-    }
-
     static let copy = EventsGlyph(box: CGSize(width: 16, height: 16)) { path in
         path.addRoundedRect(in: CGRect(x: 4.5, y: 4.5, width: 8, height: 8), cornerSize: CGSize(width: 2, height: 2))
         path.move(to: CGPoint(x: 9.5, y: 2.5))
         path.addLine(to: CGPoint(x: 3.5, y: 2.5))
         path.addArc(svgTo: CGPoint(x: 2, y: 4), radius: 1.5, sweep: false)
         path.addLine(to: CGPoint(x: 2, y: 10))
-    }
-
-    static let link = EventsGlyph(box: CGSize(width: 18, height: 18)) { path in
-        path.move(to: CGPoint(x: 7.5, y: 10.5))
-        path.addLine(to: CGPoint(x: 10.5, y: 7.5))
-        path.move(to: CGPoint(x: 8, y: 5.5))
-        path.addLine(to: CGPoint(x: 9.2, y: 4.3))
-        path.addArc(svgTo: CGPoint(x: 13.5, y: 8.6), radius: 3, sweep: true)
-        path.addLine(to: CGPoint(x: 12.3, y: 9.8))
-        path.move(to: CGPoint(x: 10, y: 12.5))
-        path.addLine(to: CGPoint(x: 8.8, y: 13.7))
-        path.addArc(svgTo: CGPoint(x: 4.5, y: 9.4), radius: 3, sweep: true)
-        path.addLine(to: CGPoint(x: 5.7, y: 8.2))
     }
 }
 

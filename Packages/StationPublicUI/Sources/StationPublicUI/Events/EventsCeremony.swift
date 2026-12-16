@@ -171,8 +171,6 @@ nonisolated struct EventsCeremony: Equatable, Sendable {
     var stage: Stage
     var tickets: [Ticket]
 
-    static let holdDuration: TimeInterval = 0.6
-    static let sealBreakDuration: TimeInterval = 0.5
     static let defaultCooldown: TimeInterval = HoYoLABPublicClient.redemptionCooldown + 0.5
 
     static func begin(codes: [EventsBoard.Code], version: String?, runID: UUID = UUID()) -> EventsCeremony {

@@ -111,10 +111,6 @@ struct EventsAllCaughtUpSlab: View {
 
     private var subtitle: String {
         let claimedPart = "\(board.claimed.count) of \(board.claimed.count) claimed"
-        if board.codes.waiting.isEmpty, !board.codes.redeemed.isEmpty {
-            let count = board.codes.redeemed.count
-            return "\(claimedPart) · \(count) \(count == 1 ? "code" : "codes") in Mail"
-        }
         if !board.codes.waiting.isEmpty {
             let count = board.codes.waiting.count
             return "\(claimedPart) · \(count) new \(count == 1 ? "code" : "codes")"

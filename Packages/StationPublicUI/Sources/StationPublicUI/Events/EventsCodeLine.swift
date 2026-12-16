@@ -140,16 +140,11 @@ extension EventsBoard.Codes {
         }
     }
 
-    var sendable: [CodeRedemption.Code] {
-        new.compactMap { code in
-            guard case .new(let redemption) = code.status, redemption.canSend else { return nil }
-            return CodeRedemption.Code(rawValue: code.code)
+    var sendableEntries: [EventsBoard.Code] {
+        new.filter { code in
+            guard case .new(let redemption) = code.status else { return false }
+            return redemption.canSend && CodeRedemption.Code(rawValue: code.code) != nil
         }
-    }
-
-    var historyLine: String {
-        [redeemed.isEmpty ? nil : "\(redeemed.count) redeemed", expired.isEmpty ? nil : "\(expired.count) expired"]
-            .compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -194,11 +189,17 @@ final class EventsRedeemQueue {
     func runCeremony(codes: [EventsBoard.Code], version: String?, with station: PublicStation,
                      reduceMotion: Bool = false) async {
         let revision = station.accountRevision
+        var seen = Set<CodeRedemption.Code>()
+        let current = codes.filter { item in
+            guard let code = CodeRedemption.Code(rawValue: item.code) else { return false }
+            return seen.insert(code).inserted && station.inputs.redemption(of: code).canSend
+        }
         var feedback = RedemptionFeedback()
-        let finished = await run(codes: codes, version: version, after: station.lastRedemptionRequest, now: station.now,
+        let finished = await run(codes: current, version: version, after: station.lastRedemptionRequest, now: station.now,
                                  isCurrent: { station.accountRevision == revision }) { code in
-            feedback.record(await station.performRedemption(code))
-            return station.inputs.redemption(of: code).phase
+            guard let answer = await station.performRedemption(code) else { return .failed(.cancelled) }
+            feedback.record(answer)
+            return CodeRedemption(accountLinked: true).on(.youTapRedeem).on(.serverAnswered(answer)).phase
         }
         if finished { StationSound.play(feedback.sound) }
     }
@@ -290,10 +291,6 @@ final class EventsRedeemQueue {
         ceremony = model
     }
     #endif
-
-    func isQueued(_ code: String) -> Bool {
-        waiting.contains { $0.rawValue == code }
-    }
 
     private func isLive(_ run: UUID) -> Bool {
         !Task.isCancelled && activeRun == run

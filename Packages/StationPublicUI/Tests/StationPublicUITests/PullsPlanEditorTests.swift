@@ -5,6 +5,22 @@ import Testing
 
 @MainActor
 struct PullsPlanEditorTests {
+    @Test func newGoalIdentityAloneDoesNotBlockDismissal() {
+        var draft = PullsPlanEditor.Draft(entry: .new, plan: nil)
+        #expect(!draft.isDirty)
+        draft.name = "Save for next patch"
+        #expect(draft.isDirty)
+        draft.name = ""
+        #expect(!draft.isDirty)
+        draft.mode = .catalog
+        draft.agent = AgentID(1161)
+        #expect(draft.isDirty)
+        draft.mode = .empty
+        #expect(!draft.isDirty)
+        draft.firstGoal.kind = .both
+        #expect(draft.isDirty)
+    }
+
     @Test func newPlanFollowsTheCurrentChoiceWithoutRewritingTheName() {
         var draft = PullsPlanEditor.Draft(entry: .new, plan: nil)
         #expect(draft.canSave)

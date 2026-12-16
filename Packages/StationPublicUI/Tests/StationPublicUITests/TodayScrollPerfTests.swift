@@ -67,7 +67,7 @@ struct TodayScrollPerfTests {
         let active = try #require(TodayCodesCard.resolve(board: todayBoard, inputs: today.inputs))
         #expect(active == TodayCodesCard(EventsBoard.codes(today.inputs)))
 
-        for code in EventsBoard.codes(today.inputs).sendable { await today.redeem(code) }
+        for code in EventsBoard.codes(today.inputs).sendableEntries { await today.redeem(try #require(CodeRedemption.Code(rawValue: code.code))) }
         let settledBoard = TodayBoard(today.inputs)
         #expect(settledBoard.activeNow.codes == nil)
         let settled = try #require(TodayCodesCard.resolve(board: settledBoard, inputs: today.inputs))
