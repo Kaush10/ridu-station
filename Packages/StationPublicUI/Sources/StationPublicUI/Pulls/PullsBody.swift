@@ -22,7 +22,7 @@ struct PullsBody: View {
                 display
                     .padding(.horizontal, inset)
                     .background(alignment: .bottom) { slot }
-                PullsDials(dials: board.dials, diameter: diameter, edit: { show(.pity($0)) },
+                PullsDials(dials: board.dials, diameter: diameter, edit: { show(.pity($0.channel)) },
                            step: { channel, step in Task { await station.stepPity(on: channel, by: step) } },
                            toggle: { channel in Task { await station.toggleGuarantee(on: channel) } })
                     .padding(.horizontal, max(10, inset - 2))

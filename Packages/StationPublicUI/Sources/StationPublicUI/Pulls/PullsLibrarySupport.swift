@@ -60,13 +60,13 @@ struct PullsSave: DynamicProperty {
 }
 
 extension View {
-    func pullsSaveFeedback(_ save: PullsSave) -> some View {
+    func pullsSaveFeedback(_ save: PullsSave, message: String = "Check this plan and try again.") -> some View {
         disabled(save.running)
             .interactiveDismissDisabled(save.running)
             .alert("Couldn’t save changes", isPresented: save.$failed) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("Check this plan and try again.")
+                Text(message)
             }
             .sensoryFeedback(PublicHaptics.failure, trigger: save.failed) { _, failed in failed }
     }

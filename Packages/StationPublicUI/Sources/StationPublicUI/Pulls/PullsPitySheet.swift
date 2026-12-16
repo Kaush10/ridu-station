@@ -27,29 +27,14 @@ struct PullsPityDraft {
         let pity = GachaPity(pulls: value, guaranteed: guaranteed)
         let original = GachaPity(pulls: dial.pity, guaranteed: dial.guaranteed)
         let channel = dial.channel
-        let owner = uid
-        let now = station.now()
-        return await station.write { (archive: inout PublicArchive) throws(PublicArchiveError) in
-            guard archive.profiles.selectedUID == owner else { throw .pullAccountChanged }
-            try archive.plans.update(for: owner) { (planner: inout PullPlanner) throws(PublicArchiveError) in
-                guard planner.pity(on: channel) == original else { throw .pullPityReviewChanged }
-                planner.setPity(pity, on: channel, at: now)
-            }
+        return await station.savePlannerEdit(for: uid) { (planner, now) throws(PublicArchiveError) in
+            guard planner.pity(on: channel) == original else { throw .pullPityReviewChanged }
+            planner.setPity(pity, on: channel, at: now)
         }
     }
 }
 
 struct PullsPitySheet: View {
-    let dial: PullsBoard.Dial
-    @Environment(PublicStation.self) private var station
-
-    var body: some View {
-        // The tapped dial can be older than the saved pity, so the draft reads its own.
-        PullsPityEditor(PullsPityDraft(station.inputs, channel: dial.channel))
-    }
-}
-
-private struct PullsPityEditor: View {
     @Environment(PublicStation.self) private var station
     @Environment(\.dismiss) private var dismiss
     @State private var draft: PullsPityDraft
@@ -108,17 +93,11 @@ private struct PullsPityEditor: View {
             .buttonStyle(PullsStyle.sheetKey(.lit, working: save.running))
             .disabled(value == nil)
         }
-        .disabled(save.running)
-        .interactiveDismissDisabled(save.running)
-        .alert("Couldn’t save changes", isPresented: save.$failed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            if case .rejected? = station.writeError {
-                Text("Your saved pity changed. Cancel and open this again.")
-            } else {
-                Text("Check your archive in Settings and try again.")
-            }
-        }
-        .sensoryFeedback(PublicHaptics.failure, trigger: save.failed) { _, failed in failed }
+        .pullsSaveFeedback(save, message: failureMessage)
+    }
+
+    private var failureMessage: String {
+        if case .rejected? = station.writeError { return "Your saved pity changed. Cancel and open this again." }
+        return "Check your archive in Settings and try again."
     }
 }

@@ -20,7 +20,7 @@ struct PullsMarkPulled: Hashable, Sendable {
         let pull: Int
     }
 
-    private let uid: GameUID?
+    fileprivate let uid: GameUID?
     let planID: UUID
     let goal: PullGoal
     let archivesPlan: Bool
@@ -128,16 +128,7 @@ struct PullsMarkPulled: Hashable, Sendable {
         return lines.isEmpty ? nil : lines.joined(separator: " ")
     }
 
-    /// Every Proxy's first queue uses the same default plan ID, so the plan alone can't say whose result this is.
-    nonisolated func apply(to archive: inout PublicArchive, at date: Date, pityAtPull: Int,
-                           outcome: Outcome) throws(PublicArchiveError) {
-        guard archive.profiles.selectedUID == uid else { throw .pullAccountChanged }
-        try archive.plans.update(for: uid) { (planner: inout PullPlanner) throws(PublicArchiveError) in
-            try apply(to: &planner, at: date, pityAtPull: pityAtPull, outcome: outcome)
-        }
-    }
-
-    private nonisolated func apply(to planner: inout PullPlanner, at date: Date, pityAtPull: Int,
+    fileprivate nonisolated func apply(to planner: inout PullPlanner, at date: Date, pityAtPull: Int,
                                    outcome: Outcome) throws(PublicArchiveError) {
         guard planner.activePlanID == planID, planner.activeGoals.contains(goal),
               planner.pity(on: goal.channel) == startingPity,
@@ -155,9 +146,8 @@ struct PullsMarkPulled: Hashable, Sendable {
 
 extension PublicStation {
     func recordResult(_ result: PullsMarkPulled.Entry) async -> Bool {
-        let date = now()
-        return await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
-            try result.mark.apply(to: &archive, at: date, pityAtPull: result.pull, outcome: result.outcome)
+        await savePlannerEdit(for: result.mark.uid) { (planner, date) throws(PublicArchiveError) in
+            try result.mark.apply(to: &planner, at: date, pityAtPull: result.pull, outcome: result.outcome)
         }
     }
 }

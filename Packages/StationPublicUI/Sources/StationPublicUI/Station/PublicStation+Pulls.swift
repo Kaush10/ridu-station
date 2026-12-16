@@ -19,6 +19,18 @@ extension PublicStation {
         return await write { archive in archive.plans.update(for: uid) { change(&$0, now) } }
     }
 
+    /// A sheet may outlive its Proxy. Check its owner and its starting values in the same archive write.
+    func savePlannerEdit(for uid: GameUID?,
+                         _ change: @escaping @Sendable (inout PullPlanner, Date) throws(PublicArchiveError) -> Void) async -> Bool {
+        let now = services.now()
+        return await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
+            guard archive.profiles.selectedUID == uid else { throw .pullAccountChanged }
+            try archive.plans.update(for: uid) { (planner: inout PullPlanner) throws(PublicArchiveError) in
+                try change(&planner, now)
+            }
+        }
+    }
+
     func stepPity(on channel: SignalChannel, by step: Int) async {
         let hard = GachaProbabilityEngine().model(for: channel).hardPity
         await updatePlanner { planner, now in

@@ -60,8 +60,8 @@ struct PullsScreen: View {
             switch panel {
             case .library, .actions:
                 PullsLibrarySheet(board: board, actions: panel == .actions)
-            case .pity(let dial):
-                PullsPitySheet(dial: dial)
+            case .pity(let channel):
+                PullsPitySheet(PullsPityDraft(station.inputs, channel: channel))
             case .odds:
                 PullsOddsSheet(board: board)
             case .transfer:
@@ -232,7 +232,7 @@ private struct PullsSheetView: View {
 
 enum PullsPanel: Hashable, Identifiable {
     case library, actions, odds, transfer
-    case pity(PullsBoard.Dial)
+    case pity(SignalChannel)
     case completion(SavedPullPlan)
     var id: Self { self }
 }
