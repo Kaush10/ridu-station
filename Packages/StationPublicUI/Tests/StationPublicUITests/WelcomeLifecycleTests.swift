@@ -28,8 +28,8 @@ struct WelcomeLifecycleTests {
     }
 
     @Test func theWelcomeComesFromTheArchiveWhileEveryFeedIsStillOut() async throws {
+        // Left open: a feed that opens its request on a closed session raises and ends the whole test process.
         let held = PublicFixtureProtocol.session { _ in .hold }
-        defer { held.invalidateAndCancel() }
         let services = replacing(try PublicFixture.services(for: .accountSignIn, welcome: .inMemory()), session: held)
         let station = PublicStation(services: services)
         let opening = Task { await station.start() }
@@ -84,7 +84,7 @@ struct WelcomeLifecycleTests {
         let onlyRoles = PublicFixtureProtocol.session { request in
             request.url?.host() == "api-account-os.hoyolab.com" ? fixture(request) : .hold
         }
-        defer { onlyRoles.invalidateAndCancel() }
+        // Left open, as above: signing in starts reads this test can't await.
         let storage = ScriptedVault()
         let services = replacing(base, vault: PublicKeychainVault(storage: storage), session: onlyRoles)
         let station = PublicStation(services: services)
