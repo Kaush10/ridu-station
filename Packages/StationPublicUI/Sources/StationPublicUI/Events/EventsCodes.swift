@@ -3,18 +3,12 @@ import StationDesignKit
 import SwiftUI
 
 struct EventsCodeRow: View {
-    enum Place {
-        case card, sheet
-    }
-
     let code: EventsBoard.Code
     let line: EventsCodeLine
-    let place: Place
-    var showsTrailing = true
     var signIn: () -> Void = {}
 
     var body: some View {
-        HStack(spacing: place == .card ? 12 : 10) {
+        HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(line.code)
                     .publicText(EventsStyle.code, color: codeColor)
@@ -23,28 +17,27 @@ struct EventsCodeRow: View {
                     .minimumScaleFactor(0.7)
                 if !line.detail.isEmpty {
                     HStack(spacing: 6) {
-                        if place == .sheet || !showsTrailing, line.mark == .new { EventsLamp() }
                         Text(line.detail).publicText(PublicType.detail).publicLineLimit()
                     }
                 }
             }
             Spacer(minLength: 8)
-            if showsTrailing {
-                if place == .sheet, line.isIdle {
+            Group {
+                if line.isIdle {
                     EventsCopyKey(code: line.code)
                 } else if line.needsAccount {
                     // A real button, so the combined row reads and activates as one.
                     Button(action: signIn) {
-                        EventsCodeMark(mark: line.mark, place: place).publicHitOutset(horizontal: 8, vertical: 14)
+                        EventsCodeMark(mark: line.mark).publicHitOutset(horizontal: 8, vertical: 14)
                     }
                     .buttonStyle(.plain)
                 } else {
-                    EventsCodeMark(mark: line.mark, place: place)
+                    EventsCodeMark(mark: line.mark)
                 }
             }
         }
         .padding(.vertical, 8)
-        .frame(minHeight: place == .card ? 64 : 62)
+        .frame(minHeight: 62)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .sensoryFeedback(trigger: EventsCodeLine.phase(of: code)) { old, _ in
@@ -63,7 +56,6 @@ struct EventsCodeRow: View {
 
 struct EventsCodeMark: View {
     let mark: EventsCodeLine.Mark
-    var place: EventsCodeRow.Place = .card
 
     var body: some View {
         Group {
@@ -77,7 +69,7 @@ struct EventsCodeMark: View {
                 EventsSpinner(color: PublicColor.text)
             case .redeemed(let when):
                 HStack(spacing: 6) {
-                    EventsCheckDot(size: place == .sheet ? 24 : 20)
+                    EventsCheckDot(size: 20)
                     Text(when).publicText(PublicType.detail)
                 }
             case .used:
@@ -188,7 +180,7 @@ struct EventsPressStyle: ButtonStyle {
     }
 }
 
-struct EventsRedeemBay: View {
+enum EventsRedeemBay {
     nonisolated struct GuestCopy: Equatable {
         let title: String
         let payload: String
@@ -203,157 +195,37 @@ struct EventsRedeemBay: View {
                          payload: codes.new.map(\.code).joined(separator: "\n"))
     }
 
-    let codes: EventsBoard.Codes
-    let place: EventsCodeRow.Place
-    var onLink: () -> Void
-    @Environment(PublicStation.self) private var station
-    @Environment(EventsRedeemQueue.self) private var queue
-    @State private var copied = false
-
-    private enum Face: Hashable {
-        case redeem(Int), held, wait(Date), sent, none
-    }
-
-    private var face: Face {
-        let phases = codes.new.compactMap(EventsCodeLine.phase(of:))
-        if queue.isRunning || phases.contains(.redeeming) { return .held }
-        let sendable = codes.sendable
-        if !sendable.isEmpty { return .redeem(sendable.count) }
-        for case .rateLimited(let until) in phases { return .wait(until) }
-        return phases.contains(.redeemed) ? .sent : .none
-    }
-
-    private var height: CGFloat { place == .sheet ? 50 : PublicMetric.key }
-
-    var body: some View {
-        VStack(spacing: 8) {
-            if codes.canRedeem {
-                let face = face
-                ZStack { key(face) }
-                    .animation(PublicMotion.light, value: face)
-                if face != .sent, let uid = codes.uid {
-                    Text(EventsFormat.uidLine(uid, region: codes.region))
-                        .publicText(EventsStyle.note)
-                        .frame(maxWidth: .infinity)
-                }
-            } else {
-                if let guestCopy = Self.guestCopy(for: codes) {
-                    Button {
-                        EventsPasteboard.copy(guestCopy.payload)
-                        copied = true
-                    } label: {
-                        HStack(spacing: 8) {
-                            EventsCopyGlyph(copied: copied, color: copied ? PublicColor.up : PublicColor.onLit)
-                            Text(copied ? "Copied" : guestCopy.title).contentTransition(.opacity)
-                        }
-                    }
-                    .buttonStyle(PublicKeyStyle(height: height, label: label, phase: copied ? .confirmed : .ready))
-                    .disabled(copied)
-                    .task(id: copied) {
-                        guard copied else { return }
-                        try? await Task.sleep(for: .seconds(1.5))
-                        copied = false
-                    }
-                }
-                Button(action: onLink) {
-                    HStack(spacing: 10) {
-                        EventsGlyph.link
-                            .stroke(PublicColor.figureDim, style: StrokeStyle(lineWidth: 1.7, lineCap: .round))
-                            .frame(width: 18, height: 18)
-                        Text("Link HoYoLAB for one-tap redeem")
-                            .publicText(PublicType.rowTitle)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        EventsGlyph.chevron
-                            .stroke(PublicColor.muted, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
-                            .frame(width: 8, height: 12)
-                    }
-                    .padding(.leading, 12)
-                    .padding(.trailing, 14)
-                    .padding(.vertical, 6)
-                    .frame(minHeight: 48)
-                    .publicSurface(EventsStyle.linkRow)
-                    .contentShape(.rect(cornerRadius: 14))
-                }
-                .buttonStyle(EventsPressStyle(feel: PublicHaptics.metalKey))
-            }
-        }
-    }
-
-    private var label: PublicTextStyle { place == .sheet ? EventsStyle.sheetKey : PublicType.keyLabel }
-
-    @ViewBuilder private func key(_ face: Face) -> some View {
-        switch face {
-        case .redeem(let count):
-            Button {
-                Task { await queue.redeem(codes.sendable, with: station) }
-            } label: {
-                HStack(spacing: 8) {
-                    EventsGlyph.key
-                        .stroke(PublicColor.onLit, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
-                        .frame(width: 18, height: 18)
-                    Text(count == 1 ? "Redeem on HoYoLAB" : "Redeem \(count) on HoYoLAB").contentTransition(.numericText())
-                }
-            }
-            .buttonStyle(PublicKeyStyle(height: height, label: label))
-            .transition(.opacity)
-        case .held:
-            Text("Redeeming…")
-                .publicKeyReadout(.working, height: height, label: label)
-                .transition(.opacity)
-        case .wait(let until):
-            HStack(spacing: 8) {
-                Text("Try again in")
-                EventsWaitFigure(until: until, color: PublicColor.detail, style: label.colored(PublicColor.detail))
-            }
-            .publicKeyReadout(.ready, height: height, label: label)
-            .disabled(true)
-            .transition(.opacity)
-        case .sent:
-            HStack(spacing: 8) {
-                EventsLamp()
-                Text("Sent to in-game mail")
-            }
-            .publicKeyReadout(.confirmed, height: height, label: label)
-            .transition(.opacity)
-        case .none:
-            EmptyView()
-        }
-    }
 }
 
-struct EventsHistoryRow: View {
-    let line: EventsCodeLine
+struct CodeHistoryItem: Identifiable {
+    let id: String
+    let result: String
+    let date: String
 
-    var body: some View {
-        HStack(spacing: 10) {
-            if line.codeTone == .struck {
-                Text(line.code)
-                    .publicText(EventsStyle.codeSettled, color: EventsStyle.faint)
-                    .strikethrough(color: EventsStyle.faint)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Spacer(minLength: 8)
-                EventsCodeMark(mark: line.mark)
-            } else {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(line.code).publicText(EventsStyle.codeSettled).lineLimit(1).minimumScaleFactor(0.7)
-                    Text(line.detail).publicText(PublicTextStyle(13, color: PublicColor.muted)).publicLineLimit()
-                }
-                Spacer(minLength: 8)
-                EventsCodeMark(mark: line.mark)
+    static func history(_ codes: EventsBoard.Codes, in inputs: PublicInputs) -> [Self] {
+        let format = EventsFormat(region: codes.region)
+        var seen = Set<String>()
+        let saved = codes.uid.map { inputs.archive.claims.redemptions(of: $0) } ?? []
+        var rows = saved.reversed().compactMap { record -> Self? in
+            guard seen.insert(record.code.rawValue).inserted else { return nil }
+            let result = switch record.outcome {
+            case .redeemed: "Redeemed"
+            case .alreadyRedeemed: "Already used"
+            case .expired: "Expired"
+            case .invalid: "Invalid"
+            case .ineligible: "Ineligible"
             }
+            return Self(id: record.code.rawValue, result: result, date: format.day(record.at))
         }
-        .padding(.vertical, 6)
-        .frame(minHeight: line.codeTone == .struck ? 46 : 56)
-        .accessibilityElement(children: .combine)
+        for entry in codes.expired where seen.insert(entry.code).inserted {
+            rows.append(Self(id: entry.code, result: "Expired", date: entry.expires.map(format.day) ?? ""))
+        }
+        return rows
     }
 }
 
 struct EventsHistoryFold: View {
-    let codes: EventsBoard.Codes
-    let now: Date
-    let format: EventsFormat
-    let alone: Bool
+    let items: [CodeHistoryItem]
     @State private var open = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -363,121 +235,78 @@ struct EventsHistoryFold: View {
                 withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) { open.toggle() }
             } label: {
                 HStack(spacing: 8) {
-                    EventsGlyph.historyCheck
-                        .stroke(codes.redeemed.isEmpty ? EventsStyle.faint : PublicColor.up,
-                                style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                        .frame(width: 14, height: 14)
-                    Text(codes.historyLine)
-                        .publicText(alone ? PublicTextStyle(15, color: PublicColor.detail) : PublicTextStyle(13, color: PublicColor.muted))
-                        .contentTransition(.numericText())
+                    Text("History").publicText(PublicType.rowTitle)
                     Spacer(minLength: 8)
+                    Text(String(items.count)).publicText(PublicType.detail)
                     StationDisclosure(expanded: open).foregroundStyle(PublicColor.muted)
                 }
-                .padding(.leading, 16)
-                .padding(.trailing, 22)
-                .padding(.vertical, 8)
-                .frame(minHeight: alone ? 52 : 46)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 48)
                 .contentShape(Rectangle())
             }
             .buttonStyle(EventsRowStyle())
-            .accessibilityLabel(codes.historyLine)
             .accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
                 VStack(spacing: 0) {
-                    ForEach(Array((codes.redeemed + codes.expired).enumerated()), id: \.element.id) { index, code in
-                        if index > 0 { EventsHairline(color: EventsStyle.hairline) }
-                        EventsHistoryRow(line: EventsCodeLine(code, now: now, format: format))
+                    ForEach(items) { item in
+                        EventsHairline(color: EventsStyle.separator)
+                        HStack(spacing: 10) {
+                            Text(item.id).publicText(EventsStyle.codeSettled)
+                            Spacer(minLength: 0)
+                            VStack(alignment: .trailing, spacing: 1) {
+                                Text(item.result).publicText(PublicType.detail)
+                                if !item.date.isEmpty { Text(item.date).publicText(EventsStyle.note) }
+                            }
+                        }
+                        .padding(.vertical, 9)
+                        .accessibilityElement(children: .combine)
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.bottom, 6)
                 .transition(.opacity)
             }
         }
-        .publicSurface(EventsStyle.fold)
+        .publicSurface(.well(radius: 16))
     }
 }
 
 struct EventsCodesSection: View {
     let codes: EventsBoard.Codes
-    let now: Date
-    let format: EventsFormat
     var onOpen: () -> Void
-    var onLink: () -> Void
     @Environment(EventsRedeemQueue.self) private var queue
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let waiting = codes.waiting
         VStack(alignment: .leading, spacing: 12) {
-            EventsSectionHeader(title: "Redemption codes",
-                                count: waiting.isEmpty ? "No new codes" : "\(waiting.count) new")
-            PublicSlab(padding: EdgeInsets()) {
-                VStack(spacing: 0) {
-                    if !waiting.isEmpty {
-                        sealedBundle(waiting)
-                        if !codes.canRedeem {
-                            EventsHairline(color: EventsStyle.separator)
-                            EventsRedeemBay(codes: codes, place: .card, onLink: onLink)
-                                .padding(EdgeInsets(top: 12, leading: 14, bottom: 14, trailing: 14))
+            EventsSectionHeader(title: "Redemption codes", count: nil)
+            Button(action: onOpen) {
+                let count = codes.waiting.count
+                let available = codes.waiting.flatMap(\.rewards).map(\.polychromes).reduce(0, +)
+                let active = queue.isRunning || queue.ceremony != nil
+                if count > 0 && !active {
+                    CodeRewardDisplay(amount: available > 0 ? available : count,
+                                      caption: available > 0 ? (count == 1 ? "1 new code" : "\(count) new codes") : "Available",
+                                      compact: true, countOnly: available == 0)
+                } else {
+                    HStack(spacing: 12) {
+                        if queue.isRunning {
+                            ProgressView()
+                        } else {
+                            Image(systemName: active ? "checklist" : "gift")
+                                .foregroundStyle(PublicColor.detail)
                         }
-                    } else if !codes.redeemed.isEmpty || !codes.expired.isEmpty {
-                        EventsHistoryFold(codes: codes, now: now, format: format, alone: true)
-                    } else {
-                        Text("No active codes")
-                            .publicText(PublicTextStyle(15, color: PublicColor.detail))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
-                            .frame(minHeight: 52)
+                        Text(active ? (queue.isRunning ? "Redeeming codes…" : "Review results") : "No new codes")
+                            .publicText(PublicType.rowTitle)
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(PublicColor.muted)
                     }
+                    .padding(16)
+                    .publicSurface(.well(radius: 16))
                 }
-                .clipShape(.rect(cornerRadius: PublicRadius.slab, style: .continuous))
             }
+            .buttonStyle(EventsPressStyle(feel: PublicHaptics.metalKey))
+            .accessibilityHint("Opens redemption codes")
+            .accessibilityIdentifier("events.codes.open")
         }
         .padding(.horizontal, PublicMetric.gutter)
-    }
-
-    private func sealedBundle(_ waiting: [EventsBoard.Code]) -> some View {
-        let polychromes = waiting.flatMap(\.rewards).map(\.polychromes).reduce(0, +)
-        return HStack(spacing: 16) {
-            Button(action: onOpen) {
-                EventsMiniEnvelopeView(codes: waiting.map(\.code))
-            }
-            .buttonStyle(.plain)
-            .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 0) {
-                Text("\(waiting.count) \(waiting.count == 1 ? "code" : "codes")")
-                    .publicText(PublicType.detail)
-                    .padding(.bottom, 2)
-                if polychromes > 0 {
-                    let layout = typeSize.publicStacks
-                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-                        : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
-                    layout {
-                        Text(EventsFormat.number(polychromes))
-                            .publicText(EventsStyle.bundleFigure)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                        Text("Polychromes")
-                            .publicText(EventsStyle.bundleUnit)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    .padding(.bottom, 14)
-                } else {
-                    Text("In-game Mail")
-                        .publicText(PublicType.rowTitle)
-                        .padding(.bottom, 14)
-                }
-                Button(codes.canRedeem ? "Open" : "View", action: onOpen)
-                    .buttonStyle(PublicKeyStyle(kind: .lit, height: 40, label: PublicType.keyLabel))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens redemption codes")
     }
 }

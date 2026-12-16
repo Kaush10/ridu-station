@@ -121,7 +121,6 @@ promotion_ceilings = {
         # These shadows follow the transparent artwork's silhouette.
         public_ui + "Endgame/EndgameParts.swift": 1,
         public_ui + "Events/EventsArt.swift": 1,
-        public_ui + "Events/EventsCeremonyVisuals.swift": 1,
     },
 }
 swift_noncode = re.compile(

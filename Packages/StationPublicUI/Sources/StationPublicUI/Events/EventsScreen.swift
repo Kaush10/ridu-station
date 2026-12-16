@@ -89,13 +89,7 @@ struct EventsScreen: View {
                     .zIndex(-1)
                 }
 
-                EventsCodesSection(
-                    codes: board.codes,
-                    now: inputs.now,
-                    format: format,
-                    onOpen: { navigation.present(.codes, on: .events) },
-                    onLink: { navigation.present(.accountPage(.signIn), on: .events) }
-                )
+                EventsCodesSection(codes: board.codes) { navigation.present(.codes, on: .events) }
 
                 if !board.runningNow.isEmpty {
                     EventsRunningNowSection(

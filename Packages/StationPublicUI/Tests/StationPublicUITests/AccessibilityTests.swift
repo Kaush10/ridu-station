@@ -16,7 +16,7 @@ struct AccessibilityTests {
         let line = EventsCodeLine(code, now: Date(timeIntervalSince1970: 0), format: EventsFormat(region: .america))
         var signIns = 0
 
-        let elements = try await accessibilityElements(of: EventsCodeRow(code: code, line: line, place: .sheet) { signIns += 1 })
+        let elements = try await accessibilityElements(of: EventsCodeRow(code: code, line: line) { signIns += 1 })
 
         let row = try #require(elements.first)
         #expect(elements.count == 1)
