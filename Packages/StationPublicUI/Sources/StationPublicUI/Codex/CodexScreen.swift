@@ -100,7 +100,14 @@ struct CodexScreen: View {
         .scrollDismissesKeyboard(.immediately)
         .sensoryFeedback(PublicHaptics.segment, trigger: switches)
         .sensoryFeedback(PublicHaptics.selection, trigger: opens)
-        .modifier(CodexSheets(browse: $browse, builds: $builds))
+        .modifier(CodexSheets(browse: $browse, builds: $builds) { page, opening, uid in
+            guard inputs.uid == uid, navigation.extras(of: .codex) == opened,
+                  let band = deck.band(returningTo: page, from: opening, catalog: inputs.catalog,
+                                       ledger: layout.wrappedValue == .ledger, marks: marks) else { return }
+            withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
+                position.scrollTo(id: band, anchor: .center)
+            }
+        })
         .onAppear {
             let extras = navigation.extras(of: .codex)
             if CodexListPreferences.restoresLists, extras.isEmpty, let last = CodexCategory(rawValue: lastCategory) {
@@ -301,20 +308,38 @@ struct CodexScreen: View {
 private struct CodexSheets: ViewModifier {
     @Binding var browse: CodexBrowse?
     @Binding var builds: AgentsBrowse?
+    let onReturn: (CodexPage, CodexDeckTarget, GameUID?) -> Void
+    @State private var paged = DeckPageMark<CodexPage>()
+    @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
 
     func body(content: Content) -> some View {
         content
             .sheet(item: navigation.codexSheetBinding(of: .codex)) { [browse] route in
-                CodexPresentedSheet(route: route, root: .codex, browse: browse?.route == route ? browse : nil)
+                CodexPresentedSheet(route: route, root: .codex, browse: browse?.route == route ? browse : nil) {
+                    paged.item = $0
+                }
             }
             .sheet(item: navigation.sheet(of: .codex, where: { !$0.isAccount })) { [builds] route in
-                AgentsSheet(route: route, root: .codex, browse: builds?.route == route ? builds : nil)
+                AgentsSheet(route: route, root: .codex, browse: builds?.route == route ? builds : nil) { target in
+                    if case .agent(let id) = target {
+                        paged.item = station.inputs.catalog.agent(id).map { CodexPage($0) }
+                    }
+                }
             }
-            .onChange(of: navigation.codexSheet(of: .codex)) { _, route in
+            .onChange(of: navigation.codexSheet(of: .codex)) { old, route in
+                if let browse, browse.route == old, let page = paged.item, !navigation.hasSheet(on: .codex) {
+                    onReturn(page, .route(browse.route), browse.uid)
+                }
+                paged.item = nil
                 if browse?.route != route { browse = nil }
             }
-            .onChange(of: navigation.sheet(of: .codex)) { _, route in
+            .onChange(of: navigation.sheet(of: .codex)) { old, route in
+                if let builds, builds.route == old, case .build(let id, _) = builds.route,
+                   let page = paged.item, !navigation.hasSheet(on: .codex) {
+                    onReturn(page, .build(id), builds.uid)
+                }
+                paged.item = nil
                 if builds?.route != route { builds = nil }
             }
     }
@@ -397,6 +422,7 @@ struct CodexPresentedSheet: View {
     let route: CodexSheetRoute
     let root: PublicRoot
     var browse: CodexBrowse? = nil
+    var onPage: (CodexPage) -> Void = { _ in }
 
     var body: some View {
         #if DEBUG
@@ -420,9 +446,9 @@ struct CodexPresentedSheet: View {
         case .driveDisc(let id, let name):
             DriveDiscInspectSheet(discID: id, discName: name, root: root)
         case .bangboo(let name):
-            CodexBangbooSheet(name: name, browse: browse)
+            CodexBangbooSheet(name: name, browse: browse, onPage: onPage)
         case .agentKit(let name):
-            CodexAgentKitSheet(name: name, root: root, browse: browse)
+            CodexAgentKitSheet(name: name, root: root, browse: browse, onPage: onPage)
         case .shiyuFrontiers(let cycleID):
             ShiyuFrontierSheet(cycleID: cycleID)
         case .stageBuffs(let cycleId, let buffName):

@@ -77,7 +77,7 @@ struct BuildKit: View {
             withAnimation(PublicMotion.reducedToFade(PublicMotion.tabSnap, reduceMotion)) { selected = kind }
         } label: {
             VStack(spacing: 5) {
-                icon(kind, fallback: fallback(kind))
+                KitSkillIcon(kind: kind, size: 30)
                     .publicSurface(AgentSheetStyle.lcd(15))
                 Text(BuildFormat.skill(kind))
                     .publicText(PublicTextStyle(12, .medium, maxScale: 1.3), color: active ? PublicColor.chromeSatinInk : PublicColor.figureDim)
@@ -99,17 +99,25 @@ struct BuildKit: View {
         .accessibilityValue(level == nil ? "Unknown" : "Level \(value)")
         .accessibilityAddTraits(active ? .isSelected : [])
     }
+}
 
-    private func icon(_ kind: SkillKind, fallback: String) -> some View {
+struct KitSkillIcon: View {
+    let kind: SkillKind
+    let size: CGFloat
+    @Environment(PublicStation.self) private var station
+
+    var body: some View {
         PublicRemoteImage(station.inputs.remoteArt ? CodexDrawerArt.skill(kind) : nil, fit: true) {
-            Image(systemName: fallback).fixedPublicFont(.symbol(19, .semibold)).foregroundStyle(PublicColor.figureDim)
+            Image(systemName: symbol)
+                .fixedPublicFont(.symbol(size == 30 ? 19 : 14, .semibold))
+                .foregroundStyle(PublicColor.figureDim)
         }
-        .frame(width: 30, height: 30)
+        .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
 
-    private func fallback(_ category: SkillKind) -> String {
-        switch category {
+    private var symbol: String {
+        switch kind {
         case .basic: "hand.raised.fill"
         case .dodge: "chevron.up.2"
         case .assist: "person.2.fill"

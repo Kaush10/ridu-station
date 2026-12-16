@@ -24,7 +24,7 @@ struct AgentsScreen: View {
     @State private var stripTaps = 0
     @State private var opens = 0
     @State private var browse: AgentsBrowse?
-    @State private var paged = AgentsPagedMark()
+    @State private var paged = DeckPageMark<AgentsDeckTarget>()
     @AppStorage(CodexListScope.agents.layoutKey) private var agentsLayout = CodexListLayout.gallery
     @AppStorage(CodexListScope.agents.sortKey) private var agentsSort = "level"
     @AppStorage(CodexListScope.bangboos.layoutKey) private var bangboosLayout = CodexListLayout.gallery
@@ -65,7 +65,7 @@ struct AgentsScreen: View {
                     } else {
                         DeckView(kind: deck.kind, sections: deck.sections, layout: layout.wrappedValue, proxy: proxy,
                                  selected: [], chrome: chrome(board, searched: searched),
-                                 marks: marks, onOpen: { open(deck.targets[$0.id]) },
+                                 marks: marks, onOpen: { open(deck.targets[$0.id], from: deck) },
                                  menu: { menu(deck.targets[$0.id], board: board) }) {
                             if let onDeck {
                                 anchor(onDeck, band: band)
@@ -108,7 +108,7 @@ struct AgentsScreen: View {
             }
         }
         .stationSearch(list == .agents ? $agentSearch : $bangbooSearch, in: searchFace(board),
-                       isPresented: $searching, open: { open(deck.searchTarget($0, in: board)) }) {
+                       isPresented: $searching, open: { open(deck.searchTarget($0, in: board), from: deck) }) {
             ViewSortMenu(layout: layout) {
                 AgentsViewMenu(list: list, owned: board.source == .hoyolab, sort: list == .agents ? $agentsSort : $bangboosSort,
                                tokens: tokens, starredFirst: $starredFirst)
@@ -123,7 +123,7 @@ struct AgentsScreen: View {
                 + AgentsStyle.specialties.map { CodexArtwork.icon(for: $0) })
         }
         .sheet(item: navigation.sheet(of: .agents, where: { !$0.isAccount })) { [browse, paged] route in
-            AgentsSheet(route: route, root: .agents, browse: browse?.route == route ? browse : nil) { paged.agent = $0 }
+            AgentsSheet(route: route, root: .agents, browse: browse?.route == route ? browse : nil) { paged.item = $0 }
         }
         .onChange(of: navigation.sheet(of: .agents)) { _, route in
             if !navigation.hasSheet(on: .agents) { returnToPaged(in: deck) }
@@ -406,13 +406,15 @@ struct AgentsScreen: View {
         }
     }
 
-    private func open(_ target: AgentsDeckTarget?) {
+    private func open(_ target: AgentsDeckTarget?, from deck: AgentsDeck) {
         switch target {
         case .agent(let id), .kit(let id):
             opens += 1
             openListed(id)
         case .bangboo(let id):
             opens += 1
+            browse = AgentsBrowse(bangboo: id, from: deck, uid: station.inputs.uid)
+            paged.item = nil
             present(.bangboo(id))
         case .codexAgent(let name):
             opens += 1
@@ -428,15 +430,15 @@ struct AgentsScreen: View {
         let browse = AgentsBrowse(opening: agent, from: station.agentsBoard, query: query, uid: station.inputs.uid,
                                   fromOnDeck: fromOnDeck)
         self.browse = browse
-        paged.agent = nil
+        paged.item = nil
         present(browse.route)
     }
 
-    /// Brings the agent the closing build was paged to back into view. A link that closes the sheet with its own list
+    /// Brings the last card shown in the drawer back into view. A link that closes the sheet with its own list
     /// options decides the list itself.
     private func returnToPaged(in deck: AgentsDeck) {
         guard navigation.extras(of: .agents) == opened,
-              let band = browse?.band(returningTo: paged.agent, on: station.inputs.uid, in: deck,
+              let band = browse?.band(returningTo: paged.item, on: station.inputs.uid, in: deck,
                                       ledger: layout.wrappedValue == .ledger, marks: marks) else { return }
         withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
             position.scrollTo(id: band, anchor: .center)

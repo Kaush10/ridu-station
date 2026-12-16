@@ -218,6 +218,11 @@ struct DeckBandCards: Identifiable {
     }
 }
 
+/// Paging should not redraw the list behind a sheet.
+final class DeckPageMark<Item> {
+    var item: Item?
+}
+
 final class UnobservedScrollMarks {
     var cards: Set<String> = []
     var pinned: Set<String> = []
@@ -228,8 +233,21 @@ final class UnobservedScrollMarks {
 
     /// Keep the visible cards under their heading when changing layouts, even deep in a long section.
     func anchor(in sections: [DeckSection]) -> DeckPlace? {
-        guard let section = sections.last(where: { pinned.contains($0.id) }) else { return nil }
-        return place(in: [section]) ?? DeckPlace(id: section.id, anchor: .top)
+        guard let index = sections.lastIndex(where: { pinned.contains($0.id) }) else { return nil }
+        // The last band can already be under the pin while the next section is visible.
+        return place(in: Array(sections[index...])) ?? DeckPlace(id: sections[index].id, anchor: .top)
+    }
+
+    /// A drawer can page away from its opening card. Only move if the destination is obscured.
+    func bandToReveal(in sections: [DeckSection], ledger: Bool, matching matches: (DeckCard) -> Bool) -> String? {
+        for section in sections {
+            for band in DeckBandCards.bands(in: section) where band.cards.contains(where: matches) {
+                if let frame = bands[band.id], frame.minY >= section.headerHeight(ledger: ledger) - 1,
+                   frame.maxY <= viewport + 1 { return nil }
+                return band.id
+            }
+        }
+        return nil
     }
 
     /// The first band whose top is in view, and the anchor that lands it back at the same offset.

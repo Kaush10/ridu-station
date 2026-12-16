@@ -4,14 +4,20 @@ import SwiftUI
 
 struct BangbooSheet: View {
     let bangboo: Int
+    @State var browse: AgentsBrowse?
+    let onPage: (Int) -> Void
     @State private var current: Int?
     @State private var openPartners = false
     @Environment(PublicStation.self) private var station
 
     var body: some View {
         StationDrawer(.heroPeek, prefersFull: openPartners || AgentDrawerFixture.board == "04.12") {
-            if let board = BangbooBoard(station.inputs, bangboo: current ?? bangboo) {
-                OwnedBangbooDrawer(board: board, openPartners: $openPartners, onStep: { current = $0 })
+            let order = browse.flatMap { $0.uid == station.inputs.uid ? $0.bangboos : nil } ?? []
+            if let board = BangbooBoard(station.inputs, bangboo: current ?? bangboo, order: order) {
+                OwnedBangbooDrawer(board: board, openPartners: $openPartners) { next in
+                    current = next
+                    onPage(next)
+                }
             } else if station.inputs.readingBangboos {
                 AgentReadingRow(label: "Reading Bangboos")
             } else {

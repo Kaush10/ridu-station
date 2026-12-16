@@ -101,25 +101,39 @@ struct DeckArtView: View {
                 PublicFramedImage(url, framing: framing.cacheName, live: framing.isMorphing) {
                     framing.place(image: $0, frame: $1)
                 } placeholder: {
-                    Color.clear
+                    initials(p, size: size)
                 }
-            } else if url != nil {
-                PublicRemoteImage(url, focus: UnitPoint(x: 0.5, y: 0.2))
             } else {
-                monogram(AgentsPortrait.monogram(card.name), label: nil, p: p, size: size)
+                PublicRemoteImage(url, focus: UnitPoint(x: 0.5, y: 0.2)) {
+                    initials(p, size: size)
+                }
             }
         case .contained(let url):
-            PublicRemoteImage(url, fit: true)
-                .frame(width: size.width, height: min(size.width, size.height))
-                .scaleEffect(1 + 0.5 * p, anchor: UnitPoint(x: 0.5, y: 0.18))
-                .frame(maxHeight: .infinity, alignment: .top)
+            let side = min(size.width, size.height)
+            let zoom = 1 + 0.5 * p
+            let anchor = UnitPoint(x: 0.5, y: 0.18)
+            PublicRemoteImage(url, fit: true) {
+                initials(p, size: CGSize(width: size.width, height: side))
+                    .scaleEffect(1 / zoom, anchor: anchor)
+            }
+            .frame(width: size.width, height: side)
+            .scaleEffect(zoom, anchor: anchor)
+            .frame(maxHeight: .infinity, alignment: .top)
         case .cutout(let url):
-            PublicRemoteImage(url, focus: UnitPoint(x: 0.4, y: 0.12))
-                .scaleEffect(1 + 0.4 * p, anchor: UnitPoint(x: 0.5, y: 0.22))
+            let zoom = 1 + 0.4 * p
+            let anchor = UnitPoint(x: 0.5, y: 0.22)
+            PublicRemoteImage(url, focus: UnitPoint(x: 0.4, y: 0.12)) {
+                initials(p, size: size).scaleEffect(1 / zoom, anchor: anchor)
+            }
+            .scaleEffect(zoom, anchor: anchor)
         case .object(let url):
-            object(p) { PublicRemoteImage(url, fit: true) }
+            object(p) { side in
+                PublicRemoteImage(url, fit: true) {
+                    initials(p, size: CGSize(width: side, height: side))
+                }
+            }
         case .discFace(let url):
-            object(p) {
+            object(p) { _ in
                 PublicRemoteImage(url, fit: true) { Circle().fill(PublicColor.bezel) }.clipShape(.circle)
             }
         case .monogram(let initials, let label):
@@ -127,10 +141,14 @@ struct DeckArtView: View {
         }
     }
 
-    private func object(_ p: Double, @ViewBuilder _ image: () -> some View) -> some View {
+    private func initials(_ p: Double, size: CGSize) -> some View {
+        monogram(AgentsPortrait.monogram(card.name), label: nil, p: p, size: size)
+    }
+
+    private func object(_ p: Double, @ViewBuilder _ image: (CGFloat) -> some View) -> some View {
         let side = cell.object + (DeckStyle.rowObject - cell.object) * p
         let top = cell.objectTop + ((DeckMorph.avatar - DeckStyle.rowObject) / 2 - cell.objectTop) * p
-        return image()
+        return image(side)
             .frame(width: side, height: side)
             .padding(.top, top)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

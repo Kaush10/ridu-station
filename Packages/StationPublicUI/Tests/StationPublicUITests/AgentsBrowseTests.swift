@@ -29,6 +29,33 @@ struct AgentsBrowseTests {
         agent.flatMap { AgentsBoard(station.inputs).agent($0)?.name }
     }
 
+    @Test func ownedBangboosPageWithinTheDrawnFilterAndReturnToTheLastCard() async throws {
+        let station = try await openStation()
+        let inputs = station.inputs
+        let board = AgentsBoard(inputs)
+        let ice = AgentsDeck.bangboos(board, catalog: inputs.catalog.bangboos,
+                                      search: AgentSearchQuery(tokens: [.attribute(.ice)]), sort: "level")
+        let penguin = try #require(board.bangboos.first { $0.name == "Penguinboo" }).id
+        let shark = try #require(board.bangboos.first { $0.name == "Sharkboo" }).id
+        let browse = AgentsBrowse(bangboo: penguin, from: ice, uid: inputs.uid)
+        let first = try #require(BangbooBoard(inputs, bangboo: penguin, order: browse.bangboos))
+        #expect(first.pager == "01 / 02")
+        #expect(first.neighbour(1) == shark)
+        #expect(first.neighbour(-1) == nil)
+        let last = try #require(BangbooBoard(inputs, bangboo: shark, order: browse.bangboos + [-1]))
+        #expect(last.pager == "02 / 02")
+        #expect(last.neighbour(1) == nil)
+        let marks = UnobservedScrollMarks()
+        let band = try #require(browse.band(returningTo: .bangboo(shark), on: inputs.uid, in: ice, ledger: false, marks: marks))
+        #expect(band == DeckBandCards.bands(in: ice.sections[1]).first?.id)
+        #expect(browse.band(returningTo: .bangboo(penguin), on: inputs.uid, in: ice, ledger: true, marks: marks) == nil)
+        #expect(browse.band(returningTo: .bangboo(shark), on: nil, in: ice, ledger: true, marks: marks) == nil)
+        let sorted = AgentsDeck.bangboos(board, catalog: inputs.catalog.bangboos, search: AgentSearchQuery(), sort: "name")
+        let order = AgentsBrowse(bangboo: penguin, from: sorted, uid: inputs.uid).bangboos
+        #expect(order.compactMap { id in board.bangboos.first { $0.id == id }?.name } == sorted.sections.flatMap(\.cards).map(\.name))
+        #expect(BangbooBoard(inputs, bangboo: penguin, order: [shark])?.pager == "01 / 14")
+    }
+
     @Test func aFilteredListPagesOnlyThroughItsMatchesAndWrapsThere() async throws {
         let station = try await openStation()
         let fire = try browse(station, opening: "Evelyn", search: AgentSearchQuery(tokens: [.attribute(.fire)]))
@@ -124,7 +151,7 @@ struct AgentsBrowseTests {
     /// The names in the band the list scrolls to when a build opened on Yixuan closes on `shown`.
     private func returned(_ opened: AgentsBrowse, to shown: AgentID?, on uid: GameUID?, in deck: AgentsDeck,
                           ledger: Bool = false, marks: UnobservedScrollMarks = UnobservedScrollMarks()) -> [String]? {
-        opened.band(returningTo: shown, on: uid, in: deck, ledger: ledger, marks: marks).flatMap { id in
+        opened.band(returningTo: shown.map(AgentsDeckTarget.agent), on: uid, in: deck, ledger: ledger, marks: marks).flatMap { id in
             deck.sections.flatMap { DeckBandCards.bands(in: $0) }.first { $0.id == id }?.cards.map(\.name)
         }
     }
@@ -155,7 +182,7 @@ struct AgentsBrowseTests {
         let opened = try browse(station, opening: "Yixuan")
         let claret = try id("Claret", in: station)
         let deck = deck(station)
-        let band = try #require(opened.band(returningTo: claret, on: station.inputs.uid, in: deck, ledger: false,
+        let band = try #require(opened.band(returningTo: .agent(claret), on: station.inputs.uid, in: deck, ledger: false,
                                             marks: UnobservedScrollMarks()))
         func moves(top: CGFloat) -> Bool {
             let marks = UnobservedScrollMarks()

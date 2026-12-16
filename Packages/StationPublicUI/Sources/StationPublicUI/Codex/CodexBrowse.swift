@@ -103,3 +103,25 @@ extension AgentsBrowse {
         self.init(opening: agent, order: order, uid: uid)
     }
 }
+
+extension CodexDeck {
+    func band(returningTo shown: CodexPage, from opening: CodexDeckTarget, catalog: PublicCatalog,
+              ledger: Bool, marks: UnobservedScrollMarks) -> String? {
+        func page(_ target: CodexDeckTarget?) -> CodexPage? {
+            switch (category, target) {
+            case (.agents, .build(let id)):
+                catalog.agent(id).map { CodexPage($0) }
+            case (.agents, .route(.agentKit(let name))):
+                CodexPage(.agentKit(name: name), in: catalog)
+            case (.bangboos, .route(.bangboo(let name))):
+                CodexPage(.bangboo(name: name), in: catalog)
+            default:
+                nil
+            }
+        }
+        guard let opened = page(opening), !shown.matches(opened) else { return nil }
+        return marks.bandToReveal(in: sections, ledger: ledger) { card in
+            page(targets[card.id])?.matches(shown) == true
+        }
+    }
+}

@@ -535,6 +535,27 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         interruptThenDismiss(title)
     }
 
+    @MainActor func testCodexReturnsToTheLastBuildAfterWrapping() {
+        open("codex", route: "codex?category=agents", extra: ["-StationDrawerTrace", "-codex.layout.agents", "gallery",
+                                                             "-codex.layout.agents.sort", "level",
+                                                             "-codex.layout.agents.restore", "none"])
+        func card(_ name: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name + ",")).firstMatch
+        }
+        let first = card("Astra Yao")
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        first.tap()
+        let trace = drawerTrace()
+        waitFor("land.half", in: trace)
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let left = origin.withOffset(CGVector(dx: 70, dy: trace.frame.minY + 150))
+        left.press(forDuration: 0.01, thenDragTo: left.withOffset(CGVector(dx: app.frame.width - 140, dy: 0)))
+        XCTAssertTrue(app.staticTexts["NOT GRADED"].waitForExistence(timeout: 5))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        XCTAssertTrue(trace.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(card("Seth").wait(for: \.isHittable, toEqual: true, timeout: 6))
+    }
+
     @MainActor func testPagingBetweenGradedAndEmptyBuildsKeepsHalfHeight() {
         open("agents", route: Self.build, extra: ["-StationDrawerTrace"])
         let trace = drawerTrace()

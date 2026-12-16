@@ -6,6 +6,7 @@ struct CodexAgentKitSheet: View {
     let name: String
     let root: PublicRoot
     @State var browse: CodexBrowse?
+    var onPage: (CodexPage) -> Void = { _ in }
 
     @State private var activeName: String?
     @State private var selection: SkillKind?
@@ -67,6 +68,7 @@ struct CodexAgentKitSheet: View {
             guard let next = pager.step(direction) else { return }
             withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
                 activeName = next.name
+                onPage(next)
                 selection = nil
                 jump = nil
             }
@@ -158,7 +160,7 @@ struct CodexAgentKitSheet: View {
                         }
                     } label: {
                         HStack(spacing: 8) {
-                            CodexAssetIcon(url: station.inputs.remoteArt ? CodexDrawerArt.skill(kind) : nil, fallback: "", size: 20)
+                            KitSkillIcon(kind: kind, size: 20)
                                 .saturation(kind == .chain ? 0 : 1)
                                 .opacity(0.85)
                             VStack(alignment: .leading, spacing: 1) {

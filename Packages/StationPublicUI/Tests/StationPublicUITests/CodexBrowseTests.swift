@@ -110,6 +110,37 @@ struct CodexBrowseTests {
         #expect(names(Array(named.roster.prefix(4)), inputs) == ["Anby", "Anton", "Astra Yao", "Ben"])
     }
 
+    @Test(arguments: [false, true])
+    func pagingReturnsToTheVisibleDeckByIdentity(ledger: Bool) async throws {
+        let inputs = try await inputs()
+        let agents = deck(.agents, inputs)
+        let bangboos = deck(.bangboos, inputs)
+        let astra = try #require(inputs.catalog.agent(named: "Astra Yao"))
+        let seth = try #require(inputs.catalog.agent(named: "Seth"))
+        let marks = UnobservedScrollMarks()
+        func band(_ deck: CodexDeck, _ opening: CodexDeckTarget, _ shown: CodexPage) -> String? {
+            deck.band(returningTo: shown, from: opening, catalog: inputs.catalog, ledger: ledger, marks: marks)
+        }
+        func names(_ deck: CodexDeck, _ id: String?) -> [String] {
+            deck.sections.flatMap { DeckBandCards.bands(in: $0) }.first { $0.id == id }?.cards.map(\.name) ?? []
+        }
+        let destination = try #require(band(agents, .build(astra.id), CodexPage(seth)))
+        #expect(names(agents, destination).contains("Seth"))
+        #expect(band(agents, .build(astra.id), CodexPage(astra)) == nil)
+        #expect(band(deck(.agents, text: "Astra", inputs), .build(astra.id), CodexPage(seth)) == nil)
+        let kit = CodexDeckTarget.route(.agentKit(name: "Alice"))
+        let kafka = try #require(CodexPage(.agentKit(name: "Kafka"), in: inputs.catalog))
+        #expect(names(agents, band(agents, kit, kafka)).contains("Kafka"))
+        #expect(band(agents, kit, CodexPage(seth)) == destination)
+        let boo = CodexDeckTarget.route(.bangboo(name: "Luckyboo"))
+        let gulliver = try #require(CodexPage(.bangboo(name: "Agent Gulliver"), in: inputs.catalog))
+        #expect(names(bangboos, band(bangboos, boo, gulliver)).contains("Agent Gulliver"))
+        #expect(band(agents, boo, gulliver) == nil)
+        marks.viewport = 600
+        marks.bands[destination] = CGRect(x: 0, y: 100, width: 390, height: 180)
+        #expect(band(agents, .build(astra.id), CodexPage(seth)) == nil)
+    }
+
     @Test func aSingleResultHasNothingToPageTo() async throws {
         let inputs = try await inputs()
         let kafka = pager(.agentKit(name: "Kafka"), from: deck(.agents, text: "Kafka", inputs), inputs)

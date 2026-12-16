@@ -5,6 +5,7 @@ import SwiftUI
 struct CodexBangbooSheet: View {
     let name: String
     @State var browse: CodexBrowse?
+    var onPage: (CodexPage) -> Void = { _ in }
     @State private var pagedName: String?
     @State private var detail: CompanionDetail<BangbooDepthBoard> = .loading
     @State private var read = CodexRead()
@@ -26,6 +27,7 @@ struct CodexBangbooSheet: View {
                     guard let next = pager.step(direction) else { return }
                     withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
                         pagedName = next.name
+                        onPage(next)
                     }
                 } identity: {
                     identity(name: activeName, entry: catalog, rank: catalog?.rarity ?? owned?.rarity)
