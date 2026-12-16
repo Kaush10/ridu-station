@@ -242,7 +242,16 @@ struct PullsHistoryBoardTests {
         let result = await PullsHistoryBoard.Percentile.calculate(try #require(initial.percentileInput))
         let board = PullsHistoryBoard(inputs, channel: .exclusive, result: result)
 
-        #expect(board.status == "1,284 saved")
+        let uid = try #require(inputs.uid)
+        let read = try #require(inputs.archive.pulls.lastSyncedAt(for: uid))
+        let when = PullsFormat(region: inputs.region).recent(read, now: inputs.now)
+        #expect(board.status == "1,284 saved · Synced \(when)")
+
+        var fileOnly = inputs
+        fileOnly.archive.pulls = PullHistoryStore()
+        fileOnly.archive.pulls.merge(inputs.archive.pulls.history(of: uid).records, for: uid)
+        let offline = PullsHistoryBoard(fileOnly, channel: .exclusive)
+        #expect(offline.status == "1,284 saved")
         #expect(board.totalPulls == 548)
         #expect(board.pity == 62)
         #expect(board.pityFigure == "62")
