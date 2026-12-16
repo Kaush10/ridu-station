@@ -215,6 +215,9 @@ public final class PublicStation {
             inputs.catalog = await catalog.catalog
             inputs.catalogCheckedAt = fetchedAt
         }
+        // iOS can start the process before the phone is first unlocked, when nothing saved can be read. Read again.
+        inputs.notify = services.loadNotify()
+        if case .failure(.fileSystem)? = await opening?.value { opening = Self.openArchive(services) }
         await openArchiveIfNeeded()
         restoreLaunchCache()
         launchProgress.cache = true
@@ -380,7 +383,8 @@ public final class PublicStation {
             let earliest = services.now().addingTimeInterval(30 * 60)
             switch inputs.gate {
             case .open: return earliest
-            case .retryLater(_, let date): return max(date, earliest)
+            case .retryLater(_, let date):
+                return inputs.gate.allowsBackgroundRead(at: services.now()) ? earliest : max(date, earliest)
             case .paused: return nil
             }
         }
@@ -421,7 +425,7 @@ public final class PublicStation {
         guard inputs.account.isLinked, inputs.gate.allowsBackgroundRead(at: now) else { return false }
         if case .retryLater = inputs.gate { return true }
         guard let last else { return true }
-        return now.timeIntervalSince(last) >= Self.resumeAfter
+        return !now.isWithin(Self.resumeAfter, of: last)
             || inputs.clock.day(containing: last) != inputs.clock.day(containing: now)
     }
 
@@ -435,7 +439,7 @@ public final class PublicStation {
             async let reads: Void = readsDue ? refreshHoYoLAB() : ()
             // Feeds that failed offline are still owed. Waiting out the interval would hold the station offline.
             let feedsMissed = inputs.events?.origin == .bundled(fallbackFrom: .offline)
-            if feedsMissed || now.timeIntervalSince(refreshedAt) >= Self.resumeAfter {
+            if feedsMissed || !now.isWithin(Self.resumeAfter, of: refreshedAt) {
                 self.refreshedAt = now
                 await refreshFeeds()
             }
@@ -843,22 +847,24 @@ public final class PublicStation {
         guard !refresh.reads.isEmpty else { return }
         let readAt = services.now()
         let reads = refresh.reads
-        await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
+        await write { [clock = services.now] (archive: inout PublicArchive) throws(PublicArchiveError) in
             guard !Task.isCancelled, archive.profiles[role.uid]?.linkedAccount == account else { return }
+            let now = clock()
             for read in reads {
                 switch read {
                 case .today(let snapshot):
-                    try archive.recordToday(Self.keepingCapTime(snapshot, previous: previous))
+                    try archive.recordToday(Self.keepingCapTime(snapshot, previous: previous), now: now)
                 case .shiyu(let cycles, let complete):
-                    archive.endgame.recordShiyuRead(cycles, for: role.uid, readAt: readAt, complete: complete)
+                    archive.endgame.recordShiyuRead(cycles, for: role.uid, readAt: readAt, complete: complete, now: now)
                 case .assault(let cycles, let complete):
-                    archive.endgame.recordAssaultRead(cycles, for: role.uid, readAt: readAt, complete: complete)
+                    archive.endgame.recordAssaultRead(cycles, for: role.uid, readAt: readAt, complete: complete,
+                                                      now: now)
                 case .agents(let agents):
-                    archive.roster.recordAgents(agents, for: role.uid, readAt: readAt)
+                    archive.roster.recordAgents(agents, for: role.uid, readAt: readAt, now: now)
                 case .bangboos(let bangboos):
-                    archive.roster.recordBangboos(bangboos, for: role.uid, readAt: readAt)
+                    archive.roster.recordBangboos(bangboos, for: role.uid, readAt: readAt, now: now)
                 case .stats(let stats):
-                    archive.roster.recordStats(stats, for: role.uid, readAt: readAt)
+                    archive.roster.recordStats(stats, for: role.uid, readAt: readAt, now: now)
                 }
             }
         }
@@ -1007,5 +1013,13 @@ public final class PublicStation {
             try? await Task.sleep(for: .seconds(max(0, instant.timeIntervalSince(services.now()))))
             tick()
         }
+    }
+}
+
+extension Date {
+    /// Whether this is less than `interval` after `earlier`. False when `earlier` is still ahead: the phone's clock was
+    /// set back since, so how long ago it was can't be told.
+    func isWithin(_ interval: TimeInterval, of earlier: Date) -> Bool {
+        (0..<interval).contains(timeIntervalSince(earlier))
     }
 }

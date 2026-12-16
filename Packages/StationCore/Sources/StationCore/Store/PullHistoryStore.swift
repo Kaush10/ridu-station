@@ -35,18 +35,19 @@ public struct PullHistoryStore: Hashable, Codable, Sendable {
 
     public func lastSyncedAt(for uid: GameUID) -> Date? { syncDates?[uid] }
 
-    public mutating func recordSync(for uid: GameUID, at date: Date) {
+    public mutating func recordSync(for uid: GameUID, at date: Date, now: Date = .distantFuture) {
         var dates = syncDates ?? [:]
-        guard dates[uid].map({ $0 < date }) != false else { return }
+        guard dates[uid].map({ $0 < date || $0 > now }) != false else { return }
         dates[uid] = date
         syncDates = dates
         pityEvidence?[uid] = nil
     }
 
     public mutating func recordImport(for uid: GameUID, at date: Date,
-                                      pityEvidence: [SignalChannel: SignalSearchImporter.PityEvidence]) {
-        guard lastSyncedAt(for: uid).map({ $0 <= date }) != false else { return }
-        recordSync(for: uid, at: date)
+                                      pityEvidence: [SignalChannel: SignalSearchImporter.PityEvidence],
+                                      now: Date = .distantFuture) {
+        guard date.replacesRead(at: lastSyncedAt(for: uid), now: now) else { return }
+        recordSync(for: uid, at: date, now: now)
         var evidenceByUID = self.pityEvidence ?? [:]
         evidenceByUID[uid] = pityEvidence
         self.pityEvidence = evidenceByUID

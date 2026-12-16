@@ -38,11 +38,16 @@ extension PublicStation {
 
     func startNotifications() {
         Task { [weak self] in
-            let plans = Observations<[PublicNotification], Never>.untilFinished { [weak self] in
+            let plans = Observations<[PublicNotification]?, Never>.untilFinished { [weak self] in
                 guard let self else { return .finish }
-                return .next(notifyPermission == .allowed ? PublicNotifyPlan.requests(inputs) : [])
+                return switch notifyPermission {
+                // iOS hasn't answered. An empty plan would cancel the alerts it still holds from the last launch.
+                case .unknown: .next(nil)
+                case .allowed: .next(PublicNotifyPlan.requests(inputs))
+                case .denied: .next([])
+                }
             }
-            for await plan in plans {
+            for await case let plan? in plans {
                 await self?.schedule(plan)
             }
         }

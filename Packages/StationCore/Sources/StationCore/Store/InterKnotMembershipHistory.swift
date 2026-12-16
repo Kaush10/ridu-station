@@ -117,6 +117,8 @@ public struct InterKnotMembershipHistory: Codable, Hashable, Sendable {
     /// The expiry game day still offers a claim when expiry falls after its reset. An expiry within a minute of the
     /// reset is the reset: HoYoLAB sends whole seconds left, and the read is stamped once the answer arrives.
     private static func firstInactiveDay(expiresAt: Date, clock: GameClock) -> GameDay {
-        clock.day(containing: expiresAt.addingTimeInterval(-60)).adding(days: 1)
+        let day = clock.day(containing: expiresAt.addingTimeInterval(-60)).adding(days: 1)
+        // This day is saved, and the archive can't read back one past the last it supports.
+        return min(day, GameClock.supportedDays.upperBound)
     }
 }

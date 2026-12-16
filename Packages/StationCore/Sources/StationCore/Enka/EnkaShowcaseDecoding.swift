@@ -1,6 +1,10 @@
 import Foundation
 
 extension EnkaShowcase {
+    /// Enka asks for a minute or so between reads. A wild answer would otherwise block the showcase for good, or reach
+    /// past the dates the archive can save.
+    private static let longestWait = 86_400
+
     /// Reads an Enka `/api/zzz/uid/<uid>` response.
     public init(response data: Data, uid: GameUID, calculator: StatCalculator, fetchedAt: Date) throws(EnkaError) {
         guard let wire = try? JSONDecoder().decode(WireResponse.self, from: data) else { throw .malformedResponse }
@@ -21,7 +25,7 @@ extension EnkaShowcase {
         }
         self.builds = builds
         unresolvedAgents = unresolved
-        refreshesAt = fetchedAt.addingTimeInterval(TimeInterval(max(0, wire.ttl ?? 0)))
+        refreshesAt = fetchedAt.addingTimeInterval(TimeInterval(min(max(0, wire.ttl ?? 0), Self.longestWait)))
     }
 }
 
@@ -163,14 +167,14 @@ private struct WireEquipped: Decodable {
         guard let slot = DiscSlot(rawValue: slot),
               let row = tables.discs[equipment.id],
               let main = equipment.mainProperties.first,
-              UInt32(exactly: main.propertyValue) != nil,
+              (0...EnkaTables.largestNumber).contains(main.propertyValue),
               let mainStat = StatKind(propertyID: main.propertyID),
               let mainValue = tables.discMainValue(base: main.propertyValue, rarity: row.rarity,
                                                    level: equipment.level)
         else { return nil }
         var subs: [DiscSubstat] = []
         for sub in equipment.randomProperties {
-            guard UInt32(exactly: sub.propertyValue) != nil, (1...6).contains(sub.propertyLevel),
+            guard (0...EnkaTables.largestNumber).contains(sub.propertyValue), (1...6).contains(sub.propertyLevel),
                   let stat = StatKind(propertyID: sub.propertyID) else { return nil }
             subs.append(DiscSubstat(StatAmount(stat, stat.value(fromRaw: Double(sub.propertyValue * sub.propertyLevel))),
                                     rolls: .exact(sub.propertyLevel)))

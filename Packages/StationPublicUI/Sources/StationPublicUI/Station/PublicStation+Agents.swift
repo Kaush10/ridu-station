@@ -56,8 +56,7 @@ extension PublicStation {
             ?? roster.showcase?.agents.contains(agent)
             ?? false
         guard owned else { return }
-        if !force, let existing = roster.build(of: agent),
-           now.timeIntervalSince(existing.readAt) < Self.buildsReadAfter {
+        if !force, let existing = roster.build(of: agent), now.isWithin(Self.buildsReadAfter, of: existing.readAt) {
             return
         }
         guard !inputs.agentReads.readingAgents.contains(agent) else { return }
@@ -71,9 +70,9 @@ extension PublicStation {
         do throws(HoYoLABError) {
             let build = try await client.agentBuild(agent, for: role)
             guard !Task.isCancelled, revision == accountRevision else { return }
-            await write { [catalog = inputs.catalog] archive in
+            await write { [catalog = inputs.catalog, clock = services.now] archive in
                 guard archive.profiles[role.uid]?.linkedAccount == account else { return }
-                archive.recordBuilds([build], for: role.uid, readAt: now, catalog: catalog)
+                archive.recordBuilds([build], for: role.uid, readAt: now, now: clock(), catalog: catalog)
             }
             guard revision == accountRevision else { return }
             inputs.agentReads.agentBuildErrors[agent] = nil
@@ -106,16 +105,16 @@ extension PublicStation {
     }
 
     private func showcaseDue(at now: Date, force: Bool) -> Bool {
-        if let showcase = inputs.roster?.showcase, now < showcase.refreshesAt { return false }
+        if let showcase = inputs.roster?.showcase, showcase.readAt <= now, now < showcase.refreshesAt { return false }
         if !force, let tried = inputs.agentReads.showcaseTriedAt, inputs.agentReads.showcaseError != nil,
-           now.timeIntervalSince(tried) < Self.showcaseRetryAfter { return false }
+           now.isWithin(Self.showcaseRetryAfter, of: tried) { return false }
         return true
     }
 
     private func buildsDue(at now: Date, force: Bool) -> Bool {
         guard inputs.account.hoYoLABID != nil, client != nil, inputs.gate.allowsBackgroundRead(at: now) else { return false }
         guard !force, let readAt = inputs.roster?.buildsReadAt else { return true }
-        return now.timeIntervalSince(readAt) >= Self.buildsReadAfter
+        return !now.isWithin(Self.buildsReadAfter, of: readAt)
     }
 
     func readShowcase(_ role: GameRole, force: Bool, revision: UUID) async {
@@ -129,7 +128,9 @@ extension PublicStation {
             let showcase = try await client.showcase(uid: role.uid)
             guard !Task.isCancelled, revision == accountRevision else { return }
             inputs.agentReads.showcaseError = nil
-            await write { [catalog = inputs.catalog] in $0.recordShowcase(showcase, for: role.uid, readAt: now, catalog: catalog) }
+            await write { [catalog = inputs.catalog, clock = services.now] in
+                $0.recordShowcase(showcase, for: role.uid, readAt: now, now: clock(), catalog: catalog)
+            }
         } catch {
             guard !Task.isCancelled, revision == accountRevision else { return }
             inputs.agentReads.showcaseError = error
@@ -158,9 +159,9 @@ extension PublicStation {
                 return
             }
             guard !Task.isCancelled, revision == accountRevision else { return }
-            await write { archive in
+            await write { [clock = services.now] archive in
                 guard archive.profiles[role.uid]?.linkedAccount == account else { return }
-                archive.roster.recordAgents(agents, for: role.uid, readAt: now)
+                archive.roster.recordAgents(agents, for: role.uid, readAt: now, now: clock())
             }
         }
         guard !Task.isCancelled, revision == accountRevision else { return }
@@ -179,9 +180,9 @@ extension PublicStation {
             return
         }
         guard !Task.isCancelled else { return }
-        await write { archive in
+        await write { [clock = services.now] archive in
             guard archive.profiles[role.uid]?.linkedAccount == account else { return }
-            archive.recordHoYoLABBuildsRead(for: role.uid, at: now)
+            archive.recordHoYoLABBuildsRead(for: role.uid, at: now, now: clock())
         }
         guard revision == accountRevision else { return }
         inputs.agentReads.buildsError = nil
@@ -195,9 +196,9 @@ extension PublicStation {
             inputs.agentReads.agentBuildErrors[build.agentID] = nil
             inputs.agentReads.buildFailures[build.agentID]?.record(success: true)
         }
-        await write { [catalog = inputs.catalog] archive in
+        await write { [catalog = inputs.catalog, clock = services.now] archive in
             guard archive.profiles[uid]?.linkedAccount == account else { return }
-            archive.recordBuilds(builds, for: uid, readAt: readAt, catalog: catalog)
+            archive.recordBuilds(builds, for: uid, readAt: readAt, now: clock(), catalog: catalog)
         }
     }
 }

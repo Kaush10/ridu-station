@@ -285,10 +285,10 @@ extension PublicStation {
         isChangingAccount = true
         let readAt = services.now()
         let catalog = inputs.catalog
-        let saved = await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
+        let saved = await write { [clock = services.now] (archive: inout PublicArchive) throws(PublicArchiveError) in
             archive.profiles.upsert(role, linkedAccount: archive.profiles[role.uid]?.linkedAccount)
             try archive.profiles.select(role.uid)
-            archive.recordShowcase(showcase, for: role.uid, readAt: readAt, catalog: catalog)
+            archive.recordShowcase(showcase, for: role.uid, readAt: readAt, now: clock(), catalog: catalog)
         }
         isChangingAccount = false
         guard saved else { return }

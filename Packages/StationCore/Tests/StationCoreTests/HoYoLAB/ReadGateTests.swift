@@ -38,6 +38,15 @@ struct ReadGateTests {
         #expect(waiting.on(.readSucceeded) == .open)
     }
 
+    /// The wait is saved, so one stamped while the phone's clock ran ahead would block reads until that date.
+    @Test(arguments: [HoYoLABError.rateLimited, .offline, .maintenance(endsAt: nil), .httpError(500), .decodeError])
+    func aWaitStampedByAClockThatRanAheadEndsOnceTheClockIsSetRight(error: HoYoLABError) {
+        let ahead = now.addingTimeInterval(30 * 86_400)
+        let gate = HoYoLABReadGate.open.on(.readFailed(error, at: ahead))
+        #expect(!gate.allowsBackgroundRead(at: ahead))
+        #expect(gate.allowsBackgroundRead(at: now))
+    }
+
     @Test func gatePersistsAsJSON() throws {
         let gate = HoYoLABReadGate.paused(.captchaRequired(retcode: 1034), since: now)
         #expect(try JSONDecoder().decode(HoYoLABReadGate.self, from: JSONEncoder().encode(gate)) == gate)

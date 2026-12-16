@@ -32,9 +32,11 @@ private struct WireServerTime: Decodable {
     let minute: Int
     let second: Int
 
+    /// Nil for a time that doesn't exist or that the archive can't save.
     func date(in region: ServerRegion) -> Date? {
-        EventTime.WallClock(year: year, month: month, day: day, hour: hour, minute: minute, second: second)?
-            .instant(atUTCOffset: region.utcOffsetSeconds)
+        EventTime.WallClock(year: year, month: month, day: day, hour: hour, minute: minute, second: second)
+            .map { $0.instant(atUTCOffset: region.utcOffsetSeconds) }
+            .flatMap { GameClock.supportedInstants.contains($0) ? $0 : nil }
     }
 }
 

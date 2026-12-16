@@ -66,12 +66,21 @@ extension EnkaTables {
                                                                             secondaryRate: row.randRate)
         }
 
-        guard !agents.isEmpty else { throw EnkaTablesUnreadable(file: .avatars) }
-        guard !engines.isEmpty else { throw EnkaTablesUnreadable(file: .weapons) }
-        guard !discs.isEmpty else { throw EnkaTablesUnreadable(file: .equipments) }
-        guard !engineLevelRates.isEmpty else { throw EnkaTablesUnreadable(file: .weaponLevel) }
-        guard !engineStars.isEmpty else { throw EnkaTablesUnreadable(file: .weaponStar) }
-        guard !discLevelRates.isEmpty else { throw EnkaTablesUnreadable(file: .equipmentLevel) }
+        guard !agents.isEmpty, agents.values.allSatisfy({ agent in
+            Self.fit(([agent.baseProps] + agent.promotionProps + agent.coreProps).flatMap(\.values))
+                && Self.fit(agent.growthProps.values, within: Self.largestGrowth)
+        }) else { throw EnkaTablesUnreadable(file: .avatars) }
+        guard !engines.isEmpty, Self.fit(engines.values.flatMap { [$0.main.value, $0.secondary.value] })
+        else { throw EnkaTablesUnreadable(file: .weapons) }
+        guard !discs.isEmpty, Self.fit(discSets.values.flatMap { $0.bonus.map(\.value) })
+        else { throw EnkaTablesUnreadable(file: .equipments) }
+        guard !engineLevelRates.isEmpty, Self.fit(engineLevelRates.values.flatMap(\.values))
+        else { throw EnkaTablesUnreadable(file: .weaponLevel) }
+        guard !engineStars.isEmpty,
+              Self.fit(engineStars.values.flatMap(\.values).flatMap { [$0.mainRate, $0.secondaryRate] })
+        else { throw EnkaTablesUnreadable(file: .weaponStar) }
+        guard !discLevelRates.isEmpty, Self.fit(discLevelRates.values.flatMap(\.values))
+        else { throw EnkaTablesUnreadable(file: .equipmentLevel) }
 
         self.init(agents: agents, engines: engines, discs: discs, discSets: discSets,
                   engineLevelRates: engineLevelRates, engineStars: engineStars, discLevelRates: discLevelRates,
@@ -84,6 +93,10 @@ extension EnkaTables {
             throw EnkaTablesUnreadable(file: file)
         }
         return value
+    }
+
+    private static func fit(_ numbers: some Sequence<Int>, within limit: Int = largestNumber) -> Bool {
+        numbers.allSatisfy { (-limit...limit).contains($0) }
     }
 
     private static func levelRates(_ table: WireItems<WireLevelRate>) -> [Rarity: [Int: Int]] {

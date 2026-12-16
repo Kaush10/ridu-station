@@ -44,9 +44,11 @@ public struct PublicArchive: Hashable, Sendable {
         scanHistory = history
     }
 
-    public mutating func recordToday(_ snapshot: TodaySnapshot) throws(PublicArchiveError) {
+    /// `now` is the phone's clock. Here and in every other record that takes it, a kept read stamped after it loses to
+    /// the one being recorded.
+    public mutating func recordToday(_ snapshot: TodaySnapshot, now: Date = .distantFuture) throws(PublicArchiveError) {
         let profile = try profile(snapshot.uid)
-        today.record(snapshot)
+        today.record(snapshot, now: now)
         activity.record(snapshot, clock: profile.clock)
         membership.record(snapshot, clock: profile.clock)
     }
@@ -84,17 +86,17 @@ public struct PublicArchive: Hashable, Sendable {
 
     /// Keeps each read build and, when an agent's graded build now wears something else, a snapshot of it.
     public mutating func recordBuilds(_ builds: [AgentBuild], for uid: GameUID, readAt: Date,
-                                      profiles: AgentBuildProfiles? = nil, catalog: PublicCatalog = .bundled) {
+                                      now: Date = .distantFuture, profiles: AgentBuildProfiles? = nil,
+                                      catalog: PublicCatalog = .bundled) {
         let profiles = profiles ?? catalog.buildProfiles
         for build in builds {
-            roster.recordBuild(build, for: uid, readAt: readAt)
+            roster.recordBuild(build, for: uid, readAt: readAt, now: now)
         }
         let current = roster[uid]
         for agent in Set(builds.map(\.agentID)).sorted() {
             guard let build = current.build(of: agent)?.value else { continue }
-            if let latest = self.builds.snapshots(of: agent, for: uid).last?.build, latest.wears(sameLoadoutAs: build) {
-                continue
-            }
+            if let latest = self.builds.snapshots(of: agent, for: uid).last(where: { $0.takenAt <= now })?.build,
+               latest.wears(sameLoadoutAs: build) { continue }
             let summary = current.agents?.value.first { $0.id == agent }
             let entry = catalog.agent(agent)
             let profile = profiles.profile(for: agent, specialty: summary?.specialty ?? entry?.specialty,
@@ -105,13 +107,13 @@ public struct PublicArchive: Hashable, Sendable {
     }
 
     public mutating func recordShowcase(_ showcase: EnkaShowcase, for uid: GameUID, readAt: Date,
-                                        catalog: PublicCatalog = .bundled) {
-        roster.recordShowcase(showcase, for: uid, readAt: readAt)
-        recordBuilds(showcase.builds, for: uid, readAt: readAt, catalog: catalog)
+                                        now: Date = .distantFuture, catalog: PublicCatalog = .bundled) {
+        roster.recordShowcase(showcase, for: uid, readAt: readAt, now: now)
+        recordBuilds(showcase.builds, for: uid, readAt: readAt, now: now, catalog: catalog)
     }
 
-    public mutating func recordHoYoLABBuildsRead(for uid: GameUID, at readAt: Date) {
-        roster.recordBuildsRead(for: uid, at: readAt)
+    public mutating func recordHoYoLABBuildsRead(for uid: GameUID, at readAt: Date, now: Date = .distantFuture) {
+        roster.recordBuildsRead(for: uid, at: readAt, now: now)
     }
 
     /// Moves guest plans and Event claims into the selected profile without overwriting its own. The app reads the

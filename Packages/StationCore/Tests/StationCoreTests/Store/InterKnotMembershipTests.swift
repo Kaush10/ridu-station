@@ -296,6 +296,21 @@ struct InterKnotMembershipTests {
         #expect(merged.engagementLastPresented(for: uid, at: clock.nextDailyReset(after: now)) == 0)
     }
 
+    /// A day past year 9999 saves as text the archive can't read back, so the next launch would set the file aside.
+    @Test func aPassEndingOnTheCalendarsLastDayLeavesTheArchiveReadable() async throws {
+        let folder = TemporaryFolder()
+        let read = snapshot(at: StoreFixtures.now, expiresAt: StoreFixtures.time("9999-12-31T12:00:00Z"), claimed: true)
+        let store = try StationPublicStore(folder: folder.url)
+        try await store.update { archive throws(PublicArchiveError) in
+            archive.profiles.upsert(StoreFixtures.role, linkedAccount: nil)
+            try archive.recordToday(read)
+        }
+
+        let reopened = try StationPublicStore(folder: folder.url)
+        #expect(reopened.opening == .loaded)
+        #expect(await reopened.archive.today[uid] == read)
+    }
+
     private func snapshot(at readAt: Date, expiresAt: Date?, claimed: Bool?) -> TodaySnapshot {
         TodaySnapshot(uid: uid, readAt: readAt, battery: StoreFixtures.today(engagement: 400, at: readAt).battery,
                       engagement: .init(current: 400, max: 400), scratchCard: .scratched, videoStore: nil,

@@ -278,7 +278,8 @@ extension PublicStation {
         await openArchiveIfNeeded()
         guard let store, !Task.isCancelled, let region = uid.region, summary.uid == uid else { return nil }
         do {
-            let saved = try await store.update { (archive: inout PublicArchive) throws(PublicArchiveError) -> SavedImport in
+            let saved = try await store.update { [clock = services.now] (archive: inout PublicArchive)
+                throws(PublicArchiveError) -> SavedImport in
                 guard archive.profiles.selectedUID == selected else { throw .pullAccountChanged }
                 // The saved pulls can change while a file waits for review.
                 if case .file = source, archive.pulls.conflicts(with: summary.newRecords, for: uid) {
@@ -293,7 +294,8 @@ extension PublicStation {
                 let count = archive.pulls.merge(fresh, for: uid)
                 // A file can fill gaps, but only a server read provides fresh pity evidence.
                 if case .link = source {
-                    archive.pulls.recordImport(for: uid, at: summary.importedAt, pityEvidence: summary.pityEvidence)
+                    archive.pulls.recordImport(for: uid, at: summary.importedAt, pityEvidence: summary.pityEvidence,
+                                               now: clock())
                 }
                 return SavedImport(count: count, channels: Set(fresh.map(\.channel)).count)
             }

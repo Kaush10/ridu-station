@@ -19,7 +19,8 @@ public enum HoYoLABReadGate: Hashable, Codable, Sendable {
         switch self {
         case .open: true
         case .paused: false
-        case .retryLater(_, let at): now >= at
+        // No failure sets a wait of a day, so a longer one was saved while the phone's clock ran ahead.
+        case .retryLater(_, let at): now >= at || at.timeIntervalSince(now) > 86_400
         }
     }
 

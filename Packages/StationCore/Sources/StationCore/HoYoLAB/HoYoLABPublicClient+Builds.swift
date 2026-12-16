@@ -310,10 +310,12 @@ private struct WireAvatarInfo: Decodable {
         315: .physicalDMG, 316: .fireDMG, 317: .iceDMG, 318: .electricDMG, 319: .etherDMG, 323: .windDMG,
     ]
 
+    /// Nil for text that isn't a number, or is one no stat comes near. Saving and showing a build turn these into whole
+    /// numbers, which traps on a value too large for one.
     static func number(_ text: String) -> Double? {
         let number = Double(text.replacingOccurrences(of: "%", with: "").replacingOccurrences(of: ",", with: "")
             .trimmingCharacters(in: .whitespaces))
-        return number.flatMap { $0.isFinite ? $0 : nil }
+        return number.flatMap { abs($0) < 1_000_000_000 ? $0 : nil }
     }
 
     let avatarList: [LossyDecodable<Agent>]
