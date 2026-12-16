@@ -3,6 +3,7 @@ import StationDesignKit
 import SwiftUI
 
 struct EndgameSeasonSheet: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State var mode: EndgameMode
     @State private var showsAll = false
     @Environment(PublicStation.self) private var station
@@ -14,7 +15,8 @@ struct EndgameSeasonSheet: View {
         let season = station.endgameBoard.season
         StationDrawer(.workspace) {
             StationDrawerHeader("Season archive", subtitle: subtitle(season, format: format))
-            HStack(spacing: 8) {
+            let layout = typeSize.publicStacks ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            layout {
                 EndgameBestCard(title: "BEST SHIYU", row: season.rows.first { $0.ref.mode == .shiyu && $0.isBest }, format: format)
                 EndgameBestCard(title: "BEST ASSAULT", row: season.rows.first { $0.ref.mode == .assault && $0.isBest }, format: format)
             }
@@ -55,7 +57,7 @@ private struct EndgameBestCard: View {
                     }
                 }
             }
-            .frame(height: 30)
+            .frame(minHeight: 30)
             if let row, let score = row.score {
                 VStack(alignment: .leading, spacing: 2) {
                     PublicFigure(EndgameFormat.number(score), style: EndgameStyle.figure)
@@ -121,6 +123,7 @@ private struct EndgameArchiveList: View {
 }
 
 private struct EndgameArchiveLine: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let row: EndgameArchiveRow
     let scale: EndgameBarScale
     let now: Date
@@ -131,19 +134,24 @@ private struct EndgameArchiveLine: View {
     var body: some View {
         HStack(spacing: 10) {
             Button { present(.cycle(row.ref)) } label: {
-                HStack(spacing: 10) {
+                let layout = typeSize.publicStacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                                   : AnyLayout(HStackLayout(spacing: 10))
+                layout {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(format.compactRange(row.opens, row.closes))
                             .publicText(row.isOpen ? EndgameStyle.listDate : EndgameStyle.detail.colored(EndgameStyle.silver))
                             .lineLimit(1)
                         if let note { Text(note).publicText(EndgameStyle.caption) }
                     }
-                    .frame(width: 106, alignment: .leading)
-                    EndgameMarkLabel(mark: row.mark, glyph: EndgameStyle.listGlyph).frame(width: 28)
-                    EndgameScoreBar(fraction: scale.fraction(row.score), isOpen: row.isOpen)
-                    Text(row.score.map(EndgameFormat.number) ?? "–")
-                        .publicText(row.isOpen || row.isBest ? EndgameStyle.detailFigure : EndgameStyle.detailFigure.colored(EndgameStyle.silver))
-                        .frame(width: 58, alignment: .trailing)
+                    .frame(width: typeSize.publicStacks ? nil : 106, alignment: .leading)
+                    HStack(spacing: 10) {
+                        EndgameMarkLabel(mark: row.mark, glyph: EndgameStyle.listGlyph)
+                            .fixedSize().frame(minWidth: 28)
+                        EndgameScoreBar(fraction: scale.fraction(row.score), isOpen: row.isOpen)
+                        Text(row.score.map(EndgameFormat.number) ?? "–")
+                            .publicText(row.isOpen || row.isBest ? EndgameStyle.detailFigure : EndgameStyle.detailFigure.colored(EndgameStyle.silver))
+                            .fixedSize().frame(minWidth: 58, alignment: .trailing)
+                    }
                 }
                 .contentShape(.rect)
             }
@@ -152,7 +160,7 @@ private struct EndgameArchiveLine: View {
                 Button { present(.share(row.ref)) } label: {
                     Image(systemName: "square.and.arrow.up").publicText(EndgameStyle.shareIcon)
                         .frame(width: 20, height: 32)
-                        .contentShape(.rect)
+                        .publicHitOutset(horizontal: 12, vertical: 6)
                 }
                 .buttonStyle(EndgamePressStyle())
                 .accessibilityLabel("Share \(format.compactRange(row.opens, row.closes))")

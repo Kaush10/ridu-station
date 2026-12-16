@@ -148,7 +148,7 @@ struct TodayBroadcastDeck: View {
             .keyframeAnimator(initialValue: 1.0, trigger: claim?.landings ?? 0) { deck, give in
                 deck.scaleEffect(x: 2 - give, y: give, anchor: .bottom)
             } keyframes: { _ in
-                CubicKeyframe(0.982, duration: TodayMotion.wait(0.05))
+                CubicKeyframe(reduceMotion ? 1 : 0.982, duration: TodayMotion.wait(0.05))
                 SpringKeyframe(1, duration: TodayMotion.wait(0.4), spring: Spring(response: 0.28, dampingRatio: 0.5))
             }
             .scaleEffect(fit, anchor: .top)
@@ -208,6 +208,7 @@ struct TodayBroadcastDeck: View {
                 // Pass mode already showing: once the deck has powered on and is in view, the claimed ticket arrives
                 // from nowhere.
                 guard claimCue, (try? await TodayMotion.sleep(0.8)) != nil else { return }
+                guard claimCue else { return }
                 beginClaim(.fromNowhere)
             }
             .onDisappear {
@@ -228,7 +229,7 @@ struct TodayBroadcastDeck: View {
     /// draws under sheets, so a ceremony waits for them to close.
     private var awaitsClaim: Bool {
         guard let pass, let claim, stage != nil, shown == .pass, !navigation.hasSheet(on: .today) else { return false }
-        return claim.isDue(pass)
+        return claim.isDue(pass) && navigation.detent(of: .today) == .compact && !shell.isPresentingSidebar
     }
 
     private func beginClaim(_ entry: TodayClaimStage.Entry) {

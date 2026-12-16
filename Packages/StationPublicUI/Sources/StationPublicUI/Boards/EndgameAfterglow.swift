@@ -289,3 +289,20 @@ public struct EndgameAfterglowPlan: Hashable, Sendable {
         }
     }
 }
+
+extension AssaultCycle {
+    func revealed(by plan: EndgameAfterglowPlan) -> AssaultCycle {
+        let visible = runs.compactMap { run -> Run? in
+            guard let beat = plan.beat(for: run.boss) else { return run }
+            guard beat.previousStars > 0 || beat.previousScore > 0 else { return nil }
+            // The baseline has no team or rank. The new run's lineup may be different.
+            return Run(boss: run.boss, stars: beat.previousStars, score: beat.previousScore,
+                       bossIcon: run.bossIcon, bossArt: run.bossArt, maxScore: run.maxScore,
+                       bossArtCandidates: run.bossArtCandidates)
+        }
+        return AssaultCycle(id: id, opens: opens, closes: closes, stars: plan.revealedCycleStars,
+                            score: plan.revealedCycleScore, runs: visible, totalMaxScore: totalMaxScore,
+                            roomMaxScore: roomMaxScore, hasHard: hasHard, hardChallenges: hardChallenges,
+                            hardRankPercent: hardRankPercent)
+    }
+}

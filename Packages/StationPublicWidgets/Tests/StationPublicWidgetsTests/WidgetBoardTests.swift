@@ -34,6 +34,8 @@ struct WidgetBoardTests {
         #expect(face.dailies.bulbs.map(\.name) == ["Engagement", "Scratch", "Video Store", "Check-in"])
         #expect(face.dailies.bulbs.map(\.done) == [true, true, true, false])
         #expect(face.dailies.done == 3)
+        #expect(face.dailies.spokenCount == "3 of 4 dailies done")
+        #expect(face.dailies.spokenDetails == "Engagement, done. Scratch, done. Video Store, done. Check-in, not done")
         #expect(format.time(face.dailies.resetsAt) == "4:00 AM")
 
         #expect(face.weekly.rows.map(\.current) == [3, 700, 2])
@@ -114,6 +116,8 @@ struct WidgetBoardTests {
 
         #expect(!face.dailies.isKnown)
         #expect(face.dailies.bulbs.allSatisfy { !$0.done })
+        #expect(face.dailies.spokenCount == "Dailies status unavailable")
+        #expect(face.dailies.spokenDetails == face.dailies.spokenCount)
         #expect(face.dailies.resetsAt == america(12, 6, 4, 0))
         #expect(face.endgame.assault == nil)
         #expect(face.endgame.closingFirst?.mode == .shiyuDefense(rating: "S"))

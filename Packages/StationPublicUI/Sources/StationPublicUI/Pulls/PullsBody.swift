@@ -10,6 +10,7 @@ struct PullsBody: View {
     let show: (PullsPanel) -> Void
     let retry: () -> Void
     @Environment(PublicStation.self) private var station
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var draft: (input: PullsBoard.Simulation, odds: PullsBoard.Odds?)?
 
     var body: some View {
@@ -74,6 +75,7 @@ struct PullsBody: View {
                         PullGoalSummary.compact(plan.goals) { station.inputs.catalog.agent($0)?.name ?? "Agent" }
                     } ?? "Balances and pity saved.")
                         .publicText(PullsStyle.detail)
+                        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.78)
@@ -87,7 +89,7 @@ struct PullsBody: View {
             }
             .buttonStyle(.publicKey(.metal))
         }
-        .frame(height: 78)
+        .frame(minHeight: 78)
     }
 
     private var slot: some View {
@@ -181,7 +183,10 @@ struct PullsBody: View {
                         .publicText(PullsStyle.detail)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.up").foregroundStyle(PublicColor.detail)
+                Image(systemName: "chevron.up")
+                    .fixedPublicFont(.symbol(17, .semibold))
+                    .foregroundStyle(PublicColor.detail)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 12)
             .lineLimit(1)

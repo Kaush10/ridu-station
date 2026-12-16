@@ -66,6 +66,22 @@ struct EndgameAfterglowTests {
         #expect(initialBoard.headStatus?.mode == .assault(bossStars: [3, 2, 1]))
         guard case .live(let initial) = initialBoard.assault else { throw Unexpected.panel }
         let firstBeat = try #require(initial.afterglow.beats.first)
+        let ref = EndgameCycleRef(.assault, initial.cycle.id)
+        let sealed = station.inputs
+        guard case .assault(let detail) = EndgameCycleDetail(sealed, ref: ref) else { throw Unexpected.panel }
+        #expect(detail.cycle.score == 14_920)
+        #expect(detail.cycle.stars == 6)
+        #expect(detail.cycle.rankPercent == nil)
+        #expect(detail.scoreChange == nil)
+        #expect(detail.starsChange == nil)
+        let share = try #require(EndgameShareCard(sealed, ref: ref))
+        #expect(share.assault?.score == 14_920)
+        #expect(share.bosses.first { $0.name == firstBeat.boss.name }?.score == 2_820)
+        #expect(!share.spotlightIsNewBest)
+        #expect(share.cycleChange == nil)
+        let teams = EndgameTeamUsage(sealed, mode: .assault)
+        #expect(teams.columns.last?.score == 14_920)
+        #expect(!teams.rematches.contains { $0.boss == firstBeat.boss.name })
 
         await station.acknowledgeAssaultBeat(
             boss: firstBeat.boss.name,
@@ -86,6 +102,11 @@ struct EndgameAfterglowTests {
         #expect(mid.afterglow.revealedCycleStars == 8)
         #expect(mid.afterglow.revealedCycleScore == 20_325)
 
+        let partial = try #require(EndgameShareCard(station.inputs, ref: ref))
+        #expect(partial.assault?.score == 20_325)
+        #expect(partial.assault?.stars == 8)
+        #expect(partial.cycleChange == nil)
+        #expect(partial.spotlightDelta == 5_405)
         let secondBeat = try #require(mid.afterglow.beats.first)
         await station.acknowledgeAssaultBeat(
             boss: secondBeat.boss.name,
@@ -109,6 +130,10 @@ struct EndgameAfterglowTests {
         #expect(done.afterglow.isNewBest(boss: "Typhon Destroyer"))
         #expect(done.afterglow.revealedCycleStars == 9)
         #expect(done.afterglow.revealedCycleScore == 21_605)
+        let revealed = try #require(EndgameShareCard(station.inputs, ref: ref))
+        #expect(revealed.assault?.score == 21_605)
+        #expect(revealed.cycleChange == 8_055)
+        #expect(EndgameTeamUsage(station.inputs, mode: .assault).rematches.contains { $0.score == 8_225 })
         #expect(finalBoard.lip == .green)
         #expect(finalBoard.headStatus?.mode == .assault(bossStars: [3, 3, 3]))
     }

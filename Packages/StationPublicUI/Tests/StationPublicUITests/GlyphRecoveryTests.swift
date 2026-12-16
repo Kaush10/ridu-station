@@ -13,6 +13,15 @@ struct GlyphRecoveryTests {
         #expect(result == CGSize(width: 338, height: 104))
     }
 
+    @Test func bangbooMissNamesTheSearchedListAndOffersRecovery() throws {
+        let surface = BangbooSearchSurface(bangboos: PublicCatalog.bundled.bangboos, remoteArt: false)
+        var query = AgentSearchQuery(text: "zzz")
+        let card = try #require(surface.suggestions(for: query).recovery)
+        #expect(card.copy(for: query).title == "No Bangboos match “zzz”")
+        query.apply(try #require(card.actions.first).action)
+        #expect(query == AgentSearchQuery())
+    }
+
     @Test func nameMissOffersSpellingHelpAndClearsOnlyOnRequest() throws {
         let surface = AgentSearchSurface(agents: PublicCatalog.bundled.agents, remoteArt: false)
         var query = AgentSearchQuery(text: " lunna ")

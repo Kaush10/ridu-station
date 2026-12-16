@@ -285,6 +285,19 @@ struct AgentsScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, PublicMetric.gutter + DeckStyle.headerInset)
                 .padding(.top, 22)
+        } else if deck.isEmpty, searched {
+            Group {
+                if let card = searchFace(board).suggestions(bangbooSearch).recovery {
+                    SearchRecoveryCard(card, query: $bangbooSearch)
+                } else {
+                    StationGlyphCard(systemName: "minus.magnifyingglass", title: "No matching Bangboos",
+                                     message: "Try a different name or remove a filter.") {
+                        MetalKey("Clear search", fillsWidth: true) { bangbooSearch = AgentSearchQuery() }
+                    }
+                }
+            }
+            .padding(.horizontal, PublicMetric.gutter)
+            .padding(.top, 12)
         }
     }
 

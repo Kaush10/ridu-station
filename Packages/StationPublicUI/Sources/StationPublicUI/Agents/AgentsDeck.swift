@@ -165,18 +165,26 @@ struct AgentsDeck: Hashable {
     static func bangboos(_ board: AgentsBoard, catalog: [CatalogBangboo], search: AgentSearchQuery,
                          sort: String) -> AgentsDeck {
         let text = search.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let attributes = Set(search.tokens.compactMap { if case .attribute(let a) = $0 { a } else { nil } })
         let known = Dictionary(catalog.compactMap { bangboo in bangboo.id.map { ($0, bangboo) } },
                                uniquingKeysWith: { first, _ in first })
-        let groups: [(title: String, bangboos: [AgentsBoard.Bangboo])] = if sort == "name", text.isEmpty {
+        let owned = board.bangboos.compactMap { known[$0.id] }
+        let matches = text.isEmpty && search.tokens.isEmpty ? nil
+            : Set(AgentSearchEngine.searchBangboos(search, in: owned).matches.compactMap(\.id))
+        let groups: [(title: String, bangboos: [AgentsBoard.Bangboo])] = if !text.isEmpty {
+            [("Matches", board.bangbooSections(matching: "").flatMap(\.bangboos))]
+        } else if sort == "name" {
             [("Bangboos", board.bangboos.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending })]
         } else {
-            board.bangbooSections(matching: text)
+            board.bangbooSections(matching: "")
         }
         var targets: [String: AgentsDeckTarget] = [:]
         let sections = groups.compactMap { group -> DeckSection? in
             let shown = group.bangboos.filter { bangboo in
-                attributes.isEmpty || known[bangboo.id]?.attribute.map(attributes.contains) == true
+                guard let matches else { return true }
+                if known[bangboo.id] == nil {
+                    return search.tokens.isEmpty && bangboo.name.localizedStandardContains(text)
+                }
+                return matches.contains(bangboo.id)
             }
             guard !shown.isEmpty else { return nil }
             let cards = shown.map { bangboo in

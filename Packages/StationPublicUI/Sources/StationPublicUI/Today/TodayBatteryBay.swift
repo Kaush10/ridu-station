@@ -7,6 +7,7 @@ import SwiftUI
 struct TodayBatteryBay: View {
     let battery: TodayBroadcastBattery
     var charged = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PublicStation.self) private var station
 
     var body: some View {
@@ -43,7 +44,7 @@ struct TodayBatteryBay: View {
             }
 
             VStack(spacing: 5) {
-                TodayBatteryChambers(level: charged ? Double(reading.value) : 0, tone: tone)
+                TodayBatteryChambers(level: charged || reduceMotion ? Double(reading.value) : 0, tone: tone)
                     // Draining waits until the bay has dimmed out, so a chamber never empties in view.
                     .animation(charged ? TodayDeckCues.chamberSweep.paced
                                        : TodayMotion.pace(.linear(duration: 0.01).delay(0.2)),

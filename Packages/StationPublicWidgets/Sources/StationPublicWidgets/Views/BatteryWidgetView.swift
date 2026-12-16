@@ -32,7 +32,7 @@ public struct PublicBatteryWidgetView: View {
             HStack {
                 Text("BATTERY").publicText(WidgetType.kicker)
                 Spacer(minLength: 6)
-                WidgetLampStrip(lit: face.dailies.bulbs.map(\.done))
+                WidgetLampStrip(dailies: face.dailies)
             }
             figure(WidgetType.figure, unit: WidgetType.unit, compact: true).padding(.top, 4)
             line(compact: true).padding(.top, 2)
@@ -53,7 +53,7 @@ public struct PublicBatteryWidgetView: View {
                 Link(destination: PublicWidgetLinks.dailies) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("DAILIES").publicText(WidgetType.kicker)
-                        WidgetBulbList(bulbs: face.dailies.bulbs).padding(.top, 8)
+                        WidgetBulbList(dailies: face.dailies).padding(.top, 8)
                     }
                     .frame(width: 120, alignment: .leading)
                     .contentShape(.rect)
@@ -118,7 +118,8 @@ public struct PublicBatteryWidgetView: View {
                 }
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement()
+        .accessibilityLabel(face.dailies.spokenDetails)
     }
 
     @ViewBuilder private func figure(_ style: PublicTextStyle, unit: PublicTextStyle, compact: Bool = false) -> some View {

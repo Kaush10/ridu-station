@@ -23,9 +23,15 @@ public struct EndgameArchiveRow: Hashable, Identifiable, Sendable {
 
 struct EndgameArchiveRows {
     let shiyu: [EndgameArchiveRow]
-    let assault: [EndgameArchiveRow]
-    let assaultCycles: [AssaultCycle]
     let shiyuCycles: [ShiyuCycle]
+    private(set) var assault: [EndgameArchiveRow]
+    private(set) var assaultCycles: [AssaultCycle]
+    private(set) var live: EndgameBoard.AssaultLive?
+
+    func hasSealedResults(_ ref: EndgameCycleRef) -> Bool {
+        guard let live, ref == EndgameCycleRef(.assault, live.cycle.id) else { return false }
+        return !live.afterglow.sealedBossKeys.isEmpty
+    }
 
     init(_ inputs: PublicInputs) {
         let shiyuListed = inputs.uid.map { inputs.archive.endgame.shiyuCycles(of: $0) } ?? []
@@ -59,6 +65,29 @@ struct EndgameArchiveRows {
                                      isOpen: cycle.opens <= now && now < cycle.closes, isBest: index == assaultBest,
                                      availability: listed.availability, firstReadAt: listed.firstReadAt)
         }
+
+        guard let current = assault.firstIndex(where: \.isOpen) else { return }
+        let cycle = assaultCycles[current]
+        let last = previous(sameModeAs: assault[current])
+        let bosses = EndgameLineups(inputs).bosses(of: cycle, archive: self)
+        let record = inputs.uid.flatMap { inputs.archive.endgame.assaultAfterglow(for: $0, cycleID: cycle.id) }
+        let plan = EndgameAfterglowPlan.detect(cycle: cycle, bosses: bosses, last: last,
+                                               archivedAssault: assaultCycles, record: record)
+        // Only the reveal needs the new runs. Every archive reader gets the same visible scores.
+        if !plan.sealedBossKeys.isEmpty {
+            assaultCycles[current] = cycle.revealed(by: plan)
+            var scores = assault.map(\.score)
+            scores[current] = plan.revealedCycleScore
+            let best = Self.best(scores)
+            assault = assault.enumerated().map { index, row in
+                EndgameArchiveRow(ref: row.ref, opens: row.opens, closes: row.closes, score: scores[index],
+                                  mark: index == current ? .stars(plan.revealedCycleStars) : row.mark,
+                                  isOpen: row.isOpen, isBest: index == best, availability: row.availability,
+                                  firstReadAt: row.firstReadAt)
+            }
+        }
+        live = EndgameBoard.AssaultLive(cycle: cycle, last: last, best: assault.first(where: \.isBest),
+                                        bosses: bosses, afterglow: plan)
     }
 
     func rows(_ mode: EndgameMode) -> [EndgameArchiveRow] {
@@ -85,7 +114,7 @@ struct EndgameArchiveRows {
             + shiyuCycles.flatMap { $0.frontiers.flatMap { $0.nodes.map(\.team) } }
     }
 
-    fileprivate static func best(_ scores: [Int?]) -> Int? {
+    private static func best(_ scores: [Int?]) -> Int? {
         scores.indices.filter { scores[$0] != nil }.max { scores[$0]! < scores[$1]! || (scores[$0]! == scores[$1]! && $0 < $1) }
     }
 }
@@ -374,21 +403,8 @@ public struct EndgameSeason: Hashable, Sendable {
     /// The first cycle HoYoLAB still serves; everything older lives only on this phone.
     public let hoyolabFrom: Date?
 
-    init(_ archive: EndgameArchiveRows, assault panel: EndgameBoard.AssaultPanel) {
-        var assault = archive.assault
-        if case .live(let live) = panel, !live.afterglow.sealedBossKeys.isEmpty,
-           let current = assault.firstIndex(where: \.isOpen) {
-            // Project the same revealed results into the shelf and the head as the board shows.
-            var scores = assault.map(\.score)
-            scores[current] = live.afterglow.revealedCycleScore
-            let best = EndgameArchiveRows.best(scores)
-            assault = assault.enumerated().map { index, row in
-                EndgameArchiveRow(ref: row.ref, opens: row.opens, closes: row.closes, score: scores[index],
-                                  mark: index == current ? .stars(live.afterglow.revealedCycleStars) : row.mark,
-                                  isOpen: row.isOpen, isBest: index == best, availability: row.availability,
-                                  firstReadAt: row.firstReadAt)
-            }
-        }
+    init(_ archive: EndgameArchiveRows) {
+        let assault = archive.assault
         rows = (archive.shiyu + assault).sorted { ($0.opens, $0.ref.mode.rawValue) > ($1.opens, $1.ref.mode.rawValue) }
         shiyuPoints = archive.shiyu.filter { $0.score != nil }.reversed()
         assaultPoints = assault.filter { $0.score != nil }.reversed()

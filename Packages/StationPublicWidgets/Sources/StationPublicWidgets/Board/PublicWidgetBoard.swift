@@ -70,6 +70,15 @@ nonisolated public struct PublicWidgetFace: Hashable, Sendable {
         public let resetsAt: Date
 
         public var done: Int { bulbs.count { $0.done } }
+
+        var spokenCount: String {
+            isKnown ? "\(done) of \(bulbs.count) dailies done" : "Dailies status unavailable"
+        }
+
+        var spokenDetails: String {
+            guard isKnown else { return spokenCount }
+            return bulbs.map { "\($0.name), \($0.done ? "done" : "not done")" }.joined(separator: ". ")
+        }
     }
 
     public struct WeeklyRow: Hashable, Sendable {

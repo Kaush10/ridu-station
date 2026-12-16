@@ -23,6 +23,7 @@ struct EndgameCycleSheet: View {
                             .foregroundStyle(PublicColor.text)
                             .frame(width: 36, height: 36)
                             .publicSurface(.metalKey(shape: .capsule))
+                            .publicHitOutset(horizontal: 4, vertical: 4)
                     }
                     .buttonStyle(EndgamePressStyle())
                     .accessibilityLabel("Share card")
@@ -200,6 +201,7 @@ private struct EndgameDetailHero<Mark: View>: View {
     let row: EndgameArchiveRow
     let now: Date
     let format: EndgameFormat
+    @Environment(\.dynamicTypeSize) private var typeSize
     let stats: [EndgameStat]
     let mark: Mark
 
@@ -222,7 +224,9 @@ private struct EndgameDetailHero<Mark: View>: View {
                 mark
             }
             EndgameHairline()
-            HStack(alignment: .top, spacing: 8) {
+            let columns = typeSize > .large ? min(2, stats.count) : stats.count
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .topLeading),
+                                     count: max(1, columns)), spacing: 12) {
                 ForEach(stats, id: \.self) { stat in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(stat.label).publicText(EndgameStyle.muted)
@@ -294,17 +298,17 @@ private struct EndgameSuggestionCard: View {
             HStack(spacing: 12) {
                 EndgameBossArt(boss: suggestion.boss, radius: 10).frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(suggestion.boss.name).publicText(EndgameStyle.rowTitle).lineLimit(1)
+                    Text(suggestion.boss.name).publicText(EndgameStyle.rowTitle).publicLineLimit()
                     HStack(spacing: 4) {
                         EndgameAttributeGlyph(attribute: suggestion.weakness, size: 12)
-                        Text("Weak to \(suggestion.weakness.rawValue)\(stars)").publicText(EndgameStyle.detail).lineLimit(1)
+                        Text("Weak to \(suggestion.weakness.rawValue)\(stars)").publicText(EndgameStyle.detail).publicLineLimit()
                     }
                 }
             }
             HStack(spacing: 6) {
                 ForEach(suggestion.agents) { EndgameFaceChip(face: $0) }
                 VStack(alignment: .trailing, spacing: 1) {
-                    Text(suggestion.agents.map(\.name).joined(separator: " · ")).publicText(EndgameStyle.teamNames).lineLimit(1)
+                    Text(suggestion.agents.map(\.name).joined(separator: " · ")).publicText(EndgameStyle.teamNames).publicLineLimit()
                     Text("all \(suggestion.weakness.rawValue), none ran").publicText(EndgameStyle.muted)
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
@@ -330,8 +334,8 @@ private struct EndgameCoverRow: View {
         HStack(spacing: 12) {
             EndgameBossArt(boss: cover.boss, radius: 8).frame(width: 32, height: 32)
             VStack(alignment: .leading, spacing: 1) {
-                Text(cover.boss.shortName).publicText(EndgameStyle.listName).lineLimit(1)
-                Text(line).publicText(EndgameStyle.detail).lineLimit(1)
+                Text(cover.boss.shortName).publicText(EndgameStyle.listName).publicLineLimit()
+                Text(line).publicText(EndgameStyle.detail).publicLineLimit()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(cover.agent == nil ? "No fit" : "Fits")

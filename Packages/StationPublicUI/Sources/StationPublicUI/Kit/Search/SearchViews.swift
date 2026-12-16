@@ -277,7 +277,7 @@ extension SearchRecoveryCardModel {
     func copy<Query: StationSearchQuery>(for query: Query) -> (title: String, detail: String) where Query.Token == Token {
         let text = query.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if query.tokens.isEmpty, !text.isEmpty {
-            let heading = query is AgentSearchQuery ? "No agents match “\(text)”" : title
+            let heading = query is AgentSearchQuery ? "No \(plural) match “\(text)”" : title
             return (heading, "Try a shorter name or check the spelling.")
         }
         if case .rank? = fixes.first?.fix.icon,

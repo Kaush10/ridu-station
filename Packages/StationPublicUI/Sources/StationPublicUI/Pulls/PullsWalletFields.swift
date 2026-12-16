@@ -178,6 +178,7 @@ struct PullsCashbackFields: View {
 private struct PullsBalanceField<Glyph: View>: View {
     let title: String
     @Binding var text: String
+    @Environment(\.dynamicTypeSize) private var typeSize
     let focus: FocusState<String?>.Binding
     let glyph: Glyph
 
@@ -190,12 +191,17 @@ private struct PullsBalanceField<Glyph: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
-            if Glyph.self != EmptyView.self {
-                glyph.frame(width: 24, height: 24).accessibilityHidden(true)
+        let layout = typeSize.publicStacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                                           : AnyLayout(HStackLayout(spacing: 10))
+        layout {
+            HStack(spacing: 10) {
+                if Glyph.self != EmptyView.self {
+                    glyph.frame(width: 24, height: 24)
+                }
+                Text(title).publicText(PublicTextStyle(16, .medium))
             }
-            Text(title).publicText(PublicTextStyle(16, .medium)).accessibilityHidden(true)
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityHidden(true)
             TextField("0", text: Binding(get: {
                 if focus.wrappedValue != title, let count = Int(text) { return PullsFormat.number(count) }
                 return text
@@ -208,7 +214,7 @@ private struct PullsBalanceField<Glyph: View>: View {
                 .multilineTextAlignment(.trailing)
                 .publicText(PublicTextStyle(17, .semibold, tabular: true))
                 .padding(.horizontal, 14)
-                .frame(minWidth: 88, maxWidth: 122, minHeight: 45)
+                .frame(minWidth: 88, maxWidth: typeSize.publicStacks ? .infinity : 122, minHeight: 45)
                 .publicSurface(.instrumentWell(radius: PublicRadius.well))
                 .accessibilityLabel(title)
         }

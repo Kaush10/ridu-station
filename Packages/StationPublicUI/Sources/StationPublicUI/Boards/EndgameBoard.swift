@@ -150,15 +150,8 @@ public struct EndgameBoard: Hashable, Sendable {
 
         let assaultNow = archive.assault.first { $0.isOpen }
         let assaultLast = archive.assault.first { $0.closes <= now }
-        if let row = assaultNow, let cycle = archive.assaultCycle(row.ref.id) {
-            let lastRow = archive.previous(sameModeAs: row)
-            let bosses = lineups.bosses(of: cycle, archive: archive)
-            let record = inputs.uid.flatMap { inputs.archive.endgame.assaultAfterglow(for: $0, cycleID: cycle.id) }
-            let afterglow = EndgameAfterglowPlan.detect(cycle: cycle, bosses: bosses, last: lastRow,
-                                                        archivedAssault: archive.assaultCycles, record: record)
-            assault = .live(AssaultLive(cycle: cycle, last: lastRow,
-                                        best: archive.assault.first(where: \.isBest),
-                                        bosses: bosses, afterglow: afterglow))
+        if let live = archive.live {
+            assault = .live(live)
         } else if isLinked, let row = assaultLast, let cycle = archive.assaultCycle(row.ref.id),
                   let next = catalog.nextAssaultLineup(after: now), cycle.closes <= now, now < next.opens {
             assault = .tallying(AssaultTally(cycle: cycle, last: archive.previous(sameModeAs: row),
@@ -181,7 +174,7 @@ public struct EndgameBoard: Hashable, Sendable {
         readout = Self.readout(shiyu: shiyu, assault: assault, now: now)
         track = EndgameResetTrack(now: now, timeZone: inputs.region.timeZone, shiyu: shiyu, assault: assault,
                                   nextAssault: catalog.nextAssaultLineup(after: now)?.opens ?? inputs.nextAssaultBrief?.startsAt)
-        season = EndgameSeason(archive, assault: assault)
+        season = EndgameSeason(archive)
         shareable = assaultNow?.ref ?? shiyuNow?.ref
         savedSquads = EndgameSquadScanPlanner.savedSquads(inputs: inputs, board: self)
     }

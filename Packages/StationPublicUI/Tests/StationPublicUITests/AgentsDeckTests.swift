@@ -161,6 +161,22 @@ struct AgentsDeckTests {
             == "0 OF 36 · FIRE · ANOMALY")
     }
 
+    @Test func bangbooFiltersAgreeWithTheSearchSuggestions() async throws {
+        let (board, inputs) = try await scene()
+        func names(_ tokens: [AgentSearchToken], text: String = "") -> [String] {
+            let deck = AgentsDeck.bangboos(board, catalog: inputs.catalog.bangboos,
+                                           search: AgentSearchQuery(text: text, tokens: tokens), sort: "level")
+            return deck.sections.flatMap(\.cards).map(\.name)
+        }
+        #expect(Set(names([.rank(.s)])) == ["Butler", "Amillion", "Sharkboo", "Officer Cui", "Rocketboo", "Safety"])
+        #expect(names([.rank(.a)]).count == 8)
+        #expect(names([.rank(.s), .attribute(.ice)]) == ["Sharkboo"])
+        let ice = names([], text: "ice")
+        #expect(ice.contains("Penguinboo"))
+        #expect(ice.contains("Sharkboo"))
+        #expect(names([]).count == 14)
+    }
+
     @Test func bangboosSplitAtSixtyByLevelAndReadAsOneListByName() async throws {
         let (board, inputs) = try await scene()
         let level = AgentsDeck.bangboos(board, catalog: inputs.catalog.bangboos, search: AgentSearchQuery(),

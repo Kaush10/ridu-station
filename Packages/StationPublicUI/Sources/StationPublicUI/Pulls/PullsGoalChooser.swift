@@ -65,7 +65,7 @@ struct PullsGoalIdentity: View {
                 if goal.agent != nil {
                     Text("Change").publicText(PullsStyle.cardTitle.colored(PullsStyle.green))
                 }
-                Image(systemName: "chevron.right")
+                Image(systemName: "chevron.right").fixedPublicFont(.symbol(17))
                     .foregroundStyle(PublicColor.detail)
                     .accessibilityHidden(true)
             }
@@ -130,15 +130,18 @@ struct PullsGoalCatalog: View {
         let results = ids
         LazyVStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").foregroundStyle(PublicColor.detail)
+                Image(systemName: "magnifyingglass").fixedPublicFont(.symbol(17)).foregroundStyle(PublicColor.detail)
                 TextField(engine ? "Find a W-Engine" : "Find an agent", text: $query)
                     .textFieldStyle(.plain)
+                    .publicText(PublicTextStyle(17))
                     .autocorrectionDisabled()
                     .submitLabel(.search)
                 if !query.isEmpty {
                     Button("Clear search", systemImage: "xmark.circle.fill") { query = "" }
                         .labelStyle(.iconOnly)
+                        .fixedPublicFont(.symbol(17))
                         .buttonStyle(.plain)
+                        .publicHitOutset(horizontal: 10, vertical: 10)
                 }
             }
             .padding(.horizontal, 14)
@@ -155,6 +158,7 @@ struct PullsGoalCatalog: View {
             Button { choose(nil) } label: {
                 HStack(spacing: 14) {
                     Image(systemName: "checkmark")
+                        .fixedPublicFont(.symbol(17, .semibold))
                         .foregroundStyle(PullsStyle.green)
                         .opacity(selected == nil ? 1 : 0)
                         .frame(width: 46)
@@ -184,6 +188,7 @@ struct PullsGoalCatalog: View {
                     HStack {
                         PullsGoalSubject(id: id, engine: engine)
                         Image(systemName: selected == id ? "checkmark" : "chevron.right")
+                            .fixedPublicFont(.symbol(17, .semibold))
                             .foregroundStyle(selected == id ? PullsStyle.green : PublicColor.detail)
                             .accessibilityHidden(true)
                     }

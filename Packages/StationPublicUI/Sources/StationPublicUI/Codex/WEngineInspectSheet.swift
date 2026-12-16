@@ -9,6 +9,7 @@ struct WEngineInspectSheet: View {
     var wearer: AgentID?
     var onWearer: ((AgentID) -> Void)?
 
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Namespace private var refinementKey
     @State private var selection: WEngineRefinement?
     @State private var read = CodexRead()
@@ -67,13 +68,17 @@ struct WEngineInspectSheet: View {
     }
 
     private func identity(_ board: WEngineInspectBoard) -> some View {
-        HStack(spacing: 16) {
-            WEngineDiscArt(engine: board.catalogEngine, fallback: board.icon, name: board.name)
+        let stacked = typeSize.publicStacks
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 16))
+        return layout {
+            WEngineDiscArt(engine: board.catalogEngine, fallback: board.icon, name: board.name, ringSize: stacked ? 120 : 176)
                 .id(board.id)
             VStack(alignment: .leading, spacing: 8) {
                 Text("W-ENGINE").publicText(PublicTextStyle(10, tracking: 0.12, color: PublicColor.muted))
                 Text(board.name)
                     .publicText(PublicTextStyle(24, .heavy, expanded: true, tracking: -0.01))
+                    .lineLimit(board.name.contains(" ") ? 3 : 1)
+                    .minimumScaleFactor(0.58)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 HStack(spacing: 10) {

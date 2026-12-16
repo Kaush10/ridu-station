@@ -61,6 +61,7 @@ struct SearchRecoveryCardModel<Token: SearchToken>: Hashable {
         var id: String { row.id }
     }
 
+    let plural: String
     let kicker: String
     let title: String
     let body: String
@@ -154,6 +155,7 @@ extension StationSearchSurface {
     {
         typealias Card = SearchRecoveryCardModel<Query.Token>
         let text = query.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nouns = nouns(query)
         var lines: [String] = []
         var fixes: [Card.FixRow] = []
         if let miss = recovery.nearMiss {
@@ -169,7 +171,6 @@ extension StationSearchSurface {
         }
         if let candidate = recovery.tokenMatch {
             let row = row(candidate.item, focus: nil)
-            let nouns = nouns(query)
             let kind = query.tokens.map(title(of:)).joined(separator: " ")
             let kept = recovery.tokenMatchCount
             lines.append(kept == 1 ? "\(row.name) is \(owner) only \(kind) \(nouns.singular)."
@@ -177,10 +178,10 @@ extension StationSearchSurface {
             fixes.append(.init(row: row, fix: fix(candidate.action)))
         }
         if let clash {
-            return Card(kicker: "NO MATCH IN \(total) \(nouns(query).plural.uppercased())", title: clash.title,
+            return Card(plural: nouns.plural, kicker: "NO MATCH IN \(total) \(nouns.plural.uppercased())", title: clash.title,
                         body: clash.detail, fixes: fixes, actions: recovery.actions.map(fix))
         }
-        return Card(kicker: "NO MATCH IN \(total)", title: recovery.title, body: lines.joined(separator: " "),
+        return Card(plural: nouns.plural, kicker: "NO MATCH IN \(total)", title: recovery.title, body: lines.joined(separator: " "),
                     fixes: fixes, actions: recovery.actions.map(fix))
     }
 }

@@ -13,7 +13,7 @@ public enum EndgameCycleDetail: Hashable, Sendable {
         public let suggestion: Suggestion?
         public let cover: [Cover]
 
-        private var canCompare: Bool { !row.isOpen || cycle.hasFullTrial }
+        let canCompare: Bool
 
         public var scoreChange: Int? { canCompare ? last?.score.map { cycle.score - $0 } : nil }
 
@@ -80,7 +80,8 @@ public enum EndgameCycleDetail: Hashable, Sendable {
                 return Cover(boss: boss, weakness: weakness, agent: lineup.agents.first { $0.attribute == weakness }?.name)
             }
             self = .assault(Assault(row: row, cycle: cycle, last: archive.previous(sameModeAs: row), bosses: bosses,
-                                    suggestion: suggestion, cover: cover))
+                                    suggestion: suggestion, cover: cover,
+                                    canCompare: !archive.hasSealedResults(ref) && (!row.isOpen || cycle.hasFullTrial)))
         case .shiyu:
             guard let cycle = archive.shiyuCycle(ref.id) else { return nil }
             let sides = (cycle.critical?.nodes ?? []).enumerated().map { index, node in
@@ -160,7 +161,7 @@ public struct EndgameShareCard: Hashable, Sendable {
         case .assault:
             assaultCycle = archive.assaultCycle(ref.id)
             shiyuCycle = archive.shiyuCycles.first { $0.opens <= moment && moment < $0.closes }
-            if let cycle = assaultCycle, !row.isOpen || cycle.hasFullTrial {
+            if let cycle = assaultCycle, !archive.hasSealedResults(ref), !row.isOpen || cycle.hasFullTrial {
                 cycleChange = previousRow?.score.map { cycle.score - $0 }
             } else {
                 cycleChange = nil

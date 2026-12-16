@@ -29,7 +29,7 @@ public struct PublicDailyWeeklyWidgetView: View {
                 Spacer()
                 Text(dailies.isKnown ? "\(dailies.done) of \(dailies.bulbs.count)" : "—").publicText(WidgetType.count)
             }
-            WidgetBulbList(bulbs: dailies.bulbs, spacing: 8).padding(.top, 10)
+            WidgetBulbList(dailies: dailies, spacing: 8).padding(.top, 10)
             Spacer(minLength: 6)
             HStack {
                 Text(weekly.isKnown ? "Weekly \(weekly.done) of \(weekly.rows.count)" : "Weekly")
@@ -44,7 +44,7 @@ public struct PublicDailyWeeklyWidgetView: View {
         HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 0) {
                 Text("DAILIES").publicText(WidgetType.kicker)
-                WidgetBulbList(bulbs: dailies.bulbs).padding(.top, 11)
+                WidgetBulbList(dailies: dailies).padding(.top, 11)
                 Spacer(minLength: 6)
                 Text("Resets \(format.time(dailies.resetsAt))").publicText(WidgetType.quiet).lineLimit(1)
             }

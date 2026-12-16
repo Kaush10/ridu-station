@@ -105,9 +105,10 @@ struct WidgetLamp: View {
 }
 
 struct WidgetLampStrip: View {
-    let lit: [Bool]
+    let dailies: PublicWidgetFace.Dailies
 
     var body: some View {
+        let lit = dailies.bulbs.map(\.done)
         HStack(spacing: 0) {
             ForEach(Array(lit.enumerated()), id: \.offset) { index, on in
                 if index > 0 {
@@ -117,7 +118,7 @@ struct WidgetLampStrip: View {
             }
         }
         .accessibilityElement()
-        .accessibilityLabel("\(lit.count { $0 }) of \(lit.count) dailies done")
+        .accessibilityLabel(dailies.spokenCount)
     }
 }
 
@@ -133,12 +134,12 @@ struct WidgetWire: View {
 }
 
 struct WidgetBulbList: View {
-    let bulbs: [PublicWidgetFace.Bulb]
+    let dailies: PublicWidgetFace.Dailies
     var spacing: CGFloat = 9
 
     var body: some View {
         VStack(alignment: .leading, spacing: spacing) {
-            ForEach(bulbs, id: \.name) { bulb in
+            ForEach(dailies.bulbs, id: \.name) { bulb in
                 HStack(spacing: 7) {
                     WidgetLamp(tone: bulb.done ? .green : .off)
                     Text(bulb.name)
@@ -147,7 +148,8 @@ struct WidgetBulbList: View {
                 }
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement()
+        .accessibilityLabel(dailies.spokenDetails)
     }
 }
 

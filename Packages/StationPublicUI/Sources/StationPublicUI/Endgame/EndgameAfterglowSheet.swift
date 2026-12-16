@@ -27,6 +27,7 @@ struct EndgameAfterglowSheet: View {
     @Environment(PublicStation.self) private var station
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     @State private var stage: Stage = .beat(index: 0)
     @State private var beatPhase: BeatPhase = .entering
@@ -236,6 +237,13 @@ struct EndgameAfterglowSheet: View {
             }
             .contentShape(.rect)
             .onTapGesture { handleStage2Tap(beat: beat, index: index) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(stampVisible
+                ? "\(beat.boss.name), \(beat.newStars) of 3 stars, \(EndgameFormat.number(beat.newScore)) points"
+                : "\(beat.boss.name), new result")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint(stampVisible ? "Continue" : "Reveal result")
+            .accessibilityAction { handleStage2Tap(beat: beat, index: index) }
 
             if let nextBeat {
                 nextBeatPeekCard(nextBeat: nextBeat)
@@ -243,6 +251,7 @@ struct EndgameAfterglowSheet: View {
                     .offset(y: showsNextPeek ? 22 : 120)
                     .opacity(showsNextPeek ? 1 : 0)
                     .onTapGesture { advanceFromBeat(index: index) }
+                    .accessibilityHidden(true)
             }
         }
     }
@@ -563,7 +572,7 @@ struct EndgameAfterglowSheet: View {
             }
             persistBeat(beat)
 
-            try? await Task.sleep(for: .milliseconds(reduceMotion ? 350 : 700))
+            try? await Task.sleep(for: .milliseconds(700))
             guard !Task.isCancelled else { return }
 
             beatPhase = .readyToAdvance
@@ -574,7 +583,7 @@ struct EndgameAfterglowSheet: View {
             }
             let autoDelay = beat.isNewBest ? 800 : 900
             try? await Task.sleep(for: .milliseconds(autoDelay))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !voiceOver else { return }
             if plan.beats.indices.contains(index + 1) || plan.includesCycleComplete {
                 advanceFromBeat(index: index)
             }
@@ -582,7 +591,7 @@ struct EndgameAfterglowSheet: View {
     }
 
     private func handleStage2Tap(beat: EndgameAfterglowBeat, index: Int) {
-        if beatPhase != .readyToAdvance {
+        if beatPhase != .readyToAdvance && beatPhase != .stamped {
             beatTask?.cancel()
             withAnimation(reduceMotion ? PublicMotion.afterglowReducedFade : PublicMotion.afterglowStamp) {
                 stageLight = 1.0

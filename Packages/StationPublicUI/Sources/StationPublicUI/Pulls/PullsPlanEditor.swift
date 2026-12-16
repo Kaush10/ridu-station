@@ -134,6 +134,7 @@ struct PullsPlanEditor: View {
     }
 
     @Environment(PublicStation.self) private var station
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Draft
     @State private var path: [Page]
@@ -200,7 +201,7 @@ struct PullsPlanEditor: View {
         }
         .pullsSaveFeedback(submission)
         .interactiveDismissDisabled(submission.running || draft.isDirty || path.contains(where: \.holdsEdits))
-        .stationEditorPresentation(path.isEmpty ? [.height(creating ? 540 : 620), .large] : [.large])
+        .stationEditorPresentation(path.isEmpty && !typeSize.isAccessibilitySize ? [.height(creating ? 540 : 620), .large] : [.large])
         .onChange(of: station.inputs.uid) { dismiss() }
     }
 
@@ -257,8 +258,8 @@ struct PullsPlanEditor: View {
                         HStack {
                             Text(draft.resolvedFirstGoal.summary).publicText(PullsStyle.cardTitle)
                             Spacer()
-                            Text("Edit copies")
-                            Image(systemName: "chevron.right").accessibilityHidden(true)
+                            Text("Edit copies").publicText(PullsStyle.cardTitle, color: PullsStyle.green)
+                            Image(systemName: "chevron.right").fixedPublicFont(.symbol(17)).accessibilityHidden(true)
                         }
                         .frame(minHeight: 44)
                         .contentShape(.rect)
@@ -343,7 +344,7 @@ struct PullsPlanEditor: View {
                 }
                 .pickerStyle(.segmented)
                 if creating && draft.entry != .unreleased && draft.mode == .catalog && draft.agent != nil {
-                    Toggle("Use generic targets", isOn: $draft.generic)
+                    Toggle("Use generic targets", isOn: $draft.generic).publicText(PullsStyle.rowTitle)
                 }
                 if draft.mode == .chibi {
                     chibiPicker
@@ -403,7 +404,11 @@ struct PullsPlanEditor: View {
                 Text("Ridu Stroll unavailable. Silhouette still saves.")
                     .publicText(PullsStyle.detail)
             }
-            TextField("Chibi label (optional)", text: $draft.stickerLabel).textFieldStyle(.plain).padding(12).publicSurface(.well(radius: 12))
+            TextField("Chibi label (optional)", text: $draft.stickerLabel)
+                .textFieldStyle(.plain)
+                .publicText(PullsStyle.rowTitle)
+                .padding(12)
+                .publicSurface(.well(radius: 12))
         }
         .task { await station.loadRiduStroll() }
     }

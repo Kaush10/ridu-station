@@ -149,6 +149,21 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
         XCTAssertTrue(calendar.wait(for: \.isSelected, toEqual: true, timeout: 5))
     }
 
+    @MainActor func testClaimWaitsForTheBatteryDrawerToClose() {
+        let app = launchToday(extra: ["-TodayClaimCeremony", "1", "-TodayClaimCeremonyReplays", "0",
+                                      "-PublicRoute", "today?deck=pass&detent=medium"], fixture: "today-pass-stacked")
+        let drawer = app.descendants(matching: .any)["publicHead.drum"]
+        let expanded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Expanded"),
+                                                  object: drawer)
+        XCTAssertEqual(XCTWaiter.wait(for: [expanded], timeout: 6), .completed)
+        let ticket = app.descendants(matching: .any)["today.passClaim"]
+        XCTAssertFalse(ticket.waitForExistence(timeout: 2))
+        drawer.tap()
+        XCTAssertTrue(ticket.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        ticket.tap()
+        XCTAssertTrue(ticket.waitForNonExistence(timeout: 6))
+    }
+
     @MainActor func testTopDrawerOpenAndClose() {
         let app = launchToday()
         let drawer = app.descendants(matching: .any)["publicHead.drum"]
@@ -349,7 +364,7 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
     }
 
     @MainActor func testAgentsTopDrawerHidesAndRestoresSearchAndSort() {
-        open("agents")
+        open("agents", route: "agents?list=agents")
         let drawer = app.descendants(matching: .any)["publicHead.drum"]
         let search = app.descendants(matching: .any)["Find an agent"].firstMatch
         let sort = app.buttons["View and sort"]
