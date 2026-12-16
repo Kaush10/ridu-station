@@ -257,6 +257,111 @@ struct EventsRedeemTests {
         #expect(EventsBoard(station.inputs).codes.sendableEntries.map(\.code) == ["NEWERIDU34"])
     }
 
+    nonisolated static let stops: [(CodeRedemption.Phase, String)] = [
+        (.rateLimited(until: now.addingTimeInterval(60)), "On hold"),
+        (.captchaRequired, "Check required"),
+        (.sessionExpired, "Sign in again"),
+        (.failed(.offline), "Offline"),
+        (.failed(.maintenance(endsAt: nil)), "Maintenance"),
+        (.failed(.httpError(502)), "Failed"),
+    ]
+
+    @Test(arguments: stops)
+    func anInterruptionMidRunSendsNothingMoreAndCreditsOnlyWhatLanded(phase: CodeRedemption.Phase, status: String) async throws {
+        let codes = EventsBoard(try await openScene(.eventsCodesSealed).inputs).codes.waiting
+        try #require(codes.count == 3)
+        let queue = EventsRedeemQueue(spacing: .zero)
+        var sent: [String] = []
+
+        await queue.runCeremony(codes: codes, version: nil, now: { Self.now }) { code in
+            sent.append(code.rawValue)
+            return sent.count == 1 ? .redeemed : phase
+        }
+
+        #expect(sent == codes.prefix(2).map(\.code))
+        #expect(!queue.isRunning && queue.waiting.isEmpty)
+        let receipt = try CodeReceipt(#require(queue.ceremony))
+        #expect(receipt.model.tickets.map(receipt.status) == ["Redeemed", status, "Not sent"])
+        #expect(receipt.credit?.totalPolychromes == codes[0].rewards.map(\.polychromes).reduce(0, +))
+    }
+
+    @Test func aCodeTheStationNeverSentReadsAsNotSentAndStaysReady() async throws {
+        let sent = SentCodes()
+        let station = try await Self.station { code in
+            sent.append(code)
+            return Self.retcode(0)
+        }
+        let queue = station.redeemQueue
+        queue.spacing = .milliseconds(300)
+        let codes = EventsBoard(station.inputs).codes.waiting
+        let batch = Task { await queue.runCeremony(codes: codes, version: nil, with: station) }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while queue.waiting.count != 1, ContinuousClock.now < deadline { await Task.yield() }
+        try #require(queue.waiting.count == 1)
+
+        // An account change that fails leaves the same account, and this receipt, in place.
+        station.isChangingAccount = true
+        await batch.value
+        station.isChangingAccount = false
+
+        #expect(sent.codes == ["FINALITY34"])
+        let receipt = try CodeReceipt(#require(queue.ceremony))
+        #expect(receipt.model.tickets.map(receipt.status) == ["Redeemed", "Not sent"])
+        #expect(receipt.credit?.totalPolychromes == 200)
+        #expect(EventsBoard(station.inputs).codes.sendableEntries.map(\.code) == ["NEWERIDU34"])
+    }
+
+    @Test func aRateLimitHoldsADifferentCodeUntilItEnds() async throws {
+        let sent = SentCodes()
+        let station = try await Self.station { code in
+            sent.append(code)
+            return Self.retcode(-110)
+        }
+        let queue = station.redeemQueue
+        queue.spacing = .zero
+        let codes = EventsBoard(station.inputs).codes.waiting
+        await queue.runCeremony(codes: Array(codes.prefix(1)), version: nil, with: station)
+        queue.clearCeremony()
+
+        let next = Task { await queue.runCeremony(codes: Array(codes.suffix(1)), version: nil, with: station) }
+        let deadline = ContinuousClock.now + .seconds(5)
+        var wait: Int?
+        while wait == nil, sent.codes.count == 1, ContinuousClock.now < deadline {
+            await Task.yield()
+            wait = queue.ceremony.flatMap { CodeReceipt($0).seconds }
+        }
+
+        #expect(sent.codes == ["FINALITY34"])
+        #expect(try #require(wait) > 50)
+        next.cancel()
+        await next.value
+        #expect(sent.codes == ["FINALITY34"])
+        #expect(!queue.isRunning && queue.ceremony == nil)
+    }
+
+    @Test func aRunWaitsOutAnAnswerTheLastAccountLeftInFlight() async throws {
+        let sent = SentCodes()
+        let station = try await Self.station { code in
+            sent.append(code)
+            return code == "FINALITY34" ? .late(0.6, Self.retcode(0)) : Self.retcode(0)
+        }
+        let queue = station.redeemQueue
+        queue.spacing = .milliseconds(700)
+        let codes = EventsBoard(station.inputs).codes.waiting
+        let old = Task { await queue.runCeremony(codes: Array(codes.prefix(1)), version: nil, with: station) }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while sent.codes.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+        try #require(sent.codes == ["FINALITY34"])
+
+        station.accountRevision = UUID()
+        await queue.runCeremony(codes: Array(codes.suffix(1)), version: nil, with: station)
+        await old.value
+
+        try #require(sent.codes == ["FINALITY34", "NEWERIDU34"])
+        #expect(sent.times[0].duration(to: sent.times[1]) >= .milliseconds(1_250))
+        #expect(queue.payoffSuccessPulse == 1)
+    }
+
     @Test func anUnlinkedAccountOnlyCopies() async throws {
         let station = try await openScene(.todayColdStart)
         let codes = EventsBoard(station.inputs).codes

@@ -186,6 +186,7 @@ final class EventsRedeemQueue {
     }
 
     /// Codes go out `spacing` apart, counted from the station's last real request, so a second run waits out the first.
+    /// A rate limit HoYoLAB put on one code holds every code until it ends.
     func runCeremony(codes: [EventsBoard.Code], version: String?, with station: PublicStation,
                      reduceMotion: Bool = false) async {
         let revision = station.accountRevision
@@ -194,10 +195,16 @@ final class EventsRedeemQueue {
             guard let code = CodeRedemption.Code(rawValue: item.code) else { return false }
             return seen.insert(code).inserted && station.inputs.redemption(of: code).canSend
         }
+        let now = station.now()
+        let hold = station.inputs.redemptions.values.compactMap { redemption -> TimeInterval? in
+            guard case .rateLimited(let until) = redemption.phase, until > now else { return nil }
+            return until.timeIntervalSince(now)
+        }.max().map { ContinuousClock.now + .seconds($0) }
         var feedback = RedemptionFeedback()
-        let finished = await run(codes: current, version: version, after: station.lastRedemptionRequest, now: station.now,
-                                 isCurrent: { station.accountRevision == revision }) { code in
-            guard let answer = await station.performRedemption(code) else { return .failed(.cancelled) }
+        let finished = await run(codes: current, version: version, after: { station.lastRedemptionRequest }, hold: hold,
+                                 now: station.now, isCurrent: { station.accountRevision == revision }) { code in
+            // No answer for a run still current means the station never sent the code.
+            guard let answer = await station.performRedemption(code) else { return .ready }
             feedback.record(answer)
             return CodeRedemption(accountLinked: true).on(.youTapRedeem).on(.serverAnswered(answer)).phase
         }
@@ -207,12 +214,13 @@ final class EventsRedeemQueue {
     func runCeremony(codes: [EventsBoard.Code], version: String?, reduceMotion: Bool = false,
                      now: () -> Date, isCurrent: () -> Bool = { true },
                      redeem: (CodeRedemption.Code) async -> CodeRedemption.Phase) async {
-        _ = await run(codes: codes, version: version, after: nil, now: now, isCurrent: isCurrent, redeem: redeem)
+        _ = await run(codes: codes, version: version, after: { nil }, hold: nil, now: now, isCurrent: isCurrent, redeem: redeem)
     }
 
     /// True once the run reached its receipt. A cancelled run or one `reset()` dropped touches nothing after that.
-    private func run(codes: [EventsBoard.Code], version: String?, after previousRequest: ContinuousClock.Instant?,
-                     now: () -> Date, isCurrent: () -> Bool,
+    /// `otherRequest` is read on every tick: a request the last account left in flight can land during the cooldown.
+    private func run(codes: [EventsBoard.Code], version: String?, after otherRequest: () -> ContinuousClock.Instant?,
+                     hold: ContinuousClock.Instant?, now: () -> Date, isCurrent: () -> Bool,
                      redeem: (CodeRedemption.Code) async -> CodeRedemption.Phase) async -> Bool {
         guard !isRunning, !codes.isEmpty, !Task.isCancelled else { return false }
         var model = EventsCeremony.begin(codes: codes, version: version)
@@ -228,29 +236,35 @@ final class EventsRedeemQueue {
             }
         }
 
-        var lastRequest = previousRequest
+        var ownRequest: ContinuousClock.Instant?
         for index in model.tickets.indices {
             guard let code = CodeRedemption.Code(rawValue: model.tickets[index].code) else { continue }
-            if let due = lastRequest.map({ $0 + spacing }), ContinuousClock.now < due {
-                model.beginCooldown(nextIndex: index, duration: Self.seconds(ContinuousClock.now.duration(to: due)))
-                while isLive(run), isCurrent() {
-                    let remaining = ContinuousClock.now.duration(to: due)
-                    guard remaining > .zero else { break }
+            var isCooling = false
+            while isLive(run), isCurrent() {
+                let lastRequest = [ownRequest, otherRequest()].compactMap { $0 }.max()
+                guard let due = [hold, lastRequest.map { $0 + spacing }].compactMap({ $0 }).max() else { break }
+                let remaining = ContinuousClock.now.duration(to: due)
+                guard remaining > .zero else { break }
+                if isCooling {
                     model.updateCooldown(remaining: Self.seconds(remaining))
-                    ceremony = model
-                    try? await Task.sleep(for: min(tickInterval, remaining))
+                } else {
+                    model.beginCooldown(nextIndex: index, duration: Self.seconds(remaining))
+                    isCooling = true
                 }
+                ceremony = model
+                try? await Task.sleep(for: min(tickInterval, remaining))
             }
             guard isLive(run), isCurrent() else { return false }
             model.startSending(index: index)
             ceremony = model
             let phase = await redeem(code)
-            lastRequest = .now
+            ownRequest = .now
             guard isLive(run), isCurrent() else { return false }
             if !waiting.isEmpty { waiting.removeFirst() }
             model.recordAnswer(index: index, phase: phase, at: now())
             ceremony = model
-            if model.tickets[index].outcome.isStopped { break }
+            let outcome = model.tickets[index].outcome
+            if outcome.isStopped || outcome == .pending { break }
         }
 
         if model.finish(at: now()) { payoffSuccessPulse += 1 } else { payoffWarningPulse += 1 }
