@@ -279,7 +279,7 @@ struct EventsRedeemTests {
         (.sessionExpired, "Sign in again"),
         (.failed(.offline), "Offline"),
         (.failed(.maintenance(endsAt: nil)), "Maintenance"),
-        (.failed(.httpError(502)), "Failed"),
+        (.failed(.httpError(502)), "Unconfirmed"),
     ]
 
     @Test(arguments: stops)
