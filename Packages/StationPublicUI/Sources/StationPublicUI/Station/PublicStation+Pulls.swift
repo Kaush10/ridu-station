@@ -4,6 +4,7 @@ import StationCore
 nonisolated struct PullSyncReceipt: Hashable, Sendable {
     let uid: GameUID
     let count: Int
+    var skippedReruns = 0
 }
 
 extension PublicStation {
@@ -237,7 +238,7 @@ extension PublicStation {
             return
         }
         if saved.count > 0 {
-            let receipt = PullSyncReceipt(uid: uid, count: saved.count)
+            let receipt = PullSyncReceipt(uid: uid, count: saved.count, skippedReruns: summary.skippedReruns)
             pullSyncReceipt = receipt
             pullImport = .added(source: source, receipt: receipt, channels: saved.channels)
         } else {

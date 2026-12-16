@@ -55,18 +55,22 @@ struct PullsImportSheetTests {
         let json = """
         {"info":{"version":"v4.2"},"nap":[{"uid":"1000000042","timezone":0,"list":[
         {"id":"1795141725000205100","gacha_type":"3","item_id":"12001",
-        "name":"[Lunar] Pleniluna","rank_type":"2","time":"2026-11-19 21:28:45"}]}]}
+        "name":"[Lunar] Pleniluna","rank_type":"2","time":"2026-11-19 21:28:45"},
+        {"id":"1795141725000205101","gacha_type":"102","item_id":"1091",
+        "name":"Miyabi","rank_type":"4","time":"2026-11-19 21:28:46"}]}]}
         """
         try Data(json.utf8).write(to: file)
         station.importPullFile(file)
         try await waitForRead(station) { !$0.isReading }
         let preview = PullsImportBoard(station.pullImport, inputs: station.inputs)
         #expect(preview.figure == 1)
+        #expect(preview.message?.hasPrefix("1 rerun pull excluded") == true)
         #expect(!preview.showsLink)
         #expect(preview.account == "•••• 0042")
         #expect(station.inputs.archive.pulls == before.pulls)
         await station.addImportedPulls()
         let saved = station.inputs.archive
+        #expect(PullsImportBoard(station.pullImport, inputs: station.inputs).message == preview.message)
         #expect(saved.pulls.history(of: uid).contains(PullID(rawValue: 1795141725000205100)))
         #expect(saved.pulls.lastSyncedAt(for: uid) == before.pulls.lastSyncedAt(for: uid))
         #expect(saved.plans == before.plans)

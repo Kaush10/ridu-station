@@ -101,7 +101,8 @@ struct PullsImportSheet: View {
     @ViewBuilder private func key(for board: PullsImportBoard) -> some View {
         switch board.key {
         case .paste(let title):
-            LitKey("Choose UIGF file", fillsWidth: true) { choosingFile = true }
+            Button("Choose UIGF file") { choosingFile = true }
+                .buttonStyle(PublicKeyStyle(height: 52, label: PublicType.keyLabel))
                 .accessibilityIdentifier("pulls.import.file")
             PullsPasteKey(title: title) { link in
                 saveFailed = false

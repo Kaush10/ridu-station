@@ -53,13 +53,18 @@ struct PullsImportBoard {
     var showsLink = false
     var handoff: Handoff?
 
+    private static func skipped(_ count: Int) -> String? {
+        guard count > 0 else { return nil }
+        return "\(PullsFormat.number(count)) rerun \(count == 1 ? "pull" : "pulls") excluded. Rerun channels track pity separately."
+    }
+
     init(_ flow: PullImportFlow, inputs: PublicInputs) {
         let format = PullsFormat(region: inputs.region)
         switch flow {
         case .idle:
             header = "Import history"
             title = "Signal Search"
-            message = "Choose a UIGF v4 JSON export from your tracker or paste a private history link. Review pulls before saving."
+            message = "Export your records as UIGF v4 JSON from a PC tracker, then choose the file here."
             key = .paste("Paste Signal Search link")
             footnote = Self.privateLinkNote
         case .fileError(let reason):
@@ -112,11 +117,12 @@ struct PullsImportBoard {
             showsLink = source != .file
             handoff = Handoff(symbol: "tray", title: "History only", detail: "Plan stays as is.")
             key = .add("Save \(PullsFormat.number(summary.addedCount)) pulls")
+            message = Self.skipped(summary.skippedReruns)
             if showsLink { footnote = Self.privateLinkNote }
-        case .nothingNew(.file, _):
+        case .nothingNew(.file, let summary):
             header = "Import history"
             title = "Already imported"
-            message = "All pulls in this file are in History."
+            message = Self.skipped(summary?.skippedReruns ?? 0) ?? "All pulls in this file are in History."
             key = .viewHistory
         case .nothingNew(_, let summary?):
             header = "Import history"
@@ -151,6 +157,7 @@ struct PullsImportBoard {
             figureLabel = receipt.count == 1 ? "pull" : "pulls"
             meta = "\(channels) \(channels == 1 ? "channel" : "channels")"
             account = Self.maskedUID(receipt.uid)
+            message = Self.skipped(receipt.skippedReruns)
             if source != .file { handoff = Self.handoff(for: receipt.uid, inputs: inputs) }
             key = .viewHistory
         case .failed(let link, let error):

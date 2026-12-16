@@ -30,6 +30,9 @@ public struct SignalSearchImporter: Sendable {
         public let progress: Progress
         public let pityEvidence: [SignalChannel: PityEvidence]
 
+        /// Independent rerun channels present in a file but absent from the four-channel archive.
+        public internal(set) var skippedReruns = 0
+
         public var addedCount: Int { added.values.reduce(0, +) }
     }
 

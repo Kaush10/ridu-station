@@ -47,7 +47,7 @@ public enum UIGFPullImport {
     public static let maximumBytes = 16 * 1024 * 1024
     static let maximumPullsPerAccount = 50_000
 
-    /// Every row of the account must be valid, or nothing is imported. The summary carries no pity evidence: a file
+    /// Every supported row of the account must be valid, or nothing is imported. The summary carries no pity evidence: a file
     /// can't show that it holds every pull since the last S-rank.
     public static func read(_ data: Data, selected: GameUID?, archive: PullHistory,
                             now: Date) throws -> SignalSearchImporter.Summary {
@@ -64,7 +64,8 @@ public enum UIGFPullImport {
         let accounts = file.accounts.filter { !$0.pulls.isEmpty }
         guard !accounts.isEmpty else { throw ImportError.noPulls }
         let (uid, region) = try account(in: accounts, selected: selected)
-        let records = try records(of: accounts.filter { $0.uid == uid.rawValue }, region: region, now: now)
+        let (records, skipped) = try records(of: accounts.filter { $0.uid == uid.rawValue }, region: region, now: now)
+        guard !records.isEmpty else { throw ImportError.unsupportedChannel }
         for saved in archive.records {
             if let record = records[saved.id], !record.isSamePull(as: saved) { throw ImportError.conflictsWithSavedPulls }
         }
@@ -77,7 +78,7 @@ public enum UIGFPullImport {
         progress.count(Array(records.values))
         return SignalSearchImporter.Summary(uid: uid, importedAt: now, history: archive.merging(newRecords),
                                             added: added, newRecords: newRecords, progress: progress,
-                                            pityEvidence: [:])
+                                            pityEvidence: [:], skippedReruns: skipped)
     }
 
     private static func account(in accounts: [UIGFAccount],
@@ -91,7 +92,8 @@ public enum UIGFPullImport {
     }
 
     private static func records(of accounts: [UIGFAccount], region: ServerRegion,
-                                now: Date) throws(ImportError) -> [PullID: PullRecord] {
+                                now: Date) throws(ImportError) -> ([PullID: PullRecord], Int) {
+        var skipped = 0
         var records: [PullID: PullRecord] = [:]
         for account in accounts {
             guard let hours = account.timezone, (-12...14).contains(hours) else { throw .damagedPulls }
@@ -100,6 +102,11 @@ public enum UIGFPullImport {
             let utcOffset = hours == 0 ? region.utcOffsetSeconds : hours * 3600
             for pull in account.pulls {
                 guard pull.uid == nil || pull.uid == account.uid else { throw .contradictoryPulls }
+                // Starward exports independent rerun channels alongside the standard four.
+                if pull.gachaType == "102" || pull.gachaType == "103" {
+                    skipped += 1
+                    continue
+                }
                 let record = try pull.record(utcOffset: utcOffset, now: now)
                 if let earlier = records[record.id], !earlier.isSamePull(as: record) { throw .contradictoryPulls }
                 records[record.id] = record
@@ -110,7 +117,7 @@ public enum UIGFPullImport {
             let times = pulls.sorted { $0.id < $1.id }.map(\.time)
             guard zip(times, times.dropFirst()).allSatisfy({ $0 <= $1 }) else { throw .contradictoryPulls }
         }
-        return records
+        return (records, skipped)
     }
 }
 
@@ -193,8 +200,7 @@ private struct UIGFPull: Decodable {
 
     func record(utcOffset: Int, now: Date) throws(UIGFPullImport.ImportError) -> PullRecord {
         guard let gachaType = gachaType.flatMap({ Int($0) }) else { throw .damagedPulls }
-        // UIGF uses 1, 2, 3 and 5; some apps keep the game's 1001 form. The rescreening channels, 102 and 103, have no
-        // known link to the pity of 2 and 3.
+        // Some trackers keep the game's 1001 form instead of the UIGF number.
         guard let channel = SignalChannel.allCases.first(where: {
             gachaType == $0.baseGachaType || gachaType == $0.rawValue
         }) else { throw .unsupportedChannel }

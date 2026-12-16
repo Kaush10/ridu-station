@@ -108,7 +108,17 @@ struct UIGFPullImportTests {
         #expect(summary.newRecords.map(\.channel) == [channel])
     }
 
-    @Test(arguments: ["102", "103", "4", "2002", "0"])
+    @Test func reportsRerunsWithoutCombiningIndependentPityCounts() throws {
+        let reruns = [Self.row(["gacha_type": "102", "id": "1795218491000098742"]),
+                      Self.row(["gacha_type": 103, "id": "1795218491000099842"])]
+        let summary = try Self.read(Self.file([Self.account([Self.row()] + reruns)]))
+        #expect(summary.skippedReruns == 2)
+        #expect(summary.newRecords.map(\.channel) == [.exclusive])
+        #expect(summary.pityEvidence.isEmpty)
+        #expect(try Self.failure(Self.file([Self.account(reruns)])) == .unsupportedChannel)
+    }
+
+    @Test(arguments: ["4", "2002", "0"])
     func refusesChannelsWithUnknownPity(type: String) throws {
         let next = Self.row(["id": "1795218491000098742", "gacha_type": type])
         #expect(try Self.failure(Self.file([Self.account([Self.row(), next])])) == .unsupportedChannel)
