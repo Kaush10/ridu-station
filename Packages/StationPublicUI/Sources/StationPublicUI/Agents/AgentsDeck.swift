@@ -32,6 +32,17 @@ struct AgentsDeck: Hashable {
     var summary: Summary?
     var codexNote: CodexNote?
 
+    /// Search also offers one result outside the current filters. Resolve only against the current roster.
+    func searchTarget(_ id: String, in board: AgentsBoard) -> AgentsDeckTarget? {
+        if let target = targets[id] { return target }
+        if kind == .bangboos {
+            return board.bangboos.first { "bangboo-\($0.id)" == id }.map { .bangboo($0.id) }
+        }
+        let roster = board.agents.isEmpty ? board.kits : board.agents
+        guard let match = roster.first(where: { "agent-\($0.id.rawValue)" == id }) else { return nil }
+        return board.agents.isEmpty ? .kit(match.id) : .agent(match.id)
+    }
+
     var isEmpty: Bool { sections.allSatisfy(\.cards.isEmpty) }
 
     static let codexSectionID = "agents-codex"

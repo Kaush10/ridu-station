@@ -90,6 +90,17 @@ struct AgentsDeckTests {
         #expect(deck.codexNote == nil)
     }
 
+    @Test func outsideFiltersCanStillOpenAnOwnedAgent() async throws {
+        let (board, _) = try await scene()
+        let search = AgentSearchQuery(tokens: [.attribute(.fire)])
+        let filtered = AgentsDeck.agents(board, query: AgentsDeck.query(search, sort: "level", starredFirst: true))
+        let hidden = try #require(board.agents.first { $0.attribute != .fire })
+        let id = "agent-\(hidden.id.rawValue)"
+        #expect(filtered.targets[id] == nil)
+        #expect(filtered.searchTarget(id, in: board) == .agent(hidden.id))
+        #expect(filtered.searchTarget("agent--1", in: board) == nil)
+    }
+
     @Test func aRosterMissAnswersFromTheCodex() async throws {
         let deck = try await deck(AgentSearchQuery(tokens: [.attribute(.fire), .specialty(.anomaly)]))
 

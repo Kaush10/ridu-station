@@ -106,7 +106,7 @@ struct AgentsScreen: View {
             }
         }
         .stationSearch(list == .agents ? $agentSearch : $bangbooSearch, in: searchFace(board),
-                       isPresented: $searching, open: { open(deck.targets[$0]) }) {
+                       isPresented: $searching, open: { open(deck.searchTarget($0, in: board)) }) {
             ViewSortMenu(layout: layout) {
                 AgentsViewMenu(list: list, owned: board.source == .hoyolab, sort: list == .agents ? $agentsSort : $bangboosSort,
                                tokens: tokens, starredFirst: $starredFirst)
