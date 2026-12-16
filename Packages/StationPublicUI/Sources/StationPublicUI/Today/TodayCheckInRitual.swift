@@ -211,16 +211,22 @@ struct TodayCheckInRitual: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 8)
                     .frame(maxWidth: .infinity, minHeight: PublicMetric.key)
-            case .sending:
-                Text("Checking…")
-                    .publicKeyReadout(.working, label: label)
-                    .accessibilityLabel("Checking in")
-            case .ready, .retry:
-                Button(control == .retry ? "Try again" : "Check in") { Task { await onSign() } }
-                    .buttonStyle(PublicKeyStyle(height: PublicMetric.key, label: label, padding: 16))
-                    .minimumScaleFactor(0.75)
-                    .accessibilityHint("Claims today’s HoYoLAB reward")
-                    .accessibilityIdentifier("today.checkIn.claim")
+            case .ready, .retry, .sending:
+                // One key holds its press into the request; a second one fading in over it would dip.
+                let sending = control == .sending
+                let title = sending ? "Checking…" : control == .retry ? "Try again" : "Check in"
+                Button { Task { await onSign() } } label: {
+                    // The working phase insets both sides for its spinner. This key is too narrow for that, so the
+                    // label takes the trailing inset back.
+                    Text(title).padding(.trailing, sending ? -20 : 0)
+                }
+                .buttonStyle(PublicKeyStyle(height: PublicMetric.key, label: label, padding: sending ? 14 : 16,
+                                            phase: sending ? .working : .ready))
+                .minimumScaleFactor(0.75)
+                .disabled(sending)
+                .accessibilityLabel(sending ? "Checking in" : title)
+                .accessibilityHint(sending ? "" : "Claims today’s HoYoLAB reward")
+                .accessibilityIdentifier("today.checkIn.claim")
             }
         }
         .frame(width: typeSize.isAccessibilitySize ? nil : 124)
