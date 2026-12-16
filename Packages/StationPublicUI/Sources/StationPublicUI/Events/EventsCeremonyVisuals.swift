@@ -6,6 +6,7 @@ struct CodeRewardDisplay: View {
     let caption: String
     var compact = false
     var countOnly = false
+    var showsMail = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -22,6 +23,10 @@ struct CodeRewardDisplay: View {
                     Text(countOnly ? (amount == 1 ? "code" : "codes") : "Polychrome")
                         .publicText(EventsStyle.bundleUnit)
                         .lineLimit(1).minimumScaleFactor(0.8)
+                }
+                if showsMail {
+                    Text("Check in-game Mail")
+                        .publicText(PublicType.detail, color: PublicColor.figureDim)
                 }
             }
             .layoutPriority(1)

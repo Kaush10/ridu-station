@@ -20,6 +20,8 @@ struct EventsCodesSheet: View {
     @State private var showsAccount = false
     @State private var copied = false
     @State private var saveFailed = false
+    @State private var reviewingRemainder = false
+    @State private var closingRun: UUID?
 
     private var isReplaying: Bool {
         #if DEBUG || TESTFLIGHT
@@ -70,7 +72,10 @@ struct EventsCodesSheet: View {
         StationDrawer(.fitted, spacing: 14, dismissDisabled: queue.isSavingReward) {
             StationDrawerHeader("Codes", subtitle: destination) {
                 if !isReplaying {
-                    if let credit = result?.credit {
+                    if reviewingRemainder, result != nil {
+                        Button("Results") { reviewingRemainder = false }
+                            .buttonStyle(.plain).frame(minHeight: 44)
+                    } else if let credit = result?.credit {
                         ShareLink(item: share(credit), preview: SharePreview("Redeemed rewards")) {
                             Image(systemName: "square.and.arrow.up")
                                 .fixedPublicFont(.symbol(17, .semibold))
@@ -84,9 +89,10 @@ struct EventsCodesSheet: View {
                     }
                 }
             }
-            if let result {
+            if let result, !reviewingRemainder {
                 CodeRewardDisplay(amount: result.countsCodes ? result.accepted : result.amount,
-                                  caption: result.caption, countOnly: result.countsCodes)
+                                  caption: result.caption, countOnly: result.countsCodes,
+                                  showsMail: result.finished && result.amount > 0)
                 VStack(spacing: 0) {
                     ForEach(result.model.tickets) { ticket in
                         if ticket.id != result.model.tickets.first?.id { EventsHairline(color: EventsStyle.separator) }
@@ -111,7 +117,12 @@ struct EventsCodesSheet: View {
         .sheet(isPresented: $showsAccount) { AccountSignInSheet() }
         .onChange(of: station.accountRevision) { _, _ in
             adding = false
+            reviewingRemainder = false
             saveFailed = false
+        }
+        .onDisappear {
+            // Keep the receipt in place through dismissal. A swipe keeps it available on both tabs.
+            if let closingRun, queue.ceremony?.runID == closingRun { queue.clearCeremony() }
         }
         .onChange(of: queue.plannerFailurePulse) { _, _ in saveFailed = true }
         .sensoryFeedback(PublicHaptics.success, trigger: queue.payoffSuccessPulse)
@@ -202,27 +213,31 @@ struct EventsCodesSheet: View {
                 if let credit = result.credit, !isReplaying, credit.totalPolychromes > 0 {
                     if credit.addedToPlanner {
                         Text("Added to Plan").publicKeyReadout(.confirmed, height: 48)
-                    } else if queue.isSavingReward {
-                        Text("Updating Plan…").publicKeyReadout(.working, kind: .metal, height: 48)
                     } else {
-                        Button("Add \(EventsFormat.number(credit.totalPolychromes)) to Plan") {
+                        Button(queue.isSavingReward ? "Updating Plan…" : "Add \(EventsFormat.number(credit.totalPolychromes)) to Plan") {
                             saveFailed = false
                             Task { await queue.addAfterglowToPlanner(with: station) }
                         }
-                        .buttonStyle(PublicKeyStyle(kind: .metal, height: 48, label: PublicType.keyLabel))
+                        .buttonStyle(PublicKeyStyle(kind: .metal, height: 48, label: PublicType.keyLabel,
+                                                    phase: queue.isSavingReward ? .working : .ready))
+                        .disabled(queue.isSavingReward)
                     }
                 }
-                Button(result.interrupted ? "Review remaining codes" : "Done") {
-                    queue.clearCeremony()
+                let canResume = result.interrupted && !isReplaying && !codes.waiting.isEmpty
+                Button(canResume ? "Review remaining codes" : "Done") {
+                    guard !queue.isSavingReward else { return }
                     saveFailed = false
-                    if isReplaying || !result.interrupted { dismiss() }
+                    if canResume {
+                        reviewingRemainder = true
+                    } else {
+                        closingRun = result.model.runID
+                        dismiss()
+                    }
                 }
                 .buttonStyle(PublicKeyStyle(height: 52, label: EventsStyle.bigKey))
-                .disabled(queue.isSavingReward)
+                .allowsHitTesting(!queue.isSavingReward)
             } else {
-                let count = result.model.tickets.count
-                let processed = result.model.tickets.count { $0.outcome.isTerminal }
-                Text("Redeeming \(min(processed + 1, count)) of \(count)").publicKeyReadout(.working, height: 48)
+                Text(result.progressLabel).publicKeyReadout(.working, height: 48)
                 Button("Close and keep redeeming") { dismiss() }.buttonStyle(.plain).frame(minHeight: 52)
             }
         }
@@ -239,6 +254,7 @@ struct EventsCodesSheet: View {
         let version = board.version?.number
         Task {
             guard station.accountRevision == revision else { return }
+            reviewingRemainder = false
             await queue.runCeremony(codes: list, version: version, with: station, reduceMotion: reduceMotion)
         }
     }

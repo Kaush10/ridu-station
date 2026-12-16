@@ -16,6 +16,8 @@ struct CodeReceiptTests {
         let during = CodeReceipt(run)
         #expect(during.nextCode == run.tickets[1].code)
         #expect(during.seconds == 3)
+        #expect(during.caption == "Redeemed so far")
+        #expect(during.progressLabel == "Waiting to send 2 of 3")
         #expect(during.amount == 100)
         #expect(!during.finished)
         run.recordAnswer(index: 1, phase: .failed(.offline), at: now)
@@ -23,10 +25,26 @@ struct CodeReceiptTests {
         let receipt = CodeReceipt(run)
         #expect(receipt.finished && receipt.interrupted)
         #expect(receipt.amount == 100)
+        #expect(receipt.caption == "1 of 3 redeemed")
         #expect(receipt.credit?.totalPolychromes == 100)
         #expect(run.tickets.map(receipt.status) == ["Redeemed", "Offline", "Not sent"])
         #expect(run.markAddedToPlanner() == 100)
         #expect(run.markAddedToPlanner() == nil)
+    }
+
+    @Test func waitingBeforeTheFirstRequestNeverImpliesMailOrAnAttempt() async throws {
+        let station = try await openScene(.eventsCodesSealed)
+        var run = EventsCeremony.begin(codes: station.eventsBoard.codes.waiting, version: nil)
+        run.beginCooldown(nextIndex: 0, duration: 5.5)
+        let waiting = CodeReceipt(run)
+        #expect(waiting.progressLabel == "Waiting to send 1 of 3")
+        #expect(waiting.amount == 0)
+        #expect(!waiting.interrupted)
+        run.finish(at: station.inputs.now)
+        let stopped = CodeReceipt(run)
+        #expect(stopped.interrupted)
+        #expect(stopped.credit == nil)
+        #expect(run.tickets.map(stopped.status) == ["Not sent", "Not sent", "Not sent"])
     }
 
     @Test func aManualCodeHasNoAssumedValueAndHistoryRemembersAlreadyUsed() async throws {

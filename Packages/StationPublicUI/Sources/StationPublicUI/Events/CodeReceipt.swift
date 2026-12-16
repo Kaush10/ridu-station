@@ -47,12 +47,22 @@ struct CodeReceipt {
     var amount: Int { model.tickets.filter { $0.outcome.isAccepted }.map(\.polychromes).reduce(0, +) }
     var countsCodes: Bool { !model.tickets.contains { $0.polychromes > 0 && (!finished || $0.outcome.isAccepted) } }
     var caption: String {
-        if !finished { return countsCodes ? "Redeemed so far" : "In-game Mail" }
+        if !finished { return "Redeemed so far" }
         if accepted == 0 { return "Redeemed this time" }
-        return countsCodes ? "Redeemed" : "Check in-game Mail"
+        if countsCodes { return "Redeemed" }
+        return "\(accepted) of \(model.tickets.count) redeemed"
     }
 
-    var interrupted: Bool { model.tickets.contains { $0.outcome.isStopped } }
+    var progressLabel: String {
+        let total = model.tickets.count
+        let position = min(model.tickets.count { $0.outcome.isTerminal } + 1, total)
+        if seconds != nil { return "Waiting to send \(position) of \(total)" }
+        return "Redeeming \(position) of \(total)"
+    }
+
+    var interrupted: Bool {
+        finished && model.tickets.contains { $0.outcome.isStopped || $0.outcome == .pending }
+    }
 
     func status(_ ticket: EventsCeremony.Ticket) -> String {
         switch ticket.outcome {

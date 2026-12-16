@@ -318,6 +318,7 @@ nonisolated enum EventsCeremonyDebugStage: String, CaseIterable, Sendable {
     case stage2Cooldown = "stage2-cooldown"
     case stage2Final = "stage2-3"
     case stage2Used = "stage2-used"
+    case interrupted
     case afterglow
 
     func ceremony(codes: [EventsBoard.Code], version: String?, now: Date) -> EventsCeremony {
@@ -347,6 +348,13 @@ nonisolated enum EventsCeremonyDebugStage: String, CaseIterable, Sendable {
             if model.tickets.count > 1 {
                 model.recordAnswer(index: 1, phase: .alreadyRedeemed, at: now)
             }
+            return model
+        case .interrupted:
+            model.recordAnswer(index: 0, phase: .redeemed, at: now)
+            if model.tickets.count > 1 {
+                model.recordAnswer(index: 1, phase: .failed(.offline), at: now)
+            }
+            model.finish(at: now)
             return model
         case .afterglow:
             for index in model.tickets.indices {
