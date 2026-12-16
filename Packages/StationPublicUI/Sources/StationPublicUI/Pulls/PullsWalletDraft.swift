@@ -122,10 +122,22 @@ nonisolated struct PullsWalletDraft: Equatable, Sendable {
         return PullsBudgetPreview(copy)
     }
 
-    @MainActor func save(to station: PublicStation) async -> Bool {
+    private func started(from planner: PullPlanner) -> Bool {
+        planner.wallet == original && planner.cashbackEnabled == originalCashback
+            && planner.cashbackProfile == originalProfile && planner.income == originalIncome
+            && planner.activePlanID == planID && planner.effectiveHorizon == originalHorizon
+    }
+
+    /// Saves only over the values this draft opened with. An archive that opens late or another save can replace them.
+    @MainActor func save(to station: PublicStation, for uid: GameUID?) async -> Bool {
         guard let wallet else { return false }
-        return await station.updatePlanner { planner, now in
-            apply(wallet, to: &planner, at: now)
+        let now = station.now()
+        return await station.write { (archive: inout PublicArchive) throws(PublicArchiveError) in
+            guard archive.profiles.selectedUID == uid else { throw .pullAccountChanged }
+            try archive.plans.update(for: uid) { (planner: inout PullPlanner) throws(PublicArchiveError) in
+                guard started(from: planner) else { throw .pullPityReviewChanged }
+                apply(wallet, to: &planner, at: now)
+            }
         }
     }
 }

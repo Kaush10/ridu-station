@@ -10,7 +10,8 @@ struct PullsWalletSheet: View {
     var body: some View {
         let inputs = station.inputs
         let planner = inputs.archive.plans.planner(of: inputs.uid)
-        PullsBudgetEditor(draft: PullsWalletDraft(planner), forecastOnly: forecastOnly, preview: preview)
+        PullsBudgetEditor(draft: PullsWalletDraft(planner), uid: inputs.uid, forecastOnly: forecastOnly,
+                          preview: preview)
             .id(inputs.uid)
     }
 }
@@ -30,6 +31,7 @@ enum PullsBudgetPage: Hashable {
 
 private struct PullsBudgetEditor: View {
     @State var draft: PullsWalletDraft
+    let uid: GameUID?
     let forecastOnly: Bool
     let preview: (PullsBoard.Simulation?) -> Void
     @Environment(PublicStation.self) private var station
@@ -59,7 +61,11 @@ private struct PullsBudgetEditor: View {
         .alert("Couldn’t save changes", isPresented: $failed) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Check your archive in Settings and try again.")
+            if case .rejected? = station.writeError {
+                Text("Your saved budget changed. Cancel and open this again.")
+            } else {
+                Text("Check your archive in Settings and try again.")
+            }
         }
         .sensoryFeedback(PublicHaptics.failure, trigger: failed) { _, failure in failure }
     }
@@ -117,7 +123,7 @@ private struct PullsBudgetEditor: View {
         }
         saving = true
         Task {
-            if await draft.save(to: station) {
+            if await draft.save(to: station, for: uid) {
                 dismiss()
             } else {
                 saving = false

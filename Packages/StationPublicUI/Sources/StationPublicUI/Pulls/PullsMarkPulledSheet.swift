@@ -20,6 +20,7 @@ struct PullsMarkPulled: Hashable, Sendable {
         let pull: Int
     }
 
+    private let uid: GameUID?
     let planID: UUID
     let goal: PullGoal
     let archivesPlan: Bool
@@ -41,16 +42,17 @@ struct PullsMarkPulled: Hashable, Sendable {
     }
 
     init?(_ inputs: PublicInputs, goalID: UUID, engine: GachaProbabilityEngine = GachaProbabilityEngine()) {
-        self.init(PullsContext(inputs, engine: engine), goalID: goalID)
+        self.init(PullsContext(inputs, engine: engine), uid: inputs.uid, goalID: goalID)
     }
 
-    init?(_ context: PullsContext, goalID: UUID) {
+    init?(_ context: PullsContext, uid: GameUID?, goalID: UUID) {
         let planner = context.planner
         guard let plan = planner.activePlan, let goal = plan.goals.first(where: { $0.id == goalID }) else { return nil }
         let channel = goal.channel
         let pity = planner.pity(on: channel)
         let range = PullPlanner.markablePity(from: pity, on: channel, engine: context.engine)
         guard (0..<range.upperBound).contains(pity.pulls) else { return nil }
+        self.uid = uid
         planID = plan.id
         self.goal = goal
         archivesPlan = planner.activeGoals.count == 1
@@ -126,8 +128,17 @@ struct PullsMarkPulled: Hashable, Sendable {
         return lines.isEmpty ? nil : lines.joined(separator: " ")
     }
 
-    nonisolated func apply(to planner: inout PullPlanner, at date: Date, pityAtPull: Int,
+    /// Every Proxy's first queue uses the same default plan ID, so the plan alone can't say whose result this is.
+    nonisolated func apply(to archive: inout PublicArchive, at date: Date, pityAtPull: Int,
                            outcome: Outcome) throws(PublicArchiveError) {
+        guard archive.profiles.selectedUID == uid else { throw .pullAccountChanged }
+        try archive.plans.update(for: uid) { (planner: inout PullPlanner) throws(PublicArchiveError) in
+            try apply(to: &planner, at: date, pityAtPull: pityAtPull, outcome: outcome)
+        }
+    }
+
+    private nonisolated func apply(to planner: inout PullPlanner, at date: Date, pityAtPull: Int,
+                                   outcome: Outcome) throws(PublicArchiveError) {
         guard planner.activePlanID == planID, planner.activeGoals.contains(goal),
               planner.pity(on: goal.channel) == startingPity,
               planner.wallet == wallet else { throw .pullPityReviewChanged }
@@ -144,13 +155,9 @@ struct PullsMarkPulled: Hashable, Sendable {
 
 extension PublicStation {
     func recordResult(_ result: PullsMarkPulled.Entry) async -> Bool {
-        let uid = inputs.uid
         let date = now()
         return await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
-            guard archive.profiles.selectedUID == uid else { throw .pullAccountChanged }
-            try archive.plans.update(for: uid) { (planner: inout PullPlanner) throws(PublicArchiveError) in
-                try result.mark.apply(to: &planner, at: date, pityAtPull: result.pull, outcome: result.outcome)
-            }
+            try result.mark.apply(to: &archive, at: date, pityAtPull: result.pull, outcome: result.outcome)
         }
     }
 }
@@ -183,7 +190,9 @@ private struct PullsResultSource: View {
 
     var body: some View {
         let context = PullsContext(station.inputs, engine: GachaProbabilityEngine())
-        let choices = context.planner.activeGoals.compactMap { PullsMarkPulled(context, goalID: $0.id) }
+        let choices = context.planner.activeGoals.compactMap {
+            PullsMarkPulled(context, uid: station.inputs.uid, goalID: $0.id)
+        }
         let first = choices.first { target == nil || $0.goal.namedTarget == target }
         PullsResultForm(choices: choices, opening: goalID ?? first?.goal.id, pushed: pushed)
     }

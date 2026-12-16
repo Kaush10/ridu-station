@@ -1,3 +1,4 @@
+import Foundation
 import StationCore
 import SwiftUI
 import Testing
@@ -56,7 +57,7 @@ struct PullsWalletTests {
         draft.polychromes = ""
         #expect(draft.wallet?.polychromes == 0)
         draft.signal = String(PullsWalletDraft.signalLimit + 1)
-        #expect(await draft.save(to: station) == false)
+        #expect(await draft.save(to: station, for: station.inputs.uid) == false)
         #expect(station.pullsBoard().simulation.planner == planner)
     }
 
@@ -70,7 +71,7 @@ struct PullsWalletTests {
         draft.signal = "42"
         draft.cashback = true
         draft.profile = .custom(m6ARankShare: 0.75)
-        #expect(await draft.save(to: station))
+        #expect(await draft.save(to: station, for: station.inputs.uid))
         let board = station.pullsBoard()
         let planner = board.simulation.planner
         #expect(board.wallet.now == 6)
@@ -81,7 +82,7 @@ struct PullsWalletTests {
         var reopened = PullsWalletDraft(planner)
         reopened.polychromes = "160"
         reopened.cashback = false
-        #expect(await reopened.save(to: station))
+        #expect(await reopened.save(to: station, for: station.inputs.uid))
         let updated = station.pullsBoard().simulation.planner
         #expect(updated.wallet?.limitedPulls == 7)
         #expect(updated.wallet?.residualSignal == 42)
@@ -93,7 +94,7 @@ struct PullsWalletTests {
         let before = station.pullsBoard().simulation.planner
         var draft = PullsWalletDraft(before)
         draft.cashback.toggle()
-        #expect(await draft.save(to: station))
+        #expect(await draft.save(to: station, for: station.inputs.uid))
         let after = station.pullsBoard().simulation.planner
         #expect(after.cashbackEnabled != before.cashbackEnabled)
         #expect(after.walletSetAt == before.walletSetAt)
@@ -119,7 +120,7 @@ struct PullsWalletTests {
         #expect(preview.budget.horizon == draft.horizon)
         #expect(station.pullsBoard().simulation == saved)
 
-        #expect(await draft.save(to: station))
+        #expect(await draft.save(to: station, for: station.inputs.uid))
         let committed = station.pullsBoard().simulation
         #expect(committed.currentBudget == preview.simulation.currentBudget)
         #expect(committed.projectedBudget == preview.simulation.projectedBudget)
@@ -140,7 +141,7 @@ struct PullsWalletTests {
         #expect(preview.simulation.currentBudget == preview.simulation.projectedBudget)
         #expect(preview.budget.projection == nil)
         #expect(preview.horizonLabel == "Today")
-        #expect(await draft.save(to: station))
+        #expect(await draft.save(to: station, for: station.inputs.uid))
         let saved = station.pullsBoard().simulation.planner
         #expect(saved.activePlan?.horizonOverride == board.farming.today)
         #expect(saved.horizon == original.horizon)
@@ -154,12 +155,91 @@ struct PullsWalletTests {
         let board = station.pullsBoard()
         var draft = PullsWalletDraft(board.simulation.planner)
         draft.horizon = board.farming.today.adding(days: 7)
-        #expect(await draft.save(to: station))
+        #expect(await draft.save(to: station, for: station.inputs.uid))
         let planner = station.pullsBoard().simulation.planner
         #expect(planner.horizon == draft.horizon)
         #expect(planner.activePlan == nil)
         #expect(planner.wallet == nil)
         #expect(planner.walletSetAt == nil)
+    }
+
+    @Test func aDraftCannotEraseACreditSavedWhileItWasOpen() async throws {
+        let station = try await openScene(.pulls)
+        let before = try #require(station.libraryPlanner.wallet)
+        var draft = PullsWalletDraft(station.libraryPlanner)
+        draft.encrypted = "90"
+        #expect(await station.addPolychromesToWallet(160))
+        let credited = station.libraryPlanner
+        #expect(credited.wallet?.polychromes == before.polychromes + 160)
+        #expect(await draft.save(to: station, for: station.inputs.uid) == false)
+        #expect(station.libraryPlanner == credited)
+
+        var reopened = PullsWalletDraft(credited)
+        reopened.encrypted = "90"
+        #expect(await reopened.save(to: station, for: station.inputs.uid))
+        #expect(station.libraryPlanner.wallet?.polychromes == before.polychromes + 160)
+        #expect(station.libraryPlanner.wallet?.encryptedMasterTapes == 90)
+    }
+
+    @Test func aForecastDraftFailsWhenItsPlanWasArchivedInsteadOfDroppingTheEdit() async throws {
+        let station = try await openScene(.pulls)
+        let plan = try #require(station.libraryPlanner.activePlan)
+        var draft = PullsWalletDraft(station.libraryPlanner)
+        draft.horizon = day("2026-12-25")
+        #expect(await station.archiveLibraryPlan(plan.id))
+        let archived = station.libraryPlanner
+        #expect(await draft.save(to: station, for: station.inputs.uid) == false)
+        #expect(station.libraryPlanner == archived)
+    }
+
+    @Test func aDraftOpenedBeforeTheArchiveCannotReplaceTheSavedWallet() async throws {
+        let services = try PublicFixture.services(for: .pulls)
+        let folder = services.storeFolder
+        let saved = try await StationPublicStore(folder: folder).archive.plans.planner(of: fixtureRole.uid)
+        #expect(saved.wallet != nil)
+        let backup = folder.deletingLastPathComponent().appending(path: UUID().uuidString)
+        try FileManager.default.moveItem(at: folder, to: backup)
+        try Data().write(to: URL(filePath: folder.path, directoryHint: .notDirectory))
+        let station = PublicStation(services: services)
+        await station.openArchiveIfNeeded()
+        #expect(station.store == nil && station.inputs.uid == nil)
+        var draft = PullsWalletDraft(station.libraryPlanner)
+        draft.polychromes = "640"
+        try FileManager.default.removeItem(at: folder)
+        try FileManager.default.moveItem(at: backup, to: folder)
+
+        #expect(await draft.save(to: station, for: nil) == false)
+        #expect(station.inputs.uid == fixtureRole.uid)
+        #expect(station.libraryPlanner == saved)
+        let persisted = try StationPublicStore(folder: folder)
+        #expect(await persisted.archive.plans.planner(of: fixtureRole.uid) == saved)
+    }
+
+    @Test func pendingEditsStayWithTheirProxyWhenTheNextOneHasTheSamePlan() async throws {
+        let services = try PublicFixture.services(for: .pulls)
+        let uid = try #require(GameUID(rawValue: "1300002186"))
+        let other = GameRole(uid: uid, region: .asia, nickname: "Alt", level: 1)
+        let store = try StationPublicStore(folder: services.storeFolder)
+        let first = fixtureRole.uid
+        try await store.update { archive in
+            let planner = archive.plans.planner(of: first)
+            archive.profiles.upsert(other, linkedAccount: nil)
+            archive.plans.update(for: other.uid) { $0 = planner }
+        }
+        let station = PublicStation(services: services)
+        await station.openArchiveIfNeeded()
+        let planner = station.libraryPlanner
+        var draft = PullsWalletDraft(planner)
+        draft.polychromes = "640"
+        let goal = try #require(planner.activeGoals.first)
+        let mark = try #require(PullsMarkPulled(station.inputs, goalID: goal.id))
+
+        await station.selectProfile(other.uid)
+        #expect(station.inputs.uid == other.uid)
+        #expect(await draft.save(to: station, for: first) == false)
+        #expect(await station.recordResult(.init(mark: mark, outcome: .got, pull: mark.medianPity)) == false)
+        #expect(station.libraryPlanner == planner)
+        #expect(station.inputs.archive.plans.planner(of: first) == planner)
     }
 
     @Test func walletFieldsFitCompactWidth() async throws {
