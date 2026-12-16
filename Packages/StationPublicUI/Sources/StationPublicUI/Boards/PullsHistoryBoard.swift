@@ -65,6 +65,8 @@ struct PullsHistoryBoard: Hashable, Sendable {
         case guaranteed(String)
         case open(String)
         case within(Int)
+        /// Counted from saved pulls that a file or a gap may have left incomplete, so an S-rank can be missing.
+        case unverified
         case unknown
 
         var title: String {
@@ -72,6 +74,7 @@ struct PullsHistoryBoard: Hashable, Sendable {
             case .guaranteed: "Guaranteed"
             case .open(let odds): odds
             case .within(let pulls): pulls == 1 ? "Next pull" : "Within \(pulls) pulls"
+            case .unverified: "Unverified"
             case .unknown: "Partial history"
             }
         }
@@ -81,6 +84,7 @@ struct PullsHistoryBoard: Hashable, Sendable {
             case .guaranteed(let item): "Next S-rank \(item)\nis the featured one"
             case .open: "Next S-rank"
             case .within: "Next S-rank"
+            case .unverified: "Counted from your\nlast saved S-rank"
             case .unknown: "Start unknown"
             }
         }
@@ -138,6 +142,8 @@ struct PullsHistoryBoard: Hashable, Sendable {
     let totalPulls: Int
     let pity: Int
     let isPityExact: Bool
+    /// HoYo sent every pull since the last S-rank, so the pity and guarantee are the game's own.
+    let isPityVerified: Bool
     let next: Next
     let record: Record?
     let peaks: [Peak]
@@ -179,8 +185,14 @@ struct PullsHistoryBoard: Hashable, Sendable {
         totalPulls = summary.totalPulls
         pity = summary.pity
         isPityExact = summary.isPityExact
+        let isPityVerified = inputs.uid.flatMap {
+            inputs.archive.pulls.verifiedPity(on: channel, for: $0, standardPool: inputs.catalog.standardPool)
+        } != nil
+        self.isPityVerified = isPityVerified
         next = if !summary.isPityExact {
             .unknown
+        } else if !isPityVerified {
+            .unverified
         } else if !hasRoll {
             .within(max(1, model.hardPity - summary.pity))
         } else if summary.isGuaranteed {
@@ -206,7 +218,8 @@ struct PullsHistoryBoard: Hashable, Sendable {
                          moment: format.recentDay(pull.record.time, now: inputs.now) + ", " + format.time(pull.record.time),
                          pity: pull.pity,
                          late: pull.isFullStreak ? Int((Double(pull.pity) - expected).rounded()) : nil,
-                         lost: pull.outcome == .lost, guaranteesNext: index == 0 && summary.isGuaranteed,
+                         lost: pull.outcome == .lost,
+                         guaranteesNext: index == 0 && isPityVerified && summary.isGuaranteed,
                          firstBeyondHoYo: beyond, hasGap: pull.hasGap)
         }
         var position = 0
@@ -352,6 +365,8 @@ struct PullsLog: Sendable {
     struct Input: Equatable {
         let channel: SignalChannel
         let history: PullHistory
+        /// A server read can verify pity without adding a pull.
+        let verifiedPity: GachaPity?
         let region: ServerRegion
         let remoteArt: Bool
         let catalogStamp: Date
@@ -360,6 +375,9 @@ struct PullsLog: Sendable {
         init(_ inputs: PublicInputs, channel: SignalChannel) {
             self.channel = channel
             history = inputs.uid.map { inputs.archive.pulls.history(of: $0) } ?? PullHistory()
+            verifiedPity = inputs.uid.flatMap {
+                inputs.archive.pulls.verifiedPity(on: channel, for: $0, standardPool: inputs.catalog.standardPool)
+            }
             region = inputs.region
             remoteArt = inputs.remoteArt
             catalogStamp = inputs.catalog.generatedAt

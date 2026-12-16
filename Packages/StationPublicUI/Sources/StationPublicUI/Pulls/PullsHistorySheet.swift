@@ -69,7 +69,7 @@ struct PullsHistoryPage: View {
         PullsHistoryHousing {
             PullsReadout(title: channel == .exclusive ? "Agent pity" : "\(channel.pullsTitle) pity",
                          figure: board.pityFigure, unit: " / \(board.model.hardPity)", lead: board.next.title,
-                         leadColor: board.isPityExact ? PullsHistoryStyle.early : PullsHistoryStyle.late,
+                         leadColor: board.isPityVerified ? PullsHistoryStyle.early : PullsHistoryStyle.late,
                          note: board.next.detail)
             PullsPityTrace(board).equatable()
         } totals: {

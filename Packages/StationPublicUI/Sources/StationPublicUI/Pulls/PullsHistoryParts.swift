@@ -144,12 +144,13 @@ struct PullsChevron: View {
 }
 
 /// Pity since the oldest saved pull: it climbs one per pull and drops to zero at each S-rank. A dashed climb began
-/// before the saved history.
+/// before the saved history, or is an open streak HoYo hasn't verified.
 struct PullsPityTrace: View, Equatable {
     let peaks: [PullsHistoryBoard.Peak]
     let total: Int
     let pity: Int
     let isPityExact: Bool
+    let isPityVerified: Bool
     let hardPity: Int
     let average: Double
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
@@ -157,7 +158,7 @@ struct PullsPityTrace: View, Equatable {
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.peaks == rhs.peaks && lhs.total == rhs.total && lhs.pity == rhs.pity && lhs.isPityExact == rhs.isPityExact
-            && lhs.hardPity == rhs.hardPity && lhs.average == rhs.average
+            && lhs.isPityVerified == rhs.isPityVerified && lhs.hardPity == rhs.hardPity && lhs.average == rhs.average
     }
 
     init(_ board: PullsHistoryBoard) {
@@ -165,13 +166,15 @@ struct PullsPityTrace: View, Equatable {
         total = board.totalPulls
         pity = board.pity
         isPityExact = board.isPityExact
+        isPityVerified = board.isPityVerified
         hardPity = board.model.hardPity
         average = board.expected
     }
 
     private var spokenPity: String {
         if pity >= hardPity { return "unknown pity" }
-        return isPityExact ? "\(pity)" : "at least \(pity)"
+        guard isPityExact else { return "at least \(pity)" }
+        return isPityVerified ? "\(pity)" : "\(pity), unverified"
     }
 
     var body: some View {
@@ -232,7 +235,7 @@ struct PullsPityTrace: View, Equatable {
             let top = point(peak.position, peak.pity)
             marks.addEllipse(in: CGRect(x: top.x - 2.5, y: top.y - 2.5, width: 5, height: 5))
         }
-        if pity < hardPity { climb(from: start, to: total, pity: pity, known: isPityExact, drops: false) }
+        if pity < hardPity { climb(from: start, to: total, pity: pity, known: isPityVerified, drops: false) }
 
         var floor = Path()
         floor.move(to: CGPoint(x: rect.minX, y: rect.maxY))

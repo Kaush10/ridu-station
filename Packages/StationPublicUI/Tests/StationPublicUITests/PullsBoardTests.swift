@@ -226,8 +226,89 @@ struct PullsBoardTests {
 
 @MainActor
 struct PullsHistoryBoardTests {
+    /// The same archive after a HoYo read that confirmed each channel's latest streak.
+    private func verified(_ inputs: PublicInputs) throws -> PublicInputs {
+        let uid = try #require(inputs.uid)
+        var evidence: [String: [String: Any]] = [:]
+        for channel in SignalChannel.allCases {
+            let records = inputs.archive.pulls.history(of: uid).records(on: channel)
+            guard let reset = records.lastIndex(where: { $0.rarity == .s }), let newest = records.last else { continue }
+            evidence["\(channel.rawValue)"] = ["newest": newest.id.description, "sRank": records[reset].id.description,
+                                               "pullsSinceS": records.count - reset - 1]
+        }
+        let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(inputs.archive.pulls))
+        var json = try #require(saved as? [String: Any])
+        json["pityEvidence"] = [uid.rawValue: evidence]
+        var result = inputs
+        result.archive.pulls = try JSONDecoder().decode(PullHistoryStore.self,
+                                                        from: JSONSerialization.data(withJSONObject: json))
+        return result
+    }
+
     private func board(_ channel: SignalChannel) async throws -> PullsHistoryBoard {
-        PullsHistoryBoard(try await openScene(.pulls).inputs, channel: channel)
+        PullsHistoryBoard(try verified(try await openScene(.pulls).inputs), channel: channel)
+    }
+
+    /// Nekomata, an off-banner S-rank, then B-rank pulls.
+    private func lostStreak(_ pulls: Int) -> [PullRecord] {
+        (0...pulls).map { index in
+            PullRecord(id: PullID(rawValue: UInt64(1000 + index)), channel: .exclusive, itemID: index == 0 ? 1021 : 12001,
+                       name: index == 0 ? "Nekomata" : "Lunar", kind: index == 0 ? .agent : .wEngine,
+                       rarity: index == 0 ? .s : .b, time: america(12, 1, 12, 0).addingTimeInterval(Double(index)))
+        }
+    }
+
+    private func sceneInputs(saving records: [PullRecord]) async throws -> PublicInputs {
+        var inputs = try await openScene(.pulls).inputs
+        inputs.archive.pulls = PullHistoryStore()
+        inputs.archive.pulls.merge(records, for: try #require(inputs.uid))
+        return inputs
+    }
+
+    private func explanation(_ board: PullsHistoryBoard) throws -> String {
+        PullsArrival(try #require(board.sRanks.first), model: board.model, expected: board.expected).explanation
+    }
+
+    @Test func aStreakHoYoVerifiedKeepsItsPityAndGuarantee() async throws {
+        let board = PullsHistoryBoard(try verified(await sceneInputs(saving: lostStreak(10))), channel: .exclusive)
+        #expect(board.pityFigure == "10")
+        #expect(board.next.title == "Guaranteed")
+        #expect(board.isPityVerified)
+        #expect(try explanation(board).hasSuffix("Your next S-rank on this channel is guaranteed featured."))
+    }
+
+    /// The file skips the pulls between the verified streak and its own, where an S-rank may have reset both.
+    @Test func aNewerFileAfterAGapDoesNotPromisePityOrAGuarantee() async throws {
+        var inputs = try verified(await sceneInputs(saving: lostStreak(10)))
+        let log = PullsLog.Input(inputs, channel: .exclusive)
+        let newer = (0..<5).map { index in
+            PullRecord(id: PullID(rawValue: UInt64(5000 + index)), channel: .exclusive, itemID: 12001, name: "Lunar",
+                       kind: .wEngine, rarity: .b, time: america(12, 3, 12, 0).addingTimeInterval(Double(index)))
+        }
+        inputs.archive.pulls.merge(newer, for: try #require(inputs.uid))
+        let board = PullsHistoryBoard(inputs, channel: .exclusive)
+
+        #expect(board.pityFigure == "15")
+        #expect(board.next.title == "Unverified")
+        #expect(board.next.detail == "Counted from your\nlast saved S-rank")
+        #expect(!board.isPityVerified)
+        #expect(board.totalPulls == 16)
+        #expect(board.sRanks.map { "\($0.face.name) \($0.outcome)" } == ["Nekomata Lost the 50/50"])
+        #expect(try explanation(board).hasSuffix("That guaranteed the next S-rank."))
+        #expect(PullsLog.Input(inputs, channel: .exclusive) != log)
+    }
+
+    @Test func fileOnlyHistoryStaysUsefulButUnverifiedUntilHoYoConfirmsIt() async throws {
+        let file = try await sceneInputs(saving: lostStreak(10)), read = try verified(file)
+        let board = PullsHistoryBoard(file, channel: .exclusive)
+
+        #expect(board.status == "11 saved")
+        #expect(board.pityFigure == "10")
+        #expect(board.next.title == "Unverified")
+        #expect(board.sRanks.map(\.face.name) == ["Nekomata"])
+        #expect(PullsHistoryBoard(read, channel: .exclusive).next.title == "Guaranteed")
+        // The log keeps its board until its input changes, and a read can verify pity without adding a pull.
+        #expect(PullsLog.Input(file, channel: .exclusive) != PullsLog.Input(read, channel: .exclusive))
     }
 
     private func arrival(_ name: String) async throws -> PullsArrival {
@@ -237,7 +318,7 @@ struct PullsHistoryBoardTests {
     }
 
     @Test func theExclusiveChannelScoresOnlyFullStreaks() async throws {
-        let inputs = try await openScene(.pulls).inputs
+        let inputs = try verified(try await openScene(.pulls).inputs)
         let initial = PullsHistoryBoard(inputs, channel: .exclusive)
         let result = await PullsHistoryBoard.Percentile.calculate(try #require(initial.percentileInput))
         let board = PullsHistoryBoard(inputs, channel: .exclusive, result: result)
@@ -252,6 +333,8 @@ struct PullsHistoryBoardTests {
         fileOnly.archive.pulls.merge(inputs.archive.pulls.history(of: uid).records, for: uid)
         let offline = PullsHistoryBoard(fileOnly, channel: .exclusive)
         #expect(offline.status == "1,284 saved")
+        #expect(offline.next == .unverified)
+        #expect(offline.sRanks.map(\.figure) == board.sRanks.map(\.figure))
         #expect(board.totalPulls == 548)
         #expect(board.pity == 62)
         #expect(board.pityFigure == "62")
