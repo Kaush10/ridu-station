@@ -2,6 +2,47 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
+/// The ticks made on this screen, from the tap until their claim is saved.
+@Observable final class EventsClaimLanding {
+    /// Rows drawn checked ahead of their claim. The last one stays, so it keeps its check while the section fades out.
+    private(set) var rows: [String: Task<Void, Never>] = [:]
+    /// The ticks under way leave nothing else to claim, so catching up animates.
+    var isFinishing = false
+    /// A tick here claimed the last event. A feed, sync, undo or profile change never sets it.
+    private(set) var hasFinished = false
+
+    func tick(_ id: String, on station: PublicStation, after delay: Duration = .milliseconds(450)) {
+        if let pending = rows.removeValue(forKey: id) {
+            pending.cancel()
+            isFinishing = false
+            return
+        }
+        rows[id] = Task { [uid = station.inputs.uid] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            let finishes = leavesNothing(on: station, for: uid)
+            isFinishing = finishes
+            await station.setClaimed(true, eventID: id, for: uid)
+            guard !Task.isCancelled else {
+                // Unticked while the claim was saving.
+                await station.setClaimed(false, eventID: id, for: uid)
+                return
+            }
+            if station.inputs.uid == uid, station.eventsBoard.allClaimed {
+                if finishes { hasFinished = true }
+            } else {
+                rows[id] = nil
+                isFinishing = leavesNothing(on: station, for: uid)
+            }
+        }
+    }
+
+    private func leavesNothing(on station: PublicStation, for uid: GameUID?) -> Bool {
+        let toClaim = station.eventsBoard.toClaim
+        return station.inputs.uid == uid && !toClaim.isEmpty && toClaim.allSatisfy { rows[$0.id] != nil }
+    }
+}
+
 struct EventsClaimSection: View {
     let board: EventsBoard
     let now: Date
@@ -11,12 +52,10 @@ struct EventsClaimSection: View {
     var remoteArt = true
     /// The events feed has not landed yet: the empty slab reads as loading, not as nothing to claim.
     var feedPending = false
-    /// Set as a tick lands with nothing else left to claim.
-    @Binding var finishing: Bool
+    let landing: EventsClaimLanding
     var onOpen: (PublicEventRow) -> Void
     @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var landing: [String: Task<Void, Never>] = [:]
     @State private var foldOpen = false
 
     private var total: Int { board.toClaim.count + board.claimed.count }
@@ -53,7 +92,8 @@ struct EventsClaimSection: View {
                 EventsClaimRow(row: row, now: now, format: format,
                                art: EventsArt(row, catalog: catalog, companion: companion),
                                remoteArt: remoteArt,
-                               claimed: landing[row.id] != nil, onOpen: { onOpen(row) }, onTick: { tick(row) })
+                               claimed: landing.rows[row.id] != nil, onOpen: { onOpen(row) },
+                               onTick: { landing.tick(row.id, on: station) })
                     .transition(.opacity)
             }
             if !board.claimed.isEmpty {
@@ -73,23 +113,6 @@ struct EventsClaimSection: View {
 
     private func unfold(_ open: Bool) {
         withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) { foldOpen = open }
-    }
-
-    private func tick(_ row: PublicEventRow) {
-        if let pending = landing.removeValue(forKey: row.id) {
-            pending.cancel()
-            finishing = false
-            return
-        }
-        landing[row.id] = Task { [uid = station.inputs.uid] in
-            try? await Task.sleep(for: .milliseconds(450))
-            guard !Task.isCancelled else { return }
-            finishing = station.inputs.uid == uid
-                && station.eventsBoard.toClaim.allSatisfy { landing[$0.id] != nil }
-            await station.setClaimed(true, eventID: row.id, for: uid)
-            // The last row keeps its check while this section fades out.
-            if !station.eventsBoard.allClaimed { landing[row.id] = nil }
-        }
     }
 }
 

@@ -7,8 +7,8 @@ struct EventsScreen: View {
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showAllClaimedList = false
-    /// The last claim is landing from a tick here, so catching up animates. A feed, sync or profile change does not.
-    @State private var finishingClaims = false
+    @State private var landing = EventsClaimLanding()
+    @State private var position = ScrollPosition()
 
     var body: some View {
         let inputs = station.inputs
@@ -80,7 +80,7 @@ struct EventsScreen: View {
                         companion: station.inputs.companion,
                         remoteArt: station.inputs.remoteArt,
                         feedPending: inputs.events == nil,
-                        finishing: $finishingClaims
+                        landing: landing
                     ) { row in
                         navigation.present(.event(row.id), on: .events)
                     }
@@ -131,10 +131,20 @@ struct EventsScreen: View {
                     navigation.present(.event(id), on: .events)
                 }
             }
-            .animation(finishingClaims ? PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion) : nil,
+            .animation(landing.isFinishing ? PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion) : nil,
                        value: board.allClaimed)
-            .onChange(of: board.allClaimed) { finishingClaims = false }
+            .onChange(of: board.allClaimed) { _, caughtUp in
+                if caughtUp { landing.isFinishing = false } else { landing = EventsClaimLanding() }
+            }
             Color.clear.frame(height: 40)
+        }
+        .scrollPosition($position)
+        // The caught-up slab opens at the top of the page, above where the last row was ticked.
+        .onChange(of: landing.hasFinished) { _, finished in
+            guard finished else { return }
+            withAnimation(PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion)) {
+                position.scrollTo(edge: .top)
+            }
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
