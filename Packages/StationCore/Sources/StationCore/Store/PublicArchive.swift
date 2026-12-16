@@ -6,6 +6,7 @@ public enum PublicArchiveError: Error, Hashable, Sendable {
     case unknownSnapshot(AgentID)
     case huntClearsOutOfRange(Int)
     case pullAccountChanged
+    case pullFileConflict
     case pullPityReviewChanged
 }
 

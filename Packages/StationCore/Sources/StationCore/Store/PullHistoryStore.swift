@@ -21,6 +21,18 @@ public struct PullHistoryStore: Hashable, Codable, Sendable {
         return after.records.count - before.records.count
     }
 
+    /// Whether a file disagrees with a saved pull, or adds one inside a streak HoYo sent without a break.
+    /// That streak is complete, so the extra pull would overcount pity.
+    public func conflicts(with imported: [PullRecord], for uid: GameUID) -> Bool {
+        let saved = Dictionary(history(of: uid).records.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let streaks = pityEvidence?[uid] ?? [:]
+        return imported.contains { record in
+            if let saved = saved[record.id] { return !saved.isSamePull(as: record) }
+            guard let streak = streaks[record.channel] else { return false }
+            return streak.sRank < record.id && record.id < streak.newest
+        }
+    }
+
     public func lastSyncedAt(for uid: GameUID) -> Date? { syncDates?[uid] }
 
     public mutating func recordSync(for uid: GameUID, at date: Date) {

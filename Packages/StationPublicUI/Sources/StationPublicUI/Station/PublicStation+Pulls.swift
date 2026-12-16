@@ -134,8 +134,8 @@ extension PublicStation {
             guard let self else { return }
             await openArchiveIfNeeded()
             let selected = inputs.uid
-            let history = selected.map { inputs.archive.pulls.history(of: $0) } ?? PullHistory()
-            let result = await Self.readPullFile(url, selected: selected, history: history, now: services.now())
+            let result = await Self.readPullFile(url, selected: selected, saved: inputs.archive.pulls,
+                                                 now: services.now())
             guard !Task.isCancelled else { return }
             guard inputs.uid == selected else {
                 pullImport = .fileError("The selected Proxy changed. Choose the file again.")
@@ -146,7 +146,8 @@ extension PublicStation {
     }
 
     @concurrent nonisolated private static func readPullFile(_ url: URL, selected: GameUID?,
-                                                            history: PullHistory, now: Date) async -> PullImportFlow {
+                                                            saved: PullHistoryStore,
+                                                            now: Date) async -> PullImportFlow {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
@@ -157,7 +158,11 @@ extension PublicStation {
                 return .fileError("The file is empty.")
             }
             guard data.count <= limit else { return .fileError("Choose an export under 16 MB.") }
+            let history = selected.map { saved.history(of: $0) } ?? PullHistory()
             let summary = try UIGFPullImport.read(data, selected: selected, archive: history, now: now)
+            if let uid = summary.uid, saved.conflicts(with: summary.newRecords, for: uid) {
+                throw UIGFPullImport.ImportError.conflictsWithSavedPulls
+            }
             return PullImportFlow.idle.on(.begin(.file)).on(.importer(.completed(summary), selected: selected))
         } catch {
             return .fileError((error as? UIGFPullImport.ImportError)?.errorDescription ?? "Couldn’t read the selected file.")
@@ -263,6 +268,10 @@ extension PublicStation {
         do {
             let saved = try await store.update { (archive: inout PublicArchive) throws(PublicArchiveError) -> SavedImport in
                 guard archive.profiles.selectedUID == selected else { throw .pullAccountChanged }
+                // The saved pulls can change while a file waits for review.
+                if case .file = source, archive.pulls.conflicts(with: summary.newRecords, for: uid) {
+                    throw .pullFileConflict
+                }
                 if selected == nil {
                     archive.profiles.upsert(GameRole(uid: uid, region: region, nickname: "Proxy", level: 0),
                                             linkedAccount: nil)
@@ -281,6 +290,10 @@ extension PublicStation {
             return saved
         } catch {
             await adoptArchive(from: store)
+            if error == .rejected(.pullFileConflict) {
+                pullImport = .fileError(UIGFPullImport.ImportError.conflictsWithSavedPulls.localizedDescription)
+                return nil
+            }
             StationLog.record(.store(.archiveSaveFailed))
             writeError = error
             return nil

@@ -72,6 +72,71 @@ struct UIGFPullImportTests {
         }
     }
 
+    /// An off-banner S-rank and ten pulls after it, read from HoYo one second apart.
+    private static func servedStore() throws -> PullHistoryStore {
+        let sRank = PullRecord(id: PullID(pullID)!, channel: .exclusive, itemID: 1021, name: "Nekomata", kind: .agent,
+                               rarity: .s, time: instant("2026-11-20T23:48:11Z"))
+        let later = (1...10).map { offset in
+            PullRecord(id: PullID(rawValue: sRank.id.rawValue + UInt64(offset) * 1000), channel: .exclusive,
+                       itemID: 12001, name: "Lunar", kind: .wEngine, rarity: .b,
+                       time: sRank.time.addingTimeInterval(Double(offset)))
+        }
+        var run = SignalImportRun(archive: PullHistory()).applying(.youPasteLink(SignalImportRunTests.link))
+            .applying(.linkAccepted(america))
+            .applying(.pageArrived(SignalLogPage(uid: america, records: Array(([sRank] + later).reversed()),
+                                                 receivedAt: now)))
+        for channel in SignalChannel.importOrder.dropFirst() {
+            run = run.applying(.pageArrived(SignalImportRunTests.page(0, startingAt: 1, on: channel)))
+        }
+        guard case .completed(let summary) = run.state else { throw UIGFPullImport.ImportError.unreadable }
+        var store = PullHistoryStore()
+        store.merge(summary.newRecords, for: america)
+        store.recordImport(for: america, at: summary.importedAt, pityEvidence: summary.pityEvidence)
+        return store
+    }
+
+    @Test(arguments: [("1795218491000097743", "12001", "2"), ("1795218491000103242", "1091", "4"),
+                      ("1795218491000107741", "12001", "2")])
+    func aPullInsideAServedStreakConflicts(id: String, itemID: String, rank: String) throws {
+        let store = try Self.servedStore()
+        let older = Self.row(["id": "1795218491000096742", "item_id": "12001", "rank_type": "2",
+                              "time": "2026-11-20 18:48:10"])
+        let extra = Self.row(["id": id, "item_id": itemID, "rank_type": rank, "time": "2026-11-20 18:48:16"])
+        let summary = try Self.read(Self.file([Self.account([older, extra])]), archive: store.history(of: Self.america))
+        #expect(store.conflicts(with: summary.newRecords, for: Self.america))
+        #expect(!store.conflicts(with: summary.newRecords, for: Self.europe))
+    }
+
+    @Test func pullsOutsideAServedStreakAreKept() throws {
+        var store = try Self.servedStore()
+        let pool = StandardPool(agents: [AgentID(1021)], wEngines: [])
+        let verified = GachaPity(pulls: 10, guaranteed: true)
+        #expect(store.verifiedPity(on: .exclusive, for: Self.america, standardPool: pool) == verified)
+        let lunar: [String: Any] = ["item_id": "12001", "rank_type": "2"]
+        func add(_ changes: [String: Any]) throws -> Int {
+            let data = try Self.file([Self.account([Self.row(lunar.merging(changes) { $1 })])])
+            let summary = try Self.read(data, archive: store.history(of: Self.america))
+            #expect(!store.conflicts(with: summary.newRecords, for: Self.america))
+            return store.merge(summary.newRecords, for: Self.america)
+        }
+
+        let older = try add(["id": "1795218491000096742", "time": "2026-11-20 18:48:10"])
+        let otherChannel = try add(["id": "1795218491000103242", "gacha_type": "3", "time": "2026-11-20 18:48:16"])
+        #expect(older == 1 && otherChannel == 1)
+        #expect(store.verifiedPity(on: .exclusive, for: Self.america, standardPool: pool) == verified)
+        let newer = try add(["id": "1795218491000117742", "time": "2026-11-20 18:48:31"])
+        #expect(newer == 1)
+        #expect(store.verifiedPity(on: .exclusive, for: Self.america, standardPool: pool) == nil)
+    }
+
+    @Test func savedPullsConflictOnlyWhenTheyDisagree() throws {
+        let store = try Self.servedStore()
+        let same = try Self.read(Self.file([Self.account([Self.row(["item_id": "1021"])])])).newRecords
+        let changed = try Self.read(Self.file([Self.account([Self.row()])])).newRecords
+        #expect(!store.conflicts(with: same, for: Self.america))
+        #expect(store.conflicts(with: changed, for: Self.america))
+    }
+
     @Test func importingTheSameFileAgainAddsNothing() throws {
         let data = try Fixture.data("Pulls/uigf-v4-starward.json")
         let first = try Self.read(data)

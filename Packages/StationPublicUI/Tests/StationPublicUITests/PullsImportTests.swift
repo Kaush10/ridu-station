@@ -89,6 +89,52 @@ struct PullsImportSheetTests {
         #expect(station.pullImport == .idle)
     }
 
+    @Test func aFileThatAddsPullsInsideAServedStreakIsRefusedOnSaveAndBeforeReview() async throws {
+        let station = try await openScene(.pullsImport)
+        let uid = fixtureRole.uid
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let json = """
+        {"info":{"version":"v4.2"},"nap":[{"uid":"1000000042","timezone":0,"list":[
+        {"id":"1795141725000205150","gacha_type":"2","item_id":"12001",
+        "name":"[Lunar] Pleniluna","rank_type":"2","time":"2026-11-19 21:28:46"}]}]}
+        """
+        try Data(json.utf8).write(to: file)
+        station.importPullFile(file)
+        try await waitForRead(station) { !$0.isReading }
+        #expect(PullsImportBoard(station.pullImport, inputs: station.inputs).header == "Review import")
+
+        // A server read lands while the file waits for review.
+        let evidence = """
+        {"histories":{},"pityEvidence":{"1000000042":{"2001":
+        {"newest":"1795141725000205200","sRank":"1795141725000205100","pullsSinceS":1}}}}
+        """
+        var store = try JSONDecoder().decode(PullHistoryStore.self, from: Data(evidence.utf8))
+        let time = Date(timeIntervalSince1970: 1_795_141_725)
+        store.merge([PullRecord(id: PullID(rawValue: 1795141725000205100), channel: .exclusive, itemID: 1021,
+                                name: "Nekomata", kind: .agent, rarity: .s, time: time),
+                     PullRecord(id: PullID(rawValue: 1795141725000205200), channel: .exclusive, itemID: 12001,
+                                name: "[Lunar] Pleniluna", kind: .wEngine, rarity: .b,
+                                time: time.addingTimeInterval(2))], for: uid)
+        let served = store
+        let wrote = await station.write { (archive: inout PublicArchive) throws(PublicArchiveError) in
+            archive.pulls = served
+        }
+        #expect(wrote)
+
+        let refusal = "Some pulls in this file don't match the ones already saved. Nothing was imported."
+        await station.addImportedPulls()
+        #expect(station.pullImport == .fileError(refusal))
+        #expect(station.inputs.archive.pulls == served)
+        #expect(station.writeError == nil)
+
+        station.closeImport()
+        station.importPullFile(file)
+        try await waitForRead(station) { !$0.isReading }
+        #expect(station.pullImport == .fileError(refusal))
+        #expect(station.inputs.archive.pulls == served)
+    }
+
     @Test func previewAndSaveReportActualCountsWithoutChangingPlan() async throws {
         let station = try await openScene(.pullsImport)
         let uid = fixtureRole.uid

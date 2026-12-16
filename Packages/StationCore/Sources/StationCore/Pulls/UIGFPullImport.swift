@@ -121,7 +121,7 @@ public enum UIGFPullImport {
     }
 }
 
-private extension PullRecord {
+extension PullRecord {
     /// The name is left out because it depends on the export's language.
     func isSamePull(as other: PullRecord) -> Bool {
         id == other.id && channel == other.channel && itemID == other.itemID && rarity == other.rarity
