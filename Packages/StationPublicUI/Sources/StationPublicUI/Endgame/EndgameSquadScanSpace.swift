@@ -18,6 +18,8 @@ struct EndgameSquadScanSpace: View {
     var onEdgeDragChanged: (CGFloat) -> Void = { _ in }
     var onEdgeDragEnded: (CGFloat, CGFloat) -> Void = { _, _ in }
 
+    @Environment(PublicStation.self) private var station
+    @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var scanNamespace
 
@@ -48,6 +50,10 @@ struct EndgameSquadScanSpace: View {
 
     private var solveContext: EndgameSquadScanSolveContext {
         EndgameSquadScanSolveContext(inputs: inputs, board: board)
+    }
+
+    private var rosterGap: EndgameSquadScanRosterGap? {
+        EndgameSquadScanPlanner.rosterGap(inputs: inputs, context: solveContext)
     }
 
     private var activeOption: EndgameSquadScanOption? {
@@ -159,13 +165,17 @@ struct EndgameSquadScanSpace: View {
 
                 switch beat {
                 case .scope:
-                    EndgameSavedScansMenu(
-                        saved: savedGroups,
-                        format: format,
-                        compact: false,
-                        onSelectRecord: restoreSavedRecord,
-                        onStartNewScan: triggerCycleScan
-                    )
+                    let saved = savedGroups
+                    let canScan = rosterGap == nil
+                    if canScan || !saved.isEmpty {
+                        EndgameSavedScansMenu(
+                            saved: saved,
+                            format: format,
+                            compact: false,
+                            onSelectRecord: restoreSavedRecord,
+                            onStartNewScan: canScan ? { triggerCycleScan() } : nil
+                        )
+                    }
                 case .scanning:
                     EndgameSavedScansMenu(
                         saved: savedGroups,
@@ -201,7 +211,8 @@ struct EndgameSquadScanSpace: View {
     }
 
     private var modeAndHistoryMenu: some View {
-        Menu {
+        let cannotScan = rosterGap != nil
+        return Menu {
             Section("Sort mode") {
                 ForEach(EndgameSquadScanMode.allCases) { candidate in
                     Button {
@@ -215,6 +226,7 @@ struct EndgameSquadScanSpace: View {
                     }
                 }
             }
+            .disabled(cannotScan)
 
             Section {
                 Button("Customize bosses & pins…", systemImage: "slider.horizontal.3") {
@@ -224,6 +236,7 @@ struct EndgameSquadScanSpace: View {
                     startLivingScan(bosses: bosses, pins: pinsByEncounter, mode: mode)
                 }
             }
+            .disabled(cannotScan)
 
             if !savedGroups.thisCycle.isEmpty {
                 Section("This cycle") {
@@ -268,6 +281,7 @@ struct EndgameSquadScanSpace: View {
         let closesText = EndgameSquadScanPlanner.closesAt(from: board).map {
             "Deadly Assault · closes in \(EndgameFormat.spanText($0.timeIntervalSince(inputs.now)))"
         } ?? "Deadly Assault · current rotation"
+        let gap = rosterGap
 
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
@@ -294,83 +308,122 @@ struct EndgameSquadScanSpace: View {
                     }
                     .frame(height: 318)
 
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("This Cycle")
-                                .publicText(EndgameStyle.scanCycleHeading)
-                            Text(closesText)
-                                .publicText(EndgameStyle.detail)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                        }
-                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-
-                        Button(action: triggerCycleScan) {
-                            HStack(spacing: 7) {
-                                Image(systemName: "viewfinder")
-                                    .fixedPublicFont(.symbol(16, .semibold))
-                                    .foregroundStyle(PublicColor.ground)
-                                Text("Scan")
-                                    .publicText(EndgameStyle.scanButtonLabel)
-                            }
-                            .padding(.horizontal, 20)
-                            .frame(height: 44)
-                            .background { PublicSurface.litKey().equatable() }
-                            .contentShape(Capsule())
-                        }
-                        .buttonStyle(EndgamePressStyle())
-                        .accessibilityLabel("Scan This Cycle")
-                        .accessibilityIdentifier("endgame.squadScan.scanThisCycleButton")
+                    Group {
+                        if let gap { rosterGapRow(gap) } else { scanRow(closesText) }
                     }
                     .padding(EdgeInsets(top: 16, leading: 10, bottom: 8, trailing: 8))
                 }
                 .padding(8)
                 .publicSurface(.slab(shape: .continuous(EndgameStyle.scanScopeRadius)))
 
-                Button {
-                    metalKeyPulse += 1
-                    showCustomSheet = true
-                } label: {
-                    HStack(spacing: 14) {
-                        ZStack {
-                            PublicSurface.well(radius: PublicRadius.well).equatable()
-                            Image(systemName: "slider.horizontal.3")
-                                .fixedPublicFont(.symbol(16, .medium))
-                                .foregroundStyle(PublicColor.figureDim)
-                        }
-                        .frame(width: 40, height: 40)
-
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Custom")
-                                .publicText(EndgameStyle.scanCustomTitle)
-                            Text("Pick bosses or pin agents")
-                                .publicText(EndgameStyle.detail, color: PublicColor.muted)
-                                .lineLimit(1)
-                        }
-                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-
-                        Image(systemName: "chevron.right")
-                            .fixedPublicFont(.symbol(13, .semibold))
-                            .foregroundStyle(PublicColor.dimMetal)
-                    }
-                    .padding(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 18))
-                    .frame(height: 68)
-                    .publicSurface(Self.customRowSurface)
-                    .contentShape(.rect(cornerRadius: PublicRadius.slab))
-                }
-                .buttonStyle(EndgamePressStyle())
-                .accessibilityIdentifier("endgame.squadScan.customButton")
+                if gap == nil { customRow }
             }
             .padding(.horizontal, PublicMetric.gutter)
 
             Spacer(minLength: 16)
 
-            Text(rosterFooterText)
-                .publicText(EndgameStyle.muted, color: PublicColor.faint)
-                .frame(maxWidth: .infinity)
-                .padding(.bottom, 16)
-                .accessibilityIdentifier("endgame.squadScan.rosterFooter")
+            if gap == nil {
+                Text("Your roster · \(solveContext.agentCountText)")
+                    .publicText(EndgameStyle.muted, color: PublicColor.faint)
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 16)
+                    .accessibilityIdentifier("endgame.squadScan.rosterFooter")
+            }
         }
+    }
+
+    private func scanRow(_ closesText: String) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("This Cycle")
+                    .publicText(EndgameStyle.scanCycleHeading)
+                Text(closesText)
+                    .publicText(EndgameStyle.detail)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+
+            Button(action: triggerCycleScan) {
+                HStack(spacing: 7) {
+                    Image(systemName: "viewfinder")
+                        .fixedPublicFont(.symbol(16, .semibold))
+                        .foregroundStyle(PublicColor.ground)
+                    Text("Scan")
+                        .publicText(EndgameStyle.scanButtonLabel)
+                }
+                .padding(.horizontal, 20)
+                .frame(height: 44)
+                .background { PublicSurface.litKey().equatable() }
+                .contentShape(Capsule())
+            }
+            .buttonStyle(EndgamePressStyle())
+            .accessibilityLabel("Scan This Cycle")
+            .accessibilityIdentifier("endgame.squadScan.scanThisCycleButton")
+        }
+    }
+
+    private func rosterGapRow(_ gap: EndgameSquadScanRosterGap) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(gap.title)
+                    .publicText(EndgameStyle.scanCycleHeading)
+                if let detail = gap.detail {
+                    Text(detail)
+                        .publicText(EndgameStyle.detail)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("endgame.squadScan.rosterGap")
+
+            if let keyTitle = gap.keyTitle {
+                LitKey(keyTitle) { closeRosterGap(gap) }
+                    .fixedSize()
+                    .accessibilityIdentifier("endgame.squadScan.rosterGapButton")
+            } else {
+                PublicLoadingIndicator(gap.title)
+                    .accessibilityHidden(true)
+                    .frame(width: 44, height: 44)
+            }
+        }
+    }
+
+    private var customRow: some View {
+        Button {
+            metalKeyPulse += 1
+            showCustomSheet = true
+        } label: {
+            HStack(spacing: 14) {
+                ZStack {
+                    PublicSurface.well(radius: PublicRadius.well).equatable()
+                    Image(systemName: "slider.horizontal.3")
+                        .fixedPublicFont(.symbol(16, .medium))
+                        .foregroundStyle(PublicColor.figureDim)
+                }
+                .frame(width: 40, height: 40)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Custom")
+                        .publicText(EndgameStyle.scanCustomTitle)
+                    Text("Pick bosses or pin agents")
+                        .publicText(EndgameStyle.detail, color: PublicColor.muted)
+                        .lineLimit(1)
+                }
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+
+                Image(systemName: "chevron.right")
+                    .fixedPublicFont(.symbol(13, .semibold))
+                    .foregroundStyle(PublicColor.dimMetal)
+            }
+            .padding(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 18))
+            .frame(height: 68)
+            .publicSurface(Self.customRowSurface)
+            .contentShape(.rect(cornerRadius: PublicRadius.slab))
+        }
+        .buttonStyle(EndgamePressStyle())
+        .accessibilityIdentifier("endgame.squadScan.customButton")
     }
 
     private func scopeBossBay(_ boss: EndgameSquadScanBoss) -> some View {
@@ -428,14 +481,6 @@ struct EndgameSquadScanSpace: View {
         .matchedGeometryEffect(id: "bossBay.\(boss.id)", in: scanNamespace)
     }
 
-    private var rosterFooterText: String {
-        let count = solveContext.rosterCount
-        if count == 0 {
-            return "Link HoYoLAB to scan your roster"
-        }
-        return "Your roster · \(count) agents"
-    }
-
     private static let customRowSurface = PublicSurface(
         shape: .continuous(PublicRadius.slab),
         paints: [.vertical([(0x232528FF, 0), (0x1C1D20FF, 1)])],
@@ -457,7 +502,7 @@ struct EndgameSquadScanSpace: View {
                 Text("Finding your squads")
                     .publicText(EndgameStyle.scanSweepTitle)
                     .accessibilityAddTraits(.isHeader)
-                Text("\(max(solveContext.rosterCount, 1)) agents across \(activeBosses.count == 3 ? "three bosses" : "\(activeBosses.count) bosses")")
+                Text("\(solveContext.agentCountText) across \(activeBosses.count == 3 ? "three bosses" : "\(activeBosses.count) bosses")")
                     .publicText(EndgameStyle.scanScopeSubtitle)
             }
             .padding(EdgeInsets(top: 10, leading: 20, bottom: 18, trailing: 20))
@@ -997,6 +1042,10 @@ struct EndgameSquadScanSpace: View {
                 let output = await EndgameSquadScanPlanner.solve(
                     bosses: targetBosses, pinsByEncounter: targetPins, mode: targetMode, context: context)
                 guard !Task.isCancelled else { return }
+                guard !output.deck.options.isEmpty else {
+                    withAnimation(PublicMotion.afterglowStageReducedFade) { beat = .scope }
+                    return
+                }
                 withAnimation(PublicMotion.afterglowStageReducedFade) {
                     deck = output.deck
                     activeOptionRank = output.deck.options.first?.rank ?? 1
@@ -1021,6 +1070,10 @@ struct EndgameSquadScanSpace: View {
             guard !Task.isCancelled else { return }
             let output = await solving
             guard !Task.isCancelled else { return }
+            guard !output.deck.options.isEmpty else {
+                withAnimation(PublicMotion.afterglowStage) { beat = .scope }
+                return
+            }
 
             deck = output.deck
             activeOptionRank = output.deck.options.first?.rank ?? 1
@@ -1051,7 +1104,18 @@ struct EndgameSquadScanSpace: View {
         }
     }
 
+    private func closeRosterGap(_ gap: EndgameSquadScanRosterGap) {
+        switch gap {
+        case .reading: break
+        case .signIn: navigation.present(.accountPage(.signIn), on: .endgame)
+        case .verify, .chroniclePrivate: navigation.present(.accountPage(.verify), on: .endgame)
+        case .refreshHoYoLAB: Task { await station.retryReads() }
+        case .refreshShowcase: Task { await station.refreshShowcase() }
+        }
+    }
+
     private func togglePin(agentID: AgentID, encounterID: String) {
+        guard rosterGap == nil else { return }
         let nextPins = EndgameSquadScanPlanner.toggledPins(
             agentID: agentID,
             encounterID: encounterID,

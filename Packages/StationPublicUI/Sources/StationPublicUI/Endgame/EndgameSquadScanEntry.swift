@@ -8,7 +8,8 @@ struct EndgameSavedScansMenu: View {
     var compact: Bool = true
     var dimmed: Bool = false
     let onSelectRecord: (EndgameScanRecord) -> Void
-    let onStartNewScan: () -> Void
+    /// Nil when there is no roster to scan.
+    let onStartNewScan: (() -> Void)?
 
     var body: some View {
         Menu {
@@ -33,9 +34,11 @@ struct EndgameSavedScansMenu: View {
             if saved.isEmpty {
                 Text("No saved scans yet")
             }
-            Divider()
-            Button("New Squad Scan", systemImage: "viewfinder") {
-                onStartNewScan()
+            if let onStartNewScan {
+                Divider()
+                Button("New Squad Scan", systemImage: "viewfinder") {
+                    onStartNewScan()
+                }
             }
         } label: {
             HStack(spacing: 5) {

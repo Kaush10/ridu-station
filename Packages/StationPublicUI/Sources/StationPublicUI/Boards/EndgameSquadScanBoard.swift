@@ -196,13 +196,77 @@ nonisolated public struct EndgameSquadScanSolveContext: Equatable, Sendable {
         return Set(owned)
     }
 
-    public var rosterCount: Int { rosterAgentIDs.count }
+    /// The roster's agents that can fill a squad. A scan needs at least one.
+    public var scannableAgentIDs: Set<AgentID> {
+        rosterAgentIDs.filter { catalog.agent($0) != nil }
+    }
+
+    public var agentCountText: String {
+        let count = rosterAgentIDs.count
+        return count == 1 ? "1 agent" : "\(count) agents"
+    }
+}
+
+/// Why an account has no agents to scan, and the one step that loads them.
+nonisolated public enum EndgameSquadScanRosterGap: Hashable, Sendable {
+    case reading
+    case signIn
+    case verify
+    case chroniclePrivate
+    case refreshHoYoLAB
+    case refreshShowcase
+
+    public var title: String {
+        self == .reading ? "Reading your roster…" : "No agents yet"
+    }
+
+    public var detail: String? {
+        switch self {
+        case .reading: nil
+        case .signIn: "Sign in to HoYoLAB to load your roster."
+        case .verify: "Verify in HoYoLAB to load your roster."
+        case .chroniclePrivate: "Make your Battle Chronicle public first."
+        case .refreshHoYoLAB: "Refresh to load your roster from HoYoLAB."
+        case .refreshShowcase: "Refresh to load your in-game showcase."
+        }
+    }
+
+    public var keyTitle: String? {
+        switch self {
+        case .reading: nil
+        case .signIn: "Sign in"
+        case .verify: "Verify"
+        case .chroniclePrivate: "Open HoYoLAB"
+        case .refreshHoYoLAB, .refreshShowcase: "Refresh"
+        }
+    }
 }
 
 public enum EndgameSquadScanPlanner {
     public struct SolveOutput: Hashable, Sendable {
         public let deck: EndgameSquadScanDeck
         public let record: EndgameScanRecord?
+    }
+
+    /// Nil when the roster can be scanned, wherever it came from.
+    public static func rosterGap(inputs: PublicInputs, context: EndgameSquadScanSolveContext) -> EndgameSquadScanRosterGap? {
+        guard context.scannableAgentIDs.isEmpty else { return nil }
+        guard inputs.uid != nil else { return .signIn }
+        if inputs.agentReads.isReading { return .reading }
+        guard inputs.account.isLinked else {
+            if inputs.roster?.showcase != nil { return .signIn }
+            switch inputs.agentReads.showcaseError {
+            case .invalidUID, .playerNotFound: return .signIn
+            default: return .refreshShowcase
+            }
+        }
+        if inputs.isReading { return .reading }
+        switch inputs.gate {
+        case .paused(.sessionExpired, _): return .signIn
+        case .paused(.captchaRequired, _): return .verify
+        case .paused(.chroniclePrivate, _): return .chroniclePrivate
+        case .open, .paused, .retryLater: return .refreshHoYoLAB
+        }
     }
 
     public static func isFolded(board: EndgameBoard) -> Bool {
@@ -246,7 +310,11 @@ public enum EndgameSquadScanPlanner {
     public static func savedGroups(inputs: PublicInputs, board: EndgameBoard) -> EndgameSquadScanSavedGroups {
         let currentID = currentCycleID(board: board, inputs: inputs)
         let records = inputs.uid.flatMap { inputs.archive.scanHistory?.records(for: $0) } ?? []
-        let assaultRecords = records.filter { $0.cycle.kind == .deadlyAssault && !$0.options.isEmpty }
+        // Earlier versions saved scans of an empty roster, whose squads hold no agents.
+        let assaultRecords = records.filter { record in
+            record.cycle.kind == .deadlyAssault
+                && record.options.contains { $0.teams.contains { !$0.agents.isEmpty } }
+        }
         let current = assaultRecords.filter { $0.cycle.id == currentID }
         let earlier = assaultRecords.filter { $0.cycle.id != currentID }
         return EndgameSquadScanSavedGroups(thisCycle: current, earlierCycles: earlier)
@@ -369,7 +437,7 @@ public enum EndgameSquadScanPlanner {
         let clampedBosses = Array(bosses.prefix(3))
         let engine = TeamScoringEngine(catalog: context.catalog)
         let allocator = EndgameTeamAllocator(scorer: engine)
-        let validRosterIDs = context.rosterAgentIDs.filter { context.catalog.agent($0) != nil }
+        let validRosterIDs = context.scannableAgentIDs
 
         var sanitizedPins: [String: Set<AgentID>] = [:]
         var claimedPins: Set<AgentID> = []
@@ -396,7 +464,8 @@ public enum EndgameSquadScanPlanner {
             : try? allocator.allocate(roster: context.roster, encounters: encounters,
                                       limit: max(1, limit), mode: mode.allocatorMode)
         let source = solved?.source ?? .greedyFallback
-        let allocatedOptions = solved?.options ?? []
+        // The allocator's fallback always answers, with empty teams when no agent can fill them.
+        let allocatedOptions = (solved?.options ?? []).filter { $0.teams.contains { !$0.agents.isEmpty } }
         let unknownIDs = solved?.unknownRosterAgents ?? []
 
         let options: [EndgameSquadScanOption] = allocatedOptions.map { option in
@@ -424,7 +493,7 @@ public enum EndgameSquadScanPlanner {
             summaryByID[id]?.name ?? "Agent \(id.rawValue)"
         }
 
-        let record = solved?.assaultRecord(cycleID: context.cycleID, rooms: clampedBosses.map { boss in
+        let record = options.isEmpty ? nil : solved?.assaultRecord(cycleID: context.cycleID, rooms: clampedBosses.map { boss in
             EndgameScanRecord.Room(id: boss.id, bossName: boss.name,
                                    pins: sanitizedPins[boss.id] ?? [], shortName: boss.shortName, profile: boss.profile)
         }, mode: mode.allocatorMode, scannedAt: context.now)

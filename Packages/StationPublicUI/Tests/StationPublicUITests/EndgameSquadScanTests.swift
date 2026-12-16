@@ -296,4 +296,106 @@ struct EndgameSquadScanTests {
         #expect(restoredFirst.squads.count == 3)
         #expect(restoredFirst.squads.allSatisfy { $0.whySentences.count == 3 })
     }
+
+    @Test func guestIsSentToSignInAndHasNothingToCelebrateOrSave() async throws {
+        let inputs = try await openScene(.endgameColdStart).inputs
+        let board = EndgameBoard(inputs)
+        let bosses = EndgameSquadScanPlanner.defaultBosses(inputs: inputs, board: board)
+        let context = EndgameSquadScanSolveContext(inputs: inputs, board: board)
+        #expect(bosses.count == 3)
+
+        let gap = try #require(EndgameSquadScanPlanner.rosterGap(inputs: inputs, context: context))
+        #expect(gap == .signIn)
+        #expect(gap.keyTitle == "Sign in")
+
+        for mode in EndgameSquadScanMode.allCases {
+            let solved = await EndgameSquadScanPlanner.solve(bosses: bosses, pinsByEncounter: [:], mode: mode, context: context)
+            #expect(solved.deck.options.isEmpty)
+            #expect(solved.record == nil)
+        }
+    }
+
+    @Test func linkedAccountWithoutAgentsIsOfferedTheStepItsReadStateNeeds() async throws {
+        var inputs = try await openScene(.endgame).inputs
+        let uid = try #require(inputs.uid)
+        func gap() -> EndgameSquadScanRosterGap? {
+            EndgameSquadScanPlanner.rosterGap(
+                inputs: inputs, context: EndgameSquadScanSolveContext(inputs: inputs, board: EndgameBoard(inputs)))
+        }
+        #expect(gap() == nil)
+
+        let agents = try #require(inputs.roster?.agents?.value)
+        inputs.archive.roster = RosterArchive()
+        #expect(gap() == .refreshHoYoLAB)
+        inputs.archive.roster.recordAgents([], for: uid, readAt: inputs.now)
+        #expect(gap() == .refreshHoYoLAB)
+
+        inputs.isReading = true
+        #expect(gap() == .reading)
+        #expect(gap()?.keyTitle == nil)
+        inputs.isReading = false
+
+        inputs.gate = .paused(.sessionExpired(retcode: -100), since: inputs.now)
+        #expect(gap() == .signIn)
+        inputs.gate = .paused(.captchaRequired(retcode: 1034), since: inputs.now)
+        #expect(gap() == .verify)
+        inputs.gate = .paused(.chroniclePrivate(retcode: 10102), since: inputs.now)
+        #expect(gap() == .chroniclePrivate)
+        inputs.gate = .retryLater(.offline, at: inputs.now)
+        #expect(gap() == .refreshHoYoLAB)
+
+        // One known agent is a real roster, whatever the gate says about the next read.
+        inputs.archive.roster = RosterArchive()
+        inputs.archive.roster.recordAgents(Array(agents.prefix(1)), for: uid, readAt: inputs.now)
+        #expect(gap() == nil)
+    }
+
+    @Test func showcaseOnlyAccountScansOnceItsShowcaseLoads() async throws {
+        let station = try await openScene(.agentsEnkaOnly)
+        func gap(_ inputs: PublicInputs) -> EndgameSquadScanRosterGap? {
+            EndgameSquadScanPlanner.rosterGap(
+                inputs: inputs, context: EndgameSquadScanSolveContext(inputs: inputs, board: EndgameBoard(inputs)))
+        }
+        #expect(!station.inputs.account.isLinked)
+        #expect(gap(station.inputs) == .refreshShowcase)
+
+        var unread = station.inputs
+        unread.agentReads.isReading = true
+        #expect(gap(unread) == .reading)
+        unread.agentReads.isReading = false
+        unread.agentReads.showcaseError = .offline
+        #expect(gap(unread) == .refreshShowcase)
+        unread.agentReads.showcaseError = .playerNotFound
+        #expect(gap(unread) == .signIn)
+
+        await station.refreshShowcase()
+        let inputs = station.inputs
+        #expect(gap(inputs) == nil)
+        let board = EndgameBoard(inputs)
+        let solved = await EndgameSquadScanPlanner.solve(
+            bosses: EndgameSquadScanPlanner.defaultBosses(inputs: inputs, board: board), pinsByEncounter: [:], mode: .ranked,
+            context: EndgameSquadScanSolveContext(inputs: inputs, board: board))
+        let option = try #require(solved.deck.options.first)
+        #expect(option.squads.contains { !$0.agents.isEmpty })
+        #expect(solved.record != nil)
+    }
+
+    @Test func savedScansLeaveOutTheEmptySquadsEarlierVersionsStored() async throws {
+        let station = try await openScene(.endgame)
+        let board = EndgameBoard(station.inputs)
+        let bosses = EndgameSquadScanPlanner.defaultBosses(inputs: station.inputs, board: board)
+        let context = EndgameSquadScanSolveContext(inputs: station.inputs, board: board)
+        let empty = try EndgameTeamAllocator(scorer: TeamScoringEngine(catalog: context.catalog)).allocate(
+            roster: AgentRoster(), encounters: bosses.map { .init(id: $0.id, profile: $0.profile) })
+        let record = try #require(empty.assaultRecord(
+            cycleID: context.cycleID, rooms: bosses.map { .init(id: $0.id, bossName: $0.name, pins: []) },
+            mode: .ranked, scannedAt: context.now))
+        #expect(record.options.count == 1)
+        #expect(record.options.allSatisfy { $0.teams.allSatisfy(\.agents.isEmpty) })
+
+        await station.recordEndgameScan(record, revision: station.accountRevision)
+        let uid = try #require(station.inputs.uid)
+        #expect(station.inputs.archive.scanHistory?.records(for: uid).count == 1)
+        #expect(EndgameSquadScanPlanner.savedGroups(inputs: station.inputs, board: board).isEmpty)
+    }
 }
