@@ -53,7 +53,7 @@ extension SearchRowFacts {
                        avatar: .portrait(remoteArt ? agent.circleIcon : nil, tint: agent.attribute),
                        icons: [CodexArtwork.icon(for: agent.attribute, subAttribute: agent.subAttribute),
                                CodexArtwork.icon(for: agent.specialty)].compactMap(\.self),
-                       detail: "\(agent.attribute.rawValue) · \(agent.specialty.rawValue)")
+                       detail: "\(agent.attribute.rawValue) · \(agent.specialty.rawValue)", pronoun: agent.pronoun)
     }
 
     static func rankTitle(_ rank: Rarity) -> String { "\(rank.rawValue)-rank" }

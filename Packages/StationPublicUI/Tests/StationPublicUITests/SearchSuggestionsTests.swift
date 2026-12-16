@@ -52,7 +52,7 @@ struct SearchSuggestionsTests {
         let card = try #require(suggestions.recovery)
         #expect(card.kicker == "NO MATCH IN 37")
         #expect(card.title == "No Fire Anomaly agent named \u{201C}ja\u{201D}")
-        #expect(card.body == "\(janeName) matches the name, but is Physical. Burnice is your only Fire Anomaly agent.")
+        #expect(card.body == "\(janeName) matches the name, but she is Physical. Burnice is your only Fire Anomaly agent.")
         #expect(card.fixes.map(\.row.name) == [janeName, "Burnice"])
         #expect(card.fixes.map(\.row.detail) == ["Physical · Anomaly", "Fire · Anomaly"])
         #expect(card.fixes.map(\.fix.label) == ["Use Physical", "Clear \u{201C}ja\u{201D}"])
@@ -92,9 +92,22 @@ struct SearchSuggestionsTests {
         let surface = try await roster()
         let card = try #require(surface.suggestions(for: AgentSearchQuery(text: "ja", tokens: [.attribute(.fire), .specialty(.anomaly)])).recovery)
 
-        #expect(card.body == "\(janeName) matches the name, but is Physical.")
+        #expect(card.body == "\(janeName) matches the name, but she is Physical.")
         #expect(card.fixes.map(\.fix.label) == ["Use Physical"])
         #expect(card.actions.map(\.label) == ["Clear filters", "Search all 36 for \u{201C}ja\u{201D}"])
+    }
+
+    @Test(arguments: [("he", "but he is Physical."), ("they", "but they are Physical."),
+                      (nil, "but is Physical."), ("xe", "but is Physical.")] as [(String?, String)])
+    func theNearMissUsesTheCatalogsPronounAndOmitsOneItLacks(pronoun: String?, ending: String) async throws {
+        let station = try await openScene(.agents)
+        let agent = try #require(station.inputs.catalog.agent(AgentID(1261)))
+        var wire = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(agent)) as? [String: Any])
+        wire["pronoun"] = pronoun
+        let changed = try JSONDecoder().decode(CatalogAgent.self, from: JSONSerialization.data(withJSONObject: wire))
+        let surface = AgentSearchSurface(agents: [changed], remoteArt: false)
+        let card = try #require(surface.suggestions(for: AgentSearchQuery(text: "ja", tokens: [.attribute(.fire)])).recovery)
+        #expect(card.body == "\(janeName) matches the name, \(ending)")
     }
 
     @Test func rankTokensReadAsRanksAndDrawTheStamp() async throws {

@@ -156,7 +156,7 @@ struct RosterPullAdvisorTests {
                                                                   "Trial Alias": .init(weaknesses: [.ice], resistances: [.fire])])
         let ids = Set(profiles.keys)
         let art = URL(string: "https://example.test/agent.png")!
-        let upcoming = CatalogAgent(id: future, name: "Upcoming", fullName: "Upcoming", rarity: .s, specialty: .anomaly,
+        let upcoming = CatalogAgent(id: future, name: "Upcoming", fullName: "Upcoming", pronoun: nil, rarity: .s, specialty: .anomaly,
                                     attribute: .lumiflux, subAttribute: nil, faction: nil, portrait: art, circleIcon: art)
         let agents = PublicCatalog.bundled.agents.filter { ids.contains($0.id) } + [upcoming]
         return try PublicCatalog(generatedAt: StoreFixtures.now, agents: agents,
