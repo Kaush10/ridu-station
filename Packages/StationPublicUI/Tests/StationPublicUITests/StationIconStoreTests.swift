@@ -13,7 +13,7 @@ struct StationIconStoreTests {
     private let everyPack = Set(StationIconPack.allCases)
 
     @Test func offersAreEightPacksAndSupporterWithoutTheOriginalUnlock() {
-        #expect(StationIconOffer.allCases.map(\.productID) == [
+        #expect(Set(StationIconOffer.allCases.map(\.productID)) == [
             "com.kaush.ridustation.icons.studio",
             "com.kaush.ridustation.icons.signal",
             "com.kaush.ridustation.icons.optics",

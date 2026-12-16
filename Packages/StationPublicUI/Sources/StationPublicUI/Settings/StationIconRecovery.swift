@@ -2,7 +2,7 @@
 import StationDesignKit
 import SwiftUI
 
-enum StationIconRecovery: Equatable {
+enum StationIconRecovery: Hashable {
     case nothingToRestore, pending, unverified, purchaseFailed, restoreFailed, unavailable, purchasesOff
 
     /// Every expression shares the unlit visor's framing, so it can fade in over `IconStateOff`.

@@ -8,6 +8,7 @@ struct StationIcon: Identifiable, Decodable, Equatable {
     let name: String
     let light: UInt32
     let dark: UInt32
+    var pack: StationIconPack? { StationIconPack.membership[id] }
     var alternateName: String? { id == "Station01" ? nil : id }
     func artwork(side: CGFloat) -> String {
         id + (side <= 60 ? "Tile" : side <= 118 ? "Strip" : "Preview")
@@ -18,6 +19,7 @@ struct StationIcon: Identifiable, Decodable, Equatable {
         guard let data = NSDataAsset(name: "StationIcons")?.data,
               let list = try? JSONDecoder().decode([Self].self, from: data),
               list.count > 1, list.first?.id == "Station01", Set(list.map(\.id)).count == list.count,
+              Set(list.dropFirst().map(\.id)) == Set(StationIconPack.membership.keys),
               let info = Bundle.main.object(forInfoDictionaryKey: "CFBundleIcons") as? [String: Any],
               let primary = info["CFBundlePrimaryIcon"] as? [String: Any],
               primary["CFBundleIconName"] as? String == list.first?.id,
@@ -30,6 +32,7 @@ struct StationIcon: Identifiable, Decodable, Equatable {
 struct StationIconRow: View {
     @State private var active = UIApplication.shared.alternateIconName
     @State private var selection: StationIcon?
+    @State private var showPacks = false
     private let icons = StationIcon.collection
 
     var body: some View {
@@ -54,12 +57,12 @@ struct StationIconRow: View {
                 }
                 .scrollIndicators(.hidden)
                 .scrollTargetBehavior(.viewAligned)
-                Button { selection = current } label: {
+                Button { showPacks = true } label: {
                     HStack(spacing: 8) {
                         AccountLamp(lamp: .green)
                         Text(current.name).publicText(PublicTextStyle(15, .medium))
                         Spacer()
-                        Text("\(icons.count) icons").publicText(PublicType.detail)
+                        Text("Icon packs").publicText(PublicType.detail)
                         Image(systemName: "chevron.right").fixedPublicFont(.symbol(13, .semibold))
                             .foregroundStyle(PublicColor.detail)
                     }
@@ -73,6 +76,9 @@ struct StationIconRow: View {
             .padding(.bottom, 5)
             .clipShape(RoundedRectangle(cornerRadius: PublicRadius.slab, style: .continuous))
             .publicSurface(.well(radius: PublicRadius.slab))
+            .sheet(isPresented: $showPacks) {
+                StationIconSheet(preview: current, active: $active, stage: .packs)
+            }
             .sheet(item: $selection) { icon in
                 StationIconSheet(preview: icon, active: $active)
             }

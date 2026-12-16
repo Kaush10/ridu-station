@@ -66,12 +66,12 @@
     "familyShareable": false,
     "internalID": "7135231032",
     "localizations": [{
-      "description": "Unlock the Clubs app icons.",
-      "displayName": "Clubs icon pack",
+      "description": "Unlock the Emblems app icons.",
+      "displayName": "Emblems icon pack",
       "locale": "en_US"
     }],
     "productID": "com.kaush.ridustation.icons.clubs",
-    "referenceName": "Clubs icon pack",
+    "referenceName": "Emblems icon pack",
     "type": "NonConsumable"
   }, {
     "displayPrice": "2.99",
@@ -90,12 +90,12 @@
     "familyShareable": false,
     "internalID": "7135231034",
     "localizations": [{
-      "description": "Unlock the Print app icons.",
-      "displayName": "Print icon pack",
+      "description": "Unlock the In Print app icons.",
+      "displayName": "In Print icon pack",
       "locale": "en_US"
     }],
     "productID": "com.kaush.ridustation.icons.print",
-    "referenceName": "Print icon pack",
+    "referenceName": "In Print icon pack",
     "type": "NonConsumable"
   }, {
     "displayPrice": "2.99",

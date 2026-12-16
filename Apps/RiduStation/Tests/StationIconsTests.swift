@@ -20,6 +20,13 @@ struct StationIconsTests {
             return
         }
         #expect(icons.count == 36)
+        let packs = StationIconPack.allCases
+        let packed = packs.flatMap(\.icons)
+        #expect(packs.count == 8)
+        #expect(packs.allSatisfy { $0.icons.count >= 3 })
+        #expect(packed.count == icons.count - 1)
+        #expect(Set(packed.map(\.id)) == Set(icons.dropFirst().map(\.id)))
+        #expect(icons.first?.pack == nil)
         #expect(icons.first?.name == "Wake")
         #expect(icons.first?.alternateName == nil)
         #expect(icons.last?.id == "Station110")
@@ -61,6 +68,27 @@ struct StationIconsTests {
             #expect(StationIconOffer.allCases.allSatisfy { store.displayPrice(for: $0) != nil })
             #expect(store.status == .idle)
             #expect(store.unlockedPacks.isEmpty)
+        }
+    }
+
+    @Test func buyingEveryPackSeparatelyKeepsEachReceiptWithoutGrantingSupporter() async throws {
+        try await withStoreKit { session in
+            let store = StationIconStore()
+            await store.load()
+            var bought = Set<StationIconPack>()
+            for pack in StationIconPack.allCases {
+                let offer = StationIconOffer.pack(pack)
+                try #require(store.displayPrice(for: offer) == "$2.99")
+                await store.purchase(offer)
+                bought.insert(pack)
+                try #require(store.unlockedPacks == bought)
+                #expect(session.allTransactions().count == bought.count)
+                #expect(pack.icons.allSatisfy { store.owns($0) })
+            }
+            let reopened = StationIconStore()
+            await reopened.load()
+            #expect(reopened.unlockedPacks == everyPack)
+            #expect(!reopened.supporter)
         }
     }
 

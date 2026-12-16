@@ -79,27 +79,27 @@ struct CeremonyLabPreviewTests {
     #if os(iOS)
     @Test func scriptedPurchaseUnlocksAndChangesOnlyTheSampleIcon() async {
         let store = StationIconStore(ceremonyLab: CeremonyLabIconState.buy.script)
-        #expect(!store.owned)
+        #expect(store.unlockedPacks.isEmpty)
 
-        await store.purchase()
-        #expect(store.owned)
-        #expect(!StationIconStore.shared.owned)
+        await store.purchase(.pack(.studio))
+        #expect(store.unlockedPacks == [.studio])
+        #expect(StationIconStore.shared.unlockedPacks.isEmpty)
 
         let installed = StationIconStore.shared.installedIcon
-        await store.install("Station04")
+        await store.install(StationIcon(id: "Station04", name: "Alley Cat", light: 0, dark: 0))
         #expect(store.installedIcon == "Station04")
         #expect(StationIconStore.shared.installedIcon == installed)
     }
 
     @Test func scriptedStatesOpenLikeTheirStoreKitCounterparts() async {
         #expect(StationIconStore(ceremonyLab: CeremonyLabIconState.refunded.script).refunded)
-        #expect(StationIconStore(ceremonyLab: CeremonyLabIconState.change.script).owned)
+        #expect(StationIconStore(ceremonyLab: CeremonyLabIconState.change.script).supporter)
         #expect(!StationIconStore(ceremonyLab: CeremonyLabIconState.purchasesOff.script).canMakePayments)
 
         let nothing = StationIconStore(ceremonyLab: CeremonyLabIconState.nothingToRestore.script)
         await nothing.restore()
         #expect(nothing.status == .nothingToRestore)
-        #expect(!nothing.owned)
+        #expect(nothing.unlockedPacks.isEmpty)
     }
     #endif
 

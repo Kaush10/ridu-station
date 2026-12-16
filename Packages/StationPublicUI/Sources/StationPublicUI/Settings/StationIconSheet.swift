@@ -12,71 +12,61 @@ struct StationIconSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
-    /// An Ask to Buy approval can arrive days later, so the wait outlives the sheet and the launch.
-    @AppStorage("station.icons.awaitingApproval") private var awaiting = false
-    @AppStorage("station.icons.refundShown") private var refundShown = false
+    @AppStorage("station.icons.awaitingProduct") private var awaiting = ""
+    @AppStorage("station.icons.refundsShown") private var refundsShown = ""
     @State private var dark = false
-    @State private var asking = false
+    @State private var requestType: StationIconStore.Operation?
+    private var asking: Bool { requestType != nil }
     @State private var applying = false
     @State private var inspecting = false
-    @State private var inspectedID: String?
-    @State private var traySeeks = 0
+    @State private var retry: StationIconOffer?
+    @State private var returnStage = Stage.packs
+    @State private var won: StationIconPack?
     private let icons = StationIcon.collection
 
-    enum Stage: Equatable {
-        case browse, recovery(StationIconRecovery), unlocked(String)
+    enum Stage: Hashable {
+        case packs, browse, supporter, recovery(StationIconRecovery), unlocked(String)
     }
 
     enum Notice { case changeFailed, refunded }
 
     private var wake: StationIcon { icons.first ?? preview }
     private var current: StationIcon { icons.first { $0.alternateName == active } ?? wake }
-    private var locked: Bool { preview.alternateName != nil && !store.owned }
-    private var buying: Bool { store.operation == .purchase }
-    private var paid: Int { icons.count - 1 }
+    private var locked: Bool { !store.owns(preview) }
+    private var buying: Bool { (requestType ?? store.operation) == .purchase }
+    private var allOwned: Bool { store.unlockedPacks.count == StationIconPack.allCases.count }
+    private var winnings: [StationIcon] { won?.icons ?? icons.filter { store.owns($0) && $0 != wake } }
+    private var packIcons: [StationIcon] { preview.pack?.icons ?? [wake] }
 
     var body: some View {
-        StationDrawer(.workspace, layout: .scrollFilling, spacing: 0, dismissDisabled: applying || buying) {
-            ZStack(alignment: .topLeading) {
-                switch stage {
-                case .browse:
-                    browser.transition(.opacity)
-                case .recovery(let state):
-                    StationIconRecoveryView(state: state).transition(.opacity)
-                case .unlocked(let title):
-                    StationIconUnlocked(icons: icons, title: title, current: current, dark: dark, preview: $preview)
-                        .transition(.opacity)
-                }
-            }
-            .background {
-                // The icon sheet is the board's flat black, past the drawer's insets and under its key bar.
-                PublicColor.artGround
-                    .padding(.horizontal, -PublicMetric.gutter)
-                    .padding(.vertical, -1_200)
-                    .accessibilityHidden(true)
-            }
+        StationDrawer(.workspace, layout: .plain, dismissDisabled: applying || asking) {
+            page
         } footer: {
             controls
-                .disabled(applying || store.busy || asking)
                 .padding(.horizontal, 20)
-                .padding(.top, 14)
+                .padding(.top, 12)
         }
         .accessibilityHidden(inspecting)
-        .fullScreenCover(isPresented: $inspecting, onDismiss: finishInspecting) {
+        .fullScreenCover(isPresented: $inspecting) {
             StationIconInspector(preview: $preview, dark: $dark)
         }
         .task {
-            if !store.owned, store.displayPrice == nil { await store.load() }
+            if !allOwned, store.displayPrice(for: .supporter) == nil { await store.load() }
+            followAccess()
         }
-        .onChange(of: store.status, initial: true) { _, status in follow(status) }
-        .onChange(of: store.owned, initial: true) { _, owned in follow(owned: owned) }
+        .onChange(of: store.refundedPacks) { _, _ in followAccess() }
+        .onChange(of: store.unlockedPacks) { _, _ in followAccess() }
+        .onChange(of: store.status) { _, status in
+            if status == .revoked || status == .unlocked { followAccess() }
+        }
         .onChange(of: store.resetCount) { active = store.installedIcon }
         .onChange(of: stage) { UIAccessibility.post(notification: .screenChanged, argument: nil) }
         .sensoryFeedback(trigger: stage) { _, stage in
             switch stage {
             case .unlocked: PublicHaptics.success
-            case .recovery(.pending), .browse: nil
+            case .recovery(.pending): nil
             case .recovery: PublicHaptics.warning
+            default: nil
             }
         }
         .sensoryFeedback(trigger: notice) { _, notice in notice == .changeFailed ? PublicHaptics.failure : nil }
@@ -84,22 +74,55 @@ struct StationIconSheet: View {
         .accessibilityIdentifier("public.icons")
     }
 
-    // MARK: Browse
-
-    private var browser: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            hero
-            StationIconHeading(title: title, detail: detail)
-            tray.padding(.top, 14)
+    private var page: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                switch stage {
+                case .packs:
+                    StationIconPacks(store: store, current: current, dark: dark, open: open)
+                case .browse:
+                    back("Icon packs", to: .packs)
+                    hero
+                    StationIconHeading(title: title, detail: detail)
+                    if preview.pack != nil { tray.padding(.top, 18) }
+                case .supporter:
+                    back(returnStage == .browse ? preview.pack?.title ?? "Icon packs" : "Icon packs", to: returnStage)
+                    StationSupporter(dark: dark, owned: store.unlockedPacks.count)
+                case .recovery(let state):
+                    StationIconRecoveryView(state: state)
+                case .unlocked(let title):
+                    StationIconUnlocked(icons: winnings, title: title, current: current, dark: dark, preview: $preview)
+                }
+            }
+            .padding(.horizontal, PublicMetric.gutter)
+            .padding(.top, StationIconHeading.drawerTop)
+            .padding(.bottom, 18)
         }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .id(stage)
+        .transition(.opacity)
+        .background { PublicColor.artGround.ignoresSafeArea() }
+        .disabled(asking || applying)
+    }
+
+    private func back(_ title: String, to destination: Stage) -> some View {
+        Button { go(destination) } label: {
+            Label(title, systemImage: "chevron.left")
+                .publicText(PublicTextStyle(16, .medium, color: PublicColor.figureDim))
+                .frame(minHeight: PublicMetric.tap)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PublicChromePressStyle(haptic: PublicHaptics.selection))
+        .accessibilityIdentifier("public.icons.back")
     }
 
     private var hero: some View {
-        let side: CGFloat = 296
+        let side: CGFloat = 280
         // The StoreKit sheet covers the lower half, so the icon shrinks to stay above it.
-        let shown: CGFloat = buying ? 240 : side
+        let shown: CGFloat = buying && !reduced ? 222 : side
         let tint = Color(rgba: dark ? preview.dark : preview.light)
-        return Button(action: inspect) {
+        return Button(action: { inspecting = true }) {
             ZStack {
                 StationIconArt(icon: preview, side: side, dark: dark)
                     .overlay(alignment: .top) {
@@ -118,8 +141,8 @@ struct StationIconSheet: View {
         .frame(height: shown, alignment: .top)
         .animation(reduced ? PublicMotion.light : PublicMotion.passLatch, value: preview.id)
         .frame(maxWidth: .infinity)
-        .padding(.top, buying ? 22 : 26)
-        .padding(.bottom, buying ? 34 : 48)
+        .padding(.top, 18)
+        .padding(.bottom, 36)
         .background(alignment: .top) {
             EllipticalGradient(stops: [
                 .init(color: tint.opacity(0.35), location: 0),
@@ -134,7 +157,7 @@ struct StationIconSheet: View {
                 .accessibilityHidden(true)
         }
         .overlay(alignment: .topTrailing) {
-            Button(action: inspect) {
+            Button(action: { inspecting = true }) {
                 Image(systemName: "circle.lefthalf.filled")
                     .fixedPublicFont(.symbol(20, .medium))
                     .rotationEffect(.degrees(dark ? 180 : 0))
@@ -146,7 +169,7 @@ struct StationIconSheet: View {
             .accessibilityLabel("Compare Light and Dark")
             .accessibilityValue(dark ? "Dark" : "Light")
             .accessibilityIdentifier("public.icons.appearance")
-            .offset(x: -3, y: -5)
+            .offset(x: -3, y: -44)
         }
         .animation(reduced ? nil : PublicMotion.deckMorph, value: buying)
         .disabled(applying || buying)
@@ -155,28 +178,26 @@ struct StationIconSheet: View {
     private var tray: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
-                LazyHGrid(rows: Array(repeating: GridItem(.fixed(60), spacing: 20), count: 2), spacing: 15) {
-                    ForEach(icons) { icon in
-                        StationIconTile(icon: icon, side: 60, dark: dark, picked: preview == icon,
-                                        current: current == icon) { pick(icon) }
-                            .id(icon.id)
+                HStack(spacing: 14) {
+                    ForEach(packIcons) { icon in
+                        StationIconTile(icon: icon, side: 56, dark: dark, picked: preview == icon,
+                                        current: current == icon) {
+                            notice = nil
+                            preview = icon
+                        }
                     }
                 }
-                .scrollTargetLayout()
-                .padding(.horizontal, 18)
-                .padding(.top, 18)
-                .padding(.bottom, 20)
+                .padding(.horizontal, 14).padding(.vertical, 18)
             }
             .scrollIndicators(.hidden)
-            .scrollTargetBehavior(.viewAligned)
+            .defaultScrollAnchor(.center, for: .alignment)
             .publicSurface(.well(radius: PublicRadius.slab))
-            .clipShape(RoundedRectangle(cornerRadius: PublicRadius.slab, style: .continuous))
+            .clipShape(.rect(cornerRadius: PublicRadius.slab))
             .onAppear { proxy.scrollTo(preview.id, anchor: .center) }
-            .onChange(of: traySeeks) {
-                withAnimation(reduced ? nil : PublicMotion.deckMorph) { proxy.scrollTo(preview.id, anchor: .center) }
+            .onChange(of: preview.id) { _, id in
+                withAnimation(reduced ? nil : PublicMotion.deckMorph) { proxy.scrollTo(id, anchor: .center) }
             }
         }
-        .disabled(applying || buying)
     }
 
     private var title: String {
@@ -188,120 +209,106 @@ struct StationIconSheet: View {
     }
 
     private var detail: String {
-        if buying { return "Waiting for the App Store" }
-        switch notice {
-        case .changeFailed: return "\(current.name) is still on your Home Screen"
-        case .refunded: return "\(current == wake ? "Back to Wake" : "Wake is free"). The other \(paid) are locked."
-        case nil: break
-        }
-        if preview == wake { return "The original. Always free." }
-        if !locked { return preview == current ? "In your collection" : "\(current.name) is on your Home Screen" }
-        if store.status == .pending { return "Unlocks once approved." }
-        if !store.canMakePayments { return "Purchases are off on this iPhone" }
-        if store.displayPrice == nil, !store.busy {
-            return "Couldn’t load the price. You can still browse every icon."
-        }
-        return "One purchase for every alternate icon."
+        if notice == .changeFailed { return "\(current.name) is still on your Home Screen." }
+        if notice == .refunded { return "You can still use Wake and any packs you own." }
+        guard let pack = preview.pack else { return "The original. Always free." }
+        return "\(pack.title) · \(packIcons.count) icons" + (locked ? " · One-time purchase" : " · Owned")
     }
 
-    // MARK: Keys
+    private struct Key {
+        let title: String
+        let id: String
+        var phase = PublicKeyPhase.ready
+        let action: () -> Void
+
+        init(_ title: String, _ id: String, phase: PublicKeyPhase = .ready, action: @escaping () -> Void = {}) {
+            self.title = title
+            self.id = id
+            self.phase = phase
+            self.action = action
+        }
+    }
 
     private var controls: some View {
-        VStack(spacing: 4) {
-            if let working {
-                Text(working).publicKeyReadout(.working, height: Self.keyHeight, label: Self.keyLabel)
-                    .accessibilityIdentifier("public.icons.working")
-            } else {
-                primary
+        let key = primary
+        return VStack(spacing: 4) {
+            Button(key.title, action: key.action)
+                .buttonStyle(PublicKeyStyle(kind: .lit, height: 55, label: PublicTextStyle(17, .bold), phase: key.phase))
+                .disabled(key.phase != .ready || applying || asking || store.busy)
+                .accessibilityIdentifier("public.icons.\(key.id)")
+            secondary.frame(height: PublicMetric.tap)
+                .disabled(applying || asking || store.busy)
+        }
+    }
+
+    private var primary: Key {
+        if applying { return Key("Changing icon", "working", phase: .working) }
+        if let operation = requestType ?? store.operation {
+            switch operation {
+            case .purchase: return Key("Waiting for the App Store", "working", phase: .working)
+            case .restore: return Key("Restoring purchases", "working", phase: .working)
+            case .load: return Key("Checking the App Store", "working", phase: .working)
             }
-            secondary
-                .frame(height: PublicMetric.tap)
         }
-    }
-
-    private static let keyHeight: CGFloat = 52
-    private static let keyLabel = PublicTextStyle(16, .bold)
-
-    private var working: String? {
-        if applying { return "Changing Icon" }
-        switch store.operation {
-        case .purchase: return "Waiting for the App Store"
-        case .restore: return "Restoring"
-        case .load: return stage != .browse || (locked && store.displayPrice == nil) ? "Checking the App Store" : nil
-        default: return nil
-        }
-    }
-
-    @ViewBuilder private var primary: some View {
         switch stage {
-        case .recovery(.nothingToRestore): unlockKey
-        case .recovery(.pending): pendingKey
-        case .recovery(.unverified): key("Check Again", id: "check", action: check)
-        case .recovery(.purchaseFailed): key("Try Again", id: "retry", action: buy)
-        case .recovery(.restoreFailed): key("Try Again", id: "retry", action: restore)
-        case .recovery(.unavailable): key("Try Again", id: "retry", action: check)
-        case .recovery(.purchasesOff): key("Browse Icons", id: "browse") { go(.browse) }
-        case .unlocked where preview == current: key("Browse Icons", id: "browse") { go(.browse) }
-        case .unlocked: applyKey
+        case .packs:
+            if allOwned { return Key("All packs unlocked", "owned", phase: .confirmed) }
+            if store.pendingOffer != nil { return pendingKey }
+            let price = store.displayPrice(for: .supporter).map { " · " + $0 } ?? ""
+            return Key("Explore Supporter" + price, "supporter", action: showSupporter)
+        case .supporter:
+            if allOwned { return Key("All packs unlocked", "owned", phase: .confirmed) }
+            return offerKey(.supporter)
         case .browse:
-            if notice == .refunded {
-                unlockKey
-            } else if notice == .changeFailed {
-                key("Try Again", id: "retry") { apply(preview) }
-            } else if preview == current {
-                Text("On your Home Screen").publicKeyReadout(.confirmed, height: Self.keyHeight, label: Self.keyLabel)
-                    .accessibilityIdentifier("public.icons.applied")
-            } else if !locked {
-                applyKey
-            } else if store.status == .pending {
-                pendingKey
-            } else {
-                unlockKey
-            }
+            if notice == .refunded { return browseKey }
+            if notice == .changeFailed { return Key("Try Again", "retry", action: apply) }
+            if preview == current { return Key("On your Home Screen", "applied", phase: .confirmed) }
+            if locked, let pack = preview.pack { return offerKey(.pack(pack)) }
+            return applyKey
+        case .unlocked: return preview == current || locked ? browseKey : applyKey
+        case .recovery(.pending): return Key("Check Approval", "check", action: restore)
+        case .recovery(.unverified), .recovery(.unavailable): return Key("Check Again", "check", action: check)
+        case .recovery(.purchaseFailed):
+            guard let retry = retry ?? preview.pack.map(StationIconOffer.pack) else { return browseKey }
+            return offerKey(retry)
+        case .recovery(.restoreFailed): return Key("Try Again", "retry", action: restore)
+        case .recovery(.nothingToRestore), .recovery(.purchasesOff): return browseKey
         }
     }
 
-    private var applyKey: some View {
-        key("Use \(preview.name)", id: "apply") { apply(preview) }
-    }
+    private var applyKey: Key { Key("Use \(preview.name)", "apply", action: apply) }
+    private var browseKey: Key { Key("Browse Packs", "browse") { go(.packs) } }
+    private var pendingKey: Key { Key("Waiting for Approval", "pending") { go(.recovery(.pending)) } }
 
-    private var pendingKey: some View {
-        key("Purchase Pending", id: "pending") {}.disabled(true)
-    }
-
-    @ViewBuilder private var unlockKey: some View {
-        if !store.canMakePayments {
-            key("Why Can’t I Buy?", id: "purchasesOff") { go(.recovery(.purchasesOff)) }
-        } else if let price = store.displayPrice {
-            key("Unlock \(paid) icons · \(price)", id: "unlock", action: buy)
-        } else {
-            key("Try Again", id: "retry", action: check)
+    private func offerKey(_ offer: StationIconOffer) -> Key {
+        if store.pendingOffer != nil { return pendingKey }
+        if store.status == .unverified { return Key("Check Purchase", "check", action: check) }
+        if !store.canMakePayments { return Key("Purchases Off", "purchasesOff") { go(.recovery(.purchasesOff)) } }
+        guard let price = store.displayPrice(for: offer) else { return Key("Try Again", "retry", action: check) }
+        let label: String
+        switch offer {
+        case .pack(let pack): label = "Unlock \(pack.title)"
+        case .supporter: label = "Become a Supporter"
         }
-    }
-
-    private func key(_ title: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .buttonStyle(PublicKeyStyle(kind: .lit, height: Self.keyHeight, label: Self.keyLabel))
-            .accessibilityIdentifier("public.icons.\(id)")
+        return Key("\(label) · \(price)", "unlock") { buy(offer) }
     }
 
     @ViewBuilder private var secondary: some View {
         switch stage {
-        case .recovery(.nothingToRestore): link("Restore Again", id: "restore", action: restore)
         case .recovery(.unverified), .recovery(.purchaseFailed):
             link("Get Support", id: "support") { openURL(SettingsBoard.supportURL) }
-        case .recovery(.purchasesOff): link("Restore Purchase", id: "restore", action: restore)
-        case .recovery: link("Browse Icons", id: "browse") { go(.browse) }
+        case .recovery(.purchasesOff), .packs, .supporter:
+            link("Restore Purchases", id: "restore", action: restore)
+        case .recovery:
+            link("Browse Packs", id: "browse") { go(.packs) }
         case .unlocked: link("Keep \(current.name)", id: "keep") { dismiss() }
         case .browse:
-            if notice == .changeFailed {
-                link("Keep \(current.name)", id: "keep") { seek(current) }
-            } else if !store.owned {
-                link("Restore Purchase", id: "restore", action: restore)
-            } else if preview != wake, current != wake {
-                link("Go Back to Wake", id: "wake") { apply(wake) }
+            if locked && !allOwned && store.pendingOffer == nil {
+                link("All packs with Supporter", id: "supporter", action: showSupporter)
+            } else if preview != wake && current != wake {
+                link("Go Back to Wake", id: "wake") { open(wake) }
             } else {
-                Color.clear
+                link("Browse Packs", id: "browse") { go(.packs) }
             }
         }
     }
@@ -322,111 +329,118 @@ struct StationIconSheet: View {
 
     private func go(_ next: Stage) {
         guard stage != next else { return }
-        withAnimation(reduced ? PublicMotion.headFade : PublicMotion.reveal) { stage = next }
-    }
-
-    private func pick(_ icon: StationIcon) {
         notice = nil
+        if next == .packs || next == .browse || next == .supporter { retry = nil }
+        withAnimation(reduced ? PublicMotion.light : PublicMotion.headFade) { stage = next }
+    }
+
+    private func open(_ icon: StationIcon) {
         preview = icon
-    }
-
-    private func seek(_ icon: StationIcon) {
-        pick(icon)
-        traySeeks += 1
-    }
-
-    private func inspect() {
-        inspectedID = preview.id
-        inspecting = true
-    }
-
-    private func finishInspecting() {
-        if inspectedID != preview.id { seek(preview) }
-    }
-
-    private func buy() {
         notice = nil
         go(.browse)
-        ask(failure: .purchaseFailed, title: "\(paid) new icons unlocked") { await store.purchase() }
     }
 
-    // Cancelling the App Store sign-in leaves the screen as it was.
+    private func showSupporter() {
+        returnStage = stage
+        go(.supporter)
+    }
+
+    private func buy(_ offer: StationIconOffer) {
+        retry = offer
+        ask(.purchaseFailed, offer: offer) { await store.purchase(offer) }
+    }
+
     private func restore() {
-        ask(failure: .restoreFailed, idle: stage) { await store.restore() }
+        ask(.restoreFailed) { await store.restore() }
     }
 
     private func check() {
-        ask(failure: .unavailable) { await store.load() }
+        ask(.unavailable) { await store.load() }
     }
 
-    private func ask(failure: StationIconRecovery, idle: Stage = .browse, title: String? = nil,
+    private func ask(_ failure: StationIconRecovery, offer: StationIconOffer? = nil,
                      _ request: @escaping () async -> Void) {
         guard !asking, !store.busy else { return }
-        asking = true
+        requestType = offer != nil ? .purchase : failure == .restoreFailed ? .restore : .load
+        let before = store.unlockedPacks
         Task {
             await request()
-            asking = false
-            if store.owned {
-                celebrate(title)
+            requestType = nil
+            if !store.unlockedPacks.isSubset(of: before) {
+                celebrate(offer)
                 return
             }
             switch store.status {
             case .pending:
-                awaiting = true
+                if let offer { awaiting = offer.productID }
                 go(.recovery(.pending))
             case .unverified: go(.recovery(.unverified))
             case .failed: go(.recovery(failure))
             case .nothingToRestore: go(.recovery(.nothingToRestore))
             case .unavailable: go(.recovery(store.canMakePayments ? .unavailable : .purchasesOff))
-            // A refunded account still reports its old transaction, so there is nothing left to restore.
+            case .restored where !store.unlockedPacks.isEmpty: celebrate(nil)
             case .revoked where failure == .restoreFailed: go(.recovery(.nothingToRestore))
-            case _ where failure == .unavailable && store.displayPrice == nil: go(.recovery(.unavailable))
-            default: go(idle)
+            default:
+                if failure == .unavailable {
+                    let product = retry ?? (stage == .supporter ? .supporter : preview.pack.map(StationIconOffer.pack))
+                    if let product, store.displayPrice(for: product) == nil { go(.recovery(.unavailable)) }
+                    else if case .recovery = stage { go(.packs) }
+                }
             }
         }
     }
 
-    private func celebrate(_ title: String? = nil) {
-        awaiting = false
-        notice = nil
-        go(.unlocked(title ?? "All \(icons.count) unlocked"))
+    private func celebrate(_ offer: StationIconOffer?) {
+        awaiting = ""
+        refundsShown = currentRefunds
+        if case .pack(let pack) = offer, store.owns(pack) {
+            won = pack
+        } else {
+            won = store.unlockedPacks.count == 1 ? store.unlockedPacks.first : nil
+        }
+        if !winnings.contains(preview), let first = winnings.first { preview = first }
+        if let won { go(.unlocked("\(won.title) unlocked")) }
+        else { go(.unlocked("\(winnings.count) icons unlocked")) }
     }
 
-    private func follow(_ status: StationIconStore.Status) {
-        switch status {
-        // Signing in to another Apple Account also revokes access. Only a signed revocation is a refund.
-        case .revoked where store.refunded && !refundShown && !asking:
-            refundShown = true
-            seek(wake)
+    private var currentRefunds: String {
+        store.refundedPacks.map(\.rawValue).sorted().joined(separator: ",")
+    }
+
+    private func followAccess() {
+        guard !asking else { return }
+        if !awaiting.isEmpty {
+            if let pack = store.unlockedPacks.first(where: { $0.productID == awaiting }) {
+                celebrate(.pack(pack))
+                return
+            }
+            if store.supporter {
+                celebrate(.supporter)
+                return
+            }
+        }
+        let seen = Set(refundsShown.split(separator: ",").map(String.init))
+        let newRefund = store.refundedPacks.contains { !seen.contains($0.rawValue) }
+        if currentRefunds != refundsShown { refundsShown = currentRefunds }
+        if newRefund {
+            open(wake)
             notice = .refunded
-            go(.browse)
-        case .unverified where !asking && !store.owned: go(.recovery(.unverified))
-        case .idle where stage == .recovery(.pending) && !asking && !store.owned: go(.browse)
-        default: break
+        } else if case .unlocked = stage, locked {
+            go(.packs)
         }
     }
 
-    private func follow(owned: Bool) {
-        if owned {
-            refundShown = false
-            if notice == .refunded { notice = nil }
-            if awaiting, !asking { celebrate() }
-        } else if case .unlocked = stage {
-            go(.browse)
-        }
-    }
-
-    private func apply(_ icon: StationIcon) {
-        guard !applying, icon.alternateName == nil || store.owned else { return }
-        if preview == icon { notice = nil } else { seek(icon) }
+    private func apply() {
+        let icon = preview
+        guard !applying, store.owns(icon) else { return }
         applying = true
         Task {
-            await store.install(icon.alternateName)
-            // iOS is the only authority on what changed, so the lamp follows it and never the request.
+            await store.install(icon)
             active = store.installedIcon
             applying = false
-            notice = active == icon.alternateName ? nil : (store.refunded ? .refunded : .changeFailed)
             go(.browse)
+            let revoked = icon.pack.map { store.refundedPacks.contains($0) } ?? false
+            notice = active == icon.alternateName ? nil : (revoked ? .refunded : .changeFailed)
         }
     }
 }

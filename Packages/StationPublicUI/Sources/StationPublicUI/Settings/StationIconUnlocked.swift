@@ -12,36 +12,43 @@ struct StationIconUnlocked: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var landed = false
     @State private var side: CGFloat = 0
-    private static let columns = 6
-    private static let gap: CGFloat = 10
+    private var columns: Int { icons.count <= 4 ? 2 : icons.count <= 6 ? 3 : 6 }
+    private var gap: CGFloat { columns == 2 ? 22 : columns == 3 ? 16 : 10 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
             // Art decodes per size, so the wall waits for its measured tile rather than guessing one.
-            if side > 0 { wall.padding(.top, 24) }
+            if side > 0 { wall.padding(.top, icons.count <= 6 ? 48 : 24).padding(.bottom, icons.count <= 6 ? 16 : 0) }
             StationIconHeading(title: title, detail: "\(current.name) stays on your Home Screen until you choose another.")
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-            let gaps = Self.gap * CGFloat(Self.columns - 1)
-            side = min(72, max(PublicMetric.tap, ((width - gaps) / CGFloat(Self.columns)).rounded(.down)))
+            let gaps = gap * CGFloat(columns - 1)
+            side = min(columns == 2 ? 142 : columns == 3 ? 112 : 72, max(1, ((width - gaps) / CGFloat(columns)).rounded(.down)))
         }
     }
 
     private var wall: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: Self.gap), count: Self.columns),
-                  spacing: 16) {
-            ForEach(Array(icons.enumerated()), id: \.element.id) { index, icon in
-                StationIconTile(icon: icon, side: side, dark: dark, picked: preview == icon,
-                                current: current == icon, lamp: 5, lampDrop: 11) { preview = icon }
-                    .scaleEffect(landed || reduced ? 1 : 0.6)
-                    .offset(y: landed || reduced ? 0 : -18)
-                    .opacity(landed ? 1 : 0)
-                    .animation(reduced ? PublicMotion.headFade : PublicMotion.passLatch.delay(Double(index) * 0.025),
-                               value: landed)
+        VStack(spacing: max(gap, 16)) {
+            ForEach(Array(stride(from: 0, to: icons.count, by: columns)), id: \.self) { start in
+                HStack(spacing: gap) {
+                    ForEach(start..<min(start + columns, icons.count), id: \.self) { index in
+                        tile(icons[index], at: index)
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity)
         .onAppear { landed = true }
+    }
+
+    private func tile(_ icon: StationIcon, at index: Int) -> some View {
+        StationIconTile(icon: icon, side: side, dark: dark, picked: preview == icon,
+                        current: current == icon, lamp: 5, lampDrop: 11) { preview = icon }
+            .scaleEffect(landed || reduced ? 1 : 0.6)
+            .offset(y: landed || reduced ? 0 : -18)
+            .opacity(landed ? 1 : 0)
+            .animation(reduced ? PublicMotion.headFade : PublicMotion.passLatch.delay(Double(index) * 0.025),
+                       value: landed)
     }
 }
 

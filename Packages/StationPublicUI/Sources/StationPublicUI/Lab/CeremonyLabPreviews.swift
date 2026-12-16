@@ -4,7 +4,7 @@ import StationDesignKit
 import SwiftUI
 
 enum CeremonyLabRoute: Hashable, Identifiable {
-    case firstSignal
+    case firstSignal, keys
     case account(CeremonyLabAccountState)
     case icon(CeremonyLabIconState)
 
@@ -19,6 +19,7 @@ enum CeremonyLabRoute: Hashable, Identifiable {
     var title: String {
         switch self {
         case .firstSignal: "First Signal"
+        case .keys: "Aluminum and graphite"
         case .account(let state): state.title
         case .icon(let state): state.title
         }
@@ -28,7 +29,7 @@ enum CeremonyLabRoute: Hashable, Identifiable {
 
     static func groups(hasIcons: Bool) -> [Group] {
         let accounts = [
-            Group(title: "Onboarding", routes: [.firstSignal, .account(.welcome), .account(.showcaseUID)]),
+            Group(title: "Onboarding", routes: [.firstSignal, .keys, .account(.welcome), .account(.showcaseUID)]),
             Group(title: "Sign-in", routes: [
                 .account(.chooseProxy), .account(.captcha), .account(.notSignedIn), .account(.missingRecords),
                 .account(.noZenlessAccount), .account(.offline), .account(.pageFailed), .account(.saveFailed),
@@ -97,6 +98,7 @@ struct CeremonyLabPreviews: View {
         case .account(let state):
             CeremonyLabAccountReplay(state)
         #if os(iOS)
+        case .keys: CeremonyLabKeys()
         case .firstSignal:
             FirstSignalView(root: nil)
         case .icon(let state):
@@ -104,7 +106,7 @@ struct CeremonyLabPreviews: View {
                 CeremonyLabIconReplay(state, icon: icon)
             }
         #else
-        case .firstSignal, .icon:
+        case .firstSignal, .keys, .icon:
             EmptyView()
         #endif
         }
@@ -112,12 +114,15 @@ struct CeremonyLabPreviews: View {
 }
 
 enum CeremonyLabIconState: String, CaseIterable {
-    case buy, pending, purchaseFailed, unverified, restoreFailed, nothingToRestore, storeUnavailable, purchasesOff
+    case packs, buy, supporter, partial, pending, purchaseFailed, unverified, restoreFailed, nothingToRestore, storeUnavailable, purchasesOff
     case unlocked, change, changeFailed, refunded, inspector
 
     var title: String {
         switch self {
-        case .buy: "Buy or restore"
+        case .packs: "Icon packs"
+        case .buy: "Pack preview"
+        case .supporter: "Station Supporter"
+        case .partial: "One pack owned"
         case .pending: "Waiting for approval"
         case .purchaseFailed: "Purchase didn’t finish"
         case .unverified: "Couldn’t verify"
@@ -139,7 +144,7 @@ enum CeremonyLabIconState: String, CaseIterable {
 struct CeremonyLabIconScript {
     /// `.unlocked` starts with the icons owned.
     var status = StationIconStore.Status.idle
-    var price: String? = "$4.99"
+    var price: String? = "$2.99"
     var canMakePayments = true
     var check = StationIconStore.Status.idle
     var purchase = StationIconStore.Status.unlocked
@@ -149,7 +154,7 @@ struct CeremonyLabIconScript {
 extension CeremonyLabIconState {
     var script: CeremonyLabIconScript {
         switch self {
-        case .buy, .inspector: CeremonyLabIconScript()
+        case .packs, .buy, .inspector, .supporter, .partial: CeremonyLabIconScript()
         case .pending: CeremonyLabIconScript(status: .pending)
         case .purchaseFailed, .restoreFailed: CeremonyLabIconScript(status: .failed)
         case .unverified: CeremonyLabIconScript(status: .unverified, check: .unlocked)
@@ -163,6 +168,8 @@ extension CeremonyLabIconState {
 
     var stage: StationIconSheet.Stage {
         switch self {
+        case .packs, .partial: .packs
+        case .supporter: .supporter
         case .pending: .recovery(.pending)
         case .purchaseFailed: .recovery(.purchaseFailed)
         case .unverified: .recovery(.unverified)
@@ -189,7 +196,7 @@ struct CeremonyLabIconReplay: View {
 
     init(_ state: CeremonyLabIconState, icon: StationIcon) {
         self.state = state
-        _store = State(initialValue: StationIconStore(ceremonyLab: state.script))
+        _store = State(initialValue: StationIconStore(ceremonyLab: state.script, packs: state == .partial ? [.studio] : []))
         _icon = State(initialValue: icon)
     }
 
