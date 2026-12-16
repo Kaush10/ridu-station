@@ -170,6 +170,58 @@ struct StationReliabilityTests {
         try await until { notifier.scheduled.isEmpty }
     }
 
+    /// iOS answers after the archive opens. If the app dies in between, the alerts iOS already holds must still fire.
+    @Test func aLaunchLeavesPendingAlertsAloneUntilIOSSaysWhetherTheyAreAllowed() async throws {
+        let base = try PublicFixture.services(for: .account)
+        let notifier = SlowNotifier()
+        let services = replacingSession(in: base, with: base.session, notifier: notifier)
+        await PublicStation(services: services).start()
+        try await until { notifier.pending.count == 2 }
+
+        notifier.setAnswering(false)
+        let relaunched = PublicStation(services: services)
+        let launch = Task { await relaunched.start() }
+        try await until { relaunched.launchProgress.done == relaunched.launchProgress.steps }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(relaunched.notifyPermission == .unknown)
+        #expect(notifier.pending.map(\.title) == ["Battery 220/240", "Shiyu Defense closes in 24 h"])
+
+        notifier.setAnswering(true)
+        await launch.value
+        #expect(relaunched.notifyPermission == .allowed)
+        #expect(notifier.pending.map(\.title) == ["Battery 220/240", "Shiyu Defense closes in 24 h"])
+    }
+
+    /// After a restart, a running Live Activity makes iOS start the app before the phone is first unlocked, when it can
+    /// read nothing saved. The process then waits for the player to open the app.
+    @Test func openingTheAppAfterItStartedOnALockedPhoneFindsTheAccountAndItsAlerts() async throws {
+        let base = try PublicFixture.services(for: .account)
+        let notifier = try #require(base.notifier as? FixtureNotifier)
+        let archive = base.storeFolder.appending(path: StationPublicStore.archiveFileName).path()
+        let locked = Mutex(false)
+        let services = replacingSession(in: base, with: base.session, loadNotify: {
+            locked.withLock { $0 } ? PublicNotifySettings() : base.loadNotify()
+        })
+        await PublicStation(services: services).start()
+        try await until { notifier.scheduled.count == 2 }
+
+        locked.withLock { $0 = true }
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: archive)
+        let station = PublicStation(services: services)
+        // Long enough for the station's first try at the archive to fail.
+        try await Task.sleep(for: .milliseconds(200))
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: archive)
+        locked.withLock { $0 = false }
+        await station.start()
+
+        #expect(station.inputs.account == .hoyolab(fixtureRole, fixtureAccount))
+        #expect(station.writeError == nil)
+        #expect(station.inputs.notify == PublicNotifySettings(batteryBeforeCap: true, endgameClosing: true,
+                                                              liveActivity: true))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(notifier.scheduled.map(\.title) == ["Battery 220/240", "Shiyu Defense closes in 24 h"])
+    }
+
     @Test func aNewBatteryForecastReplacesThePendingAlert() async throws {
         let scene = PublicFixtureScene.account
         let base = try PublicFixture.services(for: scene)
@@ -889,14 +941,36 @@ struct StationReliabilityTests {
         return (station, build, session)
     }
 
+    /// iOS's pending alerts. While it isn't answering, a question about permission waits.
+    nonisolated private final class SlowNotifier: PublicNotifier {
+        private let state = Mutex((isAnswering: true, pending: [PublicNotification]()))
+
+        var pending: [PublicNotification] { state.withLock { $0.pending } }
+
+        func setAnswering(_ isAnswering: Bool) { state.withLock { $0.isAnswering = isAnswering } }
+
+        func permission() async -> PublicNotifyPermission {
+            while !state.withLock({ $0.isAnswering }) {
+                do { try await Task.sleep(for: .milliseconds(5)) } catch { return .unknown }
+            }
+            return .allowed
+        }
+
+        func requestPermission() async -> PublicNotifyPermission { await permission() }
+
+        func replace(with requests: [PublicNotification]) async { state.withLock { $0.pending = requests } }
+    }
+
     private func replacingSession(in base: PublicServices, with session: URLSession,
                                   loadGate: (@Sendable (HoYoLABAccountID) -> HoYoLABReadGate)? = nil,
-                                  now: (@Sendable () -> Date)? = nil) -> PublicServices {
+                                  now: (@Sendable () -> Date)? = nil, notifier: (any PublicNotifier)? = nil,
+                                  loadNotify: (@Sendable () -> PublicNotifySettings)? = nil) -> PublicServices {
         PublicServices(storeFolder: base.storeFolder, vault: base.vault, session: session, now: now ?? base.now,
                        eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI, catalogURL: nil,
                        fallbackRegion: base.fallbackRegion, loadGate: loadGate ?? base.loadGate, saveGate: base.saveGate,
-                       remoteArt: false, notifier: base.notifier, loadNotify: base.loadNotify, saveNotify: base.saveNotify,
-                       webPages: base.webPages, cloudKit: .noEntitlement, buildRequestPause: .zero)
+                       remoteArt: false, notifier: notifier ?? base.notifier, loadNotify: loadNotify ?? base.loadNotify,
+                       saveNotify: base.saveNotify, webPages: base.webPages, cloudKit: .noEntitlement,
+                       buildRequestPause: .zero)
     }
 
     private func until(_ predicate: () -> Bool) async throws {

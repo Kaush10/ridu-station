@@ -215,6 +215,9 @@ public final class PublicStation {
             inputs.catalog = await catalog.catalog
             inputs.catalogCheckedAt = fetchedAt
         }
+        // iOS can start the process before the phone is first unlocked, when nothing saved can be read. Read again.
+        inputs.notify = services.loadNotify()
+        if case .failure(.fileSystem)? = await opening?.value { opening = Self.openArchive(services) }
         await openArchiveIfNeeded()
         restoreLaunchCache()
         launchProgress.cache = true
