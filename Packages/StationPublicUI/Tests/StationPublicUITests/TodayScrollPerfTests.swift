@@ -67,12 +67,12 @@ struct TodayScrollPerfTests {
         let active = try #require(TodayCodesCard.resolve(board: todayBoard, inputs: today.inputs))
         #expect(active == TodayCodesCard(EventsBoard.codes(today.inputs)))
 
-        for code in active.sendable { await today.redeem(code) }
+        for code in EventsBoard.codes(today.inputs).sendable { await today.redeem(code) }
         let settledBoard = TodayBoard(today.inputs)
         #expect(settledBoard.activeNow.codes == nil)
         let settled = try #require(TodayCodesCard.resolve(board: settledBoard, inputs: today.inputs))
         #expect(settled == TodayCodesCard(EventsBoard.codes(today.inputs)))
-        #expect(settled.key == .done(redeemed: 2))
+        #expect(settled.status == .done(redeemed: 2))
     }
 
     @Test func topDrawerTickersStayPausedWhileDrawerIsCompact() {

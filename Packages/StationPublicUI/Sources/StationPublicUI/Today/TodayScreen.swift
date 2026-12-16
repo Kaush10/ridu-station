@@ -5,7 +5,6 @@ import SwiftUI
 struct TodayScreen: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
-    @State private var redeemQueue = EventsRedeemQueue()
     @State private var deckMode: PublicHeadTodayStatus.Mode = .battery
     @State private var claim = TodayClaimStage()
 
@@ -14,7 +13,7 @@ struct TodayScreen: View {
         let board = station.todayBoard
         let cards = TodayAccountCards(in: inputs)
         let channels = TodayBroadcastChannel.channels(in: inputs, activeNow: board.activeNow)
-        let codes = TodayCodesCard.resolve(board: board, inputs: inputs)
+        let codes = TodayCodesCard.resolve(board: board, inputs: inputs, running: station.redeemQueue.isRunning)
         let instrument = TodayBatteryInstrument(board, in: inputs)
         let broadcastBattery = instrument.map {
             TodayBroadcastBattery(instrument: $0, dailies: board.bulbs,
@@ -74,7 +73,6 @@ struct TodayScreen: View {
                 EmptyView()
             }
         }
-        .environment(redeemQueue)
         .environment(\.todayClaim, claim)
         // Leaving Today mid-ceremony puts the ticket straight into its slot, so the stage never outlives the page.
         .onDisappear {

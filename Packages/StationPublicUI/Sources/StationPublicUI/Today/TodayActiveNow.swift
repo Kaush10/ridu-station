@@ -198,12 +198,11 @@ private struct TodayDoubleDropCard: View, @MainActor Equatable {
     static let figure = PublicTextStyle(30, .bold, expanded: true, tracking: -0.02, tabular: true, maxScale: 1.2)
 }
 
+/// A preview of the codes drawer, in every state. The drawer owns redeeming, so a tap here only ever opens it.
 private struct TodayCodesSlab: View, @MainActor Equatable {
     let card: TodayCodesCard
-    @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var copied = false
     @State private var openings = 0
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -211,123 +210,71 @@ private struct TodayCodesSlab: View, @MainActor Equatable {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                openings += 1
-                navigation.present(.codes, on: .today)
-            } label: {
+        Button {
+            openings += 1
+            navigation.present(.codes, on: .today)
+        } label: {
+            VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        PublicFigure("\(card.count)", style: TodayDoubleDropCard.figure)
-                        Text(card.count == 1 ? " new code" : " new codes").publicText(PublicType.rowTitle).lineLimit(1)
-                    }
-                    .accessibilityElement(children: .combine)
                     if card.polychromes > 0 {
-                        HStack(spacing: 6) {
-                            PolychromeGlyph()
-                                .frame(width: 18, height: 18)
-                                .frame(width: 22, height: 22)
-                                .background(PublicColor.artGround, in: .rect(cornerRadius: 6))
-                                .crtGlass(radius: 6, depth: .strip)
-                            Text("\(TodayFormat.number(card.polychromes)) Polychromes")
-                                .publicText(PublicTextStyle(13, tabular: true, color: PublicColor.detail))
+                        HStack(spacing: 7) {
+                            PolychromeGlyph().frame(width: 26, height: 26)
+                            PublicFigure(TodayFormat.number(card.polychromes), style: TodayDoubleDropCard.figure)
                         }
-                        .padding(.top, 2)
+                        Text("\(card.titleCount) \(card.title)").publicText(PublicType.rowTitle).lineLimit(1)
+                    } else {
+                        PublicFigure("\(card.titleCount)", style: TodayDoubleDropCard.figure)
+                        Text(card.title).publicText(PublicType.rowTitle).lineLimit(1)
                     }
+                    status
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                Spacer(minLength: 12)
+                HStack {
+                    Text("Open codes").publicText(PublicTextStyle(13, .medium, color: PublicColor.figureDim)).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .fixedPublicFont(.symbol(11, .semibold))
+                        .foregroundStyle(PublicColor.faint)
+                }
+                .padding(.top, 10)
+                .overlay(alignment: .top) { Rectangle().fill(PublicColor.hairline).frame(height: 1) }
             }
-            .buttonStyle(.plain)
-            .sensoryFeedback(PublicHaptics.glassKey, trigger: openings)
-            Spacer(minLength: 12)
-            key
-                .frame(maxWidth: .infinity)
-                .frame(height: PublicMetric.keyCompact)
-                .animation(PublicMotion.unlessReduced(PublicMotion.light, reduceMotion), value: card.key)
+            .padding(EdgeInsets(top: 14, leading: 14, bottom: 12, trailing: 14))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background { TodaySurfaces.slabBacking }
+            .contentShape(.rect(cornerRadius: PublicRadius.slab))
+            .animation(PublicMotion.unlessReduced(PublicMotion.number, reduceMotion), value: card)
         }
-        .padding(EdgeInsets(top: 14, leading: 14, bottom: 12, trailing: 12))
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background { TodaySurfaces.slabBacking }
-        .sensoryFeedback(trigger: card.outcome) { _, outcome in
-            switch outcome {
-            case .success: PublicHaptics.success
-            case .warning: PublicHaptics.warning
-            case .error: PublicHaptics.failure
-            case .none: nil
+        .buttonStyle(TodayCardButtonStyle())
+        .sensoryFeedback(PublicHaptics.glassKey, trigger: openings)
+        .accessibilityLabel("\(card.titleCount) \(card.title)")
+        .accessibilityValue(card.polychromes > 0
+                            ? "\(TodayFormat.number(card.polychromes)) Polychromes, \(card.detail)" : card.detail)
+        .accessibilityHint("Opens redemption codes")
+    }
+
+    private var status: some View {
+        HStack(spacing: 5) {
+            switch card.status {
+            case .redeeming:
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(PublicColor.detail)
+                    .frame(width: 13, height: 13)
+            case .done(let redeemed) where redeemed > 0:
+                Image(systemName: "checkmark")
+                    .fixedPublicFont(.symbol(11, .bold))
+                    .foregroundStyle(PublicColor.up)
+            default:
+                EmptyView()
             }
+            Text(card.detail)
+                .publicText(PublicTextStyle(13, color: needsYou ? PublicColor.amber : PublicColor.detail))
+                .lineLimit(1)
         }
     }
 
-    @ViewBuilder private var key: some View {
-        switch card.key {
-        case .redeem:
-            LitKey("Redeem", compact: true, fillsWidth: true, action: redeem).transition(.opacity)
-        case .copy:
-            if let only = card.codes.first, card.codes.count == 1 {
-                LitKey(copied ? "Copied" : "Copy code", compact: true, fillsWidth: true) {
-                    EventsPasteboard.copy(only)
-                    copied = true
-                }
-                .task(id: copied) {
-                    guard copied else { return }
-                    try? await Task.sleep(for: .seconds(1.5))
-                    copied = false
-                }
-                .transition(.opacity)
-            } else {
-                LitKey("Copy codes", compact: true, fillsWidth: true) {
-                    navigation.present(.codes, on: .today)
-                }
-                .transition(.opacity)
-            }
-        case .retry:
-            LitKey("Try again", compact: true, fillsWidth: true, action: redeem).transition(.opacity)
-        case .signIn:
-            LitKey("Sign in", compact: true, fillsWidth: true) { navigation.present(.accountPage(.signIn), on: .today) }
-                .transition(.opacity)
-        case .redeeming:
-            Button {} label: { ProgressView().tint(PublicColor.onLit) }
-                .buttonStyle(.publicKey(.lit, compact: true, fillsWidth: true))
-                .allowsHitTesting(false)
-                .accessibilityLabel("Redeeming")
-                .transition(.opacity)
-        case .wait(let until):
-            VisibleClock(.periodic(from: .now, by: 1)) {
-                let text = "Again in \(TodayFormat.ticker(until.timeIntervalSince(station.now())))"
-                Text(text)
-                    .publicText(PublicType.keyLabel, color: PublicColor.muted)
-                    .contentTransition(.numericText(countsDown: true))
-                    .animation(PublicMotion.unlessReduced(PublicMotion.number, reduceMotion), value: text)
-            }
-            .transition(.opacity)
-        case .done(let redeemed):
-            HStack(spacing: 6) {
-                Image(systemName: redeemed > 0 ? "checkmark" : "minus")
-                    .fixedPublicFont(.symbol(13, .bold))
-                    .foregroundStyle(redeemed > 0 ? PublicColor.up : PublicColor.muted)
-                Text(redeemed > 0 ? "\(redeemed) redeemed" : "Nothing new").publicText(PublicType.keyLabel)
-            }
-            .accessibilityElement(children: .combine)
-            .transition(.opacity)
-        }
-    }
-
-    private func redeem() {
-        guard station.inputs.canRedeemCodes else { return navigation.present(.codes, on: .today) }
-        let codes = card.sendable
-        let revision = station.accountRevision
-        Task {
-            var feedback = RedemptionFeedback()
-            redemption: for code in codes {
-                guard !Task.isCancelled, station.accountRevision == revision else { return }
-                feedback.record(await station.performRedemption(code))
-                switch station.inputs.redemption(of: code).phase {
-                case .rateLimited, .captchaRequired, .sessionExpired, .failed: break redemption
-                default: continue
-                }
-            }
-            if station.accountRevision == revision { StationSound.play(feedback.sound) }
-        }
+    private var needsYou: Bool {
+        card.status == .retry || card.status == .signIn
     }
 }

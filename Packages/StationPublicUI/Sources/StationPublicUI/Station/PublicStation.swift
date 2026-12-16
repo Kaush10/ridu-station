@@ -100,7 +100,10 @@ public final class PublicStation {
     @ObservationIgnored private var started = false
     @ObservationIgnored private var refreshedAt: Date?
     @ObservationIgnored private var lastHoYoLABReadAt: Date?
-    @ObservationIgnored var accountRevision = UUID()
+    @ObservationIgnored let redeemQueue = EventsRedeemQueue()
+    @ObservationIgnored var accountRevision = UUID() { didSet { redeemQueue.reset() } }
+    /// When a code last went to HoYoLAB or came back. It outlives account changes: the cooldown is HoYoLAB's, not ours.
+    @ObservationIgnored private(set) var lastRedemptionRequest: ContinuousClock.Instant?
     @ObservationIgnored private var gateRevision: UInt64 = 0
     @ObservationIgnored private var hoYoLABRefresh: (id: UUID, task: Task<Void, Never>, inBackground: Bool)?
     @ObservationIgnored var cancelPendingBackgroundRefresh: (() -> Void)?
@@ -534,7 +537,9 @@ public final class PublicStation {
         guard state.canSend else { return nil }
         let pending = state.on(.youTapRedeem)
         inputs.redemptions[code] = pending
+        lastRedemptionRequest = .now
         let answer = await client.redeem(code, for: role)
+        lastRedemptionRequest = .now
         if accountRevision == revision {
             inputs.redemptions[code] = pending.on(.serverAnswered(answer))
             if case .rateLimited(let until) = answer { tick(at: until) }

@@ -1,81 +1,84 @@
 import Foundation
 import StationCore
 
+/// What the codes drawer holds, at a glance: the codes still to claim, then what the last ones paid.
 nonisolated struct TodayCodesCard: Hashable {
-    enum Key: Hashable {
-        case redeem
+    enum Status: Hashable {
+        case ready
         case copy
         case redeeming
-        case wait(until: Date)
+        case paused
         case retry
         case signIn
         case done(redeemed: Int)
     }
 
-    enum Outcome: Hashable {
-        case none, success, warning, error
-    }
-
     let count: Int
     let polychromes: Int
-    let key: Key
-    let outcome: Outcome
-    let sendable: [CodeRedemption.Code]
-    let codes: [String]
+    let status: Status
 
     /// Avoids scanning the code catalog when no new codes are active and no in-session redemptions are tracked.
-    @MainActor static func resolve(board: TodayBoard, inputs: PublicInputs) -> Self? {
+    @MainActor static func resolve(board: TodayBoard, inputs: PublicInputs, running: Bool = false) -> Self? {
         guard board.activeNow.codes != nil || !inputs.redemptions.isEmpty else { return nil }
-        return Self(EventsBoard.codes(inputs))
+        return Self(EventsBoard.codes(inputs), running: running)
     }
 
-    init?(_ codes: EventsBoard.Codes) {
-        let redemptions = codes.new.compactMap { code -> (CodeRedemption.Code, CodeRedemption)? in
-            guard case .new(let redemption) = code.status, let raw = CodeRedemption.Code(rawValue: code.code) else {
-                return nil
-            }
-            return (raw, redemption)
+    /// `running` covers the cooldown between two codes, when no single code says it is being sent.
+    init?(_ codes: EventsBoard.Codes, running: Bool = false) {
+        let entries = codes.new.compactMap { code -> (phase: CodeRedemption.Phase, polychromes: Int)? in
+            guard case .new(let redemption) = code.status else { return nil }
+            return (redemption.phase, code.rewards.map(\.polychromes).reduce(0, +))
         }
-        guard !redemptions.isEmpty else { return nil }
-        count = redemptions.count
-        polychromes = codes.newPolychromes
-        let phases = redemptions.map(\.1.phase)
-        sendable = redemptions.filter(\.1.canSend).map(\.0)
-        self.codes = redemptions.map(\.0.rawValue)
-
-        let waits = phases.compactMap { phase -> Date? in
-            if case .rateLimited(let until) = phase { until } else { nil }
+        guard !entries.isEmpty else { return nil }
+        let waiting = entries.filter { !$0.phase.isSettled }
+        guard !waiting.isEmpty else {
+            let redeemed = entries.filter { $0.phase == .redeemed }
+            count = entries.count
+            polychromes = redeemed.map(\.polychromes).reduce(0, +)
+            status = .done(redeemed: redeemed.count)
+            return
         }
-        let settled = phases.allSatisfy(\.isSettled)
-        let redeemed = phases.count { $0 == .redeemed || $0 == .alreadyRedeemed }
-        let failed = phases.contains { $0 == .captchaRequired || $0 == .sessionExpired || $0.isFailure }
-
-        if phases.contains(.redeeming) {
-            key = .redeeming
+        count = waiting.count
+        polychromes = waiting.map(\.polychromes).reduce(0, +)
+        let phases = waiting.map(\.phase)
+        status = if running || phases.contains(.redeeming) {
+            .redeeming
         } else if phases.contains(.sessionExpired) {
-            key = .signIn
+            .signIn
         } else if !codes.canRedeem {
-            key = .copy
-        } else if !sendable.isEmpty {
-            key = failed ? .retry : .redeem
-        } else if let until = waits.max() {
-            key = .wait(until: until)
-        } else if settled {
-            key = .done(redeemed: redeemed)
+            .copy
+        } else if phases.contains(where: \.isFailure) {
+            .retry
+        } else if phases.allSatisfy(\.isPaused) {
+            .paused
         } else {
-            key = .redeem
+            .ready
         }
+    }
 
-        outcome = if phases.contains(.redeeming) || phases.allSatisfy({ $0 == .ready || $0 == .unlinkedCopyOnly }) {
-            .none
-        } else if failed {
-            .error
-        } else if !waits.isEmpty || (settled && !phases.contains(.redeemed)) {
-            .warning
-        } else if settled {
-            .success
-        } else {
-            .none
+    var title: String {
+        switch status {
+        case .done(redeemed: 0): count == 1 ? "code checked" : "codes checked"
+        case .done(let redeemed): redeemed == 1 ? "code redeemed" : "codes redeemed"
+        default: count == 1 ? "new code" : "new codes"
+        }
+    }
+
+    /// The codes the title counts. A finished run counts only the ones that paid, if any did.
+    var titleCount: Int {
+        if case .done(let redeemed) = status, redeemed > 0 { redeemed } else { count }
+    }
+
+    var detail: String {
+        switch status {
+        case .ready: "Ready to redeem"
+        case .copy: "Ready to copy"
+        case .redeeming: "Redeeming"
+        case .paused: "Paused by HoYoLAB"
+        case .retry: "Didn't go through"
+        case .signIn: "Sign in to redeem"
+        case .done(redeemed: 0): "Nothing new to claim"
+        case .done: "Check in-game Mail"
         }
     }
 }
@@ -89,6 +92,13 @@ nonisolated private extension CodeRedemption.Phase {
     }
 
     var isFailure: Bool {
-        if case .failed = self { true } else { false }
+        switch self {
+        case .captchaRequired, .failed: true
+        default: false
+        }
+    }
+
+    var isPaused: Bool {
+        if case .rateLimited = self { true } else { false }
     }
 }

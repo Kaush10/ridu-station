@@ -6,7 +6,6 @@ struct EventsScreen: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var redeemQueue = EventsRedeemQueue()
     @State private var showAllClaimedList = false
     /// The last claim is landing from a tick here, so catching up animates. A feed, sync or profile change does not.
     @State private var finishingClaims = false
@@ -153,7 +152,6 @@ struct EventsScreen: View {
                 EmptyView()
             }
         }
-        .environment(redeemQueue)
         .sensoryFeedback(PublicHaptics.selection, trigger: showAllClaimedList)
     }
 

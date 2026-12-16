@@ -31,6 +31,7 @@ public enum PublicRoot: String, CaseIterable, Identifiable, Hashable, Sendable {
 /// One Public root. Expects a `PublicStation` and a `PublicNavigation` in the environment.
 public struct PublicRootView: View {
     let root: PublicRoot
+    @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
 
     public init(root: PublicRoot) {
@@ -39,6 +40,8 @@ public struct PublicRootView: View {
 
     public var body: some View {
         content
+            // Set before the shell's drawers attach, so Ceremony Lab never inherits the live queue.
+            .environment(station.redeemQueue)
             .sheet(item: shellDrawer) { drawer in
                 switch drawer {
                 case .account(let page?):

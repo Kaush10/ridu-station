@@ -163,14 +163,13 @@ struct EventsCeremonyTests {
 
         let board = EventsBoard(station.inputs)
         #expect(board.codes.waiting.count == 3)
-        let queue = EventsRedeemQueue(spacing: .milliseconds(5), sealPause: .zero, stepPause: .zero,
-                                      payoffPause: .zero, tickInterval: .milliseconds(5))
+        let queue = station.redeemQueue
+        queue.spacing = .milliseconds(5)
 
         await queue.runCeremony(codes: board.codes.waiting, version: board.version?.number, with: station)
 
-        #expect(queue.stampPulse == 2)
-        #expect(queue.skippedPulse == 1)
         #expect(queue.payoffSuccessPulse == 1)
+        #expect(queue.payoffWarningPulse == 0)
         if case .afterglow(let afterglow) = queue.ceremony?.stage {
             #expect(afterglow.totalPolychromes == 200)
             #expect(afterglow.tickets.map(\.code) == ["FINALITY34", "PROXYNET34"])
@@ -190,7 +189,8 @@ struct EventsCeremonyTests {
 
     @Test func failedRewardWriteKeepsCreditAvailableForOneRetry() async throws {
         let station = try await openScene(.eventsCodesSealed)
-        let queue = EventsRedeemQueue(spacing: .zero, sealPause: .zero, stepPause: .zero, payoffPause: .zero)
+        let queue = station.redeemQueue
+        queue.spacing = .zero
         await queue.runCeremony(codes: Self.sampleCodes, version: nil, now: station.now) { _ in .redeemed }
         guard case .afterglow(let reward) = queue.ceremony?.stage else {
             Issue.record("Missing reward")
@@ -222,12 +222,14 @@ struct EventsCeremonyTests {
             return EventsRedeemTests.retcode(-2016)
         }
         let board = EventsBoard(station.inputs)
-        let queue = EventsRedeemQueue(spacing: .zero, sealPause: .zero, stepPause: .zero, payoffPause: .zero)
+        let queue = station.redeemQueue
+        queue.spacing = .zero
 
         await queue.runCeremony(codes: board.codes.waiting, version: board.version?.number, with: station)
 
         #expect(sent.codes == ["FINALITY34"])
-        #expect(queue.payoffWarningPulse >= 1)
+        #expect(queue.payoffWarningPulse == 1)
+        #expect(queue.payoffSuccessPulse == 0)
         if case .halted = queue.ceremony?.stage {} else {
             Issue.record("Expected halted stage on rate-limit")
         }

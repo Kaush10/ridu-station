@@ -7,7 +7,7 @@ import Testing
 struct CeremonyLabTests {
     @Test(arguments: zip([false, true], [200, 100]))
     func redemptionReplayReachesAfterglowWithOnlyAcceptedRewards(alreadyUsed: Bool, total: Int) async throws {
-        let queue = EventsRedeemQueue(spacing: .milliseconds(5), sealPause: .zero, stepPause: .zero, payoffPause: .zero)
+        let queue = EventsRedeemQueue(spacing: .milliseconds(5))
         let replay = CeremonyLabRedeemReplay(now: america(12, 4, 9, 0), alreadyUsed: alreadyUsed)
 
         await replay.run(on: queue, reduceMotion: false)
@@ -18,7 +18,7 @@ struct CeremonyLabTests {
         }
         #expect(afterglow.totalPolychromes == total)
         #expect(afterglow.tickets.map(\.code) == (alreadyUsed ? ["LABSECOND"] : ["LABFIRST", "LABSECOND"]))
-        #expect(queue.skippedPulse == (alreadyUsed ? 1 : 0))
+        #expect(queue.payoffSuccessPulse == 1)
     }
 
     @Test func endgameSampleGoesFromNewBestToNineStars() throws {

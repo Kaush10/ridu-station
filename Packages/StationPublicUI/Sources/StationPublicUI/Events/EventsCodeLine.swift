@@ -168,159 +168,120 @@ struct RedemptionFeedback {
     }
 }
 
+/// The station's one redemption run, shared by Today and Events. It outlives both pages and the codes drawer, so a run
+/// keeps going and its receipt waits wherever the drawer opens next. Ceremony Lab makes its own.
 @Observable
 final class EventsRedeemQueue {
     private(set) var waiting: [CodeRedemption.Code] = []
-    private(set) var isRunning = false
-    private(set) var isSavingReward = false
-    private(set) var plannerFailurePulse = 0
-    @ObservationIgnored private var ceremonyAccount: UUID?
     private(set) var ceremony: EventsCeremony?
-    private(set) var stampPulse = 0
-    private(set) var skippedPulse = 0
-    private(set) var cooldownWarnPulse = 0
+    private(set) var plannerFailurePulse = 0
     private(set) var payoffSuccessPulse = 0
     private(set) var payoffWarningPulse = 0
-    @ObservationIgnored private let spacing: Duration
-    @ObservationIgnored private let sealPause: Duration
-    @ObservationIgnored private let stepPause: Duration
-    @ObservationIgnored private let payoffPause: Duration
+    private var activeRun: UUID?
+    private var savingRun: UUID?
+    @ObservationIgnored var spacing: Duration
     @ObservationIgnored private let tickInterval: Duration
 
-    init(spacing: Duration = .seconds(EventsCeremony.defaultCooldown),
-         sealPause: Duration = .milliseconds(500),
-         stepPause: Duration = .milliseconds(620),
-         payoffPause: Duration = .milliseconds(900),
-         tickInterval: Duration = .milliseconds(100)) {
+    var isRunning: Bool { activeRun != nil }
+    var isSavingReward: Bool { savingRun != nil }
+
+    init(spacing: Duration = .seconds(EventsCeremony.defaultCooldown), tickInterval: Duration = .milliseconds(100)) {
         self.spacing = spacing
-        self.sealPause = sealPause
-        self.stepPause = stepPause
-        self.payoffPause = payoffPause
         self.tickInterval = tickInterval
     }
 
-    func redeem(_ codes: [CodeRedemption.Code], with station: PublicStation) async {
-        guard !isRunning, !codes.isEmpty else { return }
-        isRunning = true
-        let revision = station.accountRevision
-        defer {
-            waiting = []
-            isRunning = false
-        }
-        waiting = codes
-        var feedback = RedemptionFeedback()
-        while let code = waiting.first, !Task.isCancelled, station.accountRevision == revision {
-            feedback.record(await station.performRedemption(code))
-            waiting.removeFirst()
-            switch station.inputs.redemption(of: code).phase {
-            case .rateLimited, .sessionExpired: waiting = []
-            default: break
-            }
-            if !waiting.isEmpty { try? await Task.sleep(for: spacing) }
-        }
-        if station.accountRevision == revision { StationSound.play(feedback.sound) }
-    }
-
+    /// Codes go out `spacing` apart, counted from the station's last real request, so a second run waits out the first.
     func runCeremony(codes: [EventsBoard.Code], version: String?, with station: PublicStation,
                      reduceMotion: Bool = false) async {
-        guard !isRunning, !codes.isEmpty, !Task.isCancelled else { return }
         let revision = station.accountRevision
-        ceremonyAccount = revision
         var feedback = RedemptionFeedback()
-        await runCeremony(codes: codes, version: version, reduceMotion: reduceMotion, now: station.now,
-                          isCurrent: { station.accountRevision == revision }) { code in
+        let finished = await run(codes: codes, version: version, after: station.lastRedemptionRequest, now: station.now,
+                                 isCurrent: { station.accountRevision == revision }) { code in
             feedback.record(await station.performRedemption(code))
             return station.inputs.redemption(of: code).phase
         }
-        if station.accountRevision == revision { StationSound.play(feedback.sound) }
+        if finished { StationSound.play(feedback.sound) }
     }
 
     func runCeremony(codes: [EventsBoard.Code], version: String?, reduceMotion: Bool = false,
                      now: () -> Date, isCurrent: () -> Bool = { true },
                      redeem: (CodeRedemption.Code) async -> CodeRedemption.Phase) async {
-        guard !isRunning, !codes.isEmpty, !Task.isCancelled else { return }
-        isRunning = true
-        defer {
-            if Task.isCancelled || !isCurrent() { ceremony = nil }
-            waiting = []
-            isRunning = false
-        }
-        waiting = codes.compactMap { CodeRedemption.Code(rawValue: $0.code) }
-        var model = EventsCeremony.begin(codes: codes, version: version)
-        model.breakSeal()
-        ceremony = model
-        let sealWait = reduceMotion ? min(sealPause, .milliseconds(160)) : sealPause
-        if sealWait > .zero { try? await Task.sleep(for: sealWait) }
+        _ = await run(codes: codes, version: version, after: nil, now: now, isCurrent: isCurrent, redeem: redeem)
+    }
 
-        let totalSpacing = Self.seconds(spacing)
+    /// True once the run reached its receipt. A cancelled run or one `reset()` dropped touches nothing after that.
+    private func run(codes: [EventsBoard.Code], version: String?, after previousRequest: ContinuousClock.Instant?,
+                     now: () -> Date, isCurrent: () -> Bool,
+                     redeem: (CodeRedemption.Code) async -> CodeRedemption.Phase) async -> Bool {
+        guard !isRunning, !codes.isEmpty, !Task.isCancelled else { return false }
+        var model = EventsCeremony.begin(codes: codes, version: version)
+        let run = model.runID
+        activeRun = run
+        waiting = codes.compactMap { CodeRedemption.Code(rawValue: $0.code) }
+        ceremony = model
+        defer {
+            if activeRun == run {
+                if Task.isCancelled || !isCurrent() { ceremony = nil }
+                waiting = []
+                activeRun = nil
+            }
+        }
+
+        var lastRequest = previousRequest
         for index in model.tickets.indices {
-            guard !Task.isCancelled, isCurrent() else { return }
-            guard let rawCode = CodeRedemption.Code(rawValue: model.tickets[index].code) else { continue }
+            guard let code = CodeRedemption.Code(rawValue: model.tickets[index].code) else { continue }
+            if let due = lastRequest.map({ $0 + spacing }), ContinuousClock.now < due {
+                model.beginCooldown(nextIndex: index, duration: Self.seconds(ContinuousClock.now.duration(to: due)))
+                while isLive(run), isCurrent() {
+                    let remaining = ContinuousClock.now.duration(to: due)
+                    guard remaining > .zero else { break }
+                    model.updateCooldown(remaining: Self.seconds(remaining))
+                    ceremony = model
+                    try? await Task.sleep(for: min(tickInterval, remaining))
+                }
+            }
+            guard isLive(run), isCurrent() else { return false }
             model.startSending(index: index)
             ceremony = model
-            let phase = await redeem(rawCode)
-            guard !Task.isCancelled, isCurrent() else { return }
+            let phase = await redeem(code)
+            lastRequest = .now
+            guard isLive(run), isCurrent() else { return false }
             if !waiting.isEmpty { waiting.removeFirst() }
             model.recordAnswer(index: index, phase: phase, at: now())
             ceremony = model
-
-            let outcome = model.tickets[index].outcome
-            if outcome.isAccepted {
-                stampPulse += 1
-            } else if outcome.isSkipped {
-                skippedPulse += 1
-            } else {
-                payoffWarningPulse += 1
-            }
-
-            if outcome.isStopped {
-                waiting = []
-                break
-            }
-
-            if index + 1 < model.tickets.count {
-                let pause = reduceMotion ? min(stepPause, .milliseconds(220)) : stepPause
-                if pause > .zero { try? await Task.sleep(for: pause) }
-                guard !Task.isCancelled, isCurrent() else { return }
-                if totalSpacing > 0 {
-                    model.beginCooldown(nextIndex: index + 1, duration: totalSpacing)
-                    ceremony = model
-                    await runCooldown(total: totalSpacing, model: &model)
-                }
-            }
+            if model.tickets[index].outcome.isStopped { break }
         }
 
-        guard !Task.isCancelled, isCurrent() else { return }
-        if model.tickets.contains(where: { $0.outcome.isAccepted }) {
-            model.enterPayoff()
-            ceremony = model
-            payoffSuccessPulse += 1
-            let finishWait = reduceMotion ? min(payoffPause, .milliseconds(250)) : payoffPause
-            if finishWait > .zero { try? await Task.sleep(for: finishWait) }
-            guard !Task.isCancelled, isCurrent() else { return }
-            _ = model.finish(at: now())
-            ceremony = model
-        } else {
-            _ = model.finish(at: now())
-            ceremony = model
-            payoffWarningPulse += 1
-        }
+        if model.finish(at: now()) { payoffSuccessPulse += 1 } else { payoffWarningPulse += 1 }
+        ceremony = model
+        return true
     }
 
     func addAfterglowToPlanner(with station: PublicStation) async {
-        guard !isSavingReward, ceremonyAccount == nil || ceremonyAccount == station.accountRevision,
-              var model = ceremony, let amount = model.markAddedToPlanner() else { return }
-        isSavingReward = true
-        defer { isSavingReward = false }
-        if await station.addPolychromesToWallet(amount) {
-            if ceremony?.runID == model.runID { ceremony = model }
-        } else {
+        guard !isSavingReward, var model = ceremony, let amount = model.markAddedToPlanner() else { return }
+        let run = model.runID
+        savingRun = run
+        let saved = await station.addPolychromesToWallet(amount)
+        guard savingRun == run else { return }
+        savingRun = nil
+        if !saved {
             plannerFailurePulse += 1
+        } else if ceremony?.runID == run {
+            ceremony = model
         }
     }
 
     func clearCeremony() {
         guard !isRunning else { return }
+        ceremony = nil
+    }
+
+    /// Drops the run, the receipt and any planner save the last account left. The station calls it as the account
+    /// changes; work still in flight finds its run gone. Pulses only count up, since rewinding one would fire its haptic.
+    func reset() {
+        activeRun = nil
+        savingRun = nil
+        waiting = []
         ceremony = nil
     }
 
@@ -334,27 +295,12 @@ final class EventsRedeemQueue {
         waiting.contains { $0.rawValue == code }
     }
 
-    private func runCooldown(total: TimeInterval, model: inout EventsCeremony) async {
-        let start = ContinuousClock.now
-        var warned = false
-        while !Task.isCancelled {
-            let elapsed = Self.seconds(ContinuousClock.now - start)
-            let remaining = max(0, total - elapsed)
-            model.updateCooldown(remaining: remaining)
-            ceremony = model
-            if !warned, remaining <= 1.0, remaining > 0 {
-                warned = true
-                cooldownWarnPulse += 1
-            }
-            if remaining <= 0 { break }
-            let slice = min(tickInterval, .milliseconds(Int((remaining * 1000).rounded(.up))))
-            try? await Task.sleep(for: slice)
-        }
+    private func isLive(_ run: UUID) -> Bool {
+        !Task.isCancelled && activeRun == run
     }
 
     private static func seconds(_ duration: Duration) -> TimeInterval {
-        let parts = duration.components
-        return Double(parts.seconds) + Double(parts.attoseconds) * 1e-18
+        duration / .seconds(1)
     }
 }
 

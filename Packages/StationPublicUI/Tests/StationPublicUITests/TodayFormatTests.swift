@@ -282,61 +282,66 @@ struct TodayFormatTests {
 }
 
 struct TodayCodesCardTests {
-    @Test func redeemSendsEachCodeAndTheResultLandsOnTheCard() async throws {
+    @Test func theCardGoesFromCodesToClaimToWhatTheyPaid() async throws {
         let station = try await openScene(.today)
-        let card = try #require(TodayCodesCard(EventsBoard.codes(station.inputs)))
-        #expect(card.count == 2)
+        let codes = EventsBoard.codes(station.inputs)
+        let card = try #require(TodayCodesCard(codes))
+        #expect(card.status == .ready)
         #expect(card.polychromes == 300)
-        #expect(card.key == .redeem)
-        #expect(card.outcome == .none)
-        #expect(card.sendable.map(\.rawValue) == ["FINALITY34", "NEWERIDU34"])
+        #expect("\(card.titleCount) \(card.title)" == "2 new codes")
+        #expect(card.detail == "Ready to redeem")
 
-        for code in card.sendable { await station.redeem(code) }
+        for code in codes.sendable { await station.redeem(code) }
 
         let settled = try #require(TodayCodesCard(EventsBoard.codes(station.inputs)))
-        #expect(settled.count == 2)
-        #expect(settled.key == .done(redeemed: 2))
-        #expect(settled.outcome == .success)
-        #expect(settled.sendable.isEmpty)
+        #expect(settled.status == .done(redeemed: 2))
+        #expect(settled.polychromes == 300)
+        #expect("\(settled.titleCount) \(settled.title)" == "2 codes redeemed")
         #expect(TodayBoard(station.inputs).activeNow.codes == nil)
     }
 
-    @Test func withoutAnAccountTheKeyCopiesInsteadOfRedeeming() async throws {
+    @Test func withoutAnAccountTheCardOffersCopying() async throws {
         let codes = EventsBoard.codes(try await openScene(.todayColdStart).inputs)
         let card = try #require(TodayCodesCard(codes))
-        #expect(card.key == .copy)
-        #expect(card.codes == ["FINALITY34", "NEWERIDU34"])
-        #expect(card.sendable.isEmpty)
-        #expect(card.outcome == .none)
-
-        let single = EventsBoard.Codes(new: Array(codes.new.prefix(1)), redeemed: [], expired: [],
-                                       newPolychromes: 200, uid: nil,
-                                       region: codes.region, canRedeem: false)
-        let oneCard = try #require(TodayCodesCard(single))
-        #expect(oneCard.key == .copy)
-        #expect(oneCard.codes == ["FINALITY34"])
+        #expect(card.count == 2)
+        #expect(card.status == .copy)
+        #expect(card.detail == "Ready to copy")
     }
 
-    @Test func aPauseFromHoYoLABChangesTheKey() throws {
+    @Test func eachAnswerFromHoYoLABReadsOnTheCard() throws {
         let until = america(12, 4, 9, 42)
-        let sent = CodeRedemption(accountLinked: true).on(.youTapRedeem)
-        func card(_ answers: [CodeRedemption.Answer?]) throws -> TodayCodesCard {
-            let codes = answers.enumerated().map { index, answer in
-                EventsBoard.Code(code: "CODE\(index)", rewards: [], expires: nil,
-                                 status: .new(answer.map { sent.on(.serverAnswered($0)) } ?? sent))
+        let fresh = CodeRedemption(accountLinked: true)
+        func card(_ phases: [CodeRedemption], running: Bool = false) throws -> TodayCodesCard {
+            let codes = phases.enumerated().map { index, redemption in
+                EventsBoard.Code(code: "CODE\(index)", rewards: [PublicReward("Polychrome ×\(100 * (index + 1))")],
+                                 expires: nil, status: .new(redemption))
             }
             return try #require(TodayCodesCard(EventsBoard.Codes(
                 new: codes, redeemed: [], expired: [], newPolychromes: 0,
-                uid: fixtureRole.uid, region: .america, canRedeem: true)))
+                uid: fixtureRole.uid, region: .america, canRedeem: true), running: running))
+        }
+        func answered(_ answer: CodeRedemption.Answer) -> CodeRedemption {
+            fresh.on(.youTapRedeem).on(.serverAnswered(answer))
         }
 
-        #expect(try card([nil, .redeemed]).key == .redeeming)
-        #expect(try card([.rateLimited(until: until), .redeemed]).key == .wait(until: until))
-        #expect(try card([.rateLimited(until: until), .redeemed]).outcome == .warning)
-        #expect(try card([.captchaRequired]).key == .retry)
-        #expect(try card([.captchaRequired]).outcome == .error)
-        #expect(try card([.sessionExpired, .redeemed]).key == .signIn)
-        #expect(try card([.alreadyRedeemed, .expired]).key == .done(redeemed: 1))
-        #expect(try card([.alreadyRedeemed, .expired]).outcome == .warning)
+        #expect(try card([fresh.on(.youTapRedeem), fresh]).status == .redeeming)
+        // Between two codes, only the queue knows the run is still going.
+        let cooling = try card([answered(.redeemed), fresh], running: true)
+        #expect(cooling.status == .redeeming)
+        #expect(cooling.count == 1 && cooling.polychromes == 200)
+        #expect(try card([answered(.rateLimited(until: until)), answered(.redeemed)]).status == .paused)
+        #expect(try card([answered(.rateLimited(until: until)), fresh]).status == .ready)
+        #expect(try card([answered(.captchaRequired)]).status == .retry)
+        #expect(try card([answered(.failed(.offline)), fresh]).status == .retry)
+        #expect(try card([answered(.sessionExpired), answered(.redeemed)]).status == .signIn)
+
+        let mixed = try card([answered(.redeemed), answered(.alreadyRedeemed)])
+        #expect(mixed.status == .done(redeemed: 1))
+        #expect(mixed.polychromes == 100)
+        #expect("\(mixed.titleCount) \(mixed.title)" == "1 code redeemed")
+        let used = try card([answered(.alreadyRedeemed), answered(.expired)])
+        #expect(used.status == .done(redeemed: 0))
+        #expect(used.polychromes == 0)
+        #expect(used.detail == "Nothing new to claim")
     }
 }

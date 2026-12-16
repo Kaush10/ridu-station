@@ -90,9 +90,10 @@ struct EventsRedeemTests {
         }
         let codes = EventsBoard(station.inputs).codes
         #expect(codes.sendable.map(\.rawValue) == ["FINALITY34", "NEWERIDU34"])
-        let queue = EventsRedeemQueue(spacing: .zero)
+        let queue = station.redeemQueue
+        queue.spacing = .zero
 
-        await queue.redeem(codes.sendable, with: station)
+        await queue.runCeremony(codes: codes.waiting, version: nil, with: station)
 
         #expect(sent.codes == ["FINALITY34", "NEWERIDU34"])
         #expect(queue.isRunning == false)
@@ -103,32 +104,141 @@ struct EventsRedeemTests {
         #expect(after.sendable.isEmpty)
     }
 
-    @Test(arguments: [true, false])
-    func switchingProfileStopsTheBatch(ceremony: Bool) async throws {
+    @Test func switchingProfileStopsTheRunAndLeavesNothingBehind() async throws {
         let sent = SentCodes()
         let station = try await Self.station { code in
             sent.append(code)
             return Self.retcode(0)
         }
-        let other = GameRole(uid: GameUID(rawValue: "1000000043")!, region: .america, nickname: "Second", level: 60)
-        await station.write { [fixtureAccount] in $0.profiles.upsert(other, linkedAccount: fixtureAccount) }
-        let queue = EventsRedeemQueue(spacing: .milliseconds(300), sealPause: .zero, stepPause: .zero, payoffPause: .zero)
+        let other = try await Self.addSecondProfile(to: station)
+        let queue = station.redeemQueue
+        queue.spacing = .milliseconds(300)
         let codes = EventsBoard(station.inputs).codes
-        let batch = Task {
-            if ceremony {
-                await queue.runCeremony(codes: codes.waiting, version: nil, with: station)
-            } else {
-                await queue.redeem(codes.sendable, with: station)
-            }
-        }
+        let batch = Task { await queue.runCeremony(codes: codes.waiting, version: nil, with: station) }
         let deadline = ContinuousClock.now + .seconds(5)
         while queue.waiting.count != 1, ContinuousClock.now < deadline { await Task.yield() }
         try #require(queue.waiting.count == 1)
-        await station.selectProfile(other.uid)
+        await station.selectProfile(other)
+        #expect(queue.ceremony == nil && queue.waiting.isEmpty && !queue.isRunning)
         await batch.value
-        #expect(station.inputs.uid == other.uid)
+        #expect(station.inputs.uid == other)
         #expect(sent.codes == ["FINALITY34"])
-        #expect(queue.waiting.isEmpty && !queue.isRunning)
+        #expect(queue.ceremony == nil)
+        #expect(queue.payoffSuccessPulse == 0 && queue.payoffWarningPulse == 0)
+    }
+
+    @Test func switchingProfileDropsAFinishedReceiptBeforeItCanCreditTheNextPlanner() async throws {
+        let station = try await Self.station { _ in Self.retcode(0) }
+        let other = try await Self.addSecondProfile(to: station)
+        let queue = station.redeemQueue
+        queue.spacing = .zero
+        await queue.runCeremony(codes: EventsBoard(station.inputs).codes.waiting, version: nil, with: station)
+        guard case .afterglow = queue.ceremony?.stage else {
+            Issue.record("Expected a receipt for the first profile")
+            return
+        }
+
+        await station.selectProfile(other)
+        #expect(queue.ceremony == nil)
+        await queue.addAfterglowToPlanner(with: station)
+
+        #expect(station.inputs.uid == other)
+        #expect(station.inputs.archive.plans.planner(of: other).wallet == nil)
+    }
+
+    @Test func aLateAnswerFromTheLastAccountLeavesTheNextRunAlone() async throws {
+        let station = try await openScene(.events)
+        let queue = station.redeemQueue
+        let codes = EventsBoard(station.inputs).codes.waiting
+        let first = Array(codes.prefix(1)), second = Array(codes.suffix(1))
+        let (oldAnswer, answerOld) = AsyncStream<Void>.makeStream()
+        let (newAnswer, answerNew) = AsyncStream<Void>.makeStream()
+        let old = Task {
+            await queue.runCeremony(codes: first, version: nil, now: station.now) { _ in
+                for await _ in oldAnswer { break }
+                return .redeemed
+            }
+        }
+        await Task.yield()
+        try #require(queue.isRunning)
+
+        station.accountRevision = UUID()
+        #expect(!queue.isRunning && queue.ceremony == nil)
+        let new = Task {
+            await queue.runCeremony(codes: second, version: nil, now: station.now) { _ in
+                for await _ in newAnswer { break }
+                return .redeemed
+            }
+        }
+        await Task.yield()
+        let sending = try #require(queue.ceremony)
+
+        answerOld.yield()
+        await old.value
+        #expect(queue.isRunning)
+        #expect(queue.ceremony == sending)
+        #expect(queue.waiting.map(\.rawValue) == second.map(\.code))
+        #expect(queue.payoffSuccessPulse == 0)
+
+        answerNew.yield()
+        await new.value
+        #expect(!queue.isRunning)
+        #expect(queue.payoffSuccessPulse == 1)
+    }
+
+    @Test func aPlannerSaveFinishingAfterAnAccountChangeLeavesTheNextReceiptAlone() async throws {
+        let station = try await openScene(.events)
+        let queue = station.redeemQueue
+        let codes = Array(EventsBoard(station.inputs).codes.waiting.prefix(1))
+        await queue.runCeremony(codes: codes, version: nil, now: station.now) { _ in .redeemed }
+        let save = Task { await queue.addAfterglowToPlanner(with: station) }
+        await Task.yield()
+        try #require(queue.isSavingReward)
+
+        station.accountRevision = UUID()
+        #expect(!queue.isSavingReward && queue.ceremony == nil)
+        await queue.runCeremony(codes: codes, version: nil, now: station.now) { _ in .redeemed }
+        let receipt = try #require(queue.ceremony)
+        await save.value
+
+        #expect(queue.ceremony == receipt)
+        #expect(queue.plannerFailurePulse == 0)
+    }
+
+    @Test func aSecondRunWaitsOutTheCooldownOfTheFirst() async throws {
+        let sent = SentCodes()
+        let station = try await Self.station { code in
+            sent.append(code)
+            return Self.retcode(0)
+        }
+        let queue = station.redeemQueue
+        queue.spacing = .milliseconds(300)
+        let codes = EventsBoard(station.inputs).codes.waiting
+
+        await queue.runCeremony(codes: Array(codes.prefix(1)), version: nil, with: station)
+        queue.clearCeremony()
+        await queue.runCeremony(codes: Array(codes.suffix(1)), version: nil, with: station)
+
+        try #require(sent.codes == ["FINALITY34", "NEWERIDU34"])
+        #expect(sent.times[0].duration(to: sent.times[1]) >= .milliseconds(300))
+    }
+
+    @Test func aSingleCodeGoesStraightFromSendToReceipt() async throws {
+        let queue = EventsRedeemQueue()
+        let codes = Array(EventsBoard(try await openScene(.events).inputs).codes.waiting.prefix(1))
+
+        let started = ContinuousClock.now
+        await queue.runCeremony(codes: codes, version: nil, now: { Self.now }) { _ in .redeemed }
+
+        #expect(started.duration(to: .now) < .seconds(1))
+        #expect(queue.payoffSuccessPulse == 1)
+    }
+
+    static func addSecondProfile(to station: PublicStation) async throws -> GameUID {
+        let uid = try #require(GameUID(rawValue: "1000000043"))
+        let role = GameRole(uid: uid, region: .america, nickname: "Second", level: 60)
+        await station.write { [fixtureAccount] in $0.profiles.upsert(role, linkedAccount: fixtureAccount) }
+        return uid
     }
 
     @Test func aCooldownStopsTheRestOfTheBatch() async throws {
@@ -137,9 +247,10 @@ struct EventsRedeemTests {
             sent.append(code)
             return Self.retcode(-2016)
         }
-        let queue = EventsRedeemQueue(spacing: .zero)
+        let queue = station.redeemQueue
+        queue.spacing = .zero
 
-        await queue.redeem(EventsBoard(station.inputs).codes.sendable, with: station)
+        await queue.runCeremony(codes: EventsBoard(station.inputs).codes.waiting, version: nil, with: station)
 
         #expect(sent.codes == ["FINALITY34"])
         #expect(try Self.line("NEWERIDU34", in: station).mark == .new)
@@ -151,9 +262,8 @@ struct EventsRedeemTests {
         let codes = EventsBoard(station.inputs).codes
         #expect(codes.canRedeem == false)
         #expect(codes.sendable.isEmpty)
-        let queue = EventsRedeemQueue(spacing: .zero)
 
-        await queue.redeem([CodeRedemption.Code(rawValue: "FINALITY34")!], with: station)
+        await station.redeem(CodeRedemption.Code(rawValue: "FINALITY34")!)
 
         let line = try Self.line("FINALITY34", in: station)
         #expect(line.mark == .new)
@@ -206,9 +316,10 @@ struct EventsRedeemTests {
 }
 
 nonisolated final class SentCodes: Sendable {
-    private let list = Mutex<[String]>([])
+    private let list = Mutex<[(code: String, at: ContinuousClock.Instant)]>([])
 
-    func append(_ code: String) { list.withLock { $0.append(code) } }
+    func append(_ code: String) { list.withLock { $0.append((code, .now)) } }
 
-    var codes: [String] { list.withLock { $0 } }
+    var codes: [String] { list.withLock { $0.map(\.code) } }
+    var times: [ContinuousClock.Instant] { list.withLock { $0.map(\.at) } }
 }
