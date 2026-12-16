@@ -109,6 +109,7 @@ extension PublicFixture {
         let pool = PublicCatalog.bundled.standardPool.itemIDs
         let history = archive.pulls.history(of: role.uid)
         let read = wall(2026, 12, 2, 18, 40)
+        if !kept.isEmpty { archive.pulls.recordSync(for: role.uid, at: read) }
         var planner = PullPlanner()
         switch pulls.planner {
         case .imported:

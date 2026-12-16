@@ -173,11 +173,13 @@ extension PublicStation {
             await self?.openArchiveIfNeeded()
             let archive = await self?.store?.archive
             let selected = archive?.profiles.selectedUID
+            let syncedAt = selected.flatMap { archive?.pulls.lastSyncedAt(for: $0) }
             let history = selected.flatMap { archive?.pulls.history(of: $0) } ?? PullHistory()
             guard !Task.isCancelled else { return }
             let (events, sink) = AsyncStream.makeStream(of: PullImportFlow.Event.self)
             let run = Task {
-                _ = await importer.run(link: pastedLink, archive: history, selectedUID: selected,
+                _ = await importer.run(link: pastedLink, archive: history, archiveSyncedAt: syncedAt,
+                                       selectedUID: selected,
                                        onChange: { sink.yield(.importer($0, selected: nil)) },
                                        onProgress: { sink.yield(.progress($0)) })
                 sink.finish()
