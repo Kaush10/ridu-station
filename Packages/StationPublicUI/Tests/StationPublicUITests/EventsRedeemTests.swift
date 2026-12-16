@@ -126,7 +126,7 @@ struct EventsRedeemTests {
             sent.append(code)
             return Self.retcode(0)
         }
-        let other = try await Self.addSecondProfile(to: station)
+        let other = try await addSecondProfile(to: station)
         let queue = station.redeemQueue
         queue.spacing = .milliseconds(300)
         let codes = EventsBoard(station.inputs).codes
@@ -145,7 +145,7 @@ struct EventsRedeemTests {
 
     @Test func switchingProfileDropsAFinishedReceiptBeforeItCanCreditTheNextPlanner() async throws {
         let station = try await Self.station { _ in Self.retcode(0) }
-        let other = try await Self.addSecondProfile(to: station)
+        let other = try await addSecondProfile(to: station)
         let queue = station.redeemQueue
         queue.spacing = .zero
         await queue.runCeremony(codes: EventsBoard(station.inputs).codes.waiting, version: nil, with: station)
@@ -248,13 +248,6 @@ struct EventsRedeemTests {
 
         #expect(started.duration(to: .now) < .seconds(1))
         #expect(queue.payoffSuccessPulse == 1)
-    }
-
-    static func addSecondProfile(to station: PublicStation) async throws -> GameUID {
-        let uid = try #require(GameUID(rawValue: "1000000043"))
-        let role = GameRole(uid: uid, region: .america, nickname: "Second", level: 60)
-        await station.write { [fixtureAccount] in $0.profiles.upsert(role, linkedAccount: fixtureAccount) }
-        return uid
     }
 
     @Test func aCooldownStopsTheRestOfTheBatch() async throws {

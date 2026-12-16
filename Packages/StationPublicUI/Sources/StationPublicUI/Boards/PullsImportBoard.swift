@@ -63,10 +63,13 @@ struct PullsImportBoard {
         switch flow {
         case .idle:
             header = "Import history"
-            title = "Signal Search"
-            message = "Export your records as UIGF v4 JSON from a PC tracker, then choose the file here."
+            title = "From a PC tracker"
+            steps = [
+                "Export Signal Search as UIGF v4 JSON. In Starward, choose Import & Export → UIGF v4.2.",
+                "Save it to iCloud Drive or a private folder you can open in Files on this iPhone.",
+                "Check the UID and pull count before saving.",
+            ]
             key = .paste("Paste Signal Search link")
-            footnote = Self.privateLinkNote
         case .fileError(let reason):
             header = "Import history"
             title = "Couldn’t import file"
@@ -172,7 +175,7 @@ struct PullsImportBoard {
                 steps = Self.freshLinkSteps
             case .invalidURL:
                 title = "Not a Signal Search link"
-                message = "Use a private history link. A HoYoLAB stats page can’t import pulls."
+                message = "A HoYoLAB stats page won’t work. Use a Signal Search link or a UIGF file from your PC tracker."
                 checks = link.checks
             case .rateLimited:
                 title = "HoYo asked to slow down"

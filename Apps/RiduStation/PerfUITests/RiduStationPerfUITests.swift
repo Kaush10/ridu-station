@@ -293,6 +293,19 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         XCTAssertFalse(save.exists)
     }
 
+    @MainActor func testReopeningImportAfterABadLinkOffersAFreshFileOrPaste() {
+        open("pulls-import-bad-link")
+        let error = text("Not a Signal Search link")
+        XCTAssertTrue(app.buttons["Paste again"].exists)
+        dismiss(error)
+        let start = app.buttons["Import"]
+        XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        start.tap()
+        XCTAssertTrue(app.buttons["Choose UIGF file"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.buttons["Paste Signal Search link"].exists)
+        XCTAssertFalse(error.exists)
+    }
+
     @MainActor func testPullsImportOffersSeparatePityReview() {
         open("pulls-import")
         let save = app.buttons["Save 64 pulls"]

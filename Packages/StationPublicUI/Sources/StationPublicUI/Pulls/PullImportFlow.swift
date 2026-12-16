@@ -78,9 +78,9 @@ nonisolated enum PullImportFlow: Hashable, Sendable {
         let host = components?.host ?? ""
         let items = components?.percentEncodedQueryItems ?? []
         return [
-            ("hoyoverse.com", host == "hoyoverse.com" || host.hasSuffix(".hoyoverse.com")),
-            ("authkey=", items.contains { $0.name == "authkey" && !($0.value ?? "").isEmpty }),
-            ("game_biz=nap_global", items.contains { $0.name == "game_biz" && $0.value == "nap_global" }),
+            ("HoYoverse site", host == "hoyoverse.com" || host.hasSuffix(".hoyoverse.com")),
+            ("Access key", items.contains { $0.name == "authkey" && !($0.value ?? "").isEmpty }),
+            ("ZZZ (Global)", items.contains { $0.name == "game_biz" && $0.value == "nap_global" }),
         ]
     }
 }

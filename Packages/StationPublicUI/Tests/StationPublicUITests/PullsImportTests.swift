@@ -46,6 +46,33 @@ struct PullsImportSheetTests {
         try await waitForRead(station, until: done)
     }
 
+    @Test(arguments: [false, true])
+    func switchingProxyClearsTheReadOrReviewWithoutSaving(inReview: Bool) async throws {
+        let station = try await openScene(inReview ? .pullsImport : .pullsImportFetching)
+        let other = try await addSecondProfile(to: station)
+        let before = station.inputs.archive.pulls
+        if inReview {
+            try await read(station)
+            guard case .preview = station.pullImport else {
+                Issue.record("Expected a pending import review")
+                return
+            }
+        } else {
+            try await read(station, "hold") {
+                if case .reading(_, .fetching(.exclusive, 2, _), _) = $0 { true } else { false }
+            }
+        }
+
+        await station.selectProfile(other)
+        #expect(station.inputs.uid == other)
+        #expect(station.pullImport == .idle)
+        await station.addImportedPulls()
+        await station.selectProfile(fixtureRole.uid)
+        #expect(station.inputs.uid == fixtureRole.uid)
+        #expect(station.pullImport == .idle)
+        #expect(station.inputs.archive.pulls == before)
+    }
+
     @Test func fileImportWaitsForReviewAndNeverClaimsAServerSync() async throws {
         let station = try await openScene(.pullsImport)
         let before = station.inputs.archive

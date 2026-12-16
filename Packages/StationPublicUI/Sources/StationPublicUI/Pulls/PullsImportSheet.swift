@@ -132,28 +132,40 @@ struct PullsImportSheet: View {
 struct PullsPasteKey: View {
     let title: String
     let paste: @MainActor @Sendable (String) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let paste = paste
-        ZStack {
-            Text(title)
-                .publicKeyReadout(.ready, kind: .metal, height: 52)
-                .accessibilityHidden(true)
-                .allowsHitTesting(false)
+        let stacks = typeSize.publicStacks
+        let layout = stacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Private Signal Search link").publicText(PullsStyle.body)
+                Text("Copy it on this iPhone, then tap Paste. \(PullsImportBoard.privateLinkNote)")
+                    .publicText(PullsStyle.detail)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            // The system control receives the tap and hands off the paste payload.
+            // The system control hands over the clipboard only when tapped, and dims when it holds no text.
             PasteButton(payloadType: String.self) { @Sendable strings in
                 guard let text = strings.first else { return }
                 Task { @MainActor in paste(text) }
             }
             .labelStyle(.titleOnly)
             .controlSize(.large)
-            .buttonSizing(.flexible)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-            .opacity(0.02)
+            .buttonBorderShape(.capsule)
+            .tint(PublicColor.machined)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .fixedSize()
             .accessibilityLabel(title)
         }
+        .padding(.leading, 13)
+        .padding(.trailing, stacks ? 13 : 8)
+        .padding(.vertical, 12)
+        .frame(minHeight: 58)
+        .publicSurface(.well(radius: PublicRadius.well))
     }
 }
 

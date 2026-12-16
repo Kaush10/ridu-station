@@ -91,7 +91,7 @@ struct CodeEntrySheetTests {
 
     @Test func oneProxysAnswerNeverBlocksAnother() async throws {
         let station = try await EventsRedeemTests.station { _ in EventsRedeemTests.retcode(-2017) }
-        let other = try await EventsRedeemTests.addSecondProfile(to: station)
+        let other = try await addSecondProfile(to: station)
         try await station.redeem(#require(CodeRedemption.Code(rawValue: "MYCODE")))
         #expect(Self.check("MYCODE", in: station.inputs) == .alreadyUsed)
 
