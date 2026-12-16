@@ -8,6 +8,8 @@ struct SignalLogPage: Hashable, Sendable {
 
 struct SignalImportRun: Sendable {
     private static let pagesPerChannel = 500
+    /// Pulls this close to the last sync may have reached HoYo's log after their channel was read.
+    private static let syncMargin: TimeInterval = 3600
 
     enum Event: Sendable {
         case youPasteLink(SignalSearchLink)
@@ -19,6 +21,7 @@ struct SignalImportRun: Sendable {
     }
 
     let archive: PullHistory
+    private let archiveSyncedAt: Date?
     private(set) var state: SignalSearchImporter.State = .idle
     private(set) var link: SignalSearchLink?
     private(set) var cursor: PullID?
@@ -32,8 +35,9 @@ struct SignalImportRun: Sendable {
     private var canVerifyPity = true
     private(set) var progress = SignalSearchImporter.Progress()
 
-    init(archive: PullHistory) {
+    init(archive: PullHistory, archiveSyncedAt: Date? = nil) {
         self.archive = archive
+        self.archiveSyncedAt = archiveSyncedAt
     }
 
     func applying(_ event: Event) -> SignalImportRun {
@@ -50,7 +54,7 @@ struct SignalImportRun: Sendable {
         case (.validating, .serverRefused(let error)), (.fetching, .serverRefused(let error)):
             next.state = .failed(error)
         case (.validating, .youCancel), (.fetching, .youCancel):
-            next = SignalImportRun(archive: archive)
+            next = SignalImportRun(archive: archive, archiveSyncedAt: archiveSyncedAt)
         case (.fetching(let channel, let page, let count), .pageArrived(let arrived)):
             next.receive(arrived, on: channel, page: page, importedCount: count)
         default:
@@ -65,15 +69,16 @@ struct SignalImportRun: Sendable {
             return
         }
         progress.count(arrived.records)
-        let fresh = arrived.records.filter { !archive.contains($0.id) && seen.insert($0.id).inserted }
+        let unseen = arrived.records.filter { seen.insert($0.id).inserted }
+        let fresh = unseen.filter { !archive.contains($0.id) }
         fetched += fresh
         added[channel, default: 0] += fresh.count
         uid = uid ?? arrived.uid
         let count = importedCount + fresh.count
-        let reachedArchive = arrived.records.contains { archive.contains($0.id) }
+        let reachedSyncedPulls = arrived.records.contains(where: wasSynced)
         let needsEvidence = collectPityEvidence(from: arrived.records, on: channel)
         if arrived.records.count >= SignalSearchImporter.pageSize,
-           needsEvidence || (!reachedArchive && !fresh.isEmpty),
+           needsEvidence || (!reachedSyncedPulls && !unseen.isEmpty),
            page < Self.pagesPerChannel, let last = arrived.records.last, requestedCursors.insert(last.id).inserted {
             cursor = last.id
             state = .fetching(channel: channel, page: page + 1, importedCount: count)
@@ -94,6 +99,12 @@ struct SignalImportRun: Sendable {
                                                             newRecords: fetched.sorted { $0.id < $1.id },
                                                             progress: progress, pityEvidence: pityEvidence))
         }
+    }
+
+    /// A saved pull alone proves nothing about older ones: a file can hold it and miss the rest.
+    private func wasSynced(_ record: PullRecord) -> Bool {
+        guard let archiveSyncedAt, archive.contains(record.id) else { return false }
+        return record.time <= archiveSyncedAt.addingTimeInterval(-Self.syncMargin)
     }
 
     private mutating func collectPityEvidence(from records: [PullRecord], on channel: SignalChannel) -> Bool {

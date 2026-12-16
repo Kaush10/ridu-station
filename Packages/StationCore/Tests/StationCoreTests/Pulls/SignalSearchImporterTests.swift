@@ -28,6 +28,34 @@ enum SignalFixtures {
     }
 }
 
+/// One agent channel of 55 pulls, ten minutes apart, with S-ranks at 5 and 45. HoYo serves it as pages of 20, 20 and 15.
+enum PagedPulls {
+    static func id(_ pull: Int) -> PullID { PullID(rawValue: 1_732_150_000_000_000_000 + UInt64(pull)) }
+
+    private static func rows(_ pulls: [Int]) -> String {
+        let rows = pulls.map { pull in
+            let isS = pull == 5 || pull == 45
+            return ["uid": "1000000042", "gacha_type": "2", "id": id(pull).description,
+                    "item_id": isS ? "1091" : "12001", "name": isS ? "Miyabi" : "[Lunar] Pleniluna",
+                    "rank_type": isS ? "4" : "2", "time": String(format: "2026-11-20 %02d:%d0:00", pull / 6, pull % 6)]
+        }
+        return String(decoding: try! JSONEncoder().encode(rows), as: UTF8.self)
+    }
+
+    static func reply(_ request: RecordedRequest) -> StubReply {
+        guard request.query("real_gacha_type") == "2", let size = request.query("size").flatMap({ Int($0) }),
+              let end = request.query("end_id").flatMap({ PullID($0) }) else { return SignalFixtures.empty }
+        let older = (1...55).reversed().filter { end.rawValue == 0 || id($0) < end }
+        return .json(#"{"retcode":0,"data":{"list":\#(rows(Array(older.prefix(size))))}}"#)
+    }
+
+    /// The archive after importing a UIGF file that holds only these pulls.
+    static func history(fromFileWith pulls: [Int], archive: PullHistory = PullHistory()) throws -> PullHistory {
+        let file = #"{"info":{"version":"v4.2"},"nap":[{"uid":"1000000042","timezone":-5,"list":\#(rows(pulls))}]}"#
+        return try UIGFPullImport.read(Data(file.utf8), selected: nil, archive: archive, now: SignalFixtures.now).history
+    }
+}
+
 final class ImportProbe: Sendable {
     let server: StubServer
     private let states = Mutex<[SignalSearchImporter.State]>([])
@@ -42,13 +70,19 @@ final class ImportProbe: Sendable {
     var seen: [SignalSearchImporter.State] { states.withLock { $0 } }
     var slept: [Duration] { sleeps.withLock { $0 } }
 
-    func run(_ link: String = SignalFixtures.link, archive: PullHistory = PullHistory(), selectedUID: GameUID? = nil) async
-        -> SignalSearchImporter.State {
+    /// The cursors asked for on the agent channel, without the one-row account check.
+    var agentCursors: [String?] {
+        server.requests.dropFirst().filter { $0.query("real_gacha_type") == "2" }.map { $0.query("end_id") }
+    }
+
+    func run(_ link: String = SignalFixtures.link, archive: PullHistory = PullHistory(), archiveSyncedAt: Date? = nil,
+             selectedUID: GameUID? = nil) async -> SignalSearchImporter.State {
         let importer = SignalSearchImporter(session: server.session, now: { SignalFixtures.now }, sleep: { duration in
             let count = self.sleeps.withLock { $0.append(duration); return $0.count }
             if count == self.cancelOnSleep { throw CancellationError() }
         })
-        return await importer.run(link: link, archive: archive, selectedUID: selectedUID) { state in
+        return await importer.run(link: link, archive: archive, archiveSyncedAt: archiveSyncedAt,
+                                  selectedUID: selectedUID) { state in
             self.states.withLock { $0.append(state) }
         }
     }
@@ -138,7 +172,7 @@ struct SignalSearchImporterTests {
             return
         }
         let probe = ImportProbe(SignalFixtures.history)
-        guard case .completed(let second) = await probe.run(archive: first.history) else {
+        guard case .completed(let second) = await probe.run(archive: first.history, archiveSyncedAt: first.importedAt) else {
             Issue.record("Second import failed: \(probe.seen)")
             return
         }
@@ -146,6 +180,49 @@ struct SignalSearchImporterTests {
         #expect(second.history == first.history)
         #expect(!probe.server.requests.contains { $0.query("end_id") == SignalFixtures.exclusivePage2EndID })
         #expect(probe.seen.contains(.fetching(channel: .wEngine, page: 1, importedCount: 0)))
+    }
+
+    @Test func theFirstServerReadFillsWhatAnIncompleteFileMissed() async throws {
+        let file = try PagedPulls.history(fromFileWith: Array(1...5) + Array(36...55))
+        #expect(file.summary(of: .exclusive, standardPool: []).pullsPerS == [5, 10])
+
+        let probe = ImportProbe(PagedPulls.reply)
+        guard case .completed(let summary) = await probe.run(archive: file) else {
+            Issue.record("Expected completed, got \(probe.seen)")
+            return
+        }
+        #expect(probe.agentCursors == ["0", PagedPulls.id(36).description, PagedPulls.id(16).description])
+        #expect(summary.newRecords.map(\.id) == (6...35).map(PagedPulls.id))
+        #expect(summary.history.summary(of: .exclusive, standardPool: []).pullsPerS == [5, 40])
+
+        let uid = try #require(summary.uid)
+        var store = PullHistoryStore()
+        store.merge(summary.history.records, for: uid)
+        store.recordImport(for: uid, at: summary.importedAt, pityEvidence: summary.pityEvidence)
+        let pool = StandardPool(agents: [AgentID(1141)], wEngines: [])
+        #expect(store.verifiedPity(on: .exclusive, for: uid, standardPool: pool) == GachaPity(pulls: 10, guaranteed: false))
+
+        let again = ImportProbe(PagedPulls.reply)
+        guard case .completed(let second) = await again.run(archive: store.history(of: uid),
+                                                            archiveSyncedAt: store.lastSyncedAt(for: uid)) else {
+            Issue.record("Expected completed, got \(again.seen)")
+            return
+        }
+        #expect(second.addedCount == 0)
+        #expect(again.agentCursors == ["0"])
+    }
+
+    @Test func anIncompleteFileAddedAfterASyncIsReadBackToTheSyncedPulls() async throws {
+        let synced = try PagedPulls.history(fromFileWith: Array(1...20))
+        let archive = try PagedPulls.history(fromFileWith: Array(36...55), archive: synced)
+        let probe = ImportProbe(PagedPulls.reply)
+        let syncedAt = try #require(synced.records.last?.time.addingTimeInterval(3600))
+        guard case .completed(let summary) = await probe.run(archive: archive, archiveSyncedAt: syncedAt) else {
+            Issue.record("Expected completed, got \(probe.seen)")
+            return
+        }
+        #expect(probe.agentCursors == ["0", PagedPulls.id(36).description])
+        #expect(summary.newRecords.map(\.id) == (21...35).map(PagedPulls.id))
     }
 
     @Test func reportsWhatItReadAndWhatIsNew() async throws {
@@ -283,9 +360,10 @@ struct SignalImportRunTests {
         return SignalLogPage(uid: GameUID(rawValue: "1000000042"), records: records, receivedAt: SignalFixtures.now)
     }
 
-    func fetching(_ channel: SignalChannel, page: Int = 1, count: Int = 0, archive: PullHistory = PullHistory())
-        -> SignalImportRun {
-        var run = SignalImportRun(archive: archive).applying(.youPasteLink(Self.link)).applying(.linkAccepted(nil))
+    func fetching(_ channel: SignalChannel, page: Int = 1, count: Int = 0, archive: PullHistory = PullHistory(),
+                  archiveSyncedAt: Date? = nil) -> SignalImportRun {
+        var run = SignalImportRun(archive: archive, archiveSyncedAt: archiveSyncedAt)
+            .applying(.youPasteLink(Self.link)).applying(.linkAccepted(nil))
         for next in SignalChannel.importOrder.prefix(while: { $0 != channel }) {
             run = run.applying(.pageArrived(Self.page(0, startingAt: 1, on: next)))
         }
@@ -374,12 +452,25 @@ struct SignalImportRunTests {
         #expect(run.cursor == nil)
     }
 
+    @Test(arguments: [(3599.0, SignalSearchImporter.State.fetching(channel: .exclusive, page: 2, importedCount: 0)),
+                      (3600.0, .fetching(channel: .wEngine, page: 1, importedCount: 0))])
+    func aSavedPullEndsTheChannelOnlyAnHourBeforeTheLastSync(age: TimeInterval, next: SignalSearchImporter.State) {
+        let sRank = PullRecord(id: PullID(rawValue: 901), channel: .exclusive, itemID: 1141, name: "Lycaon",
+                               kind: .agent, rarity: .s, time: SignalFixtures.now)
+        let rest = Self.page(19, startingAt: 900)
+        let page = SignalLogPage(uid: rest.uid, records: [sRank] + rest.records, receivedAt: rest.receivedAt)
+        let run = fetching(.exclusive, archive: PullHistory(records: page.records),
+                           archiveSyncedAt: SignalFixtures.now.addingTimeInterval(age))
+        #expect(run.applying(.pageArrived(page)).state == next)
+    }
+
     @Test func overlapDoesNotEndTheReadBeforePityCanBeVerified() throws {
         let first = Self.page(20, startingAt: 900)
         let last = PullRecord(id: PullID(rawValue: 880), channel: .exclusive, itemID: 1141, name: "Lycaon",
                               kind: .agent, rarity: .s, time: SignalFixtures.now)
         let archive = PullHistory(records: Array(first.records.suffix(5)) + [last])
-        var run = fetching(.exclusive, archive: archive).applying(.pageArrived(first))
+        var run = fetching(.exclusive, archive: archive, archiveSyncedAt: SignalFixtures.now.addingTimeInterval(3600))
+            .applying(.pageArrived(first))
         #expect(run.state == .fetching(channel: .exclusive, page: 2, importedCount: 15))
         let second = SignalLogPage(uid: first.uid, records: [last], receivedAt: SignalFixtures.now)
         run = run.applying(.pageArrived(second))

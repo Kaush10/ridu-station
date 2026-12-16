@@ -83,10 +83,13 @@ public struct SignalSearchImporter: Sendable {
         self.sleep = sleep
     }
 
-    public func run(link text: String, archive: PullHistory = PullHistory(), selectedUID: GameUID? = nil,
+    /// `archiveSyncedAt` is when a server read of this account was last saved. Each channel stops at the pulls that read
+    /// covered. Without it the archive may come from an incomplete file, so every channel is read to its end.
+    public func run(link text: String, archive: PullHistory = PullHistory(), archiveSyncedAt: Date? = nil,
+                    selectedUID: GameUID? = nil,
                     onChange: @Sendable (State) -> Void = { _ in },
                     onProgress: @Sendable (Progress) -> Void = { _ in }) async -> State {
-        var run = SignalImportRun(archive: archive)
+        var run = SignalImportRun(archive: archive, archiveSyncedAt: archiveSyncedAt)
         func apply(_ event: SignalImportRun.Event) {
             let read = run.progress
             run = run.applying(event)
