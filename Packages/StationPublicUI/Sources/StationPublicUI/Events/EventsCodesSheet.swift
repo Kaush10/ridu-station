@@ -197,31 +197,33 @@ struct EventsCodesSheet: View {
     }
 
     @ViewBuilder private func completion(_ result: CodeReceipt) -> some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 14) {
             if result.finished {
                 if let credit = result.credit, !isReplaying, credit.totalPolychromes > 0 {
                     if credit.addedToPlanner {
-                        Text("Added to Plan").publicKeyReadout(.confirmed)
+                        Text("Added to Plan").publicKeyReadout(.confirmed, height: 48)
                     } else if queue.isSavingReward {
-                        Text("Updating Plan…").publicKeyReadout(.working)
+                        Text("Updating Plan…").publicKeyReadout(.working, height: 48)
                     } else {
-                        MetalKey("Add \(EventsFormat.number(credit.totalPolychromes)) to Plan", fillsWidth: true) {
+                        Button("Add \(EventsFormat.number(credit.totalPolychromes)) to Plan") {
                             saveFailed = false
                             Task { await queue.addAfterglowToPlanner(with: station) }
                         }
+                        .buttonStyle(PublicKeyStyle(kind: .metal, height: 48, label: PublicType.keyLabel))
                     }
                 }
-                LitKey(result.interrupted ? "Review remaining codes" : "Done", fillsWidth: true) {
+                Button(result.interrupted ? "Review remaining codes" : "Done") {
                     queue.clearCeremony()
                     saveFailed = false
                     if isReplaying || !result.interrupted { dismiss() }
                 }
+                .buttonStyle(PublicKeyStyle(height: 52, label: EventsStyle.bigKey))
                 .disabled(queue.isSavingReward)
             } else {
                 let count = result.model.tickets.count
                 let processed = result.model.tickets.count { $0.outcome.isTerminal }
-                Text("Redeeming \(min(processed + 1, count)) of \(count)").publicKeyReadout(.working)
-                Button("Close and keep redeeming") { dismiss() }.buttonStyle(.plain).frame(minHeight: 44)
+                Text("Redeeming \(min(processed + 1, count)) of \(count)").publicKeyReadout(.working, height: 48)
+                Button("Close and keep redeeming") { dismiss() }.buttonStyle(.plain).frame(minHeight: 52)
             }
         }
     }

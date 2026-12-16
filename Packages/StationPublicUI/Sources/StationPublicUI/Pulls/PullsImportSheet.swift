@@ -13,7 +13,7 @@ struct PullsImportSheet: View {
 
     var body: some View {
         let board = PullsImportBoard(station.pullImport, inputs: station.inputs)
-        StationDrawer(.heroPeek, spacing: 14, prefersFull: board.prefersFull,
+        StationDrawer(.fitted, spacing: 14,
                       dismissDisabled: unsaved || station.isSavingPullImport) {
             StationDrawerHeader(board.header) {
                 if unsaved {
@@ -59,7 +59,6 @@ struct PullsImportSheet: View {
                 .padding(14)
                 .publicSurface(.slab())
             }
-        } footer: {
             VStack(spacing: 8) {
                 if saveFailed {
                     Text("Couldn’t save pulls. Try again.")
@@ -73,8 +72,6 @@ struct PullsImportSheet: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .padding(.horizontal, PublicMetric.gutter)
-            .padding(.vertical, 8)
         }
         .sheet(isPresented: $reviewPity) { PullsPityTransferSheet() }
         .onDisappear { station.closeImport() }

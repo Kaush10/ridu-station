@@ -30,7 +30,7 @@ struct PullsPityTransferSheet: View {
         }
         let review = submitted ?? live
         let offers = review?.offers ?? []
-        StationDrawer(.heroPeek, spacing: 12, prefersFull: true, dismissDisabled: saving) {
+        StationDrawer(.fitted, spacing: 12, dismissDisabled: saving) {
             StationDrawerHeader("Copy pity to Plan") {
                 MetalKey(offers.isEmpty ? "Done" : "Cancel", compact: true) { dismiss() }
                     .disabled(saving)
@@ -55,7 +55,6 @@ struct PullsPityTransferSheet: View {
                 Text("Import history to review pity.")
                     .publicText(PullsStyle.detail)
             }
-        } footer: {
             if let review, !offers.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     if saveFailed {
@@ -68,8 +67,6 @@ struct PullsPityTransferSheet: View {
                     .buttonStyle(PullsStyle.sheetKey(.lit, working: saving))
                     .disabled(channels.isEmpty || saving)
                 }
-                .padding(.horizontal, PublicMetric.gutter)
-                .padding(.vertical, 8)
             }
         }
         .onChange(of: live) { _, _ in

@@ -54,10 +54,6 @@ struct PullsImportBoard {
     var showsLink = false
     var handoff: Handoff?
 
-    var prefersFull: Bool {
-        if case .add = key { true } else { progress != nil }
-    }
-
     init(_ flow: PullImportFlow, inputs: PublicInputs) {
         let format = PullsFormat(region: inputs.region)
         switch flow {
