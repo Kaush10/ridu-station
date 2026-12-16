@@ -78,12 +78,11 @@ struct ShutterKey: ViewModifier {
     private var radius: CGFloat { compact ? 10 : PublicRadius.shutter }
     private var travel: CGFloat { compact ? 1 : 2 }
 
-    private var foreground: Color {
+    private var readoutInk: Color {
         switch state {
         case .disabled: PublicColor.detail
-        case .working: PublicColor.text
         case .confirmed: ShutterColor.receipt
-        default: ink ?? (silver ? PublicColor.onLit : PublicColor.text)
+        default: PublicColor.text
         }
     }
 
@@ -98,7 +97,8 @@ struct ShutterKey: ViewModifier {
         let face = RoundedRectangle(cornerRadius: radius - rim, style: .continuous)
         let rail = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
-            .publicText(label, color: foreground)
+            .modifier(ShutterLabel(style: label, ink: ink ?? (silver ? PublicColor.onLit : PublicColor.text),
+                                   readoutInk: readoutInk, opacity: state.readout ? 1 : 0))
             .background {
                 ZStack {
                     face.fill(silver ? ShutterColor.silverWall : ShutterColor.graphiteWall)
@@ -147,6 +147,25 @@ struct ShutterKey: ViewModifier {
     }
 }
 
+// Crossfading black and white type makes the letters disappear against the plate halfway through.
+// Switch inks at the same point in the plate's fade, including when a short request reverses it.
+private struct ShutterLabel: ViewModifier, Animatable {
+    let style: PublicTextStyle
+    let ink: Color
+    let readoutInk: Color
+    var opacity: Double
+
+    nonisolated var animatableData: Double {
+        get { opacity }
+        set { opacity = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.publicText(style, color: opacity < 0.56 ? ink : readoutInk)
+            .animation(nil, value: opacity < 0.56)
+    }
+}
+
 private extension Array where Element == Int {
     func shutterStops(_ positions: [CGFloat]) -> [Gradient.Stop] {
         zip(self, positions).map { Gradient.Stop(color: Color(rgba: UInt32($0) << 8 | 255), location: $1) }
@@ -174,6 +193,7 @@ private struct ShutterPlate: View, Equatable {
                          startPoint: .zero, endPoint: CGPoint(x: 0, y: 2)))
             context.fill(Path(rect), with: .linearGradient(Gradient(colors: [PublicColor.black.opacity(0.26), .clear]),
                          startPoint: CGPoint(x: 0, y: size.height), endPoint: CGPoint(x: 0, y: size.height - 2)))
+            guard !compact || size.width >= 130 else { return }
             let mark: CGFloat = compact ? 10 : 14
             let inset: CGFloat = compact ? 4 : size.width < 150 ? 6 : 13
             for x in [inset, size.width - inset - 2] {

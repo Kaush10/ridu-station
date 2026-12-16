@@ -13,6 +13,22 @@ struct ShutterKeyTests {
         }
     }
 
+    @Test func compactKeyKeepsItsWidthWhileWorking() throws {
+        for kind in [PublicKeyKind.lit, .metal] {
+            func width(_ phase: PublicKeyPhase) throws -> Int {
+                let key = Button("Restore") {}
+                    .buttonStyle(PublicKeyStyle(kind: kind, height: PublicMetric.keyCompact, label: PublicType.keyLabel,
+                                                padding: 14, fillsWidth: false, phase: phase))
+                    .disabled(phase != .ready)
+                    .fixedSize()
+                return try #require(ImageRenderer(content: key).cgImage).width
+            }
+            let ready = try width(.ready)
+            #expect(try width(.working) == ready)
+            #expect(try width(.confirmed) == ready)
+        }
+    }
+
     @Test func onlyOneVisibleKeyGetsTheIdleReflection() {
         let lights = ShutterLights()
         let secondary = UUID(), primary = UUID(), next = UUID()

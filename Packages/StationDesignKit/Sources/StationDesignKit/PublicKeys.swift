@@ -30,17 +30,24 @@ public struct PublicKeyStyle: ButtonStyle {
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        let key = HStack(spacing: 7) {
-            if phase == .working { ShutterSpinner() }
-            configuration.label
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
-        .padding(.horizontal, padding)
-        .frame(maxWidth: fillsWidth ? .infinity : nil)
-        .frame(height: height)
-        .modifier(ShutterKey(kind: kind, height: height, label: label, ink: ink, phase: phase))
-        .contentShape([.interaction, .accessibility], PublicHitArea(vertical: max(0, PublicMetric.tap - height) / 2))
+        let key = configuration.label
+            .opacity(phase == .working && !fillsWidth ? 0 : 1)
+            .overlay {
+                if phase == .working && !fillsWidth {
+                    ProgressView().controlSize(.small).tint(PublicColor.text).accessibilityHidden(true)
+                }
+            }
+            .overlay(alignment: .leading) {
+                if phase == .working && fillsWidth { ShutterSpinner().offset(x: -21) }
+            }
+            .padding(.horizontal, phase == .working && fillsWidth ? 21 : 0)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, padding)
+            .frame(maxWidth: fillsWidth ? .infinity : nil)
+            .frame(height: height)
+            .modifier(ShutterKey(kind: kind, height: height, label: label, ink: ink, phase: phase))
+            .contentShape([.interaction, .accessibility], PublicHitArea(vertical: max(0, PublicMetric.tap - height) / 2))
         return PublicChromePressBody(label: key, isPressed: configuration.isPressed, haptic: PublicHaptics.shutter)
     }
 }
