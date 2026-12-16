@@ -35,6 +35,37 @@ struct AgentsOnDeckTests {
         #expect(deck.strip == AgentsOnDeck.Strip(lead: "SSS", delta: "+3.3", isDown: false, line: "60 · M0 · R2"))
     }
 
+    @Test func pagingKeepsTheStripAndReturnTabOnTheSelectedFavorite() async throws {
+        let inputs = try await inputs()
+        let board = AgentsBoard(inputs)
+        let sections = board.sections(AgentsQuery())
+        let stars = board.starredAgents
+        try #require(stars.count == 3)
+        for (index, star) in stars.enumerated() {
+            let deck = try #require(AgentsOnDeck(agentsIn: board, sections: sections, inputs: inputs, selected: star.id))
+            #expect(deck.subject == .agent(star.id))
+            #expect(deck.position == "★ \(index + 1)/3")
+            #expect(deck.previous == (index > 0 ? .agent(stars[index - 1].id) : nil))
+            #expect(deck.next == (index < 2 ? .agent(stars[index + 1].id) : nil))
+            #expect(AgentsDeckTab(agentsIn: board, sections: sections, selected: star.id).last == star.name.uppercased())
+        }
+        let missing = AgentsOnDeck(agentsIn: board, sections: sections, inputs: inputs, selected: AgentID(-1))
+        #expect(missing?.subject == .agent(stars[0].id))
+    }
+
+    @Test func bangbooPagingUsesItsOwnSelection() async throws {
+        let inputs = try await inputs(.agentsBangboos)
+        let board = AgentsBoard(inputs)
+        let order = AgentsOnDeck.bangboos(board)
+        try #require(order.count > 2)
+        let second = try #require(AgentsOnDeck(bangboosIn: board, agentSections: board.sections(AgentsQuery()),
+                                               inputs: inputs, selected: order[1].id))
+        #expect(second.position == "02 / 14")
+        #expect(second.previous == .bangboo(order[0].id))
+        #expect(second.next == .bangboo(order[2].id))
+        #expect(AgentsDeckTab(bangboosIn: board, inputs: inputs, selected: order[1].id).last == second.name.uppercased())
+    }
+
     @Test func withNothingStarredTheFirstAgentInOrderTakesTheDeck() async throws {
         let inputs = try await inputs(.agentsEmptyStarred)
         let board = AgentsBoard(inputs)

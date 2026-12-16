@@ -478,8 +478,7 @@ private struct BossRunBuff: View {
                     }
                     Spacer(minLength: 0)
                     if !buff.text.isEmpty {
-                        Image(systemName: "chevron.down").publicText(CodexStyle.detail)
-                            .rotationEffect(.degrees(expanded ? 180 : 0))
+                        StationDisclosure(expanded: expanded).publicText(CodexStyle.detail)
                     }
                 }
                 .frame(minHeight: 44)

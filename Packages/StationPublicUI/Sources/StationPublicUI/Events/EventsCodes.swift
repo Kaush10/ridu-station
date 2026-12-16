@@ -371,7 +371,7 @@ struct EventsHistoryFold: View {
                         .publicText(alone ? PublicTextStyle(15, color: PublicColor.detail) : PublicTextStyle(13, color: PublicColor.muted))
                         .contentTransition(.numericText())
                     Spacer(minLength: 8)
-                    EventsCaret(open: open)
+                    StationDisclosure(expanded: open).foregroundStyle(PublicColor.muted)
                 }
                 .padding(.leading, 16)
                 .padding(.trailing, 22)
@@ -395,18 +395,6 @@ struct EventsHistoryFold: View {
             }
         }
         .publicSurface(EventsStyle.fold)
-    }
-}
-
-struct EventsCaret: View {
-    let open: Bool
-
-    var body: some View {
-        EventsGlyph.caret
-            .stroke(PublicColor.muted, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
-            .frame(width: 12, height: 8)
-            .rotationEffect(.degrees(open ? 180 : 0))
-            .accessibilityHidden(true)
     }
 }
 

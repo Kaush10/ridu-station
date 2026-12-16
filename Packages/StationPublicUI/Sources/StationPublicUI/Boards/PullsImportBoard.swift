@@ -185,18 +185,19 @@ struct PullsImportBoard {
         guard let uid, uid == inputs.uid else { return nil }
         let review = PullsPityTransfer(uid: uid, archive: inputs.archive, standardPool: inputs.catalog.standardPool)
         let unverified = review.rows.filter { $0.imported == nil }
-        if let first = review.offers.first {
+        let offers = review.offers
+        if let first = offers.first {
             let title: String
             var detail = "Plan stays as is until you choose."
-            switch review.offers.count {
+            switch offers.count {
             case 1:
                 title = "\(first.channel.pityTitle) pity differs from Plan"
                 if let imported = first.imported {
                     detail = "Plan \(first.channel.pityReadout(first.planned)). "
                         + "History \(first.channel.pityReadout(imported))."
                 }
-            case 2: title = "\(review.offers.map { $0.channel.pityTitle }.joined(separator: " and ")) differ from Plan"
-            default: title = "\(review.offers.count) channels differ from Plan"
+            case 2: title = "\(offers.map { $0.channel.pityTitle }.joined(separator: " and ")) differ from Plan"
+            default: title = "\(offers.count) channels differ from Plan"
             }
             return Handoff(symbol: "arrow.left.arrow.right", title: title, detail: detail, offersReview: true)
         }
@@ -206,7 +207,7 @@ struct PullsImportBoard {
         }
         if unverified.isEmpty { return Handoff(symbol: "checkmark.circle", title: "Plan matches History") }
         return Handoff(symbol: "checkmark.circle", title: "Verified pity matches Plan",
-                       detail: "Unverified: \(unverified.map { $0.channel.pityTitle }.joined(separator: ", ")).")
+                       detail: "Unverified · \(unverified.map { $0.channel.pityTitle }.joined(separator: ", ")).")
     }
 
     static func maskedUID(_ uid: GameUID) -> String {

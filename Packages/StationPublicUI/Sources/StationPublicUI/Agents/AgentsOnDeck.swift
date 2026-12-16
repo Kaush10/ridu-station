@@ -58,6 +58,8 @@ struct AgentsOnDeck: Hashable, Sendable {
     }
 
     let subject: Subject
+    private(set) var previous: Subject?
+    private(set) var next: Subject?
     let kicker: String
     let name: String
     let tags: [Tag]
@@ -85,13 +87,16 @@ struct AgentsOnDeck: Hashable, Sendable {
 
 extension AgentsOnDeck {
     /// Nil with no roster read: the catalog's kits are not on deck, and the cold-start card (08.1) takes the CRT.
-    init?(agentsIn board: AgentsBoard, sections: [AgentsBoard.Section], inputs: PublicInputs) {
+    init?(agentsIn board: AgentsBoard, sections: [AgentsBoard.Section], inputs: PublicInputs, selected: AgentID? = nil) {
         guard board.source != .none else { return nil }
-        let order = Self.flattened(sections)
         let starred = board.starredAgents
-        guard let agent = starred.first ?? order.first else { return nil }
-        let position = starred.isEmpty ? Self.position(1, of: order.count) : "★ 1/\(starred.count)"
-        self.init(agent: agent, position: position, inputs: inputs)
+        let order = starred.isEmpty ? Self.flattened(sections) : starred
+        guard !order.isEmpty else { return nil }
+        let index = order.firstIndex { $0.id == selected } ?? 0
+        let position = starred.isEmpty ? Self.position(index + 1, of: order.count) : "★ \(index + 1)/\(order.count)"
+        self.init(agent: order[index], position: position, inputs: inputs)
+        if index > 0 { previous = .agent(order[index - 1].id) }
+        if index + 1 < order.count { next = .agent(order[index + 1].id) }
     }
 
     init(agent: AgentsBoard.Agent, position: String, inputs: PublicInputs) {
@@ -111,15 +116,17 @@ extension AgentsOnDeck {
             icon: inputs.remoteArt ? equipped.flatMap { engine in catalog.wEngines.first { $0.id == engine.id }?.icon } : nil,
             refinement: equipped.map { "R\($0.refinement)" })
         self.init(subject: .agent(agent.id),
-                  kicker: (known?.faction ?? agent.rarity.map { "\($0.rawValue)-rank agent" } ?? "Agent").uppercased(),
+                  kicker: ((known?.faction).map(BangbooBoard.shortFaction) ?? agent.rarity.map { "\($0.rawValue)-rank agent" } ?? "Agent").uppercased(),
                   name: agent.name, tags: tags, position: position, art: agent.art, face: agent.face,
                   attribute: agent.attribute, subAttribute: agent.subAttribute, level: Self.level(agent.level),
                   cells: .agent(grade: Self.grade(agent, inputs: inputs), mind: "M\(agent.mindscape)", engine: engine))
     }
 
-    init?(bangboosIn board: AgentsBoard, agentSections: [AgentsBoard.Section], inputs: PublicInputs) {
+    init?(bangboosIn board: AgentsBoard, agentSections: [AgentsBoard.Section], inputs: PublicInputs, selected: Int? = nil) {
         let order = Self.bangboos(board)
-        guard let bangboo = order.first else { return nil }
+        guard !order.isEmpty else { return nil }
+        let index = order.firstIndex { $0.id == selected } ?? 0
+        let bangboo = order[index]
         let known = inputs.catalog.bangboos.first { $0.id == bangboo.id }
         let attribute = known?.attribute
         let partners = attribute.map { attribute in Self.flattened(agentSections).filter { $0.attribute == attribute } }
@@ -128,11 +135,13 @@ extension AgentsOnDeck {
                   name: bangboo.name,
                   tags: (attribute.map { [Tag(icon: CodexArtwork.icon(for: $0), text: $0.rawValue)] } ?? [])
                       + [Tag(icon: nil, text: "Bangboo")],
-                  position: Self.position(1, of: order.count), art: Self.art(bangboo, known, inputs), face: nil,
+                  position: Self.position(index + 1, of: order.count), art: Self.art(bangboo, known, inputs), face: nil,
                   attribute: attribute, subAttribute: nil, level: Self.level(bangboo.level),
                   cells: .bangboo(rank: bangboo.rank,
                                   partners: Partners(count: partners?.count ?? 0, attribute: attribute?.rawValue,
                                                      avatars: (partners ?? []).prefix(2).map(Self.avatar))))
+        if index > 0 { previous = .bangboo(order[index - 1].id) }
+        if index + 1 < order.count { next = .bangboo(order[index + 1].id) }
     }
 
     static func flattened(_ sections: [AgentsBoard.Section]) -> [AgentsBoard.Agent] {
@@ -194,12 +203,12 @@ struct AgentsDeckTab: Hashable, Sendable {
         avatars = []
     }
 
-    init(bangboosIn board: AgentsBoard, inputs: PublicInputs) {
+    init(bangboosIn board: AgentsBoard, inputs: PublicInputs, selected: Int? = nil) {
         let order = AgentsOnDeck.bangboos(board)
         linksAccount = false
         title = "BANGBOOS"
         line = "\(board.bangboos.count) · \(board.bangboosAtSixty) AT 60"
-        last = order.first?.name.uppercased()
+        last = (order.first { $0.id == selected } ?? order.first)?.name.uppercased()
         avatars = order.prefix(3).map { bangboo in
             AgentsOnDeck.Avatar(art: AgentsOnDeck.art(bangboo, inputs.catalog.bangboos.first { $0.id == bangboo.id },
                                                       inputs),
@@ -207,9 +216,11 @@ struct AgentsDeckTab: Hashable, Sendable {
         }
     }
 
-    init(agentsIn board: AgentsBoard, sections: [AgentsBoard.Section]) {
+    init(agentsIn board: AgentsBoard, sections: [AgentsBoard.Section], selected: AgentID? = nil) {
         let order = AgentsOnDeck.flattened(sections)
-        let lead = board.starredAgents.first ?? order.first
+        let stars = board.starredAgents
+        let pages = stars.isEmpty ? order : stars
+        let lead = pages.first { $0.id == selected } ?? pages.first
         let rest = order.filter { $0.id != lead?.id }
         linksAccount = false
         title = "AGENTS"

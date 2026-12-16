@@ -296,10 +296,10 @@ private struct DiscPartitionCard: View {
                     HStack(spacing: 6) {
                         Text(expanded ? "Show less" : "\(partitions.count - 1) more partitions")
                             .publicText(PublicTextStyle(15, .semibold, color: PublicColor.detail))
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        StationDisclosure(expanded: expanded)
                             .publicText(CodexStyle.muted)
                     }
-                    .frame(minHeight: 32)
+                    .frame(minHeight: PublicMetric.tap)
                     .contentShape(.rect)
                 }
                 .buttonStyle(AgentsPressStyle())

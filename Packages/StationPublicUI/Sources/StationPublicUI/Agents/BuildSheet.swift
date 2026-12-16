@@ -257,22 +257,8 @@ private struct BuildDrawerContent: View {
     }
 
     private var star: some View {
-        Button {
-            Task { await station.setStarred(!board.agent.isStarred, agent: id) }
-        } label: {
-            Image(systemName: board.agent.isStarred ? "star.fill" : "star")
-                .fixedPublicFont(.text(compact ? 13 : 15, .medium))
-                .foregroundStyle(board.agent.isStarred ? PublicColor.amber : PublicColor.text)
-                .id(id)
-                .symbolEffect(.bounce, options: .nonRepeating, value: !reduceMotion && board.agent.isStarred)
-                .frame(width: 34, height: 34)
-                .stationInteractiveGlass(in: Circle())
-                .frame(width: 44, height: 44)
-                .contentShape(.rect)
-        }
-        .buttonStyle(AgentsPressStyle(haptic: PublicHaptics.selection))
-        .disabled(board.agent.level == 0)
-        .accessibilityLabel(board.agent.isStarred ? "Unstar agent" : "Star agent")
+        AgentStarKey(agent: id, name: board.agent.name, starred: board.agent.isStarred, compact: compact)
+            .disabled(board.agent.level == 0)
     }
 
     private var wells: some View {

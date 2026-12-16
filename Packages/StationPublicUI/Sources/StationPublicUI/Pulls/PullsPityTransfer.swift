@@ -10,7 +10,17 @@ nonisolated struct PullsPityTransfer: Hashable, Sendable {
 
         var id: SignalChannel { channel }
         var planned: GachaPity { current?.pity ?? .fresh }
+
+        var differsFromPlan: Bool {
+            guard let imported else { return false }
+            switch channel {
+            case .exclusive, .wEngine: return imported != planned
+            case .stable, .bangboo: return imported.pulls != planned.pulls
+            }
+        }
     }
+
+    var offers: [Row] { rows.filter(\.differsFromPlan) }
 
     let uid: GameUID
     let checkedAt: Date?
@@ -33,9 +43,9 @@ nonisolated struct PullsPityTransfer: Hashable, Sendable {
                at now: Date) throws(PublicArchiveError) {
         guard archive.profiles.selectedUID == uid else { throw .pullAccountChanged }
         let latest = Self(uid: uid, archive: archive, standardPool: standardPool)
-        let selection = rows.filter { channels.contains($0.channel) }
+        let selection = offers.filter { channels.contains($0.channel) }
         guard !selection.isEmpty, selection.count == channels.count, latest.checkedAt == checkedAt,
-              selection.allSatisfy({ $0.imported != nil && latest.rows.contains($0) }) else { throw .pullPityReviewChanged }
+              selection.allSatisfy({ latest.rows.contains($0) }) else { throw .pullPityReviewChanged }
         archive.plans.update(for: uid) { planner in
             for row in selection {
                 if let pity = row.imported { planner.setImportedPity(pity, on: row.channel, at: now) }

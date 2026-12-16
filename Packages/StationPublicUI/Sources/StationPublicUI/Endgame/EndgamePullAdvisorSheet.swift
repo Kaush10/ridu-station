@@ -298,9 +298,8 @@ private struct EndgamePullAdvisorRow: View {
                     .publicText(EndgameStyle.detail, color: PublicColor.text)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                Image(systemName: "chevron.down")
+                StationDisclosure(expanded: isExpanded)
                     .publicText(EndgameStyle.chevron)
-                    .rotationEffect(.degrees(isExpanded ? 180 : 0))
             }
             .frame(minHeight: 28)
             .publicHitOutset(vertical: 8)

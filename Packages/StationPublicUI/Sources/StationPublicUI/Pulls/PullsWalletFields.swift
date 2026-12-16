@@ -87,22 +87,27 @@ struct PullsWalletFields: View {
 struct PullsBudgetRow: View {
     let title: String
     let value: String
-    var expanded = false
+    var expanded: Bool?
 
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).publicText(PublicTextStyle(16, .medium))
-                if expanded { Text("Excluded from limited pulls").publicText(.budgetNote) }
+                if expanded == true { Text("Excluded from limited pulls").publicText(.budgetNote) }
             }
             Spacer(minLength: 0)
-            if !expanded {
+            if expanded != true {
                 Text(value).publicText(PublicTextStyle(15, .medium, color: PublicColor.detail))
             }
-            Image(systemName: expanded ? "chevron.up" : "chevron.right")
-                .fixedPublicFont(.symbol(14, .semibold))
-                .foregroundStyle(PublicColor.detail)
-                .frame(width: 15)
+            Group {
+                if let expanded {
+                    StationDisclosure(expanded: expanded)
+                } else {
+                    Image(systemName: "chevron.right").fixedPublicFont(.symbol(14, .semibold))
+                }
+            }
+            .foregroundStyle(PublicColor.detail)
+            .frame(width: 15)
         }
         .frame(minHeight: 50)
         .contentShape(.rect)

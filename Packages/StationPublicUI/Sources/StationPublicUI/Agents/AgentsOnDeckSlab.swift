@@ -10,10 +10,14 @@ struct AgentsOnDeckAnchor: View {
     var pace: Double = 1
     let onOpen: () -> Void
     let onSwap: () -> Void
+    var onPage: ((AgentsOnDeck.Subject) -> Void)?
 
     var body: some View {
         VStack(spacing: -AgentsOnDeckLayout.tuck) {
             AgentsOnDeckSlab(deck: deck, lit: lit, pace: pace, onOpen: onOpen)
+                .deckPager(enabled: onPage != nil && (deck.previous != nil || deck.next != nil)) { step in
+                    if let target = step > 0 ? deck.next : deck.previous { onPage?(target) }
+                }
                 .zIndex(1)
             if let tab {
                 AgentsTuckedTab(tab: tab, onSwap: onSwap)

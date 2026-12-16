@@ -223,7 +223,7 @@ struct PullsImportSheetTests {
         try await addUnverifiedPulls(on: [.stable], to: station)
         _ = await station.updatePlanner { planner, now in planner.setPity(.fresh, on: .stable, at: now) }
         #expect(handoff(station)?.title == "Verified pity matches Plan")
-        #expect(handoff(station)?.detail == "Unverified: Stable.")
+        #expect(handoff(station)?.detail == "Unverified · Stable.")
         #expect(handoff(station)?.offersReview == false)
 
         try await addUnverifiedPulls(on: [.exclusive, .wEngine, .bangboo], to: station)

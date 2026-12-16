@@ -58,8 +58,7 @@ struct DomainsSheet: View {
                     HStack(spacing: 6) {
                         Text(showsMore ? "Fewer stages" : "\(more) more stages")
                             .publicText(PublicTextStyle(15, .medium, color: PublicColor.detail))
-                        Image(systemName: showsMore ? "chevron.up" : "chevron.down")
-                            .fixedPublicFont(.symbol(12, .semibold))
+                        StationDisclosure(expanded: showsMore)
                             .foregroundStyle(PublicColor.muted)
                     }
                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -175,8 +174,7 @@ struct DomainsSheet: View {
                     .publicText(BuildStyle.small).lineLimit(1)
             }
             if let open {
-                Image(systemName: open ? "chevron.up" : "chevron.down")
-                    .fixedPublicFont(.symbol(12, .semibold))
+                StationDisclosure(expanded: open)
                     .foregroundStyle(PublicColor.muted)
                     .frame(width: 14)
             }

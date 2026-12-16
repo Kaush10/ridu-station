@@ -12,12 +12,6 @@ nonisolated struct EventsGlyph: Shape {
             .scaledBy(x: rect.width / box.width, y: rect.height / box.height))
     }
 
-    static let caret = EventsGlyph(box: CGSize(width: 12, height: 8)) { path in
-        path.move(to: CGPoint(x: 1.5, y: 1.5))
-        path.addLine(to: CGPoint(x: 6, y: 6))
-        path.addLine(to: CGPoint(x: 10.5, y: 1.5))
-    }
-
     static let chevron = EventsGlyph(box: CGSize(width: 8, height: 12)) { path in
         path.move(to: CGPoint(x: 1.5, y: 1.5))
         path.addLine(to: CGPoint(x: 6, y: 6))

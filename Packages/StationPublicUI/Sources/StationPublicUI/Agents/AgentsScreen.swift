@@ -19,6 +19,8 @@ struct AgentsScreen: View {
     @State private var stripBand = AgentsOnDeckLayout.stripBand
     @State private var position = ScrollPosition()
     @State private var swaps = 0
+    @State private var featuredAgent: AgentID?
+    @State private var featuredBangboo: Int?
     @State private var stripTaps = 0
     @State private var opens = 0
     @AppStorage(CodexListScope.agents.layoutKey) private var agentsLayout = CodexListLayout.gallery
@@ -130,6 +132,10 @@ struct AgentsScreen: View {
             bangbooSearch = store.agentSearch(.bangboos)
             if inputs.account.isLinked { list = AgentsList(rawValue: lastList) ?? .agents }
         }
+        .onChange(of: inputs.uid) {
+            featuredAgent = nil
+            featuredBangboo = nil
+        }
         .onChange(of: inputs.account.isLinked) { _, linked in
             if !linked { list = .agents }
         }
@@ -175,14 +181,14 @@ struct AgentsScreen: View {
         let sections = board.sections(query)
         switch list {
         case .agents:
-            let deck = AgentsOnDeck(agentsIn: board, sections: sections, inputs: inputs)
+            let deck = AgentsOnDeck(agentsIn: board, sections: sections, inputs: inputs, selected: featuredAgent)
             let tab = board.source == .showcase && deck != nil
                 ? AgentsDeckTab(lockedWhileReading: false, showcase: true)
-                : (board.bangboos.isEmpty ? nil : AgentsDeckTab(bangboosIn: board, inputs: inputs))
+                : (board.bangboos.isEmpty ? nil : AgentsDeckTab(bangboosIn: board, inputs: inputs, selected: featuredBangboo))
             return deck == nil && tab == nil ? nil : (deck, tab)
         case .bangboos:
-            let deck = AgentsOnDeck(bangboosIn: board, agentSections: sections, inputs: inputs)
-            return (deck, AgentsDeckTab(agentsIn: board, sections: sections))
+            let deck = AgentsOnDeck(bangboosIn: board, agentSections: sections, inputs: inputs, selected: featuredBangboo)
+            return (deck, AgentsDeckTab(agentsIn: board, sections: sections, selected: featuredAgent))
         }
     }
 
@@ -193,7 +199,12 @@ struct AgentsScreen: View {
         Group {
             if let deck = onDeck.deck {
                 AgentsOnDeckAnchor(deck: deck, tab: onDeck.tab, lit: reduceMotion || crtLit || navigation.hasEntered(.agents),
-                                   onOpen: { openOnDeck(deck) }, onSwap: swap)
+                                   onOpen: { openOnDeck(deck) }, onSwap: swap) { subject in
+                    switch subject {
+                    case .agent(let id): featuredAgent = id
+                    case .bangboo(let id): featuredBangboo = id
+                    }
+                }
                     .onAppear(perform: powerOn)
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         AgentsStripProgress.progress(slab: proxy.frame(in: .scrollView), band: band)

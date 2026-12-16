@@ -182,10 +182,13 @@ private struct BuildKitAbility: View {
                 Button {
                     withAnimation(PublicMotion.reducedToFade(PublicMotion.tabSnap, reduceMotion)) { expanded.toggle() }
                 } label: {
-                    Label(expanded ? "Show less" : "\(paragraphs.count - 1) more lines",
-                          systemImage: expanded ? "chevron.up" : "chevron.down")
-                        .publicText(BuildStyle.small)
-                        .frame(minHeight: 44)
+                    HStack(spacing: 6) {
+                        Text(expanded ? "Show less" : "\(paragraphs.count - 1) more lines")
+                        StationDisclosure(expanded: expanded)
+                    }
+                    .publicText(BuildStyle.small)
+                    .frame(minHeight: PublicMetric.tap)
+                    .contentShape(.rect)
                 }
                 .buttonStyle(AgentsPressStyle())
             }

@@ -2,22 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-nonisolated extension PullsPityTransfer {
-    /// Verified channels whose copy would change what Plan uses.
-    var offers: [Row] { rows.filter(\.differsFromPlan) }
-}
-
-nonisolated extension PullsPityTransfer.Row {
-    var differsFromPlan: Bool {
-        guard let imported else { return false }
-        return switch channel {
-        case .exclusive, .wEngine: imported != planned
-        // Every S-rank here is featured, so a guarantee carries nothing to copy.
-        case .stable, .bangboo: imported.pulls != planned.pulls
-        }
-    }
-}
-
 extension SignalChannel {
     var pityTitle: String { self == .exclusive ? "Agent" : pullsTitle }
 

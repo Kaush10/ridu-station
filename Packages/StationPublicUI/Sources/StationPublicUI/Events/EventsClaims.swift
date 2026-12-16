@@ -183,7 +183,7 @@ struct EventsClaimedFold: View {
                         .publicText(PublicTextStyle(13, color: PublicColor.detail))
                         .contentTransition(.numericText())
                     Spacer(minLength: 8)
-                    EventsCaret(open: open)
+                    StationDisclosure(expanded: open).foregroundStyle(PublicColor.muted)
                 }
                 .padding(.leading, 16)
                 .padding(.trailing, 18)

@@ -100,20 +100,7 @@ struct CodexAgentKitSheet: View {
         } action: {
             if let agent, station.inputs.uid != nil {
                 let starred = station.inputs.roster?.starred.contains(agent.id) == true
-                Button {
-                    Task { await station.setStarred(!starred, agent: agent.id) }
-                } label: {
-                    Image(systemName: starred ? "star.fill" : "star")
-                        .publicText(PublicTextStyle(15, .semibold, color: starred ? PublicColor.amber : PublicColor.text))
-                        .id(agent.id)
-                        .symbolEffect(.bounce, options: .nonRepeating, value: !reduceMotion && starred)
-                        .frame(width: 34, height: 34)
-                        .stationInteractiveGlass(in: Circle())
-                        .frame(width: 44, height: 44)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(AgentsPressStyle(haptic: PublicHaptics.selection))
-                .accessibilityLabel(starred ? "Unstar \(agent.name)" : "Star \(agent.name)")
+                AgentStarKey(agent: agent.id, name: agent.name, starred: starred)
             }
         }
     }
@@ -376,8 +363,7 @@ struct KitMoveCard: View {
                             .padding(.vertical, 3)
                             .publicSurface(.well(radius: PublicRadius.iconWell))
                     }
-                    Image(systemName: "chevron.down").publicText(CodexStyle.muted)
-                        .rotationEffect(.degrees(expanded ? 180 : 0))
+                    StationDisclosure(expanded: expanded).publicText(CodexStyle.muted)
                 }
                 .multilineTextAlignment(.leading)
                 .frame(minHeight: 44)

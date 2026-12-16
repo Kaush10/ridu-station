@@ -145,10 +145,10 @@ struct CodexLoreBlock: View {
                 } label: {
                     HStack(spacing: 6) {
                         Text(expanded ? "Show less" : "\(count) more \(unit)\(count == 1 ? "" : "s")")
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        StationDisclosure(expanded: expanded)
                     }
                     .publicText(PublicTextStyle(13, .semibold, color: PublicColor.figureDim))
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: PublicMetric.tap, alignment: .leading)
                     .contentShape(.rect)
                 }
                 .buttonStyle(AgentsPressStyle())
@@ -366,7 +366,7 @@ struct CodexLevelTable: View {
         } label: {
             HStack(spacing: 6) {
                 Text(label)
-                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                StationDisclosure(expanded: expanded)
             }
             .publicText(PublicTextStyle(14, .semibold, color: PublicColor.detail))
             .frame(minHeight: 44)
