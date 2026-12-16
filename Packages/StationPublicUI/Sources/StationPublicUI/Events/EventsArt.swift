@@ -74,32 +74,38 @@ struct EventsScreenArt: View {
     var remoteArt = true
 
     var body: some View {
-        switch art {
-        case .cover(let url):
-            CRTArt(remoteArt ? url : nil, focus: focus, radius: radius, depth: depth)
-        case .reward(let url):
-            screen(share: 34 / 44) { PublicRemoteImage(remoteArt ? url : nil, fit: true) }
-        case .polychrome:
-            screen(share: 30 / 44) { PolychromeGlyph() }
-        case .none:
-            screen(share: 0) { EmptyView() }
-        }
-    }
-
-    private func screen(share: CGFloat, @ViewBuilder art: () -> some View) -> some View {
-        let art = art()
-        return Color.clear
-            .overlay {
-                GeometryReader { box in
-                    let side = min(box.size.width, box.size.height) * share
-                    art.frame(width: side, height: side).frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+        artwork
+            .backgroundPreferenceValue(EventsArtMissing.self) { missing in
+                if missing { EventsFallbackArt() }
             }
-            .background(LinearGradient(colors: [PublicColor.artGround, PublicColor.recess], startPoint: .top, endPoint: .bottom),
-                        in: .rect(cornerRadius: radius))
+            .background(LinearGradient(colors: [PublicColor.artGround, PublicColor.recess], startPoint: .top, endPoint: .bottom))
             .clipShape(.rect(cornerRadius: radius))
             .crtGlass(radius: radius, depth: depth)
             .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var artwork: some View {
+        switch art {
+        case .cover(let url):
+            PublicRemoteImage(remoteArt ? url : nil, focus: focus) { EventsArtMissingMarker() }
+        case .reward(let url):
+            fitted(share: 34 / 44) {
+                PublicRemoteImage(remoteArt ? url : nil, fit: true) { EventsArtMissingMarker() }
+            }
+        case .polychrome:
+            fitted(share: 30 / 44) { PolychromeGlyph() }
+        case .none:
+            EventsArtMissingMarker()
+        }
+    }
+
+    private func fitted(share: CGFloat, @ViewBuilder art: () -> some View) -> some View {
+        let art = art()
+        return GeometryReader { box in
+            let side = min(box.size.width, box.size.height) * share
+            art.frame(width: side, height: side).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }
 
