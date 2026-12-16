@@ -41,6 +41,8 @@ public struct SignalSearchImporter: Sendable {
     public struct PityEvidence: Hashable, Codable, Sendable {
         let newest: PullID
         let sRank: PullID
+        /// Older archives saved only the pull ID. A merge can retain a different item under that ID.
+        let sRankItemID: Int?
         let pullsSinceS: Int
     }
 

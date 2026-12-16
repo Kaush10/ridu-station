@@ -239,6 +239,28 @@ struct SignalSearchImporterTests {
             == (isVerified ? GachaPity(pulls: 10, guaranteed: false) : nil))
     }
 
+    @Test func aBackupCannotVerifyADifferentAgentWithTheSamePullID() async throws {
+        let probe = ImportProbe(PagedPulls.reply)
+        guard case .completed(let summary) = await probe.run() else {
+            Issue.record("Expected a completed import")
+            return
+        }
+        let uid = try #require(summary.uid)
+        let pool = StandardPool(agents: [AgentID(1141)], wEngines: [])
+        var server = PullHistoryStore()
+        server.merge(summary.newRecords, for: uid)
+        server.recordImport(for: uid, at: summary.importedAt, pityEvidence: summary.pityEvidence)
+        let restored = try JSONDecoder().decode(PullHistoryStore.self, from: JSONEncoder().encode(server))
+        #expect(restored.verifiedPity(on: .exclusive, for: uid, standardPool: pool) == GachaPity(pulls: 10, guaranteed: false))
+
+        let file = try PagedPulls.history(fromFileWith: Array(36...55), asLycaon: [45])
+        var local = PullHistoryStore()
+        local.merge(file.records, for: uid)
+        let merged = local.merging(restored)
+        #expect(merged.history(of: uid).records.count == 55)
+        #expect(merged.verifiedPity(on: .exclusive, for: uid, standardPool: pool) == nil)
+    }
+
     @Test func anIncompleteFileAddedAfterASyncIsReadBackToTheSyncedPulls() async throws {
         let synced = try PagedPulls.history(fromFileWith: Array(1...20))
         let archive = try PagedPulls.history(fromFileWith: Array(36...55), archive: synced)

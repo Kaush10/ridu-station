@@ -57,7 +57,8 @@ public struct PullHistoryStore: Hashable, Codable, Sendable {
         let records = history(of: uid).records(on: channel)
         guard records.last?.id == evidence.newest,
               let reset = records.lastIndex(where: { $0.rarity == .s }),
-              records[reset].id == evidence.sRank, records.count - reset - 1 == evidence.pullsSinceS else { return nil }
+              records[reset].id == evidence.sRank, records.count - reset - 1 == evidence.pullsSinceS,
+              evidence.sRankItemID.map({ $0 == records[reset].itemID }) != false else { return nil }
         let guaranteed: Bool
         switch channel {
         case .exclusive:

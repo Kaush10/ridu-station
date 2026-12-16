@@ -127,7 +127,7 @@ struct SignalImportRun: Sendable {
             }
             if record.rarity == .s {
                 pityEvidence[channel] = .init(newest: pullsSinceSRank.first ?? record.id, sRank: record.id,
-                                              pullsSinceS: pullsSinceSRank.count)
+                                              sRankItemID: record.itemID, pullsSinceS: pullsSinceSRank.count)
                 return false
             }
             pullsSinceSRank.append(record.id)
