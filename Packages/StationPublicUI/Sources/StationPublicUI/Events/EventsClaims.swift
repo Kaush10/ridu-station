@@ -11,6 +11,8 @@ struct EventsClaimSection: View {
     var remoteArt = true
     /// The events feed has not landed yet: the empty slab reads as loading, not as nothing to claim.
     var feedPending = false
+    /// Set as a tick lands with nothing else left to claim.
+    @Binding var finishing: Bool
     var onOpen: (PublicEventRow) -> Void
     @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -21,13 +23,8 @@ struct EventsClaimSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            EventsSectionHeader(title: "To claim", count: board.allClaimed || total == 0 ? nil : "\(board.toClaim.count) of \(total)")
-            if board.allClaimed, !foldOpen {
-                EventsCalmStack(board: board, format: format, catalog: catalog, companion: companion, remoteArt: remoteArt) {
-                    unfold(true)
-                }
-                .transition(.opacity)
-            } else if total == 0 {
+            EventsSectionHeader(title: "To claim", count: total == 0 ? nil : "\(board.toClaim.count) of \(total)")
+            if total == 0 {
                 PublicSlab(padding: EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)) {
                     HStack(spacing: 8) {
                         if feedPending { PublicLoadingIndicator("Loading events").accessibilityHidden(true) }
@@ -81,13 +78,17 @@ struct EventsClaimSection: View {
     private func tick(_ row: PublicEventRow) {
         if let pending = landing.removeValue(forKey: row.id) {
             pending.cancel()
+            finishing = false
             return
         }
         landing[row.id] = Task { [uid = station.inputs.uid] in
             try? await Task.sleep(for: .milliseconds(450))
             guard !Task.isCancelled else { return }
+            finishing = station.inputs.uid == uid
+                && station.eventsBoard.toClaim.allSatisfy { landing[$0.id] != nil }
             await station.setClaimed(true, eventID: row.id, for: uid)
-            landing[row.id] = nil
+            // The last row keeps its check while this section fades out.
+            if !station.eventsBoard.allClaimed { landing[row.id] = nil }
         }
     }
 }
@@ -210,80 +211,5 @@ struct EventsClaimedFold: View {
             }
         }
         .background(EventsStyle.foldTint)
-    }
-}
-
-struct EventsArtStack: View {
-    let arts: [EventsArt]
-    let size: CGFloat
-    let radius: CGFloat
-    let overlap: CGFloat
-    let ring: CGFloat
-    let ringColor: Color
-    var remoteArt = true
-
-    var body: some View {
-        HStack(spacing: -overlap) {
-            ForEach(Array(arts.enumerated()), id: \.offset) { index, art in
-                EventsScreenArt(art: art, radius: radius, remoteArt: remoteArt)
-                    .frame(width: size, height: size)
-                    .background { RoundedRectangle(cornerRadius: radius + ring).fill(ringColor).padding(-ring) }
-                    .zIndex(Double(index))
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-struct EventsCalmStack: View {
-    let board: EventsBoard
-    let format: EventsFormat
-    let catalog: PublicCatalog
-    var companion: PublicCompanionState = PublicCompanionState()
-    var remoteArt = true
-    var onOpen: () -> Void
-
-    var body: some View {
-        Button(action: onOpen) {
-            HStack(spacing: 12) {
-                EventsArtStack(arts: board.claimed.prefix(3).map { EventsArt($0, catalog: catalog, companion: companion) },
-                               size: 34, radius: 9, overlap: 12, ring: 2, ringColor: PublicColor.bezel, remoteArt: remoteArt)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("\(board.claimed.count) claimed").publicText(EventsStyle.calmTitle).contentTransition(.numericText())
-                    if let next = board.nextOpening {
-                        Text(format.nextOpens(next))
-                            .publicText(PublicType.detail)
-                            .publicLineLimit()
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                PublicTickFace(.claimed)
-            }
-            .padding(.leading, 14)
-            .padding(.trailing, 18)
-            .padding(.vertical, 10)
-            .frame(minHeight: 76)
-            .publicSurface(.slab())
-            .contentShape(.rect(cornerRadius: PublicRadius.slab))
-        }
-        .buttonStyle(EventsRowStyle())
-        .padding(.bottom, 14)
-        .background(alignment: .bottom) {
-            ZStack(alignment: .bottom) {
-                PublicSurface(shape: .corners(0, 0, 18, 18), paints: [.vertical([(0x1E1F22FF, 0), (0x18191CFF, 1)])],
-                              shadows: [.inset(0, -1, 0, 0, 0xFFFFFF0F), .outer(0, 0, 0, 1, 0x000000FF)])
-                    .equatable()
-                    .frame(height: 30)
-                    .padding(.horizontal, 20)
-                PublicSurface(shape: .corners(0, 0, 20, 20), paints: [.vertical([(0x232528FF, 0), (0x1C1D20FF, 1)])],
-                              shadows: [.inset(0, -1, 0, 0, 0xFFFFFF14), .outer(0, 0, 0, 1, 0x000000FF)])
-                    .equatable()
-                    .frame(height: 30)
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 7)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Shows what you claimed")
     }
 }

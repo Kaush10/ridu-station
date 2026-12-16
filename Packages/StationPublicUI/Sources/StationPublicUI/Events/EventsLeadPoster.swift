@@ -11,9 +11,6 @@ struct EventsLeadPosterCard: View {
     let companion: PublicCompanionState
     let remoteArt: Bool
     var onOpen: () -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    private var claimTotal: Int { board.toClaim.count + board.claimed.count }
 
     var body: some View {
         Button(action: onOpen) {
@@ -68,49 +65,18 @@ struct EventsLeadPosterCard: View {
                              unitStyle: EventsStyle.posterUnit, color: event.isUrgent ? PublicColor.amber : nil)
                     .frame(minWidth: 56, alignment: .trailing)
             }
-            let footLayout = typeSize.publicStacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                                                   : AnyLayout(HStackLayout(spacing: 8))
-            footLayout {
-                if let pill = rewardPillLabel {
-                    Text(pill)
-                        .publicText(EventsStyle.pillLabel)
-                        .publicLineLimit()
-                        .padding(.leading, 10)
-                        .padding(.trailing, 11)
-                        .padding(.vertical, 4)
-                        .frame(minHeight: 28)
-                        .publicSurface(EventsStyle.rewardPill)
-                }
-                if !typeSize.publicStacks { Spacer(minLength: 8) }
-                statusLamps
+            if let pill = rewardPillLabel {
+                Text(pill)
+                    .publicText(EventsStyle.pillLabel)
+                    .publicLineLimit()
+                    .padding(.leading, 10)
+                    .padding(.trailing, 11)
+                    .padding(.vertical, 4)
+                    .frame(minHeight: 28)
+                    .publicSurface(EventsStyle.rewardPill)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(EdgeInsets(top: 14, leading: 16, bottom: 16, trailing: 16))
-    }
-
-    @ViewBuilder private var statusLamps: some View {
-        if claimTotal > 0 {
-            let shownCount = min(4, claimTotal)
-            let lit = min(shownCount, Int((Double(board.claimed.count) / Double(claimTotal) * Double(shownCount)).rounded(.down)))
-            HStack(spacing: 8) {
-                HStack(spacing: 4) {
-                    ForEach(0..<shownCount, id: \.self) { index in
-                        let state: EventsStatusLampSquare.State = if index < lit {
-                            .done
-                        } else if index == lit && !board.allClaimed {
-                            .armed
-                        } else {
-                            .off
-                        }
-                        EventsStatusLampSquare(state: state, size: 14)
-                    }
-                }
-                Text("\(board.claimed.count) of \(claimTotal)")
-                    .publicText(PublicType.legend, color: PublicColor.detail)
-                    .contentTransition(.numericText())
-            }
-        }
     }
 
     private var kicker: String {
@@ -162,7 +128,7 @@ struct EventsAllCaughtUpSlab: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 4) {
                         ForEach(0..<min(8, max(1, board.claimed.count)), id: \.self) { _ in
-                            EventsStatusLampSquare(state: .done, size: 16)
+                            EventsClaimedLamp()
                         }
                     }
                     VStack(alignment: .leading, spacing: 4) {

@@ -177,4 +177,20 @@ struct EventsBoardTests {
         await station.setClaimed(false, eventID: "All-New Program@2026-12-02 15:00:00")
         #expect(EventsBoard(station.inputs).toClaim.count == 4)
     }
+
+    @Test func onlyTheLastClaimCatchesUp() async throws {
+        let station = try await openScene(.events)
+        var left: [Int] = []
+        var caughtUp: [Bool] = []
+        for row in EventsBoard(station.inputs).toClaim {
+            await station.setClaimed(true, eventID: row.id)
+            let board = station.eventsBoard
+            left.append(board.toClaim.count)
+            caughtUp.append(board.allClaimed)
+        }
+
+        #expect(left == [3, 2, 1, 0])
+        #expect(caughtUp == [false, false, false, true])
+        #expect(station.eventsBoard.claimed.count == 6)
+    }
 }

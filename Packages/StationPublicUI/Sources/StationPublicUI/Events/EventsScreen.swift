@@ -8,6 +8,8 @@ struct EventsScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var redeemQueue = EventsRedeemQueue()
     @State private var showAllClaimedList = false
+    /// The last claim is landing from a tick here, so catching up animates. A feed, sync or profile change does not.
+    @State private var finishingClaims = false
 
     var body: some View {
         let inputs = station.inputs
@@ -52,37 +54,25 @@ struct EventsScreen: View {
                         claimedUnfold(board: board, now: inputs.now, format: format, catalog: inputs.catalog)
                             .transition(.opacity)
                     }
+                }
 
-                    if let lead = board.leadEvent {
-                        EventsLeadPosterCard(
-                            event: lead,
-                            board: board,
-                            now: inputs.now,
-                            format: format,
-                            catalog: inputs.catalog,
-                            companion: station.inputs.companion,
-                            remoteArt: station.inputs.remoteArt
-                        ) {
-                            navigation.present(.event(lead.id), on: .events)
-                        }
-                        .padding(.horizontal, PublicMetric.gutter)
+                if let lead = board.leadEvent {
+                    EventsLeadPosterCard(
+                        event: lead,
+                        board: board,
+                        now: inputs.now,
+                        format: format,
+                        catalog: inputs.catalog,
+                        companion: station.inputs.companion,
+                        remoteArt: station.inputs.remoteArt
+                    ) {
+                        navigation.present(.event(lead.id), on: .events)
                     }
-                } else {
-                    if let lead = board.leadEvent {
-                        EventsLeadPosterCard(
-                            event: lead,
-                            board: board,
-                            now: inputs.now,
-                            format: format,
-                            catalog: inputs.catalog,
-                            companion: station.inputs.companion,
-                            remoteArt: station.inputs.remoteArt
-                        ) {
-                            navigation.present(.event(lead.id), on: .events)
-                        }
-                        .padding(.horizontal, PublicMetric.gutter)
-                        .padding(.top, 20)
-                    }
+                    .padding(.horizontal, PublicMetric.gutter)
+                    .padding(.top, board.allClaimed ? 0 : 20)
+                }
+
+                if !board.allClaimed {
                     EventsClaimSection(
                         board: board,
                         now: inputs.now,
@@ -90,11 +80,13 @@ struct EventsScreen: View {
                         catalog: inputs.catalog,
                         companion: station.inputs.companion,
                         remoteArt: station.inputs.remoteArt,
-                        feedPending: inputs.events == nil
+                        feedPending: inputs.events == nil,
+                        finishing: $finishingClaims
                     ) { row in
                         navigation.present(.event(row.id), on: .events)
                     }
                     .padding(.top, board.leadEvent == nil ? 20 : 0)
+                    .zIndex(-1)
                 }
 
                 EventsCodesSection(
@@ -146,6 +138,9 @@ struct EventsScreen: View {
                     navigation.present(.event(id), on: .events)
                 }
             }
+            .animation(finishingClaims ? PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion) : nil,
+                       value: board.allClaimed)
+            .onChange(of: board.allClaimed) { finishingClaims = false }
             Color.clear.frame(height: 40)
         }
         .toolbar {

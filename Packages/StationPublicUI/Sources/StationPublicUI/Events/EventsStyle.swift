@@ -68,7 +68,6 @@ enum EventsStyle {
     static let comingDrop = PublicTextStyle(17, .bold, expanded: true, tabular: true, color: PublicColor.figureDim,
                                             maxScale: 1.3)
 
-    static let calmTitle = PublicTextStyle(16, .semibold)
     static let sheetTitle = PublicTextStyle(26, .bold, tracking: -0.02)
     static let timeLeft = PublicTextStyle(34, .bold, expanded: true, tracking: -0.02, tabular: true, maxScale: 1.2)
     static let timeLeftUnit = PublicTextStyle(15, color: PublicColor.muted, maxScale: 1.2)
@@ -268,30 +267,12 @@ struct EventsLamp: View {
     }
 }
 
-struct EventsStatusLampSquare: View {
-    enum State: Hashable {
-        case done, armed, off
-    }
-
-    let state: State
-    var size: CGFloat = 14
-
+struct EventsClaimedLamp: View {
     var body: some View {
-        let radius: CGFloat = size >= 16 ? 5 : 4.5
-        let surface: PublicSurface = switch state {
-        case .done:
-            PublicSurface(shape: .rounded(radius), paints: [.solid(PublicColor.lampGreen)],
-                          shadows: [.inset(0, 1, 0, 0, 0xFFFFFF59), .inset(0, -7, 8, 0, 0x0000002E)])
-        case .armed:
-            PublicSurface(shape: .rounded(radius), paints: [.solid(PublicColor.text)],
-                          shadows: [.inset(0, 1, 0, 0, 0xFFFFFFFF), .inset(0, -7, 8, 0, 0x0000002E),
-                                    .outer(0, 0, 8, 0, 0xFFFFFF59)])
-        case .off:
-            PublicSurface(shape: .rounded(radius), paints: [.solid(PublicColor.lampOff)],
-                          shadows: [.inset(0, 1, 0, 0, 0xFFFFFF1A), .inset(0, -7, 8, 0, 0x0000002E)])
-        }
-        surface.equatable()
-            .frame(width: size, height: size)
+        PublicSurface(shape: .rounded(5), paints: [.solid(PublicColor.lampGreen)],
+                      shadows: [.inset(0, 1, 0, 0, 0xFFFFFF59), .inset(0, -7, 8, 0, 0x0000002E)])
+            .equatable()
+            .frame(width: 16, height: 16)
             .accessibilityHidden(true)
     }
 }
