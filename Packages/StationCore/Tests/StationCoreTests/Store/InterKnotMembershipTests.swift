@@ -23,13 +23,14 @@ struct InterKnotMembershipTests {
         try archive.recordToday(claimed)
         try archive.recordEngagementPresented(400, for: uid, at: before)
 
-        #expect(claimed.polychromesToCome(at: before, clock: region.clock) == 90)
-        #expect(claimed.polychromesToCome(at: reset, clock: region.clock) == 180)
+        #expect(archive.interKnotPassProjection(for: uid, at: before)?.polychromesToCome == 90)
         #expect(archive.engagementLastPresented(for: uid, at: before) == 400)
         #expect(archive.engagementLastPresented(for: uid, at: reset) == 0)
         let waiting = try #require(archive.interKnotPassProjection(for: uid, at: reset))
         #expect(waiting.today == GameDay("2026-12-01"))
         #expect(waiting.claimToday == .unverified)
+        #expect(waiting.polychromesToCome == 90)
+        #expect(waiting.isLastDay)
         #expect(waiting.barStrip.last?.state == .waiting)
         #expect(!waiting.showsWaitingClock)
         #expect(waiting.lifetimeCounts.waiting == 1)
@@ -133,6 +134,53 @@ struct InterKnotMembershipTests {
         #expect(archive.interKnotPassProjection(for: uid, at: expiry) == nil)
         try archive.recordToday(snapshot(at: expiry, expiresAt: nil, claimed: false))
         #expect(archive.interKnotPassProjection(for: uid, at: expiry) == nil)
+    }
+
+    /// Every game day from now until expiry pays once, so the count and the last day follow the server reset rather than
+    /// how many whole 24 hours are left. The pass here ends Dec 22 at 20:00, and Dec 22 still pays.
+    @Test(arguments: [
+        ("2026-12-04T09:41:00-05:00", 18, false),
+        ("2026-12-04T21:00:00-05:00", 18, false),
+        ("2026-12-05T03:59:59-05:00", 18, false),
+        ("2026-12-05T04:00:00-05:00", 17, false),
+        ("2026-12-21T21:00:00-05:00", 1, false),
+        ("2026-12-22T03:59:59-05:00", 1, false),
+        ("2026-12-22T04:00:00-05:00", 0, true),
+        ("2026-12-22T19:59:59-05:00", 0, true),
+    ])
+    func toComeCountsTheRemainingClaimDays(at time: String, laterDays: Int, isLastDay: Bool) throws {
+        let now = StoreFixtures.time(time)
+        let expiry = StoreFixtures.time("2026-12-22T20:00:00-05:00")
+        for claimed in [true, false, nil] as [Bool?] {
+            var archive = StoreFixtures.archiveWithProfile()
+            try archive.recordToday(snapshot(at: now, expiresAt: expiry, claimed: claimed))
+            let projection = try #require(archive.interKnotPassProjection(for: uid, at: now))
+            #expect(projection.polychromesToCome == 90 * (laterDays + (claimed == true ? 0 : 1)))
+            #expect(projection.isLastDay == isLastDay)
+            #expect(projection.barStrip.count { $0.state == .toCome } == laterDays)
+        }
+    }
+
+    /// HoYoLAB sends whole seconds left and the read is stamped when the answer arrives, so a pass that ends at the
+    /// reset reads as ending a moment either side of it. Both must name the same last claim day.
+    @Test(arguments: [-0.9, 0, 0.4, 2.5, 30])
+    func aPassEndingAtTheResetKeepsOneLastClaimDay(_ drift: Double) throws {
+        let reset = StoreFixtures.time("2026-12-22T04:00:00-05:00")
+        let now = StoreFixtures.now
+        var archive = StoreFixtures.archiveWithProfile()
+        try archive.recordToday(snapshot(at: now, expiresAt: reset.addingTimeInterval(drift), claimed: true))
+        let projection = try #require(archive.interKnotPassProjection(for: uid, at: now))
+        #expect(projection.lastBlockDay == GameDay("2026-12-21"))
+        #expect(projection.polychromesToCome == 17 * 90)
+
+        let lastMoment = try #require(archive.interKnotPassProjection(for: uid, at: reset.addingTimeInterval(-1)))
+        #expect(lastMoment.isLastDay)
+        #expect(lastMoment.polychromesToCome == 90)
+        if drift > 0 {
+            let afterReset = try #require(archive.interKnotPassProjection(for: uid, at: reset))
+            #expect(afterReset.dayInBlock == 30)
+            #expect(afterReset.polychromesToCome == 90)
+        }
     }
 
     @Test func mergesRenewalEvidenceAndDeduplicatesRepeatedAndStaleReads() throws {
@@ -260,7 +308,7 @@ struct InterKnotMembershipTests {
         let today = StoreFixtures.day("2026-12-01")
         func projection(_ claim: InterKnotMembershipHistory.Claim?) -> InterKnotPassProjection {
             InterKnotPassProjection(today: today, firstObservedDay: today, finalClaimDay: today.adding(days: 29),
-                                    isLastDay: false, claims: claim.map { [today: $0] } ?? [:], polychromesToCome: 2_610)
+                                    claims: claim.map { [today: $0] } ?? [:])
         }
         #expect(projection(.claimed).claimedPercent == 100)
         #expect(projection(.claimed).lifetimeCounts.missed == 0)

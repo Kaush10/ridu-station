@@ -40,19 +40,10 @@ public struct TodaySnapshot: Hashable, Codable, Sendable {
             return expiresAt > now
         }
 
-        public func isLastDay(at now: Date) -> Bool {
-            daysLeft(at: now) == 0
-        }
-
+        /// Whole 24-hour periods until expiry. `InterKnotPassProjection` counts the claims left.
         public func daysLeft(at now: Date) -> Int? {
             guard case .active(let expiresAt) = self, expiresAt > now else { return nil }
             return Int(expiresAt.timeIntervalSince(now) / 86_400)
-        }
-
-        /// Pass a claim status for the game day containing `now`.
-        public func polychromesToCome(at now: Date, claimedToday: Bool?) -> Int {
-            guard let days = daysLeft(at: now) else { return 0 }
-            return (days + (claimedToday == true ? 0 : 1)) * Self.dailyPolychromes
         }
     }
 
@@ -83,11 +74,6 @@ public struct TodaySnapshot: Hashable, Codable, Sendable {
         }
         return MemberCard(daysRemaining: interKnotPass.daysLeft(at: readAt), expiresAt: expiresAt,
                           claimedToday: memberCardClaimedToday)
-    }
-
-    public func polychromesToCome(at now: Date, clock: GameClock) -> Int {
-        let isSameGameDay = clock.day(containing: readAt) == clock.day(containing: now)
-        return interKnotPass.polychromesToCome(at: now, claimedToday: isSameGameDay ? memberCardClaimedToday : nil)
     }
 
     public init(uid: GameUID, readAt: Date, battery: BatteryReading, engagement: Meter, scratchCard: ScratchCard,

@@ -188,20 +188,17 @@ public struct PullPlanner: Hashable, Sendable {
             .map(\.plan)
     }
 
-    func absorbingGuest(_ guest: Self) -> Self {
-        var result = merging(guest)
-        if result.wallet == nil {
-            result.wallet = guest.wallet
-            result.walletSetAt = guest.walletSetAt
-        }
-        result.pity.merge(guest.pity) { saved, _ in saved }
-        return result
-    }
-
+    /// Keeps this planner's balances and adds the plans, wallet, channel pity and horizon it never set.
     func merging(_ other: Self) -> Self {
         if self == PullPlanner() { return other }
 
         var merged = self
+        if wallet == nil {
+            merged.wallet = other.wallet
+            merged.walletSetAt = other.walletSetAt
+        }
+        merged.pity.merge(other.pity) { saved, _ in saved }
+        merged.horizon = horizon ?? other.horizon
         var indexByID: [UUID: Int] = [:]
         for (index, plan) in plans.enumerated() { indexByID[plan.id] = index }
         let incomingIDs = Set(other.plans.map(\.id))

@@ -51,17 +51,18 @@ public struct InterKnotPassProjection: Hashable, Sendable {
     public let barStrip: [Day]
     public let calendarWeeks: [[Day]]
 
-    init(today: GameDay, firstObservedDay: GameDay?, finalClaimDay: GameDay, isLastDay: Bool,
-         claims: [GameDay: InterKnotMembershipHistory.Claim], polychromesToCome: Int) {
+    init(today: GameDay, firstObservedDay: GameDay?, finalClaimDay: GameDay,
+         claims: [GameDay: InterKnotMembershipHistory.Claim]) {
         let blockLength = Self.blockLength
         let queuedDays = (finalClaimDay.index - today.index) / blockLength * blockLength
         let last = finalClaimDay.adding(days: -queuedDays)
         let first = last.adding(days: 1 - blockLength)
         self.today = today
         self.firstObservedDay = firstObservedDay
-        self.isLastDay = isLastDay
+        isLastDay = finalClaimDay == today
         claimToday = claims[today] ?? .unverified
-        self.polychromesToCome = polychromesToCome
+        let claimsLeft = finalClaimDay.index - today.index + (claims[today] == .claimed ? 0 : 1)
+        polychromesToCome = claimsLeft * TodaySnapshot.InterKnotPass.dailyPolychromes
         self.queuedDays = queuedDays
         firstBlockDay = first
         lastBlockDay = last

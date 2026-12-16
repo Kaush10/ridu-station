@@ -34,18 +34,31 @@ struct ClockFuzzTests {
         }
     }
 
-    @Test func passExpiryAndStackedClaimCounts() {
-        let now = StoreFixtures.now
+    @Test func passClaimsCountEveryResetBeforeExpiry() throws {
         var corpus = SplitMix64(seed: 0x9000)
-        for days in [0, 1, 29, 30, 60, 180] + (0..<32).map({ _ in corpus.index(181) }) {
-            let expiry = now + Double(days * 86_400 + 1)
-            let pass = TodaySnapshot.InterKnotPass.active(expiresAt: expiry)
-            #expect(pass.daysLeft(at: now) == days)
-            #expect(pass.polychromesToCome(at: now, claimedToday: true) == 90 * days)
-            #expect(pass.polychromesToCome(at: now, claimedToday: false) == 90 * (days + 1))
-            #expect(pass.isLastDay(at: expiry - 1))
-            #expect(pass.daysLeft(at: expiry) == nil)
-            #expect(pass.polychromesToCome(at: expiry + 1, claimedToday: nil) == 0)
+        for region in ServerRegion.allCases {
+            let clock = region.clock
+            for _ in 0..<64 {
+                let now = StoreFixtures.now + Double(corpus.index(86_400))
+                let expiry = now + Double(61 + corpus.index(180 * 86_400))
+                let claimed = corpus.index(2) == 0
+                let snapshot = TodaySnapshot(
+                    uid: StoreFixtures.uid, readAt: now, battery: StoreFixtures.today(engagement: 0, at: now).battery,
+                    engagement: .init(current: 0, max: 400), scratchCard: .available, videoStore: nil,
+                    interKnotPass: .active(expiresAt: expiry), riduWeekly: nil, lostVoidBounty: nil,
+                    memberCardClaimedToday: claimed)
+                var resets = 0
+                var reset = clock.nextDailyReset(after: now)
+                while reset + 60 < expiry {
+                    resets += 1
+                    reset = clock.nextDailyReset(after: reset)
+                }
+                let projection = try #require(InterKnotMembershipHistory().projection(for: snapshot, clock: clock, at: now))
+                #expect(projection.polychromesToCome == 90 * (resets + (claimed ? 0 : 1)))
+                #expect(projection.isLastDay == (resets == 0))
+                #expect(projection.lastBlockDay.adding(days: projection.queuedDays).index - projection.today.index == resets)
+                #expect(snapshot.interKnotPass.daysLeft(at: expiry) == nil)
+            }
         }
     }
 
