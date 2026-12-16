@@ -2,6 +2,34 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
+nonisolated extension PullsPityTransfer {
+    /// Verified channels whose copy would change what Plan uses.
+    var offers: [Row] { rows.filter(\.differsFromPlan) }
+}
+
+nonisolated extension PullsPityTransfer.Row {
+    var differsFromPlan: Bool {
+        guard let imported else { return false }
+        return switch channel {
+        case .exclusive, .wEngine: imported != planned
+        // Every S-rank here is featured, so a guarantee carries nothing to copy.
+        case .stable, .bangboo: imported.pulls != planned.pulls
+        }
+    }
+}
+
+extension SignalChannel {
+    var pityTitle: String { self == .exclusive ? "Agent" : pullsTitle }
+
+    func pityReadout(_ pity: GachaPity) -> String {
+        switch self {
+        case .exclusive: "\(pity.pulls) · \(pity.guaranteed ? "Guaranteed" : "50/50")"
+        case .wEngine: "\(pity.pulls) · \(pity.guaranteed ? "Guaranteed" : "75/25")"
+        case .stable, .bangboo: "\(pity.pulls)"
+        }
+    }
+}
+
 struct PullsPityTransferSheet: View {
     @Environment(PublicStation.self) private var station
     @Environment(\.dismiss) private var dismiss
@@ -13,13 +41,18 @@ struct PullsPityTransferSheet: View {
         let review = station.inputs.uid.map {
             PullsPityTransfer(uid: $0, archive: station.inputs.archive, standardPool: station.inputs.catalog.standardPool)
         }
+        // A finished save empties the offers just before the sheet closes.
+        let canCopy = saving || review?.offers.isEmpty == false
         StationDrawer(.heroPeek, spacing: 12, prefersFull: true, dismissDisabled: saving) {
             StationDrawerHeader("Copy pity to Plan") {
-                MetalKey("Cancel", compact: true) { dismiss() }
+                MetalKey(canCopy ? "Cancel" : "Done", compact: true) { dismiss() }
                     .disabled(saving)
             }
             if let review {
-                Text("Choose channels to update.").publicText(PullsStyle.body)
+                Text(canCopy ? "Choose channels to update."
+                     : review.rows.contains { $0.imported != nil } ? "Verified pity already matches Plan."
+                     : "No verified pity to copy.")
+                    .publicText(PullsStyle.body)
                 if let checkedAt = review.checkedAt {
                     let checked = PullsFormat(region: station.inputs.region).timestamp(checkedAt)
                     Text("Imported \(checked) · UID \(PullsImportBoard.maskedUID(review.uid))")
@@ -36,7 +69,7 @@ struct PullsPityTransferSheet: View {
                     .publicText(PullsStyle.detail)
             }
         } footer: {
-            if let review {
+            if let review, canCopy {
                 VStack(alignment: .leading, spacing: 8) {
                     if saveFailed {
                         Text("Couldn’t update pity. Check values and choose channels again.")
@@ -55,11 +88,13 @@ struct PullsPityTransferSheet: View {
                 .padding(.vertical, 8)
             }
         }
-        .onChange(of: review) { _, _ in channels.removeAll() }
+        .onChange(of: review) { _, _ in
+            if !saving { channels.removeAll() }
+        }
     }
 
     private var selectedNames: String {
-        SignalChannel.importOrder.filter(channels.contains).map(Self.title).formatted(.list(type: .and))
+        SignalChannel.importOrder.filter(channels.contains).map { $0.pityTitle }.formatted(.list(type: .and))
     }
 
     private var updateTitle: String {
@@ -72,10 +107,10 @@ struct PullsPityTransferSheet: View {
         saveFailed = false
         Task {
             let saved = await station.transferPullPity(review, channels: selection)
-            saving = false
             if saved {
                 dismiss()
             } else {
+                saving = false
                 channels.removeAll()
                 saveFailed = true
             }
@@ -87,17 +122,20 @@ struct PullsPityTransferSheet: View {
             Toggle(isOn: Binding(get: { channels.contains(row.channel) }, set: { selected in
                 if selected { channels.insert(row.channel) } else { channels.remove(row.channel) }
             })) {
-                Text(Self.title(row.channel)).publicText(PullsStyle.rowTitle)
+                Text(row.channel.pityTitle).publicText(PullsStyle.rowTitle)
             }
             .tint(PullsStyle.green)
-            .disabled(row.imported == nil || saving)
+            .disabled(!row.differsFromPlan || saving)
 
             HStack(alignment: .top, spacing: 10) {
-                readout("In Plan", value: Self.value(row.planned, on: row.channel))
-                readout("In History", value: row.imported.map { Self.value($0, on: row.channel) } ?? "Unverified")
+                readout("In Plan", value: row.channel.pityReadout(row.planned))
+                readout("In History", value: row.imported.map { row.channel.pityReadout($0) } ?? "Unverified")
             }
             if row.imported == nil {
                 Text("Needs a verified streak from your last S-rank. Import a fresh link.")
+                    .publicText(PullsStyle.muted)
+            } else if !row.differsFromPlan {
+                Text("Matches Plan.")
                     .publicText(PullsStyle.muted)
             } else if row.manualIsNewer {
                 Text("Plan pity edited since import.")
@@ -118,17 +156,5 @@ struct PullsPityTransferSheet: View {
         .padding(.horizontal, 10)
         .publicSurface(.well(radius: 10))
         .accessibilityElement(children: .combine)
-    }
-
-    private static func title(_ channel: SignalChannel) -> String {
-        channel == .exclusive ? "Agent" : channel.pullsTitle
-    }
-
-    private static func value(_ pity: GachaPity, on channel: SignalChannel) -> String {
-        switch channel {
-        case .exclusive: "\(pity.pulls) · \(pity.guaranteed ? "Guaranteed" : "50/50")"
-        case .wEngine: "\(pity.pulls) · \(pity.guaranteed ? "Guaranteed" : "75/25")"
-        case .stable, .bangboo: "\(pity.pulls)"
-        }
     }
 }

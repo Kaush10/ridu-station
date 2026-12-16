@@ -24,6 +24,14 @@ struct PullsImportBoard {
         let oldest: String
     }
 
+    /// What this import means for Plan. Saving or checking History never writes Plan.
+    struct Handoff: Hashable {
+        let symbol: String
+        let title: String
+        var detail: String?
+        var offersReview = false
+    }
+
     static let privateLinkNote = "Link read once, never saved."
     static let linkSteps = ["Open in-game Signal Search history", "Copy the link", "Paste it here"]
     static let freshLinkSteps = [linkSteps[0], "Copy a fresh link", linkSteps[2]]
@@ -44,8 +52,11 @@ struct PullsImportBoard {
     var checkedAt: String?
     var footnote: String?
     var showsLink = false
-    var showsHistoryOnly = false
-    var showsPityReview = false
+    var handoff: Handoff?
+
+    var prefersFull: Bool {
+        if case .add = key { true } else { progress != nil }
+    }
 
     init(_ flow: PullImportFlow, inputs: PublicInputs) {
         let format = PullsFormat(region: inputs.region)
@@ -94,7 +105,7 @@ struct PullsImportBoard {
             rows = SignalChannel.importOrder.map { Row(channel: $0, detail: PullsFormat.number(summary.added[$0, default: 0])) }
             account = summary.uid.map(Self.maskedUID)
             showsLink = true
-            showsHistoryOnly = true
+            handoff = Handoff(symbol: "tray", title: "History only", detail: "Plan stays as is.")
             key = .add("Save \(PullsFormat.number(summary.addedCount)) pulls")
             footnote = Self.privateLinkNote
         case .nothingNew(_, let summary?):
@@ -105,6 +116,7 @@ struct PullsImportBoard {
             meta = "All \(PullsFormat.number(summary.progress.read)) pulls already saved."
             checkedAt = format.timestamp(summary.importedAt)
             message = "New pulls take time to appear in-game. Try again later."
+            handoff = Self.handoff(for: summary.uid, inputs: inputs)
             key = .viewHistory
         case .nothingNew(_, nil):
             header = "Import history"
@@ -129,7 +141,7 @@ struct PullsImportBoard {
             figureLabel = receipt.count == 1 ? "pull" : "pulls"
             meta = "\(channels) \(channels == 1 ? "channel" : "channels")"
             account = Self.maskedUID(receipt.uid)
-            showsPityReview = true
+            handoff = Self.handoff(for: receipt.uid, inputs: inputs)
             key = .viewHistory
         case .failed(let link, let error):
             header = "Import history"
@@ -167,6 +179,34 @@ struct PullsImportBoard {
             message = "Paste again to retry."
             key = .paste("Paste again")
         }
+    }
+
+    private static func handoff(for uid: GameUID?, inputs: PublicInputs) -> Handoff? {
+        guard let uid, uid == inputs.uid else { return nil }
+        let review = PullsPityTransfer(uid: uid, archive: inputs.archive, standardPool: inputs.catalog.standardPool)
+        let unverified = review.rows.filter { $0.imported == nil }
+        if let first = review.offers.first {
+            let title: String
+            var detail = "Plan stays as is until you choose."
+            switch review.offers.count {
+            case 1:
+                title = "\(first.channel.pityTitle) pity differs from Plan"
+                if let imported = first.imported {
+                    detail = "Plan \(first.channel.pityReadout(first.planned)). "
+                        + "History \(first.channel.pityReadout(imported))."
+                }
+            case 2: title = "\(review.offers.map { $0.channel.pityTitle }.joined(separator: " and ")) differ from Plan"
+            default: title = "\(review.offers.count) channels differ from Plan"
+            }
+            return Handoff(symbol: "arrow.left.arrow.right", title: title, detail: detail, offersReview: true)
+        }
+        if unverified.count == review.rows.count {
+            return Handoff(symbol: "questionmark.circle", title: "Pity unverified",
+                           detail: "Plan can’t be compared without a verified streak from your last S-rank.")
+        }
+        if unverified.isEmpty { return Handoff(symbol: "checkmark.circle", title: "Plan matches History") }
+        return Handoff(symbol: "checkmark.circle", title: "Verified pity matches Plan",
+                       detail: "Unverified: \(unverified.map { $0.channel.pityTitle }.joined(separator: ", ")).")
     }
 
     static func maskedUID(_ uid: GameUID) -> String {

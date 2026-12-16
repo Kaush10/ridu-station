@@ -59,6 +59,8 @@ struct PullsImportSheetTests {
         #expect(board.rows.map(\.detail) == ["64", "0", "0", "0"])
         #expect(board.account == "•••• 0042")
         #expect(board.key == .add("Save 64 pulls"))
+        #expect(board.handoff?.title == "History only")
+        #expect(board.handoff?.offersReview == false)
         #expect(station.inputs.archive.plans == plans)
         #expect(station.inputs.archive.pulls.history(of: uid).records(on: .exclusive).count == 484)
 
@@ -68,7 +70,8 @@ struct PullsImportSheetTests {
         #expect(receipt.header == "Import complete")
         #expect(receipt.figure == 64)
         #expect(receipt.meta == "1 channel")
-        #expect(receipt.showsPityReview)
+        #expect(receipt.handoff?.title == "Agent pity differs from Plan")
+        #expect(receipt.handoff?.offersReview == true)
         #expect(station.inputs.archive.plans == plans)
         #expect(station.inputs.archive.pulls.history(of: uid).records(on: .exclusive).count == 548)
 
@@ -95,6 +98,8 @@ struct PullsImportSheetTests {
         #expect(board.figure == 0)
         #expect(board.checkedAt != nil)
         #expect(board.key == .viewHistory)
+        #expect(board.handoff?.title == "Plan matches History")
+        #expect(board.handoff?.offersReview == false)
         #expect(station.inputs.archive.pulls.lastSyncedAt(for: uid) == station.inputs.now)
         #expect(station.inputs.archive.pulls.history(of: uid) == archive.pulls.history(of: uid))
         #expect(station.inputs.archive.plans == archive.plans)
@@ -157,6 +162,83 @@ struct PullsImportSheetTests {
         #expect(updated.wallet == before.wallet)
         #expect(updated.plans == before.plans)
         #expect(updated.activePlanID == before.activePlanID)
+    }
+
+    private func handoff(_ station: PublicStation) -> PullsImportBoard.Handoff? {
+        PullsImportBoard(station.pullImport, inputs: station.inputs).handoff
+    }
+
+    /// A pull saved without server evidence, which leaves its channel unverified.
+    private func addUnverifiedPulls(on channels: [SignalChannel], to station: PublicStation) async throws {
+        let uid = fixtureRole.uid
+        let time = try #require(station.inputs.archive.pulls.lastSyncedAt(for: uid))
+        let extra = channels.map { channel in
+            PullRecord(id: PullID(rawValue: .max - UInt64(channel.rawValue)), channel: channel, itemID: 1011, name: "Anby",
+                       kind: .agent, rarity: .a, time: time)
+        }
+        _ = await station.write { (archive: inout PublicArchive) throws(PublicArchiveError) in
+            archive.pulls.merge(extra, for: uid)
+        }
+    }
+
+    @Test func theReceiptSettlesOnceTheImportedPityIsCopied() async throws {
+        let station = try await openScene(.pullsImport)
+        try await read(station)
+        await station.addImportedPulls()
+        #expect(handoff(station)?.offersReview == true)
+
+        let review = PullsPityTransfer(uid: fixtureRole.uid, archive: station.inputs.archive,
+                                       standardPool: station.inputs.catalog.standardPool)
+        #expect(review.offers.map(\.channel) == [.exclusive])
+        #expect(await station.transferPullPity(review, channels: [.exclusive]))
+
+        #expect(handoff(station)?.title == "Plan matches History")
+        #expect(handoff(station)?.offersReview == false)
+    }
+
+    @Test func anUpToDateImportOffersVerifiedPityThatDiffersFromPlan() async throws {
+        let station = try await openScene(.pulls)
+        let edited = GachaPity(pulls: 20, guaranteed: false)
+        _ = await station.updatePlanner { planner, now in planner.setPity(edited, on: .exclusive, at: now) }
+        try await read(station)
+
+        #expect(PullsImportBoard(station.pullImport, inputs: station.inputs).title == "Up to date")
+        #expect(handoff(station)?.title == "Agent pity differs from Plan")
+        #expect(handoff(station)?.detail == "Plan 20 · 50/50. History 62 · Guaranteed.")
+        #expect(handoff(station)?.offersReview == true)
+        #expect(station.inputs.archive.plans.planner(of: fixtureRole.uid).pity(on: .exclusive) == edited)
+
+        _ = await station.updatePlanner { planner, now in
+            planner.setPity(GachaPity(pulls: 3, guaranteed: false), on: .wEngine, at: now)
+        }
+        #expect(handoff(station)?.title == "Agent and W-Engine differ from Plan")
+        _ = await station.updatePlanner { planner, now in planner.setPity(.fresh, on: .bangboo, at: now) }
+        #expect(handoff(station)?.title == "3 channels differ from Plan")
+    }
+
+    @Test func unverifiedChannelsAreNeverOfferedOrCalledAMatch() async throws {
+        let station = try await openScene(.pulls)
+        try await read(station)
+
+        try await addUnverifiedPulls(on: [.stable], to: station)
+        _ = await station.updatePlanner { planner, now in planner.setPity(.fresh, on: .stable, at: now) }
+        #expect(handoff(station)?.title == "Verified pity matches Plan")
+        #expect(handoff(station)?.detail == "Unverified: Stable.")
+        #expect(handoff(station)?.offersReview == false)
+
+        try await addUnverifiedPulls(on: [.exclusive, .wEngine, .bangboo], to: station)
+        #expect(handoff(station)?.title == "Pity unverified")
+        #expect(handoff(station)?.offersReview == false)
+    }
+
+    @Test func aGuaranteeOnlyCountsAsADifferenceWhereTheChannelHasOne() async throws {
+        let station = try await openScene(.pulls)
+        try await read(station)
+
+        await station.toggleGuarantee(on: .stable)
+        #expect(handoff(station)?.title == "Plan matches History")
+        await station.toggleGuarantee(on: .exclusive)
+        #expect(handoff(station)?.detail == "Plan 62 · 50/50. History 62 · Guaranteed.")
     }
 
     @Test func staleReviewCannotOverwriteANewerManualEdit() async throws {

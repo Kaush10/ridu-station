@@ -9,7 +9,7 @@ struct PullsImportSheet: View {
 
     var body: some View {
         let board = PullsImportBoard(station.pullImport, inputs: station.inputs)
-        StationDrawer(.heroPeek, spacing: 14, prefersFull: board.progress != nil || board.showsHistoryOnly,
+        StationDrawer(.heroPeek, spacing: 14, prefersFull: board.prefersFull,
                       dismissDisabled: station.isSavingPullImport) {
             StationDrawerHeader(board.header) {
                 if board.header == "Check account" {
@@ -28,19 +28,21 @@ struct PullsImportSheet: View {
                 .publicSurface(.well(radius: 12))
             }
             PullsImportCard(board: board)
-            if board.showsHistoryOnly || board.showsPityReview {
+            if let handoff = board.handoff {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label(board.showsHistoryOnly ? "History only" : "Plan values kept",
-                          systemImage: board.showsHistoryOnly ? "tray" : "checkmark.shield")
+                    Label(handoff.title, systemImage: handoff.symbol)
                         .publicText(PullsStyle.cardTitle)
-                    Text(board.showsHistoryOnly ? "Copy pity to Plan after import."
-                         : "Review imported pity before overwriting manual values.")
-                        .publicText(PullsStyle.detail)
                         .fixedSize(horizontal: false, vertical: true)
-                    if board.showsPityReview {
+                    if let detail = handoff.detail {
+                        Text(detail)
+                            .publicText(PullsStyle.detail)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if handoff.offersReview {
                         MetalKey("Review pity for Plan", fillsWidth: true) { reviewPity = true }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14)
                 .publicSurface(.slab())
             }
