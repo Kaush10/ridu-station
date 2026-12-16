@@ -9,6 +9,11 @@ public struct AgentRoster: Hashable, Codable, Sendable {
             self.value = value
             self.readAt = readAt
         }
+
+        /// A stamp after `now` came from a clock that ran ahead: this read was made before the one at `readAt`.
+        func dated(before readAt: Date, ifAfter now: Date) -> Self {
+            self.readAt > now ? Self(value, readAt: readAt.addingTimeInterval(-1)) : self
+        }
     }
 
     public struct Showcase: Hashable, Codable, Sendable {
@@ -33,7 +38,9 @@ public struct AgentRoster: Hashable, Codable, Sendable {
             return hoyolab
         }
 
-        mutating func record(_ build: AgentBuild, readAt: Date) {
+        mutating func record(_ build: AgentBuild, readAt: Date, now: Date) {
+            enka = enka?.dated(before: readAt, ifAfter: now)
+            hoyolab = hoyolab?.dated(before: readAt, ifAfter: now)
             let read = Read(build, readAt: readAt)
             switch build.source {
             case .enka: enka = Self.newer(enka, read)
@@ -90,31 +97,31 @@ public struct AgentRoster: Hashable, Codable, Sendable {
 
     public func isStarred(_ agent: AgentID) -> Bool { starred.contains(agent) }
 
-    mutating func recordAgents(_ list: [HoYoLABAgentSummary], readAt: Date) {
-        guard agents.map({ readAt >= $0.readAt }) ?? true else { return }
+    mutating func recordAgents(_ list: [HoYoLABAgentSummary], readAt: Date, now: Date = .distantFuture) {
+        guard readAt.replacesRead(at: agents?.readAt, now: now) else { return }
         agents = Read(list, readAt: readAt)
     }
 
-    mutating func recordBangboos(_ list: [HoYoLABBangboo], readAt: Date) {
-        guard bangboos.map({ readAt >= $0.readAt }) ?? true else { return }
+    mutating func recordBangboos(_ list: [HoYoLABBangboo], readAt: Date, now: Date = .distantFuture) {
+        guard readAt.replacesRead(at: bangboos?.readAt, now: now) else { return }
         bangboos = Read(list, readAt: readAt)
     }
 
-    mutating func recordStats(_ read: HoYoLABAccountStats, readAt: Date) {
-        guard stats.map({ readAt >= $0.readAt }) ?? true else { return }
+    mutating func recordStats(_ read: HoYoLABAccountStats, readAt: Date, now: Date = .distantFuture) {
+        guard readAt.replacesRead(at: stats?.readAt, now: now) else { return }
         stats = Read(read, readAt: readAt)
     }
 
-    mutating func recordBuild(_ build: AgentBuild, readAt: Date) {
-        builds[build.agentID, default: Builds()].record(build, readAt: readAt)
+    mutating func recordBuild(_ build: AgentBuild, readAt: Date, now: Date = .distantFuture) {
+        builds[build.agentID, default: Builds()].record(build, readAt: readAt, now: now)
     }
 
-    mutating func recordBuildsRead(at readAt: Date) {
-        if buildsReadAt.map({ readAt > $0 }) ?? true { buildsReadAt = readAt }
+    mutating func recordBuildsRead(at readAt: Date, now: Date = .distantFuture) {
+        if readAt.replacesRead(at: buildsReadAt, now: now) { buildsReadAt = readAt }
     }
 
-    mutating func recordShowcase(_ read: EnkaShowcase, readAt: Date) {
-        guard showcase.map({ readAt >= $0.readAt }) ?? true else { return }
+    mutating func recordShowcase(_ read: EnkaShowcase, readAt: Date, now: Date) {
+        guard readAt.replacesRead(at: showcase?.readAt, now: now) else { return }
         showcase = Showcase(player: read.player, agents: read.builds.map(\.agentID) + read.unresolvedAgents,
                             readAt: readAt, refreshesAt: read.refreshesAt)
     }
@@ -174,32 +181,35 @@ public struct RosterArchive: Hashable, Codable, Sendable {
 
     public subscript(uid: GameUID) -> AgentRoster { byUID[uid] ?? AgentRoster() }
 
-    public mutating func recordAgents(_ agents: [HoYoLABAgentSummary], for uid: GameUID, readAt: Date) {
-        byUID[uid, default: AgentRoster()].recordAgents(agents, readAt: readAt)
+    public mutating func recordAgents(_ agents: [HoYoLABAgentSummary], for uid: GameUID, readAt: Date,
+                                      now: Date = .distantFuture) {
+        byUID[uid, default: AgentRoster()].recordAgents(agents, readAt: readAt, now: now)
     }
 
-    public mutating func recordBangboos(_ bangboos: [HoYoLABBangboo], for uid: GameUID, readAt: Date) {
-        byUID[uid, default: AgentRoster()].recordBangboos(bangboos, readAt: readAt)
+    public mutating func recordBangboos(_ bangboos: [HoYoLABBangboo], for uid: GameUID, readAt: Date,
+                                        now: Date = .distantFuture) {
+        byUID[uid, default: AgentRoster()].recordBangboos(bangboos, readAt: readAt, now: now)
     }
 
-    public mutating func recordStats(_ stats: HoYoLABAccountStats, for uid: GameUID, readAt: Date) {
-        byUID[uid, default: AgentRoster()].recordStats(stats, readAt: readAt)
+    public mutating func recordStats(_ stats: HoYoLABAccountStats, for uid: GameUID, readAt: Date,
+                                     now: Date = .distantFuture) {
+        byUID[uid, default: AgentRoster()].recordStats(stats, readAt: readAt, now: now)
     }
 
     public mutating func setStarred(_ isStarred: Bool, agent: AgentID, for uid: GameUID) {
         byUID[uid, default: AgentRoster()].setStarred(isStarred, agent: agent)
     }
 
-    mutating func recordBuild(_ build: AgentBuild, for uid: GameUID, readAt: Date) {
-        byUID[uid, default: AgentRoster()].recordBuild(build, readAt: readAt)
+    mutating func recordBuild(_ build: AgentBuild, for uid: GameUID, readAt: Date, now: Date) {
+        byUID[uid, default: AgentRoster()].recordBuild(build, readAt: readAt, now: now)
     }
 
-    mutating func recordBuildsRead(for uid: GameUID, at readAt: Date) {
-        byUID[uid, default: AgentRoster()].recordBuildsRead(at: readAt)
+    mutating func recordBuildsRead(for uid: GameUID, at readAt: Date, now: Date) {
+        byUID[uid, default: AgentRoster()].recordBuildsRead(at: readAt, now: now)
     }
 
-    mutating func recordShowcase(_ showcase: EnkaShowcase, for uid: GameUID, readAt: Date) {
-        byUID[uid, default: AgentRoster()].recordShowcase(showcase, readAt: readAt)
+    mutating func recordShowcase(_ showcase: EnkaShowcase, for uid: GameUID, readAt: Date, now: Date) {
+        byUID[uid, default: AgentRoster()].recordShowcase(showcase, readAt: readAt, now: now)
     }
 
     func merging(_ other: RosterArchive) -> RosterArchive {

@@ -1,5 +1,14 @@
 import Foundation
 
+extension Date {
+    /// Whether a read stamped at this date replaces the one stamped `kept`. A read that finishes late never replaces a
+    /// newer one. A stamp after `now` came from a clock that ran ahead and was set back, so any read replaces it.
+    func replacesRead(at kept: Date?, now: Date) -> Bool {
+        guard let kept, kept <= now else { return true }
+        return self >= kept
+    }
+}
+
 public struct TodayCache: Hashable, Codable, Sendable {
     private var latest: [GameUID: TodaySnapshot]
 
@@ -9,13 +18,13 @@ public struct TodayCache: Hashable, Codable, Sendable {
 
     public subscript(uid: GameUID) -> TodaySnapshot? { latest[uid] }
 
-    mutating func record(_ snapshot: TodaySnapshot) {
-        if let previous = latest[snapshot.uid] {
-            guard snapshot.readAt >= previous.readAt else { return }
-            latest[snapshot.uid] = snapshot.retainingBatteryForecast(from: previous)
-        } else {
+    mutating func record(_ snapshot: TodaySnapshot, now: Date) {
+        guard let previous = latest[snapshot.uid], previous.readAt <= now else {
             latest[snapshot.uid] = snapshot
+            return
         }
+        guard snapshot.readAt >= previous.readAt else { return }
+        latest[snapshot.uid] = snapshot.retainingBatteryForecast(from: previous)
     }
 
     func merging(_ other: TodayCache) -> TodayCache {

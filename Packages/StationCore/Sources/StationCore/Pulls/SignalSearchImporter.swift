@@ -87,12 +87,15 @@ public struct SignalSearchImporter: Sendable {
     }
 
     /// `archiveSyncedAt` is when a server read of this account was last saved. Each channel stops at the pulls that read
-    /// covered. Without it the archive may come from an incomplete file, so every channel is read to its end.
+    /// covered. Without it the archive may come from an incomplete file, so every channel is read to its end. A date
+    /// ahead of the clock can't say which pulls were covered, so it counts as none.
     public func run(link text: String, archive: PullHistory = PullHistory(), archiveSyncedAt: Date? = nil,
                     selectedUID: GameUID? = nil,
                     onChange: @Sendable (State) -> Void = { _ in },
                     onProgress: @Sendable (Progress) -> Void = { _ in }) async -> State {
-        var run = SignalImportRun(archive: archive, archiveSyncedAt: archiveSyncedAt)
+        let started = now()
+        let syncedAt = archiveSyncedAt.flatMap { $0 <= started ? $0 : nil }
+        var run = SignalImportRun(archive: archive, archiveSyncedAt: syncedAt)
         func apply(_ event: SignalImportRun.Event) {
             let read = run.progress
             run = run.applying(event)

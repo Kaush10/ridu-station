@@ -46,7 +46,8 @@ extension PublicStation {
         if inputs.checkIn?.signedToday == true { return .alreadyClaimed }
         switch inputs.gate {
         case .paused(let error, _): return WatchClaim(error)
-        case .retryLater(let error, let date) where services.now() < date: return WatchClaim(error)
+        case .retryLater(let error, _) where !inputs.gate.allowsBackgroundRead(at: services.now()):
+            return WatchClaim(error)
         case .open, .retryLater: break
         }
         guard checkInAction != .signing else { return .failed("Check-in already running") }

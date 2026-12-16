@@ -216,6 +216,18 @@ struct SignalSearchImporterTests {
         #expect(again.agentCursors == ["0"])
     }
 
+    /// The clock ran ahead when the last sync was saved, so its date can't say which pulls that read covered.
+    @Test func aSyncDatedAheadOfTheClockDoesNotHideMissingPulls() async throws {
+        let file = try PagedPulls.history(fromFileWith: Array(1...5) + Array(36...55))
+        let probe = ImportProbe(PagedPulls.reply)
+        let ahead = SignalFixtures.now.addingTimeInterval(3 * 86_400)
+        guard case .completed(let summary) = await probe.run(archive: file, archiveSyncedAt: ahead) else {
+            Issue.record("Expected completed, got \(probe.seen)")
+            return
+        }
+        #expect(summary.newRecords.map(\.id) == (6...35).map(PagedPulls.id))
+    }
+
     @Test(arguments: [(45, false), (5, true)])
     func anSRankSavedAsAnotherAgentIsKeptButNeverVerifiesTheGuarantee(pull: Int, isVerified: Bool) async throws {
         let file = try PagedPulls.history(fromFileWith: Array(1...5) + Array(36...55), asLycaon: [pull])

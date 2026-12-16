@@ -124,11 +124,11 @@ public struct EndgameArchive: Hashable, Codable, Sendable {
         var entries: [Int: Entry] = [:]
         var latestRead: LatestRead?
 
-        mutating func record(_ cycles: [Cycle], readAt: Date, complete: Bool) {
+        mutating func record(_ cycles: [Cycle], readAt: Date, complete: Bool, now: Date) {
             for cycle in cycles {
-                keep(Entry(cycle: cycle, readAt: readAt, firstReadAt: readAt))
+                keep(Entry(cycle: cycle, readAt: readAt, firstReadAt: readAt), now: now)
             }
-            guard latestRead.map({ readAt >= $0.readAt }) ?? true else { return }
+            guard readAt.replacesRead(at: latestRead?.readAt, now: now) else { return }
             let observed = Set(cycles.map(\.id))
             let available = complete ? observed : observed.union(latestRead?.cycleIDs ?? [])
             latestRead = LatestRead(cycleIDs: available, readAt: readAt)
@@ -155,12 +155,12 @@ public struct EndgameArchive: Hashable, Codable, Sendable {
             return merged
         }
 
-        private mutating func keep(_ entry: Entry) {
+        private mutating func keep(_ entry: Entry, now: Date = .distantFuture) {
             guard let kept = entries[entry.cycle.id] else {
                 entries[entry.cycle.id] = entry
                 return
             }
-            var newer = entry.readAt >= kept.readAt ? entry : kept
+            var newer = entry.readAt.replacesRead(at: kept.readAt, now: now) ? entry : kept
             newer.firstReadAt = min(entry.firstRead, kept.firstRead)
             entries[entry.cycle.id] = newer
         }
@@ -187,17 +187,19 @@ public struct EndgameArchive: Hashable, Codable, Sendable {
         afterglow = try container.decodeIfPresent([GameUID: [Int: EndgameAfterglowRecord]].self, forKey: .afterglow) ?? [:]
     }
 
-    public mutating func recordShiyuRead(_ cycles: [ShiyuCycle], for uid: GameUID, readAt: Date, complete: Bool = true) {
-        shiyu[uid, default: Ledger()].record(cycles, readAt: readAt, complete: complete)
+    public mutating func recordShiyuRead(_ cycles: [ShiyuCycle], for uid: GameUID, readAt: Date,
+                                         complete: Bool = true, now: Date = .distantFuture) {
+        shiyu[uid, default: Ledger()].record(cycles, readAt: readAt, complete: complete, now: now)
     }
 
-    public mutating func recordAssaultRead(_ cycles: [AssaultCycle], for uid: GameUID, readAt: Date, complete: Bool = true) {
+    public mutating func recordAssaultRead(_ cycles: [AssaultCycle], for uid: GameUID, readAt: Date,
+                                           complete: Bool = true, now: Date = .distantFuture) {
         for cycle in cycles {
             if afterglow[uid]?[cycle.id] == nil {
                 afterglow[uid, default: [:]][cycle.id] = .seeded(from: cycle)
             }
         }
-        assault[uid, default: Ledger()].record(cycles, readAt: readAt, complete: complete)
+        assault[uid, default: Ledger()].record(cycles, readAt: readAt, complete: complete, now: now)
     }
 
     public func assaultAfterglow(for uid: GameUID, cycleID: Int) -> EndgameAfterglowRecord? {
