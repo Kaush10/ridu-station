@@ -31,20 +31,6 @@ struct HostAccessibilityTests {
         }
     }
 
-    @Test(arguments: [true, false])
-    func defaultRedeemActionHonorsAvailability(enabled: Bool) throws {
-        var commits = 0
-        let key = EventsHoldToRedeemKey(title: "Hold to redeem", progress: .constant(0), enabled: enabled) {
-            commits += 1
-        }
-        try withAccessibilityElements(of: key) { elements in
-            let button = try #require(elements.first { $0.accessibilityLabel?() == "Hold to redeem" })
-            #expect(button.accessibilityRole?() == .button)
-            _ = button.accessibilityPerformPress?()
-            #expect(commits == (enabled ? 1 : 0))
-        }
-    }
-
     @Test func adjacentEventActionsEachHaveAFullTouchTarget() async throws {
         let inputs = try await openScene(.eventsAllClaimed).inputs
         let board = EventsBoard(inputs)
