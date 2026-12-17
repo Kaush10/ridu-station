@@ -32,7 +32,7 @@ struct OnDeckLab: View {
     var body: some View {
         let inputs = station.inputs
         let board = station.agentsBoard
-        let sections = board.sections(AgentsQuery())
+        let faces = AgentsDeckFaces(board, inputs: inputs)
         VStack(spacing: 12) {
             HStack(spacing: 12) {
                 Picker("Part", selection: $page) {
@@ -56,22 +56,15 @@ struct OnDeckLab: View {
                 .accessibilityIdentifier("onDeckLab.collapse")
 
             switch page {
-            case .agent:
-                if let deck = AgentsOnDeck(agentsIn: board, sections: sections, inputs: inputs) {
-                    AgentsOnDeckAnchor(deck: deck, tab: AgentsDeckTab(bangboosIn: board, inputs: inputs), lit: lit,
-                                       pace: pace, onOpen: { taps += 1 }, onSwap: { page = .bangboo })
-                }
-            case .bangboo:
-                if let deck = AgentsOnDeck(bangboosIn: board, agentSections: sections, inputs: inputs) {
-                    AgentsOnDeckAnchor(deck: deck, tab: AgentsDeckTab(agentsIn: board, sections: sections), lit: lit,
-                                       pace: pace, onOpen: { taps += 1 }, onSwap: { page = .agent })
-                }
+            case .agent, .bangboo:
+                AgentsOnDeckAnchor(faces: faces, list: page == .agent ? .agents : .bangboos, lit: lit,
+                                   pace: pace, onOpen: { taps += 1 }, onSwap: { page = page == .agent ? .bangboo : .agent })
             case .strip:
                 VStack(spacing: 16) {
-                    if let deck = AgentsOnDeck(agentsIn: board, sections: sections, inputs: inputs) {
+                    if let deck = faces[.agents] {
                         AgentsOnDeckStrip(deck: deck, progress: collapse) { taps += 1 }
                     }
-                    if let deck = AgentsOnDeck(bangboosIn: board, agentSections: sections, inputs: inputs) {
+                    if let deck = faces[.bangboos] {
                         AgentsOnDeckStrip(deck: deck, progress: collapse) { taps += 1 }
                     }
                 }

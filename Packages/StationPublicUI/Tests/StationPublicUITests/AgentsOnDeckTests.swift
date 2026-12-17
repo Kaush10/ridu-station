@@ -13,17 +13,16 @@ struct AgentsOnDeckTests {
         return inputs
     }
 
-    @Test func theStarredLeadIsOnDeckAsPaperDrawsIt() async throws {
+    @Test func specificAgentDisplaysItsOwnBuildAndTags() async throws {
         let inputs = try await inputs()
         let board = AgentsBoard(inputs)
-        let deck = try #require(AgentsOnDeck(agentsIn: board, sections: board.sections(AgentsQuery()), inputs: inputs))
+        let deck = try #require(AgentsDeckFaces(board, inputs: inputs, choices: .init(agents: .specific(1371)))[.agents])
 
         #expect(deck.subject == .agent(AgentID(1371)))
         #expect(deck.kicker == "YUNKUI SUMMIT")
         #expect(deck.name == "Yixuan")
         #expect(deck.tags.map(\.text) == ["Auric Ink", "Rupture"])
         #expect(deck.tags.allSatisfy { $0.icon != nil })
-        #expect(deck.position == "★ 1/3")
         #expect(deck.level == "60")
         let grade = AgentsOnDeck.Grade(tier: "SSS", lead: "+3.3", tone: .up, note: "SINCE NOV 18")
         guard case .agent(grade, "M0", let engine) = deck.cells else {
@@ -35,59 +34,85 @@ struct AgentsOnDeckTests {
         #expect(deck.strip == AgentsOnDeck.Strip(lead: "SSS", delta: "+3.3", isDown: false, line: "60 · M0 · R2"))
     }
 
-    @Test func pagingKeepsTheStripAndReturnTabOnTheSelectedFavorite() async throws {
+    @Test func automaticChoicesUseRatingsWithOrWithoutStars() async throws {
+        for scene in [PublicFixtureScene.agents, .agentsEmptyStarred] {
+            let inputs = try await inputs(scene)
+            let board = AgentsBoard(inputs)
+            let best = try #require(AgentsDeckChoices().agent(in: board, inputs: inputs))
+            #expect(best.report?.score == board.agents.compactMap { $0.report?.score }.max())
+            let missing = AgentsDeckChoices(agents: .specific(-1))
+            #expect(missing.agent(in: board, inputs: inputs)?.id == best.id)
+        }
+    }
+
+    @Test func choicesIncludeUnstarredAgentsAndKeepBothTabsInSync() async throws {
         let inputs = try await inputs()
         let board = AgentsBoard(inputs)
-        let sections = board.sections(AgentsQuery())
-        let stars = board.starredAgents
-        try #require(stars.count == 3)
-        for (index, star) in stars.enumerated() {
-            let deck = try #require(AgentsOnDeck(agentsIn: board, sections: sections, inputs: inputs, selected: star.id))
-            #expect(deck.subject == .agent(star.id))
-            #expect(deck.position == "★ \(index + 1)/3")
-            #expect(deck.previous == (index > 0 ? .agent(stars[index - 1].id) : nil))
-            #expect(deck.next == (index < 2 ? .agent(stars[index + 1].id) : nil))
-            #expect(AgentsDeckTab(agentsIn: board, sections: sections, selected: star.id).last == star.name.uppercased())
+        let agent = try #require(board.agents.first { !$0.isStarred })
+        let bangboo = try #require(AgentsOnDeck.bangboos(board).last)
+        let choices = AgentsDeckChoices(agents: .specific(agent.id.rawValue), bangboos: .specific(bangboo.id))
+        let uid = try #require(inputs.uid)
+        let data = try JSONEncoder().encode([uid: choices])
+        let saved = try JSONDecoder().decode([GameUID: AgentsDeckChoices].self, from: data)
+        let faces = AgentsDeckFaces(board, inputs: inputs, choices: try #require(saved[uid]))
+        #expect(faces[.agents]?.subject == .agent(agent.id))
+        #expect(faces[.bangboos]?.subject == .bangboo(bangboo.id))
+        #expect(faces.tab(under: .bangboos)?.featured == agent.name.uppercased())
+        #expect(faces.tab(under: .agents)?.featured == bangboo.name.uppercased())
+    }
+
+    @Test func recentUpgradeRequiresAGainAndPrefersTheNewestEqualGain() {
+        let now = Date(timeIntervalSince1970: 1000)
+        typealias Upgrade = AgentsDeckChoices.Upgrade
+        let before = Upgrade(agent: AgentID(1), gain: 0.15, date: now - 100)
+        let smaller = Upgrade(agent: AgentID(2), gain: 0.1, date: now)
+        let tied = Upgrade(agent: AgentID(3), gain: 0.15, date: now)
+        #expect(AgentsDeckChoices.recentUpgrade([before, smaller]) == before.agent)
+        #expect(AgentsDeckChoices.recentUpgrade([tied, before, smaller]) == tied.agent)
+        #expect(AgentsDeckChoices.recentUpgrade([Upgrade(agent: AgentID(4), gain: -0.4, date: now)]) == nil)
+        #expect(AgentsDeckChoices.recentUpgrade([]) == nil)
+    }
+
+    @Test func recentUpgradeUsesTheLastTwoScoredBuildsInsteadOfThePinnedBaseline() async throws {
+        var inputs = try await inputs()
+        let board = AgentsBoard(inputs)
+        let uid = try #require(inputs.uid)
+        let miyabi = try #require(board.agent(AgentID(1091))?.build?.value)
+        let other = try #require(board.agent(AgentID(1371))?.build?.value)
+        let borrowed = try #require(AgentBuild(agentID: miyabi.agentID, source: other.source, level: miyabi.level,
+                                               mindscape: miyabi.mindscape, engine: miyabi.engine, discs: other.discs,
+                                               skills: miyabi.skills, stats: miyabi.stats))
+        let profile = AgentBuildProfiles.standard[miyabi.agentID]
+        var history = BuildSnapshotHistory()
+        for (index, build) in [miyabi, borrowed, miyabi].enumerated() {
+            let snapshot = BuildSnapshot(build: build, grade: DiscGradingEngine.grade(build, profile: profile),
+                                         takenAt: Date(timeIntervalSince1970: Double(index)))
+            history.record(snapshot, for: uid)
+            if index == 0 { try history.pinBaseline(snapshot, for: uid) }
         }
-        let missing = AgentsOnDeck(agentsIn: board, sections: sections, inputs: inputs, selected: AgentID(-1))
-        #expect(missing?.subject == .agent(stars[0].id))
+        inputs.archive.builds = history
+        let recent = AgentsDeckChoices(agents: .recentUpgrade)
+        #expect(AgentsDeckChoices().agent(in: board, inputs: inputs)?.id != miyabi.agentID)
+        #expect(recent.agent(in: board, inputs: inputs)?.id == miyabi.agentID)
     }
 
-    @Test func bangbooPagingUsesItsOwnSelection() async throws {
-        let inputs = try await inputs(.agentsBangboos)
+    @Test func recentUpgradeFallsBackToBestWithoutHistory() async throws {
+        var inputs = try await inputs()
+        inputs.archive.builds = BuildSnapshotHistory()
         let board = AgentsBoard(inputs)
-        let order = AgentsOnDeck.bangboos(board)
-        try #require(order.count > 2)
-        let second = try #require(AgentsOnDeck(bangboosIn: board, agentSections: board.sections(AgentsQuery()),
-                                               inputs: inputs, selected: order[1].id))
-        #expect(second.position == "02 / 14")
-        #expect(second.previous == .bangboo(order[0].id))
-        #expect(second.next == .bangboo(order[2].id))
-        #expect(AgentsDeckTab(bangboosIn: board, inputs: inputs, selected: order[1].id).last == second.name.uppercased())
-    }
-
-    @Test func withNothingStarredTheFirstAgentInOrderTakesTheDeck() async throws {
-        let inputs = try await inputs(.agentsEmptyStarred)
-        let board = AgentsBoard(inputs)
-        let sections = board.sections(AgentsQuery())
-        let deck = try #require(AgentsOnDeck(agentsIn: board, sections: sections, inputs: inputs))
-
-        #expect(board.starredAgents.isEmpty)
-        #expect(deck.subject == .agent(try #require(sections.first(where: { $0.kind != .starred })?.agents.first).id))
-        #expect(deck.position == "01 / 36")
+        let recent = AgentsDeckChoices(agents: .recentUpgrade)
+        #expect(recent.agent(in: board, inputs: inputs) == AgentsDeckChoices().agent(in: board, inputs: inputs))
     }
 
     @Test func theBangbooOnDeckReadsAsPaperDrawsIt() async throws {
         let inputs = try await inputs(remoteArt: true)
         let board = AgentsBoard(inputs)
-        let deck = try #require(AgentsOnDeck(bangboosIn: board, agentSections: board.sections(AgentsQuery()),
-                                             inputs: inputs))
+        let deck = try #require(AgentsDeckFaces(board, inputs: inputs)[.bangboos])
 
         #expect(deck.name == "Penguinboo")
         #expect(deck.kicker == "A-RANK BANGBOO")
         #expect(deck.tags.map(\.text) == ["Ice", "Bangboo"])
         #expect(deck.tags.map { $0.icon != nil } == [true, false])
-        #expect(deck.position == "01 / 14")
         #expect(deck.level == "60")
         #expect(deck.art?.host() == "act-upload.hoyoverse.com")
         guard case .bangboo(5, let partners) = deck.cells else {
@@ -101,7 +126,7 @@ struct AgentsOnDeckTests {
 
     @Test func anEmptyAgentsTabStillSwapsBackFromBangboos() {
         let board = AgentsBoard(PublicInputs(now: .now))
-        let agents = AgentsDeckTab(agentsIn: board, sections: [])
+        let agents = AgentsDeckTab(agentsIn: board, order: [])
         #expect(agents.avatars.isEmpty)
         #expect(!agents.linksAccount)
         #expect(AgentsDeckTab(lockedWhileReading: false).linksAccount)
@@ -111,28 +136,27 @@ struct AgentsOnDeckTests {
     @Test func eachTabNamesTheOtherList() async throws {
         let inputs = try await inputs(remoteArt: true)
         let board = AgentsBoard(inputs)
-        let sections = board.sections(AgentsQuery())
+        let faces = AgentsDeckFaces(board, inputs: inputs)
 
-        let bangboos = AgentsDeckTab(bangboosIn: board, inputs: inputs)
+        let bangboos = try #require(faces.bangbooTab)
         #expect(bangboos.title == "BANGBOOS")
         #expect(bangboos.line == "14 · 3 AT 60")
-        #expect(bangboos.last == "PENGUINBOO")
+        #expect(bangboos.featured == "PENGUINBOO")
         #expect(bangboos.avatars.count == 3)
         #expect(bangboos.avatars.allSatisfy { $0.art != nil && $0.face == nil })
 
-        let agents = AgentsDeckTab(agentsIn: board, sections: sections)
+        let agents = faces.agentTab
         #expect(agents.title == "AGENTS")
         #expect(agents.line == "36 · 17 AT 60")
-        #expect(agents.last == "YIXUAN")
-        #expect(agents.avatars.count == 3)
-        #expect(agents.avatars.first == AgentsOnDeck.Avatar(art: board.agent(AgentID(1371))?.art,
-                                                             face: board.agent(AgentID(1371))?.face))
+        let selected = try #require(faces[.agents])
+        #expect(agents.featured == selected.name.uppercased())
+        #expect(agents.avatars.first == AgentsOnDeck.Avatar(art: selected.art, face: selected.face))
     }
 
     @Test func anEnkaOnlyReadSaysWhereTheGradeComesFrom() async throws {
         let inputs = try await inputs(.agentsEnkaOnly)
         let board = AgentsBoard(inputs)
-        let deck = try #require(AgentsOnDeck(agentsIn: board, sections: board.sections(AgentsQuery()), inputs: inputs))
+        let deck = try #require(AgentsDeckFaces(board, inputs: inputs, choices: .init(agents: .specific(1371)))[.agents])
         guard case .agent(let grade, _, _) = deck.cells else {
             Issue.record("Expected agent cells, got \(deck.cells)")
             return
@@ -144,7 +168,7 @@ struct AgentsOnDeckTests {
     @Test func aLossSinceTheBaselineReadsDown() async throws {
         let inputs = try await inputs(.agentsDiffRegression)
         let board = AgentsBoard(inputs)
-        let deck = try #require(AgentsOnDeck(agentsIn: board, sections: board.sections(AgentsQuery()), inputs: inputs))
+        let deck = try #require(AgentsDeckFaces(board, inputs: inputs, choices: .init(agents: .specific(1371)))[.agents])
         guard case .agent(let grade, _, _) = deck.cells else {
             Issue.record("Expected agent cells, got \(deck.cells)")
             return
@@ -158,7 +182,7 @@ struct AgentsOnDeckTests {
         let inputs = try await inputs()
         let board = AgentsBoard(inputs)
         let engines = board.agents.map { agent -> AgentsOnDeck.Engine? in
-            guard case .agent(_, _, let engine) = AgentsOnDeck(agent: agent, position: "", inputs: inputs).cells else {
+            guard case .agent(_, _, let engine) = AgentsOnDeck(agent: agent, inputs: inputs).cells else {
                 return nil
             }
             return engine
@@ -175,7 +199,7 @@ struct AgentsOnDeckTests {
         let inputs = try await inputs(.agentsColdStart)
         let board = AgentsBoard(inputs)
         #expect(!board.kits.isEmpty)
-        #expect(AgentsOnDeck(agentsIn: board, sections: board.sections(AgentsQuery()), inputs: inputs) == nil)
+        #expect(AgentsDeckFaces(board, inputs: inputs, choices: .init(agents: .specific(1371)))[.agents] == nil)
     }
 
     @Test func theDeckPortraitPutsEveryFaceWherePaperPutsYixuans() throws {
@@ -189,36 +213,5 @@ struct AgentsOnDeckTests {
         #expect(abs(other.width * 0.128 - 25.4) < 0.001)
         #expect(abs(other.minX + 0.693 * other.width - 251.51) < 0.001)
         #expect(abs(other.minY + 0.139 * other.height - 29) < 0.001)
-    }
-
-    @Test func theCRTPowersOnOnTheStoryboardTimeline() {
-        func brightness(at time: Double, pace: Double = 1) -> Double {
-            1 - KeyframeTimeline(initialValue: 0.0) { AgentsCRTPower.darkness(pace: pace) }.value(time: time)
-        }
-        let samples = [0.012, 0.036, 0.060, 0.084].map { brightness(at: $0) }
-        for (sample, expected) in zip(samples, [0, 0.55, 0.12, 0.85]) {
-            #expect(abs(sample - expected) < 0.001)
-        }
-        #expect(abs(brightness(at: 0.0965) - 0.45) < 0.01)
-        #expect(abs(brightness(at: 0.36) - 1) < 0.001)
-        #expect(abs(brightness(at: 0.144, pace: 0.25) - 0.55) < 0.001)
-        #expect(abs(brightness(at: 1.44, pace: 0.25) - 1) < 0.001)
-    }
-
-    @Test func aStalledFrameDelaysThePowerOnInsteadOfSkippingIt() {
-        let clock = AgentsCRTClock()
-        let start = Date(timeIntervalSince1970: 0)
-        var brightness = [1 - clock.darkness(at: start, pace: 1), 1 - clock.darkness(at: start + 0.6, pace: 1)]
-        var time = 0.6
-        while !clock.isDone {
-            time += 0.008
-            brightness.append(1 - clock.darkness(at: start + time, pace: 1))
-        }
-        #expect(brightness[1] == 0)
-        for step in [0.55, 0.12, 0.85] {
-            #expect(brightness.contains { abs($0 - step) < 0.001 })
-        }
-        #expect(abs(brightness[brightness.count - 1] - 1) < 0.001)
-        #expect(time < 0.6 + 0.4)
     }
 }

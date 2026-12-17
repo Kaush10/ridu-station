@@ -3,27 +3,72 @@ import StationDesignKit
 import SwiftUI
 
 struct AgentsOnDeckAnchor: View {
-    let deck: AgentsOnDeck
-    let tab: AgentsDeckTab?
-    /// M8: false draws the CRT dark; the flip to true powers it on. The page owns the once-per-session flag.
+    let faces: AgentsDeckFaces
+    let list: AgentsList
     var lit = true
     var pace: Double = 1
+    var menu: AgentsDeckMenu?
+    @State private var pressing = false
     let onOpen: () -> Void
     let onSwap: () -> Void
-    var onPage: ((AgentsOnDeck.Subject) -> Void)?
 
     var body: some View {
-        VStack(spacing: -AgentsOnDeckLayout.tuck) {
-            AgentsOnDeckSlab(deck: deck, lit: lit, pace: pace, onOpen: onOpen)
-                .deckPager(enabled: onPage != nil && (deck.previous != nil || deck.next != nil)) { step in
-                    if let target = step > 0 ? deck.next : deck.previous { onPage?(target) }
+        if let deck = faces[list] {
+            let hasTab = faces.tab(under: list) != nil
+            ZStack(alignment: .top) {
+                if hasTab {
+                    ZStack {
+                        if let tab = faces.bangbooTab {
+                            AgentsTuckedTab(tab: tab, visible: list == .agents, onSwap: onSwap)
+                        }
+                        AgentsTuckedTab(tab: faces.agentTab, visible: list == .bangboos, onSwap: onSwap)
+                    }
+                    .offset(y: AgentsOnDeckLayout.slabHeight - AgentsOnDeckLayout.tuck)
                 }
-                .zIndex(1)
-            if let tab {
-                AgentsTuckedTab(tab: tab, onSwap: onSwap)
+                AgentsSlab {
+                    ZStack {
+                        PublicColor.crtInk
+                        ForEach(faces.screens, id: \.isBangboo) { face in
+                            let on = lit && face.isBangboo == deck.isBangboo
+                            AgentsOnDeckScreen(deck: face, on: on)
+                                .deckFace(face.subject)
+                                .todayPower(on, enter: TodayDeckCues.crtOn, exit: TodayDeckCues.crtDown)
+                        }
+                    }
+                    .frame(height: AgentsOnDeckLayout.screenHeight)
+                } controls: {
+                    ZStack {
+                        ForEach(faces.screens, id: \.isBangboo) { face in
+                            AgentsOnDeckStateRow(deck: face)
+                                .deckFace(face.subject)
+                                .todayStage(lit && face.isBangboo == deck.isBangboo, away: TodayDeckCues.bayAway,
+                                            enter: TodayDeckCues.bayIn, exit: TodayDeckCues.bayOut)
+                        }
+                    }
+                    .padding(.horizontal, 6)
+                }
+                .publicPressed(pressing, release: PublicMotion.passLatch)
+                .onTapGesture(perform: onOpen)
+                .onLongPressGesture(minimumDuration: .infinity, perform: {}, onPressingChanged: { pressing = $0 })
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { onOpen() }
+                .accessibilityLabel("On deck, \(deck.name)")
+                .accessibilityValue(AgentsOnDeckWords.value(deck))
+                .accessibilityHint(deck.isBangboo ? "Opens the Bangboo" : "Opens the build")
+                .accessibilityIdentifier("agents.onDeck")
+                .overlay(alignment: .topTrailing) {
+                    menu
+                        .padding(22)
+                        .todayStage(lit, away: TodayDeckCues.crtTextAway, enter: TodayDeckCues.crtTextIn,
+                                    exit: TodayDeckCues.crtTextOut)
+                }
+            }
+            .modifier(AgentsDeckFit(height: AgentsOnDeckLayout.slabHeight + (hasTab ? AgentsOnDeckLayout.peek : 0)))
+            .transaction { transaction in
+                if pace != 1 { transaction.animation = transaction.animation?.speed(pace) }
             }
         }
-        .modifier(AgentsDeckFit(height: AgentsOnDeckLayout.slabHeight + (tab == nil ? 0 : AgentsOnDeckLayout.peek)))
     }
 }
 
@@ -80,104 +125,9 @@ struct AgentsSlab<Screen: View, Controls: View>: View {
     }
 }
 
-struct AgentsOnDeckSlab: View {
-    let deck: AgentsOnDeck
-    var lit = true
-    var pace: Double = 1
-    let onOpen: () -> Void
-
-    var body: some View {
-        Button(action: onOpen) {
-            AgentsSlab {
-                AgentsOnDeckScreen(deck: deck)
-                    .deckFace(deck.subject)
-                    .modifier(AgentsCRTPower(lit: lit, pace: pace))
-            } controls: {
-                AgentsOnDeckStateRow(deck: deck).deckFace(deck.subject).padding(.horizontal, 6)
-            }
-        }
-        .buttonStyle(AgentsPressStyle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("On deck, \(deck.name)")
-        .accessibilityValue(AgentsOnDeckWords.value(deck))
-        .accessibilityHint(deck.isBangboo ? "Opens the Bangboo" : "Opens the build")
-    }
-}
-
-/// A black veil carries the power-on, so nothing under it re-renders.
-struct AgentsCRTPower: ViewModifier {
-    let lit: Bool
-    var pace: Double = 1
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var powering = false
-
-    func body(content: Content) -> some View {
-        content
-            .overlay {
-                Group {
-                    if !lit {
-                        PublicColor.black
-                    } else if powering {
-                        AgentsCRTVeil(pace: pace) { powering = false }
-                    }
-                }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
-            .onChange(of: lit) { _, lit in powering = lit && !reduceMotion }
-    }
-
-    @KeyframeTrackContentBuilder<Double>
-    static func darkness(pace: Double) -> some KeyframeTrackContent<Double> {
-        let step = PublicMotion.crtFlickerStep / pace
-        let flicker = PublicMotion.crtFlicker.map { 1 - $0 }
-        MoveKeyframe(flicker[0])
-        LinearKeyframe(flicker[0], duration: step)
-        MoveKeyframe(flicker[1])
-        LinearKeyframe(flicker[1], duration: step)
-        MoveKeyframe(flicker[2])
-        LinearKeyframe(flicker[2], duration: step)
-        MoveKeyframe(flicker[3])
-        LinearKeyframe(flicker[3], duration: step)
-        MoveKeyframe(flicker[4])
-        LinearKeyframe(flicker[5], duration: PublicMotion.crtOnDuration / pace - 4 * step, timingCurve: PublicMotion.crtOnCurve)
-    }
-}
-
-private struct AgentsCRTVeil: View {
-    let pace: Double
-    let onDone: () -> Void
-    @State private var clock = AgentsCRTClock()
-
-    var body: some View {
-        TimelineView(.animation) { context in
-            let darkness = clock.darkness(at: context.date, pace: pace)
-            PublicColor.black
-                .opacity(darkness)
-                .onChange(of: clock.isDone) { _, done in if done { onDone() } }
-        }
-    }
-}
-
-/// The power-on's clock advances by at most one 60 Hz frame per drawn frame, so a page busy building itself delays
-/// the flicker instead of skipping it.
-final class AgentsCRTClock {
-    static let maxStep: TimeInterval = 1.0 / 60
-    private var last: Date?
-    private var elapsed: TimeInterval = 0
-    private(set) var isDone = false
-
-    func darkness(at date: Date, pace: Double) -> Double {
-        if let last { elapsed += min(max(date.timeIntervalSince(last), 0), Self.maxStep) }
-        last = date
-        let timeline = KeyframeTimeline(initialValue: 1.0) { AgentsCRTPower.darkness(pace: pace) }
-        isDone = elapsed >= timeline.duration
-        return timeline.value(time: elapsed)
-    }
-}
-
 struct AgentsOnDeckScreen: View {
     let deck: AgentsOnDeck
+    let on: Bool
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -196,7 +146,9 @@ struct AgentsOnDeckScreen: View {
             LinearGradient(colors: [PublicColor.crtInk.opacity(0.7), PublicColor.crtInk.opacity(0)], startPoint: .top, endPoint: .bottom)
                 .frame(height: 48)
         }
-        .overlay(alignment: .top) { osd }
+        .overlay(alignment: .topLeading) {
+            osd.todayStage(on, away: TodayDeckCues.crtTextAway, enter: TodayDeckCues.crtTextIn, exit: TodayDeckCues.crtTextOut)
+        }
         .overlay(alignment: .bottomLeading) { chyron }
     }
 
@@ -236,9 +188,6 @@ struct AgentsOnDeckScreen: View {
                 .publicCastShadow(PublicColor.up.opacity(0.7), radius: 3, shape: .capsule)
             Text("ON DECK")
                 .publicGlow(PublicColor.onAirGlow, radius: 3)
-            Spacer(minLength: 8)
-            PublicLCDText(deck.position, size: 12, weight: .medium)
-                .publicGlow(PublicColor.onAirGlow, radius: 3)
         }
         .fixedPublicFont(.lcd(12, .medium))
         .tracking(12 * 0.08)
@@ -257,6 +206,7 @@ struct AgentsOnDeckScreen: View {
                 .foregroundStyle(PublicColor.white.opacity(0.6))
                 .lineLimit(1)
                 .frame(height: 12)
+                .todayStage(on, away: TodayDeckCues.crtTextAway, enter: TodayDeckCues.crtTextIn, exit: TodayDeckCues.crtTextOut)
             if deck.isBangboo {
                 Text(deck.name)
                     .fixedPublicFont(.text(26, .black, expanded: true))
@@ -266,11 +216,13 @@ struct AgentsOnDeckScreen: View {
                     .minimumScaleFactor(0.6)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(height: 30)
+                    .todayHeadingSink(on, enter: TodayDeckCues.headingIn, exit: TodayDeckCues.crtTextOut)
             } else {
                 // Its natural line is taller than Paper's 38 pt line box; fixed, it keeps its size and overhangs.
                 StationDisplayHeading(deck.name, size: 38, width: 75)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(height: 38)
+                    .todayHeadingSink(on, enter: TodayDeckCues.headingIn, exit: TodayDeckCues.crtTextOut)
             }
             HStack(spacing: 6) {
                 ForEach(Array(deck.tags.enumerated()), id: \.offset) { index, tag in
@@ -287,6 +239,7 @@ struct AgentsOnDeckScreen: View {
                 }
             }
             .frame(height: 15)
+            .todayStage(on, away: TodayDeckCues.crtTextAway, enter: TodayDeckCues.crtTextIn, exit: TodayDeckCues.crtTextOut)
         }
         .frame(width: 190, alignment: .leading)
         .padding(.leading, 16)
@@ -338,9 +291,9 @@ struct AgentsOnDeckStateRow: View {
                 hairline
                 engineCell(engine).padding(.leading, 10).layoutValue(key: AgentsOnDeckGrows.self, value: true)
             case .bangboo(let rank, let partners):
-                rankCell(rank).frame(width: 128, alignment: .leading)
+                rankCell(rank).frame(width: 120, alignment: .leading)
                 hairline
-                cell("LEVEL", deck.level).padding(.leading, 12).frame(width: 70, alignment: .leading)
+                cell("LEVEL", deck.level).padding(.leading, 12).frame(width: 58, alignment: .leading)
                 hairline
                 partnersCell(partners).padding(.leading, 12).layoutValue(key: AgentsOnDeckGrows.self, value: true)
             }
@@ -366,7 +319,7 @@ struct AgentsOnDeckStateRow: View {
             .fixedPublicFont(.text(17, .heavy, expanded: true, tabular: true))
             .foregroundStyle(PublicColor.text)
             .lineLimit(1)
-            .fixedSize()
+            .minimumScaleFactor(0.65)
             .frame(height: 20)
     }
 
@@ -490,7 +443,7 @@ struct AgentsOnDeckRowLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
         let widths = subviews.map { $0.sizeThatFits(.unspecified).width }
         let growing = subviews.filter { $0[AgentsOnDeckGrows.self] }.count
-        let spare = growing > 0 ? max(0, bounds.width - widths.reduce(0, +)) / CGFloat(growing) : 0
+        let spare = growing > 0 ? (bounds.width - widths.reduce(0, +)) / CGFloat(growing) : 0
         var x = bounds.minX
         for (subview, width) in zip(subviews, widths) {
             let grown = width + (subview[AgentsOnDeckGrows.self] ? spare : 0)
@@ -503,25 +456,84 @@ struct AgentsOnDeckRowLayout: Layout {
 
 struct AgentsTuckedTab: View {
     let tab: AgentsDeckTab
+    var visible = true
     let onSwap: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pull: CGFloat = 0
+    @State private var armed = false
+    @State private var swaps = 0
+    @State private var readyAt = Date.distantPast
+
+    private var motion: Animation {
+        if reduceMotion { return PublicMotion.passReduced }
+        return TodayMotion.pace(visible ? PublicMotion.passLatch.delay(TodayDeckLayout.latchDelay) : PublicMotion.tabSnap)
+    }
 
     var body: some View {
-        Button(action: onSwap) {
-            face
-                .padding(.horizontal, 10)
-                .frame(width: AgentsOnDeckLayout.tabWidth, height: AgentsOnDeckLayout.tabHeight, alignment: .top)
-                .clipShape(.rect(bottomLeadingRadius: 16, bottomTrailingRadius: 16))
-                .publicSurface(.batteryTabFrame)
-                .overlay(alignment: .bottom) { TodayTabGrip() }
-                .contentShape(TodayDeckTabBand())
+        control
+            .offset(y: reduceMotion ? 0 : (visible ? pull : -AgentsOnDeckLayout.peek))
+            .opacity(reduceMotion && !visible ? 0 : 1)
+            .animation(motion, value: visible)
+            .onChange(of: visible) { _, shown in
+                if shown { readyAt = Date.now.addingTimeInterval(reduceMotion ? 0.2 : TodayMotion.wait(0.55)) }
+                pull = 0
+                armed = false
+            }
+            .sensoryFeedback(PublicHaptics.batteryArm, trigger: armed) { _, reached in reached }
+            .sensoryFeedback(PublicHaptics.passTuck, trigger: swaps)
+    }
+
+    private var control: some View {
+        face
+            .padding(.horizontal, 10)
+            .frame(width: AgentsOnDeckLayout.tabWidth, height: AgentsOnDeckLayout.tabHeight, alignment: .top)
+            .clipShape(.rect(bottomLeadingRadius: 16, bottomTrailingRadius: 16))
+            .publicSurface(.batteryTabFrame)
+            .overlay(alignment: .bottom) { TodayTabGrip() }
+            .contentShape(TodayDeckTabBand())
+            .onTapGesture(perform: commit)
+            #if os(iOS)
+            .gesture(TodayTabTug(changed: changed, ended: ended, cancelled: cancel))
+            #else
+            .gesture(DragGesture(minimumDistance: 6)
+                .onChanged { changed($0.translation.height) }
+                .onEnded { ended($0.translation.height) })
+            #endif
+            .allowsHitTesting(visible)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(tab.title.capitalized)
+            .accessibilityValue([tab.line.lowercased(), tab.featured?.capitalized].compactMap(\.self).joined(separator: ", "))
+            .accessibilityHint(tab.linksAccount ? "Opens HoYoLAB sign-in" : "Swaps the deck")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { commit() }
+            .accessibilityIdentifier("agents.onDeck.tab")
+            .accessibilityHidden(!visible)
+    }
+
+    private func changed(_ distance: CGFloat) {
+        guard visible, Date.now >= readyAt else { return }
+        if !reduceMotion {
+            withAnimation(PublicMotion.takeOver) {
+                pull = TodayPassTug.offset(forPull: distance, battery: true)
+            }
         }
-        .buttonStyle(DeckTabPressStyle(selected: true))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tab.title.capitalized)
-        .accessibilityValue([tab.line.lowercased(), tab.last.map { "last \($0.capitalized)" }]
-            .compactMap(\.self).joined(separator: ", "))
-        .accessibilityHint(tab.linksAccount ? "Opens HoYoLAB sign-in" : "Swaps the deck")
-        .accessibilityAddTraits(.isButton)
+        armed = TodayPassTug.isArmed(pull: distance)
+    }
+
+    private func ended(_ distance: CGFloat) {
+        if TodayPassTug.isArmed(pull: distance) { commit() } else { cancel() }
+    }
+
+    private func cancel() {
+        armed = false
+        withAnimation(PublicMotion.tabSnap) { pull = 0 }
+    }
+
+    private func commit() {
+        guard visible, Date.now >= readyAt else { return }
+        cancel()
+        if !tab.linksAccount { swaps += 1 }
+        onSwap()
     }
 
     private var face: some View {
@@ -543,12 +555,17 @@ struct AgentsTuckedTab: View {
                 }
             }
             if !tab.avatars.isEmpty || tab.title.contains("+") { Spacer(minLength: 0) }
-            if let last = tab.last {
+            if let featured = tab.featured {
                 VStack(alignment: .trailing, spacing: 3) {
-                    TodayLCDText("LAST", size: 11, weight: .semibold, tracking: 0.08,
+                    TodayLCDText("NEXT", size: 11, weight: .semibold, tracking: 0.08,
                                  ink: PublicColor.a1Green.opacity(PublicInkLevel.label))
                         .frame(height: 13)
-                    TodayLCDText(last, size: 14, weight: .semibold, tracking: 0.02, ink: PublicColor.a1Green)
+                    Text(featured)
+                        .fixedPublicFont(.lcd(14, .semibold))
+                        .tracking(14 * 0.02)
+                        .foregroundStyle(PublicColor.a1Green)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
                         .frame(height: 16)
                 }
             }

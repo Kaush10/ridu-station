@@ -18,9 +18,7 @@ struct AgentsScreen: View {
     @State private var strip = AgentsStripProgress()
     @State private var stripBand = AgentsOnDeckLayout.stripBand
     @State private var position = ScrollPosition()
-    @State private var swaps = 0
-    @State private var featuredAgent: AgentID?
-    @State private var featuredBangboo: Int?
+    @AppStorage("agents.onDeck") private var savedChoices = Data()
     @State private var stripTaps = 0
     @State private var opens = 0
     @State private var browse: AgentsBrowse?
@@ -38,8 +36,9 @@ struct AgentsScreen: View {
         let query = AgentsDeck.query(agentSearch, sort: agentsSort, starredFirst: starredFirst)
         let deck = deck(board, query: query)
         let searched = isSearched
-        let onDeck = searched ? nil : onDeck(board, query: query)
-        let band = onDeck?.deck == nil || board.source == .showcase ? 0 : stripBand
+        let choices = deckChoices(for: inputs.uid)
+        let onDeck = searched ? nil : AgentsDeckFaces(board, inputs: inputs, choices: choices)
+        let band = onDeck?[list] == nil || board.source == .showcase ? 0 : stripBand
         let wordmark = BrushWordmark.Name.agents
         let reading = list == .bangboos ? inputs.readingBangboos : inputs.readingRoster
         let readout = list == .agents && !reading && inputs.showcaseFailure != nil
@@ -68,7 +67,7 @@ struct AgentsScreen: View {
                                  marks: marks, onOpen: { open(deck.targets[$0.id], from: deck) },
                                  menu: { menu(deck.targets[$0.id], board: board) }) {
                             if let onDeck {
-                                anchor(onDeck, band: band)
+                                anchor(onDeck, board: board, choices: choices, band: band)
                             }
                             if !searched, list == .agents, !inputs.readingRoster, inputs.showcaseFailure == nil,
                                [.coldStart, .unread, .emptyShowcase, .emptyRoster].contains(state) {
@@ -88,7 +87,7 @@ struct AgentsScreen: View {
                 .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: searched)
                 .stationSearchResults()
             } pinned: {
-                if let deck = onDeck?.deck, board.source != .showcase {
+                if let deck = onDeck?[list], board.source != .showcase {
                     AgentsStripBand(deck: deck, progress: strip) {
                         stripTaps += 1
                         withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
@@ -114,7 +113,7 @@ struct AgentsScreen: View {
                                tokens: tokens, starredFirst: $starredFirst)
             }
         }
-        .sensoryFeedback(PublicHaptics.segment, trigger: swaps)
+        .sensoryFeedback(PublicHaptics.selection, trigger: choices)
         .sensoryFeedback(PublicHaptics.selection, trigger: stripTaps)
         .sensoryFeedback(PublicHaptics.selection, trigger: opens)
         .sensoryFeedback(trigger: rosterFailures, Self.failureHaptic)
@@ -138,10 +137,6 @@ struct AgentsScreen: View {
             agentSearch = store.agentSearch(.agents)
             bangbooSearch = store.agentSearch(.bangboos)
             if inputs.account.isLinked { list = AgentsList(rawValue: lastList) ?? .agents }
-        }
-        .onChange(of: inputs.uid) {
-            featuredAgent = nil
-            featuredBangboo = nil
         }
         .onChange(of: inputs.account.isLinked) { _, linked in
             if !linked { list = .agents }
@@ -181,42 +176,37 @@ struct AgentsScreen: View {
         return !search.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !search.tokens.isEmpty
     }
 
-    /// The slab names the current list's subject; the tab under it names the other list, while it has one to swap to.
-    /// A list with no subject keeps only the tab, so the swap back is never lost.
-    private func onDeck(_ board: AgentsBoard, query: AgentsQuery) -> (deck: AgentsOnDeck?, tab: AgentsDeckTab?)? {
-        let inputs = station.inputs
-        let sections = board.sections(query)
-        switch list {
-        case .agents:
-            let deck = AgentsOnDeck(agentsIn: board, sections: sections, inputs: inputs, selected: featuredAgent)
-            let tab = board.source == .showcase && deck != nil
-                ? AgentsDeckTab(lockedWhileReading: false, showcase: true)
-                : (board.bangboos.isEmpty ? nil : AgentsDeckTab(bangboosIn: board, inputs: inputs, selected: featuredBangboo))
-            return deck == nil && tab == nil ? nil : (deck, tab)
-        case .bangboos:
-            let deck = AgentsOnDeck(bangboosIn: board, agentSections: sections, inputs: inputs, selected: featuredBangboo)
-            return (deck, AgentsDeckTab(agentsIn: board, sections: sections, selected: featuredAgent))
-        }
+    private var preferences: [GameUID: AgentsDeckChoices] {
+        guard !savedChoices.isEmpty else { return [:] }
+        return (try? JSONDecoder().decode([GameUID: AgentsDeckChoices].self, from: savedChoices)) ?? [:]
     }
 
-    /// The strip's band is always in the page's top inset while there is a slab, so the anchor starts that far up to
-    /// sit where Paper puts it.
+    private func deckChoices(for uid: GameUID?) -> AgentsDeckChoices {
+        uid.flatMap { preferences[$0] } ?? AgentsDeckChoices()
+    }
+
+    private func selection(for list: AgentsList, uid: GameUID?, choices: AgentsDeckChoices) -> Binding<AgentsDeckChoice> {
+        Binding(get: { choices[list] }, set: { choice in
+            guard let uid, station.inputs.uid == uid else { return }
+            var stored = preferences
+            stored[uid, default: AgentsDeckChoices()][list] = choice
+            if let data = try? JSONEncoder().encode(stored) { savedChoices = data }
+        })
+    }
+
     @ViewBuilder
-    private func anchor(_ onDeck: (deck: AgentsOnDeck?, tab: AgentsDeckTab?), band: CGFloat) -> some View {
+    private func anchor(_ faces: AgentsDeckFaces, board: AgentsBoard, choices: AgentsDeckChoices, band: CGFloat) -> some View {
         Group {
-            if let deck = onDeck.deck {
-                AgentsOnDeckAnchor(deck: deck, tab: onDeck.tab, lit: reduceMotion || crtLit || navigation.hasEntered(.agents),
-                                   onOpen: { openOnDeck(deck) }, onSwap: swap) { subject in
-                    switch subject {
-                    case .agent(let id): featuredAgent = id
-                    case .bangboo(let id): featuredBangboo = id
-                    }
-                }
+            if let deck = faces[list] {
+                AgentsOnDeckAnchor(faces: faces, list: list, lit: reduceMotion || crtLit || navigation.hasEntered(.agents),
+                                   menu: AgentsDeckMenu(list: list, board: board,
+                                                        choice: selection(for: list, uid: station.inputs.uid, choices: choices)),
+                                   onOpen: { openOnDeck(deck) }, onSwap: swap)
                     .onAppear(perform: powerOn)
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         AgentsStripProgress.progress(slab: proxy.frame(in: .scrollView), band: band)
                     } action: { strip.value = $0 }
-            } else if let tab = onDeck.tab {
+            } else if let tab = faces.tab(under: list) {
                 AgentsTuckedTab(tab: tab, onSwap: swap)
                     .modifier(AgentsDeckFit(height: AgentsOnDeckLayout.tabHeight))
             }
@@ -237,10 +227,7 @@ struct AgentsScreen: View {
             present(.accountPage(.signIn))
             return
         }
-        swaps += 1
-        withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
-            list = list == .agents ? .bangboos : .agents
-        }
+        list = list == .agents ? .bangboos : .agents
     }
 
     private func openOnDeck(_ deck: AgentsOnDeck) {

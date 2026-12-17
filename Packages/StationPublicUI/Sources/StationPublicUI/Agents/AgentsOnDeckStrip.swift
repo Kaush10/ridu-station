@@ -20,7 +20,7 @@ struct AgentsOnDeckStrip: View {
                             .fill(PublicColor.up)
                             .frame(width: 6, height: 6)
                             .publicCastShadow(PublicColor.up.opacity(0.6), radius: 3, shape: .capsule)
-                        TodayLCDText("ON DECK · \(deck.position)", size: 10, weight: .semibold, tracking: 0.12,
+                        TodayLCDText("ON DECK", size: 10, weight: .semibold, tracking: 0.12,
                                      ink: PublicColor.a1Green)
                             .frame(height: 12)
                     }
