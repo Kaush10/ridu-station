@@ -167,6 +167,7 @@ public struct StationStatus: Hashable, Codable, Sendable {
     }
 }
 
+// style: allow-unwired(GAR-48, expires: 2027-01-31)
 public struct StationStatusClient: Sendable {
     public static let defaultOTAURL = CatalogOTA.url("status-v1.json")
 
