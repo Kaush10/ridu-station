@@ -70,13 +70,10 @@ struct GradeMeter: View {
             GeometryReader { box in
                 let width = box.size.width
                 ZStack(alignment: .leading) {
-                    Capsule().fill(LinearGradient(colors: [PublicColor.black, PublicColor.bezel], startPoint: .top, endPoint: .bottom))
-                        .overlay { Capsule().strokeBorder(PublicColor.white.opacity(0.08), lineWidth: 0.6) }
-                    Capsule().fill(report.tier.ink)
-                        .overlay {
-                            Capsule().fill(LinearGradient(colors: [PublicColor.white.opacity(0.28), .clear, PublicColor.black.opacity(0.14)],
-                                                          startPoint: .top, endPoint: .bottom))
-                        }
+                    Capsule().fill(LinearGradient(colors: [PublicColor.crtInk, PublicColor.ground],
+                                                  startPoint: .top, endPoint: .bottom))
+                        .overlay { Capsule().strokeBorder(PublicColor.white.opacity(0.045), lineWidth: 0.5) }
+                    Capsule().fill(report.tier.meterFill)
                         .overlay {
                             if report.tier >= .god { GradeGleam { Capsule() } }
                         }
@@ -94,7 +91,7 @@ struct GradeMeter: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, compact ? 8 : 10)
-        .publicSurface(compact ? AgentSheetStyle.lcd(16) : AgentSheetStyle.slotDetail)
+        .publicSurface(.well(radius: PublicRadius.instrument))
         .accessibilityElement(children: .combine)
     }
 }

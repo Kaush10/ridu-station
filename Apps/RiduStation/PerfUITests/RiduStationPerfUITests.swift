@@ -600,6 +600,7 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 12))
         button.tap()
         XCTAssertTrue(text("Effective rolls").isHittable)
+        XCTAssertTrue(text("Grade thresholds").isHittable)
         XCTAssertTrue(app.descendants(matching: .any).matching(
             NSPredicate(format: "label BEGINSWITH 'Disc 1,'")).firstMatch.exists)
     }

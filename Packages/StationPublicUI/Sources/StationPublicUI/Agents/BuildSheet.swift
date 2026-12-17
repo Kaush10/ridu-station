@@ -281,16 +281,23 @@ private struct BuildDrawerContent: View {
             }
             if full {
                 expandedPanel(item, height: height)
-                    .transition(.opacity)
+                    .transition(item == .overview ? gradeTransition : .opacity)
             } else if case let .failed(error) = loadState {
                 errorCard(error)
             } else if awaitingBuild {
                 AgentReadingRow(label: "Reading \(board.agent.name)’s build")
             } else {
-                halfGrade.transition(.opacity)
+                halfGrade.transition(gradeTransition)
             }
         }
         .animation(PublicMotion.headFade, value: loadState)
+    }
+
+    private var gradeTransition: AnyTransition {
+        guard !reduceMotion, case .graded = board.state else { return .opacity }
+        // Let the outgoing rank clear before the new labels occupy the same space.
+        return .asymmetric(insertion: .opacity.animation(PublicMotion.wellInkBeat.delay(0.06)),
+                           removal: .opacity.animation(PublicMotion.crtTextOut))
     }
 
     private func expandedPanel(_ item: BuildTab, height: CGFloat) -> some View {

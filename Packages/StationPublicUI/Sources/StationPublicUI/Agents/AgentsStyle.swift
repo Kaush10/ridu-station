@@ -15,6 +15,17 @@ extension BuildGrade.Tier {
         }
     }
 
+    var meterFill: AnyShapeStyle {
+        switch self {
+        case .b: AnyShapeStyle(Color(hex: 0xA9AEB6))
+        case .a: AnyShapeStyle(PublicColor.white)
+        case .s: AnyShapeStyle(Color(hex: 0xD7A452))
+        case .ss: AnyShapeStyle(Color(hex: 0xF4AD35))
+        case .sss: AnyShapeStyle(PublicColor.amber)
+        case .god, .zero: AnyShapeStyle(ink)
+        }
+    }
+
     var ink: LinearGradient {
         LinearGradient(colors: gradeColors, startPoint: self >= .god ? .topLeading : .top,
                               endPoint: self >= .god ? .bottomTrailing : .bottom)

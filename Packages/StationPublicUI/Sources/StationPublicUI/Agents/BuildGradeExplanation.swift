@@ -33,37 +33,40 @@ struct BuildGradeExplanation: View {
                     if report.kitFloorApplied || report.fourPieceDocked {
                         line("Disc score", report.discScore.formatted(.percent.precision(.fractionLength(1))))
                     }
-                    if report.kitFloorApplied { line("Stat goals", "Grade floor applied") }
+                    if report.kitFloorApplied { line("Stat goals", "Score raised") }
                     if let dock = board.dock { line("4-piece cap", "\(dock.from.rawValue) → \(dock.to.rawValue)") }
                 }
                 .padding(14)
                 .publicSurface(AgentSheetStyle.lcd(18))
                 GradeMeter(report: report)
-                Text("Each bar shows how many useful rolls a disc earned against its best possible roll total. Stats are weighted for \(board.agent.name).")
-                    .publicText(BuildStyle.body).fixedSize(horizontal: false, vertical: true)
+                thresholds
             }
             .stationHero()
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Grade thresholds").publicText(BuildStyle.title)
-                HStack {
-                    ForEach(BuildGrade.Tier.allCases, id: \.self) { tier in
-                        VStack(spacing: 4) {
-                            GradeLetters(text: tier.rawValue, size: 12)
-                            Text(tier.minimumScore, format: .percent).publicText(BuildStyle.small)
-                        }.frame(maxWidth: .infinity)
+        }
+    }
+
+    private var thresholds: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Grade thresholds").publicText(BuildStyle.title)
+            HStack(spacing: 4) {
+                ForEach(BuildGrade.Tier.allCases, id: \.self) { tier in
+                    VStack(spacing: 4) {
+                        GradeLetters(text: tier.rawValue, size: 12)
+                        Text("\(tier.minimumScore, format: .percent)+")
+                            .publicText(BuildStyle.small)
+                            .accessibilityLabel("\(tier.minimumScore, format: .percent) or higher")
                     }
-                }.lineLimit(1).minimumScaleFactor(0.72)
-                Text("The ceiling assumes four eligible starting stats and five ideal upgrades on each disc. Overcapped stats can lose credit. Main stats and the 2-piece bonus adjust the total before it’s divided by the ceiling.")
-                if let dock = board.dock {
-                    Text(BuildOverviewWords.dock(dock, agent: board.agent.name))
-                } else {
-                    Text("Meeting stat goals can raise the grade floor. A missing or unsuitable 4-piece set can cap the grade.")
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .combine)
                 }
-                StationHairline()
-                Text("Outside the grade").publicText(BuildStyle.title)
-                Text("W-Engine · Built at level 60 with a matching specialty. A level 60 signature counts as maxed at any refinement.")
-                Text("Skills · Built at Core F with two skills at level 10. Maxed at Core F with all five at level 12. Mindscape bonuses are excluded.")
-            }.publicText(BuildStyle.body)
+            }
+            .lineLimit(1).minimumScaleFactor(0.72)
+            Text("Your grade shows how well your Drive Disc stats and set bonuses suit \(board.agent.name).")
+                .publicText(BuildStyle.body)
+                .fixedSize(horizontal: false, vertical: true)
+            if let dock = board.dock {
+                Text(BuildOverviewWords.dock(dock)).publicText(BuildStyle.body)
+            }
         }
     }
 

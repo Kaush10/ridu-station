@@ -288,16 +288,14 @@ struct BuildBoardTests {
         #expect(dock.to == .a)
         #expect(dock.equipped == nil)
         #expect(dock.preferred == ["Yunkui Tales"])
-        #expect(BuildOverviewWords.dock(dock, agent: "Yixuan")
-            == "Rolls earn SS, but no 4-piece set is on, so the grade caps at A. Wear 4pc Yunkui Tales to lift the cap.")
+        #expect(BuildOverviewWords.dock(dock) == "Equip 4 pieces of Yunkui Tales to remove the grade cap.")
         #expect(BuildOverviewWords.dockShort(dock) == "4pc dock · SS → A")
     }
 
-    @Test func anOffProfileFourPieceNamesTheWornSet() {
+    @Test func anOffProfileFourPieceSuggestsCompatibleSets() {
         let dock = BuildBoard.Dock(fit: .offProfile, equipped: "Hormone Punk", preferred: ["Swing Jazz", "Chaos Jazz"],
                                    from: .s, to: .a)
-        #expect(BuildOverviewWords.dock(dock, agent: "Miyabi")
-            == "Rolls earn S, but 4pc Hormone Punk isn’t one of Miyabi’s sets, so the grade caps at A. Wear 4pc Swing Jazz or Chaos Jazz to lift the cap.")
+        #expect(BuildOverviewWords.dock(dock) == "Equip 4 pieces of Swing Jazz or Chaos Jazz to remove the grade cap.")
     }
 
     @Test func aMetCapTargetReadsCapReachedAndAStatTargetReadsMet() async throws {

@@ -194,15 +194,10 @@ enum BuildOverviewWords {
         from == to ? nil : "Met kit targets lift \(from.rawValue) rolls to \(to.rawValue)."
     }
 
-    static func dock(_ dock: BuildBoard.Dock, agent: String) -> String {
-        var words = "Rolls earn \(dock.from.rawValue), but "
-        switch dock.fit {
-        case .missing: words += "no 4-piece set is on"
-        default: words += "4pc \(dock.equipped ?? "the 4-piece set worn") isn’t one of \(agent)’s sets"
-        }
-        words += ", so the grade caps at \(dock.to.rawValue)."
-        if !dock.preferred.isEmpty { words += " Wear 4pc \(dock.preferred.joined(separator: " or ")) to lift the cap." }
-        return words
+    static func dock(_ dock: BuildBoard.Dock) -> String {
+        let sets = dock.preferred.joined(separator: " or ")
+        let target = sets.isEmpty ? "a 4-piece set" : "4 pieces of \(sets)"
+        return "Equip \(target) to remove the grade cap."
     }
 
     static func dockShort(_ dock: BuildBoard.Dock) -> String { "4pc dock · \(dock.from.rawValue) → \(dock.to.rawValue)" }

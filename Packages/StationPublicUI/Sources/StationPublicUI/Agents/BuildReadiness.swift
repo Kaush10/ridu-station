@@ -77,8 +77,8 @@ struct BuildReadinessRow: View {
             .lineLimit(1).minimumScaleFactor(0.78)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 50, maxHeight: .infinity)
-            .background(status.tint.opacity(0.05), in: .rect(cornerRadius: 14))
-            .publicSurface(AgentSheetStyle.lcd(14))
+            .background(status.tint.opacity(0.05), in: .rect(cornerRadius: PublicRadius.instrument, style: .circular))
+            .publicSurface(AgentSheetStyle.lcd(PublicRadius.instrument))
         }
         .buttonStyle(AgentsPressStyle())
     }
