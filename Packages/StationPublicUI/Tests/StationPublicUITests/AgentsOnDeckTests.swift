@@ -31,7 +31,6 @@ struct AgentsOnDeckTests {
         }
         #expect(engine.label == "SIG")
         #expect(engine.value == "R2")
-        #expect(deck.strip == AgentsOnDeck.Strip(lead: "SSS", delta: "+3.3", isDown: false, line: "60 · M0 · R2"))
     }
 
     @Test func automaticChoicesUseRatingsWithOrWithoutStars() async throws {
@@ -121,7 +120,6 @@ struct AgentsOnDeckTests {
         }
         #expect(partners.line == "4 Ice")
         #expect(partners.avatars.count == 2)
-        #expect(deck.strip == AgentsOnDeck.Strip(lead: "R5", delta: nil, isDown: false, line: "60 · 4 Ice"))
     }
 
     @Test func anEmptyAgentsTabStillSwapsBackFromBangboos() {
@@ -162,7 +160,6 @@ struct AgentsOnDeckTests {
             return
         }
         #expect(grade == AgentsOnDeck.Grade(tier: "SSS", lead: "Enka", tone: .source, note: "EXACT ROLLS"))
-        #expect(deck.strip.delta == nil)
     }
 
     @Test func aLossSinceTheBaselineReadsDown() async throws {
@@ -175,7 +172,6 @@ struct AgentsOnDeckTests {
         }
         #expect(grade.tone == .down)
         #expect(grade.lead?.hasPrefix("\u{2212}") == true)
-        #expect(deck.strip.isDown)
     }
 
     @Test func anEngineCellReadsSigOnlyForTheAgentsOwnEngine() async throws {

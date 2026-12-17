@@ -202,7 +202,6 @@ nonisolated public enum PublicColor {
     public static let crtBeam = Color(hex: 0xDDEBFF)
     public static let crtInk = Color(hex: 0x050608)
     public static let crtGlow = Color(hex: 0x141416)
-    public static let crtThumb = Color(hex: 0x151517)
     public static let tvBezelTop = Color(hex: 0x1C1D20)
     static let claimSpectrumRose = Color(hex: 0xFF5F7A)
     static let claimSpectrumGold = Color(hex: 0xFFC94A)

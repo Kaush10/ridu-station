@@ -331,34 +331,40 @@ private struct DeckHeaderBackdrop: View {
 
     var body: some View {
         let reach = strength * (36 - 14 * progress)
-        VStack(spacing: 0) {
-            PublicColor.ground.overlay { PublicColor.sidebarChamber.opacity(progress) }
-            ZStack {
-                if !reduceTransparency && strength > 0 {
-                    Rectangle().fill(.ultraThinMaterial)
-                        .environment(\.colorScheme, .dark)
-                        .overlay(PublicColor.black.opacity(0.72))
-                        .mask {
-                            LinearGradient(stops: [.init(color: PublicColor.black, location: 0),
-                                                   .init(color: PublicColor.black.opacity(0.9), location: 0.35),
-                                                   .init(color: PublicColor.black.opacity(0.2), location: 0.8),
-                                                   .init(color: .clear, location: 1)],
-                                           startPoint: .top, endPoint: .bottom)
-                        }
-                        .opacity(strength)
+        GeometryReader { box in
+            // At rest keep the last 10 pt soft. Once pinned, start just above the title's midpoint.
+            let overlap = 10 + strength * (box.size.height * 0.62 - 10)
+            VStack(spacing: 0) {
+                PublicColor.ground.overlay { PublicColor.sidebarChamber.opacity(progress) }
+                ZStack {
+                    if !reduceTransparency && strength > 0 {
+                        Rectangle().fill(.ultraThinMaterial)
+                            .environment(\.colorScheme, .dark)
+                            .overlay(PublicColor.black.opacity(0.45))
+                            .mask {
+                                LinearGradient(stops: [.init(color: PublicColor.black, location: 0),
+                                                       .init(color: PublicColor.black.opacity(0.86), location: 0.34),
+                                                       .init(color: PublicColor.black.opacity(0.26), location: 0.72),
+                                                       .init(color: .clear, location: 1)],
+                                               startPoint: .top, endPoint: .bottom)
+                            }
+                            .opacity(strength)
+                    }
+                    wash(PublicColor.ground)
+                    wash(PublicColor.sidebarChamber).opacity(progress)
                 }
-                wash(PublicColor.ground)
-                wash(PublicColor.sidebarChamber).opacity(progress)
+                .frame(height: overlap + reach)
             }
-            .frame(height: 10 + reach)
+            .padding(.bottom, -reach)
+            .frame(height: box.size.height)
         }
-        .padding(.bottom, -reach)
     }
 
     private func wash(_ color: Color) -> LinearGradient {
         LinearGradient(stops: [.init(color: color, location: 0),
-                               .init(color: color.opacity(0.82), location: 0.25),
-                               .init(color: color.opacity(0.22), location: 0.65),
+                               .init(color: color.opacity(0.86), location: 0.18),
+                               .init(color: color.opacity(0.38), location: 0.48),
+                               .init(color: color.opacity(0.08), location: 0.8),
                                .init(color: .clear, location: 1)],
                        startPoint: .top, endPoint: .bottom)
     }

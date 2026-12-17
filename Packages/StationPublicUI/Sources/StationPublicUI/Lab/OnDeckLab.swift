@@ -5,14 +5,13 @@ import SwiftUI
 
 struct OnDeckLab: View {
     enum Page: String, CaseIterable, Identifiable {
-        case agent, bangboo, strip
+        case agent, bangboo
         var id: Self { self }
 
         var title: String {
             switch self {
             case .agent: "Agent"
             case .bangboo: "Bangboo"
-            case .strip: "Strip"
             }
         }
     }
@@ -20,7 +19,6 @@ struct OnDeckLab: View {
     @State private var page: Page
     @State private var lit = true
     @State private var slow = false
-    @State private var collapse: CGFloat = 1
     @State private var replays = 0
     @State private var taps = 0
     @Environment(PublicStation.self) private var station
@@ -50,25 +48,9 @@ struct OnDeckLab: View {
                     .accessibilityIdentifier("onDeckLab.replay")
                 Text("taps \(taps)").publicText(DeckLabStyle.slot)
                 Spacer(minLength: 0)
-                Text("collapse \(String(format: "%.2f", collapse))").publicText(DeckLabStyle.slot)
             }
-            Slider(value: $collapse, in: 0...1)
-                .accessibilityIdentifier("onDeckLab.collapse")
-
-            switch page {
-            case .agent, .bangboo:
-                AgentsOnDeckAnchor(faces: faces, list: page == .agent ? .agents : .bangboos, lit: lit,
-                                   pace: pace, onOpen: { taps += 1 }, onSwap: { page = page == .agent ? .bangboo : .agent })
-            case .strip:
-                VStack(spacing: 16) {
-                    if let deck = faces[.agents] {
-                        AgentsOnDeckStrip(deck: deck, progress: collapse) { taps += 1 }
-                    }
-                    if let deck = faces[.bangboos] {
-                        AgentsOnDeckStrip(deck: deck, progress: collapse) { taps += 1 }
-                    }
-                }
-            }
+            AgentsOnDeckAnchor(faces: faces, list: page == .agent ? .agents : .bangboos, lit: lit,
+                               pace: pace, onOpen: { taps += 1 }, onSwap: { page = page == .agent ? .bangboo : .agent })
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
@@ -93,7 +75,7 @@ struct OnDeckLab: View {
 }
 
 public extension View {
-    /// Covers the app with the On Deck lab when its defaults set `onDeckLab` to a page: agent, bangboo or strip.
+    /// Covers the app with the On Deck lab when its defaults set `onDeckLab` to a page: agent or bangboo.
     func onDeckLabLaunch() -> some View {
         overlay {
             if let name = UserDefaults.standard.string(forKey: "onDeckLab") {

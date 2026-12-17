@@ -50,13 +50,6 @@ struct AgentsOnDeck: Hashable, Sendable {
         case bangboo(rank: Int, partners: Partners)
     }
 
-    struct Strip: Hashable, Sendable {
-        let lead: String
-        let delta: String?
-        let isDown: Bool
-        let line: String
-    }
-
     let subject: Subject
     let kicker: String
     let name: String
@@ -69,17 +62,6 @@ struct AgentsOnDeck: Hashable, Sendable {
     let cells: Cells
 
     var isBangboo: Bool { if case .bangboo = subject { true } else { false } }
-
-    var strip: Strip {
-        switch cells {
-        case .agent(let grade, let mind, let engine):
-            let delta = grade.tone == .source ? nil : grade.lead
-            return Strip(lead: grade.tier, delta: delta, isDown: grade.tone == .down,
-                         line: ([level, mind] + (engine.refinement.map { [$0] } ?? [])).joined(separator: " · "))
-        case .bangboo(let rank, let partners):
-            return Strip(lead: "R\(rank)", delta: nil, isDown: false, line: "\(level) · \(partners.line)")
-        }
-    }
 }
 
 extension AgentsOnDeck {

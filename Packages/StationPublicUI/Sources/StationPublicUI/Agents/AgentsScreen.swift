@@ -15,11 +15,8 @@ struct AgentsScreen: View {
     @State private var searching = false
     @State private var opened: [String: String] = [:]
     @State private var crtLit = false
-    @State private var strip = AgentsStripProgress()
-    @State private var stripBand = AgentsOnDeckLayout.stripBand
     @State private var position = ScrollPosition()
     @AppStorage("agents.onDeck") private var savedChoices = Data()
-    @State private var stripTaps = 0
     @State private var opens = 0
     @State private var browse: AgentsBrowse?
     @State private var paged = DeckPageMark<AgentsDeckTarget>()
@@ -38,7 +35,6 @@ struct AgentsScreen: View {
         let searched = isSearched
         let choices = deckChoices(for: inputs.uid)
         let onDeck = searched ? nil : AgentsDeckFaces(board, inputs: inputs, choices: choices)
-        let band = onDeck?[list] == nil || board.source == .showcase ? 0 : stripBand
         let wordmark = BrushWordmark.Name.agents
         let reading = list == .bangboos ? inputs.readingBangboos : inputs.readingRoster
         let readout = list == .agents && !reading && inputs.showcaseFailure != nil
@@ -67,7 +63,7 @@ struct AgentsScreen: View {
                                  marks: marks, onOpen: { open(deck.targets[$0.id], from: deck) },
                                  menu: { menu(deck.targets[$0.id], board: board) }) {
                             if let onDeck {
-                                anchor(onDeck, board: board, choices: choices, band: band)
+                                anchor(onDeck, board: board, choices: choices)
                             }
                             if !searched, list == .agents, !inputs.readingRoster, inputs.showcaseFailure == nil,
                                [.coldStart, .unread, .emptyShowcase, .emptyRoster].contains(state) {
@@ -86,18 +82,7 @@ struct AgentsScreen: View {
                 .animation(PublicMotion.headFade, value: state)
                 .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: searched)
                 .stationSearchResults()
-            } pinned: {
-                if let deck = onDeck?[list], board.source != .showcase {
-                    AgentsStripBand(deck: deck, progress: strip) {
-                        stripTaps += 1
-                        withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
-                            position.scrollTo(edge: .top)
-                        }
-                    }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stripBand = $0 }
-                }
             }
-            // Scrolling to the anchor by id snapped the next drag back to it; the edge does not.
             .scrollPosition($position)
             .scrollDismissesKeyboard(.immediately)
             .modifier(DeckRestore(scope: list.scope, sections: deck.sections, marks: marks, position: $position))
@@ -114,7 +99,6 @@ struct AgentsScreen: View {
             }
         }
         .sensoryFeedback(PublicHaptics.selection, trigger: choices)
-        .sensoryFeedback(PublicHaptics.selection, trigger: stripTaps)
         .sensoryFeedback(PublicHaptics.selection, trigger: opens)
         .sensoryFeedback(trigger: rosterFailures, Self.failureHaptic)
         .task {
@@ -195,7 +179,7 @@ struct AgentsScreen: View {
     }
 
     @ViewBuilder
-    private func anchor(_ faces: AgentsDeckFaces, board: AgentsBoard, choices: AgentsDeckChoices, band: CGFloat) -> some View {
+    private func anchor(_ faces: AgentsDeckFaces, board: AgentsBoard, choices: AgentsDeckChoices) -> some View {
         Group {
             if let deck = faces[list] {
                 AgentsOnDeckAnchor(faces: faces, list: list, lit: reduceMotion || crtLit || navigation.hasEntered(.agents),
@@ -203,16 +187,13 @@ struct AgentsScreen: View {
                                                         choice: selection(for: list, uid: station.inputs.uid, choices: choices)),
                                    onOpen: { openOnDeck(deck) }, onSwap: swap)
                     .onAppear(perform: powerOn)
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        AgentsStripProgress.progress(slab: proxy.frame(in: .scrollView), band: band)
-                    } action: { strip.value = $0 }
             } else if let tab = faces.tab(under: list) {
                 AgentsTuckedTab(tab: tab, onSwap: swap)
                     .modifier(AgentsDeckFit(height: AgentsOnDeckLayout.tabHeight))
             }
         }
         .padding(.horizontal, PublicMetric.gutter)
-        .padding(.top, AgentsOnDeckLayout.slabTop - band)
+        .padding(.top, AgentsOnDeckLayout.slabTop)
     }
 
     private func powerOn() {

@@ -83,11 +83,7 @@ nonisolated enum AgentsOnDeckLayout {
     static let tabHeight: CGFloat = 70
     static let tuck = TodayDeckTab.tuck
     static var peek: CGFloat { tabHeight - tuck }
-    static let stripHeight: CGFloat = 64
-    /// The slab and the strip both sit this far under the lip (02.1, 02.6).
     static let slabTop: CGFloat = 12
-    /// The strip's pinned band at a 370 pt fit: 12 above it, the strip, 10 down to the pinned header (02.6).
-    static let stripBand: CGFloat = slabTop + stripHeight + 10
 
     static func fit(_ available: CGFloat) -> CGFloat { available > 0 ? available / width : 1 }
 }
