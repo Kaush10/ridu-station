@@ -1,7 +1,7 @@
 import SwiftUI
 
 public enum PublicRoot: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case today, events, endgame, agents, pulls, codex
+    case today, agents, codex, events, pulls, endgame
 
     public var id: String { rawValue }
 

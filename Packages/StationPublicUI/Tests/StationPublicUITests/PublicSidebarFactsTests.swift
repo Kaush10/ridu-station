@@ -21,11 +21,11 @@ struct PublicSidebarFactsTests {
 
         #expect(drawer(PublicRoot.allCases, inputs) == [
             "today sun.max Today · 182 / 240",
-            "events calendar Events · 4 to claim",
-            "endgame shield Endgame · Assault 19 h !",
             "agents person.2 Agents · 36",
-            "pulls sparkle Pulls · Pity 62",
             "codex book.closed Codex",
+            "events calendar Events · 4 to claim",
+            "pulls sparkle Pulls · Pity 62",
+            "endgame shield Endgame · Assault 19 h !",
         ])
     }
 

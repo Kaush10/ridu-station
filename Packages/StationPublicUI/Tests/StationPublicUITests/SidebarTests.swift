@@ -88,8 +88,8 @@ struct SidebarTests {
     @Test func sidebarDefaultsToAllSixRootsWithNoFactOnCodex() {
         let roots = PublicRoot.allCases
         #expect(roots.count == 6)
-        #expect(roots.map(\.rawValue) == ["today", "events", "endgame", "agents", "pulls", "codex"])
-        #expect(roots.map(\.title) == ["Today", "Events", "Endgame", "Agents", "Pulls", "Codex"])
+        #expect(roots.map(\.rawValue) == ["today", "agents", "codex", "events", "pulls", "endgame"])
+        #expect(roots.map(\.title) == ["Today", "Agents", "Codex", "Events", "Pulls", "Endgame"])
         #expect(PublicRoot.codex.symbol == "book.closed")
         let inputs = PublicInputs(now: Date(timeIntervalSince1970: 0))
         #expect(PublicRoot.codex.sidebarFact(inputs) == nil)
