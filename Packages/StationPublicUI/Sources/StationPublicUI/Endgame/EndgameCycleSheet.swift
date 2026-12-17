@@ -369,7 +369,7 @@ private struct EndgameLastCycle: View {
     }
 
     private var markText: String {
-        if case .stars(let stars) = row.mark { return "\(stars)★" }
+        if case .stars(let stars) = row.mark { return "\(stars) stars" }
         return row.mark.label
     }
 }

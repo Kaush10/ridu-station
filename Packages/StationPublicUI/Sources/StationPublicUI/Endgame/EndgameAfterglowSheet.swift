@@ -317,7 +317,7 @@ struct EndgameAfterglowSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 2)
             VStack(alignment: .trailing, spacing: 1) {
-                EndgameStars(lit: nextBeat.previousStars, size: 14, spacing: 4, amberUnlit: true)
+                EndgameStars(lit: nextBeat.previousStars, size: 14, spacing: 4)
                 Text("sealed").publicText(EndgameStyle.muted)
             }
             .padding(.top, 2)

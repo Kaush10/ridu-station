@@ -51,7 +51,7 @@ private struct EndgameBestCard: View {
                 Spacer(minLength: 4)
                 if let row {
                     if case .stars(let stars) = row.mark {
-                        Text("\(stars)★").publicText(EndgameStyle.sideFigure)
+                        Text("\(stars) stars").publicText(EndgameStyle.sideFigure)
                     } else {
                         EndgameMarkLabel(mark: row.mark, glyph: EndgameStyle.bestGlyph)
                     }

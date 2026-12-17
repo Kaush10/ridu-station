@@ -83,35 +83,15 @@ struct EndgameLineupFaces: View {
     }
 }
 
-nonisolated struct EndgameStarShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let center = CGPoint(x: rect.midX, y: rect.midY + rect.height * 0.04)
-        let outer = min(rect.width, rect.height) / 2
-        let inner = outer * 0.46
-        var path = Path()
-        for point in 0..<10 {
-            let radius = point.isMultiple(of: 2) ? outer : inner
-            let angle = Double(point) * .pi / 5 - .pi / 2
-            let vertex = CGPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle))
-            if point == 0 { path.move(to: vertex) } else { path.addLine(to: vertex) }
-        }
-        path.closeSubpath()
-        return path
-    }
-}
-
 struct EndgameStars: View {
     let lit: Int
     var size: CGFloat = 14
     var spacing: CGFloat = 4
-    var amberUnlit = false
 
     var body: some View {
         HStack(spacing: spacing) {
             ForEach(0..<Self.perBoss, id: \.self) { index in
-                EndgameStarShape()
-                    .fill(index < lit ? PublicColor.text : (amberUnlit ? EndgameStyle.unlitStarAmber : EndgameStyle.unlitStarWhite))
-                    .frame(width: size, height: size)
+                AssaultMedallion(earned: index < lit, size: size)
             }
         }
         .accessibilityElement()
@@ -640,7 +620,7 @@ struct EndgameAssaultMark: View {
                                   width: side, height: side)
                 var glow = context
                 glow.addFilter(.shadow(color: Color(rgba: 0xFFFFFF40), radius: 4))
-                glow.fill(EndgameStarShape().path(in: rect), with: .linearGradient(
+                glow.fill(AssaultSeal().path(in: rect), with: .linearGradient(
                     Gradient(colors: [PublicColor.white, EndgameStyle.openSilver]),
                     startPoint: CGPoint(x: rect.midX, y: rect.minY), endPoint: CGPoint(x: rect.midX, y: rect.maxY)
                 ))

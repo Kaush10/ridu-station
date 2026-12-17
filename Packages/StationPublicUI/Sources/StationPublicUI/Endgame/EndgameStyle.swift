@@ -175,7 +175,6 @@ enum EndgameStyle {
     static let stageTintInk = Color(hex: 0xE6E8FF)
     static let track = Color(rgba: 0xFFFFFF0D)
     static let rail = Color(rgba: 0xFFFFFF14)
-    static let unlitStarAmber = Color(rgba: 0xFFB40040)
     static let unlitStarWhite = Color(rgba: 0xFFFFFF26)
     static let socketAmberInk = Color(hex: 0x5A4618)
     static let socketAmberGlow = Color(rgba: 0xFFB40026)

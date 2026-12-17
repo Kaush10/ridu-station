@@ -84,6 +84,11 @@ nonisolated public enum PublicColor {
     static let batteryCobaltEdge = Color(hex: 0xDCE7FF)
     static let batteryCrimsonEdge = Color(hex: 0xFFD9DD)
 
+    public static let gaugeIce = Color(hex: 0x96D3FF)
+    public static let gaugeOrange = Color(hex: 0xFF603A)
+    public static let bonus = Color(hex: 0xDAFF38)
+    public static let aluminum = Color(hex: 0xD2D6DE)
+    public static let contact = Color(hex: 0xEFE9DA)
     public static let passYellow = Color(hex: 0xFFE908)
     public static let passStubInk = Color(hex: 0x232327)
     public static let passStubMuted = Color(hex: 0x6A6A70)
@@ -334,4 +339,13 @@ nonisolated public enum PublicMetric {
     public static let lcdHeight: CGFloat = 30
     public static let rarityLine: CGFloat = 3
     public static let sectionGap: CGFloat = 14
+}
+
+enum MarkInk {
+    static let gold = [Color(hex: 0xF4F22A), Color(hex: 0xF6B819), Color(hex: 0xEA7C12)]
+    static let steel = [Color(hex: 0x9DA0A6), Color(hex: 0x84878D), Color(hex: 0x666970)]
+    static let channel = PublicColor.sidebarChamber
+    static let green = PublicColor.lcdInk
+    static let blue = Color(hex: 0xBFCEF6)
+    static func font(_ size: CGFloat) -> Font { SystemTypography().font(.text(size, .black, italic: true)) }
 }

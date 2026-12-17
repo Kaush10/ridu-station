@@ -21,7 +21,7 @@ struct EndgameAfterglowStarSocket: View {
                                   shadows: [.inset(0, 1, 0, 0, 0xFFFFFFFF), .inset(0, -2, 0, 0, 0x00000024),
                                             .outer(0, 0, 0, 1, 0x000000FF), .outer(0, 4, 10, 0, 0x00000099)])
                         .equatable()
-                    EndgameStarShape()
+                    AssaultSeal()
                         .fill(PublicColor.onLit)
                         .frame(width: iconSize, height: iconSize)
                 }
@@ -30,7 +30,7 @@ struct EndgameAfterglowStarSocket: View {
             } else if isLit {
                 ZStack {
                     PublicSurface.metalKey(shape: .rounded(EndgameStyle.ceremonyStarRadius)).equatable()
-                    EndgameStarShape()
+                    AssaultSeal()
                         .fill(isFresh ? PublicColor.white : PublicColor.text)
                         .frame(width: iconSize, height: iconSize)
                 }
@@ -41,7 +41,7 @@ struct EndgameAfterglowStarSocket: View {
                                   shadows: [.inset(0, 1, 3, 0, 0x000000B3), .outer(0, 0, 0, 1, 0x000000FF),
                                             .outer(0, 0, 10, 0, 0xFFB40026)])
                         .equatable()
-                    EndgameStarShape()
+                    AssaultSeal()
                         .fill(EndgameStyle.socketAmberInk)
                         .frame(width: iconSize, height: iconSize)
                 }
