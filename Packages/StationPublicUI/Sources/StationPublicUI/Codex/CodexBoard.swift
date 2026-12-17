@@ -447,7 +447,7 @@ public struct CodexBoard: Hashable, Sendable {
                     rarity: bangboo.rarity,
                     attribute: bangboo.attribute,
                     faction: bangboo.faction,
-                    art: remoteArt ? bangboo.portrait : nil,
+                    art: remoteArt ? CodexArtwork.bangbooPortrait(bangboo) ?? bangboo.portrait : nil,
                     ownedLevel: owned?.level,
                     ownedRank: owned?.rank
                 )

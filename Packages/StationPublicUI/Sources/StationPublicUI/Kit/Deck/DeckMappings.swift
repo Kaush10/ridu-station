@@ -55,7 +55,7 @@ extension DeckCard {
         let attribute = catalog?.attribute.flatMap { CodexArtwork.icon(for: $0) }
         let faction = catalog?.faction
         self.init(
-            id: "bangboo-\(bangboo.id)", name: bangboo.name, art: .contained(bangboo.art), mark: attribute,
+            id: "bangboo-\(bangboo.id)", name: bangboo.name, art: .bangboo(bangboo.art), mark: attribute,
             edge: Attribute.tint(catalog?.attribute), rarity: DeckRank(bangboo.rarity).map(DeckRarity.edge) ?? .none,
             tile: DeckTileText(nameLines: 1, meta: .plain("\(level) · R\(bangboo.rank)"), grade: nil),
             row: DeckRowText(sub: .icons([attribute] + (faction.map { [CodexArtwork.icon(forFaction: $0)] } ?? []),
@@ -143,7 +143,7 @@ extension DeckCard {
         let owned = codexBangboo.ownedLevel.map { "Lv \($0) · R\(codexBangboo.ownedRank ?? 0)" }
         let glyph = faction ?? codexBangboo.attribute?.rawValue
         self.init(
-            id: "codex-bangboo-\(codexBangboo.id)", name: codexBangboo.name, art: .contained(codexBangboo.art),
+            id: "codex-bangboo-\(codexBangboo.id)", name: codexBangboo.name, art: .bangboo(codexBangboo.art),
             mark: attribute, edge: Attribute.tint(codexBangboo.attribute), rarity: rank.map(DeckRarity.wellChip) ?? .none,
             tile: DeckTileText(nameLines: 2, meta: owned.map(DeckMeta.yours) ?? .catalog(faction ?? "", icon: factionIcon),
                                grade: nil),

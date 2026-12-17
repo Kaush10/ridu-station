@@ -376,6 +376,28 @@ struct DeckCardTests {
 }
 
 struct DeckMorphTests {
+    @Test func bangbooGalleryCentersTheFaceAndKeepsTheLedgerCrop() throws {
+        let square = CGSize(width: 512, height: 512)
+        for width: CGFloat in [100, 118, 132] {
+            let tile = CGSize(width: width, height: 178)
+            let crop = try #require(BangbooCardFraming.place(image: square, frame: tile, progress: 0))
+            #expect(crop.width == 2 * width)
+            #expect(abs(crop.minX + 0.40 * crop.width - width / 2) < 0.01)
+            #expect(abs(crop.minY + 0.41 * crop.height - width / 2) < 0.01)
+
+            let tall = CGSize(width: 453, height: 672)
+            let portrait = try #require(BangbooCardFraming.place(image: tall, frame: tile, progress: 0))
+            #expect(abs(portrait.midX - crop.midX) < 0.01)
+            #expect(abs(portrait.height - crop.height) < 0.01)
+            #expect(abs(portrait.width / portrait.height - tall.width / tall.height) < 0.001)
+        }
+        let avatar = CGSize(width: 44, height: 44)
+        let row = try #require(BangbooCardFraming.place(image: square, frame: avatar, progress: 1))
+        #expect(row.width == 66)
+        #expect(row.midX == 22)
+        #expect(abs(row.minY + 3.96) < 0.01)
+    }
+
     @Test func theStaggerAddsTwentyMillisecondsPerVisibleItemUpToTheEighth() {
         #expect(DeckMorph.delay(0) == 0)
         #expect(abs(DeckMorph.delay(3) - 0.06) < 1e-9)

@@ -181,7 +181,8 @@ public struct AgentsBoard: Hashable, Sendable {
         bangboos = (roster.bangboos?.value ?? []).map { bangboo in
             let known = catalog.rosterBangboo(id: bangboo.id, name: bangboo.name)
             return Bangboo(id: bangboo.id, name: bangboo.name, rarity: bangboo.rarity ?? known?.rarity,
-                           level: bangboo.level, rank: bangboo.rank, art: art ? known?.portrait : nil)
+                           level: bangboo.level, rank: bangboo.rank,
+                           art: art ? known.flatMap(CodexArtwork.bangbooPortrait) ?? known?.portrait : nil)
         }
         starred = roster.starred.filter(owned.contains)
         catalogSets = catalog.discSets

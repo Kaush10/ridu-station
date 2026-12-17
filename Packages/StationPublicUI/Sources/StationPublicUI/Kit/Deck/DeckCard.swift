@@ -17,7 +17,7 @@ struct DeckCard: Hashable, Identifiable, Sendable {
 
 enum DeckArt: Hashable, Sendable {
     case portrait(URL?, AgentArtFace?)
-    case contained(URL?)
+    case bangboo(URL?)
     case cutout(URL?)
     case object(URL?)
     case discFace(URL?)

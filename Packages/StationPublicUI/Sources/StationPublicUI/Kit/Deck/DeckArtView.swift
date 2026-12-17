@@ -108,17 +108,12 @@ struct DeckArtView: View {
                     initials(p, size: size)
                 }
             }
-        case .contained(let url):
-            let side = min(size.width, size.height)
-            let zoom = 1 + 0.5 * p
-            let anchor = UnitPoint(x: 0.5, y: 0.18)
-            PublicRemoteImage(url, fit: true) {
-                initials(p, size: CGSize(width: size.width, height: side))
-                    .scaleEffect(1 / zoom, anchor: anchor)
+        case .bangboo(let url):
+            PublicFramedImage(url, framing: p == 0 ? "bangboo.tile" : "bangboo.avatar", live: p > 0 && p < 1) {
+                BangbooCardFraming.place(image: $0, frame: $1, progress: p)
+            } placeholder: {
+                initials(p, size: size)
             }
-            .frame(width: size.width, height: side)
-            .scaleEffect(zoom, anchor: anchor)
-            .frame(maxHeight: .infinity, alignment: .top)
         case .cutout(let url):
             let zoom = 1 + 0.4 * p
             let anchor = UnitPoint(x: 0.5, y: 0.22)
@@ -177,4 +172,23 @@ struct DeckArtView: View {
 
 extension EnvironmentValues {
     @Entry var deckCell = DeckCell.grid
+}
+
+nonisolated enum BangbooCardFraming {
+    static func place(image: CGSize, frame: CGSize, progress: Double) -> CGRect? {
+        guard image.width > 0, image.height > 0, frame.width > 0, frame.height > 0 else { return nil }
+        // The portraits face left. In the gallery, the eyes sit near (0.40, 0.41) of the
+        // square art canvas. Double the art and center that point above the nameplate.
+        let side = min(frame.width, frame.height)
+        let canvas = DeckMorph.lerp(
+            CGRect(x: -0.30, y: -0.32, width: 2, height: 2),
+            CGRect(x: -0.25, y: -0.09, width: 1.5, height: 1.5),
+            progress
+        )
+        let scale = side * canvas.width / max(image.width, image.height)
+        let size = CGSize(width: image.width * scale, height: image.height * scale)
+        return CGRect(x: (frame.width - side) / 2 + side * canvas.midX - size.width / 2,
+                      y: side * canvas.midY - size.height / 2,
+                      width: size.width, height: size.height)
+    }
 }
