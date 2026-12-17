@@ -19,7 +19,9 @@ nonisolated struct BatteryGlance: Hashable {
         self.date = date
     }
 
+    #if os(watchOS)
     var tone: WatchTone { WatchTone(level) }
+    #endif
     var fraction: Double { Swift.min(1, Double(value) / Double(Swift.max(1, max))) }
     var isCharging: Bool { level == .charging || level == .nearCap }
 
@@ -45,16 +47,6 @@ nonisolated struct BatteryGlance: Hashable {
     var fullTime: String? {
         guard isCharging, let fullAt else { return nil }
         return fullAt.formatted(date: .omitted, time: .shortened)
-    }
-
-    var symbol: String {
-        switch fraction {
-        case ..<0.13: "battery.0percent"
-        case ..<0.38: "battery.25percent"
-        case ..<0.63: "battery.50percent"
-        case ..<0.88: "battery.75percent"
-        default: "battery.100percent"
-        }
     }
 
     var accessibilityLabel: String {

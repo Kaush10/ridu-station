@@ -1,13 +1,7 @@
 import Foundation
 import StationCore
+import StationPublicUI
 import WidgetKit
-
-nonisolated public enum PublicWidgetKind: String, CaseIterable, Sendable {
-    case battery = "StationPublic.Battery"
-    case dailyWeekly = "StationPublic.DailyWeekly"
-    case endgameEvents = "StationPublic.EndgameEvents"
-    case doubleDrop = "StationPublic.DoubleDrop"
-}
 
 nonisolated public enum PublicWidgetTimeline {
     /// How far ahead a timeline reaches before WidgetKit asks again.
@@ -16,16 +10,7 @@ nonisolated public enum PublicWidgetTimeline {
 
     static func faces(_ kind: PublicWidgetKind, _ source: PublicWidgetSource, uid: GameUID? = nil,
                       family: WidgetFamily, from now: Date) -> [PublicWidgetFace] {
-        var activityByDay: [GameDay: PublicWidgetFace.Activity] = [:]
-        return dates(kind, source, uid: uid, from: now).map { date in
-            PublicWidgetBoard.face(source, uid: uid, at: date, kind: kind, family: family) { reading, clock, date in
-                let day = clock.day(containing: date)
-                if let activity = activityByDay[day] { return activity }
-                let activity = PublicWidgetBoard.activity(reading, clock: clock, at: date)
-                activityByDay[day] = activity
-                return activity
-            }
-        }
+        dates(kind, source, uid: uid, from: now).map { PublicWidgetBoard.face(source, uid: uid, at: $0) }
     }
 
     /// The moments a kind's face changes, from `now`.
@@ -37,21 +22,17 @@ nonisolated public enum PublicWidgetTimeline {
         let clock = region.clock
         var marks: [Date] = [now, clock.nextDailyReset(after: now)]
         switch kind {
-        case .battery:
+        case .station:
             marks += charges(face.battery, until: end)
             marks += dropEdges(source, region: region)
-        case .dailyWeekly:
-            marks.append(clock.nextWeeklyReset(after: now))
-            marks += countdown(to: face.weekly.resetsAt, from: now, until: end)
-            marks += countdown(to: face.dailies.resetsAt, from: now, until: end)
-        case .endgameEvents:
+            if let cap = source.snapshot?.profile(uid)?.battery?.observedFullAt {
+                let start = max(1, Int(now.timeIntervalSince(cap) / 1080) + 1)
+                marks += (start..<(start + 80)).map { cap.addingTimeInterval(Double($0 * 1080)) }
+            }
+        case .endgame:
             for close in [face.endgame.assault?.closes, face.endgame.shiyu?.closes].compactMap({ $0 }) {
                 marks += countdown(to: close, from: now, until: end)
             }
-            marks += eventEdges(source, region: region)
-        case .doubleDrop:
-            marks += dropEdges(source, region: region)
-            if let drop = face.doubleDrop { marks += countdown(to: drop.ends, from: now, until: end) }
         }
         let dates = Set(marks.filter { $0 >= now && $0 <= end }).sorted()
         return Array(dates.prefix(entryLimit))
@@ -72,12 +53,6 @@ nonisolated public enum PublicWidgetTimeline {
         let hourly = nearest <= farthest ? (nearest...farthest).map { target.addingTimeInterval(-Double($0) * 3600) } : []
         let minutes = (1...59).map { target.addingTimeInterval(-Double($0) * 60) }
         return (hourly + minutes + [target]).filter { $0 > now && $0 <= end }
-    }
-
-    static func eventEdges(_ source: PublicWidgetSource, region: ServerRegion) -> [Date] {
-        let windows = source.snapshot?.events.map { $0.map(\.window) }
-            ?? source.feed.filter { if case .doubleDrop = $0.kind { false } else { true } }.map(\.window)
-        return windows.flatMap { [$0.interval(on: region).start, $0.interval(on: region).end] }
     }
 
     static func dropEdges(_ source: PublicWidgetSource, region: ServerRegion) -> [Date] {

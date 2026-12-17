@@ -170,7 +170,7 @@ private struct EndgameAssaultBay: View {
     }
 
     private func stars(_ stars: Int) -> some View {
-        PublicFigure("\(stars)", unit: " of \(AssaultCycle.maxStars) ★", style: EndgameStyle.figure, unitStyle: EndgameStyle.unit)
+        PublicFigure("\(stars)", unit: " of \(AssaultCycle.maxStars) stars", style: EndgameStyle.figure, unitStyle: EndgameStyle.unit)
     }
 
     private func scoreLine(_ score: Int, change: Int?) -> Text {

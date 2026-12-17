@@ -10,7 +10,12 @@ struct RiduStationApp: App {
         refresh: {
             let previous = launchStation.widgetSnapshot
             await launchStation.backgroundRefresh()
-            if !Task.isCancelled, launchStation.widgetSnapshot != previous { PublicWidgetReloader.reload() }
+            guard !Task.isCancelled else { return }
+            if launchStation.widgetSnapshot != previous { PublicWidgetReloader.reload() }
+            if let snapshot = launchStation.widgetSnapshot {
+                await PublicLiveActivityDriver().refreshRunning(snapshot, at: launchStation.now(),
+                                                               isOn: launchStation.inputs.notify.liveActivity)
+            }
         }
     )
 

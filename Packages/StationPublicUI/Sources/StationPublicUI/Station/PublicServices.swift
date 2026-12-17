@@ -152,7 +152,7 @@ nonisolated public struct PublicServices: Sendable {
 }
 
 nonisolated extension ServerRegion {
-    static func nearest(to zone: TimeZone) -> ServerRegion {
+    public static func nearest(to zone: TimeZone) -> ServerRegion {
         let offset = zone.secondsFromGMT()
         return allCases.min { abs($0.utcOffsetSeconds - offset) < abs($1.utcOffsetSeconds - offset) } ?? .america
     }

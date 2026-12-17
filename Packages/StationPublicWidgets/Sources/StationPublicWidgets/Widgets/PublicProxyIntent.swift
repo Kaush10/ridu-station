@@ -1,5 +1,7 @@
 import AppIntents
 import StationCore
+import StationPublicUI
+import Foundation
 
 nonisolated public struct PublicProxyEntity: AppEntity {
     public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Proxy"
@@ -52,7 +54,38 @@ public struct PublicProxyIntent: WidgetConfigurationIntent {
     @Parameter(title: "Proxy")
     public var proxy: PublicProxyEntity?
 
+    @Parameter(title: "Preset")
+    public var preset: WidgetPresetEntity?
+
     nonisolated public init() {}
 }
 
 nonisolated public struct StationPublicWidgetsIntents: AppIntentsPackage {}
+
+nonisolated public struct WidgetPresetEntity: AppEntity {
+    public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Preset"
+    public static let defaultQuery = WidgetPresetQuery()
+    public let id: UUID
+    let name: String
+    let kind: String
+
+    public var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)", subtitle: "\(kind)")
+    }
+}
+
+public struct WidgetPresetQuery: EntityQuery {
+    nonisolated public init() {}
+    @IntentParameterDependency<PublicProxyIntent>(\.$proxy) var intent
+
+    public func entities(for identifiers: [UUID]) async throws -> [WidgetPresetEntity] {
+        try await suggestedEntities().filter { identifiers.contains($0.id) }
+    }
+
+    public func suggestedEntities() async throws -> [WidgetPresetEntity] {
+        let uid = intent?.proxy.uid ?? PublicWidgetSource.live().snapshot?.selectedUID
+        return WidgetLibrary().presets.filter { $0.uid == uid }.map {
+            WidgetPresetEntity(id: $0.id, name: $0.name, kind: $0.kind.title)
+        }
+    }
+}

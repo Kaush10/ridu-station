@@ -81,8 +81,8 @@ struct CeremonyLabPreviewTests {
         let store = StationIconStore(ceremonyLab: CeremonyLabIconState.buy.script)
         #expect(store.unlockedPacks.isEmpty)
 
-        await store.purchase(.pack(.studio))
-        #expect(store.unlockedPacks == [.studio])
+        await store.purchase(.collection(.icons))
+        #expect(store.unlockedPacks == Set(StationIconPack.allCases))
         #expect(StationIconStore.shared.unlockedPacks.isEmpty)
 
         let installed = StationIconStore.shared.installedIcon

@@ -34,7 +34,7 @@ struct BossDossierEmpty: View {
                 HStack(spacing: 12) {
                     ForEach(0..<3, id: \.self) { index in
                         let size: CGFloat = index == 1 ? 40 : 26
-                        EndgameStarShape()
+                        AssaultSeal()
                             .stroke(style: StrokeStyle(lineWidth: 2, lineJoin: .round))
                             .frame(width: size, height: size)
                             .opacity(index == 1 ? 1 : 0.55)

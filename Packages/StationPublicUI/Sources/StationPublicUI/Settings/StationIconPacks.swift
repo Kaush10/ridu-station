@@ -61,8 +61,8 @@ struct StationIconPacks: View {
     private func status(_ pack: StationIconPack) -> String {
         if store.devicePreview { return "Local" }
         if store.owns(pack) { return "Owned" }
-        if store.pendingOffer == .pack(pack) { return "Pending" }
-        return store.displayPrice(for: .pack(pack)) ?? "Preview"
+        if store.pendingOffer == .collection(.icons) { return "Pending" }
+        return "In App Icons"
     }
 
     private func fan(_ icons: [StationIcon]) -> some View {
@@ -90,44 +90,4 @@ struct StationIconPacks: View {
     }
 }
 
-struct StationSupporter: View {
-    let dark: Bool
-    let owned: Int
-    let icons = StationIconPack.allCases.flatMap(\.icons)
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Color.clear.frame(height: 336)
-                .overlay {
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(70), spacing: 12), count: 7), spacing: 12) {
-                        ForEach(icons) { icon in
-                            StationIconArt(icon: icon, side: 70, dark: dark)
-                        }
-                    }
-                    .frame(width: 562)
-                    .rotationEffect(.degrees(-12))
-                    .accessibilityHidden(true)
-                }
-                .clipped()
-                .overlay {
-                    LinearGradient(colors: [PublicColor.artGround, .clear, .clear, .clear, PublicColor.artGround],
-                                   startPoint: .top, endPoint: .bottom)
-                }
-                .padding(.horizontal, -PublicMetric.gutter)
-            StationIconHeading(title: "Station Supporter",
-                               detail: "All \(icons.count) icons across \(StationIconPack.allCases.count) packs. One purchase, no subscription.")
-            VStack(alignment: .leading, spacing: 14) {
-                Label("Includes future icon packs", systemImage: "square.stack.3d.up")
-                if owned > 0 {
-                    Text("You own \(owned) \(owned == 1 ? "pack" : "packs"). Previous purchases don’t reduce the Supporter price.")
-                        .publicText(PublicType.detail)
-                } else {
-                    Label("Switch icons whenever you like", systemImage: "arrow.triangle.2.circlepath")
-                }
-            }
-            .publicText(PublicTextStyle(16, .medium))
-            .padding(.horizontal, 4)
-        }
-    }
-}
 #endif

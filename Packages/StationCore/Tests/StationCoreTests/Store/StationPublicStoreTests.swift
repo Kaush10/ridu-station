@@ -171,7 +171,6 @@ struct StationPublicStoreTests {
 
         let written = try #require(PublicWidgetSnapshot.read(from: folder.url))
         #expect(written.doubleDrops == [.init(kind: .areaPatrol, window: patrol.window)])
-        #expect(written.events == [.init(id: "Special Visitor", name: "Special Visitor", window: login.window)])
         #expect(written.checkIn == checkIn)
         #expect(written.readsPausedSince == pausedAt)
         let reopened = try StationPublicStore(folder: folder.url, now: now)
@@ -179,7 +178,6 @@ struct StationPublicStoreTests {
         let widget = try #require(PublicWidgetSnapshot.read(from: folder.url))
         #expect(widget.selected?.account.nickname == "Proxy")
         #expect(widget.doubleDrops?.map(\.kind) == [.areaPatrol])
-        #expect(widget.events?.map(\.id) == ["Special Visitor"])
         #expect(widget.checkIn == checkIn)
         #expect(widget.readsPausedSince == pausedAt)
     }
@@ -212,28 +210,27 @@ struct StationPublicStoreTests {
         #expect(selected.battery?.current == 12)
         #expect(snapshot.readStatus(of: selected) == .live(readAt: start))
         #expect(snapshot.assaultWindow == nil)
-        #expect(snapshot.events == [])
+        #expect(snapshot.doubleDrops == [])
     }
 
     @Test func factsReadBeforeTheFeedAnswersKeepTheLastFeedAndReplaceTheRest() async throws {
         let folder = TemporaryFolder()
         let store = try StationPublicStore(folder: folder.url, now: now)
         try await store.update { $0.profiles.upsert(StoreFixtures.role, linkedAccount: StoreFixtures.account) }
-        let login = StoreFixtures.event("Special Visitor", kind: .login, start: "2026-12-02T11:00:00-05:00",
+        let patrol = StoreFixtures.event("Area Patrol", kind: .doubleDrop(.areaPatrol), start: "2026-12-02T11:00:00-05:00",
                                         end: "2027-02-24T05:59:59-05:00")
-        try await store.setWidgetFacts(PublicWidgetFacts(feed: [login], checkIn: nil,
+        try await store.setWidgetFacts(PublicWidgetFacts(feed: [patrol], checkIn: nil,
                                                          gate: .paused(.sessionExpired(retcode: -100), since: StoreFixtures.now)))
         let checkIn = PublicWidgetSnapshot.CheckInDay(uid: uid, gameDay: StoreFixtures.day("2026-12-04"), signed: true)
 
         try await store.setWidgetFacts(PublicWidgetFacts(feed: nil, checkIn: checkIn, gate: .open))
         let kept = try #require(PublicWidgetSnapshot.read(from: folder.url))
-        #expect(kept.events?.map(\.id) == ["Special Visitor"])
+        #expect(kept.doubleDrops?.map(\.kind) == [.areaPatrol])
         #expect(kept.checkIn == checkIn)
         #expect(kept.readsPausedSince == nil)
 
         try await store.setWidgetFacts(PublicWidgetFacts(feed: [], checkIn: nil, gate: .open))
         let emptied = try #require(PublicWidgetSnapshot.read(from: folder.url))
-        #expect(emptied.events == [])
         #expect(emptied.doubleDrops == [])
         #expect(emptied.checkIn == nil)
     }

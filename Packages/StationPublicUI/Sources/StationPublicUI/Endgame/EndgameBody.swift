@@ -278,7 +278,7 @@ private struct EndgameToBeat<Marker: View>: View {
     }
 
     private var markText: String {
-        if case .stars(let stars) = mark { return "\(stars)★" }
+        if case .stars(let stars) = mark { return "\(stars) stars" }
         return mark.label
     }
 
@@ -288,7 +288,7 @@ private struct EndgameToBeat<Marker: View>: View {
     }
 
     private func bestMark(_ best: EndgameArchiveRow) -> String {
-        if case .stars(let stars) = best.mark { return "\(stars)★ · " }
+        if case .stars(let stars) = best.mark { return "\(stars) stars · " }
         return ""
     }
 }
@@ -316,7 +316,7 @@ private struct EndgameStarMarker: View {
     var body: some View {
         HStack(spacing: 0) {
             ForEach(0..<AssaultCycle.maxStars, id: \.self) { index in
-                EndgameStarShape().fill(EndgameStyle.unlitStarWhite).frame(width: 16, height: 16)
+                AssaultSeal().fill(EndgameStyle.unlitStarWhite).frame(width: 16, height: 16)
                     .frame(maxWidth: .infinity)
                     .overlay(alignment: .trailing) {
                         if index == stars - 1 {
@@ -693,7 +693,7 @@ private struct EndgameRackSocket: View {
                 PublicSurface(shape: .rounded(EndgameStyle.socketRadius), paints: [.solid(PublicColor.bezel)],
                               shadows: [.inset(0, 1, 0, 0, 0xFFFFFF1F), .outer(0, 0, 0, 1, 0x000000FF)])
                     .equatable()
-                EndgameStarShape()
+                AssaultSeal()
                     .fill(PublicColor.text)
                     .frame(width: 15, height: 15)
             }
@@ -713,7 +713,7 @@ private struct EndgameRackSocket: View {
                     endRadius: 16
                 )
                 .clipShape(.rect(cornerRadius: EndgameStyle.socketRadius))
-                EndgameStarShape()
+                AssaultSeal()
                     .fill(breathe ? PublicColor.amber.opacity(0.75) : EndgameStyle.socketAmberInk)
                     .frame(width: 15, height: 15)
             }
@@ -790,7 +790,7 @@ struct EndgameBossCardView: View {
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
-                        EndgameStars(lit: shownStars, size: 14, spacing: 4, amberUnlit: remaining > 0)
+                        EndgameStars(lit: shownStars, size: 14, spacing: 4)
                         if isNewBest {
                             Text("NEW BEST")
                                 .publicText(EndgameStyle.newBestBadge)
@@ -968,7 +968,7 @@ private struct EndgameTallyCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 3) {
                         ForEach(0..<AssaultCycle.maxStars, id: \.self) { index in
-                            EndgameStarShape()
+                            AssaultSeal()
                                 .fill(index < tally.cycle.stars ? PublicColor.text : EndgameStyle.unlitStarWhite)
                                 .frame(width: 11, height: 11)
                         }
@@ -1101,7 +1101,7 @@ private struct EndgameFooterMenuSlab: View {
         if let bestAssault = season.rows.first(where: { $0.ref.mode == .assault && $0.isBest }),
            let score = bestAssault.score,
            case .stars(let stars) = bestAssault.mark {
-            return "Best \(stars)★ · \(EndgameFormat.number(score)) · \(format.range(bestAssault.opens, bestAssault.closes))"
+            return "Best \(stars) stars · \(EndgameFormat.number(score)) · \(format.range(bestAssault.opens, bestAssault.closes))"
         }
         if let bestShiyu = season.rows.first(where: { $0.ref.mode == .shiyu && $0.isBest }),
            let score = bestShiyu.score {

@@ -415,7 +415,7 @@ struct BossRunsPanel: View {
             VStack(alignment: .trailing, spacing: 4) {
                 HStack(spacing: 2) {
                     ForEach(0..<3, id: \.self) { index in
-                        EndgameStarShape()
+                        AssaultSeal()
                             .fill(index < run.stars ? PublicColor.a1Green : PublicColor.a1Green.opacity(0.18))
                             .frame(width: 16, height: 16)
                     }

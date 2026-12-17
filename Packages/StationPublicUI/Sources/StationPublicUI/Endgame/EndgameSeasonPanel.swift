@@ -269,7 +269,11 @@ struct EndgameMarkLabel: View {
         case .rating(let rating): EndgameRatingGlyph(rating: rating, style: glyph)
         case .frontier(let frontier):
             Text("\(frontier)/\(ShiyuCycle.frontierCount)").publicText(EndgameStyle.detailFigure.colored(PublicColor.detail))
-        case .stars(let stars): Text("\(stars)★").publicText(EndgameStyle.detailFigure.colored(PublicColor.detail))
+        case .stars(let stars):
+            HStack(spacing: 4) {
+                Text("\(stars)").publicText(EndgameStyle.detailFigure.colored(PublicColor.detail))
+                AssaultMedallion(earned: stars > 0, size: 14)
+            }.accessibilityElement(children: .ignore).accessibilityLabel("\(stars) of 9 stars")
         }
     }
 }

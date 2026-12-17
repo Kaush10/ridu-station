@@ -17,6 +17,7 @@ struct SidebarSettingsSheet: View {
     @State private var importing = false
     @State private var regionPicks = 0
     #if os(iOS)
+    @State private var showingStore = false
     @AppStorage(StationSound.enabledKey) private var soundEffects = StationSound.enabledByDefault
     #endif
     #if DEBUG || TESTFLIGHT
@@ -27,11 +28,20 @@ struct SidebarSettingsSheet: View {
         let board = station.settingsBoard
         StationDrawer(.workspace, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
-                StationDrawerHeader("Settings")
-                    .padding(.horizontal, 4)
-                    .padding(.top, 2)
                 #if os(iOS)
+                CraftHeader(title: "Settings")
+                WidgetSettings()
+                SettingsSection("Ridu Store")
+                SettingsWell {
+                    Button { showingStore = true } label: {
+                        CraftRow(symbol: "ticket", title: "Craft Pass", detail: "Original finishes, yours to keep.") {
+                            Image(systemName: "chevron.right")
+                        }
+                    }.buttonStyle(PublicChromePressStyle(haptic: PublicHaptics.selection))
+                }.sheet(isPresented: $showingStore) { RiduStore() }
                 StationIconRow()
+                #else
+                StationDrawerHeader("Settings")
                 #endif
                 notifications(board)
                 #if os(iOS)
@@ -49,13 +59,13 @@ struct SidebarSettingsSheet: View {
                 if let region = board.guestRegion { guestRegion(region) }
                 backup(board)
                 storage(board)
-                watch
                 about
                 #if DEBUG || TESTFLIGHT
                 developer
                 #endif
             }
         }
+        .scrollEdgeEffectHidden(true, for: .top)
         .backupTransfer(exporting: $exporting, importing: $importing)
         .task {
             await station.loadSettings()
@@ -71,7 +81,7 @@ struct SidebarSettingsSheet: View {
     @ViewBuilder private func notifications(_ board: SettingsBoard) -> some View {
         SettingsSection("Notifications")
         SettingsWell {
-            ForEach(SettingsBoard.Notification.allCases) { row in
+            ForEach(SettingsBoard.Notification.allCases.filter { $0 != .liveActivity }) { row in
                 let enabled = board.canChange(row)
                 Toggle(isOn: Binding(get: { board.isEnabled(row) }, set: { value in
                     Task {
@@ -230,51 +240,6 @@ struct SidebarSettingsSheet: View {
         } else {
             SettingsValueRow(title: title, value: SettingsBoard.bytes(bytes))
         }
-    }
-
-    @ViewBuilder private var watch: some View {
-        let pairing = station.watchBridge.pairing
-        if pairing.isSupported {
-            SettingsSection("Apple Watch")
-            SettingsWell {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Apple Watch").publicText(PublicTextStyle(15, .medium))
-                        watchStatusLine(pairing)
-                        if pairing.isWatchAppInstalled {
-                            Text(pairing.lastSyncedAt.map {
-                                "Last sync \($0.formatted(date: .abbreviated, time: .shortened))"
-                            } ?? "No sync this session")
-                                .publicText(PublicTextStyle(12.5, tabular: true, color: PublicColor.muted))
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    if pairing.isWatchAppInstalled {
-                        Button("Sync") { station.watchBridge.syncNow() }
-                            .buttonStyle(AccountKeyStyle(kind: .metal))
-                    }
-                }
-                .padding(.vertical, 11)
-            }
-        }
-    }
-
-    private func watchStatusLine(_ pairing: WatchPairingState) -> some View {
-        let lamp: AccountBoard.Lamp = if !pairing.isPaired {
-            .off
-        } else if pairing.isWatchAppInstalled {
-            .green
-        } else {
-            .amber
-        }
-        let label = if !pairing.isPaired {
-            "No paired Watch"
-        } else if pairing.isWatchAppInstalled {
-            "Paired · app installed"
-        } else {
-            "Paired · app not installed"
-        }
-        return SettingsLampNote(lamp: lamp, text: label)
     }
 
     @ViewBuilder private var about: some View {

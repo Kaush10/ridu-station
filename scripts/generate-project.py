@@ -140,9 +140,11 @@ class Project:
         phase = self.embed("embed-extensions", f"{WIDGET}.appex", "Embed App Extensions", 13)
         watchos = {
             **signing, "SDKROOT": "watchos", "SUPPORTED_PLATFORMS": '"watchos watchsimulator"',
-            "TARGETED_DEVICE_FAMILY": "4", "WATCHOS_DEPLOYMENT_TARGET": "11.0", "SKIP_INSTALL": "YES",
+            "TARGETED_DEVICE_FAMILY": "4", "WATCHOS_DEPLOYMENT_TARGET": "26.0", "SKIP_INSTALL": "YES",
         }
         watch_shared = self.folder(WATCH_SHARED)
+        gauges = self.folder("Packages/StationPublicUI/Sources/StationPublicUI/Watch")
+        marks = self.folder("Packages/StationDesignKit/Sources/StationDesignKit/Marks")
         watch_widget_privacy = self.file(f"{WATCH_EXTENSION}/PrivacyInfo.xcprivacy", "text.xml")
         watch_widget = self.target(
             WATCH_WIDGET, f"{WATCH_EXTENSION}/Sources", f"{WATCH_WIDGET}.appex", '"wrapper.app-extension"',
@@ -151,7 +153,7 @@ class Project:
                 "INFOPLIST_FILE": f"{WATCH_EXTENSION}/Info.plist", "APPLICATION_EXTENSION_API_ONLY": "YES",
                 "CODE_SIGN_ENTITLEMENTS": f"{WATCH_EXTENSION}/{WATCH_WIDGET}.entitlements",
                 "LD_RUNPATH_SEARCH_PATHS": '"$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"',
-            }, packages=("StationCore",), resources=(watch_widget_privacy,), shared=(watch_shared,))
+            }, packages=("StationCore",), resources=(watch_widget_privacy,), shared=(watch_shared, marks, gauges))
         # The iPhone catalog's AppIcon also lists the watchOS size.
         watch_assets = self.object("watch-assets-build", "PBXBuildFile", fileRef=ident(f"{APP}/Assets.xcassets"))
         watch_privacy = self.file(f"{WATCH_APP}/PrivacyInfo.xcprivacy", "text.xml")
@@ -163,7 +165,7 @@ class Project:
                 "LD_RUNPATH_SEARCH_PATHS": '"$(inherited) @executable_path/Frameworks"',
             }, packages=("StationCore",), resources=(watch_assets, watch_privacy),
             extra_phases=(self.embed("embed-watch-extensions", f"{WATCH_WIDGET}.appex", "Embed App Extensions", 13),),
-            dependencies=(self.dependency("watch-extension", WATCH_WIDGET),), shared=(watch_shared,))
+            dependencies=(self.dependency("watch-extension", WATCH_WIDGET),), shared=(watch_shared, marks, gauges))
         watch_phase = self.embed("embed-watch", f"{WATCH}.app", "Embed Watch Content", 16,
                                  '"$(CONTENTS_FOLDER_PATH)/Watch"')
         assets = self.file(f"{APP}/Assets.xcassets", "folder.assetcatalog")

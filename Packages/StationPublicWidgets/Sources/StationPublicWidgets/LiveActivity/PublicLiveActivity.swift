@@ -1,9 +1,10 @@
 import Foundation
 import StationCore
+import StationPublicUI
 
 nonisolated public struct PublicLiveActivity: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, Hashable, Sendable {
-        case battery, endgame, doubleDrop
+        case battery, endgame
     }
 
     public struct Battery: Codable, Hashable, Sendable {
@@ -12,8 +13,22 @@ nonisolated public struct PublicLiveActivity: Codable, Hashable, Sendable {
         public let value: Int
         public let valueAt: Date
         public let isEstimate: Bool
+        public var bonus: Bonus?
+        public var reserve: Int?
+
+        public struct Bonus: Codable, Hashable, Sendable {
+            public let name: String
+            public let ends: Date
+        }
 
         public var emptyAt: Date { fullAt.addingTimeInterval(-Double(max * BatteryReading.secondsPerCharge)) }
+
+        func projected(at date: Date) -> Int {
+            guard date > valueAt else { return value }
+            let seconds = Swift.max(0, fullAt.timeIntervalSince(date))
+            let missing = Int(ceil(seconds / Double(BatteryReading.secondsPerCharge)))
+            return Swift.max(value, max - missing)
+        }
     }
 
     public struct Endgame: Codable, Hashable, Sendable {
@@ -26,35 +41,26 @@ nonisolated public struct PublicLiveActivity: Codable, Hashable, Sendable {
         public let stars: Int?
         public let maxStars: Int
         public let rating: String?
-        public let otherCloses: Date?
-    }
-
-    public struct DoubleDrop: Codable, Hashable, Sendable {
-        public let kind: EventKind.DoubleDrop
-        public let starts: Date
-        public let ends: Date
-        public let days: Int
-        public let elapsedDays: Int
+        public var score: Int?
+        public var frontier: Int?
+        public var trials: [PublicWidgetSnapshot.Trial]?
     }
 
     public enum Content: Codable, Hashable, Sendable {
         case battery(Battery)
         case endgame(Endgame)
-        case doubleDrop(DoubleDrop)
 
         public var kind: Kind {
             switch self {
             case .battery: .battery
             case .endgame: .endgame
-            case .doubleDrop: .doubleDrop
             }
         }
 
         public var staleDate: Date? {
             switch self {
-            case .battery(let battery): battery.fullAt
+            case .battery(let battery): min(battery.bonus?.ends ?? battery.fullAt, battery.fullAt)
             case .endgame(let endgame): endgame.closes
-            case .doubleDrop(let drop): drop.ends
             }
         }
     }
@@ -95,51 +101,47 @@ nonisolated public enum PublicLiveActivityPlan {
     public static let endgameLead: TimeInterval = 24 * 3600
 
     public static func due(_ snapshot: PublicWidgetSnapshot, at now: Date,
-                           fallbackRegion: ServerRegion? = nil) -> [PublicLiveActivity.ContentState] {
+                           fallbackRegion: ServerRegion? = nil, batteryOn: Bool = true,
+                           endgameOn: Bool = true, bonusOn: Bool = true) -> [PublicLiveActivity.ContentState] {
         let profile = snapshot.selected
         let region = profile?.account.region ?? fallbackRegion ?? .nearest(to: NSTimeZone.default)
         let source = PublicWidgetSource(snapshot: snapshot, feed: [], endgame: .none, fallbackRegion: region)
         let face = PublicWidgetBoard.face(source, uid: profile?.id, at: now)
-        let accountActivities: [PublicLiveActivity.ContentState?] = if let profile, profile.linked {
-            [battery(face, profile), endgame(face)]
-        } else {
-            []
-        }
-        return (accountActivities + [doubleDrop(face)]).compactMap { $0 }
+        guard let profile, profile.linked else { return [] }
+        return [batteryOn ? battery(face, profile, bonusOn: bonusOn) : nil,
+                endgameOn ? endgame(face) : nil].compactMap { $0 }
     }
 
-    static func battery(_ face: PublicWidgetFace, _ profile: PublicWidgetSnapshot.Profile) -> PublicLiveActivity.ContentState? {
+    static func battery(_ face: PublicWidgetFace, _ profile: PublicWidgetSnapshot.Profile,
+                        bonusOn: Bool) -> PublicLiveActivity.ContentState? {
         let battery = face.battery
         guard let current = battery.current, let fullAt = battery.fullAt,
-              fullAt.timeIntervalSince(face.date) <= batteryLead else { return nil }
+              fullAt.timeIntervalSince(face.date) <= batteryLead, fullAt > face.date else { return nil }
         let episode = PublicLiveActivity.Episode(kind: .battery, subject: profile.id.rawValue, anchor: fullAt)
         return .init(episode: episode, content: .battery(.init(max: battery.max, fullAt: fullAt, value: current,
-                                                               valueAt: face.date, isEstimate: battery.isEstimate)))
+                                                               valueAt: face.date, isEstimate: battery.isEstimate,
+                                                               bonus: bonusOn ? face.doubleDrop.map { .init(name: $0.name, ends: $0.ends) } : nil,
+                                                               reserve: face.reserve)))
     }
 
     static func endgame(_ face: PublicWidgetFace) -> PublicLiveActivity.ContentState? {
         let open = [face.endgame.assault, face.endgame.shiyu].compactMap { $0 }
-            .filter { !$0.isComplete && $0.closes.timeIntervalSince(face.date) <= endgameLead }
+            .filter { !$0.isComplete && $0.closes > face.date && $0.closes.timeIntervalSince(face.date) < endgameLead }
         guard let due = open.min(by: { $0.closes < $1.closes }) else { return nil }
-        let other = [face.endgame.assault, face.endgame.shiyu].compactMap { $0 }.first { $0 != due }
         let content: PublicLiveActivity.Endgame = switch due.mode {
-        case .deadlyAssault(let stars, let maxStars, _):
+        case .deadlyAssault(let stars, let maxStars, let score):
             .init(mode: .deadlyAssault, closes: due.closes, stars: stars, maxStars: maxStars, rating: nil,
-                  otherCloses: other?.closes)
+                  score: score == 0 && face.results?.assault?.runs == nil ? nil : score,
+                  trials: stars == nil ? nil : face.results?.assault?.runs)
         case .shiyuDefense(let rating):
             .init(mode: .shiyuDefense, closes: due.closes, stars: nil, maxStars: 0, rating: rating,
-                  otherCloses: other?.closes)
+                  score: face.results?.shiyu.flatMap { $0.closes == due.closes ? $0.score : nil },
+                  frontier: face.results?.shiyu.flatMap { $0.closes == due.closes ? $0.frontier : nil })
         }
-        let episode = PublicLiveActivity.Episode(kind: .endgame, subject: content.mode.rawValue, anchor: due.closes)
+        let episode = PublicLiveActivity.Episode(kind: .endgame, subject: (face.proxy?.uid.rawValue ?? "") + content.mode.rawValue, anchor: due.closes)
         return .init(episode: episode, content: .endgame(content))
     }
 
-    static func doubleDrop(_ face: PublicWidgetFace) -> PublicLiveActivity.ContentState? {
-        guard let drop = face.doubleDrop else { return nil }
-        let episode = PublicLiveActivity.Episode(kind: .doubleDrop, subject: drop.kind.rawValue, anchor: drop.starts)
-        return .init(episode: episode, content: .doubleDrop(.init(kind: drop.kind, starts: drop.starts, ends: drop.ends,
-                                                                  days: drop.days, elapsedDays: drop.elapsedDays)))
-    }
 }
 
 /// The driver's one rule:

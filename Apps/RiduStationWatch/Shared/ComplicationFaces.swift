@@ -162,7 +162,7 @@ struct BatteryInlineFace: View {
     var body: some View {
         if let battery = snapshot?.battery {
             let glance = BatteryGlance(battery, at: date)
-            Label("\(glance.value)/\(glance.max) · \(glance.status)", systemImage: glance.symbol)
+            Label("\(glance.value) · " + (glance.fullTime.map { "Full at " + $0 } ?? glance.status), systemImage: "bolt.fill")
                 .accessibilityLabel(glance.accessibilityLabel)
         } else {
             let gap = FaceGap(snapshot) ?? .unsynced
@@ -181,18 +181,28 @@ struct SmartStackFace: View {
         if let snapshot, let battery = snapshot.battery {
             let glance = BatteryGlance(battery, at: date)
             VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Label("Battery", systemImage: "bolt.fill")
+                    Spacer()
+                    Text(glance.fullTime ?? glance.status).foregroundStyle(glance.tone.color)
+                }.font(WatchType.caption)
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text("\(glance.value)").font(WatchType.faceFigure).foregroundStyle(WatchColor.text)
                     Text("/\(glance.max)").font(WatchType.caption).foregroundStyle(WatchColor.muted)
                     Spacer(minLength: 4)
-                    Text(glance.status).font(WatchType.caption).foregroundStyle(glance.tone.color)
                 }
                 .lineLimit(1)
                 BayBars(fractions: glance.fractions, tint: glance.tone.color, height: 5)
-                HStack(spacing: 6) {
-                    RitualDots(dailies: snapshot.dailies.flatMap { $0.isCurrent(at: date) ? $0 : nil })
-                    Spacer(minLength: 2)
-                    LeadTimer(snapshot: snapshot, date: date)
+                Group {
+                    if let bonus = snapshot.bonus(at: date) {
+                        HStack {
+                            Label("2× " + bonus.title, systemImage: "cup.and.saucer")
+                            Spacer(minLength: 1)
+                            Text(WatchCountdown.coarse(bonus.closesAt.timeIntervalSince(date)))
+                        }.foregroundStyle(WatchColor.lime)
+                    } else {
+                        RitualDots(dailies: snapshot.dailies.flatMap { $0.isCurrent(at: date) ? $0 : nil })
+                    }
                 }
                 .font(WatchType.caption)
                 .lineLimit(1)
@@ -239,21 +249,6 @@ struct RitualDots: View {
     }
 }
 
-/// "Shiyu · 1d 4h", amber once Shiyu Defense is urgent.
-struct LeadTimer: View {
-    let snapshot: WatchStationSnapshot
-    let date: Date
-
-    var body: some View {
-        if let lead = snapshot.leadTimer(at: date) {
-            let urgency = lead.urgencyColor(at: date)
-            Text("\(lead.shortTitle) · \(WatchCountdown.coarse(lead.closesAt.timeIntervalSince(date)))")
-                .foregroundStyle(urgency ?? WatchColor.detail)
-                .widgetAccentable(urgency != nil)
-        }
-    }
-}
-
 struct GapRectangle: View {
     let gap: FaceGap
 
@@ -272,23 +267,5 @@ struct GapRectangle: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
-    }
-}
-
-extension WatchStationSnapshot.Deadline {
-    /// Amber while an unfinished Shiyu Defense is urgent, red in its last day; nil otherwise.
-    func urgencyColor(at date: Date) -> Color? {
-        guard isUrgent(at: date) else { return nil }
-        return closesAt.timeIntervalSince(date) < 86_400 ? WatchColor.red : WatchColor.amber
-    }
-
-    /// Fits a wrist row: "Shiyu", "Assault", or the event's own name.
-    var shortTitle: String {
-        switch kind {
-        case .shiyuDefense: "Shiyu"
-        case .deadlyAssault: "Assault"
-        case .doubleDrop: "2× Drop"
-        case .event: title
-        }
     }
 }

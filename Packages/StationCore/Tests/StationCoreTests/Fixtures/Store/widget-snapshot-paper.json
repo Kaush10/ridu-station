@@ -36,52 +36,12 @@
       }
     }
   ],
-  "events" : [
-    {
-      "id" : "Special Visitor",
-      "name" : "Special Visitor",
-      "window" : {
-        "end" : {
-          "instant" : {
-            "_0" : "2027-02-24T10:59:59Z"
-          }
-        },
-        "start" : {
-          "instant" : {
-            "_0" : "2026-12-02T16:00:00Z"
-          }
-        }
-      }
-    },
-    {
-      "id" : "Lost in a Theatrical Dream",
-      "name" : "Lost in a Theatrical Dream",
-      "window" : {
-        "end" : {
-          "instant" : {
-            "_0" : "2026-12-09T08:59:59Z"
-          }
-        },
-        "start" : {
-          "instant" : {
-            "_0" : "2026-12-02T20:00:00Z"
-          }
-        }
-      }
-    }
-  ],
   "profiles" : [
     {
       "account" : {
         "nickname" : "Proxy",
         "region" : "prod_gf_us",
         "uid" : "1000000042"
-      },
-      "activity" : {
-        "activeDays" : 2,
-        "days" : "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuaud",
-        "first" : "2026-06-08",
-        "since" : "2026-12-02"
       },
       "battery" : {
         "current" : 182,
@@ -93,11 +53,7 @@
           }
         }
       },
-      "claimedEventIDs" : [
-        "Special Visitor"
-      ],
       "dailies" : {
-        "day" : "dailiesComplete",
         "engagement" : {
           "current" : 400,
           "max" : 400
@@ -112,6 +68,24 @@
           "closes" : "2026-12-05T09:00:00Z",
           "cycleID" : 1023,
           "maxStars" : 9,
+          "percent" : 24.1,
+          "runs" : [
+            {
+              "name" : "Fixture Boss A",
+              "score" : 6050,
+              "stars" : 3
+            },
+            {
+              "name" : "Fixture Boss B",
+              "score" : 5120,
+              "stars" : 2
+            },
+            {
+              "name" : "Fixture Boss C",
+              "score" : 3750,
+              "stars" : 1
+            }
+          ],
           "score" : 14920,
           "stars" : 6
         },
@@ -124,10 +98,17 @@
               "rating" : "S",
               "score" : 21300
             }
-          }
+          },
+          "rank" : 1250,
+          "seconds" : 512
         }
       },
       "linked" : true,
+      "pass" : {
+        "active" : {
+          "expiresAt" : "2026-12-23T01:00:00Z"
+        }
+      },
       "readAt" : "2026-12-04T14:41:00Z",
       "weekly" : {
         "lostVoidBounty" : {

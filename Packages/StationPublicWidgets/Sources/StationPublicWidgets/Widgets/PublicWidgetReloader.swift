@@ -1,3 +1,4 @@
+import StationCore
 import WidgetKit
 
 public enum PublicWidgetReloader {

@@ -14,9 +14,8 @@ struct WidgetFactsTests {
         #expect(snapshot.checkedIn(proxy, at: america(12, 4, 9, 41)) == false)
         #expect(snapshot.readStatus(of: proxy) == .live(readAt: america(12, 4, 9, 41)))
         #expect(proxy.battery?.current == 182)
-        #expect(snapshot.eventsToClaim(by: proxy, at: america(12, 4, 9, 41)).count == 4)
         #expect(snapshot.activeDoubleDrop(at: america(12, 4, 9, 41), on: .america)?.kind == .areaPatrol)
-        #expect(proxy.activity?.since == day("2026-06-01"))
+        #expect(proxy.endgame?.assault?.stars == 6)
         #expect(station.writeError == nil)
     }
 
@@ -55,6 +54,6 @@ struct WidgetFactsTests {
         station.inputs.now = america(12, 5, 4, 0)
         station.inputs.checkIn = nil
         #expect(station.widgetFacts.checkIn == nil)
-        #expect(station.widgetFacts.events == morning.events)
+        #expect(station.widgetFacts.doubleDrops == morning.doubleDrops)
     }
 }

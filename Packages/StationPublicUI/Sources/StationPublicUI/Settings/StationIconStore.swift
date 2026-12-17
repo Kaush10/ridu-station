@@ -2,17 +2,23 @@
 import Foundation
 import Observation
 import StoreKit
+import StationCore
 import UIKit
 
 nonisolated enum StationIconOffer: Hashable, Sendable, CaseIterable {
     case pack(StationIconPack), supporter
+    case collection(StationCollection), pass, upgrade
 
-    static var allCases: [Self] { StationIconPack.allCases.map(Self.pack) + [.supporter] }
+    static var offered: [Self] { StationCollection.allCases.map(Self.collection) + [.pass, .upgrade] }
+    static var allCases: [Self] { offered + StationIconPack.allCases.map(Self.pack) + [.supporter] }
 
     var productID: String {
         switch self {
         case .pack(let pack): pack.productID
-        case .supporter: "com.kaush.ridustation.icons.supporter"
+        case .supporter: StationCraft.supporter
+        case .collection(let collection): collection.productID
+        case .pass: StationCraft.pass
+        case .upgrade: StationCraft.upgrade
         }
     }
 }
@@ -40,7 +46,8 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
     @MainActor func approvedPacks(in store: StationIconStore) -> Set<StationIconPack>? {
         switch offer {
         case .pack(let pack): store.owns(pack) ? [pack] : nil
-        case .supporter: store.supporter ? store.unlockedPacks.subtracting(owned) : nil
+        case .supporter, .pass, .upgrade: store.craft.hasPass ? store.unlockedPacks.subtracting(owned) : nil
+        case .collection(let item): store.craft.collections.contains(item) ? store.unlockedPacks.subtracting(owned) : nil
         }
     }
 }
@@ -77,7 +84,26 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
     private(set) var resetCount = 0
     private var resetting = false
     var status: Status { access.status }
-    /// Everyone who bought the original all-icons unlock counts as a Supporter.
+    var craft: StationCraft { access.craft }
+    var shareSkinsUnlocked: Bool { craft.collections.contains(.skins) }
+    var bestOffer: StationIconOffer? {
+        let prices = products.reduce(into: [String: Decimal]()) { $0[$1.key.productID] = $1.value.price }
+        let id = craft.bestOffer(prices: prices)
+        return StationIconOffer.offered.first { $0.productID == id }
+    }
+
+    var remainingPrice: String? {
+        let items = craft.remaining.compactMap { products[.collection($0)] }
+        guard items.count == craft.remaining.count, let product = items.first else { return nil }
+        return items.reduce(Decimal.zero) { $0 + $1.price }.formatted(product.priceFormatStyle)
+    }
+
+    var savings: String? {
+        guard let bestOffer, let product = products[bestOffer] else { return nil }
+        let total = craft.remaining.compactMap { products[.collection($0)]?.price }.reduce(0, +)
+        return (total - product.price).formatted(product.priceFormatStyle)
+    }
+
     var supporter: Bool { access.supporter }
     var unlockedPacks: Set<StationIconPack> { access.unlockedPacks }
     /// Packs that a signed refund locked again.
@@ -94,7 +120,14 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
         #if DEBUG || TESTFLIGHT
         if let ceremonyLab {
             guard ceremonyLab.price != nil else { return nil }
-            return offer == .supporter ? "$19.99" : "$2.99"
+            return switch offer {
+            case .collection(.icons), .collection(.frames): "$4.99"
+            case .collection(.skins): "$3.99"
+            case .collection(.finishes), .pack: "$2.99"
+            case .pass: "$11.99"
+            case .upgrade: "$6.99"
+            case .supporter: "$19.99"
+            }
         }
         #endif
         return products[offer]?.displayPrice
@@ -166,7 +199,7 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
         #if DEBUG
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return false }
         #endif
-        return !shared.devicePreview && !StationIcon.collection.isEmpty
+        return true
     }
 
     public static func start() {
@@ -198,7 +231,7 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
     }
 
     func load() async {
-        guard !devicePreview, !busy else { return }
+        guard !busy else { return }
         operation = .load
         defer { operation = nil }
         #if DEBUG || TESTFLIGHT
@@ -209,18 +242,20 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
         #endif
         await refresh()
         guard !Task.isCancelled else { return }
-        let loaded = try? await Product.products(for: StationIconOffer.allCases.map(\.productID))
+        let loaded = try? await Product.products(for: StationIconOffer.offered.map(\.productID))
         guard !Task.isCancelled else { return }
         if let loaded {
-            products = StationIconOffer.allCases.reduce(into: [:]) { products, offer in
+            let iconsAvailable = self !== Self.shared || !StationIcon.collection.isEmpty
+            products = StationIconOffer.offered.reduce(into: [:]) { products, offer in
+                if !iconsAvailable && [.collection(.icons), .pass, .upgrade].contains(offer) { return }
                 products[offer] = loaded.first { $0.id == offer.productID && $0.type == .nonConsumable }
             }
         }
-        if products.isEmpty, !supporter, status == .idle { access.status = .unavailable }
+        if loaded == nil || products.isEmpty, !craft.hasPass, status == .idle { access.status = .unavailable }
     }
 
     func purchase(_ offer: StationIconOffer) async {
-        guard !devicePreview, !busy, !access.covers(offer) else { return }
+        guard !busy, !access.covers(offer) else { return }
         // A pack and Supporter overlap, so any unsettled request holds every purchase.
         guard pendingOffer == nil else {
             access.status = .pending
@@ -243,6 +278,9 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
         }
         #endif
         guard let product = products[offer] else { return }
+        if offer == .upgrade || offer == .pass {
+            guard bestOffer == offer else { return }
+        }
         await perform(.purchase, of: offer) {
             switch try await product.purchase() {
             case .success(let result): await self.receive(result)
@@ -255,7 +293,7 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
     }
 
     func restore() async {
-        guard !devicePreview, !busy else { return }
+        guard !busy else { return }
         #if DEBUG || TESTFLIGHT
         if let ceremonyLab {
             await perform(.restore) {
@@ -327,6 +365,13 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
         }
         guard !Task.isCancelled else { return }
         access.refresh(entitlements, revision: revision, restoring: restoring)
+        publish()
+    }
+
+    private func publish() {
+        guard self === Self.shared, Self.observesPurchases else { return }
+        do { try WidgetLibrary().publish(access.verified) }
+        catch { StationLog.record(.store(.widgetSnapshotWriteFailed)) }
     }
 
     private func receive(_ result: VerificationResult<Transaction>) async {
@@ -334,6 +379,7 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
         guard Access.productIDs.contains(id) else { return }
         access.update(Access.Entitlement(result), for: id)
         guard case .verified(let transaction) = result else { return }
+        publish()
         await transaction.finish()
         await resetRefundedIcon()
     }
@@ -360,9 +406,8 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
             var revision = 0
         }
 
-        /// The original all-icons unlock. It's no longer sold, but it still unlocks everything.
-        static let originalProductID = "com.kaush.ridustation.icons"
-        static let productIDs = StationIconOffer.allCases.map(\.productID) + [originalProductID]
+        static let originalProductID = StationCollection.icons.productID
+        static let productIDs = StationCraft.products
 
         var status = Status.idle
         var pendingOffer: StationIconOffer?
@@ -370,25 +415,29 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
         private var revision = 0
         private var read = 0
 
-        var supporter: Bool { active(StationIconOffer.supporter.productID) || active(Self.originalProductID) }
+        var verified: Set<String> { Set(records.keys.filter(active)) }
+        var craft: StationCraft { StationCraft(verified: verified) }
+        var supporter: Bool { active(StationCraft.supporter) }
 
         var unlockedPacks: Set<StationIconPack> {
-            Set(StationIconPack.allCases.filter { supporter || active($0.productID) })
+            craft.collections.contains(.icons) ? Set(StationIconPack.allCases) : []
         }
 
         var refundedPacks: Set<StationIconPack> {
-            let all = revoked(StationIconOffer.supporter.productID) || revoked(Self.originalProductID)
-            return Set(StationIconPack.allCases.filter { all || revoked($0.productID) }).subtracting(unlockedPacks)
+            guard unlockedPacks.isEmpty else { return [] }
+            let ids = StationCraft.packs + [StationCraft.supporter, Self.originalProductID, StationCraft.pass, StationCraft.upgrade]
+            return ids.contains(where: revoked) ? Set(StationIconPack.allCases) : []
         }
 
         var unverified: Bool {
-            !supporter && records.values.contains { if case .unverified = $0.entitlement { true } else { false } }
+            !craft.hasPass && records.values.contains { if case .unverified = $0.entitlement { true } else { false } }
         }
 
         func covers(_ offer: StationIconOffer) -> Bool {
             switch offer {
             case .pack(let pack): unlockedPacks.contains(pack)
-            case .supporter: supporter
+            case .supporter, .pass, .upgrade: craft.hasPass
+            case .collection(let item): craft.collections.contains(item)
             }
         }
 
@@ -407,7 +456,7 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
 
         // The listener can deliver a refund while a purchase sheet or entitlement read is suspended.
         mutating func update(_ entitlement: Entitlement, for productID: String) {
-            if case .unverified = entitlement, supporter || active(productID) { return }
+            if case .unverified = entitlement, craft.hasPass || active(productID) { return }
             guard apply(entitlement, to: productID) else { return }
             revision += 1
             records[productID]?.revision = revision
@@ -416,7 +465,7 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
             case .active: status = .unlocked
             case .unverified: status = .unverified
             // Losing one purchase changes nothing while another still covers its packs.
-            case .revoked where !refundedPacks.isEmpty: status = .revoked
+            case .revoked where !refundedPacks.isEmpty || !craft.hasPass && !StationCraft.packs.contains(productID): status = .revoked
             case .revoked, .missing: break
             }
         }
@@ -424,7 +473,7 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
         /// Applies one read of every entitlement, except for products that changed while it ran.
         mutating func refresh(_ entitlements: [String: Entitlement], revision: Int, restoring: Bool = false) {
             guard read == revision else { return }
-            let before = unlockedPacks
+            let before = craft.collections
             let overtaken = updated(nil, since: revision)
             for (id, entitlement) in entitlements where records[id, default: Record()].revision < revision {
                 apply(entitlement, to: id)
@@ -432,14 +481,14 @@ nonisolated struct StationIconRequest: RawRepresentable, Sendable {
             if restoring { pendingOffer = nil }
             settlePending()
             if restoring {
-                status = if !unlockedPacks.isSubset(of: before) { .restored }
+                status = if !craft.collections.isSubset(of: before) { .restored }
                     else if unverified { .unverified }
-                    else if !unlockedPacks.isEmpty { .restored }
+                    else if !craft.collections.isEmpty { .restored }
                     else if !refundedPacks.isEmpty { .revoked }
                     else { .nothingToRestore }
             } else if !overtaken {
                 status = if unverified { .unverified }
-                    else if !before.isSubset(of: unlockedPacks) { .revoked }
+                    else if !before.isSubset(of: craft.collections) { .revoked }
                     else if pendingOffer != nil { .pending }
                     else if !refundedPacks.isEmpty { .revoked }
                     else { .idle }

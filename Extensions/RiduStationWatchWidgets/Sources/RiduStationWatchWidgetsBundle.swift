@@ -7,6 +7,7 @@ struct RiduStationWatchWidgetsBundle: WidgetBundle {
     var body: some Widget {
         WatchBatteryComplication()
         WatchSmartStackWidget()
+        WatchEndgameWidget()
     }
 }
 
@@ -29,7 +30,7 @@ struct WatchSmartStackWidget: Widget {
                 .containerBackground(WatchColor.ground, for: .widget)
         }
         .configurationDisplayName("Station")
-        .description("Battery, today's dailies and the next deadline.")
+        .description("Battery, daily rituals and active double drops.")
         .supportedFamilies([.accessoryRectangular])
     }
 }
@@ -90,7 +91,36 @@ extension WatchStationSnapshot {
             battery: Battery(current: 184, max: 240, fullAt: now.addingTimeInterval(56 * charge), observedAt: now),
             dailies: nil,
             weeklies: Weeklies(riduWeekly: nil, lostVoidBounty: nil, notoriousHuntClears: nil, weeklyResetsAt: nil),
-            timers: [Deadline(kind: .shiyuDefense(.notAttempted), title: "Shiyu Defense",
-                              closesAt: now.addingTimeInterval(28 * 3600))])
+            timers: [Deadline(kind: .shiyuDefense(.cleared(rating: .s, frontier: 7, score: 21300)),
+                              title: "Shiyu Defense", closesAt: now.addingTimeInterval(56 * 3600)),
+                     Deadline(kind: .deadlyAssault(stars: 6, maxStars: 9), title: "Deadly Assault",
+                              closesAt: now.addingTimeInterval(42000))],
+            uid: GameUID(rawValue: "1000000001"))
+    }
+}
+
+struct WatchEndgameWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "StationPublic.WatchEndgame",
+                            provider: WatchFaceProvider(plan: WatchTimeline.smartStack)) { entry in
+            WatchEndgameComplication(entry: entry)
+                .containerBackground(WatchColor.ground, for: .widget)
+        }
+        .configurationDisplayName("Endgame")
+        .description("Deadly Assault and Shiyu Defense.")
+        .supportedFamilies([.accessoryRectangular, .accessoryCircular])
+    }
+}
+
+private struct WatchEndgameComplication: View {
+    let entry: WatchFaceEntry
+    @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetRenderingMode) private var mode
+    @Environment(\.showsWidgetContainerBackground) private var hasBackground
+
+    var body: some View {
+        WatchEndgameFace(snapshot: entry.snapshot, date: entry.date,
+                         layout: family == .accessoryCircular ? .circle : hasBackground ? .stack : .rectangle,
+                         monochrome: mode != .fullColor)
     }
 }
