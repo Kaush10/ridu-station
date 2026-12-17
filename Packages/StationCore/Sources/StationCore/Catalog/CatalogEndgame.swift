@@ -17,6 +17,19 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
             self.portraitURL = portraitURL
         }
 
+        private enum CodingKeys: String, CodingKey {
+            case name, shortName, weaknesses, aliases, portraitURL
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            name = try c.decode(String.self, forKey: .name)
+            shortName = try? c.decodeIfPresent(String.self, forKey: .shortName)
+            weaknesses = try c.decodeIfPresent([Attribute].self, forKey: .weaknesses) ?? []
+            aliases = try? c.decodeIfPresent([String].self, forKey: .aliases)
+            portraitURL = try? c.decodeIfPresent(URL.self, forKey: .portraitURL)
+        }
+
         private static let posixLocale = Locale(identifier: "en_US_POSIX")
 
         static func key(_ name: String) -> String {
@@ -152,9 +165,9 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(bosses: try container.decodeIfPresent([Boss].self, forKey: .bosses) ?? [],
-                  assaultLineups: try container.decodeIfPresent([AssaultLineup].self, forKey: .assaultLineups) ?? [],
-                  shiyuWindows: try container.decodeIfPresent([Window].self, forKey: .shiyuWindows) ?? [])
+        self.init(bosses: try container.lossyArray(Boss.self, forKey: .bosses),
+                  assaultLineups: try container.lossyArray(AssaultLineup.self, forKey: .assaultLineups),
+                  shiyuWindows: try container.lossyArray(Window.self, forKey: .shiyuWindows))
     }
 
     public func encode(to encoder: any Encoder) throws {

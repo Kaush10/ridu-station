@@ -124,7 +124,126 @@ struct PublicEventsFeedClientTests {
         let feed = await PublicEventsFeedClient(session: server.session, now: { CatalogSample.fixtureNow }).fetch()
         #expect(feed.origin == .live(fetchedAt: CatalogSample.fixtureNow))
         #expect(feed.content == (try snapshot()))
-        #expect(server.requests.map(\.url) == [PublicEventsFeedClient.feedURL])
+        #expect(server.requests.map(\.url) == [PublicEventsFeedClient.defaultOTAURL])
+    }
+
+    @Test func otaFailureFallsBackToDirectUpstreamDiskCacheAndBundled() async throws {
+        let fixture = try Fixture.data("Catalog/events-zzz-en-US-2026-12-04.json")
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cache = folder.appending(path: "events.json")
+
+        // 1. OTA 500 -> direct upstream 200 (with ETag)
+        let fallbackServer = StubServer { request in
+            if request.url == PublicEventsFeedClient.defaultOTAURL {
+                return .json("Internal Server Error", status: 500)
+            }
+            return .json(200, fixture, headers: ["ETag": #"W/"events-upstream-1""#])
+        }
+        let live = await PublicEventsFeedClient(session: fallbackServer.session, now: { CatalogSample.fixtureNow })
+            .fetch(caching: cache)
+        #expect(live.origin == .live(fetchedAt: CatalogSample.fixtureNow))
+        #expect(live.content == (try snapshot()))
+        #expect(fallbackServer.requests.map(\.url) == [
+            PublicEventsFeedClient.defaultOTAURL, PublicEventsFeedClient.feedURL,
+        ])
+        #expect(try cache.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        #expect(try CatalogCache.metadataURL(for: cache).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+
+        // 2. Both OTA and direct upstream down -> last-known-good disk cache
+        let later = CatalogSample.fixtureNow.addingTimeInterval(300)
+        let outageServer = StubServer { _ in .json("Service Unavailable", status: 503) }
+        let fromDisk = await PublicEventsFeedClient(session: outageServer.session, now: { later })
+            .fetch(caching: cache)
+        #expect(fromDisk.origin == .live(fetchedAt: CatalogSample.fixtureNow))
+        #expect(fromDisk.content == (try snapshot()))
+
+        // 3. Corrupt disk cache + outage -> bundled fallback without sending If-None-Match
+        try Data("not valid json".utf8).write(to: cache)
+        let offlineServer = StubServer { _ in .failure(.notConnectedToInternet) }
+        let fromBundle = await PublicEventsFeedClient(session: offlineServer.session, now: { later })
+            .fetch(caching: cache)
+        #expect(fromBundle.origin == .bundled(fallbackFrom: .offline))
+        #expect(fromBundle.content == PublicEventsFeedClient.bundled)
+        #expect(offlineServer.requests.allSatisfy { $0.header("If-None-Match") == nil })
+    }
+
+    @Test func reusesCachedEventsOn304NotModifiedAndGuardsStaleRollback() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cache = folder.appending(path: "events.json")
+        let otaEnvelope = Data("""
+        {
+          "schemaVersion": 1,
+          "generatedAt": "2026-12-10T00:00:00Z",
+          "version": "3.5",
+          "versionName": "Future Signal",
+          "startTime": "2026-12-02T06:00:00",
+          "endTime": "2027-01-13T06:00:00",
+          "futureMetadata": {"rollout": 100},
+          "activities": [
+            {
+              "name": "Future Raid",
+              "description": "Challenge the new raid to obtain Polychrome ×300.",
+              "startTime": "2026-12-02T11:00:00",
+              "endTime": "2027-01-12T03:59:59",
+              "kind": "futureRaidCategory",
+              "extraField": true
+            },
+            {
+              "brokenEntry": 123
+            }
+          ]
+        }
+        """.utf8)
+
+        let tag = #"W/"events-ota-1""#
+        let initialServer = StubServer { _ in .json(200, otaEnvelope, headers: ["ETag": tag]) }
+        let first = await PublicEventsFeedClient(session: initialServer.session, now: { CatalogSample.fixtureNow })
+            .fetch(caching: cache)
+        #expect(first.origin == .live(fetchedAt: CatalogSample.fixtureNow))
+        #expect(first.content.version == "3.5")
+        #expect(first.content.events.count == 1)
+        #expect(first.content.events.first?.kind == .combat)
+
+        // 304 Not Modified reuses cached payload and refreshes timestamp
+        let later = CatalogSample.fixtureNow.addingTimeInterval(120)
+        let unchangedServer = StubServer { _ in .json("", status: 304) }
+        let revalidated = await PublicEventsFeedClient(session: unchangedServer.session, now: { later })
+            .fetch(caching: cache)
+        #expect(unchangedServer.requests.first?.header("If-None-Match") == tag)
+        #expect(revalidated.origin == .live(fetchedAt: later))
+        #expect(revalidated.content.version == "3.5")
+        #expect(PublicEventsFeedClient.cached(at: cache)?.origin == .live(fetchedAt: later))
+
+        // Stale rollback on OTA is refused and falls back to cached v3.5 snapshot when upstream is also down
+        let staleOTA = Data("""
+        {
+          "schemaVersion": 1,
+          "generatedAt": "2026-12-01T00:00:00Z",
+          "version": "3.0",
+          "versionName": "Old Patch",
+          "startTime": "2026-12-02T06:00:00",
+          "endTime": "2027-01-13T06:00:00",
+          "activities": [
+            {
+              "name": "Stale Event",
+              "description": "Log in for rewards.",
+              "startTime": "2026-12-02T11:00:00",
+              "endTime": "2027-01-12T03:59:59"
+            }
+          ]
+        }
+        """.utf8)
+        let rollbackServer = StubServer { request in
+            if request.url == PublicEventsFeedClient.defaultOTAURL {
+                return .json(200, staleOTA)
+            }
+            return .failure(.notConnectedToInternet)
+        }
+        let defended = await PublicEventsFeedClient(session: rollbackServer.session, now: { later })
+            .fetch(caching: cache)
+        #expect(defended.content.version == "3.5")
     }
 
     @Test(arguments: [

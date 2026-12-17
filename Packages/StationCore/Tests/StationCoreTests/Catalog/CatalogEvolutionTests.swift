@@ -81,4 +81,90 @@ struct CatalogEvolutionTests {
         wire["discSets"] = [set, CatalogSample.discSet(2, domain: "New Domain")]
         #expect(throws: CatalogError.malformed) { try decode(wire) }
     }
+
+    @Test func futureZZZ30BuildProfilesComingEndgameAndEventKindsDecodeWithoutCrashing() throws {
+        var wire = try document()
+        var futureAgent = CatalogSample.agent(99300, "Chrono Ranger")
+        futureAgent.merge([
+            "rarity": "UR",
+            "attribute": "Chrono",
+            "specialty": "Vanguard",
+            "subAttribute": "Paradox",
+            "faction": "New Eridu Orbital Corps",
+            "artFace": ["broken": "shape"],
+            "futureTrait": ["level": 9],
+        ]) { _, new in new }
+        var agents = try #require(wire["agents"] as? [[String: Any]])
+        agents.append(futureAgent)
+        wire["agents"] = agents
+        wire["coming"] = [
+            ["name": "Chrono Ranger", "agentID": 99300, "rarity": "UR", "specialty": "Vanguard",
+             "attribute": "Chrono", "expectedRelease": "2028-Q1"],
+        ]
+        wire["bangboos"] = [
+            ["id": 59999, "name": "Chronoboo", "rarity": "EX", "attribute": "Chrono",
+             "faction": "Orbital", "portrait": ""],
+        ]
+        wire["endgame"] = [
+            "bosses": [
+                ["name": "Chrono Leviathan", "weaknesses": ["Chrono", "Ice"], "extra": 1],
+                ["brokenBoss": true],
+            ],
+            "assaultLineups": [
+                ["opens": "2027-02-01T09:00:00Z", "closes": "2027-02-15T09:00:00Z", "bosses": ["Chrono Leviathan"]],
+                ["opens": "not-a-date"],
+            ],
+            "shiyuWindows": [
+                ["opens": "2027-02-01T09:00:00Z", "closes": "2027-02-15T09:00:00Z"],
+                ["opens": "bad"],
+            ],
+        ]
+        wire["buildProfiles"] = [
+            "1091": [
+                "roleClass": "futureVanguard",
+                "substatWeights": ["critRate": 1.0, "chronoDMG": 0.9],
+                "slotFour": ["optimal": ["critRate", "chronoRate"], "allowed": ["atkPercent", "futureStat"]],
+                "slotFive": ["optimal": ["futureOnlyStat"]],
+                "coreStats": ["critRate", "chronoMastery", "atk"],
+                "kitRequirements": [
+                    ["stat": "critRate", "target": 80, "label": "Core"],
+                    ["stat": "chronoMastery", "target": 200, "label": "Future 3.0"],
+                ],
+                "preferredFourPiece": [32700],
+            ],
+        ]
+
+        let catalog = try decode(wire)
+        let ranger = try #require(catalog.agent(AgentID(99300)))
+        #expect(ranger.attribute == Attribute(rawValue: "Chrono"))
+        #expect(ranger.specialty == Specialty(rawValue: "Vanguard"))
+        #expect(ranger.rarity == .unknown)
+        #expect(ranger.artFace == nil)
+        #expect(catalog.coming.first?.expectedRelease == nil)
+        #expect(catalog.bangboo(59999)?.attribute == Attribute(rawValue: "Chrono"))
+        #expect(catalog.endgame.boss(named: "Chrono Leviathan")?.weaknesses == [Attribute(rawValue: "Chrono"), .ice])
+        #expect(catalog.endgame.assaultLineups.count == 1)
+        #expect(catalog.endgame.shiyuWindows.count == 1)
+
+        let override = try #require(catalog.buildProfileOverrides[AgentID(1091)])
+        #expect(override.roleClass == nil)
+        #expect(override.substatWeights == [.critRate: 1.0])
+        #expect(override.slotFour?.optimal == [.critRate])
+        #expect(override.slotFour?.allowed == [.atkPercent])
+        #expect(override.slotFive == nil)
+        #expect(override.coreStats == [.critRate, .atk])
+        #expect(override.kitRequirements?.map(\.stat) == [.critRate])
+
+        // EventKind forward compatibility (unknown strings, unknown enum keys, unknown double-drop targets)
+        let unknownKinds = try JSONDecoder().decode([EventKind].self, from: Data("""
+        [
+          "login",
+          "futureCollab",
+          {"raid": {}},
+          {"doubleDrop": {"_0": "hollowZero"}},
+          {"doubleDrop": {"_0": "areaPatrol"}}
+        ]
+        """.utf8))
+        #expect(unknownKinds == [.login, .other, .other, .other, .doubleDrop(.areaPatrol)])
+    }
 }

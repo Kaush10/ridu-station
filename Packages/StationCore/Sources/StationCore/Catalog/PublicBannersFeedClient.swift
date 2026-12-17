@@ -1,6 +1,8 @@
 import Foundation
 
 public struct PublicBannersFeedClient: Sendable {
+    public static let schemaVersion = 1
+    public static let defaultOTAURL = CatalogOTA.url("banners-v1.json")
     public static let apiURL = URL(string: "https://zenless-zone-zero.fandom.com/api.php")!
     static let category = "Category:Signal Searches by Date Descending"
     static let newestPageCount = 16
@@ -15,33 +17,82 @@ public struct PublicBannersFeedClient: Sendable {
 
     private let session: URLSession
     private let now: @Sendable () -> Date
+    private let otaURL: URL?
     private let api: URL
+    private let maxFutureSkew: TimeInterval
 
-    public init(session: URLSession, now: @escaping @Sendable () -> Date = { Date() }, api: URL = apiURL) {
+    public init(session: URLSession, now: @escaping @Sendable () -> Date = { Date() },
+                otaURL: URL? = defaultOTAURL, api: URL = apiURL,
+                maxFutureSkew: TimeInterval = CatalogFreshness.defaultMaxFutureSkew) {
         self.session = session
         self.now = now
+        self.otaURL = otaURL
         self.api = api
+        self.maxFutureSkew = maxFutureSkew
     }
 
-    /// The live banners, or the bundled ones when they can't be read. A live read is also kept at `cache`, so the
-    /// next launch can draw from it before the network answers.
+    /// Fetches banners using ordered failover:
+    /// OTA primary -> direct upstream -> last-known-good disk cache -> bundled snapshot.
+    /// Live reads use conditional ETag/304 caching and are saved atomically (excluded from backup) at `cache`.
     public func banners(on region: ServerRegion, caching cache: URL? = nil) async -> CatalogFeed<[SignalBanner]> {
-        do throws(CatalogError) {
-            let data = try await CatalogHTTP.get(request, session: session)
-            let banners = try Self.parse(data)
-            if let cache { CatalogCache.keep(data, at: cache) }
-            return CatalogFeed(content: Self.current(banners, at: now(), on: region), origin: .live(fetchedAt: now()))
-        } catch {
-            return CatalogFeed(content: Self.current(Self.bundled, at: now(), on: region),
-                               origin: .bundled(fallbackFrom: error))
+        let cachedEntry = cache.flatMap { Self.readCachedEntry(at: $0) }
+        let sources = CatalogOTA.deduplicated([otaURL, request.url])
+        var lastError: CatalogError?
+
+        for sourceURL in sources {
+            do throws(CatalogError) {
+                let etag = cachedEntry?.metadata?.source == sourceURL ? cachedEntry?.metadata?.etag : nil
+                var req = URLRequest(url: sourceURL, cachePolicy: .reloadIgnoringLocalCacheData)
+                req.setValue(etag, forHTTPHeaderField: "If-None-Match")
+                let (data, response) = try await CatalogHTTP.response(for: req, session: session,
+                                                                      allowNotModified: etag != nil)
+                let responseTag = response.value(forHTTPHeaderField: "ETag")
+                if response.statusCode == 304, let cachedEntry, let cache {
+                    let fetchedAt = now()
+                    CatalogCache.updateMetadata(at: cache, source: sourceURL, etag: responseTag ?? etag,
+                                                fetchedAt: fetchedAt, generatedAt: cachedEntry.metadata?.generatedAt)
+                    return CatalogFeed(content: Self.current(cachedEntry.banners, at: fetchedAt, on: region),
+                                       origin: .live(fetchedAt: fetchedAt))
+                }
+
+                let parsed = try Self.parseWithMetadata(data)
+                let fetchedAt = now()
+                if let generatedAt = parsed.generatedAt {
+                    try CatalogFreshness.validate(remote: generatedAt, current: cachedEntry?.metadata?.generatedAt,
+                                                  now: fetchedAt, maxFutureSkew: maxFutureSkew)
+                }
+                if let cache {
+                    CatalogCache.keep(data, at: cache, source: sourceURL, etag: responseTag,
+                                      fetchedAt: fetchedAt, generatedAt: parsed.generatedAt)
+                }
+                return CatalogFeed(content: Self.current(parsed.banners, at: fetchedAt, on: region),
+                                   origin: .live(fetchedAt: fetchedAt))
+            } catch {
+                lastError = error
+            }
         }
+
+        if let cachedEntry {
+            return CatalogFeed(content: Self.current(cachedEntry.banners, at: now(), on: region),
+                               origin: .live(fetchedAt: cachedEntry.fetchedAt))
+        }
+        return CatalogFeed(content: Self.current(Self.bundled, at: now(), on: region),
+                           origin: .bundled(fallbackFrom: lastError))
     }
 
     /// The last live read kept at `cache`, current at `now`, dated when it was fetched. Nil when there is none or it
     /// no longer parses.
     public static func cached(at cache: URL, now: Date, on region: ServerRegion) -> CatalogFeed<[SignalBanner]>? {
-        guard let (data, fetchedAt) = CatalogCache.read(cache), let banners = try? parse(data) else { return nil }
-        return CatalogFeed(content: current(banners, at: now, on: region), origin: .live(fetchedAt: fetchedAt))
+        guard let entry = readCachedEntry(at: cache) else { return nil }
+        return CatalogFeed(content: current(entry.banners, at: now, on: region), origin: .live(fetchedAt: entry.fetchedAt))
+    }
+
+    private static func readCachedEntry(at cache: URL)
+        -> (banners: [SignalBanner], fetchedAt: Date, metadata: CatalogCache.Metadata?)? {
+        guard let entry = CatalogCache.readEntry(cache),
+              let parsed = try? parseWithMetadata(entry.data)
+        else { return nil }
+        return (parsed.banners, entry.fetchedAt, entry.metadata)
     }
 
     public static func current(_ banners: [SignalBanner], at now: Date, on region: ServerRegion) -> [SignalBanner] {
@@ -61,18 +112,38 @@ public struct PublicBannersFeedClient: Sendable {
     }
 
     static func parse(_ data: Data) throws(CatalogError) -> [SignalBanner] {
-        guard let answer = try? JSONDecoder().decode(WireAnswer.self, from: data) else { throw .malformed }
-        let drafts = answer.query.pages.compactMap { page in
+        try parseWithMetadata(data).banners
+    }
+
+    static func parseWithMetadata(_ data: Data) throws(CatalogError) -> (banners: [SignalBanner], generatedAt: Date?) {
+        let envelope: WireBannersEnvelope
+        do {
+            envelope = try CatalogJSON.decoder.decode(WireBannersEnvelope.self, from: data)
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw .malformed
+        }
+        if let schemaVersion = envelope.schemaVersion, schemaVersion != Self.schemaVersion {
+            throw .unsupportedSchema(schemaVersion)
+        }
+        if let directBanners = envelope.banners {
+            guard !directBanners.isEmpty else { throw .malformed }
+            return (directBanners, envelope.generatedAt)
+        }
+        guard let query = envelope.query else { throw .malformed }
+        let drafts = query.pages.compactMap { page in
             page.revisions?.first.flatMap { BannerDraft(title: page.title, wikitext: $0.slots.main.content) }
         }
         guard !drafts.isEmpty else { throw .malformed }
         let startDaysByVersion = Dictionary(grouping: drafts, by: \.version)
             .mapValues { Array(Set($0.map(\.startDay))).sorted() }
-        return drafts.map { draft in
+        let banners = drafts.map { draft in
             let phase = (startDaysByVersion[draft.version]?.firstIndex(of: draft.startDay) ?? 0) + 1
             return SignalBanner(id: draft.title, name: draft.name, channel: draft.channel, featuredS: draft.featuredS,
                                 featuredA: draft.featuredA, version: draft.version, phase: phase, window: draft.window)
         }
+        return (banners, envelope.generatedAt)
     }
 }
 
@@ -139,11 +210,75 @@ private struct BannerDraft {
         return String(wikitext[history][number])
     }
 
-    private static func time(_ wall: EventTime.WallClock, offset: String?) -> EventTime {
+    static func time(_ wall: EventTime.WallClock, offset: String?) -> EventTime {
         guard let offset, let match = offset.range(of: #"^(GMT|UTC)[+-][0-9]{1,2}$"#, options: .regularExpression),
               let hours = Int(offset[match].dropFirst(3))
         else { return .serverLocal(wall) }
         return .instant(wall.instant(atUTCOffset: hours * 3600))
+    }
+}
+
+private struct WireOTABanner: Decodable {
+    let banner: SignalBanner
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, channel, featuredS, featuredA, version, phase, window
+        case startTime, startTimeOffset, endTime, endTimeOffset
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let id = try c.decode(String.self, forKey: .id)
+        let name = try c.decode(String.self, forKey: .name)
+        let channel = try c.decode(SignalBanner.Channel.self, forKey: .channel)
+        let featuredS = try c.decode([String].self, forKey: .featuredS)
+        guard !featuredS.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .featuredS, in: c, debugDescription: "Empty featuredS")
+        }
+        let featuredA = try c.decodeIfPresent([String].self, forKey: .featuredA) ?? []
+        let version = try c.decode(String.self, forKey: .version)
+        let phase = try c.decode(Int.self, forKey: .phase)
+
+        let window: EventWindow
+        if c.contains(.window), try !c.decodeNil(forKey: .window) {
+            window = try c.decode(EventWindow.self, forKey: .window)
+        } else {
+            let startRaw = try c.decode(String.self, forKey: .startTime)
+            let endRaw = try c.decode(String.self, forKey: .endTime)
+            let startOffset = try c.decodeIfPresent(String.self, forKey: .startTimeOffset)
+            let endOffset = try c.decodeIfPresent(String.self, forKey: .endTimeOffset)
+            guard let startWall = EventTime.WallClock(startRaw),
+                  let endWall = EventTime.WallClock(endRaw),
+                  let resolved = EventWindow(start: BannerDraft.time(startWall, offset: startOffset),
+                                             end: BannerDraft.time(endWall, offset: endOffset))
+            else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                        debugDescription: "Invalid banner time window"))
+            }
+            window = resolved
+        }
+
+        banner = SignalBanner(id: id, name: name, channel: channel, featuredS: featuredS,
+                              featuredA: featuredA, version: version, phase: phase, window: window)
+    }
+}
+
+private struct WireBannersEnvelope: Decodable {
+    let schemaVersion: Int?
+    let generatedAt: Date?
+    let banners: [SignalBanner]?
+    let query: WireAnswer.Query?
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, generatedAt, banners, query
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion)
+        generatedAt = try c.decodeIfPresent(Date.self, forKey: .generatedAt)
+        banners = try c.lossyArrayIfPresent(WireOTABanner.self, forKey: .banners)?.map(\.banner)
+        query = try c.decodeIfPresent(WireAnswer.Query.self, forKey: .query)
     }
 }
 
@@ -152,6 +287,17 @@ private struct WireAnswer: Decodable {
 
     struct Query: Decodable {
         let pages: [Page]
+
+        private enum CodingKeys: String, CodingKey { case pages }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            guard c.contains(.pages) else {
+                throw DecodingError.keyNotFound(CodingKeys.pages,
+                                                .init(codingPath: decoder.codingPath, debugDescription: "Missing pages"))
+            }
+            pages = try c.lossyArray(Page.self, forKey: .pages)
+        }
     }
 
     struct Page: Decodable {
