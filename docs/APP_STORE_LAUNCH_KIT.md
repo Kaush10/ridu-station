@@ -132,7 +132,7 @@ Recommended answers in **App Store Connect → App Information → Age Rating**:
 - [ ] Zero HoYoverse copyrighted game artwork or Inter-Knot ticket PNGs are bundled inside the app (`THIRD_PARTY_NOTICES.md` is bundled in `RiduStation.app` and credits all open-source licenses, fonts, and streamed data sources).
 - [ ] Zero paid assets, StoreKit references, alternate paid icons, or external HoYoverse top-up/payment links exist in the Release binary (`RIDU_PAID_PASS` unset).
 
-### Mechanical Pre-Archive Verification Gate
+### Mechanical Pre-Release Verification Gate
 Run all checks before uploading a build to App Store Connect:
 
 ```bash
