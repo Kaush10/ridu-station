@@ -577,6 +577,171 @@ struct AssetStreamingHardeningTests {
         #expect(partial.agents.isEmpty && partial.bosses.isEmpty)
     }
 
+    @Test func artManifestDecodesPublishedOTAArtifactSchemaWithGeneratedAtDiscSetsAndBangbooMetadata() throws {
+        let json = Data("""
+        {
+          "schemaVersion": 1,
+          "generatedAt": "2026-12-17T18:00:00Z",
+          "agents": {
+            "1011": {
+              "url": "https://enka.network/ui/zzz/Avatar_1011.png",
+              "circleIcon": "https://enka.network/ui/zzz/Circle_1011.png",
+              "fallbacks": ["https://act-webstatic.hoyoverse.com/ota/anby-fb.png"]
+            }
+          },
+          "wEngines": {
+            "12001": {
+              "url": "https://enka.network/ui/zzz/Weapon_12001.png",
+              "fallbacks": []
+            }
+          },
+          "bangboos": {
+            "53001": {
+              "name": "Penguinboo",
+              "url": "https://act-upload.hoyoverse.com/ota/penguinboo.png",
+              "icon": "https://static.wikia.nocookie.net/ota/penguinboo-icon.png",
+              "fallbacks": ["https://static.wikia.nocookie.net/ota/penguinboo-fb.png"]
+            }
+          },
+          "discSets": {
+            "31000": {
+              "url": "https://enka.network/ui/zzz/SuitWoodpeckerElectro_OTA.png",
+              "fallbacks": ["https://act-webstatic.hoyoverse.com/ota/woodpecker-fb.png"]
+            }
+          },
+          "bosses": {
+            "Kusarikku": {
+              "url": "https://act-webstatic.hoyoverse.com/ota/kusarikku.png",
+              "fallbacks": []
+            }
+          },
+          "attributes": {
+            "Electric": {
+              "url": "https://act-webstatic.hoyoverse.com/ota/electric.png",
+              "fallbacks": []
+            }
+          },
+          "specialties": {
+            "Attack": {
+              "url": "https://act-webstatic.hoyoverse.com/ota/attack.png",
+              "fallbacks": []
+            }
+          },
+          "factions": {
+            "Cunning Hares": {
+              "url": "https://act-webstatic.hoyoverse.com/ota/cunning-hares.png",
+              "fallbacks": []
+            }
+          },
+          "materials": {
+            "Denny": {
+              "url": "https://act-webstatic.hoyoverse.com/ota/denny.png",
+              "fallbacks": []
+            }
+          }
+        }
+        """.utf8)
+
+        let manifest = try ArtManifest.decode(json)
+        #expect(manifest.schemaVersion == 1)
+        let expectedDate = try Date.ISO8601FormatStyle().parse("2026-12-17T18:00:00Z")
+        #expect(manifest.updatedAt == expectedDate)
+
+        // Agents (including optional circleIcon)
+        #expect(manifest.agents["1011"]?.urls.map(\.absoluteString) == [
+            "https://enka.network/ui/zzz/Avatar_1011.png",
+            "https://act-webstatic.hoyoverse.com/ota/anby-fb.png",
+        ])
+        #expect(manifest.agents["1011"]?.circleIcon?.absoluteString == "https://enka.network/ui/zzz/Circle_1011.png")
+
+        // W-Engines
+        #expect(manifest.wEngines["12001"]?.urls.map(\.absoluteString) == [
+            "https://enka.network/ui/zzz/Weapon_12001.png",
+        ])
+
+        // Bangboos & Bangboo icons indexed by both ID and name
+        let expectedBangbooURLs = [
+            "https://act-upload.hoyoverse.com/ota/penguinboo.png",
+            "https://static.wikia.nocookie.net/ota/penguinboo-fb.png",
+        ]
+        #expect(manifest.bangboos["53001"]?.urls.map(\.absoluteString) == expectedBangbooURLs)
+        #expect(manifest.bangboos["Penguinboo"]?.urls.map(\.absoluteString) == expectedBangbooURLs)
+        #expect(manifest.bangbooIcons["53001"]?.urls.map(\.absoluteString) == [
+            "https://static.wikia.nocookie.net/ota/penguinboo-icon.png",
+        ])
+        #expect(manifest.bangbooIcons["Penguinboo"]?.urls.map(\.absoluteString) == [
+            "https://static.wikia.nocookie.net/ota/penguinboo-icon.png",
+        ])
+
+        // Disc sets mapped into `discs`
+        #expect(manifest.discs["31000"]?.urls.map(\.absoluteString) == [
+            "https://enka.network/ui/zzz/SuitWoodpeckerElectro_OTA.png",
+            "https://act-webstatic.hoyoverse.com/ota/woodpecker-fb.png",
+        ])
+
+        // Bosses, attributes, specialties, factions, materials
+        #expect(manifest.bosses["Kusarikku"]?.primary.absoluteString == "https://act-webstatic.hoyoverse.com/ota/kusarikku.png")
+        #expect(manifest.attributes["Electric"]?.primary.absoluteString == "https://act-webstatic.hoyoverse.com/ota/electric.png")
+        #expect(manifest.specialties["Attack"]?.primary.absoluteString == "https://act-webstatic.hoyoverse.com/ota/attack.png")
+        #expect(manifest.factions["Cunning Hares"]?.primary.absoluteString == "https://act-webstatic.hoyoverse.com/ota/cunning-hares.png")
+        #expect(manifest.materials["Denny"]?.primary.absoluteString == "https://act-webstatic.hoyoverse.com/ota/denny.png")
+
+        // Verify CodexArtwork resolves all categories through the overlay (by ID and by name)
+        let artwork = CodexArtwork(cacheDirectory: tempDirectory(), manifest: manifest)
+        let anby = try #require(PublicCatalog.bundled.agent(AgentID(1011)))
+        #expect(artwork.agentPortraitURLs(for: anby).first?.absoluteString == "https://enka.network/ui/zzz/Avatar_1011.png")
+        #expect(artwork.agentCircleIconURLs(for: anby).first?.absoluteString == "https://enka.network/ui/zzz/Circle_1011.png")
+        let penguinByID = CatalogBangboo(id: 53001, name: "Penguinboo", rarity: .a, attribute: .ice, faction: nil, portrait: nil)
+        let penguinByNameOnly = CatalogBangboo(id: nil, name: "Penguinboo", rarity: .a, attribute: .ice, faction: nil, portrait: nil)
+        #expect(artwork.bangbooPortraitURLs(penguinByID).prefix(2).map(\.absoluteString) == expectedBangbooURLs)
+        #expect(artwork.bangbooPortraitURLs(penguinByNameOnly).prefix(2).map(\.absoluteString) == expectedBangbooURLs)
+        #expect(artwork.bangbooIconURLs(penguinByID).first?.absoluteString == "https://static.wikia.nocookie.net/ota/penguinboo-icon.png")
+        #expect(artwork.bangbooIconURLs(penguinByNameOnly).first?.absoluteString == "https://static.wikia.nocookie.net/ota/penguinboo-icon.png")
+        let woodpecker = try #require(PublicCatalog.bundled.discSet(31000))
+        #expect(artwork.discFaceURLs(for: woodpecker).first?.absoluteString == "https://enka.network/ui/zzz/SuitWoodpeckerElectro_OTA.png")
+        #expect(artwork.bossPortraitURLs(named: "Kusarikku").first?.absoluteString == "https://act-webstatic.hoyoverse.com/ota/kusarikku.png")
+        #expect(artwork.iconURLs(for: .electric).first?.absoluteString == "https://act-webstatic.hoyoverse.com/ota/electric.png")
+        #expect(artwork.iconURLs(for: .attack).first?.absoluteString == "https://act-webstatic.hoyoverse.com/ota/attack.png")
+        #expect(artwork.iconURLs(forFaction: "Cunning Hares").first?.absoluteString == "https://act-webstatic.hoyoverse.com/ota/cunning-hares.png")
+        #expect(artwork.materialIconURLs(named: "Denny").first?.absoluteString == "https://act-webstatic.hoyoverse.com/ota/denny.png")
+
+        // Verify explicit `discs` and top-level `bangbooIcons` win on conflict when merging
+        let mergedJSON = Data("""
+        {
+          "updatedAt": "2026-12-18T00:00:00Z",
+          "generatedAt": "2026-12-17T18:00:00Z",
+          "bangboos": {
+            "53001": {
+              "name": "Penguinboo",
+              "url": "https://act-upload.hoyoverse.com/ota/penguinboo.png",
+              "icon": "https://static.wikia.nocookie.net/ota/embedded-icon.png"
+            }
+          },
+          "bangbooIcons": {
+            "Penguinboo": "https://act-webstatic.hoyoverse.com/ota/explicit-icon.png"
+          },
+          "discSets": {
+            "31000": "https://enka.network/ui/zzz/from-discSets.png",
+            "31100": "https://enka.network/ui/zzz/only-discSets.png"
+          },
+          "discs": {
+            "31000": "https://enka.network/ui/zzz/from-discs.png"
+          }
+        }
+        """.utf8)
+        let merged = try ArtManifest.decode(mergedJSON)
+        #expect(merged.updatedAt == (try Date.ISO8601FormatStyle().parse("2026-12-18T00:00:00Z")))
+        #expect(merged.bangbooIcons["Penguinboo"]?.primary.absoluteString == "https://act-webstatic.hoyoverse.com/ota/explicit-icon.png")
+        #expect(merged.bangbooIcons["53001"]?.primary.absoluteString == "https://static.wikia.nocookie.net/ota/embedded-icon.png")
+        #expect(merged.discs["31000"]?.primary.absoluteString == "https://enka.network/ui/zzz/from-discs.png")
+        #expect(merged.discs["31100"]?.primary.absoluteString == "https://enka.network/ui/zzz/only-discSets.png")
+
+        // Verify disk-cache JSON round-trip preserves decoded fields cleanly.
+        let encoded = try JSONEncoder().encode(manifest)
+        let roundTripped = try ArtManifest.decode(encoded)
+        #expect(roundTripped == manifest)
+    }
+
     @Test func otaManifestOverridesBundledArtAndFallsThroughBrokenPrimaryToFallbackAndBundled() async throws {
         let directory = tempDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

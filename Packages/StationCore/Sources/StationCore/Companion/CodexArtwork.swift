@@ -5,10 +5,12 @@ public struct ArtManifest: Hashable, Codable, Sendable {
     public struct Entry: Hashable, Codable, Sendable {
         public let primary: URL
         public let fallbacks: [URL]
+        public let circleIcon: URL?
 
-        public init(primary: URL, fallbacks: [URL] = []) {
+        public init(primary: URL, fallbacks: [URL] = [], circleIcon: URL? = nil) {
             self.primary = primary
             self.fallbacks = fallbacks
+            self.circleIcon = circleIcon.flatMap(CompanionURL.https)
         }
 
         public var urls: [URL] {
@@ -17,7 +19,7 @@ public struct ArtManifest: Hashable, Codable, Sendable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case url, primary, fallback, fallbacks
+            case url, primary, fallback, fallbacks, circleIcon
         }
 
         public init(from decoder: Decoder) throws {
@@ -25,11 +27,13 @@ public struct ArtManifest: Hashable, Codable, Sendable {
                 if let url = try? single.decode(URL.self) {
                     self.primary = url
                     self.fallbacks = []
+                    self.circleIcon = nil
                     return
                 }
                 if let list = try? single.decode([URL].self), let first = list.first {
                     self.primary = first
                     self.fallbacks = Array(list.dropFirst())
+                    self.circleIcon = nil
                     return
                 }
             }
@@ -46,16 +50,44 @@ public struct ArtManifest: Hashable, Codable, Sendable {
             }
             self.primary = primary
             self.fallbacks = extras
+            self.circleIcon = try container.decodeIfPresent(URL.self, forKey: .circleIcon)
+                .flatMap(CompanionURL.https)
         }
 
         public func encode(to encoder: Encoder) throws {
-            if fallbacks.isEmpty {
+            if fallbacks.isEmpty && circleIcon == nil {
                 var single = encoder.singleValueContainer()
                 try single.encode(primary)
             } else {
                 var container = encoder.container(keyedBy: CodingKeys.self)
                 try container.encode(primary, forKey: .url)
-                try container.encode(fallbacks, forKey: .fallbacks)
+                if !fallbacks.isEmpty {
+                    try container.encode(fallbacks, forKey: .fallbacks)
+                }
+                try container.encodeIfPresent(circleIcon, forKey: .circleIcon)
+            }
+        }
+    }
+
+    private struct BangbooWireEntry: Decodable {
+        let entry: Entry
+        let name: String?
+        let icon: URL?
+
+        private enum CodingKeys: String, CodingKey {
+            case name, icon
+        }
+
+        init(from decoder: Decoder) throws {
+            entry = try Entry(from: decoder)
+            if let container = try? decoder.container(keyedBy: CodingKeys.self) {
+                name = try container.decodeIfPresent(String.self, forKey: .name)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                icon = try container.decodeIfPresent(URL.self, forKey: .icon)
+                    .flatMap(CompanionURL.https)
+            } else {
+                name = nil
+                icon = nil
             }
         }
     }
@@ -109,25 +141,68 @@ public struct ArtManifest: Hashable, Codable, Sendable {
         case materials, agents, wEngines, discs, bosses, fallbacks
     }
 
+    private enum DecodeCodingKeys: String, CodingKey {
+        case schemaVersion, updatedAt, generatedAt, attributes, specialties, factions, bangboos, bangbooIcons
+        case materials, agents, wEngines, discs, discSets, bosses, fallbacks
+    }
+
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let c = try decoder.container(keyedBy: DecodeCodingKeys.self)
         schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
-        if let iso = try? c.decodeIfPresent(String.self, forKey: .updatedAt) {
-            updatedAt = Self.parseISO8601(iso)
-        } else {
-            updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt)
-        }
+        updatedAt = try Self.decodeDate(from: c, forKey: .updatedAt)
+            ?? Self.decodeDate(from: c, forKey: .generatedAt)
         attributes = try c.decodeIfPresent([String: Entry].self, forKey: .attributes) ?? [:]
         specialties = try c.decodeIfPresent([String: Entry].self, forKey: .specialties) ?? [:]
         factions = try c.decodeIfPresent([String: Entry].self, forKey: .factions) ?? [:]
-        bangboos = try c.decodeIfPresent([String: Entry].self, forKey: .bangboos) ?? [:]
-        bangbooIcons = try c.decodeIfPresent([String: Entry].self, forKey: .bangbooIcons) ?? [:]
+        let rawBangboos = try c.decodeIfPresent([String: BangbooWireEntry].self, forKey: .bangboos) ?? [:]
+        var resolvedBangboos: [String: Entry] = [:]
+        for (key, wire) in rawBangboos {
+            resolvedBangboos[key] = wire.entry
+        }
+        var resolvedBangbooIcons = try c.decodeIfPresent([String: Entry].self, forKey: .bangbooIcons) ?? [:]
+        for key in rawBangboos.keys.sorted() {
+            guard let wire = rawBangboos[key] else { continue }
+            let alias = wire.name.flatMap { $0.isEmpty ? nil : $0 }
+            if let alias, resolvedBangboos[alias] == nil {
+                resolvedBangboos[alias] = wire.entry
+            }
+            if let icon = wire.icon {
+                let iconEntry = Entry(primary: icon)
+                if resolvedBangbooIcons[key] == nil {
+                    resolvedBangbooIcons[key] = iconEntry
+                }
+                if let alias, resolvedBangbooIcons[alias] == nil {
+                    resolvedBangbooIcons[alias] = iconEntry
+                }
+            }
+        }
+        bangboos = resolvedBangboos
+        bangbooIcons = resolvedBangbooIcons
         materials = try c.decodeIfPresent([String: Entry].self, forKey: .materials) ?? [:]
         agents = try c.decodeIfPresent([String: Entry].self, forKey: .agents) ?? [:]
         wEngines = try c.decodeIfPresent([String: Entry].self, forKey: .wEngines) ?? [:]
-        discs = try c.decodeIfPresent([String: Entry].self, forKey: .discs) ?? [:]
+        let decodedDiscSets = try c.decodeIfPresent([String: Entry].self, forKey: .discSets) ?? [:]
+        let decodedDiscs = try c.decodeIfPresent([String: Entry].self, forKey: .discs) ?? [:]
+        discs = decodedDiscSets.merging(decodedDiscs) { _, explicit in explicit }
         bosses = try c.decodeIfPresent([String: Entry].self, forKey: .bosses) ?? [:]
         fallbacks = try c.decodeIfPresent([String: [URL]].self, forKey: .fallbacks) ?? [:]
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(schemaVersion, forKey: .schemaVersion)
+        try c.encodeIfPresent(updatedAt, forKey: .updatedAt)
+        try c.encode(attributes, forKey: .attributes)
+        try c.encode(specialties, forKey: .specialties)
+        try c.encode(factions, forKey: .factions)
+        try c.encode(bangboos, forKey: .bangboos)
+        try c.encode(bangbooIcons, forKey: .bangbooIcons)
+        try c.encode(materials, forKey: .materials)
+        try c.encode(agents, forKey: .agents)
+        try c.encode(wEngines, forKey: .wEngines)
+        try c.encode(discs, forKey: .discs)
+        try c.encode(bosses, forKey: .bosses)
+        try c.encode(fallbacks, forKey: .fallbacks)
     }
 
     public static func decode(_ data: Data) throws -> ArtManifest {
@@ -157,13 +232,19 @@ public struct ArtManifest: Hashable, Codable, Sendable {
         return collected
     }
 
+    private static func decodeDate(from container: KeyedDecodingContainer<DecodeCodingKeys>,
+                                   forKey key: DecodeCodingKeys) throws -> Date? {
+        if let iso = try? container.decodeIfPresent(String.self, forKey: key) {
+            return parseISO8601(iso)
+        }
+        return try container.decodeIfPresent(Date.self, forKey: key)
+    }
+
     private static func parseISO8601(_ value: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: value) { return date }
-        let basic = ISO8601DateFormatter()
-        basic.formatOptions = [.withInternetDateTime]
-        return basic.date(from: value)
+        if let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(value) {
+            return date
+        }
+        return try? Date.ISO8601FormatStyle().parse(value)
     }
 }
 
@@ -331,6 +412,10 @@ public struct CodexArtwork: Sendable {
         agentPortraitURLs(for: agent, manifest: manifestOverlay).first
     }
 
+    public static func agentCircleIcon(for agent: CatalogAgent) -> URL? {
+        agentCircleIconURLs(for: agent, manifest: manifestOverlay).first
+    }
+
     public static func wEngineIcon(for engine: CatalogWEngine) -> URL? {
         wEngineIconURLs(for: engine, manifest: manifestOverlay).first
     }
@@ -367,6 +452,10 @@ public struct CodexArtwork: Sendable {
 
     public func agentPortraitURLs(for agent: CatalogAgent) -> [URL] {
         Self.agentPortraitURLs(for: agent, manifest: activeManifest)
+    }
+
+    public func agentCircleIconURLs(for agent: CatalogAgent) -> [URL] {
+        Self.agentCircleIconURLs(for: agent, manifest: activeManifest)
     }
 
     public func wEngineIconURLs(for engine: CatalogWEngine) -> [URL] {
@@ -532,6 +621,20 @@ public struct CodexArtwork: Sendable {
         let keys = [String(agent.id.rawValue), agent.name, agent.fullName]
         var urls = manifest?.urls(in: manifest?.agents ?? [:], keys: keys) ?? []
         urls.append(agent.portrait)
+        return deduplicatedHTTPS(urls)
+    }
+
+    private static func agentCircleIconURLs(for agent: CatalogAgent, manifest: ArtManifest?) -> [URL] {
+        let keys = [String(agent.id.rawValue), agent.name, agent.fullName]
+        var urls: [URL] = []
+        if let agents = manifest?.agents {
+            for key in keys {
+                if let icon = agents[key]?.circleIcon {
+                    urls.append(icon)
+                }
+            }
+        }
+        urls.append(agent.circleIcon)
         return deduplicatedHTTPS(urls)
     }
 
