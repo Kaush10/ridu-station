@@ -87,7 +87,8 @@ struct WidgetHub: View {
                 SettingsWell {
                     HStack(spacing: 14) {
                         WidgetPreview(preset: preset.resolved(for: StationIconStore.shared.craft),
-                                      image: library.image(for: preset)).frame(width: 112)
+                                      image: library.image(for: preset, maxPixelSize: WidgetLibrary.hubPreviewMaxPixelSize))
+                            .frame(width: 112)
                         VStack(alignment: .leading, spacing: 6) {
                             Text(preset.name).publicText(PublicType.rowTitle)
                             Text("\(preset.kind.title) · All sizes").publicText(PublicType.detail)
@@ -169,8 +170,10 @@ struct WidgetHandoff: View {
                 HStack(alignment: .top, spacing: 34) {
                     if let preset {
                         VStack {
-                            WidgetPreview(preset: preset.resolved(for: StationIconStore.shared.craft), image: library.image(for: preset),
-                                          size: home ? .small : .rectangular).frame(width: 170)
+                            let previewSize: PublicWidgetSize = home ? .small : .rectangular
+                            WidgetPreview(preset: preset.resolved(for: StationIconStore.shared.craft),
+                                          image: library.image(for: preset, size: previewSize),
+                                          size: previewSize).frame(width: 170)
                             if home { Text("Ridu Station").dial(12) }
                         }
                     }

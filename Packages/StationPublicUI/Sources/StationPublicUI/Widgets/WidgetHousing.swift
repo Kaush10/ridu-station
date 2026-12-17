@@ -3,23 +3,38 @@ import StationDesignKit
 import SwiftUI
 
 struct WidgetBackdrop: View {
+    struct Placement: Equatable {
+        let width: CGFloat
+        let height: CGFloat
+        let box: CGSize
+        let offset: CGSize
+    }
+
     let image: CGImage
     let preset: StationPreset
     let large: Bool
 
+    static func placement(imageSize: CGSize, in size: CGSize, preset: StationPreset, large: Bool) -> Placement {
+        let width = size.width
+        let height = large ? 165 : size.height
+        let fit = max(width / max(1, imageSize.width), height / max(1, imageSize.height)) * preset.zoom
+        let box = CGSize(width: imageSize.width * fit, height: imageSize.height * fit)
+        let dx = max(0, (box.width - width) / 2)
+        let dy = max(0, (box.height - height) / 2)
+        let offset = CGSize(width: min(dx, max(-dx, width * preset.x)),
+                            height: min(dy, max(-dy, height * preset.y)))
+        return Placement(width: width, height: height, box: box, offset: offset)
+    }
+
     var body: some View {
         GeometryReader { geo in
-            let width = geo.size.width
-            let height = large ? 165 : geo.size.height
-            let fit = max(width / CGFloat(image.width), height / CGFloat(image.height)) * preset.zoom
-            let box = CGSize(width: CGFloat(image.width) * fit, height: CGFloat(image.height) * fit)
-            let dx = max(0, (box.width - width) / 2)
-            let dy = max(0, (box.height - height) / 2)
+            let layout = Self.placement(imageSize: CGSize(width: image.width, height: image.height),
+                                        in: geo.size, preset: preset, large: large)
             let black = PublicColor.black
             Image(decorative: image, scale: 1).resizable()
-                .frame(width: box.width, height: box.height)
-                .offset(x: min(dx, max(-dx, width * preset.x)), y: min(dy, max(-dy, height * preset.y)))
-                .frame(width: width, height: height)
+                .frame(width: layout.box.width, height: layout.box.height)
+                .offset(x: layout.offset.width, y: layout.offset.height)
+                .frame(width: layout.width, height: layout.height)
                 .overlay {
                     LinearGradient(colors: [black.opacity(0.92), black.opacity(0.79), .clear,
                                              black.opacity(large ? 0 : 0.79), black.opacity(large ? 0.16 : 0.94)],

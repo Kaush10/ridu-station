@@ -17,26 +17,41 @@ nonisolated struct PublicWidgetProvider: AppIntentTimelineProvider {
     let kind: PublicWidgetKind
 
     func placeholder(in context: Context) -> PublicWidgetEntry {
-        entry(PublicWidgetSource.live(), intent: nil)
+        entry(PublicWidgetSource.live(), intent: nil, family: context.family)
     }
 
     func snapshot(for configuration: PublicProxyIntent, in context: Context) async -> PublicWidgetEntry {
-        entry(PublicWidgetSource.live(), intent: configuration)
+        entry(PublicWidgetSource.live(), intent: configuration, family: context.family)
     }
 
     func timeline(for configuration: PublicProxyIntent, in context: Context) async -> Timeline<PublicWidgetEntry> {
         let source = PublicWidgetSource.live()
-        let first = entry(source, intent: configuration)
+        let first = entry(source, intent: configuration, family: context.family)
         let entries = PublicWidgetTimeline.faces(kind, source, uid: first.face.proxy?.uid, family: context.family, from: first.date)
             .map { PublicWidgetEntry(date: $0.date, face: $0, preset: first.preset, image: first.image) }
         return Timeline(entries: entries, policy: .atEnd)
     }
 
-    private func entry(_ source: PublicWidgetSource, intent: PublicProxyIntent?) -> PublicWidgetEntry {
-        let face = PublicWidgetBoard.face(source, uid: intent?.proxy?.uid, at: Date())
-        let library = WidgetLibrary()
+    func entry(_ source: PublicWidgetSource, intent: PublicProxyIntent?, family: WidgetFamily,
+               library: WidgetLibrary = WidgetLibrary(), at now: Date = Date()) -> PublicWidgetEntry {
+        let face = PublicWidgetBoard.face(source, uid: intent?.proxy?.uid, at: now)
         let preset = library.resolve(id: intent?.preset?.id, uid: face.proxy?.uid, kind: kind)
-        return PublicWidgetEntry(date: face.date, face: face, preset: preset, image: library.image(for: preset))
+        let size = Self.widgetSize(for: family)
+        let image = size.backdropMaxPixelSize > 0 && PublicWidgetFaceView.showsArt(preset: preset, face: face)
+            ? library.image(for: preset, size: size)
+            : nil
+        return PublicWidgetEntry(date: face.date, face: face, preset: preset, image: image)
+    }
+
+    static func widgetSize(for family: WidgetFamily) -> PublicWidgetSize {
+        switch family {
+        case .systemMedium: .medium
+        case .systemLarge, .systemExtraLarge: .large
+        case .accessoryCircular: .circular
+        case .accessoryRectangular: .rectangular
+        case .accessoryInline: .inline
+        default: .small
+        }
     }
 }
 
@@ -54,14 +69,7 @@ struct PublicWidgetEntryView: View {
     }
 
     private var size: PublicWidgetSize {
-        switch family {
-        case .systemMedium: .medium
-        case .systemLarge, .systemExtraLarge: .large
-        case .accessoryCircular: .circular
-        case .accessoryRectangular: .rectangular
-        case .accessoryInline: .inline
-        default: .small
-        }
+        PublicWidgetProvider.widgetSize(for: family)
     }
 }
 

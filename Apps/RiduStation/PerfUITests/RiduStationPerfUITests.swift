@@ -227,7 +227,7 @@ nonisolated final class RiduStationPerfUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-PublicFixture", fixture, "-PublicFixtureRemoteArt", "0",
-                               "-StationPerf", "1", "-StationPerfHUD", "0"] + extra
+                               "-StationPerf", "1", "-StationPerfHUD", "0", "-SidebarStaticBackdrop", "1"] + extra
         app.launch()
         XCTAssertTrue(app.buttons["sidebar.open"].waitForExistence(timeout: 10))
         return app
@@ -663,7 +663,8 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
     @MainActor private func open(_ fixture: String, route: String? = nil, board: String? = nil, extra: [String] = []) {
         continueAfterFailure = false
         if app.state != .notRunning { app.terminate() }
-        app.launchArguments = ["-PublicFixture", fixture, "-PublicFixtureRemoteArt", "0", "-StationPerfHUD", "0"]
+        app.launchArguments = ["-PublicFixture", fixture, "-PublicFixtureRemoteArt", "0",
+                               "-StationPerfHUD", "0", "-SidebarStaticBackdrop", "1"]
         if let route { app.launchArguments += ["-PublicRoute", route] }
         if let board { app.launchArguments += ["-CodexDrawerBoard", board] }
         app.launchArguments += extra

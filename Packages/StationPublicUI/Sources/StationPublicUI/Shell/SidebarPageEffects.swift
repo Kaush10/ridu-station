@@ -119,6 +119,11 @@ private struct SidebarBackdropEffect: UIViewRepresentable {
 }
 
 private final class SidebarBackdropView: UIVisualEffectView {
+    #if DEBUG
+    /// XCUITest waits 60 s for quiescence whenever a paused `UIViewPropertyAnimator` stays active on a visible window.
+    /// UI tests opt into a static blur effect so the GPU backdrop pass still runs without blocking XCUITest idle checks.
+    private static let usesStaticBackdrop = UserDefaults.standard.bool(forKey: "SidebarStaticBackdrop")
+    #endif
     private var animator: UIViewPropertyAnimator?
     private var fraction: CGFloat = 0
     private var radius: CGFloat = 0
@@ -164,6 +169,17 @@ private final class SidebarBackdropView: UIVisualEffectView {
 
     private func updateEffect() {
         guard window != nil else { return }
+        #if DEBUG
+        if Self.usesStaticBackdrop {
+            let wantsBlur = fraction > 0
+            if wantsBlur, effect == nil {
+                effect = UIBlurEffect(style: SidebarBlurPresentation.style)
+            } else if !wantsBlur, effect != nil {
+                effect = nil
+            }
+            return
+        }
+        #endif
         // Release the scrubbed blur to UIKit during the close. The incoming page can lay out
         // without a SwiftUI-to-UIKit update for every frame of the spring.
         if fraction == 0 {

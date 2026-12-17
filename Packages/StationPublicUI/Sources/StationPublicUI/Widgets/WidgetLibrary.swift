@@ -6,6 +6,11 @@ import SwiftUI
 import WidgetKit
 
 nonisolated public struct WidgetLibrary: Sendable {
+    public static let storageMaxPixelSize = 960
+    public static let livePortraitMaxPixelSize = 420
+    public static let watchArtMaxPixelSize = 92
+    public static let hubPreviewMaxPixelSize = 280
+
     public let folder: URL
 
     public init(folder: URL = StationPublicStore.location(in: .main).folder) {
@@ -33,7 +38,8 @@ nonisolated public struct WidgetLibrary: Sendable {
     }
 
     public func resolve(id: UUID?, uid: GameUID?, kind: PublicWidgetKind) -> StationPreset? {
-        guard let preset = presets.first(where: { $0.id == id && $0.uid == uid && $0.kind == kind }) else { return nil }
+        guard let id, let uid,
+              let preset = presets.first(where: { $0.id == id && $0.uid == uid && $0.kind == kind }) else { return nil }
         return preset.resolved(for: StationCraft(verified: verified))
     }
 
@@ -44,7 +50,8 @@ nonisolated public struct WidgetLibrary: Sendable {
         if let previous { list[previous] = preset }
         else { list.append(preset) }
         if let image, preset.art != .hardware {
-            let data = try jpeg(image, quality: 0.91)
+            let bounded = PublicImageCache.downsample(image, maxPixelSize: Self.storageMaxPixelSize) ?? image
+            let data = try jpeg(bounded, quality: 0.85)
             try write(data, to: artwork(preset.id))
         }
         try write(JSONEncoder().encode(list), to: index)
@@ -67,8 +74,9 @@ nonisolated public struct WidgetLibrary: Sendable {
     func watchArt(for uid: GameUID) -> Data? {
         guard let preset = presets.first(where: {
             $0.uid == uid && $0.kind == .station && $0.frame != .stock && ($0.art == .mindscape || $0.art == .portrait)
-        }), let bytes = try? Data(contentsOf: artwork(preset.id)),
-              let small = PublicImageCache.downsample(bytes, maxPixelSize: 92) else { return nil }
+        }), let small = PublicImageCache.downsample(at: artwork(preset.id), maxPixelSize: Self.watchArtMaxPixelSize) else {
+            return nil
+        }
         return try? jpeg(small, quality: 0.46)
     }
 
@@ -83,13 +91,20 @@ nonisolated public struct WidgetLibrary: Sendable {
         try data.write(to: url, options: .atomic)
     }
 
-    public func image(for preset: StationPreset?) -> CGImage? {
-        guard let preset, preset.art != .hardware, let data = try? Data(contentsOf: artwork(preset.id)) else { return nil }
-        return Self.decode(data)
+    public func image(for preset: StationPreset?, maxPixelSize: Int = storageMaxPixelSize) -> CGImage? {
+        guard let preset, preset.art != .hardware, maxPixelSize > 0 else { return nil }
+        return PublicImageCache.downsample(at: artwork(preset.id), maxPixelSize: maxPixelSize)
     }
 
-    static func decode(_ data: Data) -> CGImage? {
-        PublicImageCache.downsample(data, maxPixelSize: 1560)
+    public func image(for preset: StationPreset?, size: PublicWidgetSize) -> CGImage? {
+        let maxPixels = size.backdropMaxPixelSize
+        guard let preset, preset.frame != .stock, maxPixels > 0 else { return nil }
+        return image(for: preset, maxPixelSize: maxPixels)
+    }
+
+    public static func decode(_ data: Data, maxPixelSize: Int = storageMaxPixelSize) -> CGImage? {
+        guard maxPixelSize > 0 else { return nil }
+        return PublicImageCache.downsample(data, maxPixelSize: maxPixelSize)
     }
 
     private struct LivePortrait: Codable {
@@ -103,18 +118,20 @@ nonisolated public struct WidgetLibrary: Sendable {
         guard let name = trial?.name, let data = try? Data(contentsOf: portrait),
               let cached = try? JSONDecoder().decode(LivePortrait.self, from: data),
               cached.name == name else { return nil }
-        return PublicImageCache.downsample(cached.bytes, maxPixelSize: 540)
+        return PublicImageCache.downsample(cached.bytes, maxPixelSize: Self.livePortraitMaxPixelSize)
     }
 
     public func preparePortrait(for trial: PublicWidgetSnapshot.Trial?, in catalog: PublicCatalog) async {
         guard let name = trial?.name, let url = catalog.bossPortrait(named: name), livePortrait(for: trial) == nil,
-              let image = await PublicImageCache.shared.image(for: url, maxPixelSize: 540),
+              let image = await PublicImageCache.shared.image(for: url, maxPixelSize: Self.livePortraitMaxPixelSize),
               !Task.isCancelled else { return }
         try? cachePortrait(image, for: trial)
     }
 
     func cachePortrait(_ image: CGImage, for trial: PublicWidgetSnapshot.Trial?) throws {
-        guard let name = trial?.name, let bytes = PublicImageCache.pngData(from: image) else { return }
+        guard let name = trial?.name else { return }
+        let bounded = PublicImageCache.downsample(image, maxPixelSize: Self.livePortraitMaxPixelSize) ?? image
+        guard let bytes = PublicImageCache.pngData(from: bounded) else { return }
         try write(JSONEncoder().encode(LivePortrait(name: name, bytes: bytes)), to: portrait)
     }
 }
