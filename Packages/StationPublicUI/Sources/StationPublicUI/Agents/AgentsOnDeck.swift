@@ -89,7 +89,7 @@ extension AgentsOnDeck {
     }
 
     init(bangboo: AgentsBoard.Bangboo, agents: [AgentsBoard.Agent], inputs: PublicInputs) {
-        let known = inputs.catalog.bangboos.first { $0.id == bangboo.id }
+        let known = inputs.catalog.rosterBangboo(id: bangboo.id, name: bangboo.name)
         let attribute = known?.attribute
         let partners = attribute.map { attribute in agents.filter { $0.attribute == attribute } }
         self.init(subject: .bangboo(bangboo.id),
@@ -165,7 +165,7 @@ struct AgentsDeckTab: Hashable, Sendable {
         line = "\(board.bangboos.count) · \(board.bangboosAtSixty) AT 60"
         featured = order.first?.name.uppercased()
         avatars = order.prefix(3).map { bangboo in
-            let known = inputs.catalog.bangboos.first { $0.id == bangboo.id }
+            let known = inputs.catalog.rosterBangboo(id: bangboo.id, name: bangboo.name)
             return AgentsOnDeck.Avatar(art: AgentsOnDeck.art(bangboo, known, inputs), face: nil)
         }
     }

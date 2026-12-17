@@ -41,7 +41,7 @@ public struct BangbooBoard: Hashable, Sendable {
     public init?(_ inputs: PublicInputs, bangboo id: Int, order: [Int] = [], profiles: AgentBuildProfiles? = nil) {
         let roster = AgentsBoard(inputs, profiles: profiles)
         guard let bangboo = roster.bangboos.first(where: { $0.id == id }) else { return nil }
-        let known = inputs.catalog.bangboos.first { $0.id == id }
+        let known = inputs.catalog.rosterBangboo(id: id, name: bangboo.name)
         self.bangboo = bangboo
         let everyone = AgentsOnDeck.bangboos(roster).map(\.id)
         let listed = order.filter(everyone.contains)

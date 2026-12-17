@@ -190,6 +190,7 @@ struct AgentsScreen: View {
             } else if let tab = faces.tab(under: list) {
                 AgentsTuckedTab(tab: tab, onSwap: swap)
                     .modifier(AgentsDeckFit(height: AgentsOnDeckLayout.tabHeight))
+                    .padding(.bottom, AgentsOnDeckLayout.tabClearance)
             }
         }
         .padding(.horizontal, PublicMetric.gutter)

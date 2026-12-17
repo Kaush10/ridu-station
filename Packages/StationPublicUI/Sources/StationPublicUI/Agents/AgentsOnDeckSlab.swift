@@ -32,10 +32,10 @@ struct AgentsOnDeckAnchor: View {
                             let on = lit && face.isBangboo == deck.isBangboo
                             AgentsOnDeckScreen(deck: face, on: on)
                                 .deckFace(face.subject)
-                                .todayPower(on, enter: TodayDeckCues.crtOn, exit: TodayDeckCues.crtDown)
                         }
                     }
                     .frame(height: AgentsOnDeckLayout.screenHeight)
+                    .todayPower(lit, enter: TodayDeckCues.crtOn, exit: TodayDeckCues.crtDown)
                 } controls: {
                     ZStack {
                         ForEach(faces.screens, id: \.isBangboo) { face in
@@ -65,6 +65,8 @@ struct AgentsOnDeckAnchor: View {
                 }
             }
             .modifier(AgentsDeckFit(height: AgentsOnDeckLayout.slabHeight + (hasTab ? AgentsOnDeckLayout.peek : 0)))
+            // Leave the tab's rounded foot and spring overshoot clear of the next section's backdrop.
+            .padding(.bottom, hasTab ? AgentsOnDeckLayout.tabClearance : 0)
             .transaction { transaction in
                 if pace != 1 { transaction.animation = transaction.animation?.speed(pace) }
             }
@@ -81,6 +83,7 @@ nonisolated enum AgentsOnDeckLayout {
     static let screenWidth: CGFloat = 334
     static let tabWidth: CGFloat = 346
     static let tabHeight: CGFloat = 70
+    static let tabClearance: CGFloat = 10
     static let tuck = TodayDeckTab.tuck
     static var peek: CGFloat { tabHeight - tuck }
     static let slabTop: CGFloat = 12
@@ -142,9 +145,8 @@ struct AgentsOnDeckScreen: View {
             LinearGradient(colors: [PublicColor.crtInk.opacity(0.7), PublicColor.crtInk.opacity(0)], startPoint: .top, endPoint: .bottom)
                 .frame(height: 48)
         }
-        .overlay(alignment: .topLeading) {
-            osd.todayStage(on, away: TodayDeckCues.crtTextAway, enter: TodayDeckCues.crtTextIn, exit: TodayDeckCues.crtTextOut)
-        }
+        .opacity(on ? 1 : 0)
+        .animation(TodayMotion.pace(PublicMotion.headFade), value: on)
         .overlay(alignment: .bottomLeading) { chyron }
     }
 
@@ -174,24 +176,6 @@ struct AgentsOnDeckScreen: View {
                 .frame(width: 254, height: 350)
                 .offset(x: 108, y: -6)
         }
-    }
-
-    private var osd: some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(PublicColor.up)
-                .frame(width: 7, height: 7)
-                .publicCastShadow(PublicColor.up.opacity(0.7), radius: 3, shape: .capsule)
-            Text("ON DECK")
-                .publicGlow(PublicColor.onAirGlow, radius: 3)
-        }
-        .fixedPublicFont(.lcd(12, .medium))
-        .tracking(12 * 0.08)
-        .foregroundStyle(PublicColor.onAirPhosphor)
-        .lineLimit(1)
-        .frame(height: 16)
-        .padding(.top, 12)
-        .padding(.horizontal, 14)
     }
 
     private var chyron: some View {
@@ -533,44 +517,42 @@ struct AgentsTuckedTab: View {
     }
 
     private var face: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 10) {
-                if !tab.avatars.isEmpty {
-                    HStack(spacing: -6) {
-                        ForEach(Array(tab.avatars.enumerated()), id: \.offset) { _, avatar in
-                            AgentsOnDeckAvatar(avatar: avatar, size: 24, ring: PublicColor.tabFrameBottom)
-                        }
+        HStack(spacing: 10) {
+            if !tab.avatars.isEmpty {
+                HStack(spacing: -6) {
+                    ForEach(Array(tab.avatars.enumerated()), id: \.offset) { _, avatar in
+                        AgentsOnDeckAvatar(avatar: avatar, size: 24, ring: PublicColor.tabFrameBottom)
                     }
                 }
-                VStack(alignment: .leading, spacing: 3) {
-                    TodayLCDText(tab.title, size: 11, weight: .semibold, tracking: 0.08,
-                                 ink: PublicColor.a1Green.opacity(PublicInkLevel.label))
-                        .frame(height: 13)
-                    TodayLCDText(tab.line, size: 14, weight: .semibold, tracking: 0.02, ink: PublicColor.a1Green)
-                        .frame(height: 16)
-                }
             }
-            if !tab.avatars.isEmpty || tab.title.contains("+") { Spacer(minLength: 0) }
+            column(tab.title, value: tab.line, alignment: .leading)
+                .layoutPriority(1)
             if let featured = tab.featured {
-                VStack(alignment: .trailing, spacing: 3) {
-                    TodayLCDText("NEXT", size: 11, weight: .semibold, tracking: 0.08,
-                                 ink: PublicColor.a1Green.opacity(PublicInkLevel.label))
-                        .frame(height: 13)
-                    Text(featured)
-                        .fixedPublicFont(.lcd(14, .semibold))
-                        .tracking(14 * 0.02)
-                        .foregroundStyle(PublicColor.a1Green)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
-                        .frame(height: 16)
-                }
+                Spacer(minLength: 0)
+                column("NEXT", value: featured, alignment: .trailing)
+            } else if tab.title.contains("+") {
+                Spacer(minLength: 0)
             }
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity)
         .frame(height: 38)
-        .padding(.top, 22)
+        .padding(.top, AgentsOnDeckLayout.tuck + 2)
         .publicSurface(.batteryTabFace)
+    }
+
+    private func column(_ title: String, value: String, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 4) {
+            TodayLCDText(title, size: 10, tracking: 0.14, ink: PublicColor.a1Green.opacity(PublicInkLevel.trailing))
+                .frame(height: 12)
+            Text(value)
+                .fixedPublicFont(.lcd(12, .medium))
+                .tracking(12 * 0.04)
+                .foregroundStyle(PublicColor.a1Green)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(height: 14)
+        }
     }
 }
 

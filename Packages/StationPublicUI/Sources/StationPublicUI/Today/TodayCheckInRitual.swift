@@ -307,10 +307,19 @@ private struct CheckInSpine: View, Equatable {
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
         .frame(height: 74)
-        .background(selected ? PublicColor.text : PublicColor.unlit, in: .rect(cornerRadius: 10))
+        .background { (selected ? Self.selectedKey : Self.key).direct }
         .padding(.horizontal, 2)
         .contentShape(.rect)
     }
+
+    private static let key = PublicSurface(
+        shape: .rounded(10), paints: [.vertical([(0x313338FF, 0), (0x24262AFF, 1)])],
+        shadows: [.inset(0, 1, 0, 0, 0xFFFFFF16), .inset(0, -1, 0, 0, 0x00000040), .outer(0, 2, 3, 0, 0x00000040)]
+    )
+    private static let selectedKey = PublicSurface(
+        shape: .rounded(10), paints: [.vertical([(0xFCFCFDFF, 0), (0xE7E9ECFF, 1)])],
+        shadows: [.inset(0, 1, 0, 0, 0xFFFFFFB3), .inset(0, -1, 0, 0, 0x0000001A), .outer(0, 2, 3, 0, 0x0000004D)]
+    )
 
     private var indicator: some View {
         ZStack {

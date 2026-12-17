@@ -122,6 +122,18 @@ struct AgentsOnDeckTests {
         #expect(partners.avatars.count == 2)
     }
 
+    @Test func bangbooWithoutCatalogIDUsesItsRemotePortraitOnTheCardAndTab() throws {
+        var inputs = PublicInputs(now: .now)
+        let bangboo = AgentsBoard.Bangboo(id: 99999, name: "Sleepwalkerboo", rarity: .s, level: 60, rank: 5, art: nil)
+        let deck = AgentsOnDeck(bangboo: bangboo, agents: [], inputs: inputs)
+        let portrait = try #require(deck.art)
+        #expect(portrait.host() == "act-webstatic.hoyoverse.com")
+        let tab = AgentsDeckTab(bangboosIn: AgentsBoard(inputs), inputs: inputs, order: [bangboo])
+        #expect(tab.avatars.first?.art == portrait)
+        inputs.remoteArt = false
+        #expect(AgentsOnDeck(bangboo: bangboo, agents: [], inputs: inputs).art == nil)
+    }
+
     @Test func anEmptyAgentsTabStillSwapsBackFromBangboos() {
         let board = AgentsBoard(PublicInputs(now: .now))
         let agents = AgentsDeckTab(agentsIn: board, order: [])

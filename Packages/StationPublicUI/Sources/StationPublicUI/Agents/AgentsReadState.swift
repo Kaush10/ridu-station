@@ -169,6 +169,7 @@ struct AgentsReadSlab: View {
             }
         }
         .modifier(AgentsDeckFit(height: AgentsOnDeckLayout.slabHeight + (showsTab ? AgentsOnDeckLayout.peek : 0)))
+        .padding(.bottom, showsTab ? AgentsOnDeckLayout.tabClearance : 0)
     }
 
     private var divider: some View {

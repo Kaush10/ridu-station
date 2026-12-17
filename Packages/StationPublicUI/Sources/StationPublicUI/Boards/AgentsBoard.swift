@@ -179,7 +179,7 @@ public struct AgentsBoard: Hashable, Sendable {
             .map { entry($0.id, name: $0.name, level: nil, mindscape: nil, rarity: $0.rarity, attribute: $0.attribute,
                          specialty: $0.specialty) } : []
         bangboos = (roster.bangboos?.value ?? []).map { bangboo in
-            let known = catalog.bangboos.first { $0.id == bangboo.id }
+            let known = catalog.rosterBangboo(id: bangboo.id, name: bangboo.name)
             return Bangboo(id: bangboo.id, name: bangboo.name, rarity: bangboo.rarity ?? known?.rarity,
                            level: bangboo.level, rank: bangboo.rank, art: art ? known?.portrait : nil)
         }
@@ -395,5 +395,13 @@ public struct AgentsQuery: Hashable, Sendable {
             && (specialties.isEmpty || agent.specialty.map(specialties.contains) == true)
             && (rarities.isEmpty || agent.rarity.map(rarities.contains) == true)
             && (!builtOnly || agent.isBuilt)
+    }
+}
+
+extension PublicCatalog {
+    // New Bangboos can have official art before the catalog has their HoYoLAB ID.
+    func rosterBangboo(id: Int, name: String) -> CatalogBangboo? {
+        bangboos.first { $0.id == id }
+            ?? bangboos.first { $0.id == nil && $0.name.caseInsensitiveCompare(name) == .orderedSame }
     }
 }

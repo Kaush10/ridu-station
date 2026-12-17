@@ -35,15 +35,14 @@ struct AgentsDeckMenu: View {
             }
         } label: {
             Image(systemName: "ellipsis")
-                .fixedPublicFont(.symbol(17, .semibold))
+                .fixedPublicFont(.symbol(15, .semibold))
                 .foregroundStyle(PublicColor.white)
-                .frame(width: 34, height: 34)
-                .stationInteractiveGlass(in: Circle())
                 .frame(width: PublicMetric.tap, height: PublicMetric.tap)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
+        .stationInteractiveGlass(in: Circle().inset(by: (PublicMetric.tap - 34) / 2))
         .accessibilityLabel(list == .agents ? "Choose featured agent" : "Choose featured Bangboo")
         .accessibilityIdentifier("agents.onDeck.menu")
     }
