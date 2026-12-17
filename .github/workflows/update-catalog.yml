@@ -23,15 +23,18 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v6
-      - name: Test builder offline
-        run: python3 scripts/test-build-catalog.py
+      - name: Test builders offline
+        run: |
+          python3 scripts/test-build-catalog.py
+          python3 scripts/test_build_ota_artifacts.py
       - name: Build catalog
         shell: bash
         env:
           ALLOW_SHRINK: ${{ inputs.allow_shrink }}
         run: |
-          options=(--overrides catalog/overrides.json --diff-report "$GITHUB_STEP_SUMMARY")
+          options=(--overrides catalog/overrides.json --diff-report "$GITHUB_STEP_SUMMARY" --health-report /tmp/catalog-health.json)
           if [[ "$ALLOW_SHRINK" == true ]]; then options+=(--allow-shrink); fi
+          mkdir -p /tmp/previous-ota
           if git ls-remote --exit-code origin refs/heads/catalog-data >/dev/null; then
             git fetch --no-tags origin refs/heads/catalog-data
             parent=$(git rev-parse FETCH_HEAD)
@@ -42,12 +45,33 @@ jobs:
             else
               cp /tmp/legacy-catalog.json /tmp/previous-catalog.json
             fi
+            for artifact in events-v1.json banners-v1.json enka-v1.json art-manifest-v1.json status-v1.json; do
+              if git cat-file -e "$parent:$artifact" 2>/dev/null; then
+                git show "$parent:$artifact" > "/tmp/previous-ota/$artifact"
+              fi
+            done
             options+=(--previous /tmp/previous-catalog.json)
           else
             status=$?
             if [ "$status" -ne 2 ]; then exit "$status"; fi
           fi
           python3 scripts/build-catalog.py --output /tmp/catalog.json "${options[@]}"
+      - name: Build companion OTA artifacts
+        shell: bash
+        env:
+          ALLOW_SHRINK: ${{ inputs.allow_shrink }}
+        run: |
+          options=(
+            --catalog /tmp/catalog.json
+            --output-dir /tmp/ota-artifacts
+            --previous-dir /tmp/previous-ota
+            --status-config catalog/status.json
+            --art-overrides catalog/art-overrides.json
+            --catalog-health /tmp/catalog-health.json
+            --summary-report "$GITHUB_STEP_SUMMARY"
+          )
+          if [[ "$ALLOW_SHRINK" == true ]]; then options+=(--allow-shrink); fi
+          python3 scripts/build_ota_artifacts.py "${options[@]}"
       - name: Validate with StationCore
         env:
           RIDU_VALIDATE_CATALOG_PATH: /tmp/catalog.json
@@ -72,16 +96,19 @@ jobs:
         shell: bash
         run: |
           export GIT_INDEX_FILE="$RUNNER_TEMP/catalog.index"
-          commit_args=(-m "Update OTA catalog")
+          commit_args=(-m "Update OTA catalog and companion artifacts")
           if [[ -n "${CATALOG_PARENT:-}" ]]; then
             git read-tree "$CATALOG_PARENT"
             commit_args+=(-p "$CATALOG_PARENT")
           fi
           git update-index --add --cacheinfo "100644,$(git hash-object -w /tmp/catalog.json),catalog-v1.json"
           git update-index --add --cacheinfo "100644,$(git hash-object -w /tmp/legacy-catalog.json),catalog.json"
+          for artifact in events-v1.json banners-v1.json enka-v1.json art-manifest-v1.json status-v1.json; do
+            git update-index --add --cacheinfo "100644,$(git hash-object -w "/tmp/ota-artifacts/$artifact"),$artifact"
+          done
           tree=$(git write-tree)
           if [[ -n "${CATALOG_PARENT:-}" && "$tree" == "$(git rev-parse "$CATALOG_PARENT^{tree}")" ]]; then
-            echo "Catalog data is unchanged."
+            echo "OTA catalog and companion artifacts are unchanged."
             exit 0
           fi
           git config user.name 'github-actions[bot]'

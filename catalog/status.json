@@ -1,0 +1,17 @@
+{
+  "featureFlags": {
+    "bannersScraperEnabled": true,
+    "directBannersScraperEnabled": false,
+    "directEnkaTablesEnabled": true,
+    "directEventsScraperEnabled": false,
+    "enkaScraperEnabled": true,
+    "eventsScraperEnabled": true,
+    "useOTAArtManifest": true,
+    "useOTABanners": true,
+    "useOTACatalog": true,
+    "useOTAEnkaTables": true,
+    "useOTAEvents": true
+  },
+  "minSupportedVersion": "1.0.0",
+  "notices": []
+}

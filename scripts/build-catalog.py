@@ -9,14 +9,24 @@ from pathlib import Path
 import re
 import sys
 import tempfile
-from urllib.error import HTTPError
+import time
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
-from urllib.request import Request, urlopen
+import urllib.request
+from urllib.request import Request
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE = ROOT / "Packages/StationCore/Sources/StationCore/Bundled/Catalog/catalog.json"
 WIKI = "https://zenless-zone-zero.fandom.com"
 CODE_SOURCE = f"{WIKI}/wiki/Redemption_Code"
+ASSAULT_SOURCE = f"{WIKI}/wiki/Category:Deadly_Assault"
+PORTRAIT_SOURCE = f"{WIKI}/wiki/Category:Enemies"
+USER_AGENT = "RiduStation/1.0 (github.com/Kaush10/ridu-station)"
+RETRYABLE_HTTP_CODES = frozenset({408, 429, 500, 502, 503, 504})
+DEAD_LINK_HTTP_CODES = frozenset({404, 410})
+DEFAULT_MAX_ATTEMPTS = 3
+DEFAULT_BASE_BACKOFF = 1.0
+MAX_RETRY_AFTER = 10.0
 UTC = timezone.utc
 REGIONS = {"NA": "prod_gf_us", "EU": "prod_gf_eu", "SEA": "prod_gf_jp", "SAR": "prod_gf_sg"}
 SERVER_OFFSETS = (-5, 1, 8)
@@ -131,20 +141,64 @@ def validate(catalog, *, legacy_portraits=False):
 
 
 class Wiki:
-    def __init__(self, fixtures):
+    def __init__(self, fixtures, *, max_attempts=DEFAULT_MAX_ATTEMPTS, base_backoff=DEFAULT_BASE_BACKOFF,
+                 timeout=15, sleep=time.sleep):
+        if max_attempts < 1:
+            raise ValueError("max_attempts must be at least 1")
         self.fixtures = fixtures
+        self.max_attempts = max_attempts
+        self.base_backoff = base_backoff
+        self.timeout = timeout
+        self.sleep = sleep
 
-    @staticmethod
-    def request(**params):
+    def _retry_delay(self, attempt, headers):
+        if headers is not None:
+            retry_after = headers.get("Retry-After")
+            if retry_after:
+                try:
+                    seconds = float(retry_after.strip())
+                    if seconds >= 0:
+                        return min(seconds, MAX_RETRY_AFTER)
+                except ValueError:
+                    pass
+        return self.base_backoff * (2 ** (attempt - 1))
+
+    def _open_with_retry(self, req):
+        for attempt in range(1, self.max_attempts + 1):
+            try:
+                return urllib.request.urlopen(req, timeout=self.timeout)
+            except HTTPError as error:
+                retryable = error.code in RETRYABLE_HTTP_CODES
+                if not retryable or attempt >= self.max_attempts:
+                    raise
+                delay = self._retry_delay(attempt, error.headers)
+                error.close()
+                self.sleep(delay)
+            except (URLError, TimeoutError, OSError):
+                if attempt >= self.max_attempts:
+                    raise
+                self.sleep(self._retry_delay(attempt, None))
+
+    def request(self, **params):
         query = urlencode({"format": "json", **params}, quote_via=quote)
         req = Request(f"{WIKI}/api.php?{query}", headers={
             "Accept": "application/json",
-            "User-Agent": "RiduStation/1.0 (github.com/Kaush10/ridu-station)",
+            "User-Agent": USER_AGENT,
         })
-        with urlopen(req, timeout=15) as response:
-            payload = json.load(response)
+        with self._open_with_retry(req) as response:
+            raw = response.read().decode("utf-8", errors="replace")
+        if raw.lstrip().startswith("<"):
+            raise ValueError("Wiki API returned HTML instead of JSON")
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"Wiki API returned invalid JSON: {error}") from error
+        if not isinstance(payload, dict):
+            raise ValueError("Wiki API returned non-object JSON")
         if "error" in payload:
-            raise ValueError(f"Wiki API returned {payload['error']['code']}")
+            error_info = payload["error"]
+            code = error_info.get("code", "unknown") if isinstance(error_info, dict) else error_info
+            raise ValueError(f"Wiki API returned {code}")
         return payload
 
     def article(self, title, fixture):
@@ -156,7 +210,8 @@ class Wiki:
         if not portrait_url(url):
             raise ValueError(f"invalid portrait URL: {url!r}")
         if self.fixtures is None:
-            with urlopen(Request(url, method="HEAD"), timeout=15) as response:
+            req = Request(url, method="HEAD", headers={"User-Agent": USER_AGENT})
+            with self._open_with_retry(req) as response:
                 if not portrait_url(response.url) or not response.headers.get_content_type().startswith("image/"):
                     raise ValueError(f"expected image at {url}")
         return url
@@ -245,12 +300,14 @@ def wiki_rewards(markup):
     return items
 
 
-def code_snapshot(wiki, previous, now):
+def code_snapshot(wiki, previous, now, *, warnings=None):
     article = clean_markup(wiki.article("Redemption Code", "redemption-code.wiki"))
     rows = templates(article, "Redemption Code Row")
     if not rows:
         raise ValueError("no redemption code rows")
     incomplete = len(rows) != len(re.findall(r"\{\{\s*Redemption[ _]Code[ _]Row\b", article, re.I))
+    if incomplete and warnings is not None:
+        warnings.append("Redemption Code page had unparsed rows; preserved previous active codes.")
     retained = {row["code"].upper(): row for row in previous}
     live = {}
     retired = set()
@@ -283,7 +340,10 @@ def code_snapshot(wiki, previous, now):
                 entry["expires"] = timestamp(expires)
             live[code] = merge_code(live[code], entry) if code in live else entry
         except (ValueError, KeyError) as error:
-            print(f"Redemption Code row {code or '(unknown)'}: {error}", file=sys.stderr)
+            message = f"Redemption Code row {code or '(unknown)'}: {error}"
+            print(message, file=sys.stderr)
+            if warnings is not None:
+                warnings.append(message)
             incomplete = True
     if not incomplete:
         return live.values()
@@ -321,7 +381,7 @@ def event_time(infobox, key, offset):
     return wall - timedelta(minutes=minutes if match[1] == "+" else -minutes)
 
 
-def active_bosses(wiki, now):
+def active_bosses(wiki, now, *, warnings=None):
     for title in wiki.assault_titles():
         if not title.startswith(CYCLE_PREFIX):
             continue
@@ -371,7 +431,10 @@ def active_bosses(wiki, now):
                 raise ValueError("no usable Deadly Assault stages")
             return bosses
         except (OSError, ValueError, KeyError, TypeError) as error:
-            print(f"{title}: {error}", file=sys.stderr)
+            message = f"{title}: {error}"
+            print(message, file=sys.stderr)
+            if warnings is not None:
+                warnings.append(message)
     return None
 
 
@@ -458,7 +521,7 @@ def check_floors(catalog, base, previous):
                              "Review the removals and use --allow-shrink to publish them.")
 
 
-def diff_report(previous, catalog, allow_shrink):
+def diff_report(previous, catalog, allow_shrink, *, warnings=()):
     lines = ["## OTA catalog changes", ""]
     for section in SECTIONS:
         new = section_index(catalog, section)
@@ -480,19 +543,54 @@ def diff_report(previous, catalog, allow_shrink):
             other.append(f"endgame.{key}")
     if other:
         lines.append("- Other changes: " + ", ".join(other))
+    if warnings:
+        lines.extend(["", "### Upstream warnings", ""])
+        for warning in warnings:
+            lines.append(f"- {warning}")
     floors = "Inventory removals explicitly allowed." if allow_shrink else "Inventory floors passed against the base and previous catalog."
     return "\n".join([*lines, "", "Builder checks passed for schema, identities, references, cleanup pairs, codes, and boss portraits.",
                       floors, ""])
 
 
-def build(base, previous, wiki, now, *, overrides=None, allow_shrink=False):
+def _format_error(error):
+    if isinstance(error, HTTPError):
+        return f"HTTP {error.code}: {error.reason}"
+    return str(error)
+
+
+def build(base, previous, wiki, now, *, overrides=None, allow_shrink=False, warnings=None, health=None):
     base_date = validate(base)
     previous_date = validate(previous, legacy_portraits=True)
+    collected_warnings = warnings if warnings is not None else []
+    source_health = health if health is not None else {}
+    source_health.update({
+        "catalogCodes": {"status": "ok", "source": CODE_SOURCE, "fallbackUsed": False},
+        "catalogDeadlyAssault": {"status": "ok", "source": ASSAULT_SOURCE, "fallbackUsed": False},
+        "catalogPortraits": {"status": "ok", "source": PORTRAIT_SOURCE, "fallbackUsed": False},
+    })
+
+    def record_warning(message):
+        collected_warnings.append(message)
+        print(message, file=sys.stderr)
+
     codes = previous["codes"]
+    code_warnings = []
     try:
-        codes = code_snapshot(wiki, codes, now)
+        codes = code_snapshot(wiki, codes, now, warnings=code_warnings)
+        if code_warnings:
+            collected_warnings.extend(code_warnings)
+            source_health["catalogCodes"] = {
+                "status": "degraded", "source": CODE_SOURCE, "fallbackUsed": True,
+                "detail": f"{len(code_warnings)} malformed redemption code row(s); preserved prior entries",
+            }
     except (OSError, ValueError, KeyError, TypeError) as error:
-        print(f"Redemption Code: {error}", file=sys.stderr)
+        if isinstance(error, HTTPError):
+            error.close()
+        detail = _format_error(error)
+        record_warning(f"Redemption Code: {detail} (preserved previous codes)")
+        source_health["catalogCodes"] = {
+            "status": "degraded", "source": CODE_SOURCE, "fallbackUsed": True, "detail": detail,
+        }
 
     endgame = dict(base.get("endgame") or {})
     bosses = {boss_key(row["name"]): dict(row) for row in endgame.get("bosses", [])}
@@ -508,16 +606,34 @@ def build(base, previous, wiki, now, *, overrides=None, allow_shrink=False):
         if names:
             bosses[key]["aliases"] = names
             aliases.update((boss_key(alias), key) for alias in names)
+        return key
 
     for boss in (previous.get("endgame") or {}).get("bosses", []):
         merge_boss(boss)
+    known_boss_keys = set(bosses.keys())
+    assault_warnings = []
     try:
-        active = active_bosses(wiki, now) or {}
+        active = active_bosses(wiki, now, warnings=assault_warnings) or {}
+        if assault_warnings:
+            collected_warnings.extend(assault_warnings)
+            source_health["catalogDeadlyAssault"] = {
+                "status": "degraded", "source": ASSAULT_SOURCE, "fallbackUsed": not bool(active),
+                "detail": "; ".join(assault_warnings[:3]),
+            }
     except (OSError, ValueError, KeyError, TypeError) as error:
-        print(f"Deadly Assault: {error}", file=sys.stderr)
+        if isinstance(error, HTTPError):
+            error.close()
+        detail = _format_error(error)
+        record_warning(f"Deadly Assault: {detail} (preserved previous bosses)")
+        source_health["catalogDeadlyAssault"] = {
+            "status": "degraded", "source": ASSAULT_SOURCE, "fallbackUsed": True, "detail": detail,
+        }
         active = {}
+    new_active_boss_keys = set()
     for boss in active.values():
-        merge_boss(boss)
+        merged_key = merge_boss(boss)
+        if merged_key not in known_boss_keys:
+            new_active_boss_keys.add(merged_key)
     endgame["bosses"] = list(bosses.values())
     endgame.setdefault("assaultLineups", [])
     endgame.setdefault("shiyuWindows", [])
@@ -525,20 +641,75 @@ def build(base, previous, wiki, now, *, overrides=None, allow_shrink=False):
     if overrides is not None:
         if not isinstance(overrides, dict) or "generatedAt" in overrides:
             raise ValueError("overrides must be a JSON object without generatedAt")
+        override_bosses = (overrides.get("endgame") or {}).get("bosses")
+        if isinstance(override_bosses, dict) and isinstance(override_bosses.get("upsert"), list):
+            for row in override_bosses["upsert"]:
+                if isinstance(row, dict) and isinstance(row.get("name"), str):
+                    new_active_boss_keys.discard(boss_key(row["name"]))
+        elif isinstance(override_bosses, list):
+            for row in override_bosses:
+                if isinstance(row, dict) and isinstance(row.get("name"), str):
+                    new_active_boss_keys.discard(boss_key(row["name"]))
         catalog = merge_patch(catalog, overrides)
     catalog["codes"] = sorted((row for row in catalog["codes"] if not row.get("expires") or iso_date(row["expires"]) > now),
                               key=lambda row: row["code"].casefold())
     catalog["endgame"]["bosses"].sort(key=lambda row: row["name"].casefold())
+    verified_bosses = []
+    portrait_degraded = []
     for boss in catalog["endgame"]["bosses"]:
+        key = boss_key(boss["name"])
         if portrait := boss.get("portraitURL"):
             try:
                 wiki.verify_portrait(portrait)
+                verified_bosses.append(boss)
                 continue
             except HTTPError as error:
+                code = error.code
+                detail = _format_error(error)
                 error.close()
+                if code not in DEAD_LINK_HTTP_CODES:
+                    portrait_degraded.append(f"{boss['name']} ({detail})")
+                    record_warning(f"Boss portrait check degraded for {boss['name']}: {detail} (preserved previous portraitURL)")
+                    verified_bosses.append(boss)
+                    continue
+                try:
+                    boss["portraitURL"] = wiki.boss_portrait(boss["name"])
+                    verified_bosses.append(boss)
+                    continue
+                except OSError as lookup_error:
+                    if isinstance(lookup_error, HTTPError):
+                        lookup_error.close()
+                    lookup_detail = _format_error(lookup_error)
+                    portrait_degraded.append(f"{boss['name']} ({lookup_detail})")
+                    record_warning(f"Boss portrait replacement failed for {boss['name']}: {lookup_detail} (preserved previous portraitURL)")
+                    verified_bosses.append(boss)
+                    continue
+            except OSError as error:
+                detail = _format_error(error)
+                portrait_degraded.append(f"{boss['name']} ({detail})")
+                record_warning(f"Boss portrait check degraded for {boss['name']}: {detail} (preserved previous portraitURL)")
+                verified_bosses.append(boss)
+                continue
             except ValueError:
                 pass
-        boss["portraitURL"] = wiki.boss_portrait(boss["name"])
+        try:
+            boss["portraitURL"] = wiki.boss_portrait(boss["name"])
+            verified_bosses.append(boss)
+        except OSError as error:
+            if isinstance(error, HTTPError):
+                error.close()
+            if key in new_active_boss_keys:
+                detail = _format_error(error)
+                portrait_degraded.append(f"{boss['name']} ({detail})")
+                record_warning(f"Skipped newly discovered boss {boss['name']} after portrait lookup error: {detail}")
+                continue
+            raise
+    catalog["endgame"]["bosses"] = verified_bosses
+    if portrait_degraded:
+        source_health["catalogPortraits"] = {
+            "status": "degraded", "source": PORTRAIT_SOURCE, "fallbackUsed": True,
+            "detail": f"preserved previous portraits for {len(portrait_degraded)} boss(es)",
+        }
     floor = max(base_date, previous_date)
     if content(catalog) != content(previous):
         floor = max(floor, now)
@@ -549,6 +720,14 @@ def build(base, previous, wiki, now, *, overrides=None, allow_shrink=False):
     return catalog
 
 
+def write_json_atomic(path, payload):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as output:
+        json.dump(payload, output, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False)
+        output.write("\n")
+    Path(output.name).replace(path)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Build the StationCore OTA catalog.")
     parser.add_argument("--output", type=Path, required=True)
@@ -556,25 +735,30 @@ def main():
     parser.add_argument("--previous", type=Path, help="Last published catalog, if present.")
     parser.add_argument("--overrides", type=Path, help="JSON merge patch. Inventory arrays also accept {\"upsert\": [rows]}.")
     parser.add_argument("--diff-report", type=Path, help="Write a Markdown summary against the previous catalog or base.")
+    parser.add_argument("--health-report", type=Path, help="Write JSON upstream health and warnings summary.")
     parser.add_argument("--allow-shrink", action="store_true", help="Permit reviewed inventory removals.")
     parser.add_argument("--at", type=iso_date, help="UTC reference time for reproducible fixture runs.")
     parser.add_argument("--offline-fixtures", type=Path,
                         help="Directory with redemption-code.wiki, deadly-assault-rotations.json, and deadly-assault-YYYY-MM-DD.wiki.")
     args = parser.parse_args()
-    if args.diff_report and args.diff_report.resolve() in {
-            path.resolve() for path in (args.output, args.base, args.previous, args.overrides) if path}:
+    reserved = {path.resolve() for path in (args.output, args.base, args.previous, args.overrides) if path}
+    if args.diff_report and args.diff_report.resolve() in reserved:
         parser.error("--diff-report must have its own output path")
+    if args.health_report and args.health_report.resolve() in reserved:
+        parser.error("--health-report must have its own output path")
     try:
         base = read_json(args.base)
         previous = read_json(args.previous) if args.previous else base
+        warnings = []
+        health = {}
         catalog = build(base, previous, Wiki(args.offline_fixtures), args.at or datetime.now(UTC).replace(microsecond=0),
-                        overrides=read_json(args.overrides) if args.overrides else None, allow_shrink=args.allow_shrink)
+                        overrides=read_json(args.overrides) if args.overrides else None, allow_shrink=args.allow_shrink,
+                        warnings=warnings, health=health)
         if args.diff_report:
-            args.diff_report.write_text(diff_report(previous, catalog, args.allow_shrink), encoding="utf-8")
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=args.output.parent, delete=False) as output:
-            json.dump(catalog, output, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False)
-            output.write("\n")
-        Path(output.name).replace(args.output)
+            args.diff_report.write_text(diff_report(previous, catalog, args.allow_shrink, warnings=warnings), encoding="utf-8")
+        if args.health_report:
+            write_json_atomic(args.health_report, {"health": health, "warnings": warnings})
+        write_json_atomic(args.output, catalog)
     except (OSError, ValueError, TypeError, KeyError) as error:
         if args.diff_report:
             args.diff_report.write_text(f"## OTA catalog publication blocked\n\n{error}\n", encoding="utf-8")

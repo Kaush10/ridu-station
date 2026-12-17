@@ -11,7 +11,7 @@ import tempfile
 import textwrap
 import unittest
 from unittest.mock import MagicMock, patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -306,13 +306,132 @@ class BuildCatalogTests(unittest.TestCase):
                 self.assertNotEqual(self.build("--allow-shrink", "--overrides", overlay, check=False).returncode, 0)
                 self.assertFalse(self.output.exists())
 
-    def test_workflow_publishes_both_feeds_in_one_fast_forward_and_skips_noops(self):
+    def test_retries_transient_http_and_timeout_with_exponential_backoff(self):
+        script = runpy.run_path(str(BUILD))
+        sleeps = []
+        attempts = {"count": 0}
+
+        def flaky_urlopen(request, timeout):
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise HTTPError(request.full_url, 503, "Service Unavailable", None, io.BytesIO())
+            if attempts["count"] == 2:
+                headers = {"Retry-After": "3"}
+                raise HTTPError(request.full_url, 429, "Too Many Requests", headers, io.BytesIO())
+            response = MagicMock()
+            response.__enter__.return_value = response
+            response.read.return_value = json.dumps({"parse": {"wikitext": {"*": "ok"}}}).encode("utf-8")
+            return response
+
+        with patch("urllib.request.urlopen", side_effect=flaky_urlopen):
+            wiki = script["Wiki"](None, max_attempts=3, base_backoff=1.0, sleep=sleeps.append)
+            payload = wiki.request(action="parse", page="Redemption Code")
+        self.assertEqual(payload, {"parse": {"wikitext": {"*": "ok"}}})
+        self.assertEqual(attempts["count"], 3)
+        self.assertEqual(sleeps, [1.0, 3.0])
+
+        sleeps.clear()
+        timeout_attempts = {"count": 0}
+
+        def timeout_then_ok(request, timeout):
+            timeout_attempts["count"] += 1
+            if timeout_attempts["count"] < 3:
+                raise TimeoutError("timed out")
+            response = MagicMock()
+            response.__enter__.return_value = response
+            response.read.return_value = json.dumps({"ok": True}).encode("utf-8")
+            return response
+
+        with patch("urllib.request.urlopen", side_effect=timeout_then_ok):
+            wiki = script["Wiki"](None, max_attempts=3, base_backoff=0.5, sleep=sleeps.append)
+            self.assertEqual(wiki.request(action="query"), {"ok": True})
+        self.assertEqual(sleeps, [0.5, 1.0])
+
+    def test_cloudflare_403_and_html_challenge_degrade_gracefully_with_warnings(self):
+        script = runpy.run_path(str(BUILD))
+        sleeps = []
+        calls = {"count": 0}
+
+        def blocked_urlopen(request, timeout):
+            calls["count"] += 1
+            if request.get_method() == "HEAD":
+                raise HTTPError(request.full_url, 403, "Forbidden", None, io.BytesIO())
+            if "Redemption" in request.full_url:
+                raise HTTPError(request.full_url, 403, "Forbidden", None, io.BytesIO())
+            response = MagicMock()
+            response.__enter__.return_value = response
+            response.read.return_value = b"<!DOCTYPE html><html><body>Just a moment...</body></html>"
+            return response
+
+        with patch("urllib.request.urlopen", side_effect=blocked_urlopen):
+            wiki = script["Wiki"](None, max_attempts=3, base_backoff=1.0, sleep=sleeps.append)
+            warnings = []
+            health = {}
+            result = script["build"](self.base, self.base, wiki, script["iso_date"](AT),
+                                     warnings=warnings, health=health)
+
+        self.assertEqual(sleeps, [])
+        self.assertEqual(result["endgame"]["bosses"], self.base["endgame"]["bosses"])
+        self.assertEqual(health["catalogCodes"]["status"], "degraded")
+        self.assertTrue(health["catalogCodes"]["fallbackUsed"])
+        self.assertEqual(health["catalogDeadlyAssault"]["status"], "degraded")
+        self.assertEqual(health["catalogPortraits"]["status"], "degraded")
+        report = script["diff_report"](self.base, result, False, warnings=warnings)
+        self.assertIn("### Upstream warnings", report)
+        self.assertIn("HTTP 403", report)
+        self.assertIn("HTML instead of JSON", report)
+
+    def test_new_active_boss_portrait_403_skips_new_boss_and_preserves_previous(self):
+        script = runpy.run_path(str(BUILD))
+        wiki = script["Wiki"](self.fixtures)
+        original_article = wiki.article
+
+        def flaky_article(title, fixture):
+            if title == "Fixture Boss":
+                raise HTTPError("https://zenless-zone-zero.fandom.com/api.php", 403, "Forbidden", None, io.BytesIO())
+            return original_article(title, fixture)
+
+        wiki.article = flaky_article
+        warnings = []
+        health = {}
+        result = script["build"](self.base, self.base, wiki, script["iso_date"](AT),
+                                 warnings=warnings, health=health)
+        boss_names = {row["name"] for row in result["endgame"]["bosses"]}
+        self.assertNotIn("Fixture Boss", boss_names)
+        self.assertEqual(boss_names, {row["name"] for row in self.base["endgame"]["bosses"]})
+        self.assertEqual(health["catalogPortraits"]["status"], "degraded")
+        self.assertTrue(any("Fixture Boss" in w for w in warnings))
+
+    def test_health_report_and_warnings_in_diff_report_cli(self):
+        self.build()
+        previous = self.root / "previous.json"
+        previous.write_bytes(self.output.read_bytes())
+        self.write_fixture("redemption-code.wiki", "An unrelated article")
+        report = self.root / "diff.md"
+        health = self.root / "health.json"
+        self.build("--previous", previous, "--diff-report", report, "--health-report", health)
+        self.assertIn("### Upstream warnings", report.read_text())
+        self.assertIn("Redemption Code", report.read_text())
+        health_payload = json.loads(health.read_text())
+        self.assertEqual(health_payload["health"]["catalogCodes"]["status"], "degraded")
+        self.assertEqual(health_payload["health"]["catalogDeadlyAssault"]["status"], "ok")
+        self.assertTrue(health_payload["warnings"])
+
+    def test_workflow_publishes_all_feeds_in_one_fast_forward_and_skips_noops(self):
         self.build()
         workflow = (ROOT / ".github/workflows/update-catalog.yml").read_text()
         publish = textwrap.dedent(workflow.split("      - name: Publish changed catalog\n", 1)[1].split("        run: |\n", 1)[1])
         legacy = self.root / "legacy.json"
         legacy.write_bytes(self.output.read_bytes())
-        publish = publish.replace("/tmp/legacy-catalog.json", str(legacy)).replace("/tmp/catalog.json", str(self.output))
+        ota_dir = self.root / "ota-artifacts"
+        ota_dir.mkdir()
+        companions = ("events-v1.json", "banners-v1.json", "enka-v1.json", "art-manifest-v1.json", "status-v1.json")
+        for name in companions:
+            (ota_dir / name).write_text(json.dumps({"artifact": name, "v": 1}) + "\n", encoding="utf-8")
+        publish = (publish
+                   .replace("/tmp/legacy-catalog.json", str(legacy))
+                   .replace("/tmp/catalog.json", str(self.output))
+                   .replace("/tmp/ota-artifacts", str(ota_dir)))
         repository = self.root / "checkout"
         remote = self.root / "remote.git"
         subprocess.run(["git", "init", "--quiet", "--bare", str(remote)], check=True)
@@ -334,15 +453,18 @@ class BuildCatalogTests(unittest.TestCase):
         git("remote", "add", "origin", str(remote))
         first = publish_catalog()
         self.assertEqual(git("rev-list", "--parents", "-1", first, cwd=remote), first)
-        self.assertEqual(git("ls-tree", "--name-only", first, cwd=remote).splitlines(), ["catalog-v1.json", "catalog.json"])
+        expected_files = sorted(["catalog-v1.json", "catalog.json", *companions])
+        self.assertEqual(git("ls-tree", "--name-only", first, cwd=remote).splitlines(), expected_files)
         self.assertEqual(publish_catalog(first), first)
         catalog = self.catalog()
         catalog["patchVersion"] = "9.0"
         self.output.write_text(json.dumps(catalog))
+        (ota_dir / "status-v1.json").write_text(json.dumps({"artifact": "status-v1.json", "v": 2}) + "\n", encoding="utf-8")
         second = publish_catalog(first)
         self.assertEqual(git("rev-list", "--parents", "-1", second, cwd=remote), f"{second} {first}")
         self.assertEqual(json.loads(git("show", f"{second}:catalog-v1.json", cwd=remote)), catalog)
         self.assertEqual(json.loads(git("show", f"{second}:catalog.json", cwd=remote)), json.loads(legacy.read_text()))
+        self.assertEqual(json.loads(git("show", f"{second}:status-v1.json", cwd=remote)), {"artifact": "status-v1.json", "v": 2})
         catalog["patchVersion"] = "stale concurrent run"
         self.output.write_text(json.dumps(catalog))
         self.assertNotEqual(publish_catalog(first, check=False).returncode, 0)
