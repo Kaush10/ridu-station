@@ -40,172 +40,173 @@ struct TodayBroadcastArt: View {
                 }
             }
         case .endgame(let scores):
-            split(count: 2) { index in
-                challenge(scores, assault: index == 1)
+            screen {
+                if preview {
+                    HStack(spacing: 2) {
+                        challenge(scores, assault: false)
+                        challenge(scores, assault: true)
+                    }
+                } else {
+                    VStack(spacing: 6) {
+                        challenge(scores, assault: false)
+                        challenge(scores, assault: true)
+                    }
+                }
             }
         case .banners(let signals):
-            split(count: signals.count) { index in
-                signal(signals[index], count: signals.count)
+            screen {
+                HStack(spacing: preview ? 2 : 6) {
+                    ForEach(signals, id: \.name) { signal in
+                        portrait(signal, count: signals.count)
+                    }
+                }
             }
         }
     }
 
-    private func split(count: Int, @ViewBuilder panel: @escaping (Int) -> some View) -> some View {
-        GeometryReader { box in
-            let width = box.size.width / CGFloat(count)
-            let cut = count == 1 ? 0 : min(width * 0.3, box.size.height * 0.23)
-            ZStack(alignment: .topLeading) {
-                PublicColor.ground
-                ForEach(0..<count, id: \.self) { index in
-                    panel(index)
-                        .frame(width: width + cut, height: box.size.height)
-                        .clipShape(PanelCut(cut: cut, gap: preview ? 1 : 3, first: index == 0, last: index == count - 1))
-                        .offset(x: CGFloat(index) * width - cut / 2)
-                }
+    private func screen(@ViewBuilder content: () -> some View) -> some View {
+        VStack(spacing: 0) {
+            if !preview {
+                Text(channel.kicker.uppercased())
+                    .fixedPublicFont(.text(11, .bold, expanded: true))
+                    .tracking(1.2)
+                    .foregroundStyle(PublicColor.figureDim)
+                    .padding(.leading, 29)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: 38)
             }
-            .overlay(alignment: .topLeading) {
-                if !preview {
-                    HStack(spacing: 6) {
-                        Image(systemName: channel.id == .endgame ? "scope" : "waveform")
-                            .fixedPublicFont(.symbol(13, .black))
-                        Text(channel.kicker.uppercased())
-                            .fixedPublicFont(.text(12, .black, expanded: true))
-                            .italic()
-                    }
-                    .foregroundStyle(PublicColor.passYellow)
-                    .padding(.leading, 32)
-                    .padding(.trailing, 24)
-                    .padding(.top, 12)
-                    .padding(.bottom, 7)
-                    .background(PublicColor.ground, in: PanelCut(cut: 12, gap: 0, first: true, last: false))
-                }
-            }
+            content()
+                .padding([.horizontal, .bottom], preview ? 0 : 9)
         }
+        .background(PublicColor.crtInk)
     }
 
     private func challenge(_ scores: TodayBroadcastChannel.Endgame, assault: Bool) -> some View {
-        let tint = assault ? (scores.adversity ? PublicColor.spillCrimson : PublicColor.rankA) : PublicColor.amber
+        let tint = assault && !scores.adversity ? PublicColor.rankA : PublicColor.spillCrimson
         let badge = assault ? (scores.adversity ? "f/ff/Badge_Deadly_Assault_Disintegration.png"
                                                : "d/dd/Badge_Deadly_Assault_Line_Breaker.png")
                             : "d/d2/Badge_Shiyu_Defense_Adaption.png"
         let url = URL(string: "https://static.wikia.nocookie.net/zenless-zone-zero/images/\(badge)/revision/latest")
-        return PosterInk(tint: tint)
-            .overlay {
-                GeometryReader { box in
-                    let edge = box.size.height * (preview ? 0.77 : 0.49)
-                    PublicRemoteImage(scores.remoteArt ? url : nil, fit: true) {
-                        Image(systemName: assault ? "bolt.shield.fill" : "shield.lefthalf.filled")
-                            .fixedPublicFont(.symbol(edge * 0.68, .black))
-                            .foregroundStyle(PublicColor.ground)
-                    }
-                    .frame(width: edge, height: edge)
-                    .position(x: box.size.width * (assault ? 0.53 : 0.5), y: box.size.height * (preview ? 0.40 : 0.39))
-                }
-            }
-            .overlay(alignment: .bottom) {
+        let edge: CGFloat = preview ? 46 : 63
+        return LinearGradient(colors: [tint.opacity(0.06), tint.opacity(0.11), tint.opacity(0.34)],
+                              startPoint: .leading, endPoint: .trailing)
+            .overlay(alignment: .trailing) {
                 if !preview {
-                    VStack(spacing: 2) {
-                        nameplate(assault ? "Deadly Assault" : "Shiyu Defense", size: 14, tint: tint)
-                            .padding(.bottom, 4)
-                        Text(assault ? (scores.adversity ? "ADVERSITY" : "HIGHEST STARS") : scores.shiyuLabel.uppercased())
-                            .fixedPublicFont(.text(10, .heavy, expanded: true))
-                            .tracking(0.8)
-                            .foregroundStyle(tint)
-                        HStack(spacing: 4) {
-                            if assault {
-                                Image(systemName: "star.fill")
-                                    .fixedPublicFont(.symbol(20, .black))
-                                    .foregroundStyle(PublicColor.passYellow)
-                            }
-                            Text(assault ? "\(scores.stars.map(String.init) ?? "—")/\(scores.limit)" : scores.shiyuValue)
-                                .fixedPublicFont(.text(32, .black, expanded: true, tabular: true, italic: true))
-                                .foregroundStyle(PublicColor.white)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.65)
-                        }
-                        .frame(height: 34)
-                    }
-                    .padding(.horizontal, 42)
-                    .padding(.bottom, 10)
-                    .offset(x: assault ? -6 : -8)
+                    Text(assault ? "ASSAULT" : "SHIYU")
+                        .fixedPublicFont(.text(74, .black))
+                        .tracking(-4)
+                        .fixedSize()
+                        .scaleEffect(x: 0.76, y: 1.34, anchor: .trailing)
+                        .foregroundStyle(PublicColor.black.opacity(0.36))
+                        .padding(.trailing, 5)
                 }
             }
+            .overlay(alignment: preview ? .center : .trailing) {
+                PublicRemoteImage(scores.remoteArt ? url : nil, fit: true) {
+                    Image(systemName: assault ? "bolt.shield.fill" : "shield.lefthalf.filled")
+                        .fixedPublicFont(.symbol(edge * 0.66, .black))
+                        .foregroundStyle(LinearGradient.stationDisplay)
+                }
+                .frame(width: edge, height: edge)
+                .padding(.trailing, preview ? 0 : 12)
+                .offset(y: preview ? -7 : 0)
+            }
+            .overlay(alignment: .leading) {
+                if !preview {
+                    result(scores, assault: assault)
+                        .padding(.leading, 13)
+                        .padding(.trailing, 82)
+                }
+            }
+            .modifier(ScreenPanel(preview: preview))
     }
 
-    private func signal(_ signal: TodayBroadcastChannel.Signal, count: Int) -> some View {
-        PosterInk(tint: signal.tint)
+    private func result(_ scores: TodayBroadcastChannel.Endgame, assault: Bool) -> some View {
+        let title = assault ? (scores.adversity ? "Deadly Assault · Adversity" : "Deadly Assault") : "Shiyu Defense"
+        return VStack(alignment: .leading, spacing: 1) {
+            Text(title)
+                .fixedPublicFont(.text(15, .heavy, expanded: true))
+                .foregroundStyle(PublicColor.figureDim)
+                .lineLimit(1)
+                .minimumScaleFactor(0.78)
+            HStack(spacing: 9) {
+                Text(assault ? scores.assaultScore ?? "—" : scores.shiyuValue)
+                    .fixedPublicFont(.text(34, .black, tabular: true))
+                    .tracking(-1)
+                    .foregroundStyle(LinearGradient.stationDisplay)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .publicGlow(PublicColor.black.opacity(0.85), radius: 1, y: 2)
+                if assault, let stars = scores.stars {
+                    HStack(spacing: 4) {
+                        Image(systemName: "star.fill")
+                            .fixedPublicFont(.symbol(14, .heavy))
+                            .foregroundStyle(LinearGradient.stationDisplayUrgent)
+                        Text("\(stars)/\(scores.limit)")
+                            .fixedPublicFont(.text(16, .black, tabular: true))
+                            .foregroundStyle(LinearGradient.stationDisplay)
+                    }
+                    .fixedSize()
+                } else if !assault, let rating = scores.shiyuBadge {
+                    EndgameRatingGlyph(rating: rating, style: PublicTextStyle(21, .black, expanded: true, italic: true, maxScale: 1.1))
+                }
+            }
+        }
+    }
+
+    private func portrait(_ signal: TodayBroadcastChannel.Signal, count: Int) -> some View {
+        RadialGradient(colors: [signal.tint.opacity(0.34), signal.tint.opacity(0.10)],
+                       center: UnitPoint(x: 0.5, y: 0.4), startRadius: 0, endRadius: preview ? 45 : 130)
             .overlay {
-                if let face = signal.face, let framing = AgentArtFraming(face, role: preview ? .avatar : .hero) {
+                if let framing = AgentArtFraming(signal.face, role: preview ? .avatar : .hero) {
                     PublicFramedImage(signal.art, framing: framing.cacheName, place: framing.place) {
                         initial(signal.name)
                     }
-                    .offset(y: preview ? -9 : 0)
+                    .offset(y: preview ? -7 : 0)
                 } else {
                     PublicRemoteImage(signal.art, fit: true) { initial(signal.name) }
-                        .padding(.bottom, preview ? 14 : 40)
+                        .padding(.bottom, preview ? 12 : 34)
                 }
             }
             .overlay(alignment: .bottom) {
+                LinearGradient(colors: [.clear, PublicColor.crtInk.opacity(0.92), PublicColor.crtInk],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: preview ? 20 : 62)
+            }
+            .overlay(alignment: .bottom) {
                 if !preview {
-                    LinearGradient(colors: [.clear, PublicColor.black.opacity(0.9)], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 74)
-                        .overlay(alignment: .bottom) {
-                            VStack(spacing: 0) {
-                                Text("S RANK")
-                                    .fixedPublicFont(.text(10, .black, expanded: true))
-                                    .tracking(1.5)
-                                    .foregroundStyle(PublicColor.passYellow)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 2)
-                                    .background(PublicColor.ground, in: PanelCut(cut: 4, gap: 0, first: false, last: false))
-                                nameplate(signal.name, size: count > 2 ? 16 : 23, tint: PublicColor.white)
-                            }
-                            .padding(.horizontal, count == 1 ? 12 : count == 2 ? 41 : 26)
-                            .padding(.bottom, 15)
-                            .offset(x: count > 1 ? -7 : 0)
-                        }
+                    Text(signal.name)
+                        .fixedPublicFont(.text(count > 2 ? 17 : 22, .black, expanded: true))
+                        .foregroundStyle(LinearGradient.stationDisplay)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.62)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 6)
+                        .padding(.bottom, 9)
                 }
             }
+            .modifier(ScreenPanel(preview: preview))
     }
 
     private func initial(_ name: String) -> some View {
         Text(name.prefix(1).uppercased())
-            .fixedPublicFont(.text(preview ? 35 : 100, .black, expanded: true))
-            .italic()
-            .foregroundStyle(PublicColor.ground)
-    }
-
-    private func nameplate(_ text: String, size: CGFloat, tint: Color) -> some View {
-        Text(text.uppercased())
-            .fixedPublicFont(.text(size, .black, expanded: text.count <= 9, italic: true))
-            .tracking(-0.45)
-            .lineLimit(1)
-            .minimumScaleFactor(0.45)
-            .foregroundStyle(PublicColor.ground)
-            .frame(height: size * 1.15)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 2)
-            .background(tint, in: PanelCut(cut: 6, gap: 0, first: false, last: false))
-            .rotationEffect(.degrees(-4))
+            .fixedPublicFont(.text(preview ? 32 : 80, .black, expanded: true))
+            .foregroundStyle(LinearGradient.stationDisplay)
+            .opacity(0.6)
+            .offset(y: preview ? 0 : -14)
     }
 }
 
-private nonisolated struct PanelCut: Shape {
-    let cut: CGFloat
-    let gap: CGFloat
-    let first: Bool
-    let last: Bool
+private struct ScreenPanel: ViewModifier {
+    let preview: Bool
 
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.addLines([
-            CGPoint(x: first ? 0 : cut + gap, y: 0),
-            CGPoint(x: last ? rect.width : rect.width - gap, y: 0),
-            CGPoint(x: last ? rect.width : rect.width - cut - gap, y: rect.height),
-            CGPoint(x: first ? 0 : gap, y: rect.height),
-        ])
-        path.closeSubpath()
-        return path
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: preview ? 2 : 6, style: .continuous)
+        content.clipShape(shape)
+            .overlay {
+                shape.strokeBorder(LinearGradient(colors: [PublicColor.white.opacity(0.16), PublicColor.white.opacity(0.04)],
+                                                  startPoint: .top, endPoint: .bottom), lineWidth: 1)
+            }
     }
 }
 

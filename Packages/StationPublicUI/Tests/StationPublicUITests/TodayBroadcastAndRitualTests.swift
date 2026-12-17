@@ -56,6 +56,8 @@ struct TodayBroadcastDeckTests {
         #expect(channels[0].title == "The Finality of the Day")
         guard case .endgame(let scores) = channels[1].picture else { Issue.record("Missing endgame"); return }
         #expect(scores.shiyuValue == "21,300")
+        #expect(scores.shiyuBadge == .s)
+        #expect(scores.assaultScore == "14,920")
         #expect(scores.stars == 6)
         #expect(scores.limit == 9)
         #expect(channels[1].ends == assaultDeadline.closes)
@@ -81,9 +83,28 @@ struct TodayBroadcastDeckTests {
         guard case .endgame(let scores) = channel.picture else { Issue.record("Missing endgame"); return }
         #expect(channel.ends == earlier)
         #expect(scores.shiyuValue == "100,426")
+        #expect(scores.shiyuBadge == .sPlus)
+        #expect(scores.assaultScore == "12,004")
         #expect(scores.adversity)
         #expect(scores.stars == 1)
         #expect(scores.limit == 3)
+    }
+
+    @Test func adversityShowsOneRunAndNeverSubstitutesTheTrialScore() {
+        func result(_ runs: [AssaultCycle.Run]) -> TodayBroadcastChannel.Endgame {
+            let cycle = AssaultCycle(id: 1023, opens: america(12, 1, 4, 0), closes: america(12, 15, 4, 0),
+                                     stars: 9, score: 89_864, runs: [], hasHard: true, hardChallenges: runs)
+            return .init(shiyu: .reached(frontier: 4), assault: cycle, remoteArt: false)
+        }
+        let unplayed = result([])
+        #expect(unplayed.assaultScore == nil)
+        #expect(unplayed.stars == 0)
+        #expect(unplayed.shiyuValue == "Frontier 4")
+        let played = result([.init(boss: "A", stars: 2, score: 12_000),
+                             .init(boss: "B", stars: 2, score: 12_044),
+                             .init(boss: "C", stars: 1, score: 12_300)])
+        #expect(played.assaultScore == "12,044")
+        #expect(played.stars == 2)
     }
 
     @Test func phaseTwoReplacesOverlappingPatchLongAgentsAtServerStart() throws {
@@ -127,6 +148,7 @@ struct TodayBroadcastDeckTests {
         #expect(waiting.map(\.id) == [.endgame])
         guard case .endgame(let scores) = waiting.first?.picture else { Issue.record("Missing endgame"); return }
         #expect(scores.shiyuValue == "—")
+        #expect(scores.assaultScore == nil)
         #expect(scores.stars == nil)
         #expect(!scores.remoteArt)
     }

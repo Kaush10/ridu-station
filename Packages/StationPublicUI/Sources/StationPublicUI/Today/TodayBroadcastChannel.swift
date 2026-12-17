@@ -65,8 +65,9 @@ struct TodayBroadcastChannel: Identifiable {
     }
 
     struct Endgame {
-        let shiyuLabel: String
         let shiyuValue: String
+        let shiyuBadge: ShiyuCycle.Rating?
+        let assaultScore: String?
         let stars: Int?
         let adversity: Bool
         let remoteArt: Bool
@@ -74,27 +75,36 @@ struct TodayBroadcastChannel: Identifiable {
         init(shiyu: ShiyuCycle.Outcome?, assault: AssaultCycle?, remoteArt: Bool) {
             self.remoteArt = remoteArt
             switch shiyu {
-            case .cleared(_, _, let score?):
-                shiyuLabel = "Highest score"
+            case .cleared(let rating, _, let score?):
+                shiyuBadge = rating
                 shiyuValue = TodayFormat.number(score)
             case .cleared(let rating, _, nil):
-                shiyuLabel = "Rank"
+                shiyuBadge = nil
                 shiyuValue = rating.rawValue
             case .reached(let frontier):
-                shiyuLabel = "Frontier"
-                shiyuValue = String(frontier)
+                shiyuBadge = nil
+                shiyuValue = "Frontier \(frontier)"
             case .notAttempted, nil:
-                shiyuLabel = "Highest score"
+                shiyuBadge = nil
                 shiyuValue = shiyu == nil ? "—" : "0"
             }
             adversity = (assault?.stars ?? 0) >= AssaultCycle.maxStars
-            stars = adversity ? (assault?.hardChallenges.map(\.stars).max() ?? 0) : assault?.stars
+            if adversity {
+                let best = assault?.hardChallenges.max { ($0.stars, $0.score) < ($1.stars, $1.score) }
+                stars = best?.stars ?? 0
+                assaultScore = best.map { TodayFormat.number($0.score) }
+            } else {
+                stars = assault?.stars
+                assaultScore = assault.map { TodayFormat.number($0.score) }
+            }
         }
 
         var limit: Int { adversity ? 3 : AssaultCycle.maxStars }
         var description: String {
             let result = stars.map { "\($0) of \(limit) stars" } ?? "unavailable"
-            return "Shiyu Defense, \(shiyuLabel) \(shiyuValue), Deadly Assault\(adversity ? " Adversity" : ""), \(result)"
+            let rank = shiyuBadge.map { ", rank \($0.rawValue)" } ?? ""
+            let score = assaultScore.map { "\($0), " } ?? ""
+            return "Shiyu Defense, \(shiyuValue)\(rank), Deadly Assault\(adversity ? " Adversity" : ""), \(score)\(result)"
         }
     }
 
