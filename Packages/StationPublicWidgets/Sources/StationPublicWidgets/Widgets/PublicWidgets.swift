@@ -9,29 +9,34 @@ import WidgetKit
 nonisolated public struct PublicWidgetEntry: TimelineEntry {
     public let date: Date
     public let face: PublicWidgetFace
+    let preset: StationPreset?
+    let image: CGImage?
 }
 
 nonisolated struct PublicWidgetProvider: AppIntentTimelineProvider {
     let kind: PublicWidgetKind
 
     func placeholder(in context: Context) -> PublicWidgetEntry {
-        entry(PublicWidgetSource.live(), uid: nil, family: context.family, at: Date())
+        entry(PublicWidgetSource.live(), intent: nil)
     }
 
     func snapshot(for configuration: PublicProxyIntent, in context: Context) async -> PublicWidgetEntry {
-        entry(PublicWidgetSource.live(), uid: configuration.proxy?.uid, family: context.family, at: Date())
+        entry(PublicWidgetSource.live(), intent: configuration)
     }
 
     func timeline(for configuration: PublicProxyIntent, in context: Context) async -> Timeline<PublicWidgetEntry> {
         let source = PublicWidgetSource.live()
-        let uid = configuration.proxy?.uid
-        let entries = PublicWidgetTimeline.faces(kind, source, uid: uid, family: context.family, from: Date())
-            .map { PublicWidgetEntry(date: $0.date, face: $0) }
+        let first = entry(source, intent: configuration)
+        let entries = PublicWidgetTimeline.faces(kind, source, uid: first.face.proxy?.uid, family: context.family, from: first.date)
+            .map { PublicWidgetEntry(date: $0.date, face: $0, preset: first.preset, image: first.image) }
         return Timeline(entries: entries, policy: .atEnd)
     }
 
-    private func entry(_ source: PublicWidgetSource, uid: GameUID?, family: WidgetFamily, at date: Date) -> PublicWidgetEntry {
-        PublicWidgetEntry(date: date, face: PublicWidgetBoard.face(source, uid: uid, at: date, kind: kind, family: family))
+    private func entry(_ source: PublicWidgetSource, intent: PublicProxyIntent?) -> PublicWidgetEntry {
+        let face = PublicWidgetBoard.face(source, uid: intent?.proxy?.uid, at: Date())
+        let library = WidgetLibrary()
+        let preset = library.resolve(id: intent?.preset?.id, uid: face.proxy?.uid, kind: kind)
+        return PublicWidgetEntry(date: face.date, face: face, preset: preset, image: library.image(for: preset))
     }
 }
 
@@ -39,10 +44,13 @@ struct PublicWidgetEntryView: View {
     let kind: PublicWidgetKind
     let entry: PublicWidgetEntry
     @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetRenderingMode) private var mode
 
     var body: some View {
-        PublicWidgetFaceView(kind: kind, face: entry.face, size: size)
-            .widgetURL(PublicWidgetLinks.url(for: kind, size: size, face: entry.face))
+        PublicWidgetFaceView(kind: kind, face: entry.face, size: size, preset: entry.preset,
+                             image: entry.image, monochrome: mode != .fullColor, liveClock: true)
+            .containerBackground(for: .widget) { Color.clear }
+            .widgetURL(kind == .station ? PublicWidgetLinks.battery : PublicWidgetLinks.endgame)
     }
 
     private var size: PublicWidgetSize {
@@ -57,63 +65,33 @@ struct PublicWidgetEntryView: View {
     }
 }
 
-public struct PublicBatteryWidget: Widget {
+public struct StationWidget: Widget {
     public init() {}
 
     public var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: PublicWidgetKind.battery.rawValue, intent: PublicProxyIntent.self,
-                               provider: PublicWidgetProvider(kind: .battery)) { entry in
-            PublicWidgetEntryView(kind: .battery, entry: entry)
+        AppIntentConfiguration(kind: PublicWidgetKind.station.rawValue, intent: PublicProxyIntent.self,
+                               provider: PublicWidgetProvider(kind: .station)) { entry in
+            PublicWidgetEntryView(kind: .station, entry: entry)
         }
-        .configurationDisplayName("Battery")
-        .description("Battery to cap, today's dailies and your play.")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular,
-                            .accessoryInline])
+        .configurationDisplayName("Station")
+        .description("Battery, daily rituals and weekly progress.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular, .accessoryInline])
         .contentMarginsDisabled()
     }
 }
 
-public struct PublicDailyWeeklyWidget: Widget {
+public struct EndgameWidget: Widget {
     public init() {}
 
     public var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: PublicWidgetKind.dailyWeekly.rawValue, intent: PublicProxyIntent.self,
-                               provider: PublicWidgetProvider(kind: .dailyWeekly)) { entry in
-            PublicWidgetEntryView(kind: .dailyWeekly, entry: entry)
+        AppIntentConfiguration(kind: PublicWidgetKind.endgame.rawValue, intent: PublicProxyIntent.self,
+                               provider: PublicWidgetProvider(kind: .endgame)) { entry in
+            PublicWidgetEntryView(kind: .endgame, entry: entry)
         }
-        .configurationDisplayName("Daily / Weekly")
-        .description("Today's four dailies, this week's three, and when each resets.")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular])
+        .configurationDisplayName("Endgame")
+        .description("Deadly Assault and Shiyu Defense progress and deadlines.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular, .accessoryInline])
         .contentMarginsDisabled()
-    }
-}
-
-public struct PublicEndgameEventsWidget: Widget {
-    public init() {}
-
-    public var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: PublicWidgetKind.endgameEvents.rawValue, intent: PublicProxyIntent.self,
-                               provider: PublicWidgetProvider(kind: .endgameEvents)) { entry in
-            PublicWidgetEntryView(kind: .endgameEvents, entry: entry)
-        }
-        .configurationDisplayName("Endgame / Events")
-        .description("Deadly Assault and Shiyu Defense clocks, and the events still to claim.")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular])
-        .contentMarginsDisabled()
-    }
-}
-
-public struct PublicDoubleDropWidget: Widget {
-    public init() {}
-
-    public var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: PublicWidgetKind.doubleDrop.rawValue, intent: PublicProxyIntent.self,
-                               provider: PublicWidgetProvider(kind: .doubleDrop)) { entry in
-            PublicWidgetEntryView(kind: .doubleDrop, entry: entry)
-        }
-        .configurationDisplayName("Double drop")
-        .description("The running 2× drop and the days it has left.")
-        .supportedFamilies([.accessoryCircular, .accessoryRectangular])
     }
 }
 
@@ -122,19 +100,15 @@ public struct PublicLiveActivityWidget: Widget {
 
     public var body: some WidgetConfiguration {
         ActivityConfiguration(for: PublicLiveActivity.self) { context in
-            PublicLiveActivityContent(parts: PublicLiveActivityParts(state: context.state, isStale: context.isStale))
+            PublicLiveActivityContent(parts: PublicLiveActivityParts(state: context.state, isStale: context.isStale, date: Date()))
                 .widgetURL(PublicWidgetLinks.url(for: context.state.content))
         } dynamicIsland: { context in
-            let parts = PublicLiveActivityParts(state: context.state, isStale: context.isStale)
+            let parts = PublicLiveActivityParts(state: context.state, isStale: context.isStale, date: Date())
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { LiveIcon(parts: parts) }
-                DynamicIslandExpandedRegion(.trailing) { LiveFigure(parts: parts) }
-                DynamicIslandExpandedRegion(.center) { LiveHeadline(parts: parts) }
+                DynamicIslandExpandedRegion(.leading) { PublicLiveActivityCompact(parts: parts, side: .leading) }
+                DynamicIslandExpandedRegion(.trailing) { PublicLiveActivityCompact(parts: parts, side: .trailing) }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 14) {
-                        LiveBar(parts: parts)
-                        LiveFooter(parts: parts)
-                    }
+                    PublicLiveActivityCard(parts: parts, expanded: true)
                 }
             } compactLeading: {
                 PublicLiveActivityCompact(parts: parts, side: .leading)
@@ -153,19 +127,20 @@ public struct PublicLiveActivityWidget: Widget {
 private struct PublicLiveActivityContent: View {
     let parts: PublicLiveActivityParts
     @Environment(\.activityFamily) private var family
+    @Environment(\.isActivityFullscreen) private var fullscreen
 
     var body: some View {
         switch family {
         case .small:
-            PublicLiveActivitySmall(parts: parts)
+            PublicLiveActivityCard(parts: parts, small: true)
                 .activityBackgroundTint(PublicColor.black)
         default:
-            PublicLiveActivityCard(parts: parts)
+            PublicLiveActivityCard(parts: parts, standby: fullscreen)
                 .overlay {
                     ContainerRelativeShape()
-                        .strokeBorder(parts.isCapped ? LiveInk.red.opacity(0.2) : PublicColor.white.opacity(0x14 / 255))
+                        .strokeBorder(parts.isCapped ? PublicColor.sidebarCobalt.opacity(0.2) : PublicColor.white.opacity(0x14 / 255))
                 }
-                .activityBackgroundTint(LiveInk.card)
+                .activityBackgroundTint(PublicColor.recess)
                 .activitySystemActionForegroundColor(PublicColor.text)
         }
     }

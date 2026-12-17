@@ -13,6 +13,7 @@ struct IsolationBoundaryTests {
                          "WatchConnectivity", "CoreHaptics", "CoreMotion", "Speech", "AVFAudio", "AVFoundation", "StoreKit",
                          // The Visor Hatch renders on its own Metal layer, off the SwiftUI frame loop, and blurs itself
                          // with Metal Performance Shaders for the focus pull.
+                         "PhotosUI", "ImageIO", "WidgetKit",
                          "Metal", "MetalKit", "MetalPerformanceShaders", "QuartzCore"],
         allowedMedia: Set(cues + ["StationPublicUI/Bundled/Welcome/FirstSignal-temp.mp4",
                                   "StationPublicUI/Bundled/Welcome/Glass.png", "StationPublicUI/Bundled/Welcome/Poster.jpg"]

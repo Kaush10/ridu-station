@@ -58,7 +58,6 @@ struct WidgetSnapshotTests {
         #expect(proxy.battery == BatteryReading(current: 182, max: 240, fullAt: StoreFixtures.time("2026-12-04T15:29:00-05:00"),
                                                 provenance: .live(readAt: now)))
         #expect(proxy.dailies?.engagement == .init(current: 400, max: 400))
-        #expect(proxy.dailies?.day == .dailiesComplete)
         #expect(proxy.dailies?.resetsAt == StoreFixtures.time("2026-12-05T04:00:00-05:00"))
         #expect(proxy.weekly?.notoriousHunt?.clears == 3)
         #expect(proxy.weekly?.ridu?.meter == .init(current: 700, max: 1300))
@@ -67,9 +66,7 @@ struct WidgetSnapshotTests {
         #expect(proxy.endgame?.assault == .init(cycleID: 1023, closes: StoreFixtures.time("2026-12-05T04:00:00-05:00"),
                                                 stars: 6, maxStars: 9, score: 14_920, percent: 24.1,
                                                 runs: assault.runs.map(PublicWidgetSnapshot.Trial.init)))
-        #expect(proxy.claimedEventIDs == ["Special Visitor"])
         #expect(widget.doubleDrops?.map(\.kind) == [.areaPatrol, .combatSimulation])
-        #expect(widget.events?.map(\.id) == ["Special Visitor", "Lost in a Theatrical Dream"])
         #expect(widget.readStatus(of: proxy) == .live(readAt: now))
         #expect(widget.checkedIn(proxy, at: now) == true)
     }
@@ -84,10 +81,8 @@ struct WidgetSnapshotTests {
         let other = try #require(snapshot.profile(StoreFixtures.otherUID))
         #expect(other.account.region == .europe)
         #expect(other.battery?.current == 12)
-        #expect(other.dailies?.day == .noEngagement)
         #expect(other.endgame == nil)
         #expect(other.weekly?.notoriousHunt == nil)
-        #expect(other.claimedEventIDs == nil)
         #expect(snapshot.profile(nil)?.id == StoreFixtures.uid)
         #expect(snapshot.profile(GameUID(rawValue: "1999999999")!)?.id == StoreFixtures.uid)
 
@@ -105,11 +100,9 @@ struct WidgetSnapshotTests {
         #expect(proxy.account.nickname == "Proxy")
         #expect(proxy.linked)
         #expect(proxy.battery?.current == 182)
-        #expect(proxy.dailies?.day == .dailiesComplete)
         #expect(proxy.endgame?.assault?.stars == 6)
         #expect(proxy.pass == nil)
         #expect(snapshot.doubleDrops?.map(\.kind) == [.areaPatrol, .combatSimulation])
-        #expect(snapshot.events == nil)
         #expect(snapshot.readStatus(of: proxy) == .live(readAt: now))
 
         let empty = try PublicWidgetSnapshot.decode(Data(#"{"schemaVersion": 1}"#.utf8))
@@ -150,21 +143,16 @@ struct WidgetSnapshotTests {
         #expect(snapshot.checkedIn(try #require(snapshot.profile(StoreFixtures.otherUID)), at: now) == nil)
     }
 
-    @Test func eventsToClaimAreTheRunningUnclaimedOnesSoonestEndingFirst() throws {
+    @Test func onlyBonusWindowsCrossTheWidgetBoundary() throws {
         let archive = try StoreFixtures.fullArchive()
         let claimedVisitor = StoreFixtures.event("Special Visitor@2026-12-02T11:00:00", kind: .login,
                                                  start: "2026-12-02T11:00:00-05:00", end: "2027-02-24T05:59:59-05:00")
         let snapshot = PublicWidgetSnapshot(archive: archive, facts: PublicWidgetFacts(
             feed: [Self.patrol, claimedVisitor, Self.auction, Self.dream, Self.teaParty], checkIn: nil, gate: .open))
-        let proxy = try #require(snapshot.selected)
-        let other = try #require(snapshot.profile(StoreFixtures.otherUID))
-
-        #expect(snapshot.eventsToClaim(by: proxy, at: now).map(\.id)
-            == ["Lost in a Theatrical Dream", "Labyrinth: Auction Tycoon"])
-        #expect(snapshot.eventsToClaim(by: other, at: now).map(\.id)
-            == ["Lost in a Theatrical Dream", "Labyrinth: Auction Tycoon", "Special Visitor@2026-12-02T11:00:00"])
-        #expect(snapshot.eventsToClaim(by: proxy, at: StoreFixtures.time("2026-12-10T12:00:00-05:00")).map(\.id)
-            == ["Labyrinth: Auction Tycoon", "Tea Party!"])
+        let json = String(decoding: try snapshot.encoded(), as: UTF8.self)
+        #expect(!json.contains("claimedEventIDs"))
+        #expect(!json.contains("Special Visitor"))
+        #expect(!json.contains("Tea Party"))
         #expect(snapshot.activeDoubleDrop(at: now, on: .america)?.kind == .areaPatrol)
         #expect(snapshot.activeDoubleDrop(at: StoreFixtures.time("2026-12-07T04:00:00-05:00"), on: .america) == nil)
     }

@@ -3,420 +3,224 @@ import StationDesignKit
 import StationPublicUI
 import SwiftUI
 
-public struct PublicLiveActivityParts: Sendable {
-    public let state: PublicLiveActivity.ContentState
-    public let isStale: Bool
+struct PublicLiveActivityParts: Sendable {
+    let state: PublicLiveActivity.ContentState
+    let isStale: Bool
+    var date: Date?
+    var library = WidgetLibrary()
 
-    public init(state: PublicLiveActivity.ContentState, isStale: Bool) {
-        self.state = state
-        self.isStale = isStale
+    var batteryValue: Int? {
+        guard case .battery(let battery) = state.content else { return nil }
+        let boundary = isStale ? state.content.staleDate : nil
+        return battery.projected(at: max(date ?? battery.valueAt, boundary ?? battery.valueAt))
+    }
+    var portrait: CGImage? {
+        guard case .endgame(let game) = state.content, game.mode == .deadlyAssault, !isStale else { return nil }
+        return library.livePortrait(for: game.trials?.first)
     }
 
     var isCapped: Bool {
         guard case .battery(let battery) = state.content else { return false }
-        return isStale || battery.value >= battery.max
+        return (batteryValue ?? battery.value) >= battery.max
     }
 
     var tone: Color {
+        if isCapped { return PublicColor.sidebarCobalt }
+        if case .endgame(let game) = state.content, game.mode == .shiyuDefense { return PublicColor.lcdInk }
+        return PublicColor.amber
+    }
+
+    var name: String {
         switch state.content {
-        case .battery: isCapped ? LiveInk.red : LiveInk.amber
-        case .endgame: LiveInk.amber
-        case .doubleDrop: PublicColor.lampGreen
+        case .battery: "Battery"
+        case .endgame(let game): game.mode == .deadlyAssault ? "Deadly Assault" : "Shiyu Defense"
         }
     }
 
-    var status: String {
+    var value: String {
         switch state.content {
-        case .battery: isCapped ? "Capped" : "Near cap"
-        case .endgame(let endgame): endgame.mode == .deadlyAssault ? "Deadly Assault" : "Shiyu Defense"
-        case .doubleDrop: "Double drop"
+        case .battery(let battery): "\(batteryValue ?? battery.value)"
+        case .endgame(let game):
+            if game.mode == .deadlyAssault { (game.stars.map(String.init) ?? "—") + "/\(game.maxStars)" }
+            else { (game.frontier.map(String.init) ?? "—") + "/\(ShiyuCycle.frontierCount)" }
         }
     }
 
-    var title: String {
-        let format = PublicWidgetFormat()
+    @ViewBuilder var mark: some View {
         switch state.content {
-        case .battery(let battery): return isCapped ? "Battery is full" : "Full at \(format.time(battery.fullAt))"
-        case .endgame(let endgame):
-            if let stars = endgame.stars { return "\(stars) of \(endgame.maxStars) stars" }
-            return endgame.rating.map { "Best \($0)" } ?? "Not cleared yet"
-        case .doubleDrop(let drop): return PublicWidgetFormat.name(of: drop.kind)
+        case .battery: Image(systemName: "bolt.fill").foregroundStyle(tone)
+        case .endgame(let game):
+            if game.mode == .deadlyAssault { AssaultMedallion(earned: (game.stars ?? 0) > 0, size: 20) }
+            else if let rating = game.rating { ShiyuMark(rating, size: 20) }
+            else { Image(systemName: "shield") }
         }
-    }
-
-    var symbol: String? {
-        switch state.content {
-        case .battery: isCapped ? "battery.100percent" : "battery.75percent"
-        case .endgame: "flag.checkered"
-        case .doubleDrop: nil
-        }
-    }
-
-    /// The one large figure the Watch Smart Stack shows.
-    var smallFigure: SmallFigure {
-        switch state.content {
-        case .battery(let battery):
-            isCapped ? .value("\(battery.max)") : .countdown(from: battery.valueAt, to: battery.fullAt)
-        case .endgame(let endgame): .countdown(from: nil, to: endgame.closes)
-        case .doubleDrop(let drop): .countdown(from: nil, to: drop.ends)
-        }
-    }
-
-    enum SmallFigure: Equatable {
-        case value(String)
-        /// A nil start counts from now.
-        case countdown(from: Date?, to: Date)
     }
 }
 
-nonisolated enum LiveInk {
-    static let amber = WidgetInk.rgb(0xFFB547)
-    static let red = WidgetInk.rgb(0xFF453A)
-    static let redFigure = WidgetInk.rgb(0xFF6A61)
-    static let white = WidgetInk.rgb(0xF2F4F6)
-    static let off = PublicColor.white.opacity(0x24 / 255)
-    static let card = WidgetInk.rgb(0x0E0F12, 0xE6 / 255)
+extension EnvironmentValues {
+    @Entry var publicFrozenClock: Date?
 }
 
-nonisolated enum LiveType {
-    static let status = PublicTextStyle(13, .semibold, color: PublicColor.muted, maxScale: 1.1)
-    static let title = PublicTextStyle(17, .semibold, maxScale: 1.1)
-    static let figure = PublicTextStyle(28, .semibold, tabular: true, maxScale: 1)
-    static let capped = PublicTextStyle(34, .semibold, tabular: true, color: LiveInk.redFigure, maxScale: 1)
-    static let caption = PublicTextStyle(13, .medium, color: PublicColor.muted, maxScale: 1.1)
-    static let footer = PublicTextStyle(13, .medium, tabular: true, color: PublicColor.detail, maxScale: 1.1)
-    static let compact = PublicTextStyle(15, .semibold, tabular: true, maxScale: 1)
-    static let star = PublicTextStyle(18, .regular, maxScale: 1)
-    static let icon = PublicTextStyle(15, .semibold, maxScale: 1)
-    static let iconWord = PublicTextStyle(15, .bold, maxScale: 1)
-}
-
-struct LiveIcon: View {
+private struct LiveTime: View {
     let parts: PublicLiveActivityParts
+    @Environment(\.publicFrozenClock) private var frozen
 
     var body: some View {
         Group {
-            if let symbol = parts.symbol {
-                Image(systemName: symbol).publicText(LiveType.icon, color: parts.tone)
-            } else {
-                Text("2×").publicText(LiveType.iconWord, color: parts.tone)
+            if parts.isCapped { Text("Capped") }
+            else if parts.isStale, case .endgame = parts.state.content { Text("Ended") }
+            else {
+                let date = parts.state.episode.anchor
+                if let frozen { Text(PublicWidgetFaceView.remaining(date, at: frozen)) }
+                else { Text(.currentDate, format: .offset(to: date, allowedFields: [.hour, .minute], sign: .never)).monospacedDigit() }
             }
-        }
-        .frame(width: 44, height: 44)
-        .publicSurface(.well(radius: 22))
-        .accessibilityHidden(true)
+        }.foregroundStyle(parts.tone).multilineTextAlignment(.trailing).lineLimit(1)
     }
 }
 
-struct LiveHeadline: View {
+struct PublicLiveActivityCard: View {
     let parts: PublicLiveActivityParts
+    var expanded = false
+    var small = false
+    @Environment(\.isLuminanceReduced) private var reduced
+    @Environment(\.publicFrozenClock) private var frozen
+
+    var standby = false
+    private var showArt: Bool { !small && !expanded && !reduced && !standby }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        let portrait = showArt ? parts.portrait : nil
+        VStack(alignment: .leading, spacing: small ? 3 : expanded ? 5 : 7) {
             HStack(spacing: 6) {
-                PublicSurface(shape: .capsule, paints: [.solid(parts.tone)]).frame(width: 8, height: 8)
-                    .publicGlow(parts.tone.opacity(0.6), radius: 4)
-                Text(parts.status).publicText(LiveType.status).lineLimit(1)
-            }
-            Text(parts.title).publicText(LiveType.title).lineLimit(1)
-        }
-    }
-}
-
-struct LiveFigure: View {
-    let parts: PublicLiveActivityParts
-    @Environment(\.publicFrozenClock) private var frozen
-
-    var body: some View {
-        VStack(alignment: .trailing, spacing: 0) {
+                if !expanded { parts.mark.accessibilityHidden(true) }
+                Text(parts.name)
+                Spacer(minLength: 0)
+                if small { LiveTime(parts: parts) }
+            }.font(SystemTypography().font(.text(small ? 12 : standby ? 21 : 17, .semibold)))
             switch parts.state.content {
-            case .battery(let battery):
+            case .battery(let reading): battery(reading)
+            case .endgame(let game): endgame(game, artwork: portrait != nil)
+            }
+        }
+        .font(SystemTypography().font(.text(small ? 12 : 15)))
+        .lineLimit(1).minimumScaleFactor(0.68).foregroundStyle(PublicColor.text)
+        .padding(expanded ? 1 : small ? 7 : standby ? 28 : 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            if let portrait {
+                GeometryReader { proxy in
+                    Image(decorative: portrait, scale: 1).resizable().scaledToFill()
+                        .frame(width: proxy.size.width * 0.62, height: proxy.size.height, alignment: .top)
+                        .clipped()
+                        .overlay { LinearGradient(colors: [PublicColor.recess, .clear], startPoint: .leading, endPoint: .trailing) }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+        }
+        .opacity(reduced ? 0.64 : 1)
+        .privacySensitive()
+    }
+
+    private var count: some View {
+        Text(parts.value).font(SystemTypography().font(.text(small ? 24 : standby ? 58 : reduced ? 29 : 42, .bold)))
+    }
+
+    private var timer: some View {
+        LiveTime(parts: parts).font(SystemTypography().font(.text(standby ? 28 : 20, .bold)))
+    }
+
+    @ViewBuilder private func battery(_ reading: PublicLiveActivity.Battery) -> some View {
+        HStack(spacing: 6) {
+            if !expanded {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    count
+                    Text("/\(reading.max)").foregroundStyle(PublicColor.figureDim)
+                }
+                Spacer(minLength: 0)
+            }
+            VStack(alignment: expanded ? .leading : .trailing, spacing: 2) {
+                if !expanded && !small && !reduced {
+                    HStack(spacing: 4) {
+                        timer
+                        if !standby && !parts.isCapped { Text("to cap").foregroundStyle(parts.tone) }
+                    }
+                }
                 if parts.isCapped {
-                    Text("\(battery.max)").publicText(LiveType.capped)
-                    Text("of \(battery.max)").publicText(LiveType.caption)
-                } else {
-                    Self.ticking(WidgetClock.text(from: battery.valueAt, to: battery.fullAt, frozen: frozen))
-                    Text("to cap").publicText(LiveType.caption)
-                }
-            case .endgame(let endgame):
-                Self.countdown(to: endgame.closes, frozen: frozen)
-                Text("left").publicText(LiveType.caption)
-            case .doubleDrop(let drop):
-                Self.countdown(to: drop.ends, frozen: frozen)
-                Text("left").publicText(LiveType.caption)
+                    if let reserve = reading.reserve { Text("Reserve +\(reserve) est.") }
+                    else if expanded { Text("Capped") }
+                } else if standby { Text("Until full") }
+                else if !small { Text("Full at " + reading.fullAt.formatted(date: .omitted, time: .shortened)) }
             }
         }
-        .lineLimit(1)
-        .fixedSize()
-        .frame(minWidth: 96, alignment: .trailing)
-    }
-
-    /// A ticking countdown in a fixed slot: a system timer's text asks for every point it is offered, and
-    /// "18:19:00" at this size fits in 124.
-    static func ticking(_ text: Text) -> some View {
-        text.publicText(LiveType.figure).multilineTextAlignment(.trailing).frame(width: 124, alignment: .trailing)
-    }
-
-    @ViewBuilder static func countdown(to end: Date, frozen: Date?) -> some View {
-        let now = frozen ?? Date()
-        if end.timeIntervalSince(now) <= 24 * 3600 {
-            ticking(WidgetClock.text(from: now, to: end, frozen: frozen))
-        } else {
-            Text(PublicWidgetFormat.span(end.timeIntervalSince(now))).publicText(LiveType.figure)
+        ChargeRail(parts.batteryValue ?? reading.value, max: reading.max, tint: parts.tone)
+            .frame(height: small || expanded || reading.bonus != nil ? 6 : 11)
+        if !reduced, !parts.isStale, let bonus = reading.bonus, bonus.ends > (frozen ?? Date()), !parts.isCapped {
+            HStack {
+                Label("2× " + bonus.name, systemImage: "cup.and.saucer")
+                Spacer(minLength: 2)
+                if let frozen { Text(PublicWidgetFaceView.remaining(bonus.ends, at: frozen) + " left") }
+                else { Text(.currentDate, format: .offset(to: bonus.ends, allowedFields: [.day, .hour, .minute], sign: .never)) }
+            }.foregroundStyle(PublicColor.bonus)
         }
     }
-}
 
-/// The headline and figure say in words what this draws, so VoiceOver skips it.
-struct LiveBar: View {
-    let parts: PublicLiveActivityParts
-    nonisolated static let segments = 24
-    nonisolated private static let segmentSpacing: CGFloat = 3
-    @Environment(\.publicFrozenClock) private var frozen
-
-    var body: some View {
-        bar.accessibilityHidden(true)
-    }
-
-    @ViewBuilder private var bar: some View {
-        switch parts.state.content {
-        case .battery(let battery):
-            if parts.isCapped {
-                segmented { _ in LiveInk.red }
-                    .publicGlow(LiveInk.red.opacity(0.5), radius: 4)
-            } else if let frozen {
-                let lit = battery.max > 0
-                    ? Int(frozen.timeIntervalSince(battery.emptyAt) / battery.fullAt.timeIntervalSince(battery.emptyAt) * Double(Self.segments))
-                    : 0
-                segmented { $0 < lit ? PublicColor.lampGreen : LiveInk.off }
-            } else {
-                ProgressView(timerInterval: battery.emptyAt...battery.fullAt, countsDown: false) {
-                    EmptyView()
-                } currentValueLabel: {
-                    EmptyView()
-                }
-                .progressViewStyle(.linear)
-                .tint(PublicColor.lampGreen)
-                .scaleEffect(x: 1, y: 3, anchor: .center)
-                .frame(height: 7)
-                .clipShape(SegmentClip())
-                .background { segmented { _ in LiveInk.off } }
+    @ViewBuilder private func endgame(_ game: PublicLiveActivity.Endgame, artwork: Bool) -> some View {
+        let assault = game.mode == .deadlyAssault
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            if !expanded {
+                count
+                if !assault && !small { Text("Frontiers") }
             }
-        case .endgame(let endgame):
-            HStack(spacing: 0) {
-                if let stars = endgame.stars {
-                    ForEach(0..<(endgame.maxStars / 3), id: \.self) { group in
-                        if group > 0 { Spacer(minLength: 10) }
-                        HStack(spacing: 7) {
-                            ForEach(0..<3, id: \.self) { index in
-                                Text("★").publicText(LiveType.star,
-                                                     color: group * 3 + index < stars ? PublicColor.text : LiveInk.off)
-                            }
+            if !artwork && !expanded { Spacer(minLength: 0) }
+            if assault && (artwork || expanded || small), let score = game.score {
+                Text(score.formatted() + (expanded ? " points" : ""))
+            } else if !expanded && !small && !reduced {
+                VStack(alignment: .trailing) {
+                    timer
+                    if assault, let score = game.score { Text(score.formatted() + " points") }
+                }
+            }
+        }
+        if !assault {
+            if let score = game.score { Text("Critical Node · " + score.formatted()) }
+            if let frontier = game.frontier { ChargeRail(frontier, max: ShiyuCycle.frontierCount, tint: parts.tone, count: 7).frame(height: 7) }
+        } else if let runs = game.trials {
+            HStack(spacing: 12) {
+                ForEach(Array(runs.enumerated()), id: \.offset) { _, run in
+                    if run.name == nil { Text("???") }
+                    else {
+                        HStack(spacing: 2) {
+                            ForEach(0..<3, id: \.self) { AssaultMedallion(earned: $0 < run.stars, size: small ? 10 : 14) }
                         }
                     }
-                } else {
-                    Spacer(minLength: 0)
-                }
-            }
-        case .doubleDrop(let drop):
-            HStack(spacing: 3) {
-                ForEach(0..<max(1, drop.days), id: \.self) { day in
-                    PublicSurface(shape: .rounded(2), paints: [.solid(day < drop.elapsedDays ? LiveInk.off
-                                                                      : day == drop.elapsedDays ? LiveInk.white
-                                                                      : PublicColor.lampGreen)])
-                        .frame(height: 7)
                 }
             }
         }
-    }
-
-    private func segmented(_ color: @escaping (Int) -> Color) -> some View {
-        HStack(spacing: Self.segmentSpacing) {
-            ForEach(0..<Self.segments, id: \.self) { index in
-                RoundedRectangle(cornerRadius: WidgetInk.graphRadius).fill(color(index)).frame(height: 7)
-            }
-        }
-    }
-
-    nonisolated struct SegmentClip: Shape {
-        func path(in rect: CGRect) -> Path {
-            let count = LiveBar.segments, spacing = LiveBar.segmentSpacing
-            let width = (rect.width - CGFloat(count - 1) * spacing) / CGFloat(count)
-            guard width > 0 else { return Path() }
-            let segment = RoundedRectangle(cornerRadius: WidgetInk.graphRadius)
-            var path = Path()
-            for index in 0..<count {
-                let x = rect.minX + CGFloat(index) * (width + spacing)
-                path.addPath(segment.path(in: CGRect(x: x, y: rect.minY, width: width, height: rect.height)))
-            }
-            return path
-        }
+        if artwork { LiveTime(parts: parts).font(SystemTypography().font(.text(17, .bold))) }
     }
 }
 
-struct LiveFooter: View {
-    let parts: PublicLiveActivityParts
-    @Environment(\.publicFrozenClock) private var frozen
-
-    var body: some View {
-        let format = PublicWidgetFormat()
-        HStack {
-            switch parts.state.content {
-            case .battery(let battery):
-                if parts.isCapped {
-                    Text("Capped for \(WidgetClock.text(from: battery.fullAt, to: .distantFuture, countsDown: false, frozen: frozen))")
-                        .publicText(LiveType.footer, color: LiveInk.redFigure)
-                    Spacer()
-                    Text("since \(format.time(battery.fullAt))").publicText(LiveType.footer)
-                } else {
-                    Text("+1 every 6 min").publicText(LiveType.footer)
-                    Spacer()
-                    Text("\(battery.isEstimate ? "≈" : "")\(battery.value) at \(format.time(battery.valueAt))")
-                        .publicText(LiveType.footer)
-                }
-            case .endgame(let endgame):
-                Text("Ends \(format.weekdayTime(PublicWidgetFormat.closing(endgame.closes)))").publicText(LiveType.footer)
-                Spacer()
-                if let other = endgame.otherCloses {
-                    Text("\(endgame.mode == .deadlyAssault ? "Shiyu" : "Assault") \(PublicWidgetFormat.span(other.timeIntervalSince(frozen ?? Date()), spaced: true))")
-                        .publicText(LiveType.footer)
-                }
-            case .doubleDrop(let drop):
-                Text("2× rewards").publicText(LiveType.footer)
-                Spacer()
-                Text("Ends \(format.weekdayTime(PublicWidgetFormat.closing(drop.ends)))").publicText(LiveType.footer)
-            }
-        }
-        .lineLimit(1)
-    }
-}
-
-public struct PublicLiveActivityCard: View {
-    let parts: PublicLiveActivityParts
-
-    public init(parts: PublicLiveActivityParts) {
-        self.parts = parts
-    }
-
-    public var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 12) {
-                LiveIcon(parts: parts)
-                LiveHeadline(parts: parts)
-                Spacer(minLength: 8)
-                LiveFigure(parts: parts)
-            }
-            LiveBar(parts: parts)
-            LiveFooter(parts: parts)
-        }
-        .padding(.vertical, 18)
-        .padding(.horizontal, 20)
-    }
-}
-
-public struct PublicLiveActivityCompact: View {
-    nonisolated public enum Side: Sendable { case leading, trailing, minimal }
-
+struct PublicLiveActivityCompact: View {
+    enum Side { case leading, trailing, minimal }
     let parts: PublicLiveActivityParts
     let side: Side
-    @Environment(\.publicFrozenClock) private var frozen
 
-    public init(parts: PublicLiveActivityParts, side: Side) {
-        self.parts = parts
-        self.side = side
-    }
-
-    public var body: some View {
-        switch side {
-        case .leading:
-            Group {
-                if let symbol = parts.symbol {
-                    Image(systemName: symbol).publicText(LiveType.compact, color: parts.tone)
-                } else {
-                    Text("2×").publicText(LiveType.compact, color: parts.tone)
-                }
-            }
-            .accessibilityLabel(parts.status)
-        case .trailing:
-            trailing.frame(maxWidth: 76)
-        case .minimal:
-            Group {
-                if case .doubleDrop = parts.state.content {
-                    Text("2×").publicText(PublicTextStyle(13, .bold, maxScale: 1), color: parts.tone)
-                } else {
-                    Circle().trim(from: 0, to: parts.isCapped ? 1 : 0.75)
-                        .stroke(parts.tone, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .padding(4)
-                }
-            }
-            .accessibilityElement()
-            .accessibilityLabel(parts.status)
-        }
-    }
-
-    @ViewBuilder private var trailing: some View {
-        switch parts.state.content {
-        case .battery(let battery):
-            if parts.isCapped {
-                Text("\(battery.max)").publicText(LiveType.compact, color: parts.tone)
-            } else {
-                WidgetClock.text(from: battery.valueAt, to: battery.fullAt, frozen: frozen)
-                    .publicText(LiveType.compact, color: parts.tone).multilineTextAlignment(.trailing)
-            }
-        case .endgame(let endgame):
-            WidgetClock.text(from: frozen ?? Date(), to: endgame.closes, frozen: frozen)
-                .publicText(LiveType.compact, color: parts.tone).multilineTextAlignment(.trailing)
-        case .doubleDrop(let drop):
-            let now = frozen ?? Date()
-            if drop.ends.timeIntervalSince(now) <= 24 * 3600 {
-                WidgetClock.text(from: now, to: drop.ends, frozen: frozen)
-                    .publicText(LiveType.compact).multilineTextAlignment(.trailing)
-            } else {
-                Text(PublicWidgetFormat.span(drop.ends.timeIntervalSince(now))).publicText(LiveType.compact)
+    var body: some View {
+        Group {
+            switch side {
+            case .leading:
+                HStack(spacing: 4) { parts.mark; Text(parts.value) }
+                    .accessibilityElement(children: .ignore).accessibilityLabel("\(parts.name) \(parts.value)")
+            case .minimal:
+                if case .battery = parts.state.content {
+                    Text(parts.value).font(SystemTypography().font(.text(10, .bold)))
+                        .frame(width: 30, height: 30).overlay { Circle().stroke(parts.tone, lineWidth: 2) }
+                } else { parts.mark }
+            case .trailing:
+                if parts.isCapped { Text("Full") }
+                else { LiveTime(parts: parts).frame(maxWidth: 74) }
             }
         }
-    }
-}
-
-/// The Watch Smart Stack's mirror of the Lock Screen card: status, one figure, one line, on black.
-public struct PublicLiveActivitySmall: View {
-    let parts: PublicLiveActivityParts
-    @Environment(\.publicFrozenClock) private var frozen
-
-    public init(parts: PublicLiveActivityParts) {
-        self.parts = parts
-    }
-
-    public var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 5) {
-                PublicLiveActivityCompact(parts: parts, side: .leading).accessibilityHidden(true)
-                Text(parts.status).publicText(LiveType.status)
-            }
-            figure
-            Text(parts.title).publicText(LiveType.caption)
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
-        .padding(.vertical, 8)
-        .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(PublicColor.black)
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder private var figure: some View {
-        switch parts.smallFigure {
-        case .value(let value):
-            Text(value).publicText(LiveType.figure, color: parts.tone)
-        case .countdown(let start, let end):
-            let now = start ?? frozen ?? Date()
-            if end.timeIntervalSince(now) <= 24 * 3600 {
-                WidgetClock.text(from: now, to: end, frozen: frozen).publicText(LiveType.figure, color: parts.tone)
-            } else {
-                Text(PublicWidgetFormat.span(end.timeIntervalSince(now))).publicText(LiveType.figure, color: parts.tone)
-            }
-        }
+        .font(SystemTypography().font(.text(15, .bold))).foregroundStyle(parts.tone)
     }
 }

@@ -19,7 +19,6 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
         public let engagement: TodaySnapshot.Meter
         public let scratchCard: TodaySnapshot.ScratchCard
         public let videoStore: TodaySnapshot.VideoStore?
-        public let day: PlayActivityMatrix.DayState
     }
 
     public struct Weekly: Hashable, Codable, Sendable {
@@ -86,7 +85,6 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
         public let dailies: Dailies?
         public let weekly: Weekly?
         public let endgame: Endgame?
-        public let claimedEventIDs: [String]?
         public var pass: TodaySnapshot.InterKnotPass?
 
         public var id: GameUID { account.uid }
@@ -94,13 +92,6 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
 
     public struct DoubleDrop: Hashable, Codable, Sendable {
         public let kind: EventKind.DoubleDrop
-        public let window: EventWindow
-    }
-
-    /// A feed event the player can claim (everything but a double drop).
-    public struct Event: Hashable, Codable, Sendable {
-        public let id: String
-        public let name: String
         public let window: EventWindow
     }
 
@@ -129,7 +120,6 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
     public let selectedUID: GameUID?
     public let profiles: [Profile]
     public let doubleDrops: [DoubleDrop]?
-    public let events: [Event]?
     public let assaultWindow: CatalogEndgame.Window?
     public let checkIn: CheckInDay?
     public let readsPausedSince: Date?
@@ -146,7 +136,6 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
         }
         self.profiles = profiles
         doubleDrops = facts.doubleDrops
-        events = facts.events
         assaultWindow = facts.assaultWindow
         checkIn = facts.checkIn.flatMap { day in
             day.uid == selectedUID && profiles.contains { $0.id == day.uid && $0.linked } ? day : nil
@@ -158,7 +147,7 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
 
     func facts(for uid: GameUID?, linkChanged: Bool = false) -> PublicWidgetFacts {
         let sameProfile = selectedUID == uid && !linkChanged
-        return PublicWidgetFacts(doubleDrops: doubleDrops, events: events, assaultWindow: sameProfile ? assaultWindow : nil,
+        return PublicWidgetFacts(doubleDrops: doubleDrops, assaultWindow: sameProfile ? assaultWindow : nil,
                                  checkIn: sameProfile ? checkIn : nil, readsPausedSince: sameProfile ? readsPausedSince : nil,
                                  authenticatedUIDs: authenticatedUIDs, pausedUIDs: pausedUIDs)
     }
@@ -196,15 +185,6 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
         return checkIn.signed
     }
 
-    /// The events still to claim at `now` on the profile's server, the soonest to end first.
-    public func eventsToClaim(by profile: Profile, at now: Date) -> [Event] {
-        let claimed = Set(profile.claimedEventIDs ?? [])
-        let region = profile.account.region
-        return (events ?? [])
-            .filter { !claimed.contains($0.id) && $0.window.status(at: now, on: region) == .active }
-            .sorted { $0.window.interval(on: region).end < $1.window.interval(on: region).end }
-    }
-
     /// The double drop running at `now` on `region`, the soonest to end first.
     public func activeDoubleDrop(at now: Date, on region: ServerRegion) -> DoubleDrop? {
         (doubleDrops ?? [])
@@ -219,18 +199,15 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
         let dailies = today.map { today in
             let day = clock.day(containing: today.readAt)
             return Dailies(gameDay: day, resetsAt: clock.start(of: day.adding(days: 1)), engagement: today.engagement,
-                           scratchCard: today.scratchCard, videoStore: today.videoStore,
-                           day: archive.activity.state(of: uid, on: day))
+                           scratchCard: today.scratchCard, videoStore: today.videoStore)
         }
         let hunt = archive.claims.storedNotoriousHunt(of: uid)
         let weekly = today == nil && hunt == nil ? nil
             : Weekly(notoriousHunt: hunt, ridu: today?.riduWeekly, lostVoidBounty: today?.lostVoidBounty)
-        let claimed = archive.claims.claimedEventIDs(of: uid).sorted()
         return Profile(account: Account(uid: uid, nickname: profile.role.nickname, region: profile.role.region),
                        linked: linked, readAt: today?.readAt, battery: today?.battery,
                        dailies: dailies, weekly: weekly,
                        endgame: results(of: uid, in: archive),
-                       claimedEventIDs: claimed.isEmpty ? nil : claimed,
                        pass: today?.interKnotPass)
     }
 
@@ -250,7 +227,7 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
 
 extension PublicWidgetSnapshot {
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, selectedUID, profiles, doubleDrops, events, assaultWindow, checkIn, readsPausedSince
+        case schemaVersion, selectedUID, profiles, doubleDrops, assaultWindow, checkIn, readsPausedSince
         case authenticatedUIDs, pausedUIDs
     }
 
@@ -262,7 +239,6 @@ extension PublicWidgetSnapshot {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
         doubleDrops = try c.decodeIfPresent([DoubleDrop].self, forKey: .doubleDrops)
-        events = try c.decodeIfPresent([Event].self, forKey: .events)
         assaultWindow = try c.decodeIfPresent(CatalogEndgame.Window.self, forKey: .assaultWindow)
         checkIn = try c.decodeIfPresent(CheckInDay.self, forKey: .checkIn)
         readsPausedSince = try c.decodeIfPresent(Date.self, forKey: .readsPausedSince)
@@ -285,7 +261,7 @@ extension PublicWidgetSnapshot {
                             dailies: try v1.decodeIfPresent(Dailies.self, forKey: .dailies),
                             weekly: try v1.decodeIfPresent(Weekly.self, forKey: .weekly),
                             endgame: try v1.decodeIfPresent(Endgame.self, forKey: .endgame),
-                            claimedEventIDs: nil, pass: nil)]
+                            pass: nil)]
         selectedUID = account.uid
     }
 
@@ -295,7 +271,6 @@ extension PublicWidgetSnapshot {
         try c.encodeIfPresent(selectedUID, forKey: .selectedUID)
         try c.encode(profiles, forKey: .profiles)
         try c.encodeIfPresent(doubleDrops, forKey: .doubleDrops)
-        try c.encodeIfPresent(events, forKey: .events)
         try c.encodeIfPresent(assaultWindow, forKey: .assaultWindow)
         try c.encodeIfPresent(checkIn, forKey: .checkIn)
         try c.encodeIfPresent(readsPausedSince, forKey: .readsPausedSince)
@@ -306,18 +281,16 @@ extension PublicWidgetSnapshot {
 
 public struct PublicWidgetFacts: Hashable, Sendable {
     public var doubleDrops: [PublicWidgetSnapshot.DoubleDrop]?
-    public var events: [PublicWidgetSnapshot.Event]?
     public var assaultWindow: CatalogEndgame.Window?
     public var checkIn: PublicWidgetSnapshot.CheckInDay?
     public var readsPausedSince: Date?
     var authenticatedUIDs: [GameUID]?
     var pausedUIDs: [GameUID]?
 
-    init(doubleDrops: [PublicWidgetSnapshot.DoubleDrop]?, events: [PublicWidgetSnapshot.Event]?,
+    init(doubleDrops: [PublicWidgetSnapshot.DoubleDrop]?,
          assaultWindow: CatalogEndgame.Window? = nil, checkIn: PublicWidgetSnapshot.CheckInDay?,
          readsPausedSince: Date?, authenticatedUIDs: [GameUID]? = nil, pausedUIDs: [GameUID]? = nil) {
         self.doubleDrops = doubleDrops
-        self.events = events
         self.assaultWindow = assaultWindow
         self.checkIn = checkIn
         self.readsPausedSince = readsPausedSince
@@ -325,7 +298,7 @@ public struct PublicWidgetFacts: Hashable, Sendable {
         self.pausedUIDs = pausedUIDs
     }
 
-    /// `feed` is nil until the events feed has answered this launch; the store then keeps the events it had.
+    /// `feed` is nil until the events feed has answered this launch; the store then keeps its previous bonus windows.
     public init(feed: [GameEvent]?, checkIn: PublicWidgetSnapshot.CheckInDay?, gate: HoYoLABReadGate,
                 authenticatedUIDs: [GameUID]? = nil, assaultWindow: CatalogEndgame.Window? = nil,
                 pausedUIDs: [GameUID]? = nil) {
@@ -333,12 +306,6 @@ public struct PublicWidgetFacts: Hashable, Sendable {
             events.compactMap { event in
                 guard case .doubleDrop(let kind) = event.kind else { return nil }
                 return PublicWidgetSnapshot.DoubleDrop(kind: kind, window: event.window)
-            }
-        }
-        events = feed.map { events in
-            events.compactMap { event in
-                if case .doubleDrop = event.kind { return nil }
-                return PublicWidgetSnapshot.Event(id: event.id, name: event.name, window: event.window)
             }
         }
         self.assaultWindow = assaultWindow
@@ -350,8 +317,7 @@ public struct PublicWidgetFacts: Hashable, Sendable {
 
     func keepingFeed(of previous: PublicWidgetFacts) -> PublicWidgetFacts {
         var kept = self
-        if events == nil, doubleDrops == nil {
-            kept.events = previous.events
+        if doubleDrops == nil {
             kept.doubleDrops = previous.doubleDrops
         }
         if assaultWindow == nil {
@@ -360,6 +326,6 @@ public struct PublicWidgetFacts: Hashable, Sendable {
         return kept
     }
 
-    static let none = PublicWidgetFacts(doubleDrops: nil, events: nil, assaultWindow: nil, checkIn: nil,
+    static let none = PublicWidgetFacts(doubleDrops: nil, assaultWindow: nil, checkIn: nil,
                                         readsPausedSince: nil)
 }

@@ -25,48 +25,27 @@ struct WidgetTimelineTests {
 
         #expect(source.snapshot == nil)
         #expect(PublicWidgetBoard.face(source, at: now).dailies.resetsAt == reset)
-        #expect(PublicWidgetTimeline.dates(.battery, source, from: now) == [now, reset])
+        #expect(PublicWidgetTimeline.dates(.station, source, from: now) == [now, reset])
 
         defaults.set(ServerRegion.europe.rawValue, forKey: "StationPublic.fallbackRegion")
         let reloaded = PublicWidgetSource.live(bundle: bundle)
         let europeanReset = ServerRegion.europe.clock.nextDailyReset(after: now)
-        #expect(PublicWidgetTimeline.dates(.battery, reloaded, from: now) == [now, europeanReset])
+        #expect(PublicWidgetTimeline.dates(.station, reloaded, from: now) == [now, europeanReset])
     }
 
     @Test(arguments: [WidgetFamily.systemSmall, .systemMedium])
-    func compactBatteryChargeEntriesDoNotBuildPlayHistory(family: WidgetFamily) async throws {
+    func stationEntriesProjectEveryCharge(family: WidgetFamily) async throws {
         let source = source(try await fixtureSnapshot(.today))
         let now = america(12, 4, 9, 41)
-        let faces = PublicWidgetTimeline.faces(.battery, source, family: family, from: now)
+        let faces = PublicWidgetTimeline.faces(.station, source, family: family, from: now)
 
         #expect(faces.prefix(3).map(\.battery.current) == [182, 183, 184])
-        #expect(faces.compactMap(\.activity).isEmpty)
-    }
-
-    @Test func largeBatteryEntriesShareOnePlayGridUntilTheGameDayChanges() async throws {
-        let source = source(try await fixtureSnapshot(.today))
-        let now = america(12, 4, 9, 41)
-        let reset = america(12, 5, 4, 0)
-        let faces = PublicWidgetTimeline.faces(.battery, source, family: .systemLarge, from: now)
-        let first = try #require(faces.first?.activity)
-        let afterReset = try #require(faces.first { $0.date == reset }?.activity)
-
-        #expect(first.columns.count == 26)
-        #expect(afterReset.days == first.days + 1)
-        first.columns.withUnsafeBufferPointer { initial in
-            for face in faces.prefix(while: { $0.date < reset }) {
-                let grid = face.activity?.columns
-                #expect(grid?.withUnsafeBufferPointer { $0.baseAddress == initial.baseAddress } == true)
-            }
-        }
-        #expect(PublicWidgetTimeline.faces(.dailyWeekly, source, family: .systemLarge, from: now)
-            .compactMap(\.activity).isEmpty)
     }
 
     @Test func theBatteryTimelineStepsEveryChargeAndFlipsToCappedAtTheFullTime() async throws {
         let source = source(try await fixtureSnapshot(.today))
         let now = america(12, 4, 9, 41)
-        let dates = PublicWidgetTimeline.dates(.battery, source, from: now)
+        let dates = PublicWidgetTimeline.dates(.station, source, from: now)
 
         #expect(dates.first == now)
         let charges = dates.filter { $0 > now && $0 <= america(12, 4, 15, 29) }
@@ -81,17 +60,16 @@ struct WidgetTimelineTests {
         #expect(values == Array(183...240))
         let last = PublicWidgetBoard.face(source, at: america(12, 4, 15, 29)).battery
         #expect(last.isCapped)
-        #expect(last.meter.capped)
-        #expect(last.meter.lit == 16)
+        #expect(last.current == last.max)
         let penultimate = PublicWidgetBoard.face(source, at: america(12, 4, 15, 23)).battery
         #expect(!penultimate.isCapped)
-        #expect(penultimate.meter.lit == 15)
+        #expect(penultimate.current == 239)
     }
 
     @Test func anEstimateTicksOnTheSameChargesAndStaysAnEstimate() async throws {
         let source = source(try await fixtureSnapshot(.widgetsPaused))
         let now = america(12, 4, 12, 53)
-        let dates = PublicWidgetTimeline.dates(.battery, source, from: now)
+        let dates = PublicWidgetTimeline.dates(.station, source, from: now)
 
         #expect(Array(dates.prefix(3)) == [now, america(12, 4, 12, 59), america(12, 4, 13, 5)])
         let faces = dates.prefix(3).map { PublicWidgetBoard.face(source, at: $0).battery }
@@ -102,7 +80,7 @@ struct WidgetTimelineTests {
     @Test func afterTwoDaysTheBatteryStaysCappedAndTheTimelineStillIncludesReset() async throws {
         let source = source(try await fixtureSnapshot(.today))
         let now = america(12, 6, 16, 29)
-        let dates = PublicWidgetTimeline.dates(.battery, source, from: now)
+        let dates = PublicWidgetTimeline.dates(.station, source, from: now)
         let battery = PublicWidgetBoard.face(source, at: now).battery
 
         #expect(battery.current == 240)
@@ -117,7 +95,7 @@ struct WidgetTimelineTests {
     @Test func endgameTimelinesStepEachHourAndEachMinuteOfTheLastHour() async throws {
         let source = source(try await fixtureSnapshot(.today))
         let now = america(12, 4, 9, 41)
-        let dates = PublicWidgetTimeline.dates(.endgameEvents, source, from: now)
+        let dates = PublicWidgetTimeline.dates(.endgame, source, from: now)
 
         #expect(dates.contains(america(12, 5, 4, 0)))
         #expect(dates.contains(america(12, 5, 3, 0)))
@@ -127,33 +105,7 @@ struct WidgetTimelineTests {
         let afterClose = PublicWidgetBoard.face(source, at: america(12, 5, 4, 0))
         #expect(afterClose.endgame.assault == nil)
         let hourBefore = PublicWidgetBoard.face(source, at: america(12, 5, 3, 0))
-        #expect(PublicWidgetFormat.closesIn(try #require(hourBefore.endgame.assault).closes.timeIntervalSince(hourBefore.date))
-            == ("1", "h"))
+        #expect(PublicWidgetFaceView.remaining(try #require(hourBefore.endgame.assault).closes, at: hourBefore.date) == "1h")
     }
 
-    @Test func aWeeklyCountdownInsideADayStaysTrueUntilTheNextEntry() async throws {
-        let source = source(try await fixtureSnapshot(.today))
-        let reset = america(12, 7, 4, 0)
-        let dates = PublicWidgetTimeline.dates(.dailyWeekly, source, from: america(12, 6, 9, 41)).filter { $0 <= reset }
-        func shown(_ date: Date) -> String { PublicWidgetFormat.span(reset.timeIntervalSince(date)) }
-
-        #expect(dates.map(shown).prefix(3) == ["19h", "18h", "17h"])
-        #expect(dates.suffix(3).map(shown) == ["2m", "1m", "0m"])
-        for (entry, next) in zip(dates, dates.dropFirst()) {
-            #expect(shown(entry) == shown(next.addingTimeInterval(-1)))
-        }
-        #expect(PublicWidgetFormat.span(5 * 3600, spaced: true) == "5 h")
-        #expect(PublicWidgetFormat.span(86_400) == "1d 0h")
-    }
-
-    @Test func dailyWeeklyTimelinesReachTheResetAndStopAtTheHorizon() async throws {
-        let source = source(try await fixtureSnapshot(.today))
-        let now = america(12, 4, 9, 41)
-        let dates = PublicWidgetTimeline.dates(.dailyWeekly, source, from: now)
-
-        #expect(dates.contains(america(12, 5, 4, 0)))
-        #expect(dates.contains(america(12, 5, 3, 0)))
-        #expect(dates.last.map { $0 <= now.addingTimeInterval(PublicWidgetTimeline.horizon) } == true)
-        #expect(dates.count < PublicWidgetTimeline.entryLimit)
-    }
 }

@@ -7,29 +7,23 @@ import Testing
 struct LiveActivityTests {
     typealias Sync = PublicLiveActivitySync
 
-    @Test func batteryBarClipKeepsAllSegmentsAndGaps() {
-        let bounds = CGRect(x: 10, y: 20, width: 189, height: 7)
-        let clip = LiveBar.SegmentClip()
-        let path = clip.path(in: bounds)
-
-        #expect(path.boundingRect == bounds)
-        for column in 0..<24 {
-            let left = bounds.minX + CGFloat(column) * 8
-            #expect(path.contains(CGPoint(x: left + 2.5, y: bounds.midY)))
-            #expect(!path.contains(CGPoint(x: left + 6.5, y: bounds.midY)))
-            #expect(!path.contains(CGPoint(x: left + 0.1, y: bounds.minY + 0.1)))
-        }
-        #expect(clip.path(in: CGRect(x: 0, y: 0, width: 69, height: 7)).isEmpty)
-    }
-
     @Test func whatIsDueFollowsTheBatteryEndgameAndDropWindows() async throws {
         let snapshot = try await fixtureSnapshot(.today)
 
-        #expect(PublicLiveActivityPlan.due(snapshot, at: america(12, 4, 9, 41)).map(\.content.kind) == [.endgame, .doubleDrop])
-        #expect(PublicLiveActivityPlan.due(snapshot, at: america(12, 4, 11, 28)).map(\.content.kind) == [.endgame, .doubleDrop])
+        #expect(PublicLiveActivityPlan.due(snapshot, at: america(12, 4, 9, 41)).map(\.content.kind) == [.endgame])
+        #expect(PublicLiveActivityPlan.due(snapshot, at: america(12, 4, 11, 28)).map(\.content.kind) == [.endgame])
         let atLead = PublicLiveActivityPlan.due(snapshot, at: america(12, 4, 11, 29))
-        #expect(atLead.map(\.content.kind) == [.battery, .endgame, .doubleDrop])
-        #expect(PublicLiveActivityPlan.due(snapshot, at: america(12, 5, 4, 0)).map(\.content.kind) == [.battery, .doubleDrop])
+        #expect(atLead.map(\.content.kind) == [.battery, .endgame])
+        #expect(PublicLiveActivityPlan.due(snapshot, at: america(12, 5, 4, 0)).isEmpty)
+    }
+
+    @Test func endgameStartsStrictlyInsideTheLastDayAndStopsAtClose() async throws {
+        let snapshot = try await fixtureSnapshot(.today)
+        let edge = america(12, 4, 4, 0)
+        #expect(PublicLiveActivityPlan.due(snapshot, at: edge, batteryOn: false).isEmpty)
+        let first = PublicLiveActivityPlan.due(snapshot, at: edge.addingTimeInterval(1), batteryOn: false)
+        #expect(first.map(\.content.kind) == [.endgame])
+        #expect(PublicLiveActivityPlan.due(snapshot, at: america(12, 5, 4, 0), batteryOn: false).isEmpty)
     }
 
     @Test func signedOutWidgetsKeepTheirEstimateWithoutAccountLiveActivities() async throws {
@@ -39,61 +33,63 @@ struct LiveActivityTests {
         await station.publishWidgetFacts()
         let before = try #require(PublicWidgetSnapshot.read(from: services.storeFolder))
         let now = america(12, 4, 12, 53)
-        #expect(PublicLiveActivityPlan.due(before, at: now).map(\.content.kind) == [.battery, .endgame, .doubleDrop])
+        #expect(PublicLiveActivityPlan.due(before, at: now).map(\.content.kind) == [.battery, .endgame])
 
         await station.signOut()
         await station.publishWidgetFacts()
         let after = try #require(PublicWidgetSnapshot.read(from: services.storeFolder))
         #expect(PublicWidgetBoard.face(source(after), at: now).battery.current == 214)
-        #expect(PublicLiveActivityPlan.due(after, at: now).map(\.content.kind) == [.doubleDrop])
+        #expect(PublicLiveActivityPlan.due(after, at: now).map(\.content.kind) == [])
     }
 
-    @Test func guestSnapshotSchedulesActiveDoubleDropLiveActivityWithoutASelectedProfile() async throws {
+    @Test func guestCannotStartAnActivityFromAnActiveBonus() async throws {
         let snapshot = try await fixtureSnapshot(.todayColdStart)
         #expect(snapshot.selected == nil)
 
         let due = PublicLiveActivityPlan.due(snapshot, at: america(12, 4, 9, 41))
-        #expect(due.map(\.content.kind) == [.doubleDrop])
-        #expect(due.first?.content == .doubleDrop(.init(kind: .areaPatrol, starts: america(12, 1, 4, 0),
-                                                        ends: america(12, 8, 3, 59, 59), days: 7, elapsedDays: 3)))
+        #expect(due.map(\.content.kind) == [])
     }
 
     @Test func eachActivityCarriesItsClockAndGoesStaleWhenItRunsOut() async throws {
         let due = PublicLiveActivityPlan.due(try await fixtureSnapshot(.today), at: america(12, 4, 12, 53))
 
-        #expect(due[0].content == .battery(.init(max: 240, fullAt: america(12, 4, 15, 29), value: 214,
-                                                valueAt: america(12, 4, 12, 53), isEstimate: false)))
         #expect(due[0].content.staleDate == america(12, 4, 15, 29))
         #expect(due[0].episode == .init(kind: .battery, subject: "1000000042", anchor: america(12, 4, 15, 29)))
         guard case .battery(let battery) = due[0].content else { return }
         #expect(battery.emptyAt == america(12, 4, 15, 29).addingTimeInterval(-240 * 360))
 
-        #expect(due[1].content == .endgame(.init(mode: .deadlyAssault, closes: america(12, 5, 4, 0), stars: 6, maxStars: 9,
-                                                 rating: nil, otherCloses: america(12, 11, 3, 59, 59))))
+        #expect(battery.bonus?.name == "Area Patrol")
+        #expect(battery.bonus?.ends == america(12, 8, 3, 59, 59))
+        guard case .endgame(let endgame) = due[1].content else { Issue.record("Missing endgame"); return }
+        #expect(endgame.stars == 6)
+        #expect(endgame.score == 14_920)
         #expect(due[1].content.staleDate == america(12, 5, 4, 0))
-        #expect(due[2].content == .doubleDrop(.init(kind: .areaPatrol, starts: america(12, 1, 4, 0), ends: america(12, 8, 3, 59, 59),
-                                                    days: 7, elapsedDays: 3)))
+        #expect(PublicLiveActivityParts(state: due[0], isStale: true).value == "240")
     }
 
-    @Test func aCappedActivityReadsAsCappedOnceStale() async throws {
-        let due = PublicLiveActivityPlan.due(try await fixtureSnapshot(.today), at: america(12, 4, 12, 53))
-        #expect(!PublicLiveActivityParts(state: due[0], isStale: false).isCapped)
-        #expect(PublicLiveActivityParts(state: due[0], isStale: true).isCapped)
-        #expect(PublicLiveActivityParts(state: due[0], isStale: true).title == "Battery is full")
-        #expect(PublicLiveActivityParts(state: due[0], isStale: false).title == "Full at 3:29 PM")
-        #expect(PublicLiveActivityParts(state: due[1], isStale: false).title == "6 of 9 stars")
+    @Test func aBonusEndingBeforeCapExpiresWithoutFillingTheBatteryOrChangingTheEpisode() {
+        let initial = battery(value: 214)
+        guard case .battery(var charge) = initial.content else { Issue.record("Missing battery"); return }
+        let edge = charge.valueAt.addingTimeInterval(360)
+        charge.bonus = .init(name: "Cleanup", ends: edge)
+        let state = PublicLiveActivity.ContentState(episode: initial.episode, content: .battery(charge))
+        #expect(state.content.staleDate == edge)
+        let expired = PublicLiveActivityParts(state: state, isStale: true, date: edge)
+        #expect(expired.value == "215")
+        #expect(!expired.isCapped)
+        #expect(PublicLiveActivityParts(state: state, isStale: true, date: charge.fullAt).isCapped)
+        #expect(state.episode.isSameRun(as: initial.episode))
     }
 
-    @Test func theWatchSmartStackShowsTheCountdownThenTheCap() async throws {
-        let due = PublicLiveActivityPlan.due(try await fixtureSnapshot(.today), at: america(12, 4, 12, 53))
-
-        #expect(PublicLiveActivityParts(state: due[0], isStale: false).smallFigure
-                == .countdown(from: america(12, 4, 12, 53), to: america(12, 4, 15, 29)))
-        #expect(PublicLiveActivityParts(state: due[0], isStale: true).smallFigure == .value("240"))
-        #expect(PublicLiveActivityParts(state: due[1], isStale: false).smallFigure
-                == .countdown(from: nil, to: america(12, 5, 4, 0)))
-        #expect(PublicLiveActivityParts(state: due[2], isStale: false).smallFigure
-                == .countdown(from: nil, to: america(12, 8, 3, 59, 59)))
+    @Test func bonusSwitchKeepsBatteryEpisodeAndEndgameHasItsOwnSwitch() async throws {
+        let snapshot = try await fixtureSnapshot(.today)
+        let now = america(12, 4, 12, 53)
+        let due = PublicLiveActivityPlan.due(snapshot, at: now)
+        let plain = PublicLiveActivityPlan.due(snapshot, at: now, endgameOn: false, bonusOn: false)
+        #expect(plain.map(\.episode) == [due[0].episode])
+        guard case .battery(let battery) = plain.first?.content else { Issue.record("Missing battery"); return }
+        #expect(battery.bonus == nil)
+        #expect(PublicLiveActivityPlan.due(snapshot, at: now, batteryOn: false) == [due[1]])
     }
 
     @Test func aLaterReadIsTheSameRunAndASpendIsANewOne() {
@@ -159,7 +155,6 @@ struct LiveActivityTests {
 
     private var endgame: PublicLiveActivity.ContentState {
         .init(episode: .init(kind: .endgame, subject: "deadlyAssault", anchor: america(12, 5, 4, 0)),
-              content: .endgame(.init(mode: .deadlyAssault, closes: america(12, 5, 4, 0), stars: 6, maxStars: 9, rating: nil,
-                                      otherCloses: nil)))
+              content: .endgame(.init(mode: .deadlyAssault, closes: america(12, 5, 4, 0), stars: 6, maxStars: 9, rating: nil)))
     }
 }

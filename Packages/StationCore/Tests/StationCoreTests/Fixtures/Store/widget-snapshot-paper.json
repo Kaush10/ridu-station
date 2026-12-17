@@ -36,40 +36,6 @@
       }
     }
   ],
-  "events" : [
-    {
-      "id" : "Special Visitor",
-      "name" : "Special Visitor",
-      "window" : {
-        "end" : {
-          "instant" : {
-            "_0" : "2027-02-24T10:59:59Z"
-          }
-        },
-        "start" : {
-          "instant" : {
-            "_0" : "2026-12-02T16:00:00Z"
-          }
-        }
-      }
-    },
-    {
-      "id" : "Lost in a Theatrical Dream",
-      "name" : "Lost in a Theatrical Dream",
-      "window" : {
-        "end" : {
-          "instant" : {
-            "_0" : "2026-12-09T08:59:59Z"
-          }
-        },
-        "start" : {
-          "instant" : {
-            "_0" : "2026-12-02T20:00:00Z"
-          }
-        }
-      }
-    }
-  ],
   "profiles" : [
     {
       "account" : {
@@ -87,11 +53,7 @@
           }
         }
       },
-      "claimedEventIDs" : [
-        "Special Visitor"
-      ],
       "dailies" : {
-        "day" : "dailiesComplete",
         "engagement" : {
           "current" : 400,
           "max" : 400

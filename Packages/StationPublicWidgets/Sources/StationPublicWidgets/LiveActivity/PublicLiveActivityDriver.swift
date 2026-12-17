@@ -17,9 +17,19 @@ extension PublicLiveActivity: ActivityAttributes {}
         self.defaults = defaults
     }
 
-    public func sync(_ snapshot: PublicWidgetSnapshot, at now: Date, isOn: Bool) async {
+    public func refreshRunning(_ snapshot: PublicWidgetSnapshot, at now: Date, isOn: Bool) async {
+        guard !Self.running().isEmpty else { return }
+        await sync(snapshot, at: now, isOn: isOn,
+                   battery: defaults.object(forKey: "station.live.battery") as? Bool ?? true,
+                   endgame: defaults.object(forKey: "station.live.endgame") as? Bool ?? true,
+                   bonus: defaults.object(forKey: "station.live.bonus") as? Bool ?? true,
+                   allowStart: false)
+    }
+
+    public func sync(_ snapshot: PublicWidgetSnapshot, at now: Date, isOn: Bool, battery: Bool, endgame: Bool, bonus: Bool,
+                     allowStart: Bool = true) async {
         let decision = PublicLiveActivitySync.decide(
-            due: PublicLiveActivityPlan.due(snapshot, at: now), running: Self.running(), memory: memory,
+            due: PublicLiveActivityPlan.due(snapshot, at: now, batteryOn: battery, endgameOn: endgame, bonusOn: bonus), running: Self.running(), memory: memory,
             isOn: isOn && Self.systemAllows)
         var remembered = decision.memory
         for step in decision.steps {
@@ -29,6 +39,7 @@ extension PublicLiveActivity: ActivityAttributes {}
             case .update(let id, let state):
                 await Self.update(id, state)
             case .start(let state):
+                guard allowStart else { remembered.started = nil; continue }
                 do {
                     _ = try Activity.request(attributes: PublicLiveActivity(kind: state.content.kind),
                                              content: ActivityContent(state: state, staleDate: state.content.staleDate),

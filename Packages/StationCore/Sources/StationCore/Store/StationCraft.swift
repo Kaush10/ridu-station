@@ -78,7 +78,7 @@ public struct StationPreset: Codable, Identifiable, Hashable, Sendable {
         case chamfer = "Chamfer"
         case randomPlay = "Random Play"
         case smoked = "Smoked Acrylic"
-        case print = "Contact Print"
+        case contactPrint = "Contact Print"
 
         public var paid: Bool { self != .stock && self != .bleed }
     }
@@ -101,6 +101,8 @@ public struct StationPreset: Codable, Identifiable, Hashable, Sendable {
     public var kind: PublicWidgetKind = .station
     public var art: Art = .hardware
     public var agent: AgentID?
+    public var bossCycle: Int?
+    public var bossName: String?
     public var frame: Frame = .stock
     public var graphite = false
     public var zoom = 1.0

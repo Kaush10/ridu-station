@@ -1,0 +1,120 @@
+import Foundation
+import ImageIO
+import StationCore
+import StationDesignKit
+import SwiftUI
+import WidgetKit
+
+nonisolated public struct WidgetLibrary: Sendable {
+    public let folder: URL
+
+    public init(folder: URL = StationPublicStore.location(in: .main).folder) {
+        self.folder = folder
+    }
+
+    private var index: URL { folder.appending(path: "widget-presets.json") }
+    private var grants: URL { folder.appending(path: "station-collections.json") }
+    private func artwork(_ id: UUID) -> URL { folder.appending(path: "widget-\(id).jpg") }
+
+    public var presets: [StationPreset] {
+        guard let data = try? Data(contentsOf: index) else { return [] }
+        return (try? JSONDecoder().decode([StationPreset].self, from: data)) ?? []
+    }
+
+    public var verified: Set<String> {
+        guard let data = try? Data(contentsOf: grants) else { return [] }
+        return (try? JSONDecoder().decode(Set<String>.self, from: data)) ?? []
+    }
+
+    func publish(_ ids: Set<String>) throws {
+        guard ids != verified else { return }
+        try write(JSONEncoder().encode(ids), to: grants)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    public func resolve(id: UUID?, uid: GameUID?, kind: PublicWidgetKind) -> StationPreset? {
+        guard let preset = presets.first(where: { $0.id == id && $0.uid == uid && $0.kind == kind }) else { return nil }
+        return preset.resolved(for: StationCraft(verified: verified))
+    }
+
+    func save(_ preset: StationPreset, image: CGImage?) throws {
+        var list = presets
+        let previous = list.firstIndex { $0.id == preset.id }
+        let priorKind = previous.map { list[$0].kind }
+        if let previous { list[previous] = preset }
+        else { list.append(preset) }
+        if let image, preset.art != .hardware {
+            let data = try jpeg(image, quality: 0.91)
+            try write(data, to: artwork(preset.id))
+        }
+        try write(JSONEncoder().encode(list), to: index)
+        if image == nil || preset.art == .hardware { try? FileManager.default.removeItem(at: artwork(preset.id)) }
+        if let priorKind, priorKind != preset.kind { WidgetCenter.shared.reloadTimelines(ofKind: priorKind.rawValue) }
+        WidgetCenter.shared.reloadTimelines(ofKind: preset.kind.rawValue)
+    }
+
+    private func jpeg(_ image: CGImage, quality: Double) throws -> Data {
+        let data = NSMutableData()
+        guard let encoder = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        CGImageDestinationAddImage(encoder, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        guard CGImageDestinationFinalize(encoder) else { throw CocoaError(.fileWriteUnknown) }
+        return data as Data
+    }
+
+    /// Only official agent artwork may travel to the Watch. Never send a photo or a boss.
+    func watchArt(for uid: GameUID) -> Data? {
+        guard let preset = presets.first(where: {
+            $0.uid == uid && $0.kind == .station && $0.frame != .stock && ($0.art == .mindscape || $0.art == .portrait)
+        }), let bytes = try? Data(contentsOf: artwork(preset.id)),
+              let small = PublicImageCache.downsample(bytes, maxPixelSize: 92) else { return nil }
+        return try? jpeg(small, quality: 0.46)
+    }
+
+    func remove(_ preset: StationPreset) throws {
+        try write(JSONEncoder().encode(presets.filter { $0.id != preset.id }), to: index)
+        try? FileManager.default.removeItem(at: artwork(preset.id))
+        WidgetCenter.shared.reloadTimelines(ofKind: preset.kind.rawValue)
+    }
+
+    private func write(_ data: Data, to url: URL) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
+    }
+
+    public func image(for preset: StationPreset?) -> CGImage? {
+        guard let preset, preset.art != .hardware, let data = try? Data(contentsOf: artwork(preset.id)) else { return nil }
+        return Self.decode(data)
+    }
+
+    static func decode(_ data: Data) -> CGImage? {
+        PublicImageCache.downsample(data, maxPixelSize: 1560)
+    }
+
+    private struct LivePortrait: Codable {
+        let name: String
+        let bytes: Data
+    }
+
+    private var portrait: URL { folder.appending(path: "live-assault.json") }
+
+    public func livePortrait(for trial: PublicWidgetSnapshot.Trial?) -> CGImage? {
+        guard let name = trial?.name, let data = try? Data(contentsOf: portrait),
+              let cached = try? JSONDecoder().decode(LivePortrait.self, from: data),
+              cached.name == name else { return nil }
+        return PublicImageCache.downsample(cached.bytes, maxPixelSize: 540)
+    }
+
+    public func preparePortrait(for trial: PublicWidgetSnapshot.Trial?, in catalog: PublicCatalog) async {
+        guard let name = trial?.name, let url = catalog.bossPortrait(named: name), livePortrait(for: trial) == nil,
+              let image = await PublicImageCache.shared.image(for: url, maxPixelSize: 540),
+              !Task.isCancelled else { return }
+        try? cachePortrait(image, for: trial)
+    }
+
+    func cachePortrait(_ image: CGImage, for trial: PublicWidgetSnapshot.Trial?) throws {
+        guard let name = trial?.name, let bytes = PublicImageCache.pngData(from: image) else { return }
+        try write(JSONEncoder().encode(LivePortrait(name: name, bytes: bytes)), to: portrait)
+    }
+}

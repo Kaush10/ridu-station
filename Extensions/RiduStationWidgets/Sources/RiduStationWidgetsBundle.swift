@@ -6,10 +6,8 @@ import WidgetKit
 @main
 struct RiduStationWidgetsBundle: WidgetBundle {
     var body: some Widget {
-        PublicBatteryWidget()
-        PublicDailyWeeklyWidget()
-        PublicEndgameEventsWidget()
-        PublicDoubleDropWidget()
+        StationWidget()
+        EndgameWidget()
         PublicLiveActivityWidget()
     }
 }

@@ -1,8 +1,5 @@
 import Foundation
 import StationCore
-import StationDesignKit
-import StationPublicUI
-import WidgetKit
 
 nonisolated public struct PublicWidgetSource: Sendable {
     public let snapshot: PublicWidgetSnapshot?
@@ -40,23 +37,15 @@ nonisolated public struct PublicWidgetFace: Hashable, Sendable {
             case estimate
         }
 
-        public static let nearCapWindow: TimeInterval = 3600
-
         public let reading: Reading
         public let current: Int?
         public let max: Int
         public let fullAt: Date?
         public let nextChargeAt: Date?
         public let cappedSince: Date?
-        public let meter: CellMeterReading
 
         public var isCapped: Bool { cappedSince != nil }
         public var isEstimate: Bool { reading == .estimate }
-
-        func isNearCap(at date: Date) -> Bool {
-            guard let fullAt, !isCapped else { return false }
-            return fullAt.timeIntervalSince(date) <= Self.nearCapWindow
-        }
     }
 
     public struct Bulb: Hashable, Sendable {
@@ -71,11 +60,11 @@ nonisolated public struct PublicWidgetFace: Hashable, Sendable {
 
         public var done: Int { bulbs.count { $0.done } }
 
-        var spokenCount: String {
+        public var spokenCount: String {
             isKnown ? "\(done) of \(bulbs.count) dailies done" : "Dailies status unavailable"
         }
 
-        var spokenDetails: String {
+        public var spokenDetails: String {
             guard isKnown else { return spokenCount }
             return bulbs.map { "\($0.name), \($0.done ? "done" : "not done")" }.joined(separator: ". ")
         }
@@ -111,10 +100,16 @@ nonisolated public struct PublicWidgetFace: Hashable, Sendable {
         public let closes: Date
         public let isComplete: Bool
 
+        public init(mode: Mode, closes: Date, isComplete: Bool) {
+            self.mode = mode
+            self.closes = closes
+            self.isComplete = isComplete
+        }
+
         public var isAssault: Bool { if case .deadlyAssault = mode { true } else { false } }
 
-        func isClosingSoon(at date: Date) -> Bool {
-            !isComplete && closes.timeIntervalSince(date) <= PublicWidgetBoard.urgentWindow
+        public func isClosingSoon(at date: Date) -> Bool {
+            !isComplete && closes.timeIntervalSince(date) < PublicWidgetBoard.urgentWindow
         }
     }
 
@@ -123,34 +118,19 @@ nonisolated public struct PublicWidgetFace: Hashable, Sendable {
         public let shiyu: EndgameClock?
 
         public var closingFirst: EndgameClock? { [assault, shiyu].compactMap { $0 }.min { $0.closes < $1.closes } }
-        public var other: EndgameClock? { [assault, shiyu].compactMap { $0 }.first { $0 != closingFirst } }
-    }
-
-    public struct Events: Hashable, Sendable {
-        /// Still to claim, when the app shared claims; nil under free provisioning, where only `running` is known.
-        public let toClaim: Int?
-        public let running: Int
-        public let nextEnds: Date?
     }
 
     public struct DoubleDrop: Hashable, Sendable {
         public let kind: EventKind.DoubleDrop
-        public let starts: Date
         public let ends: Date
-        /// Whole game days the window spans, and how many have passed before today.
-        public let days: Int
-        public let elapsedDays: Int
 
-        public var name: String { PublicWidgetFormat.name(of: kind) }
-    }
-
-    public struct Activity: Hashable, Sendable {
-        /// 26 week columns, Monday to Sunday; nil is a day after today.
-        public let columns: [[ActivityLampState?]]
-        public let months: [String]
-        public let activeDays: Int
-        public let days: Int
-        public let since: GameDay
+        public var name: String {
+            switch kind {
+            case .areaPatrol: "Area Patrol"
+            case .combatSimulation: "Combat Simulation"
+            case .routineCleanup: "Routine Cleanup"
+            }
+        }
     }
 
     public let date: Date
@@ -159,33 +139,23 @@ nonisolated public struct PublicWidgetFace: Hashable, Sendable {
     public let dailies: Dailies
     public let weekly: Weekly
     public let endgame: Endgame
-    public let events: Events
     public let doubleDrop: DoubleDrop?
-    public let activity: Activity?
+    public let readAt: Date?
+    public let results: PublicWidgetSnapshot.Endgame?
+    public let passDays: Int?
+    public let engagement: TodaySnapshot.Meter?
+    public let reserve: Int?
 }
 
 nonisolated public enum PublicWidgetBoard {
     static let urgentWindow: TimeInterval = 24 * 3600
     static let dailyNames = ["Engagement", "Scratch", "Video Store", "Check-in"]
 
-    public static func face(_ source: PublicWidgetSource, uid: GameUID? = nil, at date: Date,
-                            kind: PublicWidgetKind? = nil, family: WidgetFamily? = nil) -> PublicWidgetFace {
-        face(source, uid: uid, at: date, kind: kind, family: family, makeActivity: activity)
-    }
-
-    static func face(_ source: PublicWidgetSource, uid: GameUID?, at date: Date,
-                     kind: PublicWidgetKind?, family: WidgetFamily?,
-                     makeActivity: (PublicWidgetSnapshot.Activity, GameClock, Date) -> PublicWidgetFace.Activity)
-        -> PublicWidgetFace {
+    public static func face(_ source: PublicWidgetSource, uid: GameUID? = nil, at date: Date) -> PublicWidgetFace {
         let snapshot = source.snapshot
         let profile = snapshot?.profile(uid)
         let region = profile?.account.region ?? source.fallbackRegion
         let clock = region.clock
-        let history: PublicWidgetFace.Activity? = if kind == .battery, family == .systemLarge, let reading = profile?.activity {
-            makeActivity(reading, clock, date)
-        } else {
-            nil
-        }
         return PublicWidgetFace(
             date: date,
             proxy: profile.map { .init(uid: $0.id, nickname: $0.account.nickname, region: $0.account.region) },
@@ -193,16 +163,17 @@ nonisolated public enum PublicWidgetBoard {
             dailies: dailies(snapshot, profile, clock: clock, at: date),
             weekly: weekly(profile, clock: clock, at: date),
             endgame: endgame(snapshot, profile, catalog: source.endgame, region: region, at: date),
-            events: events(snapshot, profile, feed: source.feed, region: region, at: date),
             doubleDrop: doubleDrop(snapshot, feed: source.feed, region: region, at: date),
-            activity: history)
+            readAt: profile?.readAt, results: profile?.endgame,
+            passDays: profile?.pass?.daysLeft(at: date),
+            engagement: profile?.dailies.flatMap { $0.resetsAt > date ? $0.engagement : nil },
+            reserve: profile?.battery?.backupEstimate(at: date)?.gainedSinceCap)
     }
 
     static func battery(_ snapshot: PublicWidgetSnapshot?, _ profile: PublicWidgetSnapshot.Profile?,
                         at date: Date) -> PublicWidgetFace.Battery {
         guard let snapshot, let profile, let reading = profile.battery else {
-            return .init(reading: .unlinked, current: nil, max: 240, fullAt: nil, nextChargeAt: nil, cappedSince: nil,
-                         meter: CellMeterReading(value: 0, capacity: 240))
+            return .init(reading: .unlinked, current: nil, max: 240, fullAt: nil, nextChargeAt: nil, cappedSince: nil)
         }
         let status: PublicWidgetFace.Battery.Reading = switch snapshot.readStatus(of: profile) {
         case .estimate: .estimate
@@ -214,8 +185,7 @@ nonisolated public enum PublicWidgetBoard {
         let next = reading.fullAt.addingTimeInterval(-Double((missing - 1) * BatteryReading.secondsPerCharge))
         return .init(reading: status, current: estimate.current, max: estimate.max, fullAt: reading.fullAt,
                      nextChargeAt: capped || next <= date ? nil : next,
-                     cappedSince: capped ? min(reading.fullAt, date) : nil,
-                     meter: CellMeterReading(value: estimate.current, capacity: estimate.max))
+                     cappedSince: capped ? min(reading.fullAt, date) : nil)
     }
 
     static func dailies(_ snapshot: PublicWidgetSnapshot?, _ profile: PublicWidgetSnapshot.Profile?, clock: GameClock,
@@ -228,7 +198,7 @@ nonisolated public enum PublicWidgetBoard {
         let done = [
             dailies.engagement.current >= dailies.engagement.max,
             dailies.scratchCard == .scratched,
-            dailies.videoStore.map { $0 == .running } ?? true,
+            dailies.videoStore.map { $0 == .running } ?? false,
             snapshot.checkedIn(profile, at: date) == true,
         ]
         return .init(bulbs: zip(dailyNames, done).map { .init(name: $0, done: $1) }, isKnown: true, resetsAt: resetsAt)
@@ -252,7 +222,7 @@ nonisolated public enum PublicWidgetBoard {
         let assault: PublicWidgetFace.EndgameClock? = if let cycle = read?.assault, date < cycle.closes {
             .init(mode: .deadlyAssault(stars: cycle.stars, maxStars: cycle.maxStars, score: cycle.score),
                   closes: cycle.closes, isComplete: cycle.stars >= cycle.maxStars)
-        } else if let window = snapshot?.assaultWindow, window.opens <= date, date < window.closes {
+        } else if profile?.id == snapshot?.selectedUID, let window = snapshot?.assaultWindow, window.opens <= date, date < window.closes {
             .init(mode: .deadlyAssault(stars: nil, maxStars: AssaultCycle.maxStars, score: nil),
                   closes: window.closes, isComplete: false)
         } else {
@@ -262,8 +232,8 @@ nonisolated public enum PublicWidgetBoard {
             }
         }
         let shiyu: PublicWidgetFace.EndgameClock? = if let cycle = read?.shiyu, date < cycle.closes {
-            .init(mode: .shiyuDefense(rating: cycle.outcome.rating?.rawValue), closes: cycle.closes,
-                  isComplete: cycle.outcome.rating == .sPlus)
+            .init(mode: .shiyuDefense(rating: cycle.rating?.rawValue), closes: cycle.closes,
+                  isComplete: cycle.rating == .sPlus)
         } else {
             .init(mode: .shiyuDefense(rating: nil), closes: catalog.shiyuWindow(at: date, on: region).closes,
                   isComplete: false)
@@ -271,75 +241,16 @@ nonisolated public enum PublicWidgetBoard {
         return .init(assault: assault, shiyu: shiyu)
     }
 
-    static func events(_ snapshot: PublicWidgetSnapshot?, _ profile: PublicWidgetSnapshot.Profile?, feed: [GameEvent],
-                       region: ServerRegion, at date: Date) -> PublicWidgetFace.Events {
-        if let snapshot, let profile, snapshot.events != nil {
-            let toClaim = snapshot.eventsToClaim(by: profile, at: date)
-            let running = (snapshot.events ?? []).count { $0.window.status(at: date, on: region) == .active }
-            return .init(toClaim: toClaim.count, running: running,
-                         nextEnds: toClaim.first.map { $0.window.interval(on: region).end })
-        }
-        let windows = snapshot?.events?.map(\.window)
-            ?? feed.filter { if case .doubleDrop = $0.kind { false } else { true } }.map(\.window)
-        let running = windows.filter { $0.status(at: date, on: region) == .active }
-        return .init(toClaim: nil, running: running.count, nextEnds: running.map { $0.interval(on: region).end }.min())
-    }
-
     static func doubleDrop(_ snapshot: PublicWidgetSnapshot?, feed: [GameEvent], region: ServerRegion,
                            at date: Date) -> PublicWidgetFace.DoubleDrop? {
-        typealias Drop = (kind: EventKind.DoubleDrop, window: EventWindow)
-        let shared: [Drop]? = snapshot?.doubleDrops?.map { ($0.kind, $0.window) }
-        let drops: [Drop] = shared ?? feed.compactMap { event -> Drop? in
-            guard case .doubleDrop(let kind) = event.kind else { return nil }
-            return (kind, event.window)
-        }
-        let running = drops.filter { $0.window.status(at: date, on: region) == .active }
-        guard let drop = running.min(by: { $0.window.interval(on: region).end < $1.window.interval(on: region).end })
-        else { return nil }
-        let window = drop.window.interval(on: region)
-        let clock = region.clock
-        let first = clock.day(containing: window.start)
-        let last = clock.day(containing: window.end.addingTimeInterval(-1))
-        return .init(kind: drop.kind, starts: window.start, ends: window.end, days: last.index - first.index + 1,
-                     elapsedDays: clock.day(containing: date).index - first.index)
-    }
-
-    static func activity(_ activity: PublicWidgetSnapshot.Activity, clock: GameClock,
-                         at date: Date) -> PublicWidgetFace.Activity {
-        let today = clock.day(containing: date)
-        let first = GameWeek(containing: today).monday.adding(days: -7 * (PublicWidgetSnapshot.activityWeeks - 1))
-        let columns = (0..<PublicWidgetSnapshot.activityWeeks).map { week in
-            (0..<7).map { weekday -> ActivityLampState? in
-                let day = first.adding(days: week * 7 + weekday)
-                guard day <= today else { return nil }
-                let offset = day.index - activity.first.index
-                guard activity.days.indices.contains(offset) else { return .off }
-                return switch activity.days[offset] {
-                case .dailiesComplete: .done
-                case .active: .coreDone
-                case .noEngagement, .unobserved: .off
-                }
+        if let snapshot, snapshot.doubleDrops != nil {
+            return snapshot.activeDoubleDrop(at: date, on: region).map {
+                .init(kind: $0.kind, ends: $0.window.interval(on: region).end)
             }
         }
-        var months: [String] = []
-        for index in first.index...today.index {
-            let month = PublicWidgetFormat.month(of: GameDay(index: index))
-            if months.last != month { months.append(month) }
-        }
-        return .init(columns: columns, months: months, activeDays: activity.activeDays,
-                     days: max(0, today.index - activity.since.index + 1), since: activity.since)
-    }
-}
-
-nonisolated extension ServerRegion {
-    static func nearest(to zone: TimeZone) -> ServerRegion {
-        let offset = zone.secondsFromGMT()
-        return allCases.min { abs($0.utcOffsetSeconds - offset) < abs($1.utcOffsetSeconds - offset) } ?? .america
-    }
-}
-
-nonisolated extension ShiyuCycle.Outcome {
-    var rating: ShiyuCycle.Rating? {
-        if case .cleared(let rating, _, _) = self { rating } else { nil }
+        return feed.compactMap { event -> PublicWidgetFace.DoubleDrop? in
+            guard case .doubleDrop(let kind) = event.kind, event.window.status(at: date, on: region) == .active else { return nil }
+            return .init(kind: kind, ends: event.window.interval(on: region).end)
+        }.min { $0.ends < $1.ends }
     }
 }
