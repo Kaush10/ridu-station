@@ -107,6 +107,9 @@ enum StoreFiles {
     }
 
     static func decodeArchive(_ data: Data) throws(StationPublicStoreError) -> PublicArchive? {
+        if data.count >= 4096, let archive = decodeArchiveFastPath(data) {
+            return archive
+        }
         let decoder = decoder()
         if let archive = try? decoder.decode(PublicArchive.self, from: data) {
             return archive
@@ -118,6 +121,520 @@ enum StoreFiles {
         }
         StationLog.record(.store(.archiveDecodeFailed))
         return nil
+    }
+
+    /// Parses `"pulls"."histories"` directly from contiguous UTF-8 bytes so large pull logs skip Foundation's
+    /// generic keyed-container / custom-date closure overhead. Falls back to `JSONDecoder` on any unexpected
+    /// token, escape sequence, or out-of-range value so error/schema semantics stay identical.
+    private static func decodeArchiveFastPath(_ data: Data) -> PublicArchive? {
+        guard let extracted = FastPullHistoriesParser.extract(from: data) else { return nil }
+        var patched = Data()
+        patched.reserveCapacity(data.count - (extracted.range.upperBound - extracted.range.lowerBound) + 2)
+        patched.append(data[..<extracted.range.lowerBound])
+        patched.append(0x7B) // '{'
+        patched.append(0x7D) // '}'
+        patched.append(data[extracted.range.upperBound...])
+        guard var archive = try? decoder().decode(PublicArchive.self, from: patched) else { return nil }
+        archive.pulls.setDecodedHistories(extracted.histories)
+        return archive
+    }
+}
+
+private enum FastPullHistoriesParser {
+    private static let minDateRef = GameClock.supportedInstants.lowerBound.timeIntervalSinceReferenceDate
+    private static let maxDateRef = GameClock.supportedInstants.upperBound.timeIntervalSinceReferenceDate
+
+    static func extract(from data: Data) -> (range: Range<Int>, histories: [GameUID: PullHistory])? {
+        data.withUnsafeBytes { raw in
+            guard let ptr = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
+            let count = raw.count
+            var i = 0
+            skipWS(ptr, count, &i)
+            guard i < count, ptr[i] == 0x7B else { return nil } // '{'
+            i &+= 1
+
+            var foundRange: Range<Int>?
+            var foundHistories: [GameUID: PullHistory]?
+
+            while true {
+                skipWS(ptr, count, &i)
+                guard i < count else { return nil }
+                if ptr[i] == 0x7D { break } // '}'
+                let keyStart = i
+                guard skipPlainString(ptr, count, &i) else { return nil }
+                let keyEnd = i
+                skipWS(ptr, count, &i)
+                guard i < count, ptr[i] == 0x3A else { return nil } // ':'
+                i &+= 1
+                skipWS(ptr, count, &i)
+                if equalsLiteral(ptr, keyStart &+ 1, keyEnd &- 1, "pulls") {
+                    guard foundRange == nil else { return nil }
+                    guard let inner = extractPullsObject(ptr, count, &i) else { return nil }
+                    foundRange = inner.range
+                    foundHistories = inner.histories
+                } else {
+                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                }
+                skipWS(ptr, count, &i)
+                guard i < count else { return nil }
+                if ptr[i] == 0x2C { // ','
+                    i &+= 1
+                    continue
+                }
+                if ptr[i] == 0x7D { break } // '}'
+                return nil
+            }
+            guard let range = foundRange, let histories = foundHistories, !histories.isEmpty else { return nil }
+            return (range, histories)
+        }
+    }
+
+    private static func extractPullsObject(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int)
+        -> (range: Range<Int>, histories: [GameUID: PullHistory])? {
+        guard i < count, ptr[i] == 0x7B else { return nil } // '{'
+        i &+= 1
+        var range: Range<Int>?
+        var histories: [GameUID: PullHistory]?
+        while true {
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] == 0x7D { i &+= 1; break } // '}'
+            let keyStart = i
+            guard skipPlainString(ptr, count, &i) else { return nil }
+            let keyEnd = i
+            skipWS(ptr, count, &i)
+            guard i < count, ptr[i] == 0x3A else { return nil } // ':'
+            i &+= 1
+            skipWS(ptr, count, &i)
+            if equalsLiteral(ptr, keyStart &+ 1, keyEnd &- 1, "histories") {
+                guard range == nil else { return nil }
+                let valStart = i
+                guard let parsed = parseHistoriesObject(ptr, count, &i) else { return nil }
+                range = valStart..<i
+                histories = parsed
+            } else {
+                guard skipJSONValue(ptr, count, &i) else { return nil }
+            }
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] == 0x2C { i &+= 1; continue }
+            if ptr[i] == 0x7D { i &+= 1; break }
+            return nil
+        }
+        guard let range, let histories else { return nil }
+        return (range, histories)
+    }
+
+    private static func parseHistoriesObject(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int)
+        -> [GameUID: PullHistory]? {
+        guard i < count, ptr[i] == 0x7B else { return nil } // '{'
+        i &+= 1
+        var histories: [GameUID: PullHistory] = [:]
+        while true {
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] == 0x7D { i &+= 1; return histories }
+            let uidStart = i
+            guard skipPlainString(ptr, count, &i) else { return nil }
+            let uidEnd = i
+            let uidText = decodeUTF8(ptr, uidStart &+ 1, uidEnd &- 1)
+            guard let uidText, let uid = GameUID(rawValue: uidText), histories[uid] == nil else { return nil }
+            skipWS(ptr, count, &i)
+            guard i < count, ptr[i] == 0x3A else { return nil } // ':'
+            i &+= 1
+            skipWS(ptr, count, &i)
+            guard let history = parsePullHistoryArray(ptr, count, &i) else { return nil }
+            histories[uid] = history
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] == 0x2C { i &+= 1; continue }
+            if ptr[i] == 0x7D { i &+= 1; return histories }
+            return nil
+        }
+    }
+
+    private static func parsePullHistoryArray(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> PullHistory? {
+        guard i < count, ptr[i] == 0x5B else { return nil } // '['
+        i &+= 1
+        skipWS(ptr, count, &i)
+        guard i < count else { return nil }
+        if ptr[i] == 0x5D { // ']'
+            i &+= 1
+            return PullHistory()
+        }
+        var records: [PullRecord] = []
+        records.reserveCapacity(min(16_384, max(64, (count &- i) / 200)))
+        var strictlyAscending = true
+        var lastID: UInt64 = 0
+        var hasLastID = false
+        var cachedNameStart = 0
+        var cachedNameLen = 0
+        var cachedName = ""
+
+        while true {
+            skipWS(ptr, count, &i)
+            guard let record = parsePullRecord(ptr, count, &i,
+                                               cachedNameStart: &cachedNameStart,
+                                               cachedNameLen: &cachedNameLen,
+                                               cachedName: &cachedName) else { return nil }
+            if hasLastID && record.id.rawValue <= lastID { strictlyAscending = false }
+            lastID = record.id.rawValue
+            hasLastID = true
+            records.append(record)
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] == 0x2C { i &+= 1; continue }
+            if ptr[i] == 0x5D {
+                i &+= 1
+                return strictlyAscending ? PullHistory(validatedSortedUnique: records) : PullHistory(records: records)
+            }
+            return nil
+        }
+    }
+
+    private static func parsePullRecord(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int,
+                                        cachedNameStart: inout Int, cachedNameLen: inout Int,
+                                        cachedName: inout String) -> PullRecord? {
+        guard i < count, ptr[i] == 0x7B else { return nil } // '{'
+        i &+= 1
+        var seen: UInt8 = 0
+        var channel = SignalChannel.exclusive
+        var id: UInt64 = 0
+        var itemID = 0
+        var kind = PullItemKind.agent
+        var name = ""
+        var rarity = Rarity.unknown
+        var time = 0.0
+
+        while true {
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] == 0x7D { i &+= 1; break }
+            let kStart = i
+            guard skipPlainString(ptr, count, &i) else { return nil }
+            let kEnd = i
+            let keyStart = kStart &+ 1
+            let keyLen = (kEnd &- 1) &- keyStart
+            skipWS(ptr, count, &i)
+            guard i < count, ptr[i] == 0x3A else { return nil } // ':'
+            i &+= 1
+            skipWS(ptr, count, &i)
+
+            switch keyLen {
+            case 2: // "id"
+                guard ptr[keyStart] == 0x69, ptr[keyStart &+ 1] == 0x64 else { return nil }
+                guard let parsed = parseQuotedUInt64(ptr, count, &i) else { return nil }
+                id = parsed
+                seen |= 1
+            case 4: // "kind" | "name" | "time"
+                let c0 = ptr[keyStart]
+                if c0 == 0x6B && equalsLiteral(ptr, keyStart, keyStart &+ 4, "kind") {
+                    guard let parsed = parsePullItemKind(ptr, count, &i) else { return nil }
+                    kind = parsed
+                    seen |= 2
+                } else if c0 == 0x6E && equalsLiteral(ptr, keyStart, keyStart &+ 4, "name") {
+                    let sStart = i
+                    guard skipPlainString(ptr, count, &i) else { return nil }
+                    let nStart = sStart &+ 1
+                    let nLen = (i &- 1) &- nStart
+                    if nLen == cachedNameLen && (nLen == 0 || memcmp(ptr + nStart, ptr + cachedNameStart, nLen) == 0) {
+                        name = cachedName
+                    } else {
+                        guard let decoded = decodeUTF8(ptr, nStart, nStart &+ nLen) else { return nil }
+                        cachedNameStart = nStart
+                        cachedNameLen = nLen
+                        cachedName = decoded
+                        name = decoded
+                    }
+                    seen |= 4
+                } else if c0 == 0x74 && equalsLiteral(ptr, keyStart, keyStart &+ 4, "time") {
+                    guard let parsed = parseDouble(ptr, count, &i),
+                          parsed.isFinite, parsed >= minDateRef, parsed < maxDateRef else { return nil }
+                    time = parsed
+                    seen |= 8
+                } else {
+                    return nil
+                }
+            case 6: // "itemID" | "rarity"
+                if equalsLiteral(ptr, keyStart, keyStart &+ 6, "itemID") {
+                    guard let parsed = parseSignedInt(ptr, count, &i) else { return nil }
+                    itemID = parsed
+                    seen |= 16
+                } else if equalsLiteral(ptr, keyStart, keyStart &+ 6, "rarity") {
+                    guard let parsed = parseRarity(ptr, count, &i) else { return nil }
+                    rarity = parsed
+                    seen |= 32
+                } else {
+                    return nil
+                }
+            case 7: // "channel"
+                guard equalsLiteral(ptr, keyStart, keyStart &+ 7, "channel") else { return nil }
+                guard let rawChannel = parseSignedInt(ptr, count, &i),
+                      let parsed = SignalChannel(rawValue: rawChannel) else { return nil }
+                channel = parsed
+                seen |= 64
+            default:
+                return nil
+            }
+
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] == 0x2C { i &+= 1; continue }
+            if ptr[i] == 0x7D { i &+= 1; break }
+            return nil
+        }
+
+        guard seen == 0x7F else { return nil }
+        return PullRecord(id: PullID(rawValue: id), channel: channel, itemID: itemID, name: name,
+                          kind: kind, rarity: rarity, time: Date(timeIntervalSinceReferenceDate: time))
+    }
+
+    @inline(__always)
+    private static func skipWS(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) {
+        while i < count {
+            let b = ptr[i]
+            if b == 0x20 || b == 0x0A || b == 0x0D || b == 0x09 {
+                i &+= 1
+            } else {
+                return
+            }
+        }
+    }
+
+    /// Skips a JSON string that contains no escape sequences or control characters.
+    @inline(__always)
+    private static func skipPlainString(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Bool {
+        guard i < count, ptr[i] == 0x22 else { return false } // '"'
+        i &+= 1
+        while i < count {
+            let b = ptr[i]
+            if b == 0x22 { i &+= 1; return true }
+            if b == 0x5C || b < 0x20 { return false } // backslash or unescaped control -> fallback
+            i &+= 1
+        }
+        return false
+    }
+
+    @inline(__always)
+    private static func parseQuotedUInt64(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> UInt64? {
+        guard i < count, ptr[i] == 0x22 else { return nil }
+        i &+= 1
+        let start = i
+        var value: UInt64 = 0
+        while i < count {
+            let b = ptr[i]
+            if b == 0x22 {
+                guard i > start else { return nil }
+                i &+= 1
+                return value
+            }
+            let d = b &- 0x30
+            guard d <= 9 else { return nil }
+            let (mul, overflow1) = value.multipliedReportingOverflow(by: 10)
+            let (add, overflow2) = mul.addingReportingOverflow(UInt64(d))
+            guard !overflow1, !overflow2 else { return nil }
+            value = add
+            i &+= 1
+        }
+        return nil
+    }
+
+    @inline(__always)
+    private static func parseSignedInt(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Int? {
+        guard i < count else { return nil }
+        var negative = false
+        if ptr[i] == 0x2D { // '-'
+            negative = true
+            i &+= 1
+        }
+        let start = i
+        var value: UInt64 = 0
+        while i < count {
+            let d = ptr[i] &- 0x30
+            if d > 9 { break }
+            let (mul, o1) = value.multipliedReportingOverflow(by: 10)
+            let (add, o2) = mul.addingReportingOverflow(UInt64(d))
+            guard !o1, !o2 else { return nil }
+            value = add
+            i &+= 1
+        }
+        guard i > start else { return nil }
+        if i < count, (ptr[i] == 0x2E || ptr[i] == 0x65 || ptr[i] == 0x45) { return nil }
+        if negative {
+            guard value <= UInt64(Int.max) + 1 else { return nil }
+            return value == UInt64(Int.max) + 1 ? Int.min : -Int(value)
+        }
+        guard value <= UInt64(Int.max) else { return nil }
+        return Int(value)
+    }
+
+    @inline(__always)
+    private static func parseDouble(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Double? {
+        guard i < count else { return nil }
+        let start = i
+        var negative = false
+        if ptr[i] == 0x2D {
+            negative = true
+            i &+= 1
+        }
+        let intStart = i
+        var intVal: UInt64 = 0
+        var overflow = false
+        while i < count {
+            let d = ptr[i] &- 0x30
+            if d > 9 { break }
+            if !overflow {
+                let (m, o1) = intVal.multipliedReportingOverflow(by: 10)
+                let (a, o2) = m.addingReportingOverflow(UInt64(d))
+                if o1 || o2 { overflow = true } else { intVal = a }
+            }
+            i &+= 1
+        }
+        guard i > intStart else { return nil }
+        let isSimpleInt = i == count || (ptr[i] != 0x2E && ptr[i] != 0x65 && ptr[i] != 0x45)
+        if isSimpleInt && !overflow && intVal <= 9_007_199_254_740_992 {
+            return negative ? -Double(intVal) : Double(intVal)
+        }
+        if i < count, ptr[i] == 0x2E { // '.'
+            i &+= 1
+            let fracStart = i
+            while i < count, ptr[i] &- 0x30 <= 9 { i &+= 1 }
+            guard i > fracStart else { return nil }
+        }
+        if i < count, (ptr[i] == 0x65 || ptr[i] == 0x45) { // 'e' / 'E'
+            i &+= 1
+            if i < count, (ptr[i] == 0x2B || ptr[i] == 0x2D) { i &+= 1 }
+            let expStart = i
+            while i < count, ptr[i] &- 0x30 <= 9 { i &+= 1 }
+            guard i > expStart else { return nil }
+        }
+        let len = i &- start
+        guard len < 64 else { return nil }
+        var buf: (CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar,
+                  CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar,
+                  CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar,
+                  CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar,
+                  CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar,
+                  CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar,
+                  CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar,
+                  CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar) = (
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        return withUnsafeMutableBytes(of: &buf) { rawBuf in
+            guard let dst = rawBuf.baseAddress else { return nil }
+            memcpy(dst, ptr + start, len)
+            rawBuf[len] = 0
+            let cPtr = dst.assumingMemoryBound(to: CChar.self)
+            var endPtr: UnsafeMutablePointer<CChar>?
+            let val = Darwin.strtod(cPtr, &endPtr)
+            guard let endPtr, endPtr - cPtr == len else { return nil }
+            return val
+        }
+    }
+
+    @inline(__always)
+    private static func parsePullItemKind(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> PullItemKind? {
+        let sStart = i
+        guard skipPlainString(ptr, count, &i) else { return nil }
+        let start = sStart &+ 1
+        let len = (i &- 1) &- start
+        if len == 5 && equalsLiteral(ptr, start, start &+ 5, "agent") { return .agent }
+        if len == 7 && equalsLiteral(ptr, start, start &+ 7, "wEngine") { return .wEngine }
+        if len == 7 && equalsLiteral(ptr, start, start &+ 7, "bangboo") { return .bangboo }
+        return nil
+    }
+
+    @inline(__always)
+    private static func parseRarity(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Rarity? {
+        let sStart = i
+        guard skipPlainString(ptr, count, &i) else { return nil }
+        let start = sStart &+ 1
+        let len = (i &- 1) &- start
+        if len == 1 {
+            switch ptr[start] {
+            case 0x41: return .a // 'A'
+            case 0x42: return .b // 'B'
+            case 0x53: return .s // 'S'
+            case 0x3F: return .unknown // '?'
+            default: return nil
+            }
+        }
+        return nil
+    }
+
+    @inline(__always)
+    private static func decodeUTF8(_ ptr: UnsafePointer<UInt8>, _ start: Int, _ end: Int) -> String? {
+        let len = end &- start
+        if len == 0 { return "" }
+        var isASCII = true
+        var k = start
+        while k < end {
+            if ptr[k] >= 0x80 { isASCII = false; break }
+            k &+= 1
+        }
+        if isASCII {
+            return String(decoding: UnsafeBufferPointer(start: ptr + start, count: len), as: UTF8.self)
+        }
+        return String(bytes: UnsafeBufferPointer(start: ptr + start, count: len), encoding: .utf8)
+    }
+
+    @inline(__always)
+    private static func equalsLiteral(_ ptr: UnsafePointer<UInt8>, _ start: Int, _ end: Int, _ literal: StaticString) -> Bool {
+        let len = end &- start
+        guard len == literal.utf8CodeUnitCount else { return false }
+        return memcmp(ptr + start, literal.utf8Start, len) == 0
+    }
+
+    private static func skipJSONValue(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Bool {
+        skipWS(ptr, count, &i)
+        guard i < count else { return false }
+        let b = ptr[i]
+        switch b {
+        case 0x22: // '"'
+            i &+= 1
+            while i < count {
+                let c = ptr[i]
+                if c == 0x22 { i &+= 1; return true }
+                if c == 0x5C { i &+= 2; continue }
+                i &+= 1
+            }
+            return false
+        case 0x7B, 0x5B: // '{' or '['
+            var depth = 0
+            while i < count {
+                let c = ptr[i]
+                if c == 0x22 {
+                    i &+= 1
+                    while i < count {
+                        let sc = ptr[i]
+                        if sc == 0x22 { i &+= 1; break }
+                        if sc == 0x5C { i &+= 2; continue }
+                        i &+= 1
+                    }
+                    continue
+                }
+                if c == 0x7B || c == 0x5B {
+                    depth &+= 1
+                } else if c == 0x7D || c == 0x5D {
+                    depth &-= 1
+                    if depth == 0 { i &+= 1; return true }
+                }
+                i &+= 1
+            }
+            return false
+        default:
+            let start = i
+            while i < count {
+                let c = ptr[i]
+                if c == 0x2C || c == 0x7D || c == 0x5D || c == 0x20 || c == 0x0A || c == 0x0D || c == 0x09 {
+                    break
+                }
+                i &+= 1
+            }
+            return i > start
+        }
     }
 }
 

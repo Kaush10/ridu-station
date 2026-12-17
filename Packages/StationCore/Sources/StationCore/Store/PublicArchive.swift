@@ -36,7 +36,13 @@ public struct PublicArchive: Hashable, Sendable {
 
     private var engagementCheckpoints: [GameUID: EngagementCheckpoint] = [:]
 
+    public static let empty = PublicArchive()
+
     public init() {}
+
+    public var isEmpty: Bool {
+        profiles.all.isEmpty && self == Self.empty
+    }
 
     public mutating func recordScan(_ scan: EndgameScanRecord, for uid: GameUID) {
         var history = scanHistory ?? EndgameScanHistory()

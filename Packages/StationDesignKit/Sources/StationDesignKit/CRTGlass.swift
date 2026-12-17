@@ -217,6 +217,7 @@ public actor PublicImageCache {
     private struct MemoryEntry {
         let image: CGImage
         let cost: Int
+        var lastUse: UInt64
     }
 
     nonisolated private struct DiskItem: Sendable {
@@ -258,7 +259,7 @@ public actor PublicImageCache {
     private let now: @Sendable () -> Date
     nonisolated private let fastCache: FastMemoryCache
     private var memory: [MemoryKey: MemoryEntry] = [:]
-    private var memoryOrder: [MemoryKey] = []
+    private var memoryClock: UInt64 = 0
     private var memoryBytes = 0
     private var inFlight: [MemoryKey: Task<CGImage?, Never>] = [:]
     private var diskWritesSincePrune = 0
@@ -329,7 +330,6 @@ public actor PublicImageCache {
 
     public func clearMemory() {
         memory.removeAll()
-        memoryOrder.removeAll()
         memoryBytes = 0
         fastCache.removeAll()
     }
@@ -372,21 +372,19 @@ public actor PublicImageCache {
     }
 
     private func loadAndStore(key: MemoryKey, render: @Sendable (Data) async -> CGImage?) async -> CGImage? {
-        if lastDiskPruneAt == nil { pruneDisk(at: now(), keeping: nil) }
+        if lastDiskPruneAt == nil { await pruneDisk(at: now(), keeping: nil) }
         let fileURL = diskURL(for: key.url)
-        if let cached = Self.readDiskFile(at: fileURL, timestamp: now()) {
+        if let cached = await Self.readDiskFileAsync(at: fileURL, timestamp: now()) {
             if let image = await render(cached) {
                 guard !Task.isCancelled else { return nil }
                 storeInMemory(image, for: key)
                 return image
             }
-            if (try? Data(contentsOf: fileURL)) == cached {
-                try? FileManager.default.removeItem(at: fileURL)
-            }
+            await Self.removeIfUnchangedAsync(at: fileURL, matching: cached)
         }
         guard !Task.isCancelled, let bytes = await fetchRemote(url: key.url),
               let decoded = await render(bytes), !Task.isCancelled else { return nil }
-        writeDisk(bytes, to: fileURL)
+        await writeDisk(bytes, to: fileURL)
         storeInMemory(decoded, for: key)
         return decoded
     }
@@ -402,9 +400,16 @@ public actor PublicImageCache {
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
               let height = properties[kCGImagePropertyPixelHeight] as? Int,
-              let rect = place(CGSize(width: width, height: height)),
-              let image = downsample(bytes, maxPixelSize: min(max(width, height),
-                                                              Int(max(rect.width, rect.height).rounded(.up)))),
+              let rect = place(CGSize(width: width, height: height))
+        else { return nil }
+        let limit = max(1, min(max(width, height), Int(max(rect.width, rect.height).rounded(.up))))
+        let thumbnailOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: limit,
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary),
               let context = CGContext(data: nil, width: canvas.width, height: canvas.height, bitsPerComponent: 8,
                                       bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
@@ -433,30 +438,24 @@ public actor PublicImageCache {
         let cost = max(1, image.bytesPerRow * image.height)
         if let existing = memory.removeValue(forKey: key) {
             memoryBytes = max(0, memoryBytes - existing.cost)
-            if let index = memoryOrder.firstIndex(of: key) {
-                memoryOrder.remove(at: index)
-            }
             fastCache.removeImage(forKey: Self.fastKey(key))
         }
         if cost > maxMemoryBytes { return }
-        while (memory.count + 1 > maxMemoryEntries || memoryBytes + cost > maxMemoryBytes), !memoryOrder.isEmpty {
-            let oldest = memoryOrder.removeFirst()
-            if let evicted = memory.removeValue(forKey: oldest) {
-                memoryBytes = max(0, memoryBytes - evicted.cost)
-                fastCache.removeImage(forKey: Self.fastKey(oldest))
-            }
+        while memory.count + 1 > maxMemoryEntries || memoryBytes + cost > maxMemoryBytes {
+            guard let oldest = memory.min(by: { $0.value.lastUse < $1.value.lastUse }) else { break }
+            memory.removeValue(forKey: oldest.key)
+            memoryBytes = max(0, memoryBytes - oldest.value.cost)
+            fastCache.removeImage(forKey: Self.fastKey(oldest.key))
         }
-        memory[key] = MemoryEntry(image: image, cost: cost)
-        memoryOrder.append(key)
+        memoryClock &+= 1
+        memory[key] = MemoryEntry(image: image, cost: cost, lastUse: memoryClock)
         memoryBytes += cost
         fastCache.setImage(image, forKey: Self.fastKey(key), cost: cost)
     }
 
     private func touchMemoryKey(_ key: MemoryKey) {
-        if let index = memoryOrder.firstIndex(of: key) {
-            memoryOrder.remove(at: index)
-        }
-        memoryOrder.append(key)
+        memoryClock &+= 1
+        memory[key]?.lastUse = memoryClock
     }
 
     nonisolated private static func fastKey(_ key: MemoryKey) -> String {
@@ -464,23 +463,31 @@ public actor PublicImageCache {
     }
 
     private func diskURL(for url: URL) -> URL {
-        let name = SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
-        return directory.appending(path: name + ".img")
+        let digest = SHA256.hash(data: Data(url.absoluteString.utf8))
+        var hex = [UInt8]()
+        hex.reserveCapacity(64)
+        let digits: StaticString = "0123456789abcdef"
+        let table = digits.utf8Start
+        for byte in digest {
+            hex.append(table[Int(byte >> 4)])
+            hex.append(table[Int(byte & 0x0F)])
+        }
+        return directory.appending(path: String(decoding: hex, as: UTF8.self) + ".img")
     }
 
-    private func writeDisk(_ data: Data, to url: URL) {
+    private func writeDisk(_ data: Data, to url: URL) async {
         guard maxDiskBytes > 0, data.count <= maxDiskBytes else { return }
         let timestamp = now()
-        guard Self.writeDiskFile(data, to: url, in: directory, timestamp: timestamp) else { return }
+        guard await Self.writeDiskFileAsync(data, to: url, in: directory, timestamp: timestamp) else { return }
         diskWritesSincePrune += 1
         diskBytesSincePrune += data.count
-        if shouldPruneDisk(at: timestamp) { pruneDisk(at: timestamp, keeping: url) }
+        if shouldPruneDisk(at: timestamp) { await pruneDisk(at: timestamp, keeping: url) }
     }
 
-    private func pruneDisk(at timestamp: Date, keeping url: URL?) {
+    private func pruneDisk(at timestamp: Date, keeping url: URL?) async {
         diskWritesSincePrune = 0
         lastDiskPruneAt = timestamp
-        diskBytesSincePrune = Self.pruneDiskFiles(in: directory, maxDiskBytes: maxDiskBytes, keeping: url)
+        diskBytesSincePrune = await Self.pruneDiskFilesAsync(in: directory, maxDiskBytes: maxDiskBytes, keeping: url)
     }
 
     private func shouldPruneDisk(at timestamp: Date) -> Bool {
@@ -489,17 +496,27 @@ public actor PublicImageCache {
             || lastDiskPruneAt.map { timestamp.timeIntervalSince($0) >= Self.defaultDiskPruneTimeInterval } == true
     }
 
-    nonisolated private static func readDiskFile(at url: URL, timestamp: Date) -> Data? {
+    @concurrent private static func readDiskFileAsync(at url: URL, timestamp: Date) async -> Data? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         try? FileManager.default.setAttributes([.modificationDate: timestamp], ofItemAtPath: url.path())
         return data
     }
 
-    nonisolated private static func writeDiskFile(_ data: Data, to url: URL, in directory: URL, timestamp: Date) -> Bool {
+    @concurrent private static func removeIfUnchangedAsync(at url: URL, matching expected: Data) async {
+        if (try? Data(contentsOf: url)) == expected {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    @concurrent private static func writeDiskFileAsync(_ data: Data, to url: URL, in directory: URL, timestamp: Date) async -> Bool {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         guard (try? data.write(to: url, options: .atomic)) != nil else { return false }
         try? FileManager.default.setAttributes([.modificationDate: timestamp], ofItemAtPath: url.path())
         return true
+    }
+
+    @concurrent private static func pruneDiskFilesAsync(in directory: URL, maxDiskBytes: Int, keeping protectedURL: URL?) async -> Int {
+        Self.pruneDiskFiles(in: directory, maxDiskBytes: maxDiskBytes, keeping: protectedURL)
     }
 
     nonisolated private static func pruneDiskFiles(in directory: URL, maxDiskBytes: Int, keeping protectedURL: URL?) -> Int {

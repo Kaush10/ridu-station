@@ -62,8 +62,7 @@ public struct PublicActivity: Hashable, Sendable {
                 byDay[day, default: []].append(.build(agent: agent, name: inputs.catalog.agent(agent)?.name, at: snapshot.takenAt))
             }
         }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = inputs.region.timeZone
+        let calendar = EventsBoard.calendar(for: inputs.region)
         if let earliest = calendar.date(byAdding: .month, value: -6, to: inputs.now) {
             for pull in inputs.archive.pulls.history(of: uid).records
                 where pull.rarity == .s && pull.time >= earliest && pull.time <= inputs.now {

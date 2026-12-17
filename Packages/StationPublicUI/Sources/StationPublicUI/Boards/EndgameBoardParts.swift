@@ -209,7 +209,8 @@ struct EndgameLineups {
 
     func face(_ agent: EndgameAgent) -> EndgameFace {
         let known = catalog.agent(agent.id)
-        return EndgameFace(id: agent.id.rawValue, name: name(of: agent.id), rarity: agent.rarity ?? known?.rarity,
+        let resolvedName = known?.name ?? roster.first { $0.id == agent.id }?.name ?? "Agent \(agent.id.rawValue)"
+        return EndgameFace(id: agent.id.rawValue, name: resolvedName, rarity: agent.rarity ?? known?.rarity,
                            attribute: agent.attribute ?? known?.attribute,
                            art: agent.icon ?? (remoteArt ? known?.circleIcon : nil))
     }
@@ -225,7 +226,7 @@ struct EndgameLineups {
 
     func lineup(_ team: EndgameTeam) -> EndgameLineup {
         let bangboo = team.bangboo.map { bangboo in
-            let known = catalog.bangboos.first { $0.id == bangboo.id }
+            let known = catalog.bangboo(bangboo.id)
             return EndgameFace(id: bangboo.id, name: known?.name ?? "Bangboo",
                                rarity: bangboo.rarity, attribute: nil,
                                art: bangboo.icon ?? (remoteArt ? known?.portrait : nil))

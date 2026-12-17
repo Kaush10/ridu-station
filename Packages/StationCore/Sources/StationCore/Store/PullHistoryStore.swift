@@ -13,6 +13,10 @@ public struct PullHistoryStore: Hashable, Codable, Sendable {
         histories[uid] ?? PullHistory()
     }
 
+    mutating func setDecodedHistories(_ decoded: [GameUID: PullHistory]) {
+        histories = decoded
+    }
+
     @discardableResult
     public mutating func merge(_ imported: [PullRecord], for uid: GameUID) -> Int {
         let before = history(of: uid)
