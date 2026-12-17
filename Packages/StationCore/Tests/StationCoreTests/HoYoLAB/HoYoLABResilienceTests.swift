@@ -121,13 +121,16 @@ struct HoYoLABResilienceTests {
             return shouldFail.withLock { $0 } ? HoYoLABFixtures.retcode(1034) : HoYoLABFixtures.json("note")
         }
 
+        let breaker = HostCircuitBreaker<HoYoLABError>()
+
         func makeClient() -> HoYoLABPublicClient {
             HoYoLABPublicClient(
                 session: server.session,
                 jar: HoYoLABFixtures.jar,
                 now: { clock.withLock { $0 } },
                 buildRequestPause: .zero,
-                retryPolicy: .none
+                retryPolicy: .none,
+                circuitBreaker: breaker
             )
         }
 
@@ -137,7 +140,7 @@ struct HoYoLABResilienceTests {
         }
         #expect(server.requests.count == 1)
 
-        // A brand-new client sharing the same URLSession is short-circuited without hitting the network.
+        // A brand-new client sharing the same circuit breaker is short-circuited without hitting the network.
         clock.withLock { $0 = $0.addingTimeInterval(60) }
         await #expect(throws: HoYoLABError.captchaRequired(retcode: 1034)) {
             try await makeClient().today(for: HoYoLABFixtures.america)
@@ -164,8 +167,9 @@ struct HoYoLABResilienceTests {
             }
             return HoYoLABFixtures.retcode(10001)
         }
+        let breaker = HostCircuitBreaker<HoYoLABError>()
         let staleClient = HoYoLABPublicClient(session: server.session, jar: HoYoLABFixtures.jar, now: { Self.start },
-                                              buildRequestPause: .zero, retryPolicy: .none)
+                                              buildRequestPause: .zero, retryPolicy: .none, circuitBreaker: breaker)
 
         await #expect(throws: HoYoLABError.sessionExpired(retcode: 10001)) {
             try await staleClient.today(for: HoYoLABFixtures.america)
@@ -179,7 +183,7 @@ struct HoYoLABResilienceTests {
         // Re-signing in with a new cookie jar bypasses the stale session cooldown immediately.
         let freshJar = try #require(HoYoLABCookieJar(cookieHeader: "ltoken_v2=fresh-token; ltuid_v2=200000042"))
         let freshClient = HoYoLABPublicClient(session: server.session, jar: freshJar, now: { Self.start },
-                                              buildRequestPause: .zero, retryPolicy: .none)
+                                              buildRequestPause: .zero, retryPolicy: .none, circuitBreaker: breaker)
         let today = try await freshClient.today(for: HoYoLABFixtures.america)
         #expect(today.battery.current == 182)
         #expect(server.requests.count == 2)
@@ -236,6 +240,34 @@ struct HoYoLABResilienceTests {
         }
         await #expect(throws: HoYoLABError.cancelled) {
             try await task.value
+        }
+        #expect(server.requests.count == 1)
+    }
+
+    @Test func http429NeverRetriesOnDefaultHoYoLABClientAndOpensCircuitBreaker() async {
+        let sleeps = Mutex<[Duration]>([])
+        let breaker = HostCircuitBreaker<HoYoLABError>()
+        let server = StubServer { _ in .json(429, Data("{}".utf8), headers: ["Retry-After": "1"]) }
+        let client = HoYoLABPublicClient(
+            session: server.session,
+            jar: HoYoLABFixtures.jar,
+            now: { Self.start },
+            buildRequestPause: .zero,
+            circuitBreaker: breaker,
+            sleep: { delay in sleeps.withLock { $0.append(delay) } },
+            randomUnit: { 0.5 }
+        )
+
+        await #expect(throws: HoYoLABError.rateLimited) {
+            try await client.today(for: HoYoLABFixtures.america)
+        }
+        #expect(server.requests.count == 1)
+        #expect(sleeps.withLock { $0 }.isEmpty)
+        #expect(breaker.activeState(for: "sg-act-public-api.hoyolab.com", at: Self.start)?.failure == .rateLimited)
+
+        // Follow-up read is short-circuited immediately with zero extra network calls.
+        await #expect(throws: HoYoLABError.rateLimited) {
+            try await client.today(for: HoYoLABFixtures.america)
         }
         #expect(server.requests.count == 1)
     }

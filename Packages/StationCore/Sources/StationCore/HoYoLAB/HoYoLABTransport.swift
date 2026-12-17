@@ -9,8 +9,6 @@ struct HoYoLABTransport: Sendable {
         "Origin": "https://act.hoyolab.com",
     ]
 
-    static let defaultCircuitRegistry = SessionCircuitRegistry<HoYoLABError>()
-
     let session: URLSession
     let jar: HoYoLABCookieJar
     let dynamicSecret: HoYoLABDynamicSecret
@@ -25,7 +23,7 @@ struct HoYoLABTransport: Sendable {
         jar: HoYoLABCookieJar,
         dynamicSecret: HoYoLABDynamicSecret,
         now: @escaping @Sendable () -> Date = { Date() },
-        retryPolicy: HTTPRetryPolicy = .default,
+        retryPolicy: HTTPRetryPolicy = .hoYoLAB,
         circuitBreaker: HostCircuitBreaker<HoYoLABError>? = nil,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         randomUnit: @escaping @Sendable () -> Double = { Double.random(in: 0...1) }
@@ -35,7 +33,7 @@ struct HoYoLABTransport: Sendable {
         self.dynamicSecret = dynamicSecret
         self.now = now
         self.retryPolicy = retryPolicy
-        self.circuitBreaker = circuitBreaker ?? Self.defaultCircuitRegistry.breaker(for: session)
+        self.circuitBreaker = circuitBreaker ?? HostCircuitBreaker()
         self.sleep = sleep
         self.randomUnit = randomUnit
     }
