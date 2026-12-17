@@ -121,6 +121,66 @@
     "productID": "com.kaush.ridustation.icons.supporter",
     "referenceName": "Supporter",
     "type": "NonConsumable"
+  }, {
+    "displayPrice": "4.99",
+    "familyShareable": false,
+    "internalID": "7135231037",
+    "localizations": [{
+      "description": "Lifetime access to Widget Frames.",
+      "displayName": "Widget Frames",
+      "locale": "en_US"
+    }],
+    "productID": "com.kaush.ridustation.widgets.frames",
+    "referenceName": "Widget Frames",
+    "type": "NonConsumable"
+  }, {
+    "displayPrice": "3.99",
+    "familyShareable": false,
+    "internalID": "7135231038",
+    "localizations": [{
+      "description": "Lifetime access to Share Card Skins.",
+      "displayName": "Share Card Skins",
+      "locale": "en_US"
+    }],
+    "productID": "com.kaush.ridustation.share.finishes",
+    "referenceName": "Share Card Skins",
+    "type": "NonConsumable"
+  }, {
+    "displayPrice": "2.99",
+    "familyShareable": false,
+    "internalID": "7135231039",
+    "localizations": [{
+      "description": "Lifetime access to Watch Finishes.",
+      "displayName": "Watch Finishes",
+      "locale": "en_US"
+    }],
+    "productID": "com.kaush.ridustation.watch.finishes",
+    "referenceName": "Watch Finishes",
+    "type": "NonConsumable"
+  }, {
+    "displayPrice": "11.99",
+    "familyShareable": false,
+    "internalID": "7135231040",
+    "localizations": [{
+      "description": "Lifetime access to Craft Pass.",
+      "displayName": "Craft Pass",
+      "locale": "en_US"
+    }],
+    "productID": "com.kaush.ridustation.craft",
+    "referenceName": "Craft Pass",
+    "type": "NonConsumable"
+  }, {
+    "displayPrice": "6.99",
+    "familyShareable": false,
+    "internalID": "7135231041",
+    "localizations": [{
+      "description": "Lifetime access to Craft Pass Upgrade.",
+      "displayName": "Craft Pass Upgrade",
+      "locale": "en_US"
+    }],
+    "productID": "com.kaush.ridustation.craft.upgrade.icons",
+    "referenceName": "Craft Pass Upgrade",
+    "type": "NonConsumable"
   }],
   "settings": {"_locale":"en_US","_storefront":"USA"},
   "subscriptionGroups": [],

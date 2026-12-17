@@ -2,6 +2,7 @@
 import Foundation
 @testable import StationPublicUI
 import StoreKit
+import StationCore
 import StoreKitTest
 import Testing
 import UIKit
@@ -64,125 +65,84 @@ struct StationIconsTests {
 
     @Test func everyOfferIsAOneTimePurchaseAtItsPrice() async throws {
         try await withStoreKit { _ in
-            let ids = ["studio", "signal", "optics", "arcade", "clubs", "orbit", "print", "fauna", "supporter"]
-                .map { "com.kaush.ridustation.icons." + $0 } + [original]
-            let products = try await Product.products(for: ids)
-            #expect(products.count == 10)
-            #expect(products.allSatisfy { $0.type == .nonConsumable })
+            let products = try await Product.products(for: StationCraft.products)
+            #expect(products.count == 15)
             for product in products {
-                let price = switch product.id {
-                case "com.kaush.ridustation.icons.supporter": "19.99"
-                case original: "4.99"
-                default: "2.99"
+                #expect(product.type == .nonConsumable)
+                let cents: Decimal = switch product.id {
+                case StationCraft.supporter: 1999
+                case StationCraft.pass: 1199
+                case StationCraft.upgrade: 699
+                case original, StationCollection.frames.productID: 499
+                case StationCollection.skins.productID: 399
+                default: 299
                 }
-                #expect(product.price == Decimal(string: price), "\(product.id)")
+                #expect(product.price * 100 == cents)
             }
             let store = StationIconStore()
+            await store.load()
+            #expect(store.bestOffer == .pass)
+            #expect(store.savings == "$4.97")
             #expect(store.displayPrice(for: .supporter) == nil)
-            await store.load()
-            #expect(store.displayPrice(for: .pack(.orbit)) == "$2.99")
-            #expect(store.displayPrice(for: .supporter) == "$19.99")
-            #expect(StationIconOffer.allCases.allSatisfy { store.displayPrice(for: $0) != nil })
-            #expect(store.status == .idle)
-            #expect(store.unlockedPacks.isEmpty)
+            #expect(store.displayPrice(for: .pack(.orbit)) == nil)
+            #expect(StationIconOffer.offered.allSatisfy { store.displayPrice(for: $0) != nil })
         }
     }
 
-    @Test func buyingEveryPackSeparatelyKeepsEachReceiptWithoutGrantingSupporter() async throws {
+    @Test func iconUpgradeSurvivesRelaunchAndRefundKeepsOriginalIcons() async throws {
         try await withStoreKit { session in
             let store = StationIconStore()
             await store.load()
-            var bought = Set<StationIconPack>()
-            for pack in StationIconPack.allCases {
-                let offer = StationIconOffer.pack(pack)
-                try #require(store.displayPrice(for: offer) == "$2.99")
-                await store.purchase(offer)
-                bought.insert(pack)
-                try #require(store.unlockedPacks == bought)
-                #expect(session.allTransactions().count == bought.count)
-                #expect(pack.icons.allSatisfy { store.owns($0) })
-            }
+            await store.purchase(.upgrade)
+            #expect(session.allTransactions().isEmpty)
+            await store.purchase(.collection(.icons))
+            #expect(store.bestOffer == .upgrade)
+            #expect(store.unlockedPacks == everyPack)
+            await store.purchase(.pass)
+            await store.purchase(.upgrade)
+            #expect(store.craft.hasPass)
+            #expect(store.shareSkinsUnlocked)
             let reopened = StationIconStore()
-            await reopened.load()
-            #expect(reopened.unlockedPacks == everyPack)
-            #expect(!reopened.supporter)
-        }
-    }
-
-    @Test func packsUnlockOneAtATimeAndARefundLocksOnlyItsOwn() async throws {
-        try await withStoreKit { session in
-            let store = StationIconStore()
-            await store.load()
-            try #require(store.unlockedPacks.isEmpty)
-            await store.purchase(.pack(.orbit))
-            #expect(store.status == .unlocked)
-            try #require(store.unlockedPacks == [.orbit])
-            #expect(!store.supporter)
-            await store.purchase(.pack(.fauna))
-            try #require(store.unlockedPacks == [.orbit, .fauna])
-            await store.purchase(.pack(.orbit))
+            try await reload(reopened) { reopened.craft.hasPass }
+            await reopened.purchase(.collection(.frames))
             #expect(session.allTransactions().count == 2)
-
-            try session.refundTransaction(identifier: transaction(for: .pack(.orbit), in: session))
-            try await reload(store) { store.refunded }
-            #expect(store.unlockedPacks == [.fauna])
-            #expect(store.refundedPacks == [.orbit])
-            #expect(store.status == .revoked)
+            try session.refundTransaction(identifier: transaction(for: .upgrade, in: session))
+            try await reload(reopened) { !reopened.craft.hasPass }
+            #expect(reopened.craft.collections == [.icons])
         }
     }
 
-    @Test func supporterUnlocksEveryPackAndItsRefundKeepsBoughtOnes() async throws {
+    @Test func allRetiredPacksRestoreButOnlySupporterGrantsThePass() async throws {
         try await withStoreKit { session in
+            for pack in StationIconPack.allCases {
+                try await session.buyProduct(identifier: pack.productID)
+            }
             let store = StationIconStore()
-            await store.load()
-            await store.purchase(.pack(.orbit))
-            await store.purchase(.supporter)
-            try #require(store.supporter)
+            await store.restore()
             #expect(store.unlockedPacks == everyPack)
-            await store.purchase(.supporter)
-            await store.purchase(.pack(.fauna))
-            #expect(session.allTransactions().count == 2)
-
+            #expect(store.craft.canUpgrade)
+            try await session.buyProduct(identifier: StationCraft.supporter)
+            try await reload(store) { store.craft.hasPass }
+            #expect(store.bestOffer == nil)
             try session.refundTransaction(identifier: transaction(for: .supporter, in: session))
-            try await reload(store) { store.refunded }
-            #expect(!store.supporter)
-            #expect(store.unlockedPacks == [.orbit])
-            #expect(store.refundedPacks == everyPack.subtracting([.orbit]))
+            try await reload(store) { !store.craft.hasPass }
+            #expect(store.craft.collections == [.icons])
         }
     }
 
-    @Test func theOriginalUnlockStaysSupporterAcrossLaunchesAndCannotBuyTwice() async throws {
+    @Test func buyingTheRemainingCollectionsCostsLessThanThePass() async throws {
         try await withStoreKit { session in
-            let purchase = try await session.buyProduct(identifier: original)
             let store = StationIconStore()
-            try await reload(store) { store.supporter }
-            #expect(store.supporter)
-            #expect(store.unlockedPacks == everyPack)
-            await store.purchase(.supporter)
-            await store.purchase(.pack(.orbit))
-            #expect(session.allTransactions().count == 1)
-            await store.restore()
-            #expect(store.status == .restored)
-            #expect(store.supporter)
-
-            try session.refundTransaction(identifier: UInt(purchase.id))
-            try await reload(store) { store.refunded }
-            #expect(!store.supporter)
-            #expect(store.refundedPacks == everyPack)
-        }
-    }
-
-    @Test func restoreFindsOnlyThePacksThisAccountBought() async throws {
-        try await withStoreKit { session in
-            try await session.buyProduct(identifier: StationIconOffer.pack(.orbit).productID)
-            try await session.buyProduct(identifier: StationIconOffer.pack(.fauna).productID)
-            let store = StationIconStore()
-            await store.restore()
-            #expect(store.status == .restored)
-            #expect(store.unlockedPacks == [.orbit, .fauna])
-            #expect(!store.supporter)
-            #expect(store.refundedPacks.isEmpty)
+            await store.load()
+            await store.purchase(.collection(.frames))
+            await store.purchase(.collection(.skins))
+            #expect(store.bestOffer == nil)
+            await store.purchase(.pass)
             #expect(session.allTransactions().count == 2)
+            #expect(store.craft.remaining == [.icons, .finishes])
+            try session.refundTransaction(identifier: transaction(for: .collection(.frames), in: session))
+            try await reload(store) { store.craft.collections == [.skins] }
+            #expect(store.shareSkinsUnlocked)
         }
     }
 
@@ -191,7 +151,7 @@ struct StationIconsTests {
             let store = StationIconStore()
             await store.load()
             try await session.setSimulatedError(.generic(.unknown), forAPI: .purchase)
-            await store.purchase(.pack(.orbit))
+            await store.purchase(.collection(.icons))
             #expect(store.status == .failed)
             #expect(store.unlockedPacks.isEmpty)
             #expect(!store.busy)
@@ -205,8 +165,8 @@ struct StationIconsTests {
             await store.restore()
             #expect(store.status == .nothingToRestore)
             #expect(store.unlockedPacks.isEmpty)
-            await store.purchase(.pack(.orbit))
-            #expect(store.unlockedPacks == [.orbit])
+            await store.purchase(.collection(.icons))
+            #expect(store.unlockedPacks == everyPack)
         }
     }
 
@@ -215,7 +175,7 @@ struct StationIconsTests {
             let store = StationIconStore()
             await store.load()
             try await session.setSimulatedError(.generic(.userCancelled), forAPI: .purchase)
-            await store.purchase(.supporter)
+            await store.purchase(.pass)
             #expect(store.status == .idle)
             #expect(store.pendingOffer == nil)
             try await session.setSimulatedError(nil, forAPI: .purchase)
@@ -234,14 +194,14 @@ struct StationIconsTests {
             try await session.setSimulatedError(.generic(.unknown), forAPI: .loadProducts)
             await store.load()
             #expect(store.status == .unavailable)
-            #expect(store.displayPrice(for: .pack(.orbit)) == nil)
-            await store.purchase(.pack(.orbit))
+            #expect(store.displayPrice(for: .collection(.icons)) == nil)
+            await store.purchase(.collection(.icons))
             #expect(store.status == .unavailable)
             #expect(session.allTransactions().isEmpty)
             try await session.setSimulatedError(nil, forAPI: .loadProducts)
             await store.load()
             #expect(store.status == .idle)
-            #expect(store.displayPrice(for: .pack(.orbit)) == "$2.99")
+            #expect(store.displayPrice(for: .collection(.icons)) == "$4.99")
         }
     }
 
@@ -250,7 +210,7 @@ struct StationIconsTests {
             session.askToBuyEnabled = true
             let store = StationIconStore()
             await store.load()
-            await store.purchase(.pack(.orbit))
+            await store.purchase(.collection(.icons))
             try #require(store.status == .pending)
             let pending = try #require(session.allTransactions().first)
             try session.declineAskToBuyTransaction(identifier: pending.identifier)
@@ -265,8 +225,8 @@ struct StationIconsTests {
             #expect(store.pendingOffer == nil)
             #expect(store.unlockedPacks.isEmpty)
             session.askToBuyEnabled = false
-            await store.purchase(.pack(.orbit))
-            #expect(store.unlockedPacks == [.orbit])
+            await store.purchase(.collection(.icons))
+            #expect(store.unlockedPacks == everyPack)
         }
     }
 
@@ -275,54 +235,54 @@ struct StationIconsTests {
             session.askToBuyEnabled = true
             let store = StationIconStore()
             await store.load()
-            await store.purchase(.pack(.orbit))
+            await store.purchase(.collection(.icons))
             try #require(store.status == .pending)
-            #expect(store.pendingOffer == .pack(.orbit))
+            #expect(store.pendingOffer == .collection(.icons))
             #expect(store.unlockedPacks.isEmpty)
-            await store.purchase(.pack(.orbit))
-            await store.purchase(.supporter)
+            await store.purchase(.collection(.icons))
+            await store.purchase(.pass)
             #expect(store.status == .pending)
-            #expect(store.pendingOffer == .pack(.orbit))
+            #expect(store.pendingOffer == .collection(.icons))
             let transactions = session.allTransactions()
             try #require(transactions.count == 1)
             try session.approveAskToBuyTransaction(identifier: transactions[0].identifier)
 
             // The approval reaches the app that asked, and one launched after it.
             try await reload(store) { store.owns(.orbit) }
-            #expect(store.unlockedPacks == [.orbit])
+            #expect(store.unlockedPacks == everyPack)
             #expect(store.pendingOffer == nil)
             let relaunched = StationIconStore()
             try await reload(relaunched) { relaunched.owns(.orbit) }
-            #expect(relaunched.unlockedPacks == [.orbit])
+            #expect(relaunched.unlockedPacks == everyPack)
             #expect(relaunched.pendingOffer == nil)
             #expect(session.allTransactions().count == 1)
         }
     }
 
-    @Test func checkingApprovalKeepsARequestMadeWhileOwningAnotherPack() async throws {
+    @Test func checkingApprovalKeepsARequestMadeWhileOwningIcons() async throws {
         try await withStoreKit { session in
             let store = StationIconStore()
             await store.load()
-            await store.purchase(.pack(.orbit))
-            try #require(store.unlockedPacks == [.orbit])
+            await store.purchase(.collection(.icons))
+            try #require(store.unlockedPacks == everyPack)
             session.askToBuyEnabled = true
-            await store.purchase(.pack(.fauna))
-            try #require(store.pendingOffer == .pack(.fauna))
-            let request = StationIconRequest(offer: .pack(.fauna), owned: [.orbit])
+            await store.purchase(.upgrade)
+            try #require(store.pendingOffer == .upgrade)
+            let request = StationIconRequest(offer: .upgrade, owned: everyPack)
 
             await store.load()
-            #expect(store.pendingOffer == .pack(.fauna))
-            #expect(StationIconOutcome(of: .load, in: store, owned: [.orbit]) == .recovery(.pending))
+            #expect(store.pendingOffer == .upgrade)
+            #expect(StationIconOutcome(of: .load, in: store, owned: everyPack) == .recovery(.pending))
             #expect(request.approvedPacks(in: store) == nil)
 
             let pending = try #require(session.allTransactions().first {
-                $0.productIdentifier == StationIconOffer.pack(.fauna).productID
+                $0.productIdentifier == StationIconOffer.upgrade.productID
             })
             try session.approveAskToBuyTransaction(identifier: pending.identifier)
             let reopened = StationIconStore()
-            try await reload(reopened) { reopened.owns(.fauna) }
-            #expect(reopened.unlockedPacks == [.orbit, .fauna])
-            #expect(request.approvedPacks(in: reopened) == [.fauna])
+            try await reload(reopened) { reopened.craft.hasPass }
+            #expect(reopened.unlockedPacks == everyPack)
+            #expect(request.approvedPacks(in: reopened) == [])
         }
     }
 

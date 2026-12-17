@@ -169,7 +169,7 @@ extension CeremonyLabIconState {
     var stage: StationIconSheet.Stage {
         switch self {
         case .packs, .partial: .packs
-        case .supporter: .supporter
+        case .supporter: .packs
         case .pending: .recovery(.pending)
         case .purchaseFailed: .recovery(.purchaseFailed)
         case .unverified: .recovery(.unverified)

@@ -1,5 +1,6 @@
 #if os(iOS)
 import Foundation
+import StationCore
 import Testing
 @testable import StationPublicUI
 
@@ -12,18 +13,10 @@ struct StationIconStoreTests {
     private let refund = Date(timeIntervalSince1970: 200)
     private let everyPack = Set(StationIconPack.allCases)
 
-    @Test func offersAreEightPacksAndSupporterWithoutTheOriginalUnlock() {
-        #expect(Set(StationIconOffer.allCases.map(\.productID)) == [
-            "com.kaush.ridustation.icons.studio",
-            "com.kaush.ridustation.icons.signal",
-            "com.kaush.ridustation.icons.optics",
-            "com.kaush.ridustation.icons.arcade",
-            "com.kaush.ridustation.icons.clubs",
-            "com.kaush.ridustation.icons.orbit",
-            "com.kaush.ridustation.icons.print",
-            "com.kaush.ridustation.icons.fauna",
-            "com.kaush.ridustation.icons.supporter",
-        ])
+    @Test func onlyCollectionsAndPassesAreSold() {
+        #expect(Set(StationIconOffer.allCases.map(\.productID)) == Set(StationCraft.products))
+        #expect(Set(StationIconOffer.offered) == [.collection(.icons), .collection(.frames), .collection(.skins),
+                                                   .collection(.finishes), .pass, .upgrade])
     }
 
     // MARK: Ceremony Lab scripts
@@ -52,7 +45,7 @@ struct StationIconStoreTests {
         #expect(waiting.unlockedPacks.isEmpty)
     }
 
-    @Test func anOwnedPackInstallsOnlyItsOwnIcons() async throws {
+    @Test func anOwnedPackInstallsEveryAlternate() async throws {
         let pack = try #require(alleyCat.pack)
         let store = StationIconStore(ceremonyLab: CeremonyLabIconScript(), packs: [pack])
         #expect(store.owns(wake))
@@ -63,9 +56,9 @@ struct StationIconStoreTests {
         #expect(store.installedIcon == nil)
 
         let other = StationIconStore(ceremonyLab: CeremonyLabIconScript(), packs: everyPack.subtracting([pack]))
-        #expect(!other.owns(alleyCat))
+        #expect(other.owns(alleyCat))
         await other.install(alleyCat)
-        #expect(other.installedIcon == nil)
+        #expect(other.installedIcon == "Station04")
     }
 
     @Test func aSecondTapCannotReplaceAnIconChangeInProgress() async {
@@ -84,7 +77,7 @@ struct StationIconStoreTests {
 
     @Test func aRefusedOrCancelledChangeLeavesTheNextOneFree() async {
         let store = StationIconStore(ceremonyLab: CeremonyLabIconScript(), packs: [.studio])
-        await store.install(StationIcon(id: "Station61", name: "Orbit", light: 0, dark: 0))
+        await store.install(StationIcon(id: "Unknown", name: "Unknown", light: 0, dark: 0))
         #expect(!store.installing)
         let change = Task { await store.install(alleyCat) }
         change.cancel()
@@ -95,16 +88,16 @@ struct StationIconStoreTests {
         #expect(store.installedIcon == "Station04")
     }
 
-    @Test func scriptedPacksAddUpAndRestoreOnlyWhatTheAccountBought() async {
+    @Test func scriptedLegacyPackRestoresEveryIcon() async {
         let store = StationIconStore(ceremonyLab: CeremonyLabIconScript(), packs: [.orbit])
-        #expect(store.unlockedPacks == [.orbit])
+        #expect(store.unlockedPacks == everyPack)
         #expect(store.displayPrice(for: .pack(.fauna)) == "$2.99")
         #expect(store.displayPrice(for: .supporter) == "$19.99")
         await store.restore()
         #expect(store.status == .restored)
-        #expect(store.unlockedPacks == [.orbit])
-        await store.purchase(.pack(.fauna))
-        #expect(store.unlockedPacks == [.orbit, .fauna])
+        #expect(store.unlockedPacks == everyPack)
+        await store.purchase(.collection(.frames))
+        #expect(store.unlockedPacks == everyPack)
         #expect(!store.supporter)
         await store.purchase(.supporter)
         #expect(store.supporter)
@@ -113,26 +106,26 @@ struct StationIconStoreTests {
 
     @Test func aScriptedRequestWaitsForItsOwnOffer() async {
         let store = StationIconStore(ceremonyLab: CeremonyLabIconScript(purchase: .pending), packs: [.orbit])
-        await store.purchase(.pack(.fauna))
+        await store.purchase(.collection(.frames))
         #expect(store.status == .pending)
-        #expect(store.pendingOffer == .pack(.fauna))
-        #expect(store.unlockedPacks == [.orbit])
+        #expect(store.pendingOffer == .collection(.frames))
+        #expect(store.unlockedPacks == everyPack)
     }
 
     @Test func checkingApprovalKeepsTheRequestAndOnlyRestoreSettlesADecline() async {
         let store = StationIconStore(ceremonyLab: CeremonyLabIconScript(check: .unlocked, purchase: .pending), packs: [.orbit])
-        await store.purchase(.pack(.fauna))
-        #expect(StationIconOutcome(of: .purchase, in: store, owned: [.orbit]) == .recovery(.pending))
+        await store.purchase(.collection(.frames))
+        #expect(StationIconOutcome(of: .purchase, in: store, owned: everyPack) == .recovery(.pending))
         for _ in 1...2 {
             await store.load()
-            #expect(store.pendingOffer == .pack(.fauna))
-            #expect(store.unlockedPacks == [.orbit])
-            #expect(StationIconOutcome(of: .load, in: store, owned: [.orbit]) == .recovery(.pending))
+            #expect(store.pendingOffer == .collection(.frames))
+            #expect(store.unlockedPacks == everyPack)
+            #expect(StationIconOutcome(of: .load, in: store, owned: everyPack) == .recovery(.pending))
         }
         await store.restore()
         #expect(store.pendingOffer == nil)
-        #expect(store.unlockedPacks == [.orbit])
-        #expect(StationIconOutcome(of: .restore, in: store, owned: [.orbit]) == .recovery(.noNewPacks))
+        #expect(store.unlockedPacks == everyPack)
+        #expect(StationIconOutcome(of: .restore, in: store, owned: everyPack) == .recovery(.noNewPacks))
     }
 
     @Test func onlyPacksThatWereNotOwnedCountAsUnlocked() async {
@@ -154,13 +147,13 @@ struct StationIconStoreTests {
         cancelled.cancel()
         await cancelled.value
         #expect(store.status == .idle)
-        #expect(StationIconOutcome(of: .restore, in: store, owned: [.orbit]) == .unchanged)
+        #expect(StationIconOutcome(of: .restore, in: store, owned: everyPack) == .unchanged)
     }
 
     @Test func reopeningCelebratesOnlyTheApprovedRequest() async throws {
         let saved = StationIconRequest(offer: .pack(.fauna), owned: [.orbit]).rawValue
         let reopened = try #require(StationIconRequest(rawValue: saved))
-        let waiting = StationIconStore(ceremonyLab: CeremonyLabIconScript(), packs: [.orbit])
+        let waiting = StationIconStore(ceremonyLab: CeremonyLabIconScript())
         #expect(reopened.approvedPacks(in: waiting) == nil)
         let approved = StationIconStore(ceremonyLab: CeremonyLabIconScript(), packs: [.orbit, .fauna])
         #expect(reopened.approvedPacks(in: approved) == [.fauna])
@@ -177,8 +170,8 @@ struct StationIconStoreTests {
         #expect(unlocked.supporter)
         let refunded = StationIconStore(ceremonyLab: CeremonyLabIconState.refunded.script, packs: [.orbit])
         #expect(refunded.status == .revoked)
-        #expect(refunded.unlockedPacks == [.orbit])
-        #expect(refunded.refundedPacks == everyPack.subtracting([.orbit]))
+        #expect(refunded.unlockedPacks == everyPack)
+        #expect(refunded.refundedPacks.isEmpty)
         let unavailable = StationIconStore(ceremonyLab: CeremonyLabIconState.storeUnavailable.script)
         #expect(unavailable.displayPrice(for: .pack(.orbit)) == nil)
         #expect(unavailable.displayPrice(for: .supporter) == nil)
@@ -195,7 +188,7 @@ struct StationIconStoreTests {
         access.refresh([orbit: .active(purchase)], revision: read)
         access.update(.active(refund), for: orbit)
         #expect(access.unlockedPacks.isEmpty)
-        #expect(access.refundedPacks == [.orbit])
+        #expect(access.refundedPacks == everyPack)
         #expect(access.status == .revoked)
     }
 
@@ -203,7 +196,7 @@ struct StationIconStoreTests {
         var access = StationIconStore.Access()
         #expect(access.unlockedPacks.isEmpty)
         access.refresh([orbit: .active(purchase)], revision: access.begin())
-        #expect(access.unlockedPacks == [.orbit])
+        #expect(access.unlockedPacks == everyPack)
         #expect(access.status == .idle)
         access.refresh([orbit: .unverified], revision: access.begin())
         #expect(access.unlockedPacks.isEmpty)
@@ -216,7 +209,7 @@ struct StationIconStoreTests {
     @Test func explicitRestoreDistinguishesOwnedFromMissing() {
         var access = StationIconStore.Access()
         access.refresh([orbit: .active(purchase)], revision: access.begin(), restoring: true)
-        #expect(access.unlockedPacks == [.orbit])
+        #expect(access.unlockedPacks == everyPack)
         #expect(access.status == .restored)
         access.refresh([orbit: .missing], revision: access.begin(), restoring: true)
         #expect(access.unlockedPacks.isEmpty)
@@ -232,7 +225,7 @@ struct StationIconStoreTests {
         let loading = access.begin()
         access.update(.active(purchase), for: orbit)
         access.refresh([orbit: .missing], revision: loading)
-        #expect(access.unlockedPacks == [.orbit])
+        #expect(access.unlockedPacks == everyPack)
         #expect(access.status == .unlocked)
         #expect(access.pendingOffer == nil)
         access.refresh([orbit: .missing], revision: access.begin())
@@ -244,12 +237,12 @@ struct StationIconStoreTests {
     @Test func onlyVerifiedRefundCanResetTheInstalledIcon() {
         var access = StationIconStore.Access()
         access.refresh([orbit: .revoked(refund)], revision: access.begin())
-        #expect(access.refundedPacks == [.orbit])
+        #expect(access.refundedPacks == everyPack)
         access.refresh([orbit: .active(refund)], revision: access.begin())
         #expect(access.unlockedPacks.isEmpty)
         access.update(.active(refund.addingTimeInterval(1)), for: orbit)
         #expect(access.refundedPacks.isEmpty)
-        #expect(access.unlockedPacks == [.orbit])
+        #expect(access.unlockedPacks == everyPack)
     }
 
     @Test func aDelayedPurchaseAndStaleRestoreCannotUndoARefund() {
@@ -262,7 +255,7 @@ struct StationIconStoreTests {
         #expect(access.unlockedPacks.isEmpty)
         #expect(access.status == .revoked)
         access.update(.active(refund.addingTimeInterval(1)), for: orbit)
-        #expect(access.unlockedPacks == [.orbit])
+        #expect(access.unlockedPacks == everyPack)
         #expect(access.status == .unlocked)
     }
 
@@ -273,9 +266,9 @@ struct StationIconStoreTests {
         access.update(.active(purchase), for: orbit)
         access.update(.active(purchase), for: fauna)
         access.update(.revoked(refund), for: orbit)
-        #expect(access.unlockedPacks == [.fauna])
-        #expect(access.refundedPacks == [.orbit])
-        #expect(access.status == .revoked)
+        #expect(access.unlockedPacks == everyPack)
+        #expect(access.refundedPacks.isEmpty)
+        #expect(access.status == .unlocked)
     }
 
     @Test func supporterOutranksARefundedPackAndItsOwnRefundKeepsBoughtPacks() {
@@ -288,17 +281,17 @@ struct StationIconStoreTests {
         #expect(access.status == .idle)
         access.update(.revoked(refund), for: supporter)
         #expect(!access.supporter)
-        #expect(access.unlockedPacks == [.fauna])
-        #expect(access.refundedPacks == everyPack.subtracting([.fauna]))
+        #expect(access.unlockedPacks == everyPack)
+        #expect(access.refundedPacks.isEmpty)
         #expect(access.status == .revoked)
     }
 
-    @Test func theOriginalUnlockIsSupporterWhicheverOneIsRefunded() {
+    @Test func theOriginalUnlockOffersAnUpgradeUntilSupporterIsRestored() {
         var access = StationIconStore.Access()
         access.refresh([original: .active(purchase)], revision: access.begin())
-        #expect(access.supporter)
+        #expect(access.craft.canUpgrade)
         #expect(access.unlockedPacks == everyPack)
-        #expect(access.covers(.supporter))
+        #expect(!access.covers(.supporter))
         access.update(.active(purchase), for: supporter)
         access.update(.revoked(refund), for: original)
         #expect(access.supporter)
@@ -310,11 +303,11 @@ struct StationIconStoreTests {
 
     @Test func restoringSomePurchasesSucceedsAndEndsTheWait() {
         var access = StationIconStore.Access()
-        access.pendingOffer = .pack(.fauna)
+        access.pendingOffer = .collection(.frames)
         access.refresh([orbit: .active(purchase), fauna: .missing, supporter: .missing, original: .missing],
                        revision: access.begin(), restoring: true)
         #expect(access.status == .restored)
-        #expect(access.unlockedPacks == [.orbit])
+        #expect(access.unlockedPacks == everyPack)
         #expect(!access.supporter)
         #expect(access.pendingOffer == nil)
     }
@@ -324,7 +317,7 @@ struct StationIconStoreTests {
         let restoring = access.begin()
         access.update(.active(refund), for: fauna)
         access.refresh([orbit: .active(purchase), fauna: .missing], revision: restoring, restoring: true)
-        #expect(access.unlockedPacks == [.orbit, .fauna])
+        #expect(access.unlockedPacks == everyPack)
         #expect(access.status == .restored)
     }
 
@@ -332,7 +325,7 @@ struct StationIconStoreTests {
         var access = StationIconStore.Access()
         access.refresh([orbit: .active(purchase)], revision: access.begin())
         access.refresh([orbit: .active(purchase), fauna: .unverified], revision: access.begin(), restoring: true)
-        #expect(access.unlockedPacks == [.orbit])
+        #expect(access.unlockedPacks == everyPack)
         #expect(access.status == .unverified)
         access.refresh([orbit: .active(purchase), fauna: .missing], revision: access.begin(), restoring: true)
         #expect(access.status == .restored)
@@ -343,14 +336,14 @@ struct StationIconStoreTests {
         let older = access.begin()
         access.refresh([orbit: .active(purchase)], revision: access.begin())
         access.refresh([orbit: .missing], revision: older)
-        #expect(access.unlockedPacks == [.orbit])
+        #expect(access.unlockedPacks == everyPack)
     }
 
     @Test func aPendingPackSettlesOnlyWhenSomethingCoversIt() {
         var access = StationIconStore.Access()
-        access.pendingOffer = .pack(.fauna)
+        access.pendingOffer = .collection(.frames)
         access.update(.active(purchase), for: orbit)
-        #expect(access.pendingOffer == .pack(.fauna))
+        #expect(access.pendingOffer == .collection(.frames))
         access.refresh([orbit: .active(purchase), fauna: .missing], revision: access.begin())
         #expect(access.status == .pending)
         access.update(.active(purchase), for: supporter)
@@ -361,10 +354,10 @@ struct StationIconStoreTests {
         var access = StationIconStore.Access()
         access.update(.active(purchase), for: orbit)
         access.update(.unverified, for: orbit)
-        #expect(access.unlockedPacks == [.orbit])
+        #expect(access.unlockedPacks == everyPack)
         #expect(!access.unverified)
         access.update(.unverified, for: fauna)
-        #expect(access.unlockedPacks == [.orbit])
+        #expect(access.unlockedPacks == everyPack)
         #expect(access.unverified)
         #expect(access.status == .unverified)
         access.update(.active(purchase), for: supporter)
