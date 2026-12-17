@@ -8,6 +8,7 @@ import runpy
 import subprocess
 from pathlib import Path
 from xml.etree import ElementTree
+from xml.parsers.expat import ExpatError
 
 ROOT = Path(__file__).resolve().parent.parent
 PROJECT = ROOT / "RiduStation.xcodeproj/project.pbxproj"
@@ -32,6 +33,18 @@ SOURCE_ROOTS = (
 )
 STATION_LOGGER = Path("Packages/StationCore/Sources/StationCore/StationLog.swift")
 STYLE = runpy.run_path(str(ROOT / "scripts/check-style.py"))
+PRIVACY = runpy.run_path(str(ROOT / "scripts/check-privacy-manifests.py"))
+BUNDLED_CATALOG_JSONS = (
+    Path("Packages/StationCore/Sources/StationCore/Bundled/Catalog/catalog.json"),
+    Path("Packages/StationCore/Sources/StationCore/Bundled/Catalog/events-zzz-en-US.json"),
+    Path("Packages/StationCore/Sources/StationCore/Bundled/Catalog/banners-fandom.json"),
+    Path("Packages/StationCore/Sources/StationCore/Bundled/Catalog/codex-art-sources.json"),
+)
+BUNDLED_ENKA_DIR = Path("Packages/StationCore/Sources/StationCore/Bundled/Enka")
+# Pre-existing placeholder video on base main; Release archives and Xcode target resources reject it unconditionally.
+TEMP_MEDIA_BASELINE = frozenset({
+    Path("Packages/StationPublicUI/Sources/StationPublicUI/Bundled/Welcome/FirstSignal-temp.mp4"),
+})
 OTHER_DEBUG_NAMES = (
     r"RIDU_WATCH_(?:FIXTURE|PAGE)|PublicFixture\w*|WatchFixture\w*|"
     r"Public(?:Kit|Head|Widget)Lab\w*|PublicKitSamples|Lab(?:Moment|Page|Section)|StationPerfHUD|"
@@ -61,6 +74,8 @@ PAID_ASSET = re.compile(r"^(?:StationIcons|IconState|Station\d+(?:Tile|Strip|Pre
 RAW_OUTPUT = re.compile(r"\b(?:print|debugPrint|dump|NSLog|NSLogv|os_log(?:_with_type)?|"
                         r"fputs|fprintf|puts|standardOutput|standardError)\b")
 TICKET = re.compile(r"ticket|inter[-_ ]?knot[-_ ]?membership", re.IGNORECASE)
+PAPER_URL = re.compile(r"app\.paper\.design", re.IGNORECASE)
+TEMP_MEDIA = re.compile(r"(?:^|[-_])temp\.[^/]+$", re.IGNORECASE)
 
 
 def flag_text(value):
@@ -113,6 +128,8 @@ def project_problems(project):
         for resource in sorted(resources):
             if resource.lower().endswith(".png") and TICKET.search(resource):
                 yield f"{name}: {resource} is a bundled Inter-Knot ticket PNG (Q13)"
+            if TEMP_MEDIA.search(Path(resource).name):
+                yield f"{name}: {resource} is leftover temp media"
         manifest = f"{directory}/{MANIFEST}"
         if manifest not in resources or not (ROOT / manifest).is_file():
             yield f"{name}: missing {manifest} in the target's resources"
@@ -187,6 +204,8 @@ def swift_problems(path, source):
             yield f"{path}:{line}: paid UI or purchase entry point requires #if {PAID_FLAG}"
         if any(debug_only for debug_only, _, _ in gates):
             continue
+        if PAPER_URL.search(raw):
+            yield f"{path}:{line}: app.paper.design URL is reachable in Release"
         other_debug = OTHER_DEBUG_SYMBOL.search(cleaned) or OTHER_DEBUG_LITERAL.search(raw)
         if any(ceremony_lab for _, ceremony_lab, _ in gates):
             if other_debug:
@@ -215,8 +234,84 @@ def source_problems():
                 content = path.read_text()
                 if PAID_COPY.search(content) or TOP_UP.search(content):
                     yield f"{relative}: paid copy or external top-up link"
+                if PAPER_URL.search(content):
+                    yield f"{relative}: app.paper.design URL in Release resource"
+            elif path.suffix.lower() == ".json" and path.is_file():
+                if PAPER_URL.search(path.read_text()):
+                    yield f"{relative}: app.paper.design URL in Release resource"
             elif path.suffix.lower() == ".png" and TICKET.search(str(path.relative_to(ROOT / folder))):
                 yield f"{relative}: bundled Inter-Knot ticket PNG (Q13)"
+            if path.is_file() and TEMP_MEDIA.search(path.name) and relative not in TEMP_MEDIA_BASELINE:
+                yield f"{relative}: leftover temp media in Release resources"
+
+
+def temp_media_problems(root, *, allow_baseline=False):
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(root)
+        if allow_baseline and relative in TEMP_MEDIA_BASELINE:
+            continue
+        if TEMP_MEDIA.search(path.name):
+            yield f"{relative}: leftover temp media"
+
+
+def info_plist_problems(repo_root=ROOT):
+    for name, (directory, _) in TARGETS.items():
+        plist_rel = Path(directory) / "Info.plist"
+        plist_path = repo_root / plist_rel
+        if not plist_path.is_file():
+            yield f"{name}: missing {plist_rel.as_posix()}"
+            continue
+        try:
+            info = plistlib.loads(plist_path.read_bytes())
+        except (OSError, ValueError, ExpatError, plistlib.InvalidFileException) as error:
+            yield f"{name}: invalid {plist_rel.as_posix()} ({error})"
+            continue
+        if not isinstance(info, dict) or info.get("ITSAppUsesNonExemptEncryption") is not False:
+            yield f"{name}: {plist_rel.as_posix()} must set ITSAppUsesNonExemptEncryption to false"
+
+
+def privacy_manifest_problems(repo_root=ROOT, *, run_plutil=True):
+    problems, _ = PRIVACY["audit_repo"](repo_root, run_plutil=run_plutil)
+    yield from problems
+
+
+def bundled_json_problems(repo_root=ROOT):
+    def check_json_file(rel_path):
+        full = repo_root / rel_path
+        if not full.is_file():
+            yield f"{rel_path.as_posix()}: missing bundled fallback JSON"
+            return
+        try:
+            text = full.read_text()
+        except OSError as error:
+            yield f"{rel_path.as_posix()}: unreadable bundled JSON ({error})"
+            return
+        if not text.strip():
+            yield f"{rel_path.as_posix()}: bundled fallback JSON is empty"
+            return
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as error:
+            yield f"{rel_path.as_posix()}: invalid bundled fallback JSON ({error})"
+            return
+        if not isinstance(data, (dict, list)) or len(data) == 0:
+            yield f"{rel_path.as_posix()}: bundled fallback JSON must be a non-empty object or array"
+
+    for rel_path in BUNDLED_CATALOG_JSONS:
+        yield from check_json_file(rel_path)
+
+    enka_dir = repo_root / BUNDLED_ENKA_DIR
+    if not enka_dir.is_dir():
+        yield f"{BUNDLED_ENKA_DIR.as_posix()}: missing bundled Enka directory"
+        return
+    enka_files = sorted(enka_dir.glob("*.json"))
+    if not enka_files:
+        yield f"{BUNDLED_ENKA_DIR.as_posix()}: no bundled Enka JSON files found"
+        return
+    for full in enka_files:
+        yield from check_json_file(full.relative_to(repo_root))
 
 
 def binary_problems(executable, label):
@@ -225,6 +320,8 @@ def binary_problems(executable, label):
         yield f"{label}: Debug fixture or Lab symbol in the binary"
     if re.search(PAID_TYPES, symbols) or PAID_COPY.search(symbols) or TOP_UP.search(symbols):
         yield f"{label}: paid UI or top-up link in the binary"
+    if PAPER_URL.search(symbols):
+        yield f"{label}: app.paper.design URL in the binary"
     if b"StoreKit.framework/" in subprocess.check_output(["otool", "-L", executable]):
         yield f"{label}: StoreKit linked in Release"
 
@@ -264,8 +361,14 @@ def archive_problems(path):
             yield f"{bundle}: missing CFBundleVersion"
         elif host_build and build != host_build:
             yield f"{bundle}: CFBundleVersion must match RiduStation"
-        if not (bundle / MANIFEST).is_file():
+        if info.get("ITSAppUsesNonExemptEncryption") is not False:
+            yield f"{bundle}: Info.plist must set ITSAppUsesNonExemptEncryption to false"
+        manifest_path = bundle / MANIFEST
+        if not manifest_path.is_file():
             yield f"{bundle}: missing {MANIFEST}"
+        else:
+            _, manifest_errors = PRIVACY["validate_manifest_file"](manifest_path, label=f"{bundle}/{MANIFEST}")
+            yield from manifest_errors
         executable = bundle / info["CFBundleExecutable"]
         if not executable.is_file():
             yield f"{bundle}: missing target executable"
@@ -280,6 +383,8 @@ def archive_problems(path):
             yield f"{relative}: bundled StoreKit test configuration"
         if resource.suffix.lower() == ".png" and TICKET.search(str(relative)):
             yield f"{relative}: bundled Inter-Knot ticket PNG (Q13)"
+        if resource.is_file() and TEMP_MEDIA.search(resource.name):
+            yield f"{relative}: leftover temp media in Release bundle"
         if resource.suffix in (".dylib", ".framework"):
             binary = resource / resource.stem if resource.suffix == ".framework" else resource
             if binary.is_file():
@@ -292,16 +397,33 @@ def archive_problems(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, help="also check the Release .xcarchive or built .app")
+    parser.add_argument(
+        "--source-only",
+        action="store_true",
+        help="check sources, Info.plists, privacy manifests, and bundled JSONs without Xcode/SwiftPM checks",
+    )
     args = parser.parse_args()
-    problems = [*project_problems(load_project()), *package_problems(), *source_problems()]
+    problems = [
+        *source_problems(),
+        *info_plist_problems(),
+        *privacy_manifest_problems(),
+        *bundled_json_problems(),
+    ]
+    if not args.source_only:
+        problems = [*project_problems(load_project()), *package_problems(), *problems]
     if args.archive:
         problems.extend(archive_problems(args.archive))
     for problem in problems:
         print(problem)
     if problems:
         return 1
-    print("Release hygiene passed (source, settings and bundle)." if args.archive
-          else "Release hygiene passed (source and settings).")
+    if args.archive:
+        scope = "source, settings and bundle" if not args.source_only else "source and bundle"
+    elif args.source_only:
+        scope = "source, manifests, plists and bundled JSONs"
+    else:
+        scope = "source and settings"
+    print(f"Release hygiene passed ({scope}).")
     return 0
 
 
