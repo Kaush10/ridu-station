@@ -1,8 +1,9 @@
 #if os(iOS)
-import PhotosUI
 import StationCore
 import StationDesignKit
 import SwiftUI
+// Xcode 26.3 with the standalone Swift toolchain misses the automatic PhotosUI overlay.
+import _PhotosUI_SwiftUI
 
 struct CraftChoice: View {
     let title: String
