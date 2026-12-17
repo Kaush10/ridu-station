@@ -1,6 +1,9 @@
 import Foundation
 import Observation
 import StationCore
+#if os(iOS)
+import WatchConnectivity
+#endif
 
 /// Apple Watch pairing and sync status, for Settings to read.
 @Observable
@@ -19,16 +22,23 @@ public final class WatchPairingState {
 
 /// Keeps the Watch's copy of the station current and runs the commands it sends.
 public final class WatchCompanionBridge: WatchSessionHandler {
+    /// Hard serialized binary-plist ceiling safely below WatchConnectivity's 65 KB `updateApplicationContext` limit.
+    nonisolated public static let maxApplicationContextBytes = 56 * 1024
+
     public let pairing = WatchPairingState()
 
     private let transport: (any WatchSessionTransport)?
+    private let maxContextBytes: Int
     private weak var station: PublicStation?
     private var snapshotStore: WatchSnapshotStore?
     private var published: WatchStationSnapshot?
     private var sentRevision: UInt64?
+    private var lastSentSnapshot: WatchStationSnapshot?
 
-    init(transport: (any WatchSessionTransport)?) {
+    public init(transport: (any WatchSessionTransport)?,
+                maxContextBytes: Int = WatchCompanionBridge.maxApplicationContextBytes) {
         self.transport = transport
+        self.maxContextBytes = min(max(maxContextBytes, 1), Self.maxApplicationContextBytes)
     }
 
     /// Activates at launch, not at first appearance: a message from the Watch can launch the app in the background.
@@ -59,33 +69,115 @@ public final class WatchCompanionBridge: WatchSessionHandler {
     /// Rebuilds the snapshot and sends it even when the Watch already has the same content.
     public func syncNow() {
         sentRevision = nil
-        sendCurrent()
+        lastSentSnapshot = nil
+        sendCurrent(force: true)
     }
 
     public func watchSessionChanged(_ status: WatchSessionStatus, error: String?) {
         pairing.session = status
-        pairing.lastError = error
         guard status.canReceive else {
-            sentRevision = nil
+            if !status.isPaired || !status.isWatchAppInstalled {
+                sentRevision = nil
+                lastSentSnapshot = nil
+            }
+            // Unpaired, not-installed, and inactive sessions are normal lifecycle states, not sync errors.
+            if !status.isPaired || !status.isWatchAppInstalled || status.activationState == .inactive {
+                pairing.lastError = nil
+            } else {
+                pairing.lastError = error
+            }
             return
         }
-        sendCurrent()
+        pairing.lastError = error
+        sendCurrent(force: false)
     }
 
     func syncSelection() {
         if let offer = station?.currentWatchOffer { send(offer) }
     }
 
-    private func sendCurrent() {
+    /// Encodes and pushes a snapshot through the bounded-payload and deduplication guards.
+    /// Returns `true` when a new payload was delivered to `updateApplicationContext`.
+    @discardableResult
+    public func push(_ snapshot: WatchStationSnapshot, force: Bool = false) -> Bool {
+        sendContext(snapshot, force: force)
+    }
+
+    /// Deterministically trims optional and secondary details until the WatchConnectivity application context
+    /// fits within `maxBytes` (clamped at `maxApplicationContextBytes`, well below the 65 KB WatchConnectivity limit).
+    nonisolated public static func preparedApplicationContext(
+        for snapshot: WatchStationSnapshot,
+        maxBytes: Int = maxApplicationContextBytes
+    ) -> (snapshot: WatchStationSnapshot, context: [String: Any], serializedBytes: Int)? {
+        let budget = min(max(maxBytes, 0), maxApplicationContextBytes)
+
+        func fit(_ candidate: WatchStationSnapshot)
+            -> (snapshot: WatchStationSnapshot, context: [String: Any], serializedBytes: Int)? {
+            guard let context = try? WatchWire.applicationContext(candidate),
+                  let plist = try? PropertyListSerialization.data(fromPropertyList: context, format: .binary, options: 0),
+                  plist.count <= budget else {
+                return nil
+            }
+            return (candidate, context, plist.count)
+        }
+
+        // Stage 0: Full snapshot.
+        if let fitted = fit(snapshot) { return fitted }
+
+        // Stage 1: Drop optional checked-in artwork bytes.
+        var candidate = snapshot
+        if candidate.checkedInArt != nil {
+            candidate.checkedInArt = nil
+            if let fitted = fit(candidate) { return fitted }
+        }
+
+        // Stage 2: Drop secondary endgame result badges.
+        if candidate.results != nil {
+            candidate.results = nil
+            if let fitted = fit(candidate) { return fitted }
+        }
+
+        // Stage 3: Drop secondary event/double-drop timers, keeping Shiyu Defense and Deadly Assault deadlines.
+        let coreTimers = candidate.timers.filter { !isEventTimer($0) }
+        if coreTimers.count < candidate.timers.count {
+            candidate = rebuilding(candidate, proxyName: candidate.proxyName, dailies: candidate.dailies,
+                                   weeklies: candidate.weeklies, timers: coreTimers, results: nil, checkedInArt: nil)
+            if let fitted = fit(candidate) { return fitted }
+        }
+
+        // Stage 4: Drop remaining timers from farthest deadline backwards.
+        var remainingTimers = candidate.timers
+        while !remainingTimers.isEmpty {
+            remainingTimers.removeLast()
+            candidate = rebuilding(candidate, proxyName: candidate.proxyName, dailies: candidate.dailies,
+                                   weeklies: candidate.weeklies, timers: remainingTimers, results: nil, checkedInArt: nil)
+            if let fitted = fit(candidate) { return fitted }
+        }
+
+        // Stage 5: Drop secondary weekly details and proxy name.
+        let emptyWeeklies = WatchStationSnapshot.Weeklies(
+            riduWeekly: nil, lostVoidBounty: nil, notoriousHuntClears: nil, weeklyResetsAt: nil
+        )
+        candidate = rebuilding(candidate, proxyName: nil, dailies: candidate.dailies,
+                               weeklies: emptyWeeklies, timers: [], results: nil, checkedInArt: nil)
+        if let fitted = fit(candidate) { return fitted }
+
+        // Stage 6: Minimal heartbeat keeping battery, UID, region, revision, and sync time.
+        candidate = rebuilding(candidate, proxyName: nil, dailies: nil,
+                               weeklies: emptyWeeklies, timers: [], results: nil, checkedInArt: nil)
+        return fit(candidate)
+    }
+
+    private func sendCurrent(force: Bool = false) {
         guard pairing.session.canReceive else { return }
         if let offer = station?.watchOffer {
-            send(offer)
+            send(offer, force: force)
         } else {
             if let station, station.store != nil {
                 let offer = station.currentWatchOffer
-                if offer.snapshot.uid != published?.uid { send(offer) }
+                if force || offer.snapshot.uid != published?.uid { send(offer, force: force) }
             } else if let published {
-                sendContext(published)
+                sendContext(published, force: force)
             }
             // A launch the session caused itself: opening the archive is what produces the first snapshot.
             Task { [weak station] in await station?.openArchiveIfNeeded() }
@@ -120,7 +212,7 @@ public final class WatchCompanionBridge: WatchSessionHandler {
     }
 
     @discardableResult
-    private func send(_ offer: WatchOffer, replying: Bool = false) -> WatchStationSnapshot? {
+    private func send(_ offer: WatchOffer, replying: Bool = false, force: Bool = false) -> WatchStationSnapshot? {
         guard let snapshotStore, replying || pairing.session.canReceive else { return nil }
         let previous = published ?? transport.flatMap { try? WatchWire.snapshot(in: $0.applicationContext) }
         var snapshot = offer.snapshot.keepingUnread(from: previous, eventsKnown: offer.eventsKnown,
@@ -128,10 +220,12 @@ public final class WatchCompanionBridge: WatchSessionHandler {
         if let uid = snapshot.uid, snapshot.dailies?.checkInSignedToday == true, let station {
             let library = WidgetLibrary(folder: station.services.storeFolder)
             snapshot.checkedInArt = library.watchArt(for: uid)
-            if snapshot.checkedInArt != nil {
-                snapshot.revision = (previous?.revision ?? 0) + 1
-                if (try? WatchWire.applicationContext(snapshot)) == nil { snapshot.checkedInArt = nil }
-            }
+        }
+        snapshot.revision = (previous?.revision ?? 0) + 1
+        if let prepared = Self.preparedApplicationContext(for: snapshot, maxBytes: maxContextBytes) {
+            snapshot = prepared.snapshot
+        } else {
+            snapshot.checkedInArt = nil
         }
         if let previous, let revision = previous.revision, snapshot.hasSameContent(as: previous) {
             snapshot.revision = revision
@@ -146,20 +240,101 @@ public final class WatchCompanionBridge: WatchSessionHandler {
                 return nil
             }
         }
-        sendContext(snapshot)
+        sendContext(snapshot, force: force)
         return snapshot
     }
 
-    private func sendContext(_ snapshot: WatchStationSnapshot) {
-        guard let transport, pairing.session.canReceive, snapshot.revision != sentRevision else { return }
+    @discardableResult
+    private func sendContext(_ snapshot: WatchStationSnapshot, force: Bool = false) -> Bool {
+        guard let transport, pairing.session.canReceive else { return false }
+        guard let prepared = Self.preparedApplicationContext(for: snapshot, maxBytes: maxContextBytes) else {
+            StationLog.record(.refresh(.watchSendFailed))
+            pairing.lastError = WatchPayloadError.tooLarge(bytes: maxContextBytes + 1).localizedDescription
+            return false
+        }
+        let payload = prepared.snapshot
+        if !force {
+            if let sentRevision, payload.revision != nil, payload.revision == sentRevision {
+                return false
+            }
+            if let lastSentSnapshot, payload.hasSameContent(as: lastSentSnapshot) {
+                sentRevision = payload.revision
+                return false
+            }
+            if let existing = try? WatchWire.snapshot(in: transport.applicationContext),
+               existing.revision == payload.revision,
+               payload.hasSameContent(as: existing) {
+                sentRevision = payload.revision
+                lastSentSnapshot = payload
+                pairing.lastError = nil
+                return false
+            }
+        }
         do {
-            try transport.updateApplicationContext(WatchWire.applicationContext(snapshot))
-            sentRevision = snapshot.revision
-            pairing.lastSyncedAt = snapshot.syncedAt
+            try transport.updateApplicationContext(prepared.context)
+            sentRevision = payload.revision
+            lastSentSnapshot = payload
+            pairing.lastSyncedAt = payload.syncedAt
             pairing.lastError = nil
+            return true
         } catch {
+            if Self.isBenignSessionStateError(error) {
+                pairing.lastError = nil
+                return false
+            }
             StationLog.record(.refresh(.watchSendFailed))
             pairing.lastError = error.localizedDescription
+            return false
         }
+    }
+
+    nonisolated private static func isEventTimer(_ deadline: WatchStationSnapshot.Deadline) -> Bool {
+        switch deadline.kind {
+        case .doubleDrop, .event: true
+        case .shiyuDefense, .deadlyAssault: false
+        }
+    }
+
+    nonisolated private static func rebuilding(
+        _ snapshot: WatchStationSnapshot,
+        proxyName: String?,
+        dailies: WatchStationSnapshot.Dailies?,
+        weeklies: WatchStationSnapshot.Weeklies,
+        timers: [WatchStationSnapshot.Deadline],
+        results: PublicWidgetSnapshot.Endgame?,
+        checkedInArt: Data?
+    ) -> WatchStationSnapshot {
+        var copy = WatchStationSnapshot(
+            syncedAt: snapshot.syncedAt,
+            proxyName: proxyName,
+            region: snapshot.region,
+            themeAccent: snapshot.themeAccent,
+            battery: snapshot.battery,
+            dailies: dailies,
+            weeklies: weeklies,
+            timers: timers,
+            uid: snapshot.uid,
+            revision: snapshot.revision
+        )
+        copy.results = results
+        copy.finishesUnlocked = snapshot.finishesUnlocked
+        copy.checkedInArt = checkedInArt
+        copy.isEstimate = snapshot.isEstimate
+        return copy
+    }
+
+    nonisolated private static func isBenignSessionStateError(_ error: any Error) -> Bool {
+        #if os(iOS)
+        guard let wcError = error as? WCError else { return false }
+        switch wcError.code {
+        case .sessionNotSupported, .sessionMissingDelegate, .sessionNotActivated,
+             .deviceNotPaired, .watchAppNotInstalled, .sessionInactive:
+            return true
+        default:
+            return false
+        }
+        #else
+        return false
+        #endif
     }
 }

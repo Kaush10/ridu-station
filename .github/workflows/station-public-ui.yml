@@ -9,6 +9,10 @@ on:
         type: boolean
         default: false
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 permissions:
   contents: read
 
@@ -20,21 +24,42 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       DERIVED_DATA: /tmp/dd-gar28
+      SWIFT_RELEASE: swift-6.4.3-RELEASE
     steps:
       - uses: actions/checkout@v6
+      - name: Cache Swift 6.4.3 installer
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/swift-toolchains
+          key: swift-pkg-${{ runner.os }}-${{ runner.arch }}-${{ env.SWIFT_RELEASE }}
       - name: Install Swift 6.4.3
         run: |
-          release=swift-6.4.3-RELEASE
-          package="$RUNNER_TEMP/$release.pkg"
-          curl --fail --location --retry 3 --silent --show-error \
-            "https://download.swift.org/swift-6.4.3-release/xcode/$release/$release-osx.pkg" \
-            --output "$package"
+          cache_dir="$HOME/Library/Caches/swift-toolchains"
+          mkdir -p "$cache_dir"
+          package="$cache_dir/$SWIFT_RELEASE.pkg"
+          if [ ! -s "$package" ]; then
+            curl --fail --location --retry 3 --retry-all-errors --connect-timeout 30 --max-time 300 \
+              --silent --show-error \
+              "https://download.swift.org/swift-6.4.3-release/xcode/$SWIFT_RELEASE/$SWIFT_RELEASE-osx.pkg" \
+              --output "$package.tmp"
+            mv "$package.tmp" "$package"
+          fi
           sudo installer -pkg "$package" -target /
           toolchain=$(plutil -extract CFBundleIdentifier raw -o - \
-            "/Library/Developer/Toolchains/$release.xctoolchain/Info.plist")
+            "/Library/Developer/Toolchains/$SWIFT_RELEASE.xctoolchain/Info.plist")
           swiftc=$(xcrun --toolchain "$toolchain" --find swiftc)
           "$swiftc" --version
           echo "PUBLIC_UI_SWIFTC=$swiftc" >> "$GITHUB_ENV"
+      - name: Cache SwiftPM SourcePackages and module cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/dd-gar28/SourcePackages
+            /tmp/dd-gar28/ModuleCache.noindex
+            ~/Library/Caches/org.swift.swiftpm
+          key: station-public-ui-spm-${{ runner.os }}-${{ runner.arch }}-xcode-26.3-${{ env.SWIFT_RELEASE }}-${{ hashFiles('Packages/**/Package.swift', 'Packages/**/Package.resolved') }}
+          restore-keys: |
+            station-public-ui-spm-${{ runner.os }}-${{ runner.arch }}-xcode-26.3-${{ env.SWIFT_RELEASE }}-
       - name: Set SwiftPM's iOS minimum in the CI checkout
         run: |
           xcodebuild -version
@@ -58,9 +83,24 @@ jobs:
         id: simulator
         run: |
           xcrun simctl list runtimes
-          device=$(xcrun simctl create 'StationPublicUI CI' \
-            com.apple.CoreSimulator.SimDeviceType.iPhone-17 \
-            com.apple.CoreSimulator.SimRuntime.iOS-26-2)
+          device=$(python3 - <<'PY'
+          import json, subprocess
+
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          for runtime, devices in data.get("devices", {}).items():
+              if runtime.endswith("iOS-26-2"):
+                  for preferred in ("iPhone 17", "iPhone 16", "iPhone"):
+                      for item in devices:
+                          if item.get("isAvailable") and preferred in item.get("name", ""):
+                              print(item["udid"])
+                              raise SystemExit(0)
+          PY
+          )
+          if [ -z "$device" ]; then
+            device=$(xcrun simctl create 'StationPublicUI CI' \
+              com.apple.CoreSimulator.SimDeviceType.iPhone-17 \
+              com.apple.CoreSimulator.SimRuntime.iOS-26-2)
+          fi
           xcrun simctl bootstatus "$device" -b
           echo "device=$device" >> "$GITHUB_OUTPUT"
       - name: Test StationPublicUI on iOS
@@ -73,6 +113,10 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
             -derivedDataPath "$DERIVED_DATA" \
             -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 120 \
+            -maximum-test-execution-time-allowance 300 \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             "SWIFT_EXEC=$PUBLIC_UI_SWIFTC"
       - name: Prove the Sidebar blur guard rejects both regressions
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.prove-sidebar-blur }}
@@ -92,7 +136,10 @@ jobs:
               -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
               -derivedDataPath "$DERIVED_DATA" \
               -parallel-testing-enabled NO \
+              -test-timeouts-enabled YES \
+              -default-test-execution-time-allowance 120 \
               -only-testing:StationPublicUITests/SidebarTests \
+              COMPILER_INDEX_STORE_ENABLE=NO \
               "SWIFT_EXEC=$PUBLIC_UI_SWIFTC" > "$log" 2>&1; then
               tail -60 "$log"
               echo "$mutation unexpectedly passed" >&2
